@@ -1182,6 +1182,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           cost_center: "成本中心"
         }
       },
+      location: {
+        label: "所在地",
+        help: "该单元所在的省和市，例如：浙江省绍兴市。AI 助手据此回答因地点而异的制度，例如省内、省外不同的差旅补贴。留空则使用上级单元的所在地。每次对话开始时读取一次，修改后从下一次对话起生效。"
+      },
       parent_business_unit_id: {
         label: "上级业务单元",
         help: "该单元的上级单元。留空表示顶级单元。仍有下级单元的业务单元无法删除，须先将下级单元改挂到其他上级或删除。"

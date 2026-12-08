@@ -217,7 +217,7 @@ describe('with the build agent in the catalog, no build chip is drawn (objectsta
 
   it('neither "Build an app" nor "Build with AI"; the template chip stays', async () => {
     render(<HomePage />);
-    expect(await screen.findByTestId('home-start-template')).toBeEnabled();
+    expect(await screen.findByTestId('home-install-marketplace')).toBeEnabled();
     await catalogAnswered();
     expect(screen.queryByTestId('home-build-app')).toBeNull();
     expect(screen.queryByTestId('home-build-with-ai')).toBeNull();
@@ -228,7 +228,7 @@ describe('with the build agent in the catalog, no build chip is drawn (objectsta
     state.canAuthorMetadata = false;
     render(<HomePage />);
     await catalogAnswered();
-    const template = await screen.findByTestId('home-start-template');
+    const template = await screen.findByTestId('home-install-marketplace');
     expect(template).toBeDisabled();
     expect(template).toHaveAttribute('aria-describedby', screen.getByTestId('home-authoring-gate-reason').id);
     expect(screen.queryByTestId('home-build-app')).toBeNull();
@@ -299,7 +299,7 @@ describe('with no agent in the catalog (objectstack#26614)', () => {
   it('a session that may not author gets no build chip; the template chip keeps the reason', async () => {
     state.canAuthorMetadata = false;
     render(<HomePage />);
-    const template = await screen.findByTestId('home-start-template');
+    const template = await screen.findByTestId('home-install-marketplace');
     expect(template).toBeDisabled();
     expect(template).toHaveAttribute('aria-describedby', screen.getByTestId('home-authoring-gate-reason').id);
     expect(screen.queryByTestId('home-build-in-studio')).toBeNull();
@@ -327,7 +327,7 @@ describe('without the build agent in the catalog, the chip takes its Studio form
     state.agents = [{ name: 'ask' }];
     state.canAuthorMetadata = false;
     render(<HomePage />);
-    expect(await screen.findByTestId('home-start-template')).toBeDisabled();
+    expect(await screen.findByTestId('home-install-marketplace')).toBeDisabled();
     expect(screen.queryByTestId('home-build-in-studio')).toBeNull();
     expect(screen.queryByTestId('home-build-app')).toBeNull();
   });
@@ -335,7 +335,7 @@ describe('without the build agent in the catalog, the chip takes its Studio form
   it('regression: the build agent\'s legacy id still counts as the build agent, so no Studio form either', async () => {
     state.agents = [{ name: 'metadata_assistant' }, { name: 'data_chat' }];
     render(<HomePage />);
-    expect(await screen.findByTestId('home-start-template')).toBeEnabled();
+    expect(await screen.findByTestId('home-install-marketplace')).toBeEnabled();
     await catalogAnswered();
     expect(screen.queryByTestId('home-build-in-studio')).toBeNull();
     expect(screen.queryByTestId('home-build-app')).toBeNull();
@@ -348,7 +348,7 @@ describe('while the catalog has not answered (objectstack#26614)', () => {
     state.agents = [{ name: 'custom_helper' }];
     render(<HomePage />);
     // The row itself is there: the template chip does not wait on the catalog.
-    expect(await screen.findByTestId('home-start-template')).toBeEnabled();
+    expect(await screen.findByTestId('home-install-marketplace')).toBeEnabled();
     expect(screen.queryByTestId('home-build-app')).toBeNull();
     expect(screen.queryByTestId('home-build-in-studio')).toBeNull();
   });

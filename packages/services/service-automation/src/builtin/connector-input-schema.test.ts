@@ -369,16 +369,15 @@ describe('6. a key the action does not declare is refused before dispatch (#3355
     expect(sent).toEqual([{ action: 'post', input: { channel: 'c1', text: 'hi' } }]);
   });
 
-  // The pull door itself is pinned in connector-pull.test.ts ([#33553] an undeclared key is not refused there).
-  it('the judgment is opt-in on the helper: without the option an undeclared key is not judged', () => {
-    expect(judgeConnectorInput(SLACK_POST, { channel: 'c1', extra: 'kept' })).toBeUndefined();
-    expect(judgeConnectorInput(SLACK_POST, { channel: 'c1', extra: 'kept' }, { refuseUndeclaredKeys: true })?.undeclaredKey).toBe(true);
+  // The pull door itself is pinned in connector-pull.test.ts ([#33894] an undeclared key is refused there too).
+  it('[#34151] the helper judges undeclared keys for every door: there is no option to leave it off', () => {
+    expect(judgeConnectorInput(SLACK_POST, { channel: 'c1', extra: 'kept' })?.undeclaredKey).toBe(true);
   });
 
   it('a draft 2019-09 `$recursiveRef` or a 2020-12 `$dynamicRef` reads the key set as open', () => {
     for (const keyword of ['$recursiveRef', '$dynamicRef']) {
       const schema = { ...SLACK_POST, [keyword]: '#' };
-      expect(judgeConnectorInput(schema, { channel: 'c1', extra: 'kept' }, { refuseUndeclaredKeys: true }), keyword).toBeUndefined();
+      expect(judgeConnectorInput(schema, { channel: 'c1', extra: 'kept' }), keyword).toBeUndefined();
     }
   });
 });

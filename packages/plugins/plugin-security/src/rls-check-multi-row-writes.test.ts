@@ -59,7 +59,11 @@ const OBJECTS = [
   {
     name: 'qa_ticket',
     label: 'Ticket',
-    sharingModel: 'public_read_write',
+    // `public_read`: on `public_read_write` the model's edit grant admits
+    // every member beside an authored `update` policy, so a `using` neither
+    // bounds the rows touched nor stands in for `check` there (ruling
+    // 7403479935 B on #39510). This file pins both, on a model granting no edit.
+    sharingModel: 'public_read',
     fields: {
       id: { name: 'id', type: 'text', primaryKey: true },
       title: { name: 'title', type: 'text' },

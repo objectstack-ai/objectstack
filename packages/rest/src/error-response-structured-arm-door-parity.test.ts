@@ -416,6 +416,32 @@ const CASES: readonly Case[] = [
         },
     },
     {
+        // objectql's `ReadonlyFieldRejectedError` (code, `object`, `fields`, no
+        // declared status): the refusal `strictReadonlyWrites` raises. Every
+        // door answers the 403 the record-file door and the change-owner verb
+        // already give it, never the text heuristic's 404.
+        covers: ['ERR_READONLY_FIELD_REJECTED'],
+        what: "objectql's `ReadonlyFieldRejectedError` (`code`, `object`, `fields`, `drops`; no `status`)",
+        error: () => {
+            const err: any = new Error(
+                "Update on 'account' was REFUSED: 1 caller-supplied field(s) (status) are read-only and would "
+                + 'have been stripped, and this write passed options.strictReadonlyWrites — so NOTHING was written.',
+            );
+            err.name = 'ReadonlyFieldRejectedError';
+            err.code = 'ERR_READONLY_FIELD_REJECTED';
+            err.object = 'account';
+            err.fields = ['status'];
+            err.drops = [{ object: 'account', fields: ['status'], reason: 'readonly' }];
+            return err;
+        },
+        object: 'account',
+        restored: [],
+        expect: {
+            status: 403,
+            body: { error: 'account.status is read-only, so nothing was written', code: 'FIELD_NOT_ACCESSIBLE', object: 'account' },
+        },
+    },
+    {
         // A CONTROL of the other kind: measured, this producer declares NO
         // `status`, so the passthrough never fired for it and both doors
         // already agreed. The parity case exists so that stays true if a

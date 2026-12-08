@@ -15,7 +15,7 @@
  * `/meta` door's optimistic lock reads) and runs the datasource mutation
  * projector, which registers the stored row in the metadata service.
  *
- *  - **create**: create-only (`parentVersion: null`), into the package the
+ *  - **create**: create-only (`parentVersion: null` and `createOnly`), into the package the
  *    request names. No package named ⇒ the kernel's refusal, answered in this
  *    door's words ({@link inThisDoorsWords}). No exemption is
  *    added for this door (ruling 7184753035, question 2 A).
@@ -41,6 +41,7 @@
  */
 
 import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
+import { datasourceAdminRefusal } from './datasource-refusal.js';
 import type { DatasourceRecordSaved, DatasourceRecordWrite, StoredDatasource } from './datasource-admin-service.js';
 
 /** The metadata type a datasource record is saved as. */
@@ -56,6 +57,7 @@ export interface MetadataSaveDoorLike {
     name: string;
     item: unknown;
     parentVersion?: string | null;
+    createOnly?: boolean;
     packageId?: string;
     mintedCredentialsRef?: string;
   }): Promise<unknown>;
@@ -197,7 +199,11 @@ export async function saveDatasourceRecord(args: {
       type: DATASOURCE_TYPE,
       name: record.name,
       item: write?.servedForm ? servedFormOf(record) : record,
-      ...(write?.create ? { parentVersion: null } : {}),
+      // [#40125] A create says it is one (`createOnly`): the pin alone asks
+      // for no PUBLISHED row, so a pending draft of the name in the landing
+      // package passed it (the door's own check reads only registered
+      // datasources) and the record was published beside that draft.
+      ...(write?.create ? { parentVersion: null, createOnly: true } : {}),
       ...(packageId !== undefined ? { packageId } : {}),
       ...(write?.mintedCredentialsRef !== undefined ? { mintedCredentialsRef: write.mintedCredentialsRef } : {}),
     });
@@ -206,6 +212,21 @@ export async function saveDatasourceRecord(args: {
     if (write?.create && isPackagelessCreateRefusal(err)) {
       throw inThisDoorsWords(err, record.name);
     }
+    // [#40125] The create was refused because the name is taken in the landing
+    // package (a pending draft, or a row written since the door's own check):
+    // the door's own already-exists refusal, which names the datasource once.
+    if (write?.create && isMetadataConflict(err)) {
+      throw Object.assign(
+        datasourceAdminRefusal({ reason: 'already_exists', message: `Datasource '${record.name}' already exists.` }),
+        { cause: err },
+      );
+    }
     throw err;
   }
+}
+
+/** `409 METADATA_CONFLICT`, read from the ADR-0112 envelope, never from the sentence. */
+function isMetadataConflict(err: unknown): boolean {
+  const e = err as { code?: unknown; status?: unknown; statusCode?: unknown } | null | undefined;
+  return e?.code === 'METADATA_CONFLICT' && (e.status ?? e.statusCode) === 409;
 }

@@ -87,7 +87,8 @@ import { RESERVED_RLS_MEMBERSHIP_KEYS } from '@objectstack/spec/contracts';
 import { isConfiguredPlatformAdminEmail, resolvePlatformAdminEmails } from '@objectstack/core';
 import { RLS_DENY_FILTER, policyDeclaresClause } from './rls-compiler.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
-import { modifyAllOwnerDeleteTerm } from './modify-all-owner-delete-term.js';
+import { modifyAllOwnerWriteTerm } from './modify-all-owner-delete-term.js';
+import { openModelEditGrantStands, withOpenModelEditGrant, writeAllowAdmitsRow } from './record-access-beside-authored-update.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { noteResolverStagedKeys, policiesReadCurrentUserKey, stageDeclaredMembershipKeys } from './object-membership-keys.js';
 import { stageKernelQueues } from './kernel-queue-membership.js';
@@ -318,8 +319,16 @@ export async function computeLayeredRlsFilter(
     //     (`masterGateCoversOperation`), which is every class the floor ships.
     // Layer 0 (the tenant wall) is untouched, and so is the read path: the
     // floor is a write-side construct that never applied to `select`.
+    const openModelEditGrant = openModelEditGrantStands(meta, operation, context, !!opts?.authoredTermsOnly);
     if (this.platformFloorYieldsToObjectWriteModel(meta, object, operation, opts)) {
       collected = collected.filter((p) => !isPlatformOwnershipFloorPolicy(p));
+    }
+    // [ruling of record 7403479935, B] The open model's edit grant beside an authored update
+    // policy: its read narrowing, or every row (`record-access-beside-authored-update.ts`).
+    const readUnbounded = () => posturePermits && this.permissionEvaluator.hasSuperuserReadBypass(object, permissionSets, { isPrivate: meta.isPrivate });
+    const readScope = () => this.collectRLSPolicies(permissionSets, object, 'select', (context?.positions ?? []) as string[], context);
+    if (openModelEditGrant && collected.some((p) => policyDeclaresClause(p, 'using'))) {
+      collected = withOpenModelEditGrant(collected, readUnbounded() ? [] : readScope());
     }
     // [#7665] The write-visibility floor: a write target must be inside the
     // caller's READABLE set. When NO policy of the write class applies to
@@ -381,12 +390,9 @@ export async function computeLayeredRlsFilter(
     if (
       !collected.some((p) => policyDeclaresClause(p, 'using')) &&
       (rlsOperation === 'update' || rlsOperation === 'delete') &&
-      !(
-        posturePermits &&
-        this.permissionEvaluator.hasSuperuserReadBypass(object, permissionSets, { isPrivate: meta.isPrivate })
-      )
+      !readUnbounded()
     ) {
-      collected = this.collectRLSPolicies(permissionSets, object, 'select', (context?.positions ?? []) as string[], context);
+      collected = readScope();
     }
     // [#5492] Provenance composition: the caller (the by-id write pre-image
     // gate) has already asked the declared write authority — `ISharingService`
@@ -459,29 +465,34 @@ export async function computeLayeredRlsFilter(
     // authored write policy on a business object), so its holder keeps the
     // composition above, floor and authored term both. An object with no
     // owner column never gets an `allow` (the authority abstains there), so
-    // it keeps the `created_by` floor. Update is untouched: its `allow` also
-    // carries an `edit` share and the queue, which are not ownership.
+    // it keeps the `created_by` floor.
+    // [ruling of record 7403226966, B] Update admits on its whole `allow` the same way
+    // (owner, depth, `edit` share, queue), Modify All kept out (`record-access-beside-authored-update.ts`).
     // The predicate write reaches the same answer per row: its floor
     // relief asks this composition with the floor replaced, finds it null,
     // and hands each row its by-id verdict (`predicateWriteFloorRelief`).
     //
-    // [ruling of record 7403225870, route A] The Modify All holder keeps the
-    // OWNER term, read off the row and nothing wider: the owner half the
-    // `allow` cannot speak for them is added to the OR beside the floor
-    // (`modify-all-owner-delete-term.ts`), and the bypass stays out. The
-    // predicate write asks each matched row this composition admits for its
-    // by-id verdict (`predicateWriteFloorRelief`, step 4).
-    const holdsModifyAllOnDelete =
+    // [rulings of record 7403225870 A, 7403226966 B] The Modify All holder keeps the OWNER term on delete and
+    // update, read off the row: the owner half the `allow` cannot speak for them joins the OR beside the floor
+    // (`modify-all-owner-delete-term.ts`); the bypass stays out. [#40216] An update record access alone
+    // admits for the holder (owner, `edit` share, queue, asked with the bypass withheld:
+    // `modifyAllRecordAccess`) is admitted whole, as a member's is. The predicate write asks each row
+    // this composition admits for its by-id verdict, and each holder row for record access (`predicateWriteFloorRelief`).
+    const holdsModifyAllOnWrite =
       !!opts?.dropPlatformOwnershipFloor &&
-      rlsOperation === 'delete' &&
+      (rlsOperation === 'delete' || rlsOperation === 'update') &&
       this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate });
-    const ownershipAllowAdmitsRow =
-      !!opts?.dropPlatformOwnershipFloor && rlsOperation === 'delete' && !holdsModifyAllOnDelete;
+    const ownershipAllowAdmitsRow = writeAllowAdmitsRow(
+      rlsOperation,
+      !!opts?.dropPlatformOwnershipFloor,
+      holdsModifyAllOnWrite,
+      !!opts?.modifyAllRecordAccess,
+    );
     if (withoutFloor.length < collected.length) {
       const rest = fieldExistencePassOne(withoutFloor);
       if (rest.dropped > 0 || rest.compilable.some((p) => !!p.using)) {
-        const ownerTerm = holdsModifyAllOnDelete
-          ? modifyAllOwnerDeleteTerm(object, this.ql?.getSchema?.(object), objectFields)
+        const ownerTerm = holdsModifyAllOnWrite
+          ? modifyAllOwnerWriteTerm(object, rlsOperation as 'update' | 'delete', this.ql?.getSchema?.(object), objectFields)
           : null;
         allRlsPolicies = ownershipAllowAdmitsRow ? [] : ownerTerm ? [...collected, ownerTerm] : collected;
       }
@@ -829,11 +840,23 @@ export async function computeWriteCheckFilter(
     (context?.positions ?? []) as string[],
     context,
   );
+  // [rulings 7403226966 / 7403479935, B] Record access admitted the row: no stand-in check (`record-access-beside-authored-update.ts`).
+  const holdsModifyAll = this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate });
+  const recordAccessAdmits = rlsOperationForVerb(operation) === 'update' &&
+    (writeAllowAdmitsRow('update', !!preImageOpts?.dropPlatformOwnershipFloor, holdsModifyAll, !!preImageOpts?.modifyAllRecordAccess) ||
+      openModelEditGrantStands(meta, operation, context, !!preImageOpts?.authoredTermsOnly));
+  if (recordAccessAdmits && !applicable.some((p) => policyDeclaresClause(p, 'check'))) return null;
   const floorReplaced =
     this.platformFloorYieldsToObjectWriteModel(meta, object, operation, preImageOpts) ||
     (!!preImageOpts?.dropPlatformOwnershipFloor &&
       !applicable.some((p) => !isPlatformOwnershipFloorPolicy(p) && policyDeclaresClause(p, 'using')));
-  const withCheck = writeCheckPolicies(applicable, { keepOwnershipFloor: !floorReplaced });
+  // [ruling of record 7403226966, B] A Modify All holder's update was admitted by the composition carrying its owner
+  // term, so a defaulted check is that composition (`modify-all-owner-delete-term.ts`); a declared `check` bounds alone.
+  const ownerCheckTerm = holdsModifyAll && !!preImageOpts?.dropPlatformOwnershipFloor && rlsOperationForVerb(operation) === 'update' &&
+    !floorReplaced && !applicable.some((p) => policyDeclaresClause(p, 'check'))
+    ? modifyAllOwnerWriteTerm(object, 'update', this.ql?.getSchema?.(object), await this.getObjectFieldNames(this.metadata, object, this.ql))
+    : null;
+  const withCheck = [...writeCheckPolicies(applicable, { keepOwnershipFloor: !floorReplaced }), ...(ownerCheckTerm ? [ownerCheckTerm] : [])];
   if (withCheck.length === 0) return null;
   // [ADR-0105 D11 / commit 1d73d45c1] Stage the app-resolved membership sets on THIS
   // context before the `check` clause compiles — the same staging the read

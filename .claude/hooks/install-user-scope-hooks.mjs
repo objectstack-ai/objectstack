@@ -7,8 +7,8 @@
  * with every `$CLAUDE_PROJECT_DIR` resolved to this checkout's absolute path.
  *
  *   node .claude/hooks/install-user-scope-hooks.mjs                     # ~/.claude/settings.json
- *   node .claude/hooks/install-user-scope-hooks.mjs --settings <path>   # another settings file
- *   node .claude/hooks/install-user-scope-hooks.mjs --checkout <dir>    # another primary checkout
+ *   node .claude/hooks/install-user-scope-hooks.mjs --settings <path>   # another settings file (or --settings=<path>)
+ *   node .claude/hooks/install-user-scope-hooks.mjs --checkout <dir>    # another primary checkout (or --checkout=<dir>)
  *   node .claude/hooks/install-user-scope-hooks.mjs --dry-run           # say what would change
  *   node .claude/hooks/install-user-scope-hooks.mjs --self-test         # verify the installer
  *
@@ -84,9 +84,11 @@
  *   0  the target holds exactly the projected roster, event by event (written now, or already).
  *   1  FINDING -- after the write the target does not hold exactly the projection; the line
  *      names the events whose owned commands differ.
- *   2  REFUSED -- the checkout or its roster cannot be projected. Nothing was written.
+ *   2  REFUSED -- the checkout or its roster cannot be projected, or an argument is not one
+ *      this script reads (`parseArgv`). Nothing was written.
  *   3  PREREQUISITE NOT MET -- the target exists but cannot be read, parsed, or carries a
- *      `hooks` of a shape this script will not rewrite. Nothing was written.
+ *      `hooks` of a shape this script will not rewrite; or a path flag has no value.
+ *      Nothing was written.
  *
  * Needs node and git; the self-test also runs the projected guards, so it needs bash.
  * Self-test (no network, no build): .claude/hooks/install-user-scope-hooks.selftest.sh
@@ -137,14 +139,51 @@ export function defaultSettingsPath(home = homedir()) {
   return join(home, '.claude', 'settings.json');
 }
 
-/** Pure apart from `process.cwd()`, which a relative path argument is relative to. */
+/**
+ * The flags `parseArgv` reads: a path flag maps to its result key; a boolean flag (`--dry-run`,
+ * `--self-test`) takes no value. `PATH_FLAGS` is read only through its OWN keys: a plain object
+ * inherits `Object.prototype`, so an indexed lookup would answer a bare `constructor`,
+ * `toString` or `__proto__` with an inherited member and read it as a path flag.
+ */
+const PATH_FLAGS = Object.freeze({ '--settings': 'settingsPath', '--checkout': 'checkout' });
+const BOOLEAN_FLAGS = Object.freeze(['--dry-run', '--self-test']);
+
+/**
+ * Pure apart from `process.cwd()`, which a relative path argument is relative to.
+ *
+ * A path flag is read in both spellings, `--settings PATH` and `--settings=PATH`. Any other
+ * argument -- an unknown flag, a stray positional, a path flag given twice -- is refused with
+ * `code: EXIT_REFUSED` before anything is written: a flag this parser skipped would leave the
+ * run aimed at the user-scope default, the file the caller most likely meant to spare. A path
+ * flag with no value is refused with `code: EXIT_PREREQUISITE_NOT_MET`, never defaulted.
+ */
 export function parseArgv(argv, home = homedir()) {
-  const out = { ok: true, settingsPath: defaultSettingsPath(home), checkout: OWN_CHECKOUT, dryRun: argv.includes('--dry-run') };
-  for (const [flag, key] of [['--settings', 'settingsPath'], ['--checkout', 'checkout']]) {
-    const at = argv.indexOf(flag);
-    if (at === -1) continue;
-    const value = argv[at + 1];
-    if (value === undefined || value.startsWith('--')) return { ok: false, reason: `\`${flag}\` needs a path argument` };
+  const out = { ok: true, settingsPath: defaultSettingsPath(home), checkout: OWN_CHECKOUT, dryRun: false };
+  const seen = new Set();
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (BOOLEAN_FLAGS.includes(arg)) {
+      if (arg === '--dry-run') out.dryRun = true;
+      continue;
+    }
+    const eq = arg.indexOf('=');
+    const flag = arg.startsWith('--') && eq !== -1 ? arg.slice(0, eq) : arg;
+    const key = Object.hasOwn(PATH_FLAGS, flag) ? PATH_FLAGS[flag] : undefined;
+    if (key === undefined) {
+      return { ok: false, code: EXIT_REFUSED, reason: `unknown argument \`${arg}\` (known: ${[...Object.keys(PATH_FLAGS), ...BOOLEAN_FLAGS].join(', ')})` };
+    }
+    if (seen.has(flag)) return { ok: false, code: EXIT_REFUSED, reason: `\`${flag}\` is given more than once` };
+    seen.add(flag);
+    let value;
+    if (flag === arg) {
+      value = argv[i + 1];
+      i++;
+    } else {
+      value = arg.slice(eq + 1);
+    }
+    if (value === undefined || value === '' || value.startsWith('--')) {
+      return { ok: false, code: EXIT_PREREQUISITE_NOT_MET, reason: `\`${flag}\` needs a path argument` };
+    }
     out[key] = resolve(process.cwd(), value);
   }
   return out;
@@ -382,10 +421,14 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'install — on a real filesystem': 13,
   'install — refusals write nothing': 7,
   'the shipped roster — resolves, and refuses through the projection': 7,
-  'parseArgv': 4,
+  'the entrypoint — argv names the file written, or nothing is': 5,
+  'parseArgv': 9,
 });
 
-const SELF_TEST_BATTERY_FLOOR = 9;
+const SELF_TEST_BATTERY_FLOOR = 10;
+
+/** Names a plain object inherits from `Object.prototype`; `parseArgv` must refuse each bare. */
+const INHERITED_NAMES = Object.freeze(['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', '__proto__']);
 
 const UNATTRIBUTED_BATTERY = '(no battery open)';
 
@@ -569,6 +612,44 @@ function selfTest() {
     const linkedRun = install({ settingsPath: linkedTarget, checkout: linked });
     assert('a linked worktree as the checkout is refused (exit 2), no file', [linkedRun.code, existsSync(linkedTarget)], [EXIT_REFUSED, false]);
 
+    // ── The entrypoint: the file argv names is the file written ─────────────
+    // Run as a child with HOME pointed at a scratch directory, so a flag the parser skipped
+    // shows up as a write to the user-scope default instead of to the named target.
+    battery('the entrypoint — argv names the file written, or nothing is');
+    // Every child gets a HOME of its own, so no case reads a write an earlier one left.
+    let fakeHome = null;
+    let homeSettings = null;
+    const run = (...args) => {
+      fakeHome = mkdtempSync(join(scratch, 'entrypoint-home-'));
+      homeSettings = defaultSettingsPath(fakeHome);
+      return spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { env: { ...process.env, HOME: fakeHome }, encoding: 'utf8' }).status;
+    };
+    const eqTarget = join(scratch, 'eq.json');
+    assert(
+      '--settings=PATH writes PATH and leaves the user scope alone (exit 0)',
+      [run(`--settings=${eqTarget}`, `--checkout=${co}`), existsSync(eqTarget), existsSync(homeSettings)],
+      [EXIT_OK, true, false],
+    );
+    const spaceTarget = join(scratch, 'space.json');
+    assert(
+      '--settings PATH writes PATH and leaves the user scope alone (exit 0)',
+      [run('--settings', spaceTarget, '--checkout', co), existsSync(spaceTarget), existsSync(homeSettings)],
+      [EXIT_OK, true, false],
+    );
+    const unknownTarget = join(scratch, 'unknown.json');
+    assert(
+      'an unknown flag is refused (exit 2) and nothing is written anywhere',
+      [run('--settings', unknownTarget, '--checkout', co, '--bogus'), existsSync(unknownTarget), existsSync(homeSettings)],
+      [EXIT_REFUSED, false, false],
+    );
+    assert('an unknown flag alone is refused (exit 2), the user scope untouched', [run('--checkout', co, '--setings=x.json'), existsSync(homeSettings)], [EXIT_REFUSED, false]);
+    const inheritedTarget = join(scratch, 'inherited.json');
+    assert(
+      'a bare `constructor` is refused (exit 2) and nothing is written anywhere',
+      [run('--checkout', co, 'constructor', inheritedTarget), existsSync(inheritedTarget), existsSync(homeSettings)],
+      [EXIT_REFUSED, false, false],
+    );
+
     // ── The shipped roster, end to end ──────────────────────────────────────
     battery('the shipped roster — resolves, and refuses through the projection');
     const shipped = projectHooks(JSON.parse(readFileSync(join(OWN_CHECKOUT, '.claude', 'settings.json'), 'utf8')), OWN_CHECKOUT);
@@ -625,6 +706,19 @@ function selfTest() {
     '/r/co',
   ]);
   assert('a flag with no value is refused, not defaulted', [parseArgv(['--settings'], '/home/u').ok, parseArgv(['--checkout', '--dry-run'], '/home/u').ok], [false, false]);
+  assert('--settings=PATH and --checkout=DIR read the same as the spaced spelling', parseArgv(['--settings=/r/.claude/settings.json', '--checkout=/r/co'], '/home/u'), parseArgv(['--settings', '/r/.claude/settings.json', '--checkout', '/r/co'], '/home/u'));
+  assert('--settings= with an empty value is refused, not defaulted', [parseArgv(['--settings='], '/home/u').ok, parseArgv(['--settings='], '/home/u').code], [false, EXIT_PREREQUISITE_NOT_MET]);
+  assert(
+    'an unknown flag, a stray positional and a repeated flag are each refused with exit 2',
+    [['--bogus'], ['--dry-run=1'], ['stray'], ['--settings', '/a', '--settings=/b']].map((argv) => [parseArgv(argv, '/home/u').ok, parseArgv(argv, '/home/u').code]),
+    [[false, EXIT_REFUSED], [false, EXIT_REFUSED], [false, EXIT_REFUSED], [false, EXIT_REFUSED]],
+  );
+  assert('--dry-run is read, and is false without it', [parseArgv(['--dry-run'], '/home/u').dryRun, parseArgv([], '/home/u').dryRun], [true, false]);
+  assert(
+    'a bare argument named after an Object.prototype member is refused with exit 2, not read as a path flag',
+    INHERITED_NAMES.map((name) => [name, parseArgv([name, '/x'], '/home/u').code, parseArgv([name], '/home/u').code]),
+    INHERITED_NAMES.map((name) => [name, EXIT_REFUSED, EXIT_REFUSED]),
+  );
 
   // ── The floor ─────────────────────────────────────────────────────────────
   const floorFailure = (message) => cases.push({ name: message, ok: false, actual: 'did not run', expected: 'runs' });
@@ -668,8 +762,8 @@ if (isEntrypoint(import.meta.url)) {
   }
   const args = parseArgv(argv);
   if (!args.ok) {
-    console.error(`${NAME}: PREREQUISITE NOT MET — ${args.reason}. Nothing was written.`);
-    process.exit(EXIT_PREREQUISITE_NOT_MET);
+    console.error(`${NAME}: ${args.code === EXIT_REFUSED ? 'REFUSED' : 'PREREQUISITE NOT MET'} — ${args.reason}. Nothing was written.`);
+    process.exit(args.code);
   }
   const { code, lines } = install(args);
   for (const line of lines) (code === EXIT_OK ? console.log : console.error)(line);

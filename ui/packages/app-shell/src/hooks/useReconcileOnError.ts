@@ -25,6 +25,12 @@ export const STOP_RECONCILE_DELAYS_MS: readonly number[] = [0, 2_000, 5_000, 10_
  * blindly retrying" wiring, used by every chat surface (AiChatPage and the
  * console floating chatbot) so the behaviour is identical.
  *
+ * objectstack#40245 — with live rounds the stream can drop while the answer is
+ * being written; the server finishes that round and stores it afterwards. So
+ * when the first look after an error finds no answer, the banner shows and the
+ * same looks a Stop runs go on for the turn the stored thread ends on: its
+ * answer, once stored, replaces the banner.
+ *
  * The agent runtime persists the final assistant reply BEFORE it streams it
  * (framework `service-ai`), so a network drop AFTER the turn completed leaves a
  * complete reply server-side while the client only sees a stream error. On
@@ -78,8 +84,55 @@ export function useReconcileOnError(opts: {
   const [errorSuppressed, setErrorSuppressed] = useState(false);
   const setMessagesRef = useRef<((m: unknown[]) => void) | undefined>(undefined);
 
+  // objectstack#40046 — the looks after a Stop, and (#40245) after a dropped
+  // stream. One run at a time: each Stop, error, send, conversation switch or
+  // unmount bumps the run, and a look belonging to an older run applies nothing
+  // and schedules nothing.
+  const busyRef = useRef(false);
+  const lookRunRef = useRef(0);
+  const lookTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const endLooking = useCallback(() => {
+    lookRunRef.current += 1;
+    if (lookTimerRef.current !== undefined) clearTimeout(lookTimerRef.current);
+    lookTimerRef.current = undefined;
+  }, []);
+
+  /** Look for `turnId`'s stored answer from look number `from` on, and show it once it is there. */
+  const lookForAnswer = useCallback(
+    (aiBase: string, conversation: string, turnId: string, from: number, onShown?: () => void) => {
+      endLooking();
+      const run = lookRunRef.current;
+      const schedule = (attempt: number): void => {
+        const delay = STOP_RECONCILE_DELAYS_MS[attempt];
+        if (delay === undefined) return;
+        if (delay > 0) lookTimerRef.current = setTimeout(() => void look(attempt), delay);
+        else void look(attempt);
+      };
+      const look = async (attempt: number): Promise<void> => {
+        lookTimerRef.current = undefined;
+        if (run !== lookRunRef.current || busyRef.current) return;
+        try {
+          const ui = toUIMessages((await fetchConversation(aiBase, conversation))?.messages);
+          if (run !== lookRunRef.current || busyRef.current) return;
+          if (isStoredAnswerOfTurn(ui, turnId) && setMessagesRef.current) {
+            setMessagesRef.current(ui);
+            onShown?.();
+            return;
+          }
+        } catch {
+          /* not there yet as far as we can tell: look again */
+        }
+        if (run === lookRunRef.current) schedule(attempt + 1);
+      };
+      schedule(from);
+    },
+    [endLooking],
+  );
+
   const handleChatError = useCallback(
     async (_err: Error) => {
+      endLooking();
+      const run = lookRunRef.current;
       // A request rejected BEFORE any reply streamed (429 rate-limit, 5xx, or a
       // network failure — tagged `notSent` by sendAwareFetch) never reached the
       // server: there is no completed turn to reconcile and NOTHING to suppress.
@@ -109,72 +162,44 @@ export function useReconcileOnError(opts: {
           setErrorSuppressed(true);
           return;
         }
+        // The turn has no answer yet: the server may still be finishing it.
+        const turnId = ui[ui.length - 1]?.turnId;
+        if (turnId && run === lookRunRef.current) {
+          lookForAnswer(aiBase, conversationId, turnId, 1, () => setErrorSuppressed(true));
+        }
       } catch {
         /* fall through to the normal error banner */
       }
       setErrorSuppressed(false);
     },
-    [conversationId, chatApi],
+    [conversationId, chatApi, endLooking, lookForAnswer],
   );
-
-  // objectstack#40046 — the looks after a Stop. One run at a time: each Stop,
-  // send, conversation switch or unmount bumps the run, and a look belonging
-  // to an older run applies nothing and schedules nothing.
-  const busyRef = useRef(false);
-  const stopRunRef = useRef(0);
-  const stopTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const endStopReconcile = useCallback(() => {
-    stopRunRef.current += 1;
-    if (stopTimerRef.current !== undefined) clearTimeout(stopTimerRef.current);
-    stopTimerRef.current = undefined;
-  }, []);
 
   const handleChatStop = useCallback(
     ({ turnId }: { turnId: string | null }) => {
-      endStopReconcile();
+      endLooking();
       const aiBase = chatApi?.replace(/\/agents\/[^/]+\/chat$/, '');
       if (!turnId || !conversationId || !aiBase) return;
-      const run = stopRunRef.current;
-      const look = async (attempt: number): Promise<void> => {
-        stopTimerRef.current = undefined;
-        if (run !== stopRunRef.current || busyRef.current) return;
-        try {
-          const ui = toUIMessages((await fetchConversation(aiBase, conversationId))?.messages);
-          if (run !== stopRunRef.current || busyRef.current) return;
-          if (isStoredAnswerOfTurn(ui, turnId) && setMessagesRef.current) {
-            setMessagesRef.current(ui);
-            return;
-          }
-        } catch {
-          /* not there yet as far as we can tell: look again */
-        }
-        if (run !== stopRunRef.current) return;
-        const next = attempt + 1;
-        if (next >= STOP_RECONCILE_DELAYS_MS.length) return;
-        stopTimerRef.current = setTimeout(() => void look(next), STOP_RECONCILE_DELAYS_MS[next]);
-      };
-      const first = STOP_RECONCILE_DELAYS_MS[0] ?? 0;
-      if (first > 0) stopTimerRef.current = setTimeout(() => void look(0), first);
-      else void look(0);
+      lookForAnswer(aiBase, conversationId, turnId, 0);
     },
-    [conversationId, chatApi, endStopReconcile],
+    [conversationId, chatApi, endLooking, lookForAnswer],
   );
 
   // A conversation switch or an unmount ends the looking. Refs only, so the
   // effect keys on the conversation and never on a callback's identity.
   useEffect(
     () => () => {
-      stopRunRef.current += 1;
-      if (stopTimerRef.current !== undefined) clearTimeout(stopTimerRef.current);
-      stopTimerRef.current = undefined;
+      lookRunRef.current += 1;
+      if (lookTimerRef.current !== undefined) clearTimeout(lookTimerRef.current);
+      lookTimerRef.current = undefined;
     },
     [conversationId, chatApi],
   );
 
   const resetSuppression = useCallback(() => {
     setErrorSuppressed(false);
-    endStopReconcile();
-  }, [endStopReconcile]);
+    endLooking();
+  }, [endLooking]);
 
   return { errorSuppressed, handleChatError, setMessagesRef, handleChatStop, busyRef, resetSuppression };
 }

@@ -1138,6 +1138,11 @@ describe('the approval part\'s lock answers `lockSource` exactly as the single l
 
             expect(composite).toEqual({ requests: [], lock: single });
             expect(single).not.toHaveProperty('requestId');
+            // [#38841] The same on the RAW composite body: the parse above strips
+            // unknown keys, so a field the composite served and the door did not
+            // would pass there unseen.
+            expect(page.body.data.approvals).toEqual({ requests: [], lock: single });
+            if (page.body.data.approvals.lock) expect(page.body.data.approvals.lock).not.toHaveProperty('requestId');
             expect(approvals.getRecordLock.mock.calls).toEqual([['account', 'a1', CTX], ['account', 'a1', CTX]]);
         });
     }

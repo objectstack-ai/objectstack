@@ -40,6 +40,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { registerSettingsRoutes } from './settings-routes.js';
+import { registerBrandingLogoDoor } from './branding-logo-door.js';
 import { SETTINGS_ROUTE_LEDGER } from './settings-route-ledger.js';
 
 /** Minimal IHttpServer mock that records registrations. */
@@ -67,6 +68,8 @@ function createMockServer() {
 function enumerateSettingsRoutes(): Set<string> {
   const server = createMockServer();
   registerSettingsRoutes(server as any, {} as any, {});
+  // The plugin mounts the anonymous branding logo door beside the family.
+  registerBrandingLogoDoor(server as any, {} as any);
   const keys = new Set<string>();
   for (const verb of ['get', 'post', 'put', 'patch', 'delete'] as const) {
     for (const call of server[verb].mock.calls) {

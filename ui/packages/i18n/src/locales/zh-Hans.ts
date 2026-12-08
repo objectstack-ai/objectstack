@@ -366,6 +366,14 @@ const zh = {
       enlarge: '放大 {{name}}',
       preview: '图片预览',
       cropPreview: '图片裁剪预览',
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "裁剪与旋转图片",
+      cropDescription: "拖动高亮框调整裁剪位置。点击旋转按钮可将图片每次旋转 90°。",
+      cropLoading: "正在加载图片…",
+      cropSize: "裁剪：{{width}} × {{height}} 像素",
+      cropRotation: "旋转：{{degrees}}°",
+      cropRotate: "旋转 90°",
+      cropApply: "应用裁剪",
       previous: '上一张',
       next: '下一张',
       counter: '{{current}} / {{total}}',
@@ -4030,6 +4038,32 @@ const zh = {
       allApps: '全部应用',
       empty: '管理员还没有为你开通应用',
     },
+    // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
+    startWizard: {
+      title: '你想先用来做什么？',
+      subtitle: '装一个现成的场景应用，带示例数据，马上就能试用。',
+      subtitleNoScenarios: '新建一个空白应用，或者从应用市场安装。',
+      collapse: '收起',
+      expand: '展开',
+      hide: '不再显示',
+      collapsedTitle: '开始向导',
+      collapsedHint: '装一个带示例数据的场景应用，或者添加应用。',
+      collapsedHintNoScenarios: '新建一个空白应用，或者从应用市场安装。',
+      sampleData: '含示例数据',
+      contents: '{{count}} 个对象 · 含示例数据',
+      contents_one: '{{count}} 个对象 · 含示例数据',
+      contents_other: '{{count}} 个对象 · 含示例数据',
+      noLanguage: '暂不支持你的语言',
+      install: '安装并打开',
+      installing: '正在安装…',
+      failed: '{{name}} 没有装上：{{reason}}',
+      openListing: '去应用市场查看',
+      otherWays: '或者用其他方式开始',
+      setup: '到系统设置完成组织的初始设置',
+    },
+    allApps: {
+      platform: '平台',
+    },
     ask: {
       placeholder: '问问你的数据，或让 AI 帮你做事…',
       send: '提问',
@@ -4092,6 +4126,10 @@ const zh = {
       title: '从模板开始',
       marketplaceDisabled: '本运行时未配置应用市场，因此这里没有可安装的模板。',
     },
+    marketplace: {
+      install: '从应用市场安装',
+      disabled: '本运行时未配置应用市场，因此这里没有可安装的应用。',
+    },
     open: '打开',
     loading: '加载中…',
     welcome: '用 AI 搭建你的业务系统',
@@ -4099,7 +4137,7 @@ const zh = {
     welcomeAdminDescriptionNoAi: '从左侧的「管理」菜单创建你的第一个应用。',
     noAppsTitle: '还没有应用',
     noAppsDescription: '系统正在准备中——管理员共享给你的应用会显示在这里。',
-    noAppsAddDescription: '搭建你的第一个应用，或者从模板、应用市场开始。',
+    noAppsAddDescription: '搭建你的第一个应用，或者从应用市场安装。',
     askAI: '问 AI',
     recoveryReminder: {
       message: '建议设置一个备用密码，这样即使单点登录不可用，你仍能直接登录。',
@@ -4659,6 +4697,11 @@ const zh = {
       accountDescription: '界面以及发给您的通知和消息所使用的语言，在任何地方登录都生效。',
       browserTitle: '本浏览器',
       browserDescription: '只保存在这个浏览器里，其他浏览器或设备各自保存。',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: '登录后进入',
+      landingDescription: '登录这个组织后从哪里开始。管理员指定的默认应用优先。',
+      landingWorkbench: '工作台',
+      landingLastApp: '上次使用的应用',
     },
   },
   organizations: {
@@ -6242,6 +6285,16 @@ const zh = {
     insecureBody: "此服务器的地址是 {{address}}。移动应用会通过它登录，因此它必须使用 HTTPS，此处不显示二维码。请让此服务器通过 HTTPS 提供服务，将 {{setting}} 设为它的 https:// 地址（例如 {{example}}），然后重启服务器。",
     unpublishedTitle: "此服务器未公布其公开地址",
     unpublishedBody: "不显示二维码：此服务器尚未向移动应用提供其公开地址。请将服务器升级到支持此功能的版本。",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "站内",
+    email: "邮件",
+    sms: "短信",
+    push: "推送",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "通知设置",

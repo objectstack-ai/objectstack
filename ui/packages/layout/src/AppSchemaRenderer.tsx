@@ -20,7 +20,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Layers } from 'lucide-react';
 import {
   Sidebar,
@@ -57,6 +57,7 @@ import {
   type CapabilityChecker,
   type DocTargetChecker,
 } from './NavigationRenderer';
+import { NavTargetLink } from './NavTargetLink';
 
 /**
  * The classes this file's sidebar group label carries so that, once the
@@ -380,9 +381,10 @@ function MobileBottomNav({
             {content}
           </a>
         ) : (
-          <Link key={item.id} to={href} className={className}>
+          // A server path draws a plain link, a full-page load in this tab, as the sidebar row does (objectstack#40204).
+          <NavTargetLink key={item.id} to={href} className={className}>
             {content}
-          </Link>
+          </NavTargetLink>
         );
       })}
     </div>

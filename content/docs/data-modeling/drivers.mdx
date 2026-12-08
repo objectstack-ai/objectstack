@@ -74,7 +74,7 @@ libSQL data stayed untouched. Pass the token with `--database-auth-token`
 | Driver | npm package | Class | Explicit `OS_DATABASE_DRIVER` value |
 | :--- | :--- | :--- | :--- |
 | **PostgreSQL** | `@objectstack/driver-sql` (peer: `pg`) | `SqlDriver` | `postgres` \| `postgresql` \| `pg` |
-| **MySQL** | `@objectstack/driver-sql` (peer: `mysql2`) | `SqlDriver` | `mysql` \| `mysql2` (supported, with three dialect caveats — see [below](#mysql-dialect-caveats)) |
+| **MySQL** | `@objectstack/driver-sql` (peer: `mysql2`) | `SqlDriver` | `mysql` \| `mysql2` (supported, with four dialect caveats — see [below](#mysql-dialect-caveats)) |
 | **SQLite** | `@objectstack/driver-sql` (peer: `better-sqlite3`) | `SqlDriver` | `sqlite` \| `sql` |
 | **SQLite (WASM)** | `@objectstack/driver-sqlite-wasm` | `SqliteWasmDriver` | `sqlite-wasm` \| `wasm-sqlite` \| `wasm` |
 | **MongoDB** | `@objectstack/driver-mongodb` | `MongoDBDriver` | `mongodb` (single-tenant only — see [below](#multi-tenancy-not-supported)) |
@@ -401,9 +401,9 @@ connect-timeout defaults, the same tenant scoping.
 
 ### MySQL dialect caveats
 
-Three behaviours genuinely differ, and each is a limit of the dialect rather than
+Four behaviours genuinely differ, and each is a limit of the dialect rather than
 of this driver. None of them is a defect, none has an in-dialect fix planned, and
-two of the three have **no workaround at all** except running the object — or the
+three of the four have **no workaround at all** except running the object — or the
 platform — on SQLite/PostgreSQL. They are listed here rather than left to a boot
 log because they are worth knowing *before* you choose MySQL, not after.
 
@@ -411,6 +411,7 @@ log because they are worth knowing *before* you choose MySQL, not after.
 | :--- | :--- | :--- |
 | [`upsert` cannot honour a conflict target](#upsert-conflict-targets-the-target-mysql-cannot-honour) | `ON DUPLICATE KEY UPDATE` carries no target, so a merge can land on a UNIQUE key you never named. The driver refuses the call rather than let it. | Keep one UNIQUE key per table, or run the object on SQLite/PostgreSQL. |
 | [Two platform tables' runtime uniqueness indexes cannot be built](#uniqueness-indexes-mysql-cannot-build) | Database enforcement of two platform integrity guarantees. The weaker index stays in force and every boot logs an `error`. | None in-dialect. Run the platform on SQLite/PostgreSQL for the guarantee. |
+| [Two concurrent creates of one metadata name can both land](#concurrent-metadata-creates-of-one-name) | The store's per-name write lock. Two writers creating the same metadata item at the same moment, one as a draft and one published, can each store a row. | None in-dialect. Run the platform on SQLite/PostgreSQL for the guarantee. |
 | [A unique violation does not name the column](#the-conflicting-column-is-not-named) | The conflicting **field** in import errors and form-field conflict messages. The `409 UNIQUE_VIOLATION` itself is unaffected. | None. The message falls back to generic copy. |
 
 ### `upsert` conflict targets: the target MySQL cannot honour
@@ -535,6 +536,31 @@ by the database, run the platform on SQLite or PostgreSQL. On MySQL, treat the
 boot's `[metadata-protocol] this database cannot build …` lines as expected
 rather than as a failure, and run the duplicate-listing query each one prints to
 find out whether the gap has actually been hit in your data.
+</Callout>
+
+### Concurrent metadata creates of one name
+
+Creating a metadata item (`createOnly`: "refuse if this name already exists")
+checks for an existing row of that name in **either** lifecycle, draft or
+published, and then writes. On PostgreSQL every writer of one name first takes a
+transaction-scoped advisory lock on it, so a second writer waits for the first to
+commit, then sees its row and is refused with the usual `409 METADATA_CONFLICT`.
+SQLite serializes writers in the database file, so the question never arises.
+
+MySQL has no lock of that kind: `GET_LOCK` belongs to the connection rather than
+the transaction, and on a pooled connection it would outlive the write. So on
+MySQL no lock is taken, and two creates of one name that run at the same moment,
+one saving a draft and one publishing, can both pass the check and both land. The
+item then has a draft and a published row that were each meant to be its first.
+No unique index can refuse it, because a draft beside its published row is the
+ordinary edit flow.
+
+<Callout type="warn">
+**There is no in-dialect fix**, and none is planned. If you need concurrent
+creates of one name refused by the store, run the platform on SQLite or
+PostgreSQL. On MySQL the window is two writers creating the same name within
+the same moment; a create that runs after another has committed is still
+refused as usual.
 </Callout>
 
 ### The conflicting column is not named

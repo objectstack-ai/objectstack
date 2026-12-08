@@ -329,6 +329,14 @@ const ko = {
       enlarge: "{{name}} 확대",
       preview: "이미지 미리보기",
       cropPreview: "이미지 자르기 미리보기",
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "이미지 자르기 및 회전",
+      cropDescription: "강조 표시된 상자를 끌어 자를 위치를 조정하세요. 회전 버튼으로 이미지를 90°씩 회전할 수 있습니다.",
+      cropLoading: "이미지 불러오는 중…",
+      cropSize: "자르기: {{width}} × {{height}} px",
+      cropRotation: "회전: {{degrees}}°",
+      cropRotate: "90° 회전",
+      cropApply: "자르기 적용",
       previous: "이전 이미지",
       next: "다음 이미지",
       counter: "{{current}} / {{total}}",
@@ -3893,6 +3901,32 @@ const ko = {
       allApps: '모든 앱',
       empty: '아직 사용할 수 있는 앱이 설정되지 않았습니다',
     },
+    // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
+    startWizard: {
+      title: '먼저 무엇을 하시겠어요?',
+      subtitle: '샘플 데이터가 포함된 앱을 설치하고 바로 사용해 보세요.',
+      subtitleNoScenarios: '빈 앱을 만들거나 앱 마켓플레이스에서 설치하세요.',
+      collapse: '접기',
+      expand: '펼치기',
+      hide: '다시 표시하지 않음',
+      collapsedTitle: '시작 마법사',
+      collapsedHint: '샘플 데이터가 포함된 시나리오 앱을 설치하거나 앱을 추가하세요.',
+      collapsedHintNoScenarios: '빈 앱을 만들거나 앱 마켓플레이스에서 설치하세요.',
+      sampleData: '샘플 데이터 포함',
+      contents: '개체 {{count}}개 · 샘플 데이터 포함',
+      contents_one: '개체 {{count}}개 · 샘플 데이터 포함',
+      contents_other: '개체 {{count}}개 · 샘플 데이터 포함',
+      noLanguage: '아직 사용자 언어를 지원하지 않습니다',
+      install: '설치하고 열기',
+      installing: '설치 중…',
+      failed: '{{name}}을(를) 설치하지 못했습니다: {{reason}}',
+      openListing: '앱 마켓플레이스에서 보기',
+      otherWays: '다른 방법으로 시작',
+      setup: '시스템 설정에서 조직 초기 설정 완료하기',
+    },
+    allApps: {
+      platform: "플랫폼",
+    },
     ask: {
       placeholder: '데이터에 대해 묻거나 AI에게 일을 맡겨 보세요…',
       send: '질문하기',
@@ -3912,11 +3946,15 @@ const ko = {
       title: "템플릿으로 시작",
       marketplaceDisabled: "이 런타임에는 앱 마켓플레이스가 구성되어 있지 않아 여기에서 설치할 템플릿이 없습니다.",
     },
+    marketplace: {
+      install: "앱 마켓플레이스에서 설치",
+      disabled: "이 런타임에는 앱 마켓플레이스가 구성되어 있지 않아 여기에서 설치할 앱이 없습니다.",
+    },
     welcomeAdminDescriptionNoBuild: "왼쪽 관리 메뉴에서 첫 애플리케이션을 설정하세요. 데이터가 쌓이면 AI 어시스턴트가 살펴보는 것을 도와줍니다.",
     welcomeAdminDescriptionNoAi: "왼쪽 관리 메뉴에서 첫 애플리케이션을 설정하세요.",
     noAppsTitle: "아직 애플리케이션이 없습니다",
     noAppsDescription: "시스템을 준비하고 있습니다 — 관리자가 공유한 앱이 여기에 표시됩니다.",
-    noAppsAddDescription: "첫 앱을 만들거나, 템플릿이나 앱 마켓플레이스에서 시작하세요.",
+    noAppsAddDescription: "첫 앱을 만들거나 앱 마켓플레이스에서 설치하세요.",
     askAI: "AI에게 질문",
     recoveryReminder: {
       message: "싱글 사인온을 사용할 수 없을 때도 로그인할 수 있도록 복구 비밀번호를 설정하세요.",
@@ -4308,6 +4346,11 @@ const ko = {
       accountDescription: '화면 표시 언어이자 회원님에게 발송되는 알림과 메시지에 사용되는 언어입니다. 어디서 로그인하든 적용됩니다.',
       browserTitle: '이 브라우저',
       browserDescription: '이 브라우저에만 저장됩니다. 다른 브라우저나 기기는 각자의 설정을 사용합니다.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: '로그인 후 시작 화면',
+      landingDescription: '이 조직에 로그인한 뒤 처음 열리는 곳입니다. 관리자가 지정한 기본 앱이 우선합니다.',
+      landingWorkbench: '워크벤치',
+      landingLastApp: '마지막으로 사용한 앱',
     },
   },
   report: {
@@ -6194,6 +6237,16 @@ const ko = {
     insecureBody: "이 서버의 주소는 {{address}}입니다. 모바일 앱은 이 주소로 로그인하므로 HTTPS를 사용해야 하며, 코드를 표시하지 않습니다. 서버를 HTTPS로 제공하고 {{setting}}을(를) https:// 주소(예: {{example}})로 설정한 뒤 서버를 다시 시작하세요.",
     unpublishedTitle: "이 서버는 공개 주소를 게시하지 않습니다",
     unpublishedBody: "코드를 표시하지 않습니다. 이 서버는 아직 모바일 앱에 공개 주소를 제공하지 않습니다. 이를 지원하는 버전으로 서버를 업데이트하세요.",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "앱 내",
+    email: "이메일",
+    sms: "SMS",
+    push: "푸시",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "알림 설정",

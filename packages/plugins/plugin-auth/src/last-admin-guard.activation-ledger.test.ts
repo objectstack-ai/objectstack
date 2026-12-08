@@ -11,6 +11,10 @@
  * `last-admin-guard.re-pricing.test.ts`); these are the ledger half's own
  * edges, on a real ObjectQL engine over better-sqlite3 `:memory:`, so the
  * engine dispatches the hooks and the store decides how booleans come back.
+ *
+ * The platform-admin verdict the ledger halves answer to (#33082) is asked by
+ * the two grant halves as well (#40107); their pins are the last block here,
+ * on the same harness.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -337,5 +341,125 @@ describe('[ADR-0131 D3/D4] the emptied-not-fresh diagnosis reads the catalog and
     const engine = await boot();
     await engine.insert('sys_user', { id: 'usr_first', name: 'usr_first', email: 'f@corp.example', banned: false }, SYSTEM);
     await expect(engine.update('sys_user', { id: 'usr_first', banned: true }, SYSTEM)).resolves.toBeDefined();
+  });
+});
+
+// [#40107] The grant halves answer to the PLATFORM-admin population too, as the
+// ledger halves do (#33082): under `single` with no configured platform owner,
+// an organization owner can sign in but cannot assign `admin_full_access` back
+// or enter Studio, so ending the last platform admin's grant leaves nobody who
+// can undo it. Unlike a switch-off, a grant write ends only its own row's
+// standing, so a second unbanned holder is a way back.
+describe('[#40107] the grant halves — the last platform admin\'s admin_full_access grant', () => {
+  const GRANT = 'ups_usr_admin';
+  const PAST = () => new Date(Date.now() - 86_400_000).toISOString();
+  const revoke = (engine: ObjectQL, id = GRANT) => engine.delete('sys_user_permission_set', { where: { id }, ...SYSTEM });
+  const edit = (engine: ObjectQL, patch: Record<string, unknown>) =>
+    engine.update('sys_user_permission_set', { id: GRANT, ...patch }, SYSTEM);
+  const readGrant = async (engine: ObjectQL, id = GRANT) =>
+    (await engine.findOne('sys_user_permission_set', { where: { id } }, SYSTEM)) as Record<string, unknown> | null;
+  const DENIED = { code: 'PERMISSION_DENIED', status: 403, object: 'sys_user_permission_set' };
+
+  /** The stock single shape the card measured: the last grant holder also owns the Default Organization. */
+  async function ownerAdmin(): Promise<ObjectQL> {
+    const engine = await boot();
+    await seedGrantAdmin(engine);
+    await engine.insert('sys_member', { id: 'mem_admin', user_id: 'usr_admin', organization_id: DEFAULT_ORG, role: 'owner' }, SYSTEM);
+    return engine;
+  }
+
+  it('deleting the last grant is refused while the admin still owns the Default Organization', async () => {
+    const engine = await ownerAdmin();
+    await expect(revoke(engine)).rejects.toMatchObject(DENIED);
+    expect(await readGrant(engine)).toMatchObject({ user_id: 'usr_admin', permission_set: ADMIN_FULL_ACCESS });
+  });
+
+  it('…and while ANOTHER user owns an organization', async () => {
+    const engine = await boot();
+    await seedGrantAdmin(engine);
+    await engine.insert('sys_user', { id: 'usr_owner', name: 'usr_owner', email: 'o@corp.example', banned: false }, SYSTEM);
+    await engine.insert('sys_member', { id: 'mem_owner', user_id: 'usr_owner', organization_id: DEFAULT_ORG, role: 'owner' }, SYSTEM);
+    await expect(revoke(engine)).rejects.toMatchObject(DENIED);
+    expect(await readGrant(engine)).toBeTruthy();
+  });
+
+  it('a predicate (multi) delete sweeping the grant is refused the same way', async () => {
+    const engine = await ownerAdmin();
+    await expect(
+      engine.delete('sys_user_permission_set', { where: { permission_set: ADMIN_FULL_ACCESS }, multi: true, ...SYSTEM }),
+    ).rejects.toMatchObject(DENIED);
+    expect(await readGrant(engine)).toBeTruthy();
+  });
+
+  it('every edit that stops the grant counting is refused: expired, re-pointed, re-scoped, re-homed onto a banned user', async () => {
+    const engine = await ownerAdmin();
+    await engine.insert('sys_user', { id: 'usr_banned', name: 'usr_banned', email: 'b@corp.example', banned: true }, SYSTEM);
+    const edits: Array<Record<string, unknown>> = [
+      { valid_until: PAST() },
+      { valid_from: new Date(Date.now() + 86_400_000).toISOString() },
+      { permission_set: 'member_default' },
+      { organization_id: 'org_1' },
+      { user_id: 'usr_banned' },
+    ];
+    for (const patch of edits) {
+      await expect(edit(engine, patch), JSON.stringify(patch)).rejects.toMatchObject(DENIED);
+    }
+    expect(await readGrant(engine)).toMatchObject({ user_id: 'usr_admin', permission_set: ADMIN_FULL_ACCESS, organization_id: DEFAULT_ORG });
+  });
+
+  it('CONTROL — re-homing the grant onto another unbanned user lands: the standing moves, it does not end', async () => {
+    const engine = await ownerAdmin();
+    await engine.insert('sys_user', { id: 'usr_next', name: 'usr_next', email: 'n@corp.example', banned: false }, SYSTEM);
+    await expect(edit(engine, { user_id: 'usr_next' })).resolves.toBeTruthy();
+    expect((await readGrant(engine))?.user_id).toBe('usr_next');
+  });
+
+  it('CONTROL — a second unbanned holder is a way back: revoking a non-last grant lands', async () => {
+    const engine = await ownerAdmin();
+    await seedGrantAdmin(engine, 'usr_second');
+    await expect(revoke(engine)).resolves.toBeDefined();
+    expect(await readGrant(engine)).toBeFalsy();
+    // …and the second holder's grant is now the last one.
+    await expect(revoke(engine, 'ups_usr_second')).rejects.toMatchObject(DENIED);
+  });
+
+  it('…but a second holder who is banned is no way back', async () => {
+    const engine = await ownerAdmin();
+    await seedGrantAdmin(engine, 'usr_second');
+    await engine.update('sys_user', { id: 'usr_second', banned: true }, SYSTEM);
+    await expect(revoke(engine)).rejects.toMatchObject(DENIED);
+  });
+
+  it('CONTROL — a configured, verified platform owner keeps a platform admin standing, so the revoke lands', async () => {
+    process.env.OS_PLATFORM_OWNER_EMAIL = 'owner@corp.example';
+    resetPlatformAdminEmailMemo();
+    const engine = await ownerAdmin();
+    await engine.insert('sys_user', { id: 'usr_cfg', name: 'usr_cfg', email: 'owner@corp.example', email_verified: true, banned: false }, SYSTEM);
+    await expect(revoke(engine)).resolves.toBeDefined();
+    expect(await readGrant(engine)).toBeFalsy();
+  });
+
+  it('…but a configured platform owner who is banned is no way back', async () => {
+    process.env.OS_PLATFORM_OWNER_EMAIL = 'owner@corp.example';
+    resetPlatformAdminEmailMemo();
+    const engine = await ownerAdmin();
+    await engine.insert('sys_user', { id: 'usr_cfg', name: 'usr_cfg', email: 'owner@corp.example', email_verified: true, banned: true }, SYSTEM);
+    await expect(revoke(engine)).rejects.toMatchObject(DENIED);
+  });
+
+  it('CONTROL — a grant that anchors nothing (another organization\'s) is revoked freely', async () => {
+    const engine = await ownerAdmin();
+    await engine.insert('sys_user', { id: 'usr_tenant', name: 'usr_tenant', email: 't@corp.example', banned: false }, SYSTEM);
+    await engine.insert('sys_user_permission_set', {
+      id: 'ups_tenant', user_id: 'usr_tenant', permission_set_id: 'ps_admin', permission_set: ADMIN_FULL_ACCESS, organization_id: 'org_1',
+    }, SYSTEM);
+    await expect(revoke(engine, 'ups_tenant')).resolves.toBeDefined();
+  });
+
+  it('CONTROL — under a walled posture no grant anchors, so the revoke lands beside an owner', async () => {
+    process.env.OS_TENANCY_POSTURE = 'isolated';
+    const engine = await ownerAdmin();
+    await expect(revoke(engine)).resolves.toBeDefined();
+    expect(await readGrant(engine)).toBeFalsy();
   });
 });

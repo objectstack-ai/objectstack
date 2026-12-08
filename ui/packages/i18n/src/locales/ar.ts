@@ -347,6 +347,14 @@ const ar = {
       enlarge: "تكبير {{name}}",
       preview: "معاينة الصورة",
       cropPreview: "معاينة قص الصورة",
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "قص الصورة وتدويرها",
+      cropDescription: "اسحب المربع المميز لتحريك منطقة القص. يدير زر التدوير الصورة بخطوات من 90°.",
+      cropLoading: "جارٍ تحميل الصورة…",
+      cropSize: "القص: {{width}} × {{height}} بكسل",
+      cropRotation: "التدوير: {{degrees}}°",
+      cropRotate: "تدوير 90°",
+      cropApply: "تطبيق القص",
       previous: "الصورة السابقة",
       next: "الصورة التالية",
       counter: "{{current}} / {{total}}",
@@ -4216,6 +4224,36 @@ const ar = {
       allApps: 'كل التطبيقات',
       empty: 'لم يتم إعداد أي تطبيقات لك بعد',
     },
+    // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
+    startWizard: {
+      title: 'ماذا تريد أن تفعل أولاً؟',
+      subtitle: 'ثبّت تطبيقًا جاهزًا مع بيانات نموذجية وجرّبه على الفور.',
+      subtitleNoScenarios: 'أنشئ تطبيقًا فارغًا، أو ثبّت واحدًا من سوق التطبيقات.',
+      collapse: 'طي',
+      expand: 'إظهار',
+      hide: 'عدم الإظهار مرة أخرى',
+      collapsedTitle: 'معالج البدء',
+      collapsedHint: 'ثبّت تطبيق سيناريو مع بيانات نموذجية، أو أضف تطبيقًا.',
+      collapsedHintNoScenarios: 'أنشئ تطبيقًا فارغًا، أو ثبّت واحدًا من سوق التطبيقات.',
+      sampleData: 'يتضمن بيانات نموذجية',
+      contents: 'الكائنات: {{count}} · يتضمن بيانات نموذجية',
+      contents_zero: '{{count}} كائن · يتضمن بيانات نموذجية',
+      contents_one: 'كائن واحد ({{count}}) · يتضمن بيانات نموذجية',
+      contents_two: 'كائنان ({{count}}) · يتضمن بيانات نموذجية',
+      contents_few: '{{count}} كائنات · يتضمن بيانات نموذجية',
+      contents_many: '{{count}} كائنًا · يتضمن بيانات نموذجية',
+      contents_other: '{{count}} كائن · يتضمن بيانات نموذجية',
+      noLanguage: 'غير متوفر بلغتك بعد',
+      install: 'تثبيت وفتح',
+      installing: 'جارٍ التثبيت…',
+      failed: 'تعذّر تثبيت {{name}}: {{reason}}',
+      openListing: 'عرضه في سوق التطبيقات',
+      otherWays: 'أو ابدأ بطريقة أخرى',
+      setup: 'أكمل إعداد مؤسستك في إعدادات النظام',
+    },
+    allApps: {
+      platform: "المنصة",
+    },
     ask: {
       placeholder: 'اسأل عن بياناتك، أو اطلب من الذكاء الاصطناعي إنجاز مهمة لك…',
       send: 'اسأل',
@@ -4235,11 +4273,15 @@ const ar = {
       title: "ابدأ من قالب",
       marketplaceDisabled: "لا يوجد سوق تطبيقات مُهيّأ لوقت التشغيل هذا، لذا لا توجد قوالب لتثبيتها هنا.",
     },
+    marketplace: {
+      install: "التثبيت من سوق التطبيقات",
+      disabled: "لا يوجد سوق تطبيقات مُهيّأ لوقت التشغيل هذا، لذا لا توجد تطبيقات لتثبيتها هنا.",
+    },
     welcomeAdminDescriptionNoBuild: "أعدّ تطبيقك الأول من قائمة الإدارة على اليسار. وبمجرد توفر البيانات، يمكن لمساعد الذكاء الاصطناعي مساعدتك في استكشافها.",
     welcomeAdminDescriptionNoAi: "أعدّ تطبيقك الأول من قائمة الإدارة على اليسار.",
     noAppsTitle: "لا توجد تطبيقات بعد",
     noAppsDescription: "يجري إعداد النظام — وستظهر هنا التطبيقات التي يشاركها معك المسؤول.",
-    noAppsAddDescription: "أنشئ تطبيقك الأول، أو ابدأ من قالب أو من سوق التطبيقات.",
+    noAppsAddDescription: "أنشئ تطبيقك الأول، أو ثبّت تطبيقًا من سوق التطبيقات.",
     askAI: "اسأل الذكاء الاصطناعي",
     recoveryReminder: {
       message: "عيّن كلمة مرور للاسترداد كي تتمكن من تسجيل الدخول إذا تعذّر الدخول الموحّد في أي وقت.",
@@ -4687,6 +4729,11 @@ const ar = {
       accountDescription: 'لغة الواجهة والإشعارات والرسائل المرسلة إليك، أينما سجّلت الدخول.',
       browserTitle: 'هذا المتصفح',
       browserDescription: 'محفوظة في هذا المتصفح فقط. يحتفظ كل متصفح أو جهاز آخر بإعداداته الخاصة.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: 'عند تسجيل الدخول',
+      landingDescription: 'المكان الذي تبدأ منه بعد تسجيل الدخول إلى هذه المؤسسة. يتقدّم التطبيق الافتراضي الذي يحدده المسؤول.',
+      landingWorkbench: 'منضدة العمل',
+      landingLastApp: 'آخر تطبيق استخدمته',
     },
   },
   report: {
@@ -6847,6 +6894,16 @@ const ar = {
     insecureBody: "عنوان هذا الخادم هو {{address}}. يسجّل تطبيق الهاتف الدخول عبره، لذا يجب أن يستخدم HTTPS، ولا يُعرض أي رمز. قدّم هذا الخادم عبر HTTPS، واضبط {{setting}} على عنوانه https://، مثل {{example}}، ثم أعد تشغيله.",
     unpublishedTitle: "لا ينشر هذا الخادم عنوانه العام",
     unpublishedBody: "لا يُعرض أي رمز: لا يوفّر هذا الخادم عنوانه العام لتطبيق الهاتف بعد. حدّث الخادم إلى إصدار يدعم ذلك.",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "داخل التطبيق",
+    email: "البريد الإلكتروني",
+    sms: "الرسائل النصية",
+    push: "الإشعارات الفورية",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "إعدادات الإشعارات",

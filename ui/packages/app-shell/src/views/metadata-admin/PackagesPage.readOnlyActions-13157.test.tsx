@@ -13,11 +13,11 @@
  *
  * Pinned here through the real `PackageDetailSheet`:
  *   (a) a read-only package (`writable: false`, whatever its scope) offers
- *       none of Edit, Publish, Revert, Disable, Duplicate or Delete app; the reads (View info, Export) stay;
- *   (b) CONTROL: a writable package offers every one of them, as before;
- *   (c) Duplicate is one of the refused writes: the server answers a read-only
- *       source `422 DUPLICATE_SOURCE_NOT_A_BASE` (its source must be a
- *       writable base), so it is not offered there either.
+ *       neither Disable nor Delete app; the read (View info) stays;
+ *   (b) CONTROL: a writable package offers both, as before;
+ *   (c) objectstack#37401 — Edit, Publish, Revert, Duplicate and Export left
+ *       the sheet with the Packages page's development face, so no package
+ *       offers them here, writable or not.
  * A row with no boolean verdict is never treated as writable, as the badge
  * draws it. Enable is not refused on a read-only package, so a disabled one
  * still offers it.
@@ -36,9 +36,15 @@ import '@objectstack/lint';
 const label = (key: string) => t(`engine.packages.detail.${key}`, 'en');
 
 /** Every write action the sheet offers on a writable package. */
-const WRITES = ['edit', 'publish', 'revert', 'disable', 'duplicate', 'deletePackage'];
+const WRITES = ['disable', 'deletePackage'];
 /** The read actions, offered on every package. */
-const READS = ['viewInfo', 'export'];
+const READS = ['viewInfo'];
+/**
+ * objectstack#37401 — the development face's actions, retired from the sheet:
+ * Studio's 「⋯」 menu (Edit, Duplicate), its 概览 header and Publish history
+ * (Export, the revert) and its top bar (Publish) hold them.
+ */
+const RETIRED = ['edit', 'publish', 'revert', 'duplicate', 'export'];
 
 function row(
   writable: unknown,
@@ -137,10 +143,13 @@ describe('PackageDetailSheet offers write actions only on a writable package (ob
     expect(offered(WRITES)).toEqual(WRITES);
   });
 
-  it('(c) Duplicate is not offered on a read-only package: the server refuses a read-only source', async () => {
-    await renderSheet(row(false, { scope: 'project' }));
-    expect(screen.queryByRole('button', { name: label('duplicate') })).toBeNull();
+  it('(c) no package offers the retired development face’s actions (objectstack#37401)', async () => {
+    await renderSheet(row(true, { scope: 'project' }));
+    expect(offered(RETIRED)).toEqual([]);
     expect(screen.queryByTestId('pkg-detail-dup-form')).toBeNull();
+    cleanup();
+    await renderSheet(row(false, { scope: 'project' }));
+    expect(offered(RETIRED)).toEqual([]);
   });
 
   it('a row with no boolean verdict is never treated as writable', async () => {

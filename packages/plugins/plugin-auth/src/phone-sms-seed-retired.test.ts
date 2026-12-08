@@ -20,6 +20,9 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 import type { PluginContext } from '@objectstack/core';
 import { assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { AuthPlugin } from './auth-plugin';
@@ -142,7 +145,7 @@ describe('the retired auth SMS seed', () => {
         // …and that text IS the built-in one for the rung, rendered identically.
         expect(now).toBe(builtinPhoneSmsBody(topic, locale));
         const data = { code: '482913', appName: 'Acme', minutes: 5, loginUrl: 'https://acme.test/_console/login' };
-        expect(interpolatePhoneSms(now, data)).toBe(interpolatePhoneSms(await seededWorld([], topic, locale), data));
+        expect(interpolatePhoneSms(now, data, topic)).toBe(interpolatePhoneSms(await seededWorld([], topic, locale), data, topic));
         compared += 1;
       }
     }

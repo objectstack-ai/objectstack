@@ -51,7 +51,14 @@ export { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key';
 // ── data ────────────────────────────────────────────────────────────────────
 export { FIELD_KEY_GUIDANCE, isPlainRecord } from '../data/authoring-key-lint';
 export { utcInstantMs } from '../data/calendar-day';
+export {
+  CONTEXT_TOKENS,
+  CONTEXT_TOKEN_SUGGESTIONS,
+  isContextToken,
+  isRecordContextToken,
+} from '../data/context-tokens';
 export { CURRENCY_FRACTION_DIGITS } from '../data/currency-fraction-digits';
+export { DATE_MACRO_ALIAS_TOKENS, DATE_MACRO_WRAPPED_RE, isDateMacroToken } from '../data/date-macros';
 export {
   DATE_RANGE_PRESETS,
   DATE_RANGE_PRESET_MACRO_WINDOWS,
@@ -60,10 +67,19 @@ export {
 export { isCurrentUserDefaultToken, isRuntimeDefaultToken } from '../data/default-value-tokens';
 export { FIELD_GROUP_SYSTEM_FIELDS, deriveFieldGroupLayout, type FieldGroupSection } from '../data/field-group-layout';
 export { resolveFieldScale } from '../data/field-scale';
+export {
+  NUMERIC_VALUE_TYPES,
+  STRUCTURED_JSON_TYPES,
+  isFileIdToken,
+  isMultiValueField,
+  referenceTargetOf,
+} from '../data/field-value-types';
 // Type only, erased from the JS: `compileListViewGroupQuery` returns a query whose
 // `filter` is one (`check:entry-nameability`).
 export type { FilterCondition } from '../data/filter.zod';
+export { canonicalAstOperator, isFilterAST, parseFilterAST } from '../data/filter-ast';
 export { ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE, isAcceptedFilterComparand } from '../data/filter-comparand-type';
+export { expandEmptyOperator, type EmptyOperatorExpansion } from '../data/filter-empty-operator';
 export { isRefusedTextComparand, textComparandRefusalReason } from '../data/filter-text-comparand';
 export {
   DEFAULT_MAX_INLINE_GRID_COLUMNS,

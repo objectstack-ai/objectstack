@@ -13,9 +13,6 @@ import {
 } from './screen-input-contract.js';
 import type { IPubSub, Logger } from '@objectstack/spec/contracts';
 import type { FlowUnboundCause } from '@objectstack/spec/contracts';
-import {
-    type ScheduledWorkPolicy,
-} from '@objectstack/types';
 import { type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 // [ADR-0126 §7.3, #20761] "Does a code package ship this flow?" is NOT read
 // off a definition here. The subflow guards, the arming gate and the
@@ -37,7 +34,6 @@ import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 // provider factory's text), so it renders it as structured `meta` rather than
 // interpolating it into the log message. See ./thrown-cause-diagnostics.ts.
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
-import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 // [#22450] The one bundle-locale negotiation rule (`resolveLocaleAmong`'s five
 // steps: exact → case-insensitive → platform locale table language, so `zh-TW`
 // reaches `zh-Hant` → base language → variant expansion), asked about the
@@ -135,19 +131,13 @@ import {
     takeSubflowParentStrand,
     type GatedResumeContinuation,
 } from './run-resume.js';
-// [#25222] The dispatch and suspension claims' bodies: claiming, settling and
-// reading a dispatch, pruning the expired in-process claims, minting a run id,
-// announcing a degraded advance claim and releasing a suspension. Each
-// `AutomationEngine` method of the same name calls its body.
+// [#25222] The bodies of minting a run id, announcing a degraded advance claim
+// and releasing a suspension. Each `AutomationEngine` method of the same name
+// calls its body.
 import {
-    claim,
-    claimInProcess,
-    settleDispatch,
-    readDispatch,
     nextRunId,
     warnAdvanceClaimDegraded,
     releaseSuspension,
-    pruneInProcessDispatchClaims,
 } from './dispatch-claims.js';
 // [#25222] The flow definitions' bodies: canonicalising, unregistering,
 // withdrawing, refusing, toggling and rolling back a flow, hydrating the
@@ -163,7 +153,6 @@ import {
     getFlowRuntimeStates,
     describeUnboundReason,
     getTriggerBindingAudit,
-    hookSecretResolver,
     rollbackFlow,
     withdrawFlow,
     hydrateFlowActivations,
@@ -398,20 +387,20 @@ import {
 } from './engine-registration.js';
 
 // [#38667] The facets the stubs below forward to, and the host each stub hands its body.
-import { DispatchFacet } from './engine-dispatch-facet.js';
 import { ExtensionsFacet } from './engine-extensions-facet.js';
 import { FlowSlotsFacet } from './engine-flow-slots-facet.js';
 import { RegistrationFacet } from './engine-registration-facet.js';
-import { ConnectorDoorsFacet } from './engine-connector-doors-facet.js';
 import { EnablementFacet } from './engine-enablement-facet.js';
 import { RunFacet } from './engine-run-facet.js';
 import { ResumeFacet } from './engine-resume-facet.js';
+// [#38905 item 1] The connector doors own their state; the engine delegates to them.
+import { ConnectorDoorsModule } from './engine-connector-doors.js';
+// [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
+import { DispatchModule, slotKeyedRunStore } from './engine-dispatch.js';
 import {
-    dispatchHost,
     extensionsHost,
     flowSlotsHost,
     registrationHost,
-    connectorDoorsHost,
     enablementHost,
     runHost,
     resumeHost,
@@ -658,14 +647,18 @@ export class AutomationEngine implements IAutomationService {
      * bare name means for a caller — see {@link setConnectorNameResolver}.
      */
     private connectorNameResolver?: ConnectorNameResolver;
-    /** [#20790] The write-only flow credential channel — see {@link setFlowCredentialSource}. */
-    private flowCredentialSource?: FlowCredentialSource;
-    /** [#20281 stage ③] The connector sync executor — see {@link setConnectorPullSource}. */
-    private connectorPullSource?: (request: ConnectorSourcePullRequest) => Promise<ConnectorSourcePullResult>;
-    /** [#27237] The connector credential door — see {@link setConnectorCredentialDoor}. */
-    private connectorCredentialDoor?: ConnectorCredentialDoor;
-    /** ADR-0143 D5 — the connector connection door — see {@link setConnectorConnectionDoor}. */
-    private connectorConnectionDoor?: ConnectorConnectionDoor;
+    /**
+     * [#38905 item 1] The flow credential channel, the connector sync executor,
+     * the connector credential and connection doors and the hook-secret
+     * resolver, owned by the module the doors below delegate to.
+     */
+    private readonly connectorDoors: ConnectorDoorsModule;
+    /**
+     * [#38905 item 2] The dispatch ledger and its in-process fallback, the
+     * run each caller's context last started and the scheduled-work policy,
+     * owned by the module the dispatch members below delegate to.
+     */
+    private readonly dispatch: DispatchModule;
     /** [#22450] The lazy `i18n` service reader — see {@link setI18nServiceSource}. */
     private i18nServiceSource?: () => RefusalI18nService | undefined;
     /**
@@ -865,10 +858,6 @@ export class AutomationEngine implements IAutomationService {
     private readonly maxLogSize: number;
     /** Level for the per-run summary line (#4354). See {@link RunSummaryLogLevel}. */
     private readonly runSummaryLog: RunSummaryLogLevel;
-    /** [#19834] Per-kernel policy override; see {@link AutomationEngineOptions.scheduledWorkPolicy}. */
-    private readonly scheduledWorkPolicy: AutomationEngineOptions['scheduledWorkPolicy'];
-    /** Reads an `api` flow's `config.secretRef` per post — {@link AutomationEngineOptions.credentialResolver}. */
-    private readonly credentialResolver: CredentialResolver;
     private logger: Logger;
     /**
      * Runs paused at a node, keyed by runId (ADR-0019). Process-local copy of
@@ -950,61 +939,33 @@ export class AutomationEngine implements IAutomationService {
      */
     private restoring = new Set<string>();
     /**
-     * Optional persisted dispatch-claim ledger (#10220). When set, `claim()`
-     * checks-and-records against `sys_flow_dispatch` so trigger dispatch dedup
-     * survives kernel rebuild; when absent, `claim()` degrades to the
-     * in-process map below — honestly, with a one-time warning.
-     */
-    private flowDispatchStore: FlowDispatchStore | null = null;
-    /**
-     * In-process dispatch-claim fallback: key → claim time (epoch ms) and the
-     * outcome it settled to (#14501), `null` while unsettled. Used when no
-     * persisted ledger is attached, and per-key when the ledger errors.
-     * Entries expire after {@link IN_PROCESS_DISPATCH_CLAIM_TTL_MS}.
-     */
-    private readonly inProcessDispatchClaims = new Map<
-        string,
-        { at: number; outcome: FlowDispatchOutcome | null }
-    >();
-    /**
-     * Whether this engine has already said its dispatch dedup is in-process
-     * only (#10220). Once per instance: a silent fallback hides a permanently
-     * weakened guarantee, but repeating it every sweep tick is log spam.
-     */
-    private dispatchClaimDegradationWarned = false;
-    /**
      * [#14333] Whether this engine has already said that its cross-replica
      * advance guarantee is missing — the attached {@link SuspendedRunStore}
      * has no {@link SuspendedRunStore.claimSuspension}, or answered
-     * `'unsupported'`. Once per instance, for the reason one field up: a
-     * silent fallback hides a permanently weakened guarantee, and repeating it
-     * per resume is log spam.
+     * `'unsupported'`. Once per instance: a silent fallback hides a
+     * permanently weakened guarantee, and repeating it per resume is log spam.
      */
     private advanceClaimDegradationWarned = false;
-    /**
-     * [#14501] Whether this engine has already said that its attached ledger
-     * records no claim OUTCOMES — same once-per-instance reason as the two
-     * fields above: a silent fallback hides a permanently weakened guarantee,
-     * repeating it per replay is log spam.
-     */
-    private dispatchOutcomeDegradationWarned = false;
 
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
         this.logger = logger;
         this.store = store && this.slotKeyedRunStore(store);
         this.maxLogSize = options?.maxLogSize ?? DEFAULT_MAX_EXECUTION_LOG_SIZE;
         this.runSummaryLog = options?.runSummaryLog ?? 'info';
-        this.scheduledWorkPolicy = options?.scheduledWorkPolicy;
-        this.credentialResolver = options?.credentialResolver ?? defaultEnvCredentialResolver;
-    }
-
-    /**
-     * [#19834] The scheduled-work policy for THIS engine, read at each bind:
-     * the per-kernel option when one was given, else the zero-argument
-     * deployment resolver, unchanged.
-     */
-    private readScheduledWorkPolicy(): ScheduledWorkPolicy {
-        return DispatchFacet.readScheduledWorkPolicy.call(dispatchHost.of(this));
+        this.connectorDoors = new ConnectorDoorsModule(
+            options,
+            () => this.flowSlots,
+            () => this.flows,
+            (name, callerPackageId) => this.sharedFlowNameRefusal(name, callerPackageId),
+        );
+        this.dispatch = new DispatchModule(
+            options,
+            () => this.logger,
+            () => this.flows,
+            () => this.store,
+            () => this.maxLogSize,
+            (...a) => this.recordLog(...a),
+        );
     }
 
     /**
@@ -1023,7 +984,7 @@ export class AutomationEngine implements IAutomationService {
      * package)` in the store — see ./flow-slot-run-store.ts.
      */
     private slotKeyedRunStore(store: SuspendedRunStore): SuspendedRunStore {
-        return DispatchFacet.slotKeyedRunStore.call(dispatchHost.of(this), store);
+        return slotKeyedRunStore(store, () => this.flowSlots);
     }
 
     /**
@@ -1032,7 +993,7 @@ export class AutomationEngine implements IAutomationService {
      * `sys_flow_dispatch` is registered.
      */
     setFlowDispatchStore(store: FlowDispatchStore): void {
-        this.flowDispatchStore = store;
+        return this.dispatch.setFlowDispatchStore(store);
     }
 
     /**
@@ -1054,36 +1015,7 @@ export class AutomationEngine implements IAutomationService {
      *    within one process lifetime either.
      */
     claim(key: string): Promise<boolean> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readFlowDispatchStore = () => this.flowDispatchStore;
-        const readDispatchClaimDegradationWarned = () => this.dispatchClaimDegradationWarned;
-        const writeDispatchClaimDegradationWarned = (v: AutomationEngine['dispatchClaimDegradationWarned']) => { this.dispatchClaimDegradationWarned = v; };
-        const host: ThisParameterType<typeof claim> = {
-            get flowDispatchStore() { return readFlowDispatchStore(); },
-            logger: this.logger,
-            claimInProcess: (...a) => this.claimInProcess(...a),
-            get dispatchClaimDegradationWarned() { return readDispatchClaimDegradationWarned(); },
-            set dispatchClaimDegradationWarned(v) { writeDispatchClaimDegradationWarned(v); },
-        };
-        return claim.call(host, key);
-    }
-
-    /** In-process half of {@link claim}: TTL-pruned check-and-record. */
-    private claimInProcess(key: string): boolean {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const host: ThisParameterType<typeof claimInProcess> = {
-            pruneInProcessDispatchClaims: (...a) => this.pruneInProcessDispatchClaims(...a),
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        return claimInProcess.call(host, key);
-    }
-
-    private pruneInProcessDispatchClaims(now: number): void {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const host: ThisParameterType<typeof pruneInProcessDispatchClaims> = {
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        pruneInProcessDispatchClaims.call(host, now);
+        return this.dispatch.claim(key);
     }
 
     /**
@@ -1107,14 +1039,7 @@ export class AutomationEngine implements IAutomationService {
      * working, not a failure to report.
      */
     settleDispatch(key: string, outcome: FlowDispatchOutcome): Promise<void> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readFlowDispatchStore = () => this.flowDispatchStore;
-        const host: ThisParameterType<typeof settleDispatch> = {
-            get flowDispatchStore() { return readFlowDispatchStore(); },
-            logger: this.logger,
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        return settleDispatch.call(host, key, outcome);
+        return this.dispatch.settleDispatch(key, outcome);
     }
 
     /**
@@ -1127,19 +1052,7 @@ export class AutomationEngine implements IAutomationService {
      * it could not make.
      */
     readDispatch(key: string): Promise<FlowDispatchClaim | null> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readFlowDispatchStore = () => this.flowDispatchStore;
-        const readDispatchOutcomeDegradationWarned = () => this.dispatchOutcomeDegradationWarned;
-        const writeDispatchOutcomeDegradationWarned = (v: AutomationEngine['dispatchOutcomeDegradationWarned']) => { this.dispatchOutcomeDegradationWarned = v; };
-        const host: ThisParameterType<typeof readDispatch> = {
-            get flowDispatchStore() { return readFlowDispatchStore(); },
-            logger: this.logger,
-            get dispatchOutcomeDegradationWarned() { return readDispatchOutcomeDegradationWarned(); },
-            set dispatchOutcomeDegradationWarned(v) { writeDispatchOutcomeDegradationWarned(v); },
-            pruneInProcessDispatchClaims: (...a) => this.pruneInProcessDispatchClaims(...a),
-            inProcessDispatchClaims: this.inProcessDispatchClaims,
-        };
-        return readDispatch.call(host, key);
+        return this.dispatch.readDispatch(key);
     }
 
     /**
@@ -1159,7 +1072,7 @@ export class AutomationEngine implements IAutomationService {
      * instead — never a number of this method's own.
      */
     missedRunLimit(): number | null {
-        return DispatchFacet.missedRunLimit.call(dispatchHost.of(this));
+        return this.dispatch.missedRunLimit();
     }
 
     /**
@@ -1188,7 +1101,7 @@ export class AutomationEngine implements IAutomationService {
      * is empty.
      */
     recordMissedRun(missed: MissedScheduledRun): Promise<MissedRunOutcome> {
-        return DispatchFacet.recordMissedRun.call(dispatchHost.of(this), missed);
+        return this.dispatch.recordMissedRun(missed);
     }
 
     /**
@@ -1203,21 +1116,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [ADR-0162 Execution item 8] The run each context object handed to
-     * {@link execute} last started, keyed by that object. A run that completes,
-     * fails or refuses inside the call answers no `runId` (the contract sets it
-     * on a paused run only), so a delegating node that must record the child
-     * run it started asks {@link runStartedFor} with the context it passed.
-     * Weakly held: an entry lives as long as the caller keeps its context.
-     */
-    private readonly runsStartedByContext = new WeakMap<object, string>();
-
-    /** Note that `runId` was started for the caller's `context` ({@link runsStartedByContext}). */
-    private noteRunStarted(context: AutomationContext | undefined, runId: string): void {
-        return DispatchFacet.noteRunStarted.call(dispatchHost.of(this), context, runId);
-    }
-
-    /**
      * [ADR-0162 Execution item 8] The id of the run the last {@link execute}
      * call handed this very `context` object started, whatever it ended in;
      * `undefined` where no run started (the flow was missing, disabled, had no
@@ -1229,7 +1127,7 @@ export class AutomationEngine implements IAutomationService {
      * child a context of its own.
      */
     runStartedFor(context: AutomationContext): string | undefined {
-        return this.runsStartedByContext.get(context);
+        return this.dispatch.runStartedFor(context);
     }
 
     /**
@@ -1689,7 +1587,7 @@ export class AutomationEngine implements IAutomationService {
     ): { triggerType: string; binding: FlowTriggerBinding } | undefined {
         // The body lives in ./plugin-extension-api.ts (#25222).
         const host: ThisParameterType<typeof deriveTriggerBinding> = {
-            hookSecretResolver: (...a) => this.hookSecretResolver(...a),
+            hookSecretResolver: (...a) => this.connectorDoors.hookSecretResolver(...a),
         };
         return deriveTriggerBinding.call(host, flowName, flow);
     }
@@ -3354,17 +3252,9 @@ export class AutomationEngine implements IAutomationService {
      * carries, as before.
      */
     setFlowCredentialSource(source: FlowCredentialSource | undefined): void {
-        return ConnectorDoorsFacet.setFlowCredentialSource.call(connectorDoorsHost.of(this), source);
+        return this.connectorDoors.setFlowCredentialSource(source);
     }
 
-    /**
-     * [#20281 stage ③] Attach the connector sync executor this engine serves as
-     * {@link pullConnectorSource}. The automation plugin calls this at
-     * `init()`, before it registers the engine as the `automation` service:
-     * the executor resolves connectors against the instances the PLUGIN
-     * materialized, which the engine does not hold, so the plugin hands the
-     * engine the call rather than the map.
-     */
     /**
      * [#22450] Attach a reader of the `i18n` service, through which a refusing
      * `end` node picks its translated message
@@ -3380,10 +3270,18 @@ export class AutomationEngine implements IAutomationService {
         this.i18nServiceSource = source;
     }
 
+    /**
+     * [#20281 stage ③] Attach the connector sync executor this engine serves as
+     * {@link pullConnectorSource}. The automation plugin calls this at
+     * `init()`, before it registers the engine as the `automation` service:
+     * the executor resolves connectors against the instances the PLUGIN
+     * materialized, which the engine does not hold, so the plugin hands the
+     * engine the call rather than the map.
+     */
     setConnectorPullSource(
         source: ((request: ConnectorSourcePullRequest) => Promise<ConnectorSourcePullResult>) | undefined,
     ): void {
-        this.connectorPullSource = source;
+        return this.connectorDoors.setConnectorPullSource(source);
     }
 
     /**
@@ -3396,7 +3294,7 @@ export class AutomationEngine implements IAutomationService {
      * to rule out.
      */
     pullConnectorSource(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult> {
-        return ConnectorDoorsFacet.pullConnectorSource.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.pullConnectorSource(request);
     }
 
     /**
@@ -3405,12 +3303,7 @@ export class AutomationEngine implements IAutomationService {
      * are the plugin's, while the registered service is this engine.
      */
     setConnectorCredentialDoor(door: ConnectorCredentialDoor | undefined): void {
-        this.connectorCredentialDoor = door;
-    }
-
-    /** [#27237] The door, or the refusal a bare engine answers: nothing here can store a credential. */
-    private requireConnectorCredentialDoor(verb: string): ConnectorCredentialDoor {
-        return ConnectorDoorsFacet.requireConnectorCredentialDoor.call(connectorDoorsHost.of(this), verb);
+        return this.connectorDoors.setConnectorCredentialDoor(door);
     }
 
     /**
@@ -3425,7 +3318,7 @@ export class AutomationEngine implements IAutomationService {
      * @returns a disposer that detaches the transport.
      */
     attachConnectorCredentialPubSub(pubsub: IPubSub, nodeId: string): () => void {
-        return ConnectorDoorsFacet.attachConnectorCredentialPubSub.call(connectorDoorsHost.of(this), pubsub, nodeId);
+        return this.connectorDoors.attachConnectorCredentialPubSub(pubsub, nodeId);
     }
 
     /**
@@ -3438,57 +3331,52 @@ export class AutomationEngine implements IAutomationService {
      * the outage re-materializes. A no-op until a transport is attached.
      */
     resyncConnectorCredentialPubSub(): Promise<void> {
-        return ConnectorDoorsFacet.resyncConnectorCredentialPubSub.call(connectorDoorsHost.of(this));
+        return this.connectorDoors.resyncConnectorCredentialPubSub();
     }
 
     /** [#27237] `IAutomationService.listConnectorCredentialRefs` — references and states, never a value. */
     listConnectorCredentialRefs(): Promise<ConnectorCredentialRef[]> {
-        return ConnectorDoorsFacet.listConnectorCredentialRefs.call(connectorDoorsHost.of(this));
+        return this.connectorDoors.listConnectorCredentialRefs();
     }
 
     /** [#27237] `IAutomationService.setConnectorCredential` — store one value, re-materialize its instances. */
     setConnectorCredential(request: ConnectorCredentialSetRequest): Promise<ConnectorCredentialRef> {
-        return ConnectorDoorsFacet.setConnectorCredential.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.setConnectorCredential(request);
     }
 
     /** [#27237] `IAutomationService.clearConnectorCredential` — remove one value, degrade its instances. */
     clearConnectorCredential(request: ConnectorCredentialClearRequest): Promise<ConnectorCredentialRef> {
-        return ConnectorDoorsFacet.clearConnectorCredential.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.clearConnectorCredential(request);
     }
 
     /** ADR-0143 D5 — attach (or detach) the connector connection door; the automation plugin does it at `init()`. */
     setConnectorConnectionDoor(door: ConnectorConnectionDoor | undefined): void {
-        this.connectorConnectionDoor = door;
-    }
-
-    /** ADR-0143 D5 — the door, or the refusal a bare engine answers: nothing here can connect an instance. */
-    private requireConnectorConnectionDoor(verb: string): ConnectorConnectionDoor {
-        return ConnectorDoorsFacet.requireConnectorConnectionDoor.call(connectorDoorsHost.of(this), verb);
+        return this.connectorDoors.setConnectorConnectionDoor(door);
     }
 
     /** ADR-0143 D3 — `IAutomationService.getConnectorConnection`: a status, never a token. */
     getConnectorConnection(request: ConnectorConnectionRequest): Promise<ConnectorConnectionState> {
-        return ConnectorDoorsFacet.getConnectorConnection.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.getConnectorConnection(request);
     }
 
     /** ADR-0143 D5 — `IAutomationService.beginConnectorConnection`: the authorization URL to send the browser to. */
     beginConnectorConnection(request: ConnectorConnectionRequest): Promise<ConnectorConnectionBegin> {
-        return ConnectorDoorsFacet.beginConnectorConnection.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.beginConnectorConnection(request);
     }
 
     /** ADR-0143 D5 — `IAutomationService.completeConnectorConnection`: the redirect's code exchanged and stored. */
     completeConnectorConnection(request: ConnectorConnectionCallbackRequest): Promise<ConnectorConnectionState> {
-        return ConnectorDoorsFacet.completeConnectorConnection.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.completeConnectorConnection(request);
     }
 
     /** ADR-0143 D5 — `IAutomationService.revokeConnectorConnection`: the organization's connection removed. */
     revokeConnectorConnection(request: ConnectorConnectionRequest): Promise<ConnectorConnectionState> {
-        return ConnectorDoorsFacet.revokeConnectorConnection.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.revokeConnectorConnection(request);
     }
 
     /** [#20790] Does the credential channel hold the LIVE credential at this position? */
     holdsFlowCredential(flowName: string, nodeId: string, key: string): boolean {
-        return ConnectorDoorsFacet.holdsFlowCredential.call(connectorDoorsHost.of(this), flowName, nodeId, key);
+        return this.connectorDoors.holdsFlowCredential(flowName, nodeId, key);
     }
 
     /**
@@ -3497,7 +3385,7 @@ export class AutomationEngine implements IAutomationService {
      * come back (see {@link FlowCredentialSource.resolve}).
      */
     resolveFlowCredential(flowName: string, nodeId: string, key: string): Promise<string | undefined> {
-        return ConnectorDoorsFacet.resolveFlowCredential.call(connectorDoorsHost.of(this), flowName, nodeId, key);
+        return this.connectorDoors.resolveFlowCredential(flowName, nodeId, key);
     }
 
     /**
@@ -3508,50 +3396,7 @@ export class AutomationEngine implements IAutomationService {
      * copy would share it.
      */
     flowCredentialHoldings(name: string): FlowCredentialHolding[] {
-        return ConnectorDoorsFacet.flowCredentialHoldings.call(connectorDoorsHost.of(this), name);
-    }
-
-    /**
-     * [#20790] The verification-time reader for an `api` flow's hook secret, or
-     * `undefined` when the flow has none to verify with — the binding then
-     * carries no resolver and both registration doors refuse it, exactly as
-     * before.
-     *
-     * Q3 A, as ruled: a packaged flow's literal stays its author's source of
-     * truth, and at verification the channel's row wins where one exists. So
-     * a LITERAL start-node secret yields a reader that asks the channel only
-     * when the channel's index says it holds that position (the `http` node's
-     * shape — both doors read one rule), and otherwise answers the literal
-     * without touching the channel; a WITHHELD one (the key absent — every
-     * flow stored through the metadata save door) yields one only when the
-     * channel holds it; a cleared or unusable one yields none.
-     *
-     * A HELD secret that does not come back still rejects — it is never
-     * verified against the literal. The index is per process: a row written
-     * after its last refresh (boot, `kernel:ready`, `metadata:reloaded`, every
-     * channel write in this process) loses to the literal until the next
-     * refresh, exactly as at the `http` node.
-     *
-     * A secret NAMED by `config.secretRef` (the form an app package ships, so
-     * no credential is published with it) yields a reader that asks
-     * {@link credentialResolver} for that name at every post, and never the
-     * channel. A name that resolves to nothing rejects with
-     * `FlowCredentialUnresolvableError`, which the trigger answers `503` and
-     * logs naming the flow and the reference; a reference the spec refuses
-     * yields no reader, so the flow is refused at registration.
-     */
-    private hookSecretResolver(
-        flowName: string,
-        startNodeId: string | undefined,
-        config: Record<string, unknown>,
-    ): (() => Promise<string | undefined>) | undefined {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const readFlowCredentialSource = () => this.flowCredentialSource;
-        const host: ThisParameterType<typeof hookSecretResolver> = {
-            get flowCredentialSource() { return readFlowCredentialSource(); },
-            credentialResolver: this.credentialResolver,
-        };
-        return hookSecretResolver.call(host, flowName, startNodeId, config);
+        return this.connectorDoors.flowCredentialHoldings(name);
     }
 
     /**
@@ -5171,8 +5016,8 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [#28271] Where `runId` is parked — its flow, node and correlation — or
-     * `undefined` when it is not suspended. One keyed read through the strict,
+     * [#28271] Where `runId` is parked — its flow, node, correlation, the parent a nested run wakes, its
+     * person (delegator, else user), run as a delegation its agent client, and the administrator its context names as impersonating its user — or `undefined` when not suspended. One keyed read through the strict,
      * store-authoritative loader {@link hasSuspendedRun} uses, never a listing:
      * {@link listSuspendedRunsDurable} reads one capped page of a DB-backed
      * store, so past 1000 parked runs a run another process parked may not be
@@ -5184,7 +5029,7 @@ export class AutomationEngine implements IAutomationService {
      */
     suspensionOf(
         runId: string,
-    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string } | undefined> {
+    ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string; clientId?: string; impersonatedBy?: string } | undefined> {
         return ResumeFacet.suspensionOf.call(resumeHost.of(this), runId);
     }
 
@@ -7541,7 +7386,7 @@ export class AutomationEngine implements IAutomationService {
             isFlowEnabled: (...a) => this.isFlowEnabled(...a),
             describeDisabledFlow: (...a) => this.describeDisabledFlow(...a),
             nextRunId: (...a) => this.nextRunId(...a),
-            noteRunStarted: (...a) => this.noteRunStarted(...a),
+            noteRunStarted: (...a) => this.dispatch.noteRunStarted(...a),
             seedRunVariables: (...a) => this.seedRunVariables(...a),
             resolveRunContext: (...a) => this.resolveRunContext(...a),
             evaluateCondition: (...a) => this.evaluateCondition(...a),
@@ -7560,17 +7405,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     static {
-        dispatchHost.install((engine) => ({
-            get flowDispatchStore() { return engine.flowDispatchStore; },
-            get flowSlots() { return engine.flowSlots; },
-            get flows() { return engine.flows; },
-            get logger() { return engine.logger; },
-            get maxLogSize() { return engine.maxLogSize; },
-            recordLog: (...a) => engine.recordLog(...a),
-            get runsStartedByContext() { return engine.runsStartedByContext; },
-            get scheduledWorkPolicy() { return engine.scheduledWorkPolicy; },
-            get store() { return engine.store; },
-        }));
         extensionsHost.install((engine) => ({
             get actionDescriptors() { return engine.actionDescriptors; },
             get boundFlowTriggers() { return engine.boundFlowTriggers; },
@@ -7603,7 +7437,7 @@ export class AutomationEngine implements IAutomationService {
             set nodeTypeVocabularySealed(v) { engine.nodeTypeVocabularySealed = v; },
             get organizationLocaleResolver() { return engine.organizationLocaleResolver; },
             get policyDisabledFlows() { return engine.policyDisabledFlows; },
-            readScheduledWorkPolicy: (...a) => engine.readScheduledWorkPolicy(...a),
+            readScheduledWorkPolicy: (...a) => engine.dispatch.readScheduledWorkPolicy(...a),
             resolveTriggerBinding: (...a) => engine.resolveTriggerBinding(...a),
             settleFlowName: (...a) => engine.settleFlowName(...a),
             get sharedSlotTriggerWarned() { return engine.sharedSlotTriggerWarned; },
@@ -7735,18 +7569,6 @@ export class AutomationEngine implements IAutomationService {
             warnUnknownNodeTypes: (...a) => engine.warnUnknownNodeTypes(...a),
             withdrawFlowKey: (...a) => engine.withdrawFlowKey(...a),
         }));
-        connectorDoorsHost.install((engine) => ({
-            get connectorConnectionDoor() { return engine.connectorConnectionDoor; },
-            get connectorCredentialDoor() { return engine.connectorCredentialDoor; },
-            get connectorPullSource() { return engine.connectorPullSource; },
-            get flowCredentialSource() { return engine.flowCredentialSource; },
-            set flowCredentialSource(v) { engine.flowCredentialSource = v; },
-            get flowSlots() { return engine.flowSlots; },
-            get flows() { return engine.flows; },
-            requireConnectorConnectionDoor: (...a) => engine.requireConnectorConnectionDoor(...a),
-            requireConnectorCredentialDoor: (...a) => engine.requireConnectorCredentialDoor(...a),
-            sharedFlowNameRefusal: (...a) => engine.sharedFlowNameRefusal(...a),
-        }));
         enablementHost.install((engine) => ({
             bareFlowKey: (...a) => engine.bareFlowKey(...a),
             describeDisabledSubflows: (...a) => engine.describeDisabledSubflows(...a),
@@ -7793,7 +7615,7 @@ export class AutomationEngine implements IAutomationService {
             get logger() { return engine.logger; },
             get maxLogSize() { return engine.maxLogSize; },
             nextRunId: (...a) => engine.nextRunId(...a),
-            noteRunStarted: (...a) => engine.noteRunStarted(...a),
+            noteRunStarted: (...a) => engine.dispatch.noteRunStarted(...a),
             persistSuspendedRun: (...a) => engine.persistSuspendedRun(...a),
             watchLateBranches: (...a) => engine.watchLateBranches(...a),
             recordLog: (...a) => engine.recordLog(...a),

@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { STANDALONE_IMAGE_SERVICE, createStandaloneImageReader } from './standalone-image-read.js';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import {
   // [ruling record 6227928430, letter A] The ONE request-to-ExecutionContext
@@ -514,6 +515,18 @@ export class StorageServicePlugin implements Plugin {
         hostMaxUploadMb: this.options.maxUploadMb,
         logger: ctx.logger,
       }),
+    );
+    // The server-side read of one standalone image, for the branding logo
+    // door (`standalone-image-read.ts`): no route, no ACL change.
+    ctx.registerService(
+      STANDALONE_IMAGE_SERVICE,
+      createStandaloneImageReader(() => {
+        try {
+          return ctx.getService<IDataEngine>('objectql') ?? null;
+        } catch {
+          return null;
+        }
+      }, () => storage),
     );
     ctx.logger.info(
       `StorageServicePlugin: registered ${adapter} storage adapter (swappable, metrics=${this.metrics.constructor?.name ?? 'unknown'})`,

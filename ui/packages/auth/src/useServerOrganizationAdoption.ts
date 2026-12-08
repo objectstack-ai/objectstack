@@ -1,0 +1,126 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+import { useEffect, useRef, type MutableRefObject } from 'react';
+import { organizationChangeEvents } from './organization-change-events.js';
+import { ActiveOrganizationStorage } from './ActiveOrganizationStorage.js';
+import type { AuthClient, AuthClientSession, AuthOrganization, AuthUser } from './types.js';
+
+/**
+ * What the server says after a call that may have moved the active
+ * organization: who is signed in, the organizations the session belongs to,
+ * and the one it names active (`null` when it names none, or one the list does
+ * not carry). `null` when the server answered no session.
+ */
+export interface ServerOrganizationReading {
+  user: AuthUser;
+  session: AuthClientSession;
+  organizations: AuthOrganization[];
+  active: AuthOrganization | null;
+}
+
+/** Read the session and the organization list once, and name the active organization from them. */
+export async function readServerOrganizations(client: AuthClient): Promise<ServerOrganizationReading | null> {
+  const result = await client.getSession();
+  if (!result) return null;
+  const organizations = await client.listOrganizations();
+  const activeId = result.session?.activeOrganizationId;
+  const active = (typeof activeId === 'string' && organizations.find((o) => o.id === activeId)) || null;
+  return { user: result.user, session: result.session, organizations, active };
+}
+
+export interface ServerOrganizationAdoptionOptions {
+  /** On only while a real session is held (not preview, not signed out). */
+  active: boolean;
+  client: AuthClient;
+  /** The provider's own record of the active organization id, written synchronously. */
+  activeOrgIdRef: MutableRefObject<string | null>;
+  /** Raised while this re-read runs, so the token-rotation subscription does not re-read again. */
+  sessionLoadInFlight: MutableRefObject<boolean>;
+  /** Bumped by every re-resolution; an older answer that lost the race is dropped. */
+  sessionLoadGeneration: MutableRefObject<number>;
+  /** Called before the active organization moves (the provider drops its boot member answer). */
+  onActiveOrganizationMoving: () => void;
+  setUser: (user: AuthUser) => void;
+  setSession: (session: AuthClientSession) => void;
+  setOrganizations: (organizations: AuthOrganization[]) => void;
+  setActiveOrganization: (organization: AuthOrganization) => void;
+}
+
+/**
+ * objectstack#40210 — the console follows an active organization the SERVER
+ * moved: a metadata action that created an organization, set one active or
+ * accepted an invitation over the data lane (`organization-change-events.ts`).
+ *
+ * On each report it reads the session and the list once. The list is always
+ * taken (a create adds a row the switcher must show). The active organization
+ * moves only when the server names one, it is on the list, and it differs
+ * from the provider's: a create that kept the current organization changes
+ * nothing, and a reading the server did not answer changes nothing either.
+ * The member row follows through the provider's own effect on
+ * `activeOrganization`.
+ */
+export function useServerOrganizationAdoption(options: ServerOrganizationAdoptionOptions): void {
+  const { active, client } = options;
+  // The options object is rebuilt every render; the subscription reads the
+  // latest one through this holder so it is made once per session.
+  const latest = useLatest(options);
+  // The generation of the adoption that holds `sessionLoadInFlight`, or null
+  // when no adoption holds it (a switch or a boot read may).
+  const flagOwner = useRef<number | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    const unsubscribe = organizationChangeEvents.subscribe(() => {
+      const o = latest.current;
+      const before = o.sessionLoadGeneration.current;
+      const generation = ++o.sessionLoadGeneration.current;
+      // This reading holds the flag when nobody did, or when it supersedes the
+      // adoption that held it (that one will not lower it: its generation
+      // moved). A switch or a boot read holding the flag lowers it itself.
+      if (!o.sessionLoadInFlight.current || flagOwner.current === before) {
+        flagOwner.current = generation;
+      }
+      o.sessionLoadInFlight.current = true;
+      void (async () => {
+        try {
+          const reading = await readServerOrganizations(client);
+          if (cancelled || !reading || o.sessionLoadGeneration.current !== generation) return;
+          o.setUser(reading.user);
+          o.setSession(reading.session);
+          o.setOrganizations(reading.organizations);
+          const next = reading.active;
+          if (next && next.id !== o.activeOrgIdRef.current) {
+            o.onActiveOrganizationMoving();
+            o.activeOrgIdRef.current = next.id;
+            ActiveOrganizationStorage.set(next.id);
+            o.setActiveOrganization(next);
+          }
+        } catch {
+          /* an unanswered read moves nothing */
+        } finally {
+          if (flagOwner.current === generation) {
+            flagOwner.current = null;
+            if (o.sessionLoadGeneration.current === generation) o.sessionLoadInFlight.current = false;
+          }
+        }
+      })();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [active, client, latest]);
+}
+
+/** A ref that always holds the latest value (stable identity). */
+function useLatest<T>(value: T): MutableRefObject<T> {
+  const ref = useRef(value);
+  ref.current = value;
+  return ref;
+}

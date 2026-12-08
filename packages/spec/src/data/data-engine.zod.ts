@@ -446,8 +446,12 @@ export const EngineDeleteOptionsSchema = lazySchema(() => BaseEngineOptionsSchem
   multi: z.boolean().default(false).optional(),
   /**
    * [ADR-0148 D3] Delete for good: the deleted rows are not kept in the
-   * recycle bin (`sys_recycle_bin`), so nothing can restore them. This is the
-   * privacy-erasure door, and a recycle-bin manager's act: it is authorized
+   * recycle bin (`sys_recycle_bin`), so nothing can restore them. It is not
+   * an erasure of the record's data: copies of its field values stay in the
+   * audit log (`sys_audit_log`, 90 days hot, then archived), the activity feed
+   * (`sys_activity`, 14 days) and notifications (`sys_notification`, 90 days)
+   * until each expires on its own `lifecycle.retention`. It is a recycle-bin
+   * manager's act: it is authorized
    * as the `purge` operation, not as `delete`. Only a by-id delete takes it:
    * a delete by predicate never enters the bin, so the engine refuses
    * `permanent: true` beside `multi: true` or without an id.

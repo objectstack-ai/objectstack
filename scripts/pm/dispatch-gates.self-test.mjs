@@ -296,6 +296,8 @@ import {
   UI_SCRIPTS_SUITE_ROOTS,
   readBySpecMigrationEntryConsumers,
   SPEC_MIGRATION_ENTRY_ROOTS,
+  readBySpecExportOriginsPin,
+  SPEC_EXPORT_ORIGINS_PIN_ROOTS,
   packageTestSubsetFile,
   changesServedKeySet,
   servedKeySetPinGaps,
@@ -5729,6 +5731,79 @@ export function selfTest({ tier = 'full' } = {}) {
     try { return JSON.parse(readFileSync(nodePath.join(ROOT, pkgDir, 'package.json'), 'utf8')).name === '@objectstack/cli'; } catch { return false; }
   })());
 
+  // ── The spec export-origins pin a spec exports-map or source change owes ──
+  //
+  // `packages/spec/scripts/export-origins.test.ts` holds a hand-written entry table equal to the TypeScript
+  // entries the spec manifest's exports map publishes, and each entry module's runtime exports to the committed
+  // artifact. CI runs it only inside Test Core's package test task, and no check family runs it, so a card adding
+  // an exports-map entry learned of the missing table row a CI round after a green local ledger. The entry stands
+  // in for that job as a PACKAGE-TEST subset (`ciSubset`): pinned here are the predicate on both surfaces the card
+  // names and its controls, the runnable union, the `--ran` verdict without it, the STALE branch, and the binding
+  // and the file against the live tree.
+  const EO_PIN = 'pnpm --filter @objectstack/spec exec vitest run scripts/export-origins.test.ts';
+  const EO_SPECIMENS = Object.freeze([
+    'packages/spec/package.json',
+    'packages/spec/src/index.ts',
+    'packages/spec/src/data/filter.zod.ts',
+    './packages/spec/src/ui/view.zod.ts',
+    'packages/spec/src',
+    'packages/spec',
+    'packages/spec/export-origins/root.json',
+  ]);
+  const EO_CONTROLS = Object.freeze([
+    'packages/spec/tsup.config.ts',
+    'packages/spec/scripts/build-docs.ts',
+    'packages/spec-other/package.json',
+    'packages/core/package.json',
+    'packages/core/src/kernel.ts',
+  ]);
+  const eoEntry = CHANGE_KIND_GATES.filter((k) => k.gates.some((g) => g.name === EO_PIN));
+  const eoGate = eoEntry[0]?.gates.find((g) => g.name === EO_PIN) ?? {};
+  t('⭐ exactly one entry in the table names the spec export-origins pin, bound to the Test Core job and the spec-export-origins-input predicate',
+    eoEntry.length === 1 && eoGate.ciJob === 'Test Core'
+      && CHANGE_KIND_ROWS.filter((r) => r.gates.some((g) => g.name === EO_PIN)).map((r) => r.matches).join() === 'spec-export-origins-input');
+  t('the roots are the spec manifest, the source subtree and the artifact subtree, in the trigger language',
+    SPEC_EXPORT_ORIGINS_PIN_ROOTS.includes('packages/spec/package.json') && SPEC_EXPORT_ORIGINS_PIN_ROOTS.includes('packages/spec/src/**')
+      && SPEC_EXPORT_ORIGINS_PIN_ROOTS.includes('packages/spec/export-origins/**'));
+  for (const specimen of EO_SPECIMENS) {
+    t(`a spec manifest, source or artifact surface reaches the export-origins pin (${specimen})`, readBySpecExportOriginsPin(specimen));
+  }
+  for (const control of EO_CONTROLS) {
+    t(`CONTROL: ${control} is outside the pin's inputs`, !readBySpecExportOriginsPin(control));
+  }
+  const eoResolved = (name, gate = null) => (gate?.ciJob ? name : `pnpm ${name}`);
+  const throughTableEo = (p) => changeKindLines([p], eoResolved).some((l) => l.includes(`- ${EO_PIN}   —`));
+  for (const specimen of EO_SPECIMENS) {
+    t(`through the whole table, ${specimen} derives the export-origins pin, anchored on the delimiter`, throughTableEo(specimen));
+    t(`…and the runnable union carries it for ${specimen}`, commandsFor({ kindGroups: changeKindGates([specimen], eoResolved) }).includes(EO_PIN));
+  }
+  for (const control of EO_CONTROLS) {
+    t(`…and ${control} derives no export-origins line and no export-origins command`,
+      !throughTableEo(control) && !commandsFor({ kindGroups: changeKindGates([control], eoResolved) }).includes(EO_PIN));
+  }
+  const eoLine = changeKindLines([EO_SPECIMENS[0]], eoResolved, eoEntry).find((l) => l.includes(`- ${EO_PIN}   —`)) ?? '';
+  t('the export-origins line says it needs no build, and carries no tracker number in the text a dev is shown',
+    eoLine.includes('needs NO build') && !/#\d{4,5}\b/.test(eoLine));
+  const eoDerived = commandsFor({ kindGroups: changeKindGates([EO_SPECIMENS[0]], eoResolved) });
+  const eoWithout = runReconciliation({
+    derived: eoDerived,
+    record: parseRunRecord(eoDerived.filter((c) => c !== EO_PIN).map((c) => `${c} :: exit 0`).join('\n')),
+  });
+  t('⭐ a run record carrying every derived command BUT the export-origins pin is NOT ok, and names it unrun',
+    !eoWithout.ok && eoWithout.unrun.some((u) => u.command === EO_PIN));
+  t('CONTROL: the same record WITH the export-origins pin is ok',
+    runReconciliation({ derived: eoDerived, record: parseRunRecord(eoDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
+  t('an unresolvable export-origins binding renders STALE, naming the job and the file it lost',
+    changeKindLines([EO_SPECIMENS[0]], () => null, eoEntry)
+      .filter((l) => l.includes(`⚠ ${EO_PIN}: STALE`) && l.includes("job named 'Test Core…'") && l.includes(eoGate.ciSubset ?? '\u0000')).length === 1);
+  t('the export-origins pin is spelled as one package-test subset file', packageTestSubsetFile(EO_PIN) === 'scripts/export-origins.test.ts');
+  t('⭐ the binding resolves against the LIVE workflows — Test Core still runs the package test task', ciJobRunsRunner(eoGate, discoverFamilies().workflowEntries));
+  t('⭐ the named pin exists on this tree, inside the package the name filters on', (() => {
+    if (typeof eoGate.ciSubset !== 'string' || !existsSync(nodePath.join(ROOT, eoGate.ciSubset))) return false;
+    const pkgDir = eoGate.ciSubset.slice(0, -('/' + packageTestSubsetFile(EO_PIN)).length);
+    try { return JSON.parse(readFileSync(nodePath.join(ROOT, pkgDir, 'package.json'), 'utf8')).name === '@objectstack/spec'; } catch { return false; }
+  })());
+
   // ── The whole-set pins a served type's key-set change owes ───────────────
   //
   // Tests outside the spec package hold a served metadata type's whole key set
@@ -9613,7 +9688,8 @@ export function selfTest({ tier = 'full' } = {}) {
       // 751 -> 753 (#34760): the data import and its re-export each gained SPEC_MIGRATION_ENTRY_ROOTS.
       // 753 -> 755 (the FieldSchema key-set row): the data import and its re-export each gained FIELD_SCHEMA_KEY_DECLARATIONS.
       // 755 -> 757 (the served key-set rows): that name became SERVED_KEY_SET_DECLARATIONS and SERVED_KEY_SET_PINS, in both.
-      'scripts/pm/dispatch-gates.mjs:757 inherited-population',
+      // 757 -> 759 (the spec export-origins row): the data import and its re-export each gained SPEC_EXPORT_ORIGINS_PIN_ROOTS.
+      'scripts/pm/dispatch-gates.mjs:759 inherited-population',
       // Ninth row, added with the declaration it names: the recogniser's mailbox
       // doorbell battery pins the seven key templates verbatim in the pm-dispatch
       // references' project-forms.md, a population claim on a governed file, so

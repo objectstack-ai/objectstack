@@ -939,14 +939,17 @@ async function bootDelegated(posture: TenancyPosture) {
     // [#35917, ruled A] A `held` row is one `D_BOUNDED` did NOT create: the
     // ownership floor stays an OR term beside an authored write policy, so a
     // row the writer created is admitted (`p_bounded_held_created`).
-    { ...row('p_bounded_held', D_BOUNDED, D_OTHER), name: 'held' },
+    // [ruling of record 7403226966 (B)] Beside the authored policy the writer's
+    // update `allow` admits too, and its depth `org` reaches every owned row,
+    // so the held row its own update refuses is one no owner holds.
+    { ...row('p_bounded_held', D_BOUNDED, D_OTHER), name: 'held', owner_id: null },
     { ...row('p_bounded_free', D_BOUNDED, D_BOUNDED), name: 'free' },
     { ...row('p_del_bounded_held', D_BOUNDED, D_OTHER), name: 'held' },
     { ...row('p_bounded_held_created', D_BOUNDED, D_BOUNDED), name: 'held' },
   ]) await e.insert(PARENT, r, SYS);
   await e.insert(MASTER, row('m_org', D_ORG, D_ORG), SYS);
   await e.insert(MASTER, row('m_theirs', D_OTHER, D_OTHER), SYS);
-  await e.insert(MASTER, { ...row('m_bounded_held', D_BOUNDED, D_OTHER), name: 'held' }, SYS);
+  await e.insert(MASTER, { ...row('m_bounded_held', D_BOUNDED, D_OTHER), name: 'held', owner_id: null }, SYS);
   await e.insert(MASTER, { ...row('m_bounded_free', D_BOUNDED, D_BOUNDED), name: 'free' }, SYS);
   await e.insert(DETAIL, { id: 'd_under_org', note: '', created_by: D_ORG, master: 'm_org', organization_id: ALPHA }, SYS);
   await e.insert(DETAIL, { id: 'd_under_theirs', note: '', created_by: D_ORG, master: 'm_theirs', organization_id: ALPHA }, SYS);

@@ -123,3 +123,17 @@ export type {
   FilesToReferencesOptions,
   FilesToReferencesResult,
 } from './files-to-references-migration.js';
+export {
+  STANDALONE_IMAGE_SERVICE,
+  STANDALONE_IMAGE_MAX_BYTES,
+  sniffImageType,
+} from './standalone-image-read.js';
+export type {
+  StandaloneImage,
+  StandaloneImageRead,
+  StandaloneImageReader,
+  StandaloneImageRefusal,
+  StandaloneImageRow,
+  StandaloneImageRowRead,
+  StandaloneImageType,
+} from './standalone-image-read.js';

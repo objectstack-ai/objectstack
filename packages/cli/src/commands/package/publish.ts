@@ -43,7 +43,7 @@ import {
 import { ManifestSchema, resolveInstallModes } from '@objectstack/spec/kernel';
 import { printHeader, printKV, printSuccess, printError, printStep, printWarning, isExitSignal } from '../../utils/format.js';
 import { DEFAULT_CLOUD_URL, resolveCloudCredential } from '../../utils/cloud-config.js';
-import { installTargetLine, resolveInstallTarget, type InstallTargetResolution } from '../../utils/install-target.js';
+import { describeEnvironment, installTargetLine, resolveInstallTarget, type InstallTargetResolution } from '../../utils/install-target.js';
 import { readErrorMessage } from '../../utils/response-envelope.js';
 import {
   CONFIRM_UPGRADE_BODY_KEY,
@@ -54,6 +54,16 @@ import {
   type RetryFlagSpec,
   type PublishRefusal,
 } from '../../utils/publish-confirm-upgrade.js';
+import { renderSchemaUpgradeRefusal } from '../../utils/upgrade-plan.js';
+import {
+  DRY_RUN_BODY_KEY,
+  controlPlaneOffersDryRun,
+  printDeclaredRenames,
+  printPublishPreview,
+  previewRefusal,
+  readDryRunAnswer,
+  type PublishPreview,
+} from '../../utils/publish-dry-run.js';
 
 /**
  * The one rule for a manifest id is `PackageSchema.manifestId` — the schema for
@@ -504,6 +514,25 @@ export interface PublishOutcome {
   installedInto: string | undefined;
 }
 
+/**
+ * The retry a hosted schema upgrade stop prints: this run's own arguments,
+ * pinned to the environment that refused. `--env` is not kept as typed but
+ * appended from the resolved target, because the target may have come from
+ * `$OS_ENVIRONMENT_ID`, the active environment or the organization's only
+ * one — none of which the retry line would otherwise name — and the
+ * confirming token names no environment (the same pin `os deploy` makes).
+ */
+function publishRetryCommand(argv: readonly string[], environmentId: string | undefined): string {
+  const keep = environmentId ? new Set([...PUBLISH_RETRY_FLAGS].filter((name) => name !== 'env')) : PUBLISH_RETRY_FLAGS;
+  return retryCommandOf(
+    'os package publish',
+    argv,
+    PackagePublish.flags as Record<string, RetryFlagSpec>,
+    keep,
+    environmentId ? ['--env', environmentId] : [],
+  );
+}
+
 export default class PackagePublish extends Command {
   /** See {@link PublishOutcome}. */
   outcome: PublishOutcome | undefined;
@@ -517,6 +546,16 @@ export default class PackagePublish extends Command {
    */
   retryCommand: string | undefined;
 
+  /**
+   * The dry run's answer (`utils/publish-dry-run.ts`), when the control plane
+   * offers one and it was read before the install: the plan, and the stop it
+   * predicts. `os deploy` reads it for its `--json` document.
+   */
+  preview: PublishPreview | undefined;
+
+  /** Set by `os deploy` on its confirmed re-send: the plan was printed on the first pass. */
+  skipPreview = false;
+
   static override description =
     'Publish a compiled artifact as a versioned package in your organization (ADR-0006 v4 Phase B)';
 
@@ -526,6 +565,7 @@ export default class PackagePublish extends Command {
     '$ os package publish --env env_abc123 --install',
     '$ os package publish --install    # into the active environment (os environments switch)',
     '$ os package publish --install --confirm-upgrade <finding-set>   # confirm the schema findings the refusal printed',
+    '$ os package publish --install --dry-run   # print the upgrade plan for the environment; publish nothing',
     '$ os package publish dist/objectstack.json --visibility org --note "first cut"',
     '$ OS_CLOUD_URL=http://localhost:4000 os package publish    # local dev',
   ];
@@ -609,6 +649,13 @@ export default class PackagePublish extends Command {
       description:
         'With --install: confirm the schema findings of this upgrade (a suspected rename, a type change that is not '
         + "safe) with the finding-set token the control plane's refusal printed",
+    }),
+    // [#30887, cloud#5409] Print the hosted install's upgrade plan and stop.
+    'dry-run': Flags.boolean({
+      description:
+        'With --install: print the upgrade plan the install would apply to the environment, and stop. Nothing is '
+        + 'registered, published or installed. Needs a control plane that offers a dry run',
+      default: false,
     }),
     'seed-sample-data': Flags.boolean({
       description: 'Include sample data when auto-installing',
@@ -818,6 +865,11 @@ export default class PackagePublish extends Command {
         this.exit(1);
         return;
       }
+      if (flags['dry-run'] && !flags.install) {
+        printError('`--dry-run` previews an install; add --install, or drop the flag. Nothing was published.');
+        this.exit(1);
+        return;
+      }
       if (flags.install) {
         const resolution = await resolveInstallTarget({
           subject: '`--install`',
@@ -832,6 +884,77 @@ export default class PackagePublish extends Command {
           return;
         }
         installTarget = resolution;
+      }
+
+      // The version POST's body: the dry run (below) sends exactly what the
+      // install sends, plus `dry_run`.
+      const versionBody = (): Record<string, any> => {
+        const body: Record<string, any> = {
+          version,
+          bundle: artifact,
+          is_pre_release: flags['pre-release'] || /-(alpha|beta|rc|dev|preview|staging|pr)/i.test(version),
+        };
+        if (flags.note) body.release_notes = flags.note;
+        if (flags.submit) body.submit_for_review = true;
+        if (flags['auto-approve']) body.auto_approve = true;
+        if (installTarget) {
+          body.install_env_id = installTarget.environmentId;
+          body.seed_sample_data = flags['seed-sample-data'];
+          if (flags['confirm-upgrade'] !== undefined) body[CONFIRM_UPGRADE_BODY_KEY] = flags['confirm-upgrade'];
+        }
+        return body;
+      };
+      const where = installTarget ? describeEnvironment({ id: installTarget.environmentId, displayName: installTarget.displayName }) : '';
+
+      // ---- Step 0b: --dry-run — the plan, and nothing written -------------
+      // The package is named by its manifest id (the version route reads an id
+      // or a manifest id), so the package row is not touched either.
+      if (flags['dry-run'] && installTarget) {
+        const versionsUrl = `${baseUrl}/api/v1/cloud/packages/${encodeURIComponent(manifestId)}/versions`;
+        const post = this.postJson.bind(this);
+        if (!(await controlPlaneOffersDryRun(post, versionsUrl, token, flags.timeout))) {
+          printError(
+            `${baseUrl} does not offer a dry run of an install (or does not know ${manifestId} yet). Nothing was sent `
+            + 'that could store anything. Publish without `--dry-run`: an upgrade that renames or retypes a stored '
+            + 'field stops before anything is published, listing its findings.',
+          );
+          this.exit(1);
+          return;
+        }
+        const answer = await this.postJson(versionsUrl, { ...versionBody(), [DRY_RUN_BODY_KEY]: true }, token, flags.timeout);
+        const preview = answer.ok ? readDryRunAnswer(answer.body) : undefined;
+        if (!preview) {
+          printError(answer.ok
+            ? `${baseUrl} answered the dry run without \`dry_run: true\`; check whether ${version} was stored.`
+            : `Dry run failed (${answer.status}): ${answer.error}`);
+          this.refusal = answer.ok ? undefined : readPublishRefusal(answer);
+          this.exit(1);
+          return;
+        }
+        this.preview = preview;
+        printPublishPreview(preview, manifestId, where);
+        if (preview.wouldStop) {
+          // Previewed, not refused: the stop is reported, and the run that
+          // would meet it is named, but a dry run that read its plan succeeds.
+          const retry = this.retryCommand ?? publishRetryCommand(this.argv, installTarget.environmentId);
+          const { lines } = renderSchemaUpgradeRefusal(preview.wouldStop, retry, 'the control plane');
+          console.log('');
+          printWarning('The install would stop here: it renames or retypes stored fields without carrying their values.');
+          for (const line of lines) console.log(line);
+        }
+        if (preview.widenedPermissions) {
+          // The publish route sends no consent, so a widening is refused
+          // (PERMISSION_RECONSENT_REQUIRED) whatever the schema verdict says.
+          console.log('');
+          printWarning('The install would be refused: this version asks for the permissions listed above beyond what the installation granted. Nothing installs until someone accepts that widening for the installation.');
+        }
+        if (!preview.wouldStop && !preview.widenedPermissions) {
+          console.log('');
+          printSuccess(`Dry run: the install would apply this plan without asking. Nothing was published or installed.`);
+        } else {
+          printStep('Dry run: nothing was published or installed.');
+        }
+        return;
       }
 
       // ---- Step 1: ensure sys_package row ---------------------------------
@@ -1008,25 +1131,38 @@ export default class PackagePublish extends Command {
       }
 
       // ---- Step 2: create sys_package_version -----------------------------
-      printStep(`Publishing version ${version}...`);
-      const verBody: Record<string, any> = {
-        version,
-        bundle: artifact,
-        is_pre_release: flags['pre-release'] || /-(alpha|beta|rc|dev|preview|staging|pr)/i.test(version),
-      };
-      if (flags.note) verBody.release_notes = flags.note;
-      if (flags.submit) verBody.submit_for_review = true;
-      if (flags['auto-approve']) verBody.auto_approve = true;
+      const versionsUrl = `${baseUrl}/api/v1/cloud/packages/${encodeURIComponent(pkg.id)}/versions`;
+      const verBody = versionBody();
+      if (installTarget && installTarget.source !== 'flag') printStep(installTargetLine(installTarget));
 
-      if (installTarget) {
-        verBody.install_env_id = installTarget.environmentId;
-        verBody.seed_sample_data = flags['seed-sample-data'];
-        if (flags['confirm-upgrade'] !== undefined) verBody[CONFIRM_UPGRADE_BODY_KEY] = flags['confirm-upgrade'];
-        if (installTarget.source !== 'flag') printStep(installTargetLine(installTarget));
+      // ---- Step 2a: the plan first, where the control plane offers a dry run.
+      // Where it does not, nothing is previewed and the install's own refusal
+      // is the stop (`utils/publish-dry-run.ts`).
+      if (installTarget && !this.skipPreview && (await controlPlaneOffersDryRun(this.postJson.bind(this), versionsUrl, token, flags.timeout))) {
+        const answer = await this.postJson(versionsUrl, { ...verBody, [DRY_RUN_BODY_KEY]: true }, token, flags.timeout);
+        const preview = answer.ok ? readDryRunAnswer(answer.body) : undefined;
+        if (answer.ok && !preview) {
+          printError(`${baseUrl} answered the dry run without \`dry_run: true\`; check whether ${version} was stored before publishing again.`);
+          this.exit(1);
+          return;
+        }
+        // A refused dry run prints nothing here: the real POST below is judged
+        // the same way and answers the authoritative refusal.
+        if (preview) {
+          this.preview = preview;
+          printPublishPreview(preview, manifestId, where);
+          if (preview.wouldStop && flags['confirm-upgrade'] !== preview.wouldStop.findingSet) {
+            this.refusal = previewRefusal(preview, manifestId);
+            printPublishSchemaUpgradeStop(preview.wouldStop, this.retryCommand ?? publishRetryCommand(this.argv, installTarget.environmentId));
+            this.exit(1);
+            return;
+          }
+        }
       }
 
+      printStep(`Publishing version ${version}...`);
       const verRes = await this.postJson(
-        `${baseUrl}/api/v1/cloud/packages/${encodeURIComponent(pkg.id)}/versions`,
+        versionsUrl,
         verBody,
         token,
         flags.timeout,
@@ -1037,7 +1173,7 @@ export default class PackagePublish extends Command {
           printPublishSchemaUpgradeStop(
             this.refusal.schemaUpgrade,
             this.retryCommand
-              ?? retryCommandOf('os package publish', this.argv, PackagePublish.flags as Record<string, RetryFlagSpec>, PUBLISH_RETRY_FLAGS),
+              ?? publishRetryCommand(this.argv, installTarget?.environmentId),
           );
           this.exit(1);
           return;
@@ -1090,6 +1226,7 @@ export default class PackagePublish extends Command {
         printSuccess('Installed into environment');
         printKV('  Environment', String(ver.installation.environment_id ?? installTarget?.environmentId ?? '—'));
         printKV('  Installation', String(ver.installation.installation_id ?? '—'));
+        printDeclaredRenames(this.preview);
       }
       printKV('  Server',         baseUrl);
 

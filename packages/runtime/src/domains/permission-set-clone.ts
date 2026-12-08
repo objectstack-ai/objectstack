@@ -674,6 +674,13 @@ export async function handlePermissionSetCloneWrite(
                 name: target.name,
                 item: clone,
                 parentVersion: null,
+                // [#40125] The copy is a create, stated as one: the pin alone
+                // asks only for no published row, so a pending draft of the new
+                // name in the landing package passed it and the copy was
+                // published beside it. `createOnly` refuses a row of the name
+                // there in either lifecycle; the catch below answers it as the
+                // name-taken 409, and nothing is stored.
+                createOnly: true,
                 ...(landing.packageId !== null ? { packageId: landing.packageId } : {}),
                 // [#30255] The copy's grants are the source's — the keys are
                 // read from the source itself — so the save's unknown-grant

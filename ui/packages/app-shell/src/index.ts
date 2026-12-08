@@ -332,6 +332,11 @@ export type { UserDataAdapter, UserStateKind } from './context/index.js';
 // objectstack#35881 — the person's last app and the phone breakpoint: the
 // console's `/` landing reads both on a phone.
 export { useLastApp } from './context/LastAppProvider.js';
+// objectstack#39887 — the person's landing choice: the landing reads it, the
+// Account app's Preferences page sets it.
+export { useLandingPreference } from './context/LandingPreferenceProvider.js';
+export type { LandingPreference } from './context/LandingPreferenceProvider.js';
+export { WORKBENCH_APP_PACKAGE_ID } from './console/workbenchApp.js';
 export { usePhoneViewport } from './hooks/usePhoneViewport.js';
 
 // Default page implementations (consumers can partial-override slots)

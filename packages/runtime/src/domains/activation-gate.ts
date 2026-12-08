@@ -84,6 +84,7 @@
 // built-in identity NAME is deliberately no longer imported: see the doc block.
 import { effectiveTenancyPosture, AuthzStoreUnavailableError, type MetadataActivationWriteContext } from '@objectstack/core';
 import { postureEnforcesWall } from '@objectstack/spec/security';
+import { ActivationRequestSchema } from '@objectstack/spec/api';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import { validationFailure, validationFailureDetails, VALIDATION_FAILED_STATUS } from '../validation-failure.js';
@@ -229,16 +230,25 @@ export const ASSIGNMENT_RULE_ACTIVATION_SUBJECT: ActivationSubject = {
 };
 
 /**
- * The activation body every `_activation` door reads: `{ enabled?: boolean }`,
- * unknown keys refused, `enabled` defaulting to `true`.
+ * The activation body every `_activation` door reads: `{ enabled: boolean }`
+ * (`ActivationRequestSchema`, `@objectstack/spec/api`), closed, `enabled`
+ * required — the rule the flow toggle (`ToggleFlowRequestSchema`) follows too.
  *
  * One reader so the doors cannot drift into two body contracts. The flow
  * toggle's lesson is why each check is here: on an unchecked body
  * `{"enable": false}` — one letter off — ENABLED the artifact and answered 200,
  * and the caller trying to switch something OFF is exactly the caller this must
- * not silently invert. The 400s go through the shared `validationFailure`
- * constructor, so they carry the `VALIDATION_FAILED` envelope and `fields[]`
- * shape every other door does.
+ * not silently invert. A body that names no direction (`{}`, no body, `null`)
+ * used to read as "enable" too, so a script whose direction serialised away
+ * switched an item an administrator had turned off back ON — a permission set
+ * or a position among them — and recorded it as the administrator's choice;
+ * it is refused on `enabled` with the catalog member `required`. The 400s go
+ * through the shared `validationFailure` constructor, so they carry the
+ * `VALIDATION_FAILED` envelope and `fields[]` shape every other door does.
+ *
+ * The member set is read off the spec schema rather than re-listed, so the
+ * reader and the contract cannot disagree about which keys a body may carry;
+ * `catalog-activation-door.test.ts` pins that both accept the same bodies.
  *
  * Returns a refusal to short-circuit on, or the `enabled` value to write.
  */
@@ -258,14 +268,15 @@ export function readActivationBody(
 
     const toggleBody = body ?? {};
     if (typeof toggleBody !== 'object' || Array.isArray(toggleBody)) {
-        return invalidBody('Invalid activation body — expected { enabled?: boolean }', [
+        return invalidBody('Invalid activation body — expected { enabled: boolean }', [
             { field: '(body)', code: 'invalid_type', message: 'expected an object' },
         ]);
     }
-    const unknownKeys = Object.keys(toggleBody).filter((k) => k !== 'enabled');
+    const declaredKeys = new Set(Object.keys(ActivationRequestSchema.shape));
+    const unknownKeys = Object.keys(toggleBody).filter((k) => !declaredKeys.has(k));
     if (unknownKeys.length > 0) {
         return invalidBody(
-            `Unknown key${unknownKeys.length > 1 ? 's' : ''} ${unknownKeys.map((k) => `\`${k}\``).join(', ')} — the activation body is { enabled?: boolean }`,
+            `Unknown key${unknownKeys.length > 1 ? 's' : ''} ${unknownKeys.map((k) => `\`${k}\``).join(', ')} — the activation body is { enabled: boolean }`,
             // `unknown_field` — the ADR-0114 catalog member for "a key the
             // target does not declare".
             unknownKeys.map((k) => ({
@@ -275,12 +286,21 @@ export function readActivationBody(
             })),
         );
     }
-    if ('enabled' in toggleBody && typeof (toggleBody as Record<string, unknown>).enabled !== 'boolean') {
+    const enabled = (toggleBody as Record<string, unknown>).enabled;
+    if (enabled === undefined) {
+        // `required` — the ADR-0114 catalog member for "no value where one is
+        // mandatory". Never defaulted: either direction would be a guess, and
+        // "on" re-grants what an administrator switched off.
+        return invalidBody('`enabled` is required — send { "enabled": true } to switch it on, { "enabled": false } to switch it off', [
+            { field: 'enabled', code: 'required', message: 'expected a boolean' },
+        ]);
+    }
+    if (typeof enabled !== 'boolean') {
         return invalidBody('`enabled` must be a boolean (JSON true/false, not a string)', [
             { field: 'enabled', code: 'invalid_type', message: 'expected a boolean' },
         ]);
     }
-    return { enabled: (toggleBody as { enabled?: boolean }).enabled ?? true };
+    return { enabled };
 }
 
 /**

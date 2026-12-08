@@ -4938,6 +4938,12 @@ export const AiAgentChatRequestSchema = lazySchema(() => z.object({
   messages: z.array(AiMessageSchema).min(1).describe('Conversation messages (at least one)'),
   context: z.record(z.string(), z.unknown()).optional().describe('Agent context (app, object, record, …)'),
   options: z.record(z.string(), z.unknown()).optional().describe('Request options (model, temperature, …)'),
+  streamRounds: z.boolean().optional().describe(
+    'Streaming only. `true` says the client can take text back: the server may send the text of a round that can '
+    + 'call tools as the model writes it, and marks it as narration (`isRoundNarrationPart` in `@objectstack/spec/ai`) '
+    + 'when the round goes on to call tools. A server may ignore it; absent or `false`, such a round\'s text is sent '
+    + 'only once it is known to be the answer',
+  ),
 }));
 
 // ── HITL pending actions ──────────────────────────────────────────────────

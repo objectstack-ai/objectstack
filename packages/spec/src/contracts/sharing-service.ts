@@ -425,8 +425,10 @@ export interface ISharingService {
    * true for system context, `public` objects, and objects with no owner
    * field, as {@link canEdit} is, with one exception: on an object that
    * declares `public_read_write` and carries an owner column, delete follows
-   * the record's owner (ruling of record 7288570890), so a non-owner below
-   * Modify All is refused here while {@link canEdit} admits it. A per-record delete grant, if ever added,
+   * the record's owner (ruling of record 7288570890), so a caller who neither
+   * owns the record nor reaches its owner by write depth (a manager above the
+   * owner does) and holds no Modify All is refused here while {@link canEdit}
+   * admits it. A per-record delete grant, if ever added,
    * is a capability mask AND-ed with object CRUD — not a share level.
    *
    * [#6428] The two-state PROJECTION of {@link checkDelete}, on the same rule

@@ -53,6 +53,7 @@
  * row's publish asserts no published row of its name.
  */
 
+import { createTakenText, isCreateConflict } from '../runtimeCreateTaken.js';
 import * as React from 'react';
 import { stripReadDecorations } from '@objectstack/spec/kernel';
 import {
@@ -497,9 +498,17 @@ export function usePairObjectActions(
           let draftVersion: string | undefined;
           if (isNew) {
             // objectui#11773 — a create is the first-write pin.
-            draftVersion = draftReceiptVersion(
-              await client.save('action', name, row.body, { mode: 'draft', packageId: pair, ifNoneMatch: '*', surface: 'studio' }),
-            );
+            // objectstack#40125 — and says it is a create (`createOnly`): an action
+            // the pair holds PUBLISHED refuses it too, said as the taken name.
+            try {
+              draftVersion = draftReceiptVersion(
+                await client.save('action', name, row.body, { mode: 'draft', packageId: pair, ifNoneMatch: '*', createOnly: true, surface: 'studio' }),
+              );
+            } catch (e) {
+              if (!isCreateConflict(e)) throw e;
+              refusals.push(await createTakenText(client, 'action', name, localeRef.current, pair));
+              continue;
+            }
           } else if (
             (await saveGuarded('action', name, row.body, { mode: 'draft', packageId: pair, surface: 'studio' })) === 'reloaded'
           ) {

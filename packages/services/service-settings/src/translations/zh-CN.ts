@@ -54,7 +54,7 @@ export const zhCN: PlatformTranslationData = {
         },
         sender_avatar_outside_recipients: {
           label: '向组织外收件人显示发送人头像',
-          help: '通知邮件会显示触发通知的人的头像（随邮件内嵌发送）。组织成员始终可见；组织外的收件人仅在开启此项后可见。',
+          help: '通知邮件会显示触发通知的人的头像（随邮件内嵌发送）。有头像时组织成员即可看到；组织外的收件人仅在开启此项后可见。',
         },
       },
       actions: {

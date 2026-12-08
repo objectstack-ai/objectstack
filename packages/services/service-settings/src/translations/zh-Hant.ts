@@ -42,7 +42,7 @@ export const zhHant: PlatformTranslationData = {
         },
         sender_avatar_outside_recipients: {
           label: '向組織外收件人顯示寄件人頭像',
-          help: '通知郵件會顯示觸發通知者的頭像（隨郵件內嵌傳送）。組織成員一律可見；組織外的收件人僅在開啟此項後可見。',
+          help: '通知郵件會顯示觸發通知者的頭像（隨郵件內嵌傳送）。有頭像時組織成員即可看到；組織外的收件人僅在開啟此項後可見。',
         },
       },
       actions: {

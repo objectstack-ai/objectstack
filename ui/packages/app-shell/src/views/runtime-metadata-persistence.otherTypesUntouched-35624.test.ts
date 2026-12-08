@@ -45,6 +45,7 @@ describe('report, dashboard and page creates are saved into the app too (objects
       mode: 'draft',
       packageId: APP,
       ifNoneMatch: '*',
+      createOnly: true,
     });
     expect(pageFetch.mock.calls.map(([u]) => String(u))).toEqual(['/api/v1/packages']);
     expect(askPackage).not.toHaveBeenCalled();

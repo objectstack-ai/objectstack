@@ -50,9 +50,17 @@
  *   effective access and the AI assistants tab have no object-level place, and
  *   the standard page would open one tab per lookup to `sys_user`. Held until
  *   an object can name its record page's tabs (objectstack#35897).
+ * - `sys_environment` — Cloud's system record, drawn by its 组织设置
+ *   (Organization settings) page: the 应用 (Apps) and 常规 (General) tabs and
+ *   their actions (rename the organization, cancel it, uninstall an app) are
+ *   page-declared and have no object-level place, so on the standard page a
+ *   manager on a phone cannot reach them (cloud#5556). Added by the
+ *   maintainer's decision of 2026-12-08 recorded on objectstack#40242, for the
+ *   reason `sys_user` is listed.
  */
 export const OBJECTS_KEEPING_AUTHORED_PAGE: ReadonlySet<string> = new Set([
   'sys_approval_request',
+  'sys_environment',
   'sys_user',
 ]);
 

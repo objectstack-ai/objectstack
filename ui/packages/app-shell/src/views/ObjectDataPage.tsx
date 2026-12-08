@@ -92,6 +92,7 @@ import { RECORD_PAGE_PUSHED_STATE } from './recordPagePush.js';
 import { PageHeader } from '../layout/PageHeader.js';
 import { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { createRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence.js';
+import { isRuntimeCreateTaken, runtimeCreateTakenText } from './runtimeCreateTaken.js';
 import { reportViewNotSaved, useRuntimeCreateApp } from './objectViewViewCrud.js';
 import { useMetadataLocale } from './metadata-admin/i18n.js';
 import { buildNewViewSpec } from './newViewSpec.js';
@@ -846,6 +847,11 @@ export function ObjectDataPage({ dataSource, objects }: any) {
       } catch (err) {
         // objectstack#38149 — no package took it: nothing was written.
         if (reportViewNotSaved(err, metadataLocale)) return false;
+        // objectstack#40125 — the name is taken in its package: nothing was written.
+        if (isRuntimeCreateTaken(err) && metadataClient) {
+          toast.error(t('form.saveError'), { description: await runtimeCreateTakenText(err, metadataClient, metadataLocale) });
+          return false;
+        }
         console.error('[ObjectDataPage] Failed to save view:', err);
         // objectui#11578: a refused save is SAID, with the door's own message
         // (the field-anchored issues of a 422, or the refusal's text), and

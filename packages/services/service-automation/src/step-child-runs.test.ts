@@ -342,3 +342,28 @@ describe('[ADR-0162 item 8] the history row sheds the links before it drops a st
         expect((await controlStore.loadTerminal('r1'))!.steps).toEqual(bare);
     });
 });
+
+describe('[#38905 item 2] the run a context started is one engine\'s own', () => {
+    it('each context object names the run it started, on the engine that started it and on no other', async () => {
+        const engineA = rig();
+        const engineB = rig();
+        engineA.registerFlow('child', chain('child', [NOOP]) as any);
+        const first = {} as AutomationContext;
+        const second = {} as AutomationContext;
+        await engineA.execute('child', first);
+        await engineA.execute('child', second);
+
+        const runOfFirst = engineA.runStartedFor(first);
+        const runOfSecond = engineA.runStartedFor(second);
+        expect(runOfFirst).toBeTruthy();
+        expect(runOfSecond).toBeTruthy();
+        expect(runOfFirst).not.toBe(runOfSecond);
+        expect(((await engineA.getRun(runOfFirst!)) as any)?.flowName).toBe('child');
+        expect(engineB.runStartedFor(first), 'engine B started no run for this context').toBeUndefined();
+
+        // The same context handed to a second call names the later run.
+        await engineA.execute('child', first);
+        expect(engineA.runStartedFor(first)).toBeTruthy();
+        expect(engineA.runStartedFor(first)).not.toBe(runOfFirst);
+    });
+});

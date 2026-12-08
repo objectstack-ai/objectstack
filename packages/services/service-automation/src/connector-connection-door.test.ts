@@ -34,7 +34,8 @@ import type { CryptoContext, CryptoHandle, ICryptoProvider } from '@objectstack/
 import type { Connector, ConnectorProviderContext, ConnectorProviderFactory } from '@objectstack/spec/integration';
 
 import { AutomationServicePlugin } from './plugin.js';
-import type { AutomationEngine } from './engine.js';
+import { AutomationEngine } from './engine.js';
+import type { ConnectorConnectionDoor } from './engine.js';
 import { SysConnectorCredential } from './sys-connector-credential.object.js';
 import { SysConnectorConnection } from './sys-connector-connection.object.js';
 import { SysFlowCredential } from './sys-flow-credential.object.js';
@@ -1363,5 +1364,67 @@ describe('ADR-0150 D9 [#31699] — two packages of different namespaces each hol
 
     it('CONTROL: with no registry to judge by, one instance per name, as before the narrowing (red line 1): the second is a duplicate', async () => {
         await expect(boot(both())).rejects.toThrow(/duplicate declarative connector instance name 'crm' — .*serves none/);
+    });
+});
+
+// [#38905 item 1] The connection door is state the engine's connector-doors
+// module owns. These pin, through the engine's public members, what a bare
+// engine answers, that an attached door is reached with the request as sent,
+// that detaching restores the refusal, and that the door is one engine's own.
+describe('[#38905 item 1] the connector connection door, attached to and detached from one engine', () => {
+    const silent = { debug() {}, info() {}, warn() {}, error() {} } as any;
+    const STATE = { connector: 'crm', organizationId: 'org_a', status: 'connected' } as const;
+    const BEGIN = { connector: 'crm', organizationId: 'org_a', authorizationUrl: 'https://idp.invalid/authorize', expiresAt: '2026-12-07T00:00:00.000Z' };
+
+    function stubDoor(): ConnectorConnectionDoor {
+        return {
+            get: vi.fn(async () => STATE),
+            begin: vi.fn(async () => BEGIN),
+            complete: vi.fn(async () => STATE),
+            revoke: vi.fn(async () => ({ ...STATE, status: 'not_connected' as const })),
+        };
+    }
+
+    const refusals = (engine: AutomationEngine) => Promise.all([
+        engine.getConnectorConnection({ connector: 'crm' }).catch((e: unknown) => e),
+        engine.beginConnectorConnection({ connector: 'crm' }).catch((e: unknown) => e),
+        engine.completeConnectorConnection({ query: { code: 'c', state: 's' } }).catch((e: unknown) => e),
+        engine.revokeConnectorConnection({ connector: 'crm' }).catch((e: unknown) => e),
+    ]);
+
+    it('a bare engine refuses every connection verb with SERVICE_UNAVAILABLE 503', async () => {
+        for (const refusal of await refusals(new AutomationEngine(silent))) {
+            expect(refusal).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+        }
+    });
+
+    it('an attached door receives each request as sent and its answer comes back unchanged', async () => {
+        const engine = new AutomationEngine(silent);
+        const door = stubDoor();
+        engine.setConnectorConnectionDoor(door);
+
+        const request = { connector: 'crm', package: 'com.acme.crm' };
+        await expect(engine.getConnectorConnection(request)).resolves.toBe(STATE);
+        expect(door.get).toHaveBeenCalledWith(request);
+        await expect(engine.beginConnectorConnection(request)).resolves.toBe(BEGIN);
+        expect(door.begin).toHaveBeenCalledWith(request);
+        const callback = { query: { code: 'c', state: 's' } };
+        await expect(engine.completeConnectorConnection(callback)).resolves.toBe(STATE);
+        expect(door.complete).toHaveBeenCalledWith(callback);
+        await expect(engine.revokeConnectorConnection(request)).resolves.toMatchObject({ status: 'not_connected' });
+        expect(door.revoke).toHaveBeenCalledWith(request);
+    });
+
+    it('detaching the door restores the refusal, and a door attached to one engine is not another\'s', async () => {
+        const engine = new AutomationEngine(silent);
+        const other = new AutomationEngine(silent);
+        engine.setConnectorConnectionDoor(stubDoor());
+        for (const refusal of await refusals(other)) {
+            expect(refusal).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+        }
+        engine.setConnectorConnectionDoor(undefined);
+        for (const refusal of await refusals(engine)) {
+            expect(refusal).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+        }
     });
 });

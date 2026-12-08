@@ -52,7 +52,9 @@
  *     each column's `path` with the binding's own path reader
  *     (`selectElementApiPath`), formats `datetime` through the one date-display
  *     path (`formatDateTime`, `@object-ui/core`, the `datetime` cell's face),
- *     and draws a list it cannot read with the binding's error face.
+ *     and draws a list it cannot read with the binding's error face. Its
+ *     declared row actions (objectstack#40180) are `./rowTableActions`: a
+ *     trailing "⋮" menu per row, run through the page's action runner.
  *   - `avatar-stack` and `hero`'s avatar draw the `Avatar` primitive
  *     (`@object-ui/components`): the picture, else the letters on the launcher
  *     tile's solid palette colour keyed by the name, so one name keeps one
@@ -95,6 +97,8 @@ import { getPersonInitials } from '@object-ui/types';
 import type { DeclaredNode } from '@object-ui/types';
 import { getIcon } from '../../utils/getIcon.js';
 import { ICON_BOX_CLASSES, TILE_CLASSES, launcherTileColorClasses } from '../home/launcherTile.js';
+import { RowTableActionsCell, readRowTableActions } from './rowTableActions.js';
+import type { RowTableAction } from './rowTableActions.js';
 
 /** The renderer props every block receives from `SchemaRenderer`. */
 interface BlockRendererProps {
@@ -551,7 +555,9 @@ interface RowTableColumn {
  */
 export function readRowTable(
   props: Record<string, unknown>,
-): { ok: true; rows: unknown[]; columns: RowTableColumn[] } | { ok: false; message: string } {
+):
+  | { ok: true; rows: unknown[]; columns: RowTableColumn[]; actions?: RowTableAction[]; fallback?: unknown }
+  | { ok: false; message: string } {
   const rows = props.rows;
   if (!Array.isArray(rows)) {
     return { ok: false, message: `row-table: rows resolved to ${kindOf(rows)}, not a list of rows.` };
@@ -580,7 +586,9 @@ export function readRowTable(
       enum: isRecord(column.enum) ? column.enum : undefined,
     });
   }
-  return { ok: true, rows, columns };
+  const actions = readRowTableActions(props);
+  if (!actions.ok) return actions;
+  return { ok: true, rows, columns, actions: actions.actions, fallback: actions.fallback };
 }
 
 /** A cell's text: `—` for a field the row lacks, `null` or `''`. */
@@ -620,7 +628,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
   if (!read.ok) {
     return <BlockReadError className={className} testId="row-table-datasource-error" message={read.message} />;
   }
-  const { rows, columns } = read;
+  const { rows, columns, actions, fallback } = read;
   if (rows.length === 0) {
     return (
       <p className={cn('py-6 text-center text-sm text-muted-foreground', className)} data-testid="row-table-empty">
@@ -638,6 +646,11 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
                 {pickLocalized(column.label, language)}
               </TableHead>
             ))}
+            {actions && (
+              <TableHead className="w-px" data-testid="row-table-head-actions">
+                <span className="sr-only">{t('table.rowActions', { defaultValue: 'Row actions' })}</span>
+              </TableHead>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -651,6 +664,11 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
                   {rowTableCell(row, column, language, locale)}
                 </TableCell>
               ))}
+              {actions && (
+                <TableCell className="w-px text-right" data-testid={`row-table-actions-${rowIndex}`}>
+                  <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} fallback={fallback} />
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>
@@ -828,6 +846,8 @@ ComponentRegistry.register('row-table', RowTableBlock, {
     { name: 'rows', type: ['array', 'string'], of: 'object', required: true, description: 'The rows, or a ${…} hole naming a list of them in the bound data. Every row is drawn, in order. A hole that resolves to anything but a list draws an error panel, never the empty state.' },
     { name: 'columns', type: 'array', of: 'object', required: true, description: 'The columns, in order: { path, label, format?, enum? }. path is a dotted path into one row (owner.name); label is a string or an inline translation map. format is text (the default, drawn as written), datetime (an instant in the viewer\'s display locale and time zone) or enum (the value\'s label from enum: { value: label }; a value the map does not name is drawn as written). A field the row lacks, null or empty draws "—".' },
     { name: 'emptyLabel', type: ['string', 'object'], description: 'What the table says when there are no rows; "No rows to display" when omitted.' },
+    { name: 'rowActions', type: 'array', of: 'object', description: 'Actions on each row, drawn in a trailing "⋮" menu: { name, label, visible?, type, target, values?, confirmText? }. name is a snake_case id; label a string or an inline translation map. visible is a CEL predicate over the row as record (record.source == \'marketplace\'); a row it rejects does not offer the action, and a row that offers none draws no menu. type is url (open target) or api (send a request to target, POST, through the page\'s action runner). target may carry ${ctx.record.FIELD} tokens from the row: a url target is what a page button\'s url action opens (http(s)://, mailto:, or an in-app path starting with / or ./), an api target starts with / or http(s)://. values (api only) is the request body: { key: dotted row path }; a key opening with _ and recordId are refused. confirmText asks before running. On success the page\'s bound lists read again; a refusal shows the server\'s sentence. A key the block does not read is refused with an error panel naming it.' },
+    { name: 'rowActionsFallback', type: ['string', 'object'], description: 'Drawn in the actions cell of a row that offers no action, in place of the menu; nothing when omitted. Read only beside rowActions.' },
     API_BINDING_INPUT,
   ],
 });

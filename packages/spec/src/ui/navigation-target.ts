@@ -41,8 +41,11 @@
  * neither the ruling nor a tracker id: each states the rule, why it exists and
  * the repair.
  *
- * Reached by relative import only, like `action-target-aliases.ts`: exported
- * from `action.zod.ts` it would ride the `ui` barrel into the published API.
+ * {@link navigationTargetRefusal} is published from the `ui` entry by name
+ * (objectstack#40180), so a door outside this package that opens a target on
+ * the same runner — `@object-ui/types`' `row-table` row action — judges it by
+ * this grammar by reference instead of restating it. The table and the
+ * sentences stay module-internal.
  */
 
 /**

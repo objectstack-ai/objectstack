@@ -220,6 +220,17 @@ function refusalText(result: ActionResult): string | null {
 }
 
 /**
+ * Whether the refusal `text` the dialog shows is the run's producer-marked
+ * `userMessage` itself (objectstack#40210): written for the person, so
+ * `RefusalMessage` shows it whole. An authored `errorMessage` or the
+ * platform's diagnostic is not, whatever the run also carried.
+ */
+export function isMarkedRefusal(result: ActionResult, text: string | null): boolean {
+  const marked = typeof result.userMessage === 'string' ? result.userMessage.trim() : '';
+  return !!marked && text !== null && text.trim() === marked;
+}
+
+/**
  * The marks a refused run's `fieldErrors` put on the dialog's params, as the
  * error keys the dialog's own check uses (see the header, objectstack#28289),
  * and whether they cover every entry. Only a `required` entry whose `field`
@@ -682,6 +693,9 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // The reasons a refusal that names several listed (objectstack#36877), shown
   // one per line in the refusal box.
   const [refusalLines, setRefusalLines] = useState<ActionResult['refusals']>(undefined);
+  // Whether the refusal shown is the producer-marked `userMessage` itself,
+  // which is shown whole (objectstack#40210).
+  const [refusalMarked, setRefusalMarked] = useState(false);
 
   // A param may carry a `visible` predicate (CEL) gating it on the same scope as
   // action visibility (features / user / app / data) — e.g. `create_user`'s
@@ -912,8 +926,10 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       if (!result.success) {
         const { marks, complete } = refusalParamMarks(result, dialogParams);
         setErrors(marks);
-        setRefusal(complete ? null : refusalText(result));
+        const text = complete ? null : refusalText(result);
+        setRefusal(text);
         setRefusalLines(result.refusals);
+        setRefusalMarked(isMarkedRefusal(result, text));
         return;
       }
     }
@@ -1261,7 +1277,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             data-testid="action-param-refusal"
             className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive whitespace-pre-line"
           >
-            <RefusalMessage text={refusal} lines={refusalLines} />
+            <RefusalMessage text={refusal} lines={refusalLines} marked={refusalMarked} />
           </div>
         )}
 

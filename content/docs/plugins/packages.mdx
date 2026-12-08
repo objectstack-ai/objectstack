@@ -156,7 +156,7 @@ import { InMemoryDriver } from '@objectstack/driver-memory';
 
 - **Purpose**: Production-ready SQL database support with migrations
 - **Supports**: PostgreSQL, MySQL, SQLite, and all Knex-compatible databases
-- **MySQL caveats**: MySQL is supported, with three dialect caveats — `upsert` cannot honour a conflict target, two platform tables' runtime uniqueness indexes cannot be built, and a unique violation does not name the conflicting column. See [Drivers → MySQL dialect caveats](/docs/data-modeling/drivers#mysql-dialect-caveats)
+- **MySQL caveats**: MySQL is supported, with four dialect caveats — `upsert` cannot honour a conflict target, two platform tables' runtime uniqueness indexes cannot be built, two concurrent creates of one metadata name can both land, and a unique violation does not name the conflicting column. See [Drivers → MySQL dialect caveats](/docs/data-modeling/drivers#mysql-dialect-caveats)
 - **When to use**: Traditional relational database deployments
 - **README**: [View README](https://github.com/objectstack-ai/objectstack/blob/main/packages/drivers/driver-sql/README.md)
 
@@ -354,6 +354,7 @@ All services implement contracts from `@objectstack/spec/contracts` and are kern
 
 - **Features**: CRUD audit logs, field-level changes, security events, compliance reports
 - **When to use**: SOC 2, HIPAA, GDPR compliance, security monitoring
+- **Retention**: a permanent delete (the recycle bin's purge) does not erase the copies of a record's field values in the audit log (90 days hot, then archived), the activity feed (14 days) or notifications (90 days). Each lasts until its object's `lifecycle.retention`; see the README's *Retention and archival* section
 - **README**: [View README](https://github.com/objectstack-ai/objectstack/blob/main/packages/plugins/plugin-audit/README.md)
 
 ### @objectstack/mcp

@@ -332,6 +332,14 @@ const pt = {
       enlarge: "Ampliar {{name}}",
       preview: "Pré-visualização da imagem",
       cropPreview: "Pré-visualização do recorte da imagem",
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "Recortar e girar imagem",
+      cropDescription: "Arraste a caixa destacada para mover o recorte. O botão de girar roda a imagem em passos de 90°.",
+      cropLoading: "Carregando imagem…",
+      cropSize: "Recorte: {{width}} × {{height}} px",
+      cropRotation: "Rotação: {{degrees}}°",
+      cropRotate: "Girar 90°",
+      cropApply: "Aplicar recorte",
       previous: "Imagem anterior",
       next: "Próxima imagem",
       counter: "{{current}} / {{total}}",
@@ -3970,6 +3978,33 @@ const pt = {
       allApps: 'Todos os aplicativos',
       empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
+    // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
+    startWizard: {
+      title: 'O que você quer fazer primeiro?',
+      subtitle: 'Instale um aplicativo pronto com dados de exemplo e experimente agora mesmo.',
+      subtitleNoScenarios: 'Crie um aplicativo em branco ou instale um do Marketplace de aplicativos.',
+      collapse: 'Recolher',
+      expand: 'Mostrar',
+      hide: 'Não mostrar novamente',
+      collapsedTitle: 'Assistente de início',
+      collapsedHint: 'Instale um aplicativo de cenário com dados de exemplo ou adicione um aplicativo.',
+      collapsedHintNoScenarios: 'Crie um aplicativo em branco ou instale um do Marketplace de aplicativos.',
+      sampleData: 'Inclui dados de exemplo',
+      contents: 'Objetos: {{count}} · inclui dados de exemplo',
+      contents_one: '{{count}} objeto · inclui dados de exemplo',
+      contents_many: '{{count}} de objetos · inclui dados de exemplo',
+      contents_other: '{{count}} objetos · inclui dados de exemplo',
+      noLanguage: 'Ainda não disponível no seu idioma',
+      install: 'Instalar e abrir',
+      installing: 'Instalando…',
+      failed: 'Não foi possível instalar {{name}}: {{reason}}',
+      openListing: 'Ver no Marketplace de aplicativos',
+      otherWays: 'Ou comece de outra forma',
+      setup: 'Conclua a configuração da sua organização nas Configurações do sistema',
+    },
+    allApps: {
+      platform: "Plataforma",
+    },
     ask: {
       placeholder: 'Pergunte sobre seus dados ou peça à IA para fazer algo por você…',
       send: 'Perguntar',
@@ -3989,11 +4024,15 @@ const pt = {
       title: "Comece com um modelo",
       marketplaceDisabled: "Este runtime não tem um marketplace de aplicativos configurado, portanto não há modelos para instalar aqui.",
     },
+    marketplace: {
+      install: "Instalar do marketplace de aplicativos",
+      disabled: "Este runtime não tem um marketplace de aplicativos configurado, portanto não há aplicativos para instalar aqui.",
+    },
     welcomeAdminDescriptionNoBuild: "Configure seu primeiro aplicativo pelo menu de Administração à esquerda. Quando houver dados, o assistente de IA poderá ajudar a explorá-los.",
     welcomeAdminDescriptionNoAi: "Configure seu primeiro aplicativo pelo menu de Administração à esquerda.",
     noAppsTitle: "Ainda não há aplicativos",
     noAppsDescription: "O sistema está sendo preparado — os aplicativos que seu administrador compartilhar aparecerão aqui.",
-    noAppsAddDescription: "Crie seu primeiro aplicativo ou comece com um modelo ou o marketplace de aplicativos.",
+    noAppsAddDescription: "Crie seu primeiro aplicativo ou instale um do marketplace de aplicativos.",
     askAI: "Perguntar à IA",
     recoveryReminder: {
       message: "Defina uma senha de recuperação para conseguir entrar mesmo que o logon único fique indisponível.",
@@ -4399,6 +4438,11 @@ const pt = {
       accountDescription: 'O idioma da interface e das notificações e mensagens enviadas a você, onde quer que você entre.',
       browserTitle: 'Este navegador',
       browserDescription: 'Guardado somente neste navegador. Outro navegador ou dispositivo guarda as próprias configurações.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: 'Ao entrar',
+      landingDescription: 'Onde você começa depois de entrar nesta organização. Um app inicial definido pelo seu administrador tem prioridade.',
+      landingWorkbench: 'A área de trabalho',
+      landingLastApp: 'O último app que usei',
     },
   },
   report: {
@@ -6353,6 +6397,16 @@ const pt = {
     insecureBody: "O endereço deste servidor é {{address}}. O aplicativo móvel faz login por ele, então ele precisa usar HTTPS, e nenhum código é exibido. Sirva este servidor por HTTPS, defina {{setting}} com o endereço https:// dele, por exemplo {{example}}, e reinicie-o.",
     unpublishedTitle: "Este servidor não publica seu endereço público",
     unpublishedBody: "Nenhum código é exibido: este servidor ainda não oferece seu endereço público ao aplicativo móvel. Atualize o servidor para uma versão compatível.",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "No app",
+    email: "E-mail",
+    sms: "SMS",
+    push: "Push",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "Configurações de notificação",

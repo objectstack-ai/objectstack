@@ -332,6 +332,14 @@ const fr = {
       enlarge: "Agrandir {{name}}",
       preview: "Aperçu de l'image",
       cropPreview: "Aperçu du recadrage de l'image",
+      // objectstack#39752 — the crop dialog's own words.
+      cropTitle: "Recadrer et faire pivoter l'image",
+      cropDescription: "Faites glisser le cadre en surbrillance pour déplacer le recadrage. Le bouton de rotation fait pivoter l'image par pas de 90°.",
+      cropLoading: "Chargement de l'image…",
+      cropSize: "Recadrage : {{width}} × {{height}} px",
+      cropRotation: "Rotation : {{degrees}}°",
+      cropRotate: "Pivoter de 90°",
+      cropApply: "Appliquer le recadrage",
       previous: "Image précédente",
       next: "Image suivante",
       counter: "{{current}} / {{total}}",
@@ -3971,6 +3979,33 @@ const fr = {
       allApps: 'Toutes les applications',
       empty: 'Aucune application n’a encore été configurée pour vous',
     },
+    // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
+    startWizard: {
+      title: 'Par quoi voulez-vous commencer ?',
+      subtitle: 'Installez une application prête à l\'emploi avec des données d\'exemple et essayez-la tout de suite.',
+      subtitleNoScenarios: 'Créez une application vierge ou installez-en une depuis la place de marché d\'applications.',
+      collapse: 'Réduire',
+      expand: 'Afficher',
+      hide: 'Ne plus afficher',
+      collapsedTitle: 'Assistant de démarrage',
+      collapsedHint: 'Installez une application de scénario avec des données d\'exemple, ou ajoutez une application.',
+      collapsedHintNoScenarios: 'Créez une application vierge ou installez-en une depuis la place de marché d\'applications.',
+      sampleData: 'Avec données d\'exemple',
+      contents: 'Objets : {{count}} · avec données d\'exemple',
+      contents_one: '{{count}} objet · avec données d\'exemple',
+      contents_many: '{{count}} d\'objets · avec données d\'exemple',
+      contents_other: '{{count}} objets · avec données d\'exemple',
+      noLanguage: 'Pas encore disponible dans votre langue',
+      install: 'Installer et ouvrir',
+      installing: 'Installation…',
+      failed: 'Impossible d\'installer {{name}} : {{reason}}',
+      openListing: 'La voir sur la place de marché d\'applications',
+      otherWays: 'Ou commencer autrement',
+      setup: 'Terminer la configuration de votre organisation dans les paramètres système',
+    },
+    allApps: {
+      platform: "Plateforme",
+    },
     ask: {
       placeholder: 'Interrogez vos données ou confiez une tâche à l’IA…',
       send: 'Demander',
@@ -3990,11 +4025,15 @@ const fr = {
       title: "Partir d'un modèle",
       marketplaceDisabled: "Aucune place de marché d'applications n'est configurée pour ce runtime : il n'y a donc aucun modèle à installer ici.",
     },
+    marketplace: {
+      install: "Installer depuis la place de marché",
+      disabled: "Aucune place de marché d'applications n'est configurée pour ce runtime : il n'y a donc aucune application à installer ici.",
+    },
     welcomeAdminDescriptionNoBuild: "Configurez votre première application depuis le menu Administration à gauche. Une fois les données en place, l'assistant IA pourra vous aider à les explorer.",
     welcomeAdminDescriptionNoAi: "Configurez votre première application depuis le menu Administration à gauche.",
     noAppsTitle: "Aucune application pour l'instant",
     noAppsDescription: "Le système est en cours de configuration — les applications partagées par votre administrateur apparaîtront ici.",
-    noAppsAddDescription: "Créez votre première application, ou partez d'un modèle ou de la place de marché.",
+    noAppsAddDescription: "Créez votre première application, ou installez-en une depuis la place de marché.",
     askAI: "Demander à l'IA",
     recoveryReminder: {
       message: "Définissez un mot de passe de secours afin de pouvoir vous connecter même si l'authentification unique est indisponible.",
@@ -4400,6 +4439,11 @@ const fr = {
       accountDescription: 'La langue de l\'interface et des notifications et messages qui vous sont envoyés, où que vous vous connectiez.',
       browserTitle: 'Ce navigateur',
       browserDescription: 'Conservé dans ce navigateur uniquement. Un autre navigateur ou appareil garde ses propres réglages.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: 'Après la connexion',
+      landingDescription: 'Où vous commencez après vous être connecté à cette organisation. Une application d’accueil définie par votre administrateur passe en premier.',
+      landingWorkbench: 'L’espace de travail',
+      landingLastApp: 'La dernière application utilisée',
     },
   },
   report: {
@@ -6354,6 +6398,16 @@ const fr = {
     insecureBody: "L'adresse de ce serveur est {{address}}. L'application mobile s'y connecte pour l'authentification : elle doit donc utiliser HTTPS, et aucun code n'est affiché. Servez ce serveur en HTTPS, définissez {{setting}} avec son adresse https://, par exemple {{example}}, puis redémarrez-le.",
     unpublishedTitle: "Ce serveur ne publie pas son adresse publique",
     unpublishedBody: "Aucun code n'est affiché : ce serveur ne fournit pas encore son adresse publique à l'application mobile. Mettez le serveur à jour vers une version qui le prend en charge.",
+  },
+  // objectstack#40048 — a notification channel by its id, wherever one is
+  // named to a person (the notification settings columns, the template
+  // form's channel list). A channel with no row here shows its id.
+  notificationChannels: {
+    inbox: "Dans l'application",
+    email: "E-mail",
+    sms: "SMS",
+    push: "Push",
+    slack: "Slack",
   },
   notificationSettings: {
     title: "Paramètres de notification",

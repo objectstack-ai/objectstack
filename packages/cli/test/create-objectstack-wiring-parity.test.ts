@@ -46,7 +46,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SCAFFOLD_WIRED_BARRELS, SCAFFOLD_WIRED_REQUIRES, TEMPLATES } from '../src/commands/init.js';
+import { SCAFFOLD_APP_REQUIRES, SCAFFOLD_WIRED_BARRELS, SCAFFOLD_WIRED_REQUIRES, TEMPLATES } from '../src/commands/init.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 
@@ -113,6 +113,9 @@ describe('[#20333] the blank config wires what `os init` wires, in its lines', (
     // A superset, not an equality: the starter's connectors need `automation`
     // whether or not a scaffold does.
     for (const token of SCAFFOLD_WIRED_REQUIRES) expect(tokens, token).toContain(token);
+    // [#40264] …and every service an app project opts in to, as `os init -t app`
+    // does: `approvals`, without which the Workbench drops its 审批 entry.
+    for (const token of SCAFFOLD_APP_REQUIRES) expect(tokens, token).toContain(token);
   });
 });
 

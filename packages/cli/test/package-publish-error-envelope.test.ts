@@ -43,7 +43,7 @@ import { sendError } from '@objectstack/types';
 import { schemaUpgradeVerdict } from '@objectstack/metadata-core';
 import { serverBody } from '../src/utils/__tests__/server-body.js';
 import PackagePublish from '../src/commands/package/publish.js';
-import { PUBLISH_RETRY_FLAGS, retryCommandOf, type RetryFlagSpec } from '../src/utils/publish-confirm-upgrade.js';
+import { PUBLISH_RETRY_FLAGS, retryCommandOf, withFlagsBeforeTail, type RetryFlagSpec } from '../src/utils/publish-confirm-upgrade.js';
 
 /** A failure body written by the server's OWN writer — the declared envelope. */
 const declared = (status: number, code: any, message: string) =>
@@ -277,7 +277,10 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
       const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
       calls.push({ url, body });
       const ok = (data: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ success: true, data }) }) as any;
+      if (url.endsWith('/api/v1/cloud/environments')) return ok({ environments: [{ id: 'env_only', display_name: 'Only', status: 'active' }] });
       if (!url.endsWith('/versions')) return ok({ id: 'pkg_1', created: false, visibility: 'org' });
+      // A control plane from before cloud#5409: the dry-run capability read (no version) is refused for the version.
+      if (body.version === undefined) return { ok: false, status: 400, statusText: '', json: async () => ({ success: false, error: 'version is required (semver string)' }) } as any;
       if (body.confirm_schema_upgrade === VERDICT.findingSet) {
         return ok({ id: 'ver_1', version: body.version, listing_status: 'draft', installation: { environment_id: body.install_env_id, installation_id: 'inst_1' } });
       }
@@ -319,8 +322,8 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
     expect(await run([path, '--install', '--env', 'env_acme'])).toBe(1);
 
     const printed = output.join('\n');
-    expect(calls.filter((c) => c.url.endsWith('/versions'))).toHaveLength(1);
-    expect(calls[1].body.confirm_schema_upgrade).toBeUndefined();
+    expect(calls.filter((c) => c.url.endsWith('/versions') && c.body?.version !== undefined)).toHaveLength(1);
+    expect(calls.find((c) => c.url.endsWith('/versions') && c.body?.version !== undefined)!.body.confirm_schema_upgrade).toBeUndefined();
     expect(printed).toContain('Upgrade stopped — it would rename or retype stored fields without carrying their values. Nothing was published or installed.');
     expect(printed).toContain('acme_lead.company (text) is removed while acme_lead.account_name (text) is added');
     expect(printed).toContain("declare its old key in the new field's `renamedFrom`");
@@ -334,7 +337,8 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
 
     expect(await run([path, '--install', '--env', 'env_acme', '--confirm-upgrade', VERDICT.findingSet]), output.join('\n')).toBeUndefined();
 
-    expect(calls[1].body).toMatchObject({ install_env_id: 'env_acme', confirm_schema_upgrade: VERDICT.findingSet });
+    expect(calls.find((c) => c.url.endsWith('/versions') && c.body?.version !== undefined)!.body)
+      .toMatchObject({ install_env_id: 'env_acme', confirm_schema_upgrade: VERDICT.findingSet });
     expect(output.join('\n')).toContain('Installed into environment');
   });
 
@@ -371,8 +375,82 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
     const printed = [...output, ...written].join('\n');
     expect(printed).not.toContain(SECRET);
     expect(printed).toContain(
-      `os package publish ${path} --install --env env_acme --server http://cloud.test -n notes --confirm-upgrade ${VERDICT.findingSet}`,
+      `os package publish ${path} --install --server http://cloud.test -n notes --env env_acme --confirm-upgrade ${VERDICT.findingSet}`,
     );
+  });
+
+  // N5: the retry names the environment that refused, however it was resolved —
+  // the confirming token names no environment, so an unpinned retry could land elsewhere.
+  describe('the retry is pinned to the environment that refused', () => {
+    const prev = { home: process.env.HOME, profile: process.env.USERPROFILE, envId: process.env.OS_ENVIRONMENT_ID };
+    let home = '';
+    beforeEach(async () => {
+      home = await mkdtemp(join(tmpdir(), 'package-publish-30887-home-'));
+      process.env.HOME = home;
+      process.env.USERPROFILE = home;
+      delete process.env.OS_ENVIRONMENT_ID;
+    });
+    afterEach(async () => {
+      for (const [key, value] of [['HOME', prev.home], ['USERPROFILE', prev.profile], ['OS_ENVIRONMENT_ID', prev.envId]] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await rm(home, { recursive: true, force: true });
+    });
+
+    it('the organization\'s only environment, resolved without --env, is named in the retry', async () => {
+      const path = await artifact();
+      const calls = stubJudgingCloud();
+
+      expect(await run([path, '--install'])).toBe(1);
+
+      expect(calls.find((c) => c.url.endsWith('/versions') && c.body?.version !== undefined)!.body.install_env_id).toBe('env_only');
+      expect(output.join('\n')).toContain(`os package publish ${path} --install --env env_only --confirm-upgrade ${VERDICT.findingSet}`);
+    });
+
+    it('an environment from $OS_ENVIRONMENT_ID is named in the retry', async () => {
+      const path = await artifact();
+      stubJudgingCloud();
+      process.env.OS_ENVIRONMENT_ID = 'env_from_var';
+
+      expect(await run([path, '--install'])).toBe(1);
+
+      expect(output.join('\n')).toContain(`os package publish ${path} --install --env env_from_var --confirm-upgrade ${VERDICT.findingSet}`);
+    });
+
+    it('a typed --env is named once, as the environment that refused', async () => {
+      const path = await artifact();
+      stubJudgingCloud();
+
+      expect(await run([path, '--env=env_acme', '--install'])).toBe(1);
+
+      const printed = output.join('\n');
+      expect(printed).toContain(`os package publish ${path} --install --env env_acme --confirm-upgrade ${VERDICT.findingSet}`);
+      expect(printed).not.toContain('--env=env_acme');
+    });
+  });
+
+  it('the retry builder keeps a `--` tail verbatim and a kept boolean\'s --no- form', () => {
+    const flags: Record<string, RetryFlagSpec> = {
+      wait: { type: 'boolean', allowNo: true },
+      token: { type: 'option', char: 't' },
+      env: { type: 'option' },
+    };
+    const keep = new Set(['wait', 'env']);
+    expect(retryCommandOf('os deploy', ['--no-wait', '-t', 'k1', '--', '--token', 'not a flag'], flags, keep))
+      .toBe("os deploy --no-wait -- --token 'not a flag'");
+    // The pinned environment and the confirmation go BEFORE the `--` tail, where they still parse as flags.
+    const retry = retryCommandOf('os deploy', ['--no-wait', '--', '-x', 'a -- b'], flags, keep, ['--env', 'e1']);
+    expect(retry).toBe("os deploy --no-wait --env e1 -- -x 'a -- b'");
+    expect(withFlagsBeforeTail(retry, ['--confirm-upgrade', 'tok']))
+      .toBe("os deploy --no-wait --env e1 --confirm-upgrade tok -- -x 'a -- b'");
+    // A quoted word that reads ` -- ` is not the separator; with no separator the flags go last.
+    expect(withFlagsBeforeTail("os deploy 'a -- b'", ['--confirm-upgrade', 'tok'])).toBe("os deploy 'a -- b' --confirm-upgrade tok");
+    expect(withFlagsBeforeTail("os deploy 'it'\\''s -- x' -- y", ['--confirm-upgrade', 'tok']))
+      .toBe("os deploy 'it'\\''s -- x' --confirm-upgrade tok -- y");
+    // A boolean off the keep list is dropped in either spelling, and takes no value with it.
+    expect(retryCommandOf('os deploy', ['--no-wait', 'pos', '--env', 'e1'], flags, new Set(['env'])))
+      .toBe('os deploy pos --env e1');
   });
 
   it('the retry builder keeps only allowlisted flags, drops a dropped flag WITH its value, and keeps positionals', () => {

@@ -396,7 +396,7 @@ describe('packagedBaseRefusal — each Regime C type names its OWN sanctioned pa
             const message = expectRegimeC(refusalOn(environmentId, 'permission', 'pkg_perm', 'save'), 'permission', 'pkg_perm', 'save');
             // The clone route's spelling moved with C3 stage 8 (the retired
             // object's data route → the catalog's clone door); the sentence did not.
-            expect(message).toContain('Clone it under a new name to customize it (the "New similar" action on the permission set, or POST /api/v1/');
+            expect(message).toContain('Clone it under a new name to customize it (the "Save as new" action on the permission set, or POST /api/v1/');
             expect(message).toContain(' with a new name).');
             expect(message.toLowerCase()).not.toContain('switch it off');
             expect(message).not.toContain('_activation');
@@ -436,7 +436,7 @@ describe('packagedBaseRefusal — each Regime C type names its OWN sanctioned pa
             for (const [type, name, path] of [
                 ['flow', 'pkg_flow', 'POST /api/v1/automation/:name/clone'],
                 ['action', 'pkg_action', 'POST /api/v1/actions/_activation/:object_or_global/:action'],
-                ['permission', 'pkg_perm', 'the "New similar" action on the permission set, or POST /api/v1/'],
+                ['permission', 'pkg_perm', 'the "Save as new" action on the permission set, or POST /api/v1/'],
             ] as const) {
                 const r: any = p.packagedBaseRefusal({ type, name, operation: 'save', packageId: PACKAGE_ID });
                 expect({ code: r?.code, status: r?.status, lockSource: r?.lockSource, packageId: r?.packageId }, type)
@@ -754,12 +754,12 @@ describe('the override write gate — only the base\'s paired .custom declares a
 
     // ── (d) an excluded type, (e) an object, flow and action ────────────────
 
-    it('`overrides` on a permission set is refused — new similar (ADR-0146 D6)', async () => {
+    it('`overrides` on a permission set is refused — Save as new (ADR-0146 D6)', async () => {
         const { protocol, stored } = gateProtocol();
         const e = await thrown(protocol.saveMetaItem({ type: 'permission', name: 'crm_perm', packageId: PAIR, item: body('permission', 'crm_perm', true) }));
         expect(shape(e)).toEqual(REFUSED);
         expect(String(e.message)).toMatch(/takes no override/);
-        expect(String(e.message)).toMatch(/new similar/);
+        expect(String(e.message)).toMatch(/"Save as new"/);
         expect(stored()).toEqual([]);
     });
 

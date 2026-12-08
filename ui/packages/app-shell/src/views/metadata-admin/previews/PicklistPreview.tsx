@@ -1,16 +1,19 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * PicklistPreview — the read-only page of a shared picklist (objectui#10202).
+ * PicklistPreview — the page of a shared picklist (objectui#10202).
  *
  * A picklist is one list of select options that fields on several objects name
  * with `picklist: 'NAME'` instead of carrying their own (`PicklistSchema`,
  * `@objectstack/spec` `data/picklist.zod.ts`). The kind is PACKAGE-OWNED: its
  * registry entry declares `allowRuntimeCreate: false` and `allowEnvironmentOverlay:
  * false`, so the generic engine already offers no create and renders the item
- * read-only. This preview is the page's detail view and it is read-only too:
- * it offers no create, edit or delete of any kind, because the server refuses
- * all three for this kind.
+ * read-only. This preview is the page's detail view, and the list's own
+ * options are read-only here too: the server refuses every create, edit and
+ * delete of the kind. The one write the page offers is a customer's value
+ * added BESIDE them (ruling 7406020670, term 3): 「添加选项」 in the extensions
+ * section stores it as the `picklist_extension` item of the owning package's
+ * paired `.custom` package (`PicklistAddOption.tsx`).
  *
  * It shows what the protocol declares, and nothing it does not:
  *
@@ -19,7 +22,7 @@
  *   • its `options`, each with its label and value;
  *   • its EXTENSIONS: the options other packages add with
  *     `picklistExtensions: [{ extend: NAME, options }]`, each under the package
- *     that declares it.
+ *     that declares it, and the values the customer's own pair stores.
  *
  * ## Where the extensions come from
  *
@@ -29,27 +32,57 @@
  * read instead — every installed package's manifest carries its
  * `picklistExtensions` as authored (`PicklistExtensionSchema`: `extend` +
  * `options`) — so this page reads `GET /meta/package` and keeps the entries
- * whose `extend` names this list. That read is a {@link LoadState}: a failed
- * read says the extensions are unknown, never that there are none.
+ * whose `extend` names this list. The customer's pair stores its values as an
+ * item instead, which the package read does not carry, so the pair's item of
+ * this list is read by name (`GET /meta/picklist_extension/NAME?package=PAIR`).
+ * That read is a {@link LoadState}: a failed read says the extensions are
+ * unknown, never that there are none.
  */
 
 import * as React from 'react';
-import { ListOrdered, Lock, Package } from 'lucide-react';
+import { ListOrdered, Lock, Package, PackagePlus } from 'lucide-react';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { useMetadataClient } from '../useMetadata.js';
 import { usePickerLoad, type LoadState } from '../loadState.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
-import { extensionsOf, shownOptions, type PicklistExtensionRow, type ShownOption } from './picklist-extensions.js';
+import { useCustomizeDoorWalled } from '../../studio-design/customizeOverride.js';
+import {
+  extensionsOf,
+  listedPairOf,
+  shownOptions,
+  type PicklistExtensionRow,
+  type ShownOption,
+} from './picklist-extensions.js';
+import { PICKLIST_EXTENSION_TYPE, storedExtensionOf, type AddedOption } from './picklistOptionSave.js';
+import { PicklistAddOption } from './PicklistAddOption.js';
 
-function usePicklistExtensions(picklist: string): LoadState<PicklistExtensionRow[]> {
+/** What the extensions section shows: the packages' entries, and the customer's pair with its stored values. */
+interface PicklistExtensions {
+  rows: PicklistExtensionRow[];
+  pair: { packageId: string; options: ShownOption[] } | null;
+}
+
+function usePicklistExtensions(picklist: string, owner: string | undefined): LoadState<PicklistExtensions> {
   const client = useMetadataClient();
   // Made once per mount and held in state (AGENTS.md #10): a loader keyed on a
   // memoised `client` re-runs `usePickerLoad` on every render of a host whose
   // client is not referentially stable. The edit page keys this preview per
   // item, so one mount is one picklist.
   const [load] = React.useState(() =>
-    picklist ? async () => extensionsOf(picklist, (await client.list<unknown>('package')) ?? []) : null,
+    picklist
+      ? async (): Promise<PicklistExtensions> => {
+          const packages = (await client.list<unknown>('package')) ?? [];
+          const pairId = owner ? listedPairOf(owner, packages) : null;
+          const stored = pairId
+            ? storedExtensionOf(await client.get(PICKLIST_EXTENSION_TYPE, picklist, { packageId: pairId }), picklist)
+            : null;
+          return {
+            rows: extensionsOf(picklist, packages),
+            pair: pairId && stored ? { packageId: pairId, options: shownOptions(stored.options) } : null,
+          };
+        }
+      : null,
   );
   return usePickerLoad(load);
 }
@@ -75,14 +108,45 @@ function OptionTable({ options, locale }: { options: ShownOption[]; locale?: str
   );
 }
 
-function ExtensionsSection({ picklist, locale }: { picklist: string; locale?: string }) {
-  const state = usePicklistExtensions(picklist);
+function ExtensionsSection({
+  picklist,
+  owner,
+  canAdd,
+  locale,
+}: {
+  picklist: string;
+  owner: string | undefined;
+  canAdd: boolean;
+  locale?: string;
+}) {
+  const state = usePicklistExtensions(picklist, owner);
+  // A landed add answers the body now published in the pair: shown at once,
+  // without a second read of every package.
+  const [added, setAdded] = React.useState<AddedOption | null>(null);
+  const pair =
+    added !== null
+      ? { packageId: added.packageId, options: shownOptions(added.extension.options) }
+      : state.status === 'loaded'
+        ? state.data.pair
+        : null;
   return (
     <section className="space-y-1.5" aria-label={tr('engine.picklistPreview.extensions', locale)}>
       <div>
         <div className="text-xs font-medium">{tr('engine.picklistPreview.extensions', locale)}</div>
         <div className="text-[11px] text-muted-foreground">{tr('engine.picklistPreview.extensionsHint', locale)}</div>
       </div>
+      {canAdd && owner && (
+        <PicklistAddOption picklist={picklist} owner={owner} locale={locale} onAdded={setAdded} />
+      )}
+      {pair && (
+        <div className="rounded border" data-testid="picklist-extension-pair">
+          <div className="flex items-center gap-1.5 border-b bg-muted/30 px-2 py-1 text-[11px]">
+            <PackagePlus className="h-3 w-3 text-muted-foreground" />
+            <span>{tFormat('engine.picklistPreview.addedByPair', locale, { package: pair.packageId })}</span>
+          </div>
+          <OptionTable options={pair.options} locale={locale} />
+        </div>
+      )}
       {state.status === 'error' ? (
         <p role="status" className="text-[11px] leading-snug text-amber-600 dark:text-amber-300">
           {tr('engine.picklistPreview.extensionsFailed', locale)}{' '}
@@ -90,10 +154,10 @@ function ExtensionsSection({ picklist, locale }: { picklist: string; locale?: st
         </p>
       ) : state.status !== 'loaded' ? (
         <p className="text-[11px] text-muted-foreground">{tr('engine.picklistPreview.extensionsLoading', locale)}</p>
-      ) : state.data.length === 0 ? (
-        <p className="text-[11px] text-muted-foreground">{tr('engine.picklistPreview.noExtensions', locale)}</p>
+      ) : state.data.rows.length === 0 ? (
+        pair ? null : <p className="text-[11px] text-muted-foreground">{tr('engine.picklistPreview.noExtensions', locale)}</p>
       ) : (
-        state.data.map((ext, i) => (
+        state.data.rows.map((ext, i) => (
           <div key={`${ext.packageId}:${i}`} className="rounded border" data-testid="picklist-extension">
             <div className="flex items-center gap-1.5 border-b bg-muted/30 px-2 py-1 text-[11px]">
               <Package className="h-3 w-3 text-muted-foreground" />
@@ -118,6 +182,10 @@ export function PicklistPreview({ name, draft, locale }: MetadataPreviewProps) {
   const description = typeof d.description === 'string' ? d.description : '';
   const owner = typeof d._packageId === 'string' ? d._packageId : undefined;
   const options = shownOptions(d.options);
+  // The customize door's walled verdict: under it only the platform operator
+  // may write into a pair, so the page offers no add (the door would refuse).
+  const walled = useCustomizeDoorWalled();
+  const canAdd = !!owner && !walled;
 
   if (!picklistName) {
     return (
@@ -151,7 +219,7 @@ export function PicklistPreview({ name, draft, locale }: MetadataPreviewProps) {
             )}
             <div className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
               <Lock className="h-3 w-3 mt-0.5 shrink-0" />
-              <span>{tr('engine.picklistPreview.readOnly', locale)}</span>
+              <span>{tr(canAdd ? 'engine.picklistPreview.readOnlyAddBelow' : 'engine.picklistPreview.readOnly', locale)}</span>
             </div>
           </div>
 
@@ -166,7 +234,7 @@ export function PicklistPreview({ name, draft, locale }: MetadataPreviewProps) {
             )}
           </section>
 
-          <ExtensionsSection picklist={picklistName} locale={locale} />
+          <ExtensionsSection picklist={picklistName} owner={owner} canAdd={canAdd} locale={locale} />
         </div>
       </PreviewErrorBoundary>
     </PreviewShell>

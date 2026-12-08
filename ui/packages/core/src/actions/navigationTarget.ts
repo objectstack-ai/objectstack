@@ -48,3 +48,33 @@ export function classifyNavigationTarget(url: unknown): NavigationTargetKind | n
   if (url.startsWith('/') && url[1] !== '/' && url[1] !== '\\') return 'path';
   return null;
 }
+
+/**
+ * The rooted paths the SERVER answers, not the console's router: `/api/…`,
+ * `/_auth/…` and `/_account/…`.
+ *
+ * A click on one must be a full-page load in the same tab. Handed to the
+ * in-app router instead, it resolves inside the console's own routes and
+ * lands on 「页面不存在」 (objectstack#40204), and a redirecting route such as
+ * better-auth's `/api/v1/auth/sign-in/social` never gets to issue its 302.
+ *
+ * This is the one rule, shared by every navigator that can be handed such a
+ * path (objectstack#40204):
+ *
+ * - the action runner's `type: 'url'` action and its `navigation` alias
+ *   (`navigateTo`), which also uses it to decide when to prefix `apiBase`;
+ * - `@object-ui/layout`'s `resolveHref`, case `url` (its `server` answer), and
+ *   `NavTargetLink`, the same-tab link every menu surface draws with: the
+ *   sidebar row, the phone bottom bar, the `nav:menu` block, the design-mode
+ *   menu, the search results page and the favourites rows; the ⌘K palette and
+ *   the account menu read `server` and load the document.
+ *
+ * ⛔ No navigator keeps a server-path list of its own: two lists are how a nav
+ * entry and a button with the same target came to behave differently.
+ *
+ * Only a ROOTED path counts: `/api/…` deeper in a path (`/apps/api/…`, an app
+ * named `api`) or in a query string (`/apps/x?next=/api/…`) is a console route.
+ */
+export function isServerPath(url: unknown): boolean {
+  return typeof url === 'string' && /^\/(api|_auth|_account)\//.test(url);
+}

@@ -53,3 +53,36 @@ export function packagePatchBodyKeyRefusal(body: unknown): string | undefined {
         + `as if it were saved. Supported keys: ${PACKAGE_PATCH_BODY_KEYS.join(', ')}, flat or all under `
         + `\`${PACKAGE_PATCH_WRAPPER_KEY}\`; a package's metadata is saved as items through /api/v1/meta, not here.`;
 }
+
+/** The keys the door reads as strings; `dependencies` is judged by `ManifestSchema`. */
+export const PACKAGE_PATCH_STRING_KEYS: readonly string[] = Object.freeze(['description', 'name', 'version']);
+
+const typeName = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+
+/**
+ * The located sentence for a PATCH body carrying a string key the door reads
+ * with a value that is not a string, or `undefined` when it carries none.
+ *
+ * The door reads `name`, `description` and `version` only when they are
+ * strings, so `{ name: 42, description: 'x' }` answered `200` with the
+ * description saved and the rename gone: the same silent drop
+ * {@link packagePatchBodyKeyRefusal} refuses for an unread key, on a key the
+ * door does read. Asked after that refusal, so the body's keys are the door's
+ * own; a key inside the wrapper is named `manifest.<key>`.
+ */
+export function packagePatchBodyTypeRefusal(body: unknown): string | undefined {
+    if (!isRecord(body)) return undefined;
+    const wrapper = body[PACKAGE_PATCH_WRAPPER_KEY];
+    const wrapped = isRecord(wrapper);
+    const src = wrapped ? wrapper : body;
+    const wrong = PACKAGE_PATCH_STRING_KEYS
+        .filter((key) => src[key] !== undefined && typeof src[key] !== 'string')
+        .map((key) => `"${wrapped ? `${PACKAGE_PATCH_WRAPPER_KEY}.` : ''}${key}" (got ${typeName(src[key])})`);
+    if (wrong.length === 0) return undefined;
+    const subject = wrong.length === 1
+        ? `The ${wrong[0]} body key must be a string.`
+        : `The body keys ${wrong.join(', ')} must be strings.`;
+    return `${subject} This endpoint will not silently ignore a value it cannot read — a dropped value answers `
+        + `as if it were saved. \`${PACKAGE_PATCH_STRING_KEYS.join('`, `')}\` are strings; \`dependencies\` maps `
+        + `package ids to version requirements.`;
+}

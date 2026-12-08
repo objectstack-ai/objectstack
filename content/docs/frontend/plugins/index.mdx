@@ -51,6 +51,19 @@ Dashboard layouts with metric cards and widgets.
 
 ---
 
+#### @object-ui/plugin-report
+
+Render, view, export and build reports.
+
+- `ReportRenderer` draws the four spec report variants (`tabular`, `summary`, `matrix`, `joined`) from a dataset, with server-computed totals and an `onDrill` callback
+- CSV, JSON, HTML, PDF and Excel export
+- `ReportBuilder`: the page a report is built on, new or existing. It draws the report live beside five settings (type, data source, measure, grouping, chart). It is network-free: the host owns the report document, the dataset catalog, the bound dataset's members and Save / Discard / Close.
+- `ReportBuilder`'s `emptySource` prop, `(pickSource) => ReactNode`, is a block drawn under the data source picker. A host passes it while the catalog offers no source it can recommend, for example to explain datasets and offer to create one. `pickSource(datasetName)` binds a source as a pick in the picker does. While the block is drawn, the picker does not open by itself over it.
+
+The package README (`ui/packages/plugin-report/README.md`) carries the full prop table and examples.
+
+---
+
 #### [@object-ui/plugin-timeline](/docs/frontend/plugins/plugin-timeline)
 
 Timeline component with multiple layout variants.
