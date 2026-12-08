@@ -53,12 +53,12 @@ describe('read-doors.ts: ParticipantProbe', () => {
 describe('limits.ts: the walk bounds', () => {
   it('cancels at most 200 pending requests for one deleted record', () => {
     expect(RECORD_DELETE_CANCEL_LIMIT).toBe(200);
-    expectTypeOf(RECORD_DELETE_CANCEL_LIMIT).toEqualTypeOf<200>();
+    expectTypeOf<typeof RECORD_DELETE_CANCEL_LIMIT>().toEqualTypeOf<200>();
   });
 
   it('walks at most 32 hops down a chain of parked runs', () => {
     expect(VOIDED_RUN_CHAIN_MAX_HOPS).toBe(32);
-    expectTypeOf(VOIDED_RUN_CHAIN_MAX_HOPS).toEqualTypeOf<32>();
+    expectTypeOf<typeof VOIDED_RUN_CHAIN_MAX_HOPS>().toEqualTypeOf<32>();
   });
 });
 
