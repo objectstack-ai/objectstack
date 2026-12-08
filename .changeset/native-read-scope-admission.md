@@ -7,6 +7,8 @@ fix(analytics): the native-SQL face's read scope passes the engine's admission j
 Clause-②: no (narrowing: mis-authored read scopes are now refused)
 Metadata-protocol: none
 
+<!-- adr-0087: not-required (no-migration-prescription) a read scope is computed at request time from sharing rules and permission sets; no authored key, schema or stored row changes, so there is nothing for the ledger to convert -->
+
 Who sees it: an operator whose row-level read scope reaches the analytics native-SQL face.
 
 - **The native face's read-scope merge passes the same engine admission judge as every other engine-bound merge.** A read scope the engine's own `where` admission refuses is refused on the native face too, with `READ_SCOPE_COMPILE_FAILED` / 500 and the policy withheld, before any statement runs. A host that wires no judge keeps the behaviour it had.
