@@ -47,8 +47,8 @@ export const skillForm = defineMetadataForm({
           // Row-property names as on `triggerConditions` below: `label` equals
           // the item schema's `.meta({ title })`.
           fields: [
-            { field: 'object', label: 'Object' },
-            { field: 'fields', label: 'Text Fields' },
+            { field: 'object', label: 'Object', widget: 'ref:object' },
+            { field: 'fields', label: 'Text Fields', widget: 'field-multi', dependsOn: 'object' },
           ],
         },
       ],
