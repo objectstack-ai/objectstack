@@ -1338,6 +1338,57 @@ describe('an equality ahead of a date ordered against text no longer masks it (#
     }
   });
 
+  /**
+   * Every other member of the class the check now reaches past an equality
+   * for: [masked source, the second part alone, the code the part alone
+   * takes, the sites it is pinned at]. The masked source takes exactly the
+   * findings the part alone takes.
+   */
+  const FLOW_SITES = SITES.filter(([, hint]) => hint.scope !== 'record');
+  const CLASS: ReadonlyArray<readonly [string, string, RegExp, ReadonlyArray<readonly [string, ExprSchemaHint]>]> = [
+    ['record.title == 5 && record.title > 5', 'record.title > 5', /^type-mismatch/, SITES],
+    ['record.due_date == record.title && record.due_date + 1 > 3', 'record.due_date + 1 > 3', /^date-arithmetic/, SITES],
+    ['due_date == 5 && due_date > 5', 'due_date > 5', /^date-number-ordering/, FLOW_SITES],
+    [
+      "record.title != 5 && record.due_date - record.borrow_date > duration('1h')",
+      "record.due_date - record.borrow_date > duration('1h')",
+      /^date-text-arithmetic/,
+      SITES,
+    ],
+    [
+      "record.title == 5 && record.due_date - duration('24h') > now()",
+      "record.due_date - duration('24h') > now()",
+      /^date-text-arithmetic/,
+      SITES,
+    ],
+    [
+      "title == 5 && due_date - borrow_date > duration('1h')",
+      "due_date - borrow_date > duration('1h')",
+      /^date-text-arithmetic/,
+      FLOW_SITES,
+    ],
+  ];
+
+  for (const [masked, alone, code, sites] of CLASS) {
+    it.each(sites)(`\`${masked}\` at %s: the findings \`${alone}\` alone gets (${code.source})`, (_site, hint) => {
+      const expected = findings(alone, hint);
+      expect([...expected.errors, ...expected.warnings].some((e) => code.test(e.code)), JSON.stringify(expected)).toBe(true);
+      expect(findings(masked, hint)).toEqual(expected);
+    });
+  }
+
+  it('CONTROL: a flow value envelope keeps its date-text-arithmetic answer behind an equality', () => {
+    // The envelope's date-text check still stops at the equality, as before:
+    // the subtraction behind it registers and publishes as it did.
+    const source = "record.title == 5 ? record.due_date - record.borrow_date : record.due_date";
+    for (const writeDoor of [false, true]) {
+      const r = validateExpression('value', source, { fieldTypes, flowValueEnvelope: true, flowValueEnvelopeWriteDoor: writeDoor });
+      expect([...r.errors, ...r.warnings].map((e) => e.code), `writeDoor ${writeDoor}`).toEqual([]);
+    }
+    const alone = validateExpression('value', 'record.due_date - record.borrow_date', { fieldTypes, flowValueEnvelope: true });
+    expect([...alone.errors, ...alone.warnings].map((e) => e.code)).toEqual(['date-text-arithmetic-value-run-may-fail']);
+  });
+
   it('CONTROL: a flow value envelope keeps its answer, the equality still ends its stand-down check', () => {
     // An equality ahead of a mismatch the value check does not judge, beside a
     // date-text fault: refused before this change, and still refused, at the

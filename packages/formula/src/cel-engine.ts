@@ -1886,17 +1886,28 @@ export type DateTextVerdict =
  * `record.<field>` / `previous.<field>` reads as well, the record-root pass
  * {@link firstTypeMismatch} runs for the text/boolean mismatch: the field is
  * then named by its root read (`root`) wherever one is spelled member-wise.
+ *
+ * `options.throughEquality` (default `true`, #38959): an equality between two
+ * different types (`record.title != 5`, `record.title == record.due_date`)
+ * no longer ends the check ({@link registerHeterogeneousEqualities}), so the
+ * date-text arithmetic after it is found as it is without it:
+ * `record.title != 5 && record.due_date - record.borrow_date > duration('1h')`
+ * keeps the verdict the subtraction alone keeps. `false` keeps the answer this
+ * gave before, for the flow value envelope (as {@link firstTypeMismatch}'s
+ * option of the same name), so no value that registers or publishes today is
+ * refused by a fault the earlier typing never reached.
  */
 export function firstDateTextVerdict(
   source: string,
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   scope: 'record' | 'flattened' = 'record',
   recordRootTypes?: Readonly<Record<string, FieldCelType>>,
+  options: { readonly throughEquality?: boolean } = {},
 ): DateTextVerdict | null {
   if (typeof source !== 'string' || !source.trim()) return null;
   const rootTypes = scope === 'flattened' ? recordRootTypes : undefined;
   try {
-    const env = buildTypedEnv(fieldCelTypes, scope, 'date-text', rootTypes);
+    const env = buildTypedEnv(fieldCelTypes, scope, 'date-text', rootTypes, options.throughEquality ?? true);
     const result = env.parse(rewriteNullableTernary(rewriteIndexedHas(source))).check?.() as
       | { valid?: boolean; type?: unknown; error?: { message?: string } }
       | undefined;

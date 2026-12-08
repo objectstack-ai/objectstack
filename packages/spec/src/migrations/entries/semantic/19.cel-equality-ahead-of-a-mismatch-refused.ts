@@ -19,9 +19,10 @@ export const entry: SemanticMigration = {
     + 'field and a number), also inside a macro ([record.title].exists(x, record.due_date == x)), and in the same '
     + 'expression, before or after it, a comparison or arithmetic the type check judges: record.due_date == '
     + 'record.title && record.due_date < record.notes, record.title == 5 && record.due_date < record.notes, '
-    + 'record.title == 5 && record.title > 5, record.due_date == record.title && record.due_date + 1 > 3. Before, the '
-    + 'expression validated clean; now it takes exactly the finding the second part takes alone (date-text-ordering, '
-    + 'type-mismatch and its graded codes, date-number-ordering, date-arithmetic), at the grade the site gives it. '
+    + 'record.title == 5 && record.title > 5, record.due_date == record.title && record.due_date + 1 > 3, '
+    + 'record.title != 5 && record.due_date - record.borrow_date > duration("1h"). Before, the expression validated '
+    + 'clean; now it takes the finding the second part takes alone (date-text-ordering, type-mismatch and its graded '
+    + 'codes, date-number-ordering, date-arithmetic, date-text-arithmetic), at the grade the site gives it. '
     + 'Not the shape: the equality alone, which stays clean; an equality beside a shape the run answers '
     + '(record.due_date == record.title && record.due_date < "2026-01-01"), which keeps its answer; a flow value '
     + 'envelope (an assignment value, a create_record / update_record fields.* value), whose verdict is unchanged',
@@ -37,8 +38,8 @@ export const entry: SemanticMigration = {
     + 'refused, though each is refused on its own. The check now reaches past such an equality, and the equality '
     + 'itself is still never judged. ADR-0032 / ADR-0087.',
   acceptanceCriteria:
-    'os validate and os build report no date-text-ordering, type-mismatch, date-number-ordering or date-arithmetic '
-    + 'error on an expression carrying the shape, and POST /api/v1/packages/PKG/publish-drafts publishes it. A stored '
+    'os validate and os build report no date-text-ordering, type-mismatch, date-number-ordering, date-arithmetic or '
+    + 'date-text-arithmetic error on an expression carrying the shape, and POST /api/v1/packages/PKG/publish-drafts publishes it. A stored '
     + 'flow carrying the shape in a condition still registers (registerFlow logs it as an advisory) until it is '
     + 'rewritten and published; no flow value envelope verdict changes.',
   relevantWhen: {
