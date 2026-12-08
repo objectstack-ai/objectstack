@@ -28,10 +28,18 @@
  * is refused because it cannot be judged. A read that fails fails the write:
  * a guard that cannot read the tree never answers "no loop".
  *
+ * The proposed parent is read the way the engine reads an id: a non-blank
+ * string, or a finite number as its string form (a warn-first deployment can
+ * admit a number into a lookup, and the driver stores it as the string). Any
+ * other present, non-null value (an object, a boolean, an array, a non-finite
+ * number) is refused with the same envelope, because where it would put the
+ * unit cannot be judged.
+ *
  * ## Which writes, and in what order
  *
- * One hook pair on the table, so every writer meets it: REST by id, the bulk
- * routes, import, MCP, flows and seeds all reach `beforeInsert` /
+ * One hook pair on the table, bound when the plugin's `kernel:ready` handler
+ * runs, so every writer after that meets it: REST by id, the bulk routes,
+ * import, MCP, flows and seeds loaded after boot all reach `beforeInsert` /
  * `beforeUpdate`.
  *
  *  - An update is judged only when its patch carries the parent AND changes it
@@ -56,7 +64,9 @@
  *    opened it again: write the move that breaks the loop first.
  *
  * Out of scope: loops already stored. Nothing here reports them; the readers'
- * seen sets keep them from hanging a walk.
+ * seen sets keep them from hanging a walk. Nor does the guard take a lock: two
+ * writes in separate transactions (A under B in one, B under A in the other)
+ * each walk the other's pre-image and can both land.
  */
 
 import { validationFailure } from '@objectstack/types';
@@ -92,9 +102,25 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-/** A non-blank string id, or `null`. */
+/**
+ * A non-blank string id, a finite number read as its string form (the way the
+ * engine's own reference code reads an id), or `null`.
+ */
 function idOf(v: unknown): string | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : null;
   return typeof v === 'string' && v.trim() !== '' ? v : null;
+}
+
+/**
+ * The proposed parent as an id, `null` for "no parent" (absent, `null` or a
+ * blank string), or `undefined` for a value that is no id at all (an object, a
+ * boolean, an array, a non-finite number): the guard cannot judge where that
+ * value would put the unit, so it never answers "no loop" for it.
+ */
+function proposedParentOf(v: unknown): string | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'string') return idOf(v);
+  return idOf(v) ?? undefined;
 }
 
 /** The units already judged in this write, from its shared dispatch scope. */
@@ -156,6 +182,15 @@ function refusal(verdict: Exclude<Verdict, 'clear'>, unitId: string, proposedPar
   return validationFailure(message, [{ field: PARENT_FIELD, code: 'invalid_value', message }]);
 }
 
+function notAnIdRefusal(unitId: string, value: unknown): Error {
+  const kind = Array.isArray(value) ? 'an array' : typeof value === 'number' ? 'a non-finite number' : `a ${typeof value}`;
+  const message =
+    `The parent chosen for business unit '${unitId}' is ${kind}, not the id of a business unit, so this change ` +
+    'cannot be checked for a loop and is not saved. Choose a unit by its id, or leave Parent Business Unit empty ' +
+    'to make it a top-level unit.';
+  return validationFailure(message, [{ field: PARENT_FIELD, code: 'invalid_value', message }]);
+}
+
 /** Bind the `sys_business_unit` parent-loop guard (idempotent: a rebind replaces it). */
 export function bindBusinessUnitParentCycleGuard(engine: MinimalEngine): void {
   if (typeof engine.registerHook !== 'function') return;
@@ -168,7 +203,8 @@ export function bindBusinessUnitParentCycleGuard(engine: MinimalEngine): void {
     const unitId = insert ? idOf(data.id) : (idOf(ctx?.input?.id) ?? idOf(previous.id));
     // A new unit with no id yet is no unit's parent, so it cannot close a loop.
     if (unitId === null) return;
-    const proposedParent = idOf(data[PARENT_FIELD]);
+    const proposedParent = proposedParentOf(data[PARENT_FIELD]);
+    if (proposedParent === undefined) throw notAnIdRefusal(unitId, data[PARENT_FIELD]);
     const batch = batchParents(ctx);
     // Re-sending the stored parent is not a parent change.
     const unchanged = !insert && proposedParent === idOf(previous[PARENT_FIELD]);

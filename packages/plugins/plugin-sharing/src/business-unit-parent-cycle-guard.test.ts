@@ -213,6 +213,26 @@ describe('a business unit cannot become its own ancestor (real engine, shipped o
     await engine.insert(BU, [unit('bu_p', 'bu_x'), unit('bu_q', 'bu_p')], { context: SYS });
     expect(await tree(engine)).toEqual({ ...SEEDED, bu_p: 'bu_x', bu_q: 'bu_p' });
   });
+
+  it('by id: a parent id sent as a JSON number is judged as its string form, so a loop it closes is refused', async () => {
+    const engine = await boot();
+    // Numeric-looking unit ids, as a caller-supplied id may be: '1' (root) ← '123'.
+    await engine.insert(BU, unit('1', null), { context: SYS });
+    await engine.insert(BU, unit('123', '1'), { context: SYS });
+
+    expectLoopRefusal(await setParent(engine, '1', 123 as never).catch((e) => e));
+    expect(await tree(engine)).toEqual({ '1': null, '123': '1' });
+  });
+
+  it('by id: a parent value that is neither an id string nor a finite number cannot be judged, so it is refused', async () => {
+    const engine = await boot();
+    await seedTree(engine);
+
+    for (const value of [{ id: 'bu_c' }, true, ['bu_c'], Number.NaN]) {
+      expectLoopRefusal(await setParent(engine, 'bu_a', value as never).catch((e) => e));
+    }
+    expect(await tree(engine)).toEqual(SEEDED);
+  });
 });
 
 describe('the sharing plugin binds the guard on the table it registers (composed boot)', () => {
