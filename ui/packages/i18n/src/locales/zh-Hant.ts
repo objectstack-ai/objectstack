@@ -1643,6 +1643,8 @@ const zhHant = {
     viewAll: '檢視全部',
     new: '新建',
     add: '新增',
+    // 相關列表「新增」被拒:物件的 API 不提供關聯所用的寫入(OBJECT_API_METHOD_NOT_ALLOWED)。
+    addRefusedApiMethod: '這裡不能直接關聯已有的{{object}}記錄：應用不允許對{{object}}做這類修改。如確需關聯，請聯絡管理員。',
     activity: '動態',
     // objectstack#27524 — 動態 (was 時間線), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the

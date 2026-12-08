@@ -1535,6 +1535,7 @@ const ko = {
     viewAll: "모두 보기",
     new: "새로 만들기",
     add: "추가",
+    addRefusedApiMethod: "여기서는 기존 {{object}} 레코드를 연결할 수 없습니다. 앱이 {{object}}에 대한 이런 종류의 변경을 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
     comments: "댓글",
     searchComments: "댓글 검색…",
     addCommentPlaceholder: "댓글 추가… (Ctrl+Enter로 제출)",

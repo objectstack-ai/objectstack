@@ -1951,6 +1951,9 @@ const en = {
     viewAll: 'View All',
     new: 'New',
     add: 'Add',
+    // A related tab's Add refused because the object's API does not serve the
+    // link's write (OBJECT_API_METHOD_NOT_ALLOWED), said in the reader's language.
+    addRefusedApiMethod: 'Existing {{object}} records cannot be linked here: the app does not allow this kind of change to {{object}}. Ask your administrator if you need it.',
     activity: 'Activity',
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the

@@ -1535,6 +1535,7 @@ const de = {
     viewAll: "Alle anzeigen",
     new: "Neu",
     add: "Hinzufügen",
+    addRefusedApiMethod: "Vorhandene {{object}}-Datensätze können hier nicht verknüpft werden: Die App erlaubt diese Art von Änderung an {{object}} nicht. Wenden Sie sich an Ihren Administrator, falls Sie sie benötigen.",
     comments: "Kommentare",
     searchComments: "Kommentare suchen…",
     addCommentPlaceholder: "Kommentar hinzufügen… (Strg+Enter zum Senden)",

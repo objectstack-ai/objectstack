@@ -117,7 +117,7 @@ import { RelatedCardMenu, RelatedPanelHandle } from './RelatedCardMenu';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
 import { useRelatedCardTitleField } from './relatedCardTitle';
-import { detectStatusField } from '@object-ui/types';
+import { detectStatusField, errorCodeIs } from '@object-ui/types';
 
 export interface RelatedListProps {
   title: string;
@@ -1352,6 +1352,9 @@ export const RELATED_TAB_WINDOW = 50;
 
 /** How far below the view the next window is asked for, as the list page asks (`LOAD_MORE_THRESHOLD_PX`). */
 const RELATED_TAB_LOAD_AHEAD = '320px';
+
+/** The ADR-0112 code the data door answers (405) for an operation an object's API does not serve. */
+const OBJECT_API_METHOD_NOT_ALLOWED = 'OBJECT_API_METHOD_NOT_ALLOWED';
 
 /**
  * objectstack#35892 — the end of the related tab's rows: in view (or within
@@ -2781,6 +2784,34 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           objectName: add.picker?.object,
           perms,
         }).allowed;
+  /**
+   * Can the write the pick ends in land at all, beyond the caller's grant?
+   *
+   *  - The pick is sent as ONE cross-object `POST /batch` (`handleAddRecords`
+   *    below), which the server gates as `bulk ∧ <the op>` on every object it
+   *    writes. The grant row above already asks the op's half (create or
+   *    update) of the effective API operation set; the `bulk` half is asked
+   *    here, of the same object, from the same set (`/me/permissions`
+   *    `apiOperations`, never the raw `apiMethods`). No set handed down
+   *    (unrestricted object, no provider) keeps the default-allow answer.
+   *  - A re-parent writes the relationship field of the picked record. When
+   *    that field is read-only by hand on every record (`readonly` or
+   *    `uiReadonly`), the console offers no write of it, as a create form
+   *    offers none. Judged where the picked object is this list's own, whose
+   *    definition is held; a junction link writes a new row and is not judged
+   *    here.
+   *
+   * Either one closed withholds the button and its picker, so a person is
+   * never offered a link the server or the form would refuse.
+   */
+  const addWriteObject = !add ? undefined : add.linkField ? api : add.picker?.object;
+  const addWriteOps = addWriteObject ? perms?.getObjectApiOperations?.(addWriteObject) : undefined;
+  const addBatchServed = !Array.isArray(addWriteOps) || addWriteOps.includes('bulk');
+  const addRelationshipWritable = !add || !!add.linkField || add.picker?.object !== api
+    || !fieldStaticallyReadOnlyByHand(
+      parentRelationshipFieldDef(objectSchema?.fields, referenceField) as Parameters<typeof fieldStaticallyReadOnlyByHand>[0],
+    );
+  const addWritable = addBatchServed && addRelationshipWritable;
 
   // Add existing records via picker → create link rows (junction) or re-parent
   // (1:m), all of them in ONE transactional batch (objectstack#35601, ADR-0119
@@ -2815,7 +2846,30 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       setRefreshNonce((n) => n + 1);
     } catch (err: any) {
       const raw = err?.body?.error ?? err?.error ?? err?.message ?? String(err);
-      const reason = typeof raw === 'string' ? raw : typeof raw?.message === 'string' ? raw.message : 'Failed to add';
+      const serverReason = typeof raw === 'string' ? raw : typeof raw?.message === 'string' ? raw.message : 'Failed to add';
+      // An object whose API does not serve the write the link uses answers
+      // `405 OBJECT_API_METHOD_NOT_ALLOWED` with an English sentence for
+      // developers. A person reads, in their language, what could not be done
+      // here and why, then any hint the app marked for them (`userMessage`).
+      // The object is the one the refusal names, else the one written.
+      const methodRefused = errorCodeIs(err, OBJECT_API_METHOD_NOT_ALLOWED)
+        || errorCodeIs(err?.details, OBJECT_API_METHOD_NOT_ALLOWED);
+      let reason = serverReason;
+      if (methodRefused) {
+        const refusedName = typeof err?.details?.object === 'string' && err.details.object !== ''
+          ? err.details.object
+          : (add.linkField ? api : add.picker.object);
+        const object = objectLabel({
+          name: refusedName,
+          label: refusedName === api ? (objectSchema?.label ?? refusedName) : refusedName,
+        });
+        const hint = declaredUserMessage(err);
+        const sentence = t('detail.addRefusedApiMethod', {
+          object,
+          defaultValue: 'Existing {{object}} records cannot be linked here: the app does not allow this kind of change to {{object}}. Ask your administrator if you need it.',
+        });
+        reason = hint ? `${sentence} ${hint}` : sentence;
+      }
       // objectstack#35726 — the batch refusal names the op it is for
       // (`failedOperation.index`, which the client SDK carries on
       // `err.details`, the flat refusal body). Name the picked record at that
@@ -2831,7 +2885,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     } finally {
       setAddBusy(false);
     }
-  }, [add, dataSource, api, referenceField, parentId, pickerDisplayField]);
+  }, [add, dataSource, api, referenceField, parentId, pickerDisplayField, objectLabel, objectSchema, t]);
 
   /**
    * The related tab's one 「+ 添加」 (objectstack#35601): with a picker it
@@ -2844,7 +2898,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * only create (a `master_detail` child with no catalog, since
    * objectstack#36704) it reads 「新建」 / New, the create form's own name.
    */
-  const pickerOffered = !!add && !!add.picker?.object && !!dataSource && addGranted && addBatchable;
+  const pickerOffered = !!add && !!add.picker?.object && !!dataSource && addGranted && addBatchable && addWritable;
   const addEntry: { label: string; disabled: boolean; onClick: () => void } | null = pickerOffered
     ? {
         label: add!.label || t('detail.add', { defaultValue: 'Add' }),
@@ -4339,7 +4393,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             render-path bare read of `add.picker` rather than optional-chaining
             it: off-spec `add` still does nothing at all, so no second dialect
             appears (AGENTS.md #0.1). #3838. */}
-        {add && pickerObject && dataSource && addGranted && addBatchable && (
+        {add && pickerObject && dataSource && addGranted && addBatchable && addWritable && (
           <RecordPickerDialog
             open={pickerOpen}
             onOpenChange={(o) => setPickerOpen(o)}
@@ -4487,7 +4541,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 <Plus className="h-3.5 w-3.5" />
               </Button>
             )}
-            {add && pickerObject && dataSource && addGranted && addBatchable && (
+            {add && pickerObject && dataSource && addGranted && addBatchable && addWritable && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -4791,7 +4845,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 capability behind it exists (objectui#3895) — and, since
                 objectui#12082, only where the caller's grant allows the write
                 it ends in (`addGranted`, above). */}
-            {add && pickerObject && dataSource && addGranted && addBatchable && (
+            {add && pickerObject && dataSource && addGranted && addBatchable && addWritable && (
               <Button
                 variant={isEmpty ? 'ghost' : 'outline'}
                 size="sm"

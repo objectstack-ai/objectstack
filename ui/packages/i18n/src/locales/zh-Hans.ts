@@ -1643,6 +1643,8 @@ const zh = {
     viewAll: '查看全部',
     new: '新建',
     add: '添加',
+    // 相关列表「添加」被拒:对象的 API 不提供关联所用的写入(OBJECT_API_METHOD_NOT_ALLOWED)。
+    addRefusedApiMethod: '这里不能直接关联已有的{{object}}记录：应用不允许对{{object}}做这类修改。如确需关联，请联系管理员。',
     activity: '动态',
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the
