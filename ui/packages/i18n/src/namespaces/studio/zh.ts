@@ -3260,7 +3260,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.notFound.package': '未找到包。本部署没有安装 ID 为“{id}”的包，因此无处可构建。',
   'engine.studio.notFound.packageList': '打开软件包列表',
   'engine.studio.notFound.allMetadata': '打开散落的流程',
-  'engine.studio.notFound.pillar': '页面不存在。应用搭建没有“{pillar}”这一栏，请在上方选择数据、自动化、界面、权限或全部元数据。',
+  'engine.studio.notFound.pillar': '页面不存在。应用搭建没有“{pillar}”这一栏，请从左侧菜单中选择。',
   // objectui#12725 — Studio 右栏（属性面板）。
   'engine.studio.slot.label': '右栏',
   'engine.studio.slot.collapse': '收起右栏',

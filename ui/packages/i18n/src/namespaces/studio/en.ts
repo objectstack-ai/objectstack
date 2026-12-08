@@ -3692,7 +3692,7 @@ const STUDIO_EN: Record<string, string> = {
   // open (objectstack#37565; objectstack#38150 retired the package-less
   // scope this opened, and its name with it).
   'engine.studio.notFound.allMetadata': 'Open loose flows',
-  'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick Data, Automations, Interfaces, Access or All metadata above.',
+  'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick one from the menu on the left.',
   // objectui#12725 — the Studio right slot (the properties panel).
   'engine.studio.slot.label': 'Right panel',
   'engine.studio.slot.collapse': 'Hide the right panel',
