@@ -533,6 +533,7 @@ import {
   substitutionSummary,
 } from './post-stamped.mjs';
 // The zone claim's scope gate (header: `--comment-file`'s zone claim): its reads and verdicts live in their own module.
+import { BLOCKER_GRADE_BATTERY, blockerGradeSelfTest, noteUnfoldedBlockers, raiseBlockerGrades } from './label-write.blocker-grade.mjs';
 import { GRADE_KEY, SCOPE_GRADE_PREFIX, SCOPE_MATCH_KEY, SCOPE_SUPERSEDE_PAGE_CAP, SCOPE_SUPERSEDE_PAGE_SIZE, SCOPE_RECORD_KEY, SCOPE_RULE_PATH, SCOPE_WORDS_KEY, ZONE_KEY, ZONE_SCOPE_KEY, claimZoneReading, gradeLineMiss, parentRefOf, parseRecordRef, parseScopeMatch, scopeCovers, zoneScopeGate } from './zone-scope.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -1591,8 +1592,11 @@ export async function runLabelWrite(options, deps = {}) {
   if (options.commentFile || options.handoff) {
     const readText = deps.readText ?? ((p) => readFileSync(p, 'utf8'));
     const handoffDeps = { tierReading: deps.tierReading, recognisers: deps.recognisers, approvers: deps.approvers, gitReader: deps.gitReader };
-    return foldStroke({ options, repo, issue, base, labels, assignees, kind: targetKind.kind, card: read.json, route, send, clock, readText, record, stamp, result, doCall, httpCalls, handoffDeps });
+    const folded = await foldStroke({ options, repo, issue, base, labels, assignees, kind: targetKind.kind, card: read.json, route, send, clock, readText, record, stamp, result, doCall, httpCalls, handoffDeps });
+    // A landed `pm:blocked` fold raises each lower fleet-set blocker grade (`label-write.blocker-grade.mjs`).
+    return raiseBlockerGrades({ folded, options, repo, issue, labels, card: read.json, read: (path) => doCall('blocker-read', path, {}), strokeDeps: { call, send, route, now: clock, readText }, lw: { runLabelWrite, parseOptions, EXIT_OK, EXIT_PREREQUISITE, HAND_SET_RULE_PATH }, record, stamp });
   }
+  noteUnfoldedBlockers({ options, repo, issue, labels, card: read.json, record, stamp });
 
   const fallbackBody = patchFallbackBody({ labelTarget: labels.target, assigneeTarget: assignees.target });
 
@@ -2719,6 +2723,8 @@ export function fakeBoard(initial = {}) {
     // The card's issue events (the hand-set grade read). A fixture that names none is a board the FLEET labelled:
     // one bot `labeled` event per label it carries, so only a fixture that says so has a grade set by hand.
     events: initial.events ?? null,
+    // The card's timeline rows (`zone-scope.mjs`'s blocker route reads its `cross-referenced` events), paged as GitHub does.
+    timeline: [...(initial.timeline ?? [])],
     serverNow: initial.serverNow ?? null,
     // 'issue' (default) | 'pull' | 'unreadable' — what step ①'s card object says the target is.
     kind: initial.kind ?? 'issue',
@@ -2808,6 +2814,8 @@ export function fakeBoard(initial = {}) {
       const page = Number(query.get('page') ?? 1);
       return wrap(200, all.slice((page - 1) * size, page * size));
     }
+    const timelinePage = /\/issues\/\d+\/timeline\?per_page=(\d+)&page=(\d+)$/u.exec(path);
+    if (timelinePage) return wrap(200, board.timeline.slice((timelinePage[2] - 1) * timelinePage[1], timelinePage[2] * timelinePage[1]));
     if (op === 'comment-read') {
       const id = Number(path.slice(path.lastIndexOf('/') + 1));
       const c = board.comments.find((x) => x.id === id);
@@ -3156,6 +3164,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 30 → 35 with the seat-post check: a record off any seat post, on another seat's post, an unread post, a
   // later non-record that supersedes nothing, and the page cap's remedy.
   [ZONE_SCOPE_BATTERY]: 35,
+  // Added with the blocker grade raise and the zone scope's blocker route (label-write.blocker-grade.mjs).
+  [BLOCKER_GRADE_BATTERY]: 29,
 });
 // 21: each side of the merge raised 19 → 20 for its own battery (the zone scope on main, the preflight here).
 const SELF_TEST_BATTERY_FLOOR = 21;
@@ -3838,6 +3848,10 @@ export async function selfTest() {
     const lease = readFileSync(new URL(SCOPE_RULE_PATH, REPO_ROOT), 'utf8');
     t('↔ the zone procedure text names every key this gate reads, so a rename on either side reds here', [ZONE_KEY, SCOPE_RECORD_KEY, GRADE_KEY, ZONE_SCOPE_KEY, SCOPE_WORDS_KEY, SCOPE_MATCH_KEY].map((k) => lease.includes(`\`${k}:`)), [true, true, true, true, true, true]);
   }
+
+  // ── the blocker grade on the `pm:blocked` stroke, and a blocker in the zone scope (`label-write.blocker-grade.mjs`) ──
+  battery(BLOCKER_GRADE_BATTERY);
+  await blockerGradeSelfTest(t, { runLabelWrite, parseOptions, refuseHandSetGrade, hasRulingRef, hasGradeRuling, EXIT_OK, EXIT_PREREQUISITE, EXIT_READ_BACK_MISMATCH, HAND_SET_RULE_PATH, HAND_SET_RULE });
 
   // ── the `--land` dogfood battery gate ────────────────────────────────────
   battery(HAND_SET_BATTERY);

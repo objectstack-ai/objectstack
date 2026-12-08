@@ -4488,6 +4488,7 @@ const ar = {
       relativeMinutesAgo: "منذ {{count}} د",
       relativeHoursAgo: "منذ {{count}} س",
       relativeDaysAgo: "منذ {{count}} ي",
+      changeJoiner: "؛ ",
       viewAll: "عرض كل النشاط",
     },
     metadata: {

@@ -49,6 +49,14 @@ as source you own:
 - `src/knowledge/articles.knowledge-source.ts` — a knowledge source over the
   published help articles, each `##` section one passage: see
   [Search the help articles](#search-the-help-articles).
+- `src/security/member.permission.ts` and `src/security/staff.permission.ts` —
+  who may do what with them. The member set (`isDefault: true`) lets every signed-in member read, add and edit
+  companies, contacts and articles, so a colleague you invite opens them with
+  no grant of their own. The staff set reads and **exports** them: nobody
+  holds it until an administrator grants it in Setup, under the user's
+  permission sets, so grant it to yourself to see Export on a list. An object
+  you add is in neither set until you add it there; `objectstack generate
+  object` prints the entry.
 
 **Tasks and Notes are the platform's own objects** (`sys_task`, `sys_note`),
 which every environment carries. This project declares no copy of them: the
@@ -70,6 +78,9 @@ way: their object, view, menu entry, `src/data/articles.ts` and its entry in
 3. Delete the `<namespace>_company` and `<namespace>_contact` entries under
    `objects` in each file of `src/translations/`: `pnpm validate` refuses a
    translation of an object, or a view, the app no longer has.
+   Delete their entries in both sets, `src/security/member.permission.ts` and
+   `src/security/staff.permission.ts`, too, and grant your own objects there
+   instead.
 4. Point `starter.test.ts` at your own objects (rename the file to match). It
    imports `Company`, `Contact` and `Article`, so it stops compiling until you
    do.

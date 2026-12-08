@@ -4139,6 +4139,7 @@ const ja = {
       relativeMinutesAgo: "{{count}}分前",
       relativeHoursAgo: "{{count}}時間前",
       relativeDaysAgo: "{{count}}日前",
+      changeJoiner: "、",
       viewAll: "すべての活動を表示",
     },
     metadata: {

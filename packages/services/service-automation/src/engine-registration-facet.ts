@@ -51,6 +51,7 @@ import type { FlowContender, FlowShadowingRecord } from './engine-registration.j
 import type { FlowRegistrationOptions } from './flow-definitions.js';
 import type { AutomationEngine } from './engine.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { RunModule } from './engine-run.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link RegistrationFacet} read — every one
@@ -70,7 +71,7 @@ export interface RegistrationHost {
     readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
     readonly evaluateValueEnvelope: AutomationEngine['evaluateValueEnvelope'];
-    readonly executeWithTimeout: AutomationEngine['executeWithTimeout'];
+    readonly executeWithTimeout: RunModule['executeWithTimeout'];
     readonly flowArms: AutomationEngine['flowArms'];
     readonly flowAtRestFindings: AutomationEngine['flowAtRestFindings'];
     readonly flowChecksums: AutomationEngine['flowChecksums'];

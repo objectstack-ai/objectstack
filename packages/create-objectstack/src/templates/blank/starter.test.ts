@@ -4,6 +4,7 @@ import config from './objectstack.config';
 import { Article, Company, Contact } from './src/objects';
 import * as apps from './src/apps';
 import { articles } from './src/data';
+import { staff } from './src/security';
 
 // Boots THIS app (its objects, its plugins, the services it requires) on the
 // real ObjectStack engine, in this process, with an in-memory database and no
@@ -92,6 +93,84 @@ describe('the starter: companies, contacts and help articles, with tasks and not
     const served = envelope?.item ?? envelope;
     const entries = (served?.navigation ?? []).map((n: { objectName?: string }) => n.objectName);
     expect(entries).toEqual([Company.name, Contact.name, Article.name, 'sys_task', 'sys_note']);
+  });
+});
+
+// Who may do what (src/security/member.permission.ts and
+// src/security/staff.permission.ts). A colleague the owner invites is a plain
+// member with no grant of their own: the member set, bound to every member at
+// boot, is what lets them work with the companies, contacts and articles.
+// Exporting is the staff set's, which nobody holds until an administrator
+// grants it — the owner included.
+describe('who may do what: a member works with the records, a holder of the staff set exports them', () => {
+  let stack: VerifyStack;
+  let admin: string;
+  let member: string;
+
+  /** The rows of a list answer, inside a `data` envelope or without one. */
+  const rowsOf = (body: any): { id: string }[] => {
+    const envelope = body?.data ?? body;
+    return Array.isArray(envelope) ? envelope : (envelope?.records ?? envelope?.items ?? []);
+  };
+
+  beforeAll(async () => {
+    stack = await bootStack(config);
+    admin = await stack.signIn();
+    // A new sign-up is a plain member of the organization, as an invited
+    // colleague is: no administrator set, and no grant of their own.
+    member = await stack.signUp('member@example.com');
+    await stack.hooks.run(Company.name, 'insert', { name: 'Contoso' }, { as: admin });
+  });
+
+  afterAll(async () => {
+    await stack?.stop();
+  });
+
+  it('a member lists the companies, adds a contact and edits it', async () => {
+    const list = await stack.apiAs(member, 'GET', `/data/${Company.name}`);
+    expect(list.status).toBe(200);
+    const companies = rowsOf(await list.json());
+    expect(companies.length).toBeGreaterThan(0);
+
+    const created = await stack.apiAs(member, 'POST', `/data/${Contact.name}`, {
+      name: 'Ada Park',
+      company: companies[0].id,
+    });
+    expect(created.status).toBe(201);
+    const body = await created.json();
+    const id = body?.id ?? body?.data?.id ?? body?.record?.id;
+    const edited = await stack.apiAs(member, 'PATCH', `/data/${Contact.name}/${id}`, { title: 'Buyer' });
+    expect(edited.status).toBe(200);
+
+    // The member set grants no delete: the refusal shows the grants are what
+    // answered above, not an open door. Its code names the permission check,
+    // so a 403 from anywhere else does not pass for it.
+    const removed = await stack.apiAs(member, 'DELETE', `/data/${Contact.name}/${id}`);
+    expect(removed.status).toBe(403);
+    const refusal = await removed.json();
+    expect(refusal?.code ?? refusal?.error?.code).toBe('PERMISSION_DENIED');
+  });
+
+  it('nobody exports until the staff set is granted; its holder then does', async () => {
+    // The member set carries no export, and neither do the administrator sets.
+    for (const token of [member, admin]) {
+      const refused = await stack.apiAs(token, 'GET', `/data/${Company.name}/export`);
+      expect(refused.status).toBe(403);
+      const body = await refused.json();
+      expect(body?.code ?? body?.error?.code).toBe('EXPORT_NOT_PERMITTED');
+    }
+
+    // The owner grants the staff set to themself, as Setup does.
+    const session = await (await stack.apiAs(admin, 'GET', '/auth/get-session')).json();
+    const granted = await stack.apiAs(admin, 'POST', '/data/sys_user_permission_set', {
+      user_id: session.user.id,
+      permission_set: staff.name,
+    });
+    expect(granted.status).toBe(201);
+
+    const exported = await stack.apiAs(admin, 'GET', `/data/${Company.name}/export`);
+    expect(exported.status).toBe(200);
+    expect(await exported.text()).toContain('Contoso');
   });
 });
 

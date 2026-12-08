@@ -31,6 +31,7 @@
  */
 
 import { useFieldChangeWording } from '@object-ui/plugin-detail/core';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { readObjectsByName } from '../hooks/useObjectPresence.js';
 import { findByName } from '../hooks/useNavTargetLabel.js';
@@ -60,16 +61,19 @@ export function glanceSide(text: string): string {
 /**
  * The text of what `item` says happened (the part after the actor): its field
  * changes worded as the record page words them, each side cut to a glance and
- * the changes joined by `; `, or the server's sentence when the row carries no
- * change code or its object's fields are not known yet.
+ * the changes joined by the pack's `layout.activityFeed.changeJoiner` (`；` in
+ * Chinese, `; ` in English: list punctuation is the locale's, never a code
+ * constant), or the server's sentence when the row carries no change code or
+ * its object's fields are not known yet.
  */
 export function useActivityLineText(item: ActivityItem): string {
   const metadata = useMetadata();
   const def = item.fieldChanges ? findByName(readObjectsByName(metadata, [item.objectName]), item.objectName) : undefined;
   const fields = (def as { fields?: unknown } | undefined)?.fields;
   const { changeLineText } = useFieldChangeWording(item.objectName, def);
+  const { t } = useObjectTranslation();
   return item.fieldChanges && fields && typeof fields === 'object'
-    ? item.fieldChanges.map((change) => changeLineText(change, glanceSide)).join('; ')
+    ? item.fieldChanges.map((change) => changeLineText(change, glanceSide)).join(t('layout.activityFeed.changeJoiner'))
     : item.description;
 }
 
