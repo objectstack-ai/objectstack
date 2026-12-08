@@ -5610,6 +5610,21 @@ describe('AuthManager', () => {
       expect(result?.data?.activeOrganizationId).toBeUndefined();
     });
 
+    it.each([
+      ['on', {}],
+      ['off', { autoActiveOrganization: false }],
+    ])('a host refusal of session creation is honoured with autoActiveOrganization %s', async (_setting, extra) => {
+      const hostHook = vi.fn(async () => false as const);
+      const hooks = hooksFor({
+        dataEngine: makeEngine([OWNER_ROW]),
+        ...extra,
+        databaseHooks: { session: { create: { before: hostHook } } },
+      });
+      const result = await hooks.session.create.before({ userId: 'u1' });
+      expect(hostHook).toHaveBeenCalledTimes(1);
+      expect(result).toBe(false);
+    });
+
     it('never breaks session create on engine errors', async () => {
       const engine = { findOne: vi.fn(async () => { throw new Error('db down'); }) } as any;
       const hooks = hooksFor({ dataEngine: engine });

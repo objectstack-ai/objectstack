@@ -17,11 +17,14 @@
  *
  * ## What this module does
  *
- * - Every live `sys_session` row of the user is revoked through the existing
- *   mechanism (ADR-0069 D4, the shape `enforceSessionControls` and
+ * - Every live `sys_session` row that acts for the user is revoked through the
+ *   existing mechanism (ADR-0069 D4, the shape `enforceSessionControls` and
  *   `membership-ended-session.ts` write): `expires_at` a second in the past,
  *   plus `revoked_at` / `revoke_reason` for the audit trail. better-auth's
  *   session read then answers `null` and the next request is unauthenticated.
+ *   That is the user's own sessions and every session the user opened acting
+ *   as another account (`impersonated_by`, {@link endSessionsActingFor}), read
+ *   page by page, so every one is reached however many rows the user holds.
  * - Every unrevoked `sys_api_key` row the user owns is revoked: `revoked: true`,
  *   the flag the key-admission seam (`resolveApiKeyAdmission`) filters on, so
  *   the very next call with the key resolves no principal. The same write
@@ -122,7 +125,7 @@ export interface ForcedResetRevocationEngine {
 
 /** What the revocation did. Counts are rows really written. */
 export interface ForcedResetRevocationOutcome {
-  /** Sessions revoked. */
+  /** Sessions revoked: the user's own, and those it opened acting as another account. */
   sessions: number;
   /** API keys revoked. */
   apiKeys: number;
@@ -235,8 +238,92 @@ export function isLiveSession(row: Record<string, any>, now: number): boolean {
   return true;
 }
 
+/** What {@link endSessionsActingFor} did. */
+export interface EndedSessions {
+  /** Live sessions tombstoned. */
+  ended: number;
+  /** Live sessions whose tombstone write was refused. */
+  failed: number;
+  /** `false` when a read did not finish, so a live session may remain. */
+  read: boolean;
+}
+
 /**
- * Revoke every live session and every unrevoked API key of `userId`, unlink
+ * Tombstone every live `sys_session` row that acts for `userId`: the rows it
+ * signed in as itself (`user_id`), and the rows it opened acting as another
+ * account (`impersonated_by`), which read as that account and act for this
+ * one. Each set is read page by page in a stable order until a short page, so
+ * every row is reached however many the account holds; rows are never deleted,
+ * so the pages do not shift under the writes. Never throws.
+ */
+export async function endSessionsActingFor(
+  engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> },
+  userId: string,
+  opts: { pageSize?: number; now?: number } = {},
+): Promise<EndedSessions> {
+  const pageSize = Math.max(1, opts.pageSize ?? DEFAULT_MAX_ROW_SCAN);
+  const now = opts.now ?? Date.now();
+  const result: EndedSessions = { ended: 0, failed: 0, read: true };
+  for (const column of ['user_id', 'impersonated_by'] as const) {
+    const seen = new Set<string>();
+    for (let offset = 0; ; offset += pageSize) {
+      let page: Array<Record<string, any>>;
+      try {
+        page = rowsOf(
+          await engine.find(
+            SystemObjectName.SESSION,
+            {
+              where: { [column]: userId },
+              fields: ['id', 'expires_at', 'revoked_at'],
+              orderBy: [{ field: 'id', order: 'asc' }],
+              limit: pageSize,
+              offset,
+            },
+            { context: SYSTEM_CTX },
+          ),
+        );
+      } catch {
+        result.read = false;
+        break;
+      }
+      let fresh = 0;
+      for (const row of page) {
+        const id = row?.id ? String(row.id) : '';
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        fresh += 1;
+        if (!isLiveSession(row, now)) continue;
+        try {
+          await engine.update(
+            SystemObjectName.SESSION,
+            {
+              id,
+              expires_at: new Date(now - 1000),
+              revoked_at: new Date(now),
+              revoke_reason: FORCED_RESET_REVOKE_REASON,
+            },
+            { context: SYSTEM_CTX },
+          );
+          result.ended += 1;
+        } catch {
+          result.failed += 1;
+        }
+      }
+      if (page.length < pageSize) break;
+      // A full page that brings no row not already read: the engine is not
+      // paging, and reading on would never end. What it did not page is unread.
+      if (fresh === 0) {
+        result.read = false;
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Revoke every live session that acts for `userId` ({@link endSessionsActingFor})
+ * and every unrevoked API key of it, unlink
  * every sign-in account linked to it other than its password, end its OAuth
  * grants, disable the OAuth applications it registered and revoke the SCIM
  * credentials it minted. Never throws; the outcome says what landed.
@@ -246,6 +333,7 @@ export async function revokeSessionsAndApiKeys(
   userId: string,
   opts: {
     logger?: { warn(msg: string): void };
+    /** How many rows of one kind one read considers (sessions: one page of a paged read). */
     maxRowScan?: number;
     /**
      * better-auth's own grant store ({@link vendorOAuthGrants}), where the
@@ -286,36 +374,10 @@ export async function revokeSessionsAndApiKeys(
   let incomplete = false;
 
   // ── Sessions ────────────────────────────────────────────────────────────
-  try {
-    const sessions = rowsOf(
-      await engine.find(
-        SystemObjectName.SESSION,
-        { where: { user_id: userId }, fields: ['id', 'expires_at', 'revoked_at'], limit: maxScan + 1 },
-        { context: SYSTEM_CTX },
-      ),
-    );
-    if (sessions.length > maxScan) incomplete = true;
-    for (const row of sessions.slice(0, maxScan)) {
-      if (!isLiveSession(row, now) || !row.id) continue;
-      try {
-        await engine.update(
-          SystemObjectName.SESSION,
-          {
-            id: String(row.id),
-            expires_at: new Date(now - 1000),
-            revoked_at: new Date(now),
-            revoke_reason: FORCED_RESET_REVOKE_REASON,
-          },
-          { context: SYSTEM_CTX },
-        );
-        outcome.sessions += 1;
-      } catch {
-        outcome.failed += 1;
-      }
-    }
-  } catch {
-    incomplete = true;
-  }
+  const sessions = await endSessionsActingFor(engine, userId, { pageSize: maxScan, now });
+  outcome.sessions += sessions.ended;
+  outcome.failed += sessions.failed;
+  if (!sessions.read) incomplete = true;
 
   // ── API keys ────────────────────────────────────────────────────────────
   try {
