@@ -66,7 +66,12 @@ export interface HostOrganizationsTarget {
   leaves: boolean;
 }
 
-type ServedApp = Record<string, unknown> & { name?: unknown; active?: unknown; navigation?: unknown };
+type ServedApp = Record<string, unknown> & {
+  name?: unknown;
+  _packageId?: unknown;
+  active?: unknown;
+  navigation?: unknown;
+};
 
 /**
  * Under `/organizations`, the legacy pages themselves: never a target. Case is
@@ -276,24 +281,59 @@ export function HostOrganizationsGate({ children }: { children: ReactNode }) {
 }
 
 /**
+ * A console path with its `/apps/<segment>` written as the app's one address
+ * (`appAddressSegment`, the package id where it is unambiguous), the address
+ * `AppContent` rewrites the URL to (`canonicalAppPathname`, #26183). A host's
+ * row naming its app by name (`/apps/cloud_control/…`) and the URL the console
+ * settled on (`/apps/<packageId>/…`) are then the same page
+ * (objectstack#40314). A segment no served app answers to is kept as it is.
+ * Case is ignored, as the router matches routes regardless of it.
+ */
+function canonicalConsolePath(path: string, apps: readonly unknown[] | null | undefined): string {
+  const trimmed = (path.length > 1 ? path.replace(/\/+$/, '') : path).toLowerCase();
+  const parts = trimmed.split('/');
+  if (parts[1] !== 'apps' || !parts[2]) return trimmed;
+  let segment: string;
+  try {
+    segment = decodeURIComponent(parts[2]);
+  } catch {
+    return trimmed;
+  }
+  const served = (apps ?? []) as ServedApp[];
+  const lower = (v: unknown) => (typeof v === 'string' ? v.toLowerCase() : v);
+  const app =
+    served.find((a) => lower(a?._packageId) === segment) ?? served.find((a) => lower(a?.name) === segment);
+  const address = app ? appAddressSegment(served, app) : undefined;
+  if (address) parts[2] = encodeURIComponent(address).toLowerCase();
+  return parts.join('/');
+}
+
+/**
  * Whether the current address is the host's organizations page, a console
  * route (objectstack#40181): the shell's organization gate lets it through
  * without an active organization, as it let the legacy list through, so a
  * person with no organization, or none chosen, reaches it instead of looping
  * between it and `/organizations`.
+ *
+ * The two are compared as the app's one address (objectstack#40314): the
+ * host's row may name its app by name while the console has rewritten the URL
+ * to the package id, and a literal comparison then never matched, so the gate
+ * sent the person back to `/organizations`, which sent them here, forever.
+ * `apps` is the served app list the target was read from.
  */
 export function isAtHostOrganizations(
   target: HostOrganizationsTarget | null | undefined,
   pathname: string,
+  apps?: readonly unknown[] | null,
 ): boolean {
   if (!target || target.leaves) return false;
   const path = target.href.split(/[?#]/, 1)[0] ?? '';
-  const trim = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p).toLowerCase();
-  return trim(path) === trim(pathname);
+  return canonicalConsolePath(path, apps) === canonicalConsolePath(pathname, apps);
 }
 
-/** {@link isAtHostOrganizations} for the router's current location. */
+/** {@link isAtHostOrganizations} for the router's current location and the served apps. */
 export function useIsAtHostOrganizations(target: HostOrganizationsTarget | null | undefined): boolean {
   const { pathname } = useLocation();
-  return isAtHostOrganizations(target, pathname);
+  const { apps } = useMetadata();
+  return isAtHostOrganizations(target, pathname, apps);
 }
