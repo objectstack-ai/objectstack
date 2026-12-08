@@ -74,9 +74,10 @@
 - ② enable-auto-merge 调用根本没落地,重发与效果验证序列见 `readings-queue.md`。
 - ③ PR 碰 `.github/workflows/**`:令牌常驻 `workflows: write`,仍拒即授权漂移。
 - MERGED 同笔收口:`Fixes` 卡代关亦摘标;`Part of` 卡剩余物落其车道一态并清 assignee;
-  测量剩余物落测量 hold(`state-machine.md`),态行具名测量席与到期日,⛔ 不留无主停放。
+  测量剩余物落测量 hold,hold 评论具名测量席与到期日,⛔ 不留无主停放;
+  唯维护者能测者例外,照 awaiting 节立维护者卡(皆见 `state-machine.md`)。
 - 一态 = `pm:queue`/`pm:blocked`+`Blocked-by:`/hold+`Restart-when:`。
-- 同笔评论写清交付与剩余归谁;摘态不补态写门拒收(`state-machine.md` 跨状态通则)。
+- 同笔评论写清交付了什么、剩余归谁;摘态不补态写门拒收(`state-machine.md` 跨状态通则)。
 - 每次合并后重拉车道盘点对账预期状态,⛔ 不留给下轮巡检。
 - 预期外从 open 消失的即被闭合关键词静默误关的卡;每次合并读 `sweep-closed-cards.mjs --pr N`。
 - 落地后再核一次落地判据本身:队列的合并同样走 os-regen,A 的静默吞并一样能发生。
