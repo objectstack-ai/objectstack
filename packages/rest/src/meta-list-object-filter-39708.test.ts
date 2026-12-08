@@ -14,13 +14,20 @@
  *  - a type whose items reach no object (no key of them names one, and no
  *    item they name reaches one, at any depth), and the object list, refuse
  *    `?object=` with `400 VALIDATION_ERROR`, before any store read, with a
- *    reason true of the type; `?id=` is refused so on every type but `app`;
+ *    reason true of the type (`META_LIST_OBJECT_FILTER_REFUSED`, a closed
+ *    list); `?id=` is refused so on every ruled type but `app`;
  *  - a type whose items reach objects but not one at one key of the listed
  *    item (`META_LIST_OBJECT_FILTER_UNRULED`: an app's navigation, a field's
  *    stored row name, a cube's `sql`, a package's seed datasets, a pull job's
  *    mapping, a skill's context pack, an agent's skills, a position's
  *    permission sets, a queue's positions, a book's audience) answers as
- *    before.
+ *    before;
+ *  - a type in none of these tables (a plugin-registered type, a segment that
+ *    names no type) answers both parameters as before: nothing is refused by
+ *    default;
+ *  - every spelling the list is read under (`META_URL_TO_SINGULAR`, the
+ *    snake_case plurals the transports' own fold leaves unfolded included)
+ *    answers as its canonical type does.
  *
  * Pinned at `RestServer`'s list route over a protocol double (the runtime
  * dispatcher's twin is held equal to this route by
@@ -32,13 +39,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { ExternalCatalogSchema, ObjectExtensionSchema, PicklistExtensionSchema } from '@objectstack/spec/data';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { META_URL_TO_SINGULAR, PLURAL_TO_SINGULAR, canonicalMetaUrlType } from '@objectstack/spec/shared';
 // Pays `@objectstack/objectql`'s first load at collection, never inside a clocked case
 // (the source under test imports it lazily; `check:test-source-alias`).
 import '@objectstack/objectql';
 import { RestServer } from './rest-server';
 import {
     META_LIST_OBJECT_BINDINGS,
+    META_LIST_OBJECT_FILTER_REFUSED,
     META_LIST_OBJECT_FILTER_UNRULED,
     metaListFilterNotServedRefusal,
     metaListItemObject,
@@ -50,6 +58,8 @@ const STORE: Record<string, any[]> = {
         { name: 'convert', objectName: 'lead', type: 'script' },
         { name: 'merge', objectName: 'account', type: 'script' },
         { name: 'global_help', type: 'url' },
+        // A bundle-collected action carries its owner as `object`.
+        { name: 'qualify', object: 'lead', type: 'script' },
     ],
     ai_context: [{ name: 'lead_brief', object: 'lead' }, { name: 'account_brief', object: 'account' }],
     assignment_rule: [{ name: 'route_leads', object: 'lead' }, { name: 'route_accounts', object: 'account' }],
@@ -97,6 +107,8 @@ const STORE: Record<string, any[]> = {
         { name: 'crm', navigation: [{ id: 'nav_leads', type: 'object', label: 'Leads', objectName: 'lead' }] },
         { name: 'helpdesk', navigation: [{ id: 'nav_accounts', type: 'object', label: 'Accounts', objectName: 'account' }] },
     ],
+    // A plugin-registered type (in the live type set, in none of the tables).
+    widget: [{ name: 'lead_widget', object: 'lead' }, { name: 'account_widget', object: 'account' }],
 };
 
 function mockServer() {
@@ -121,7 +133,8 @@ function makeRes() {
 function boot() {
     const protocol = {
         getMetaTypes: vi.fn(async () => ({ types: Object.keys(STORE) })),
-        getMetaItems: vi.fn(async ({ type }: any) => JSON.parse(JSON.stringify(STORE[type] ?? []))),
+        // The protocol reads the list under the full URL-spelling fold (`canonicalizeMetaRequestType`).
+        getMetaItems: vi.fn(async ({ type }: any) => JSON.parse(JSON.stringify(STORE[canonicalMetaUrlType(type)] ?? []))),
     };
     const rest: any = new RestServer(mockServer() as any, protocol as any, {} as any);
     rest.resolveExecCtx = async () => ({ userId: 'u_admin', isSystem: false, systemPermissions: ['manage_metadata', 'studio.access'] });
@@ -136,6 +149,7 @@ function boot() {
             ? (Array.isArray(body) ? body : body?.items)
             : undefined;
         return {
+            body,
             status: res.statusCode as number,
             code: (body?.error?.code ?? body?.code) as string | undefined,
             // The recognition step's refusal is nested (`{ error: { code, message } }`), the chain's flat.
@@ -176,7 +190,17 @@ describe('[#39708] a type whose items bind one object narrows ?object= to that o
         expect((await list('page', { object: 'lead' })).names).toEqual(['lead_record']);
         expect((await list('tool', { object: 'lead' })).names).toEqual(['lead_lookup']);
         expect((await list('action')).names).toContain('global_help');
-        expect((await list('action', { object: 'lead' })).names).toEqual(['convert']);
+        expect((await list('action', { object: 'lead' })).names).toEqual(['convert', 'qualify']);
+    });
+
+    it('an action is listed under the object the platform\'s other readers own it by: `objectName`, then `object`', () => {
+        expect(metaListItemObject('action', { objectName: 'lead' })).toBe('lead');
+        expect(metaListItemObject('action', { object: 'lead' })).toBe('lead');
+        expect(metaListItemObject('action', { objectName: 'lead', object: 'account' })).toBe('lead');
+        expect(metaListItemObject('action', { objectName: '', object: 'account' })).toBe('account');
+        expect(metaListItemObject('action', {})).toBeUndefined();
+        // The fallback is the action's alone: a tool binds by `objectName` only.
+        expect(metaListItemObject('tool', { object: 'lead' })).toBeUndefined();
     });
 
     it('each binding is a key the type\'s schema declares, so no filter reads a key no item carries', () => {
@@ -355,6 +379,16 @@ describe('[#39708] a type whose items reach no object refuses ?object=, before a
                 'capability', 'connector', 'datasource', 'doc', 'email_template', 'external_catalog', 'object',
                 'picklist', 'picklist_extension',
             ]);
+            // …and exactly the closed list: no type is refused by default.
+            expect(refused).toEqual([...META_LIST_OBJECT_FILTER_REFUSED].sort());
+        });
+
+        it('the three places are disjoint, and every type the platform ships is in one of them (or is view or form)', () => {
+            const places = [Object.keys(META_LIST_OBJECT_BINDINGS), [...META_LIST_OBJECT_FILTER_UNRULED], [...META_LIST_OBJECT_FILTER_REFUSED], ['view', 'form']];
+            const all = places.flat();
+            expect(all.length).toBe(new Set(all).size);
+            const shipped = [...new Set([...DEFAULT_METADATA_TYPE_REGISTRY.map((e) => e.type), ...Object.values(META_URL_TO_SINGULAR)])];
+            expect(shipped.filter((type) => !all.includes(type)).sort()).toEqual([]);
         });
 
         it('every unruled type with a schema here reaches an object through the same table (no type is unruled for nothing)', () => {
@@ -372,7 +406,7 @@ describe('[#39708] a type whose items reach no object refuses ?object=, before a
 });
 
 describe('[#39708] ?id= is read on the app list alone', () => {
-    for (const type of ['view', 'form', 'page', 'agent', 'object', 'hook', 'package']) {
+    for (const type of ['view', 'form', 'page', 'agent', 'object', 'hook', 'package', 'doc']) {
         it(`GET /meta/${type}?id=x is 400 VALIDATION_ERROR and the store is never read`, async () => {
             const answer = await list(type, { id: STORE[type][0].name });
             expect({ status: answer.status, code: answer.code, storeRead: answer.storeRead })
@@ -426,5 +460,76 @@ describe('[#39708] unruled types answer ?object= as before, and the existing ste
     it('view and form keep their own steps', async () => {
         expect((await list('view', { object: 'lead' })).names).toEqual(['lead_all']);
         expect((await list('form', { object: 'lead' })).names).toEqual(['lead.intake']);
+    });
+});
+
+describe('[#39708] a type in none of the tables answers both parameters as before', () => {
+    it('a plugin-registered type: ?object= and ?id= are neither read nor refused, and the list is served', async () => {
+        for (const query of [{ object: 'lead' }, { object: '' }, { id: 'lead_widget' }] as Record<string, string>[]) {
+            expect(metaListFilterNotServedRefusal('widget', query), JSON.stringify(query)).toBeUndefined();
+            const answer = await list('widget', query);
+            expect({ status: answer.status, names: answer.names, storeRead: answer.storeRead }, JSON.stringify(query))
+                .toEqual({ status: 200, names: ['lead_widget', 'account_widget'], storeRead: true });
+        }
+    });
+
+    it('a segment that names no type is answered by the list\'s type check, as it was, not by this filter', async () => {
+        for (const query of [{ object: 'lead' }, { id: 'x' }] as Record<string, string>[]) {
+            expect(metaListFilterNotServedRefusal('totally_invented_type', query), JSON.stringify(query)).toBeUndefined();
+            const answer = await list('totally_invented_type', query);
+            expect({ status: answer.status, code: answer.code, storeRead: answer.storeRead }, JSON.stringify(query))
+                .toEqual({ status: 400, code: 'INVALID_REQUEST', storeRead: false });
+            expect(answer.message ?? '').not.toMatch(/is not served on the/);
+        }
+    });
+});
+
+describe('[#39708] every spelling the list is read under answers as its canonical type', () => {
+    // The transports fold `:type` with the manifest-collection map alone, so
+    // these spellings reach the shared decisions unfolded; the list itself is
+    // read under the full URL-spelling contract.
+    const UNFOLDED_BY_TRANSPORT = Object.keys(META_URL_TO_SINGULAR).filter((spelling) => !(spelling in PLURAL_TO_SINGULAR));
+
+    it('control: the transports\' fold leaves these spellings unfolded', () => {
+        expect(UNFOLDED_BY_TRANSPORT.sort()).toEqual([
+            'ai_contexts', 'assignment_rules', 'email_templates', 'external_catalogs', 'externalCatalogs', 'fields',
+            'knowledge_sources', 'object_extensions', 'objectExtensions', 'picklistExtensions', 'picklist_extensions',
+            'seeds', 'sharing_rules', 'translations',
+        ]);
+    });
+
+    const PROBES: Record<string, string>[] = [
+        { object: 'lead' }, { object: 'nope' }, { object: '' }, { 'object[]': 'lead' }, { id: 'x' }, {},
+    ];
+    for (const [spelling, type] of Object.entries(META_URL_TO_SINGULAR)) {
+        it(`GET /meta/${spelling} answers as GET /meta/${type}`, async () => {
+            for (const query of PROBES) {
+                const spelled = await list(spelling, query);
+                const canonical = await list(type, query);
+                expect(
+                    { status: spelled.status, code: spelled.code, names: spelled.names, message: spelled.message, storeRead: spelled.storeRead },
+                    `${spelling} ${JSON.stringify(query)}`,
+                ).toEqual({ status: canonical.status, code: canonical.code, names: canonical.names, message: canonical.message, storeRead: canonical.storeRead });
+            }
+        });
+    }
+
+    it('the snake_case plurals narrow, refuse and stay unchanged as their types do', async () => {
+        for (const spelling of ['sharing_rules', 'assignment_rules', 'ai_contexts', 'knowledge_sources', 'seeds', 'object_extensions', 'objectExtensions']) {
+            const type = META_URL_TO_SINGULAR[spelling];
+            const wanted = STORE[type].filter((i) => metaListItemObject(type, i) === 'lead').map((i) => i.name);
+            expect({ status: (await list(spelling, { object: 'lead' })).status, names: (await list(spelling, { object: 'lead' })).names }, spelling)
+                .toEqual({ status: 200, names: wanted });
+        }
+        // The fork types answer `?object=` as before.
+        expect((await list('fields', { object: 'lead' })).names).toEqual(['lead.score', 'rating']);
+        expect((await list('translations', { object: 'lead' })).status).toBe(200);
+        // A refused type's plural is refused, naming the type.
+        const refused = await list('email_templates', { object: 'lead' });
+        expect({ status: refused.status, code: refused.code, storeRead: refused.storeRead })
+            .toEqual({ status: 400, code: 'VALIDATION_ERROR', storeRead: false });
+        expect(refused.message).toMatch(/^Query parameter 'object' is not served on the 'email_template' list/);
+        // `?id=` on a ruled type's plural is refused.
+        expect((await list('sharing_rules', { id: 'share_leads' })).status).toBe(400);
     });
 });
