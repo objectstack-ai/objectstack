@@ -661,7 +661,7 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
       expect(fieldFindings(validateValidationRuleOptionLabels({ objects: [ORDER, body] }))).toEqual([]);
     });
 
-    it('a `parent.F` whose header is not in hand (a lookup, or a header the stack does not carry) is not judged', () => {
+    it('a `parent.F` with no master_detail header (a lookup, or a header the stack does not carry) is not judged', () => {
       const lookup = line({}, {
         order: { type: 'lookup', label: 'Order', reference: 'fx_order', inlineColumns: [{ name: 'note', readonlyWhen: "parent.status == 'Confirmed'" }] },
         note: { type: 'text', label: 'Note', readonlyWhen: "parent.status == 'Confirmed'" },
@@ -671,6 +671,36 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
         inlineColumns: [{ name: 'note', readonlyWhen: "parent.status == 'Confirmed'" }],
       });
       expect(validateValidationRuleOptionLabels({ objects: [orphan] })).toEqual([]);
+    });
+    it('a lookup field\'s `inlineColumns` are not judged on either root: the ruling names a master_detail line grid', () => {
+      // Both roots carry a label of the object they would read: the line's `Open`, the header's `Confirmed`.
+      const columns = [{ name: 'note', readonlyWhen: "record.status == 'Open'", requiredWhen: "parent.status == 'Confirmed'" }];
+      const lookup = line({}, { order: { type: 'lookup', label: 'Order', reference: 'fx_order', inlineColumns: columns } });
+      expect(validateValidationRuleOptionLabels({ objects: [ORDER, lookup] })).toEqual([]);
+      // Control: the same columns on the master_detail field are refused on both roots.
+      const master = line({}, {}, { inlineColumns: columns });
+      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, master] })).map((f) => f.path)).toEqual([
+        'objects.fx_line.fields.order.inlineColumns[0].readonlyWhen',
+        'objects.fx_line.fields.order.inlineColumns[0].requiredWhen',
+      ]);
+    });
+
+    it('a master_detail field two packages\' extensions tie on with different references is not judged on the parent root', () => {
+      const OTHER = { name: 'fx_other', label: 'Other', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } };
+      // The line declares no master of its own; the header is the extensions' tied `head`.
+      const body = line({}, {
+        order: { type: 'text', label: 'Order' },
+        note: { type: 'text', label: 'Note', readonlyWhen: "parent.status == 'Confirmed'" },
+      });
+      const head = (reference: string) => ({ extend: 'fx_line', fields: { head: { type: 'master_detail', label: 'Head', reference } } });
+      const tied = {
+        objects: [ORDER, OTHER, body],
+        packages: [{ manifest: { objectExtensions: [head('fx_other')] } }, { manifest: { objectExtensions: [head('fx_order')] } }],
+      };
+      expect(fieldFindings(validateValidationRuleOptionLabels(tied))).toEqual([]);
+      // Control: one extension declaring it, so the header is stated and the label is refused.
+      const once = { ...tied, packages: [{ manifest: { objectExtensions: [head('fx_order')] } }] };
+      expect(fieldFindings(validateValidationRuleOptionLabels(once)).map((f) => f.path)).toEqual(['objects.fx_line.fields.note.readonlyWhen']);
     });
   });
 

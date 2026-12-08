@@ -216,12 +216,25 @@ function masterOf(field: AnyRec): string | undefined {
 /**
  * [#39792] object name → its header, for each served object with exactly one
  * `master_detail` reference: the record the write path binds as `parent`.
- * Zero is nothing to bind, and two is no single "the parent".
+ * Zero is nothing to bind, and two is no single "the parent". An object one of
+ * whose `master_detail` fields two extensions tie on is left out as well: which
+ * definition is served, and so which object is the header, is registration
+ * order, which the stack does not state (the option index's tie exclusion).
  */
 function singleMasters(stack: AnyRec): Map<string, string> {
   const out = new Map<string, string>();
-  for (const obj of objectsAsServed(stack).objects) {
+  const served = objectsAsServed(stack);
+  const extensions = served.tied.size > 0 ? objectExtensionsByTarget(stack) : undefined;
+  const tiedOnAMaster = (name: string): boolean => {
+    const tiedKeys = served.tied.get(name);
+    if (!tiedKeys) return false;
+    return (extensions?.get(name) ?? []).some(({ fields }) =>
+      fields.some((f) => typeof f.name === 'string' && tiedKeys.has(f.name) && f.type === 'master_detail'),
+    );
+  };
+  for (const obj of served.objects) {
     if (typeof obj.name !== 'string' || !obj.name) continue;
+    if (tiedOnAMaster(obj.name)) continue;
     const masters = recordsOf(obj.fields).map(masterOf).filter((m): m is string => m !== undefined);
     if (masters.length === 1) out.set(obj.name, masters[0]!);
   }
@@ -472,7 +485,9 @@ function judgeDisplayRules(
   for (const { objectName, field, where, basePath } of walkFieldSites(stack)) {
     judge(celSourceOf(field.uiReadonlyWhen), own(objectName, VALIDATION_RULE_READS), 'uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
     judge(celSourceOf(field.settledWhen), own(objectName, ROW_READS), 'settledWhen', `${where} settledWhen`, `${basePath}.settledWhen`);
-    if (!Array.isArray(field.inlineColumns)) continue;
+    // The line grid of a `master_detail` field, as ruled: another field type's
+    // `inlineColumns` (a lookup's) is not judged on either root.
+    if (field.type !== 'master_detail' || !Array.isArray(field.inlineColumns)) continue;
     // The line is a row of THIS object; the header is the object the field references.
     const header = masterOf(field);
     const reads = [...own(objectName, ROW_READS), ...(header === undefined ? [] : own(header, PARENT_READS))];
