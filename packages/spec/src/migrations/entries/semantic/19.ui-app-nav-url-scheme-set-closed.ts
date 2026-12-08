@@ -31,6 +31,10 @@ export const entry: SemanticMigration = {
     "Every `type: 'url'` navigation entry carries a `url` that opens with `http://`, `https://` or `mailto:` "
     + '(case-insensitive) or starts with `/` (not `//`, not `/` followed by a backslash), with nothing before it '
     + 'and no tab, line feed or carriage return in it. Every admitted `url` parses byte-identically to before. '
-    + '`os validate` reports nothing at `apps[].navigation[].url` (or a nested `children[].url`).',
-  relevantWhen: { kind: 'stack-declares', keys: ['apps'] },
+    + '`os validate` reports nothing at `apps[].navigation[].url`, `apps[].areas[].navigation[].url`, '
+    + '`manifest.navigationContributions[].items[].url` (or a nested `children[].url` under any of them).',
+  // No `relevantWhen`: a url entry can sit in a package's
+  // `manifest.navigationContributions`, a carrier the `stack-declares`
+  // vocabulary cannot name, so naming `apps` alone would prove a contributing
+  // stack absent. The entry stays listed for every stack.
 };
