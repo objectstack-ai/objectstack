@@ -147,6 +147,8 @@ beforeAll(async () => {
     isSsoOnlyMode: () => false,
     isPhoneNumberEnabled: () => false,
     isEmailServiceAvailable: () => false,
+    // The import door judges live delivery (#40439): no mail transport here.
+    isEmailDeliveryLive: () => false,
     isPhoneOtpDeliverable: () => false,
     getConsoleUrl: () => undefined,
     noteMustChangePasswordIssued: () => undefined,
