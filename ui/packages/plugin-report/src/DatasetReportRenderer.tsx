@@ -103,6 +103,7 @@ import {
   buildDatasetDrillFilter,
   datasetDrillHasRelationshipPath,
   resolveDatasetDrillFilter,
+  nestWidgetFilterPaths,
   FilterOperatorError,
   relabelDimensions,
   // The dataset→chart derivation the dashboard and the chart view have always
@@ -907,7 +908,7 @@ function drillFilterOrRefusal(
   rawRow: Record<string, unknown> | undefined,
   drillDims: string[],
   dimensionFields: Record<string, string>,
-  runtimeFilter: Record<string, unknown> | undefined,
+  runtimeFilter: unknown,
   rawRanges: Record<string, DatasetDrillRange> | undefined,
 ): Record<string, unknown> | null {
   try {
@@ -943,7 +944,7 @@ function resolveRelationshipDrill(
   rawRow: Record<string, unknown> | undefined,
   drillDims: string[],
   dimensionFields: Record<string, string>,
-  runtimeFilter: Record<string, unknown> | undefined,
+  runtimeFilter: unknown,
   rawRanges: Record<string, DatasetDrillRange> | undefined,
   dataSource: unknown,
   emit: (objectFilter: Record<string, unknown>) => void,
@@ -1014,15 +1015,30 @@ function emitBucketDrill({
     ...Object.values(rowRanges ?? {}).map((range) => range.field.split('.')[0]),
     ...measuredFieldsOf(scope),
   ]));
+  // objectstack-ai/objectstack#40423 — the list refuses a `relationship.field`
+  // key, so the report filter a bucket filter carries is written nested first
+  // (`nestWidgetFilterPaths`, the dashboard drill's rewrite). A path the nested
+  // form cannot say exactly opens no list: no drill, never a refused or wider one.
+  let listScope: unknown = runtimeFilter;
+  if (state.object && (drillDims.length > 0 || hasRange)) {
+    const nested = nestWidgetFilterPaths(runtimeFilter);
+    if (nested.status === 'unavailable') {
+      console.warn(
+        `[DatasetReportRenderer] drill-down not opened — the report filter names a relationship path the record list cannot be scoped by (${nested.reason}: ${nested.field}).`,
+      );
+      return;
+    }
+    listScope = nested.filter;
+  }
   if (state.object && datasetDrillHasRelationshipPath(drillDims, state.dimensionFields)) {
     const object = state.object;
-    resolveRelationshipDrill(object, scope, rawRow, drillDims, state.dimensionFields ?? {}, runtimeFilter, rowRanges, dataSource, (resolved) =>
+    resolveRelationshipDrill(object, scope, rawRow, drillDims, state.dimensionFields ?? {}, listScope, rowRanges, dataSource, (resolved) =>
       onDrill({ dataset, groupKey, runtimeFilter, object, objectFilter: resolved, ...(fields.length ? { fields } : {}) }));
     return;
   }
   let objectFilter: Record<string, unknown> | undefined;
   if (state.object && (drillDims.length > 0 || hasRange)) {
-    const built = drillFilterOrRefusal(scope, rawRow, drillDims, state.dimensionFields ?? {}, runtimeFilter, rowRanges);
+    const built = drillFilterOrRefusal(scope, rawRow, drillDims, state.dimensionFields ?? {}, listScope, rowRanges);
     // Refused: no drill at all — see `drillFilterOrRefusal`.
     if (built === null) return;
     objectFilter = built;
