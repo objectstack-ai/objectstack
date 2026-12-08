@@ -7,12 +7,13 @@
  *   and the ask-AI box (its accessible name is 「Apps」): the person's product
  *   apps (`isProductApp` — the workbench, Setup, Studio and every other
  *   `com.objectstack.*` app left out), as many as fit the row, at most
- *   {@link DOCK_MAX_APPS}, then a thin divider and the fixed 「All apps」 tile.
- *   Nothing wraps to a second row. Read-only: no drag, pin or reorder.
+ *   {@link DOCK_MAX_APPS}, then a thin divider and the fixed 「All apps」 tile,
+ *   which opens the 「All apps」 panel (`WorkbenchAllAppsPanel`,
+ *   objectstack#39942). Nothing wraps to a second row. Read-only: no drag, pin or reorder.
  *   On a phone (`layout="grid"`, objectstack#39886) the same apps in the same
  *   order sit in a four-by-two grid under the greeting:
  *   {@link DOCK_GRID_MAX_APPS} app cells at most, then 「All apps」 as the
- *   last cell.
+ *   last cell, which opens the same panel as a bottom sheet.
  * - {@link WorkbenchAddApps} — on an environment with no product app, the
  *   「Add app」 doors expanded as buttons in the main column, where the start
  *   wizard will sit; for an administrator who may not author metadata, why
@@ -34,7 +35,6 @@ import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useAddAppEntries, useMayAddApp } from '../../hooks/useAddAppEntries.js';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
-import { useCommandPalette, useCommandPaletteProviderMounted } from '../../context/CommandPaletteProvider.js';
 import { appAddressSegment } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { LauncherAppIcon } from '../home/HomeAppsStrip.js';
@@ -44,6 +44,7 @@ import {
   DOCK_TILE_CLASSES,
   DOCK_TILE_WIDTH_PX,
 } from '../home/launcherTile.js';
+import { WorkbenchAllAppsPanel } from './WorkbenchAllAppsPanel.js';
 
 /** The most apps the Dock draws before 「All apps」. */
 export const DOCK_MAX_APPS = 8;
@@ -52,8 +53,7 @@ export const DOCK_MAX_APPS = 8;
 const DOCK_GRID_CELLS = 4 * 2;
 /**
  * The most apps the phone's grid draws: its eight cells less the one
- * 「All apps」 takes, the last. With no 「All apps」 (no command palette
- * mounted) the apps take all eight.
+ * 「All apps」 takes, the last.
  */
 export const DOCK_GRID_MAX_APPS = DOCK_GRID_CELLS - 1;
 
@@ -131,13 +131,8 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
   const { t } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
   const addAppsKind = useWorkbenchAddAppsKind();
-  // 「All apps」 opens the command palette, whose 「Switch app」 group lists
-  // every app the person may open, the ones left out here included. Drawn
-  // only where a palette is mounted (objectui#11912).
-  const { openCommandPalette } = useCommandPalette();
-  const hasAllApps = useCommandPaletteProviderMounted();
   const [row, setRow] = useState<HTMLElement | null>(null);
-  const capacity = useDockCapacity(row, hasAllApps);
+  const capacity = useDockCapacity(row, true);
 
   // The switcher's order: `/meta/app`'s, through `filterActiveApps` and the
   // `/me/apps` hide (`useLauncherApps`). No app carries a sort key, so this is
@@ -146,11 +141,10 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
   const grid = layout === 'grid';
   const shown = productApps.slice(
     0,
-    grid ? (hasAllApps ? DOCK_GRID_MAX_APPS : DOCK_GRID_CELLS) : capacity,
+    grid ? DOCK_GRID_MAX_APPS : capacity,
   );
   // A member with no product app and no 「Add app」 block is told here.
   const showEmpty = productApps.length === 0 && addAppsKind === null;
-  if (productApps.length === 0 && !showEmpty && !hasAllApps) return null;
 
   const allAppsLabel = t('workbench.dock.allApps', { defaultValue: 'All apps' });
   const emptyText = t('workbench.dock.empty', { defaultValue: 'No apps have been set up for you yet' });
@@ -170,19 +164,24 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
       </Link>
     );
   };
-  const allAppsTile = (tileClasses: string) => (
-    <button
-      type="button"
-      onClick={openCommandPalette}
-      title={allAppsLabel}
-      data-testid="workbench-dock-all-apps"
-      className={cn(tileClasses, 'text-muted-foreground hover:text-foreground')}
-    >
-      <span className={cn(DOCK_ICON_BOX_CLASSES, 'bg-muted transition-transform group-hover:scale-105')}>
-        <LayoutGrid className="size-[22px]" aria-hidden />
-      </span>
-      <span className="w-full truncate text-xs font-medium">{allAppsLabel}</span>
-    </button>
+  // objectstack#39942 — 「All apps」 opens the panel of every app the person
+  // may open, the ones left out here and the platform's own: a popover from
+  // 768 px up, a bottom sheet in the phone grid.
+  const allAppsTile = (tileClasses: string, variant: 'auto' | 'sheet') => (
+    <WorkbenchAllAppsPanel launcherApps={launcherApps} routeApps={routeApps} variant={variant}>
+      <button
+        type="button"
+        title={allAppsLabel}
+        aria-haspopup="dialog"
+        data-testid="workbench-dock-all-apps"
+        className={cn(tileClasses, 'text-muted-foreground hover:text-foreground')}
+      >
+        <span className={cn(DOCK_ICON_BOX_CLASSES, 'bg-muted transition-transform group-hover:scale-105')}>
+          <LayoutGrid className="size-[22px]" aria-hidden />
+        </span>
+        <span className="w-full truncate text-xs font-medium">{allAppsLabel}</span>
+      </button>
+    </WorkbenchAllAppsPanel>
   );
 
   if (grid) {
@@ -202,7 +201,7 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
             </li>
           ))}
           {showEmpty && (
-            <li className={cn('flex min-w-0', hasAllApps ? 'col-span-3' : 'col-span-4')}>
+            <li className="col-span-3 flex min-w-0">
               <p
                 className="flex min-h-12 flex-1 items-center rounded-lg border border-dashed px-3 text-sm text-muted-foreground"
                 data-testid="workbench-dock-empty"
@@ -211,7 +210,7 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
               </p>
             </li>
           )}
-          {hasAllApps && <li className="min-w-0">{allAppsTile(DOCK_GRID_TILE_CLASSES)}</li>}
+          <li className="min-w-0">{allAppsTile(DOCK_GRID_TILE_CLASSES, 'sheet')}</li>
         </ul>
       </nav>
     );
@@ -241,14 +240,10 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
           {emptyText}
         </p>
       )}
-      {hasAllApps && (
-        <>
-          {(shown.length > 0 || showEmpty) && (
-            <span aria-hidden className="mx-1 h-10 w-px shrink-0 bg-border" data-testid="workbench-dock-divider" />
-          )}
-          {allAppsTile(DOCK_TILE_CLASSES)}
-        </>
+      {(shown.length > 0 || showEmpty) && (
+        <span aria-hidden className="mx-1 h-10 w-px shrink-0 bg-border" data-testid="workbench-dock-divider" />
       )}
+      {allAppsTile(DOCK_TILE_CLASSES, 'auto')}
     </nav>
   );
 }

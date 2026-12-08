@@ -278,9 +278,9 @@ describe('Home on a runtime deployed with OS_CLOUD_URL=off (objectui#5504)', () 
   it('greys out the template cover and says why, in the user’s language', () => {
     renderHome();
 
-    expect(screen.getByTestId('home-start-template')).toBeDisabled();
+    expect(screen.getByTestId('home-install-marketplace')).toBeDisabled();
     expect(screen.getByTestId('home-marketplace-disabled-reason')).toHaveTextContent(
-      '«home.template.marketplaceDisabled»',
+      '«home.marketplace.disabled»',
     );
   });
 
@@ -293,7 +293,7 @@ describe('Home on a runtime deployed with OS_CLOUD_URL=off (objectui#5504)', () 
     const user = userEvent.setup();
     renderHome();
 
-    await user.click(screen.getByTestId('home-start-template'));
+    await user.click(screen.getByTestId('home-install-marketplace'));
 
     // The greyed-out cover must be genuinely inert, not merely look it: landing
     // on the red card is the injury this card is about.
@@ -315,7 +315,7 @@ describe('Home on a runtime that HAS a marketplace', () => {
     const user = userEvent.setup();
     renderHome();
 
-    const template = screen.getByTestId('home-start-template');
+    const template = screen.getByTestId('home-install-marketplace');
     expect(template).toBeEnabled();
     expect(screen.getByTestId('browse-marketplace-btn')).toBeInTheDocument();
     // No reason line when there is nothing to explain.
@@ -332,7 +332,7 @@ describe('Home on a runtime that HAS a marketplace', () => {
 
     // A build predating `/api/v1/runtime/config` keeps its defaults. Withholding
     // a working capability on an unanswered question is the worse direction.
-    expect(screen.getByTestId('home-start-template')).toBeEnabled();
+    expect(screen.getByTestId('home-install-marketplace')).toBeEnabled();
     expect(screen.getByTestId('browse-marketplace-btn')).toBeInTheDocument();
     expect(screen.queryByTestId('home-marketplace-disabled-reason')).toBeNull();
   });
