@@ -21,7 +21,9 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
  * the specs before this one open apps as that admin, and the landing order
  * sends a person with a last app to it (deep link > isDefault > default_on >
  * last app > workbench). A per-run address keeps re-runs against a long-lived
- * backend first sign-ins too.
+ * backend first sign-ins too; each run leaves its two administrators behind
+ * (users are not deleted), which costs nothing on the throwaway backend the
+ * lane boots and accumulates on a long-lived one.
  *
  * The door is 「Add app」 → 「New blank app」 in the switcher, by its test id
  * (`sidebar-app-menu-add-new-in-studio`), not by label: the add entries are
@@ -74,7 +76,8 @@ async function createFirstTimeAdmin(admin: APIRequestContext, tag: string): Prom
 async function removePackage(admin: APIRequestContext, packageId: string) {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
-      await admin.delete(`${API}/api/v1/packages/${packageId}`);
+      const res = await admin.delete(`${API}/api/v1/packages/${packageId}`);
+      if (!res.ok()) console.warn(`[workbench-journey] removing ${packageId} answered ${res.status()}: ${await res.text()}`);
       return;
     } catch (error) {
       if (attempt === 2) console.warn(`[workbench-journey] could not remove ${packageId}: ${String(error)}`);
