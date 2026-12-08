@@ -40,7 +40,6 @@ import type {
   IApprovalService,
   ApprovalRequestRow,
   ApprovalActionRow,
-  ApprovalActionAttachment,
   ApprovalDecisionAdmission,
   ApprovalDecisionInput,
   ApprovalDecisionResult,
@@ -51,7 +50,6 @@ import type {
   ApprovalResubmitInput,
   ApprovalResubmitResult,
   ApprovalStatus,
-  ApprovalCancelReason,
   ResumeFailureReport,
   SecurityContext,
 } from '@objectstack/spec/contracts';
@@ -79,7 +77,7 @@ import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { DecisionAdmissions } from './decision-admission.js';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
 import {
-  canServeApiOperation, isFileIdToken, referenceTargetOf,
+  canServeApiOperation, referenceTargetOf,
 } from '@objectstack/spec/data';
 import type { EnableLike, EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/spec/data';
 // [#11993] The SANCTIONED renderer for OPERATION-level refusal copy. The
@@ -117,8 +115,6 @@ import {
   equivalentApproverAddresses,
   heldSlot,
   isPlatformAdminAddress,
-  pendingSlateAsDoorsRead,
-  readStoredSlate,
   readsAsPlatformAdminAddress,
   slateHoldsPlatformAdminAddress,
   withoutPlatformAdminAddress,
@@ -177,7 +173,7 @@ import {
 } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
 import {
-  detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval, nodeConfigLocksRecord,
+  detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval,
   recordHeldByLockingApproval,
 } from './lifecycle-hooks.js';
 import { PendingApproverReadGrantSource, type PendingApproverReadGrants } from './pending-approver-read-grant.js';
@@ -193,7 +189,7 @@ import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-ref
 import { closeRequestForEndedRun, type EndedRunCloseAnswer, type EndedRunStatus } from './approval-ended-run-close.js';
 import {
   APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY, APPROVER_ORIGINS_SNAPSHOT_KEY, approverOriginRef, approverOriginsOnSlate,
-  originLabelsFor, pendingApproverOriginLabelsOf, pendingApproverOriginsOf, recordApproverOrigin, recordOriginLabel,
+  originLabelsFor, recordApproverOrigin, recordOriginLabel,
   resolveQueueOriginLabel,
 } from './approver-origins.js';
 import {
@@ -201,7 +197,6 @@ import {
   approvalNotificationText,
   subjectParams,
   type ApprovalKeyedText,
-  type ApprovalNotificationText,
   type ApprovalSubjectParams,
 } from './approval-notification-text.js';
 import type {
@@ -325,6 +320,27 @@ import {
   stampOf,
   standsBetweenSteps,
 } from './approval-service/between-steps.js';
+import {
+  approvalNotice,
+  type ApprovalNoticeInput,
+  type ApprovalNotificationPayload,
+} from './approval-service/notice.js';
+import { organizationNamed, teamOrganizationOf, uid } from './approval-service/ids.js';
+import { DECISION_OUTPUT_VALUE_NOUN, isBlankDecisionOutput } from './approval-service/decision-outputs.js';
+import {
+  csvSplit,
+  PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY,
+  pendingSlateOf,
+  platformAdminSlotOpened,
+  rowFromAction,
+  rowFromRequest,
+} from './approval-service/rows.js';
+import {
+  escalationCountsWorkingTime,
+  type SlaDeadline,
+  slaDueAt,
+  slaDueRefusalOf,
+} from './approval-service/sla-due.js';
 export {
   HISTORY_STEPS_KEPT,
   MAX_RUNS_READ_PER_APPROVAL,
@@ -361,83 +377,10 @@ export { ACTION_TOKEN_TTL_MS, actionRedemptionPage } from './approval-service/ac
 export type { ActionTokenOutcome } from './approval-service/action-page.js';
 export { ApproverDirectoryUnreadableError } from './approval-service/approver-directory.js';
 export type { ApproverExpressionContext } from './approval-service/approver-directory.js';
-
-/**
- * What an approval notification hands to the messaging service: the
- * `EmitInput` payload fields the delivered notification is built from.
- *
- * `body` is the text the recipient reads under the title. Messaging builds the
- * inbox row's `body_md`, and each channel's fallback rendering, from
- * `payload.body` and no other field, so the text is declared here rather than
- * left to a free-form bag: a call site that spells it any other way does not
- * compile. Spelled `message`, it once reached every recipient as an empty body.
- *
- * ⛔ [#24564] No field carries a bearer credential: no ADR-0043 action link and
- * no raw action token, in any spelling. Messaging KEEPS this payload — verbatim
- * on the `sys_notification` event row, and snapshotted onto every
- * `sys_notification_delivery` row it enqueues — so anything in it is in the
- * database for as long as those rows live. ADR-0043's storage axis is that the
- * database holds no usable link (`sys_approval_token` stores digests only),
- * and a raw link here is a usable link at rest. The shape is closed so that a
- * call site handing one over does not compile; {@link ApprovalService.issueActionTokens}
- * says where a raw token may travel instead.
- */
-type ApprovalNotificationPayload = {
-  /** The headline. */
-  readonly title: string;
-  /** The text under the headline. */
-  readonly body: string;
-  /** Where opening it lands; `notify()` narrows the approvals inbox to the request. */
-  readonly actionUrl: string;
-  /**
-   * [#30509] The same request page as `actionUrl`, prefixed with the
-   * deployment's public origin when one resolves (`publicBaseUrl`) and
-   * [#34862] the Console's mount (`consolePageLink`), for a
-   * channel read outside the Console: the approval e-mail's link
-   * (`approval-email-templates.ts`). Set by `notify()` beside the
-   * deep-linked `actionUrl` on the notices that go by e-mail
-   * (`EMAILED_APPROVAL_TOPICS`); `actionUrl` stays relative because the
-   * Console routes on it. It opens the request page for a signed-in reader and decides
-   * nothing: not an ADR-0043 action link.
-   */
-  readonly approvalUrl?: string;
-};
-
-/**
- * [#24978] An approval notification's payload and its keys, from the ONE
- * {@link approvalNotificationText} call that builds both: the literal `title` /
- * `body` the payload has always carried, and beside it the catalog keys the
- * messaging service renders per recipient at delivery.
- */
-function approvalNotice(text: ApprovalNotificationText): {
-  payload: ApprovalNotificationPayload;
-  keyedText: ApprovalKeyedText;
-} {
-  return {
-    payload: { title: text.title, body: text.body, actionUrl: '/system/approvals' },
-    keyedText: text.keyedText,
-  };
-}
-
-/**
- * [#26181] What an approval notification says, as `notify()` takes it:
- *
- *  - a notice that names no record (a person's own words under a keyed
- *    headline) — its {@link approvalNotice} as built;
- *  - a notice about a record — the record (`about`) and the sentence built
- *    around the name each recipient reads for it (`text`). The name is the
- *    recipient's to read (ruling A′): the record's title as they may read it,
- *    else its id ({@link ApprovalService.subjectNamesFor}), so the sentence is
- *    built once per name, never once for everyone.
- */
-type ApprovalNoticeInput =
-  | (ReturnType<typeof approvalNotice> & { readonly about?: never; readonly text?: never })
-  | {
-    readonly about: { readonly object: string; readonly recordId: string };
-    readonly text: (subject: ApprovalSubjectParams) => ApprovalNotificationText;
-    readonly payload?: never;
-    readonly keyedText?: never;
-  };
+// ADR-0157 (D2, D9) cites the wall-clock deadline as this file's `slaDueAt`:
+// it lives in its leaf module and is re-exported here, where the sweep and the
+// `sla_due_at` read projection reach it through `ApprovalService.slaDeadline`.
+export { slaDueAt } from './approval-service/sla-due.js';
 
 /**
  * System-elevated context for this service's own metadata reads and writes.
@@ -536,309 +479,6 @@ export interface ApprovalRecordRun {
 export interface ApprovalNodeAutoOutcome {
   autoApproved: true;
   reason: 'empty_approvers';
-}
-
-function uid(prefix: string): string {
-  const g: any = globalThis as any;
-  if (g.crypto?.randomUUID) return `${prefix}_${g.crypto.randomUUID()}`;
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-/**
- * Split a comma-joined text (or an array) into its trimmed, non-empty parts.
- * It is {@link readStoredSlate}, the one reading of a stored slate
- * (`pending_approvers`) every door takes, so a rule judged on a slate's
- * addresses there is judged on what these readers read.
- */
-const csvSplit: (raw: unknown) => string[] = readStoredSlate;
-
-/**
- * [#34218] The record a request's config snapshot (`node_config_json`)
- * carries, `true`, when the step that opened it named the platform
- * administrators (approver type `platform_admin`, admitted at node entry) and
- * the slate it opened on holds their slot. Only the open path writes it, from
- * that judgement alone: a key of this name handed in with the step's config is
- * dropped, and `ApprovalNodeConfigSchema` declares no such key.
- */
-const PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY = '__platformAdminSlotOpened';
-
-/**
- * Does a request's config snapshot (the stored `node_config_json`, or that
- * text parsed) record that a `platform_admin` approver opened its platform
- * administrators' slot ({@link PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY})?
- */
-function platformAdminSlotOpened(snapshot: unknown): boolean {
-  const cfg = typeof snapshot === 'string' ? parseJson<unknown>(snapshot, undefined) : snapshot;
-  return !!cfg && typeof cfg === 'object' && (cfg as Record<string, unknown>)[PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY] === true;
-}
-
-/**
- * [#34218] A stored request's pending slate as every door reads it: the
- * decision and override admissions, the per-viewer flags, the served request
- * and the approver index behind the inbox. Only the approver type that names
- * the platform administrators opens their slot, so the slot stands on it
- * only for a request that records a `platform_admin` step opened it
- * ({@link platformAdminSlotOpened}); on any other request no door reads it.
- */
-function pendingSlateOf(row: { pending_approvers?: unknown; node_config_json?: unknown } | null | undefined): string[] {
-  return pendingSlateAsDoorsRead(row?.pending_approvers, platformAdminSlotOpened(row?.node_config_json));
-}
-
-/**
- * [ADR-0131] The organization a value names, or `null` for none — `NULL`,
- * absent or blank. The normalization `grantOrganizationOf`
- * (`@objectstack/core`, `resolve-authz-context.ts`) gives a stored grant row's
- * organization; `null` names no organization and matches none, its own
- * included. Read by {@link ApprovalService.lookupActiveDelegation} on both
- * sides of its comparison: the delegation row's and the request's.
- */
-function organizationNamed(value: unknown): string | null {
-  if (value === null || value === undefined || value === '') return null;
-  return String(value);
-}
-
-/**
- * Is a submitted decision output blank — i.e. does it fail a `required`
- * declaration (objectui#2955)?
- *
- * "Present but empty" has to count as missing: a decision UI sends whatever
- * its widget holds, and an untouched picker/text box is `''` or `[]`. Letting
- * those through would satisfy `required` with a value the downstream
- * `expression` approver then resolves to nobody — the exact stall the flag
- * exists to prevent. `false` and `0` are real values and pass.
- */
-function isBlankDecisionOutput(value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value === 'string') return value.trim() === '';
-  if (Array.isArray(value)) return value.filter(v => v !== null && v !== undefined && String(v).trim() !== '').length === 0;
-  return false;
-}
-
-/** The organization a `sys_team` row names, or `''` when it carries none (or there is no row). */
-function teamOrganizationOf(row: any): string {
-  return row?.organization_id ? String(row.organization_id) : '';
-}
-
-/**
- * What one value of each picker kind of decision output is (#28658): the
- * thing the picker commits, and the thing an `expression` approver with the
- * matching `resolveAs` reads downstream. `text` is absent: free text has no
- * resolver, so only its shape (`multiple`) is judged.
- */
-const DECISION_OUTPUT_VALUE_NOUN: Readonly<Record<string, string>> = {
-  user: 'user id',
-  department: 'department id',
-  team: 'team id',
-  position: 'position machine name',
-};
-
-function rowFromRequest(row: any): ApprovalRequestRow {
-  // Display labels by the ONE chain (`display-labels.ts`, #23889) the open
-  // write and the boot backfill use: the row's column, else the node-config
-  // snapshot (`__flowLabel` / `__nodeLabel`), else the humanized machine name.
-  const cfg = parseJson<any>(row.node_config_json, undefined);
-  const labels = requestDisplayLabels(row);
-  // [#34218] The slate as every door reads it ({@link pendingSlateOf}).
-  const pending = pendingSlateAsDoorsRead(row.pending_approvers, platformAdminSlotOpened(cfg));
-  const origins = pendingApproverOriginsOf(cfg, pending);
-  const originLabels = pendingApproverOriginLabelsOf(cfg, origins);
-  return {
-    id: String(row.id),
-    organization_id: row.organization_id ?? undefined,
-    process_name: String(row.process_name ?? ''),
-    object_name: String(row.object_name ?? ''),
-    record_id: String(row.record_id ?? ''),
-    submitter_id: row.submitter_id ?? undefined,
-    submitter_comment: row.submitter_comment ?? undefined,
-    status: (row.status as ApprovalStatus) ?? 'pending',
-    // [#13568] Why a cancelled row was cancelled. Surfaced on every read for
-    // the same reason `status` is: a client that can see the terminal state and
-    // not the machine-readable cause is back to guessing from prose.
-    cancel_reason: (row.cancel_reason as ApprovalCancelReason) ?? undefined,
-    current_step: row.current_step ?? undefined,
-    current_step_index: row.current_step_index ?? undefined,
-    pending_approvers: pending,
-    payload: parseJson(row.payload_json, undefined),
-    flow_run_id: row.flow_run_id ?? undefined,
-    flow_node_id: row.flow_node_id ?? undefined,
-    completed_at: row.completed_at ?? undefined,
-    created_at: row.created_at ?? undefined,
-    updated_at: row.updated_at ?? undefined,
-    // The row is created at submission time; expose the stable inbox-facing name.
-    submitted_at: row.created_at ?? undefined,
-    process_label: labels.process_label,
-    step_label: labels.current_step_label,
-    // [#24281] The same step label under the column's own name: a page bound
-    // to `sys_approval_request` names the object's declared fields, and
-    // `step_label` is not one, so the record page's step chip lists this.
-    // `step_label` stays for the inbox and the action-link pages.
-    current_step_label: labels.current_step_label,
-    sla_due_at: slaDueAt(row.created_at, cfg),
-    // ADR-0044 revision round (rides the config snapshot; absent ⇒ round 1).
-    round: typeof cfg?.__round === 'number' ? cfg.__round : undefined,
-    // objectui#2902: the node's record-lock policy. The lock is enforced
-    // server-side in `lifecycle-hooks.ts` off THIS SAME snapshot by the SAME
-    // judgement (`nodeConfigLocksRecord`, #26314), so the flag a client renders
-    // and the rule the server applies can never drift. Without it a console can
-    // only see "a pending request exists" and has to assume the record is
-    // locked — which mislabels every `lockRecord: false` node as locked and
-    // hides an edit the server would have accepted.
-    lock_record: nodeConfigLocksRecord(cfg),
-    // The queue or position each still-pending slot was expanded from at node
-    // entry (`approver-origins.ts`), off the same open-time snapshot.
-    ...(origins ? { pending_approver_origins: origins } : {}),
-    ...(originLabels ? { pending_approver_origin_labels: originLabels } : {}),
-    // #3447 P2: the node's author-declared decision outputs, surfaced so a
-    // decision UI can render input fields for them and POST `outputs` on
-    // approve/reject. Per-request (each node declares its own), which is why
-    // this rides the row instead of the static action params. Two shapes for
-    // version skew: `decision_outputs` stays the bare KEY list an older
-    // console renders as text inputs; `decision_output_defs` carries the
-    // normalized typed declarations a picker-aware console prefers.
-    ...(() => {
-      const defs = normalizeDecisionOutputs(cfg?.decisionOutputs);
-      return defs.length
-        ? { decision_outputs: defs.map(d => d.key), decision_output_defs: defs }
-        : {};
-    })(),
-  } as any;
-}
-
-/**
- * `created_at + escalation.timeoutHours`, when the node declares an SLA on the
- * `wall_clock` clock (the default, and every snapshot stored before
- * `escalation.clock` existed).
- *
- * Wall-clock hours, by construction: the hours are added as elapsed
- * milliseconds, so the deadline does not skip nights, weekends or holidays.
- * This is the one runtime site that turns the declared number into a
- * wall-clock deadline; the sweep and the `sla_due_at` read projection both
- * reach it through {@link ApprovalService.slaDeadline}, and
- * `approval-service-sla-calendar-clock.test.ts` pins the clock (a request
- * opened Friday 17:00 with `timeoutHours: 4` is due Friday 21:00; a 168-hour
- * deadline spans the weekend; a DST transition changes nothing, because the
- * arithmetic is elapsed time, not local calendar time). The same sentence
- * lives in the declaration's `describe` text on `ApprovalEscalationSchema`.
- *
- * A `working_time` escalation has no wall-clock deadline: it answers
- * `undefined` here, and only the working calendar counts it (ADR-0157 D2 — no
- * silent fallback to wall-clock time).
- */
-function slaDueAt(createdAt: unknown, cfg: any): string | undefined {
-  if (escalationCountsWorkingTime(cfg)) return undefined;
-  const hours = cfg?.escalation?.timeoutHours;
-  if (typeof hours !== 'number' || hours <= 0 || !createdAt) return undefined;
-  const t = Date.parse(String(createdAt));
-  if (Number.isNaN(t)) return undefined;
-  return new Date(t + hours * 3600_000).toISOString();
-}
-
-/**
- * [ADR-0157 D5] Does the escalation count its hours on a working calendar? Only
- * an explicit `clock: 'working_time'`: a snapshot stored before the key existed
- * carries none, and the schema default is `wall_clock`.
- */
-function escalationCountsWorkingTime(cfg: any): boolean {
-  return cfg?.escalation?.clock === 'working_time';
-}
-
-/** [ADR-0157 D9] What a request's read serves when its calendar cannot count the deadline. */
-type SlaDueRefusal = NonNullable<ApprovalRequestRow['sla_due_refusal']>;
-
-/** The SLA deadline of one stored request, or why its working calendar cannot count it. */
-type SlaDeadline = { due: string } | { refusal: SlaDueRefusal };
-
-/** The served form of a calendar refusal (`isWorkCalendarRefusal`): its code and the facts it names. */
-function slaDueRefusalOf(err: { code: SlaDueRefusal['code']; message: string }): SlaDueRefusal {
-  const e = err as { reason?: unknown; calendar?: unknown; date?: unknown };
-  return {
-    code: err.code,
-    ...(typeof e.reason === 'string' ? { reason: e.reason as SlaDueRefusal['reason'] } : {}),
-    ...(typeof e.calendar === 'string' ? { calendar: e.calendar } : {}),
-    ...(typeof e.date === 'string' ? { date: e.date } : {}),
-    message: err.message,
-  };
-}
-
-/**
- * Normalize one raw `attachments` entry into an {@link ApprovalActionAttachment}.
- *
- * `sys_approval_action.attachments` is a `Field.file` (multiple), so the column
- * **stores opaque `sys_file` ids** — that is the stored form of every media
- * field (ADR-0104 D3). What arrives here is whichever of three forms the read
- * path produced:
- *
- *  1. the **expanded** `{ id, name, size, mimeType, url }` the ObjectQL read
- *     path resolves a stored id into — the normal case;
- *  2. a **bare id**, when there was nothing to expand it into (storage service
- *     absent, file not committed);
- *  3. a **legacy inline blob** (`{ file_id, name, mime_type, url, … }`) written
- *     before file-as-reference, until the backfill converts it.
- *
- * The original mapping did `String(entry)`, which turned form 1 into the
- * literal `"[object Object]"` — so the inbox timeline showed a nameless,
- * un-openable attachment chip (#3266 follow-up; caught by browser verification).
- *
- * Note the casing: the expanded form carries `mimeType`, the legacy blob
- * `mime_type`. Both are accepted for the duration of the migration window.
- */
-function normalizeActionAttachment(entry: any): ApprovalActionAttachment | undefined {
-  if (entry == null) return undefined;
-  // Form 2 — a bare reference. `isFileIdToken` is the platform's single arbiter
-  // of "is this string an opaque file id, or a URL?", shared with the engine's
-  // read resolver, so the two cannot disagree about what counts as an id.
-  if (typeof entry === 'string') {
-    const id = entry.trim();
-    if (!id) return undefined;
-    return isFileIdToken(id) ? { id } : { id, url: id };
-  }
-  if (typeof entry === 'object') {
-    // Forms 1 and 3 — `file_id` is the legacy blob's key for the same thing.
-    const id = entry.id ?? entry.file_id;
-    if (id == null || String(id) === '') return undefined;
-    const mimeType = entry.mimeType ?? entry.mime_type;
-    return {
-      id: String(id),
-      name: typeof entry.name === 'string' ? entry.name : undefined,
-      url: typeof entry.url === 'string' ? entry.url : undefined,
-      mimeType: typeof mimeType === 'string' ? mimeType : undefined,
-      size: typeof entry.size === 'number' ? entry.size : undefined,
-    };
-  }
-  return undefined;
-}
-
-function rowFromAction(row: any): ApprovalActionRow {
-  const attachments = Array.isArray(row.attachments)
-    ? row.attachments.map(normalizeActionAttachment).filter((a: ApprovalActionAttachment | undefined): a is ApprovalActionAttachment => !!a)
-    : [];
-  return {
-    id: String(row.id),
-    request_id: String(row.request_id),
-    step_name: row.step_name ?? undefined,
-    step_index: row.step_index ?? undefined,
-    action: row.action,
-    actor_id: row.actor_id ?? undefined,
-    comment: row.comment ?? undefined,
-    // Structured reassign hand-off parties (#4365).
-    reassign_from: row.reassign_from ?? undefined,
-    reassign_to: row.reassign_to ?? undefined,
-    // #4466 — surfaced so a timeline can SAY "overridden the approver slate"
-    // rather than render an override identically to an ordinary approval.
-    // `null` (a row written before the column existed) stays `undefined`:
-    // "not recorded" is not the same claim as "not an override".
-    via_override: row.via_override == null ? undefined : row.via_override === true,
-    // #21411 / #21458 — the slot the action was taken as, beside the person in
-    // `actor_id`, so the action log shows both: "who" and "as which slot". A
-    // row no slot admitted (the submitter's own actions, a system action, an
-    // override) — or one recorded before the column, whose slot nothing kept —
-    // omits it: the contract's "not recorded" case, never an empty string.
-    acted_as: typeof row.acted_as === 'string' && row.acted_as !== '' ? row.acted_as : undefined,
-    // Decision attachments (#3266): rich descriptors carrying the display name +
-    // download URL, so consumers label/open them without reading `sys_file`.
-    attachments: attachments.length ? attachments : undefined,
-    created_at: row.created_at ?? undefined,
-  };
 }
 
 /**
