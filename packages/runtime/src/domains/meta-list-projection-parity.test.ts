@@ -56,7 +56,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { META_LIST_OBJECT_BINDINGS, META_LIST_OBJECT_FILTER_UNRULED, META_LIST_QUERY_PARAMS, RestServer } from '@objectstack/rest';
+import {
+    META_LIST_OBJECT_BINDINGS, META_LIST_OBJECT_FILTER_UNRULED, META_LIST_OBJECT_STATEMENTS, META_LIST_QUERY_PARAMS, RestServer,
+} from '@objectstack/rest';
 import { TRANSLATABLE_METADATA_TYPES } from '@objectstack/spec/system';
 import { META_URL_TO_SINGULAR, canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { HttpDispatcher } from '../http-dispatcher.js';
@@ -195,7 +197,7 @@ const STORE: Record<string, any[]> = {
     sharing_rule: [{ name: 'share_leads', label: 'Share leads', object: 'lead' }, { name: 'share_cases', label: 'Share cases', object: 'case' }],
     tool: [{ name: 'lead_lookup', label: 'Lead lookup', objectName: 'lead' }, { name: 'calculator', label: 'Calculator' }],
     webhook: [{ name: 'lead_changed', label: 'Lead changed', object: 'lead' }, { name: 'case_changed', label: 'Case changed', object: 'case' }],
-    hook: [{ name: 'on_lead', object: 'lead' }, { name: 'on_all', object: '*' }],
+    hook: [{ name: 'on_lead', object: 'lead' }, { name: 'on_all', object: '*' }, { name: 'on_case', object: 'case' }],
     // Unruled: a field row's object is on its stored name; a cube names its
     // base in `sql`; a pull job, a skill, an agent and a queue reach theirs
     // through a mapping, a context pack, skills and positions.
@@ -612,7 +614,8 @@ const TYPE_CELLS: readonly string[] = [
     'position', 'positions', 'permission', 'permissions', 'report', 'reports', 'mapping', 'mappings',
     'form', 'forms',
     // [#39708] Every type the `?object=` filter is ruled for: bound to one
-    // object (`META_LIST_OBJECT_BINDINGS`) or unruled
+    // object (`META_LIST_OBJECT_BINDINGS`), [#40386] read by its items' own
+    // statements (`META_LIST_OBJECT_STATEMENTS`), or unruled
     // (`META_LIST_OBJECT_FILTER_UNRULED`); `doc` is a refused one.
     'ai_context', 'assignment_rule', 'data', 'knowledge_source', 'object_extension', 'seed', 'sharing_rule',
     'tool', 'webhook', 'hook', 'agent', 'analytics_cube', 'package', 'queue', 'translation', 'field', 'job', 'skill',
@@ -722,7 +725,8 @@ describe('[#20320] the census axes cover every read of RestServer\'s list handle
         // [#39708] …and every type whose `?object=` filter is ruled by table, not by a literal.
         const wanted = new Set([
             ...derived.types, ...TRANSLATABLE_METADATA_TYPES,
-            ...Object.keys(META_LIST_OBJECT_BINDINGS), ...META_LIST_OBJECT_FILTER_UNRULED,
+            ...Object.keys(META_LIST_OBJECT_BINDINGS), ...Object.keys(META_LIST_OBJECT_STATEMENTS),
+            ...META_LIST_OBJECT_FILTER_UNRULED,
         ]);
         const missing = [...wanted].filter((t) => !TYPE_AXIS.has(t)).sort();
         expect(missing, 'a type the list chain treats specially that this census never lists: add a type cell (and fixtures)').toEqual([]);
@@ -872,6 +876,9 @@ describe('[#20320] row A: the reference moves — each probe changes RestServer\
         // by its own key; it is refused where the items reach no object (and
         // on the object list), and `?id=` on every shipped type but `app`; an
         // unruled type, and a type the platform does not ship, answer as before.
+        // [#40386] The hook, flow, api, app, permission, translation and
+        // analytics_cube lists narrow by the objects each item states in its
+        // own keys (a `'*'` hook is every object's; a statement-base cube is none's).
         expect(names((await read('/meta/sharing_rule', { object: 'lead' })).items)).toEqual(['share_leads']);
         expect(names((await read('/meta/tool', { object: 'lead' })).items)).toEqual(['lead_lookup']);
         expect(names((await read('/meta/object_extension', { object: 'case' })).items)).toEqual(['case_ext']);
@@ -886,9 +893,9 @@ describe('[#20320] row A: the reference moves — each probe changes RestServer\
         expect(names((await read('/meta/field', { object: 'lead' })).items)).toEqual(['lead.score', 'rating']);
         expect(names((await read('/meta/skill', { object: 'lead' })).items)).toEqual(['lead_skill']);
         expect(names((await read('/meta/agent', { object: 'lead' })).items)).toEqual(['helper']);
-        expect(names((await read('/meta/analytics_cube', { object: 'lead' })).items)).toEqual(['lead_cube', 'won_cube']);
+        expect(names((await read('/meta/analytics_cube', { object: 'lead' })).items)).toEqual(['lead_cube']);
         expect(names((await read('/meta/queues', { object: 'lead' })).items)).toEqual(['intake']);
-        expect((await read('/meta/apps', { object: 'lead' })).items?.length).toBeGreaterThan(1);
+        expect(names((await read('/meta/apps', { object: 'lead' })).items)).toEqual(['crm']);
     });
 });
 
