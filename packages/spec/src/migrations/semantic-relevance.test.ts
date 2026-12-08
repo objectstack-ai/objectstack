@@ -82,6 +82,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:cel-list-equality-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:compose-stacks-job-name-across-packages-refused': ['jobs'],
+  '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],
   '19:field-inline-edit-boolean-retired': ['objects', 'objectExtensions'],
   '19:field-option-value-repeated-refused': ['objects', 'objectExtensions'],
@@ -94,6 +95,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:flow-condition-record-date-arithmetic-refused': ['flows'],
   '19:flow-dotted-write-read-by-run-expressions-only': ['flows'],
   '19:flow-sequential-branch-durable-pause-refused': ['flows'],
+  '19:flow-value-envelope-macro-date-read-date-text-fault-refused': ['flows'],
   '19:hook-action-body-system-identity-assignment-update-by-id-refused': ['hooks', 'actions', 'objects'],
   '19:hook-action-text-key-optional-call-refused': ['hooks'],
   '19:hook-and-action-bodies-calling-an-ungranted-gate-refused': ['hooks', 'actions', 'objects'],
@@ -113,6 +115,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:navigation-mode-record-open-deprecated': ['views', 'viewItems', 'objects'],
   '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
   '19:object-grid-single-click-edit-retired': ['pages'],
+  '19:package-skill-tool-wildcard-refused': ['skills'],
   '19:publish-refuses-data-model-fields-that-save-and-do-not-work': ['objects', 'objectExtensions'],
   '19:publish-refuses-flows-that-save-and-do-not-run': ['flows'],
   '19:publish-refuses-list-view-grouping-by-a-dotted-path': ['views', 'viewItems', 'objects'],

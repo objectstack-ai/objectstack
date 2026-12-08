@@ -1,5 +1,84 @@
 # @objectstack/service-storage
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- a9fd276: feat(branding): an uploaded logo is shown before sign-in through one anonymous logo door
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: every visitor of a single-organization deployment whose Branding logo is an uploaded file (`branding.logo_url` set to `/api/v1/storage/files/ID`): the sign-in page, the loading screen and a link preview's `og:image`.
+  
+  - **Before:** an uploaded file is private, so an anonymous visitor's browser was refused it and the logo showed as a broken image before sign-in.
+  - **Now:** `GET /api/v1/branding/logo` serves the bytes of the file the saved `branding.logo_url` names, and of no other file. `/api/v1/runtime/config` hands anonymous readers that door's absolute address instead of the raw storage path. The stored file stays `acl: 'private'`; the storage download doors still refuse it to an anonymous caller. A replaced logo stops being served on the next request.
+  - The door serves only a committed PNG, JPEG, WebP or SVG of at most 1 MB that no record owns, judged from its bytes as well as its name, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `X-Content-Type-Options: nosniff` and a 60-second public cache. An external `http(s)` logo is answered with a redirect; the server never fetches it. No logo answers `404`.
+  - The logo door serves a stored file only when the person who saved the setting uploaded it. The door judges this on every request, from the stored setting row's writer and organization and the file's uploader and organization: a row naming a file someone else uploaded, a file of another organization, and a stored-file value set by an `OS_*` override or a declared default (no row, so nobody who saved it) answer `404` like an unset logo, with one warning per value, and `/api/v1/runtime/config` hands out no logo address for them. `/api/v1/runtime/config` judges the address from the file's `sys_file` row (committed, record-free, its declared size and file type, its uploader and organization) and reads none of the file's bytes; the door judges the bytes on each fetch. An external `http(s)` logo is redirected to as before.
+  - Saving `branding.logo_url` as a storage file is refused when the door would not serve it, when the file is another organization's, or when the person saving did not upload it, so a write with no acting person is refused it, while an external `http(s)` logo saves from any writer as before.
+  - `@objectstack/service-storage` registers the in-process reader as the `storage.standalone-image` service, with `read` (the row and the bytes) and `inspect` (the same row rule, no byte read; types `StandaloneImageRow`, `StandaloneImageRowRead`); `@objectstack/service-settings` exports the door (`registerBrandingLogoDoor`, `BRANDING_LOGO_DOOR_PATH`), registers the address service `settings.branding-logo-door`, and adds `SettingsService.getWithRow`, a key's resolved value with the stored row that answers it (its writer and organization).
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [27d92b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [d99b3da]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/service-cluster@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/observability@19.0.0-next.6
+  - @objectstack/plugin-hono-server@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

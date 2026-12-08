@@ -1402,3 +1402,137 @@ describe('DatasetWidget — drilling a relationship-path dimension (objectstack#
     expect(screen.queryByTestId('drill-down-notice')).not.toBeInTheDocument();
   });
 });
+
+// objectstack#40381 — a dotted relationship path in the tile's OWN `filter`
+// reaches the drill list as the nested-relation form the list serves, the same
+// way a dotted dimension does (objectstack#34907); a path that cannot be
+// written that way opens the localized notice, never a list that refuses its
+// own query.
+describe('DatasetWidget — a relationship path in the widget filter (objectstack#40381)', () => {
+  const SCHEMAS: Record<string, unknown> = {
+    child: { fields: { parent: { type: 'lookup', reference: 'parent' }, plant: { type: 'text' } } },
+    parent: { fields: { order: { type: 'lookup', reference: 'order' }, kind: { type: 'text' }, status: { type: 'text' } } },
+    order: { fields: { status: { type: 'text' } } },
+  };
+  const childSource = (answer: Record<string, unknown> = {}) => ({
+    queryDataset: vi.fn(async () => ({
+      rows: [{ plant: 'North', qty: 5 }],
+      fields: [{ name: 'plant', type: 'string', label: 'Plant' }, { name: 'qty', type: 'number', label: 'Qty' }],
+      object: 'child',
+      dimensionFields: { plant: 'plant' },
+      drillScopes: { qty: {} },
+      drillRawRows: [{ plant: 'north' }],
+      ...answer,
+    })),
+    find: vi.fn(async (_object: string, _params: unknown) => ({ data: [] })),
+    getObjectSchema: vi.fn(async (object: string) => SCHEMAS[object]),
+  });
+  const pivot = (filter: unknown, dimensions: string[] = ['plant']) =>
+    ({ type: 'pivot', dataset: 'child_metrics', dimensions, values: ['qty'], filter }) as any;
+  const listFilter = (src: ReturnType<typeof childSource>) =>
+    (src.find.mock.calls.find(([o]) => o === 'child')?.[1] as { $filter: unknown } | undefined)?.$filter;
+  const dottedKeyIn = (value: unknown): boolean =>
+    Array.isArray(value)
+      ? value.some(dottedKeyIn)
+      : !!value && typeof value === 'object'
+        && Object.entries(value).some(([k, v]) => (!k.startsWith('$') && k.includes('.')) || dottedKeyIn(v));
+
+  it('a two-hop path in the widget filter reaches the list as the nested-relation form', async () => {
+    const src = childSource();
+    render(<DatasetWidget widget={pivot({ 'parent.order.status': { $ne: 'cancelled' } })} dataSource={src} />);
+    fireEvent.click(await screen.findByTestId('dataset-drill-row'));
+    await waitFor(() => expect(listFilter(src)).toBeDefined());
+    expect(listFilter(src)).toEqual({ $and: [{ parent: { order: { status: { $ne: 'cancelled' } } } }, { plant: 'north' }] });
+    expect(dottedKeyIn(listFilter(src))).toBe(false);
+    expect(screen.queryByTestId('drill-down-notice')).not.toBeInTheDocument();
+  });
+
+  it('a one-hop path goes the same way', async () => {
+    const src = childSource();
+    render(<DatasetWidget widget={pivot({ 'parent.status': 'open' })} dataSource={src} />);
+    fireEvent.click(await screen.findByTestId('dataset-drill-row'));
+    await waitFor(() => expect(listFilter(src)).toBeDefined());
+    expect(listFilter(src)).toEqual({ $and: [{ parent: { status: 'open' } }, { plant: 'north' }] });
+  });
+
+  it('beside a dotted dimension, both reach the list nested and nothing names a dotted key', async () => {
+    const src = childSource({
+      rows: [{ plant: 'North', kind: 'Bolt', qty: 5 }],
+      fields: [
+        { name: 'plant', type: 'string', label: 'Plant' },
+        { name: 'kind', type: 'string', label: 'Kind' },
+        { name: 'qty', type: 'number', label: 'Qty' },
+      ],
+      dimensionFields: { plant: 'plant', kind: 'parent.kind' },
+      drillRawRows: [{ plant: 'north', kind: 'bolt' }],
+    });
+    render(<DatasetWidget widget={pivot({ 'parent.order.status': { $ne: 'cancelled' } }, ['plant', 'kind'])} dataSource={src} />);
+    // Two dimensions draw a cross-tab: the clicked cell is the bucket.
+    await waitFor(() => expect(screen.getAllByTestId('dataset-drill-cell')).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('dataset-drill-cell'));
+    await waitFor(() => expect(listFilter(src)).toBeDefined());
+    const sent = listFilter(src);
+    expect(dottedKeyIn(sent)).toBe(false);
+    expect(JSON.stringify(sent)).toContain(JSON.stringify({ parent: { order: { status: { $ne: 'cancelled' } } } }));
+    expect(JSON.stringify(sent)).toContain(JSON.stringify({ parent: { kind: 'bolt' } }));
+  });
+
+  it('a path inside $or and the array arm are written nested too', async () => {
+    const src = childSource();
+    render(<DatasetWidget widget={pivot([['parent.status', '=', 'open']])} dataSource={src} />);
+    fireEvent.click(await screen.findByTestId('dataset-drill-row'));
+    await waitFor(() => expect(listFilter(src)).toBeDefined());
+    expect(dottedKeyIn(listFilter(src))).toBe(false);
+    expect(JSON.stringify(listFilter(src))).toContain(JSON.stringify({ parent: { status: 'open' } }));
+
+    cleanup();
+    const orSrc = childSource();
+    render(<DatasetWidget widget={pivot({ $or: [{ 'parent.status': 'open' }, { plant: 'south' }] })} dataSource={orSrc} />);
+    fireEvent.click(await screen.findByTestId('dataset-drill-row'));
+    await waitFor(() => expect(listFilter(orSrc)).toBeDefined());
+    expect(listFilter(orSrc)).toEqual({ $and: [{ $or: [{ parent: { status: 'open' } }, { plant: 'south' }] }, { plant: 'north' }] });
+  });
+
+  it('a path past the hop limit opens the localized notice and reads no list', async () => {
+    const src = childSource();
+    render(<DatasetWidget widget={pivot({ 'a.b.c.d.status': 'open' })} dataSource={src} />);
+    fireEvent.click(await screen.findByTestId('dataset-drill-row'));
+    const notice = await screen.findByTestId('drill-down-notice');
+    expect(notice).toHaveAttribute('data-notice', 'unavailable');
+    expect(notice).toHaveTextContent('The records behind this value can’t be listed from here.');
+    expect(src.find.mock.calls.some(([o]) => o === 'child')).toBe(false);
+  });
+
+  it('a path under $not opens the localized notice: negating it would admit rows with no related record', async () => {
+    const src = childSource();
+    render(<DatasetWidget widget={pivot({ $not: { 'parent.status': 'closed' } })} dataSource={src} />);
+    fireEvent.click(await screen.findByTestId('dataset-drill-row'));
+    expect(await screen.findByTestId('drill-down-notice')).toHaveAttribute('data-notice', 'unavailable');
+    expect(src.find.mock.calls.some(([o]) => o === 'child')).toBe(false);
+  });
+
+  it('the metric tile opens the nested form, and the notice for a path it cannot write', async () => {
+    const tile = (filter: unknown) =>
+      ({ type: 'metric', dataset: 'child_metrics', values: ['qty'], filter }) as any;
+    const src = childSource({ rows: [{ qty: 42 }], dimensionFields: undefined, drillRawRows: undefined });
+    render(<DatasetWidget widget={tile({ 'parent.order.status': { $ne: 'cancelled' } })} dataSource={src} />);
+    fireEvent.click(await screen.findByTestId('dataset-metric-drill'));
+    await waitFor(() => expect(listFilter(src)).toBeDefined());
+    expect(listFilter(src)).toEqual({ parent: { order: { status: { $ne: 'cancelled' } } } });
+
+    cleanup();
+    const deep = childSource({ rows: [{ qty: 42 }], dimensionFields: undefined, drillRawRows: undefined });
+    render(<DatasetWidget widget={tile({ 'a.b.c.d.status': 'open' })} dataSource={deep} />);
+    fireEvent.click(await screen.findByTestId('dataset-metric-drill'));
+    expect(await screen.findByTestId('drill-down-notice')).toHaveAttribute('data-notice', 'unavailable');
+    expect(deep.find.mock.calls.some(([o]) => o === 'child')).toBe(false);
+  });
+
+  it('CONTROL: a widget filter with no path reaches the list exactly as before', async () => {
+    const src = childSource();
+    render(<DatasetWidget widget={pivot({ plant: { $ne: 'south' } })} dataSource={src} />);
+    fireEvent.click(await screen.findByTestId('dataset-drill-row'));
+    await waitFor(() => expect(listFilter(src)).toBeDefined());
+    expect(listFilter(src)).toEqual({ $and: [{ plant: { $ne: 'south' } }, { plant: 'north' }] });
+  });
+});

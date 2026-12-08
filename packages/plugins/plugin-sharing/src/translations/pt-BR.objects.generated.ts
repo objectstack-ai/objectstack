@@ -423,5 +423,24 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         message: "O nome deve começar com uma letra minúscula e usar apenas letras minúsculas, dígitos e sublinhados, como route_web_leads. Ele identifica a regra e não pode ser o nome de uma regra fornecida por um aplicativo instalado."
       }
     }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
+      }
+    }
   }
 };

@@ -72,6 +72,14 @@ export interface BranchSuspendingCall {
     readonly branches: ReadonlyArray<{ readonly edge: FlowPauseEdgeRef; readonly pauses: readonly FlowPauseNodeView[] }>;
     /** `sequential` only: the edges never taken once that branch parks. */
     readonly untaken: readonly FlowPauseEdgeRef[];
+    /**
+     * [#39237] `sequential` only: the "where only one branch should run" move
+     * for the node that branches, as the parse's sequential sentence picks it
+     * (`sequentialPauseRefusals`): delete `mode: 'inclusive'` on an inclusive
+     * `decision`, mark the otherwise-branch `isDefault: true` on a first-match
+     * `decision`, route the branches through a `decision` on any other node.
+     */
+    readonly onlyOneBranchMove: 'delete_inclusive' | 'mark_default' | 'route_decision';
     /** The `subflow` / `map` node. */
     readonly callNode: { readonly id: string; readonly type: string };
     /** The flow that node calls. */
@@ -86,6 +94,16 @@ export interface BranchSuspendingCall {
     readonly holder: string;
     /** The call chain from the armed flow to {@link holder}, both ends included (`[holder]` when they are one flow). */
     readonly through: readonly string[];
+}
+
+/** {@link BranchSuspendingCall.onlyOneBranchMove} for node `nodeId` of `flow`. */
+function onlyOneBranchMove(flow: FlowParsed, nodeId: string): BranchSuspendingCall['onlyOneBranchMove'] {
+    const nodes = (flow as { nodes?: unknown }).nodes;
+    const node = (Array.isArray(nodes) ? nodes : []).find((n) => (n as { id?: unknown } | null)?.id === nodeId) as
+        | { type?: unknown; config?: { mode?: unknown } }
+        | undefined;
+    if (node?.type !== 'decision') return 'route_decision';
+    return node.config?.mode === 'inclusive' ? 'delete_inclusive' : 'mark_default';
 }
 
 /** The trap {@link branchSuspendingCall} reads in ONE flow's own top-level graph, before the holder is known. */
@@ -130,6 +148,7 @@ function ownBranchSuspendingCall(
                     nodeId: refusal.nodeId,
                     branches: refusal.branches,
                     untaken: refusal.untaken ?? [],
+                    onlyOneBranchMove: onlyOneBranchMove(flow, refusal.nodeId),
                     callNode: { id: pause.id, type: pause.type },
                     child: call.child,
                     suspends: call.suspends,
@@ -226,12 +245,22 @@ export function describeBranchSuspendingCall(trap: BranchSuspendingCall): string
         );
     }
     const [{ edge }] = branches;
+    // [#39237] The same three endings as the parse's sequential sentence.
+    const onlyOne =
+        trap.onlyOneBranchMove === 'delete_inclusive'
+            ? `where only one of the branches should run, delete \`mode: 'inclusive'\` on '${nodeId}', so the ` +
+              `decision takes only the first edge whose condition holds`
+            : trap.onlyOneBranchMove === 'mark_default'
+              ? `where a sibling is the otherwise-branch, mark it \`isDefault: true\` instead of leaving it ` +
+                `unconditional, and keep one \`isDefault\` edge per node: this \`decision\` already takes only ` +
+                `the first edge whose condition holds`
+              : `where only one of the branches should run, route them through a \`decision\`, which takes only ` +
+                `the first edge whose condition holds`;
     return (
         `${its} node '${nodeId}' takes edge ${edgeName(edge)} before ${untaken.map(edgeName).join(', ')}, that ` +
         `edge's branch reaches '${callNode.id}', and its ${call}. A resumed run continues from where it parked, ` +
         `never back at '${nodeId}', so the run would be failed by name the first time that child suspends, and ` +
         `the later edges would never be taken. Make that branch the last one '${nodeId}' takes, or chain the work ` +
-        `after it onto that branch, or, where only one of the branches should run, route them through a ` +
-        `\`decision\`, which takes only the first edge whose condition holds`
+        `after it onto that branch, or, ${onlyOne}`
     );
 }

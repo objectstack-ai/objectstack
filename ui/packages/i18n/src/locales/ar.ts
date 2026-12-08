@@ -3411,6 +3411,8 @@ const ar = {
         presets: 'إعدادات مسبقة',
         presetOtherSource: 'يقرأ هذا العرض مصدر بيانات آخر.',
         presetFilterUnsupported: 'لا يمكن تطبيق عامل تصفية هذا العرض هنا: {{message}}',
+        showInternalTrail: 'إظهار السجل الداخلي',
+        showInternalTrailHint: 'اعرض أيضًا الصفوف التي تكتبها المنصة بجانب كل إجراء: قيم الإعدادات المخزنة وسجل الإعدادات وتخزين البيانات الوصفية وإصداراتها.',
         action: 'الإجراء',
         allActions: 'كل الإجراءات',
         object: 'الكائن',
@@ -3678,6 +3680,8 @@ const ar = {
       phoneSuccessDescription: "تمت إعادة تعيين كلمة المرور. يمكنك الآن تسجيل الدخول بكلمة المرور الجديدة.",
       noDeliveryTitle: "لا يمكن إرسال رابط إعادة التعيين بالبريد الإلكتروني هنا",
       noDeliveryDescription: "هذا النشر لا يرسل رسائل بريد إلكتروني، لذلك لن يصلك أي رابط لإعادة تعيين كلمة المرور. اطلب من المسؤول: يمكنه تعيين كلمة مرور جديدة لك من الإعداد ← المستخدمون والمؤسسة ← المستخدمون.",
+      noDeliveryAdminHint: "هل أنت المسؤول؟ على الكمبيوتر الذي يشغّل النظام، نفّذ:",
+      noDeliveryAdminCommand: "objectstack user set-password <بريدك الإلكتروني>",
     },
     resetPassword: {
       title: "تعيين كلمة مرور جديدة",
@@ -3728,6 +3732,8 @@ const ar = {
       or: "أو",
       // objectui#3546 slice three.
       resendUnavailable: "قد يكون إرسال البريد الإلكتروني غير مُهيأ في هذا النظام. تواصل مع الدعم إذا استمرت المشكلة.",
+      noDeliveryTitle: "لا يمكن إرسال رسالة تحقق من هنا",
+      noDeliveryDescription: "هذا النشر لا يرسل رسائل بريد إلكتروني، لذلك لن يصلك أي رابط تحقق. اطلب من المسؤول: عليه إنشاء حسابك أو قبوله.",
     },
     setup: {
       welcomeTitle: "مرحباً بك في ObjectStack",
@@ -4434,8 +4440,6 @@ const ar = {
     },
     appSwitcher: {
       switchApplication: "تبديل التطبيق",
-      currentApp: "التطبيق الحالي",
-      otherApps: "تطبيقات أخرى",
       yourApps: "تطبيقاتك",
       searchApps: "ابحث عن تطبيق…",
       noAppsMatch: "لا توجد تطبيقات مطابقة",

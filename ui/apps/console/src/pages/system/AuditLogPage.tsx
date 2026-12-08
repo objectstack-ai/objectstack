@@ -72,6 +72,7 @@ import {
   SelectValue,
   Separator,
   Combobox,
+  Switch,
   type ComboboxOption,
 } from '@object-ui/components';
 import { LookupField, getLazyFieldWidget, objectRefOptionLabel } from '@object-ui/fields';
@@ -80,6 +81,19 @@ import { ConsolePageHeader, readEnvelopeFailureText, useAdapter, useMetadata } f
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { Search, X, AlertCircle, ScrollText, ExternalLink } from 'lucide-react';
 import { actionBadgeVariant, actionFilterOptionsOf, actionLabelOf } from './auditLogActions';
+import { useAuditSubjectWords } from './useAuditSubjectWords';
+
+/**
+ * objectstack#40300 — the ledger's own default view, `recent` (plugin-audit
+ * declares it first: the view Setup's object list opens with). Its filter keeps
+ * every act and leaves out the rows an act writes beside it: the settings
+ * stores' mirror of a `config_change`, the settings and secrets trails, the
+ * metadata storage and history rows of a metadata save, the sign-in stamp. The
+ * browser opens with that filter applied, so one action reads as its own row;
+ * "Show internal trail" drops it and lists every row. The one view named here,
+ * by the key plugin-audit pins as the first declared view.
+ */
+const ACTS_VIEW_KEY = 'recent';
 
 const SERVER_URL = (import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');
 const API_BASE = `${SERVER_URL}/api/v1`;
@@ -416,6 +430,14 @@ export function AuditLogPage() {
   // The effect below keys on the preset's filter as a STRING, never on the
   // memoised preset object (AGENTS.md #10).
   const presetWhere = JSON.stringify(activePreset && activePreset.applies ? activePreset.node ?? null : null);
+  /** Whether the rows an action writes beside its own row are listed too (objectstack#40300). */
+  const [showTrail, setShowTrail] = useState(false);
+  const showTrailId = useId();
+  const actsPreset = presets.find((p) => p.key === ACTS_VIEW_KEY && p.applies);
+  // Keyed as a string, like the preset's filter (AGENTS.md #10).
+  const actsWhere = JSON.stringify(
+    !showTrail && actsPreset && actsPreset.applies ? actsPreset.node ?? null : null,
+  );
 
   // Pagination
   const [page, setPage] = useState(0);
@@ -423,6 +445,14 @@ export function AuditLogPage() {
 
   // Selection
   const [selected, setSelected] = useState<AuditRow | null>(null);
+
+  // objectstack#40300 — the Record column's words for settings, grants and
+  // members (`auditRecordWords.ts`); every other row keeps the pointer cell.
+  const objectDefOf = useCallback(
+    (name: string) => (objects as unknown[] | undefined)?.find((o) => (o as { name?: unknown })?.name === name),
+    [objects],
+  );
+  const subjectWords = useAuditSubjectWords(rows, adapter as never, objectDefOf);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -439,7 +469,10 @@ export function AuditLogPage() {
       // A preset's filter is sent as the view declares it, beside the bar's
       // filters under one `and` — each source its own child.
       const presetNode = JSON.parse(presetWhere) as WhereNode | null;
-      const where = presetNode !== null ? mergeFilterNodes(filter, presetNode) : filter;
+      const actsNode = JSON.parse(actsWhere) as WhereNode | null;
+      // The acts filter joins as one more child, unless the chosen preset is that view itself.
+      const children = [presetNode, presetKey === ACTS_VIEW_KEY ? null : actsNode].filter((n) => n !== null);
+      const where = children.length > 0 ? mergeFilterNodes(filter, ...children) : filter;
       if (where !== undefined && (Array.isArray(where) || Object.keys(where).length > 0)) {
         params.set('$filter', JSON.stringify(where));
       }
@@ -484,7 +517,7 @@ export function AuditLogPage() {
     } finally {
       setLoading(false);
     }
-  }, [actionFilter, objectFilter, actorFilter, fromDate, toDate, presetWhere, page]);
+  }, [actionFilter, objectFilter, actorFilter, fromDate, toDate, presetWhere, actsWhere, presetKey, page]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -594,6 +627,25 @@ export function AuditLogPage() {
                   </span>
                 );
               })}
+            </div>
+          )}
+          {actsPreset && (
+            // objectstack#40300 — one action reads as one row by default; the
+            // rows the platform writes beside it are behind this switch.
+            <div className="md:col-span-5 flex items-center gap-2">
+              <Switch
+                id={showTrailId}
+                checked={showTrail}
+                onCheckedChange={(on: boolean) => { setShowTrail(on); setPage(0); }}
+              />
+              <Label htmlFor={showTrailId} className="text-xs">
+                {t('console.system.auditLog.showInternalTrail', { defaultValue: 'Show internal trail' })}
+              </Label>
+              <span className="text-xs text-muted-foreground">
+                {t('console.system.auditLog.showInternalTrailHint', {
+                  defaultValue: 'Also list the rows the platform writes beside each action: stored setting values, settings history, metadata storage and versions.',
+                })}
+              </span>
             </div>
           )}
           <div className="space-y-1.5">
@@ -745,7 +797,12 @@ export function AuditLogPage() {
                             pointer resolver the grid's `referenceVia` columns
                             use (`sys_audit_log.record_id` is the id half of the
                             pair `object_name` types). */}
-                        {r.object_name && r.record_id ? (
+                        {r.id && subjectWords.has(r.id) ? (
+                          // The words the owner saw on the screen where the
+                          // change was made (objectstack#40300); the raw id is
+                          // the tooltip.
+                          <span title={r.record_id ?? undefined}>{subjectWords.get(r.id)}</span>
+                        ) : r.object_name && r.record_id ? (
                           <RecordPointerCell
                             pointer={{ objectName: r.object_name, recordId: r.record_id }}
                             dataSource={adapter}

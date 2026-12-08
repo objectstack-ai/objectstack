@@ -96,7 +96,7 @@ import { packagelessHolderRefusal } from './protocol-save.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
-import { refuseAmbiguousPicklistExtensionRollback } from './protocol-picklist-extension-item.js';
+import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -2197,8 +2197,9 @@ export class ProtocolPackageCommitsFacet {
         // `(package, name)` only; on any other type it is refused first,
         // never accepted and dropped ({@link historySlotOf}).
         refusePackageSelectorOutsideSlottedTypes(singularType, request.packageId);
-        // [#39536, L2 S2] A `picklist_extension` name two packages hold.
-        await refuseAmbiguousPicklistExtensionRollback(host, singularType, request.name);
+        // [#39536 L2 S2, #39698] An extension name (`object_extension`,
+        // `picklist_extension`) two packages hold: refused, never slotted.
+        await refuseAmbiguousExtensionRollback(host, singularType, request.name);
         if (!host.isOverlayAllowed(singularType)
             && !host.isRuntimeCreateAllowed(singularType)) {
             const err: any = new Error(

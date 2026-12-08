@@ -46,7 +46,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           scim_refused: "Requête SCIM refusée",
           audit_signing_key_change: "Changement de clé de signature d’audit",
           dataset_query: "Requête de jeu de données",
-          scim_manager_unresolved: "Responsable SCIM non résolu"
+          scim_manager_unresolved: "Responsable SCIM non résolu",
+          restore: "Restauration"
         }
       },
       user_id: {

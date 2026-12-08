@@ -3171,6 +3171,8 @@ const pt = {
         presets: 'Predefinições',
         presetOtherSource: 'Esta visualização lê outra fonte de dados.',
         presetFilterUnsupported: 'O filtro desta visualização não pode ser aplicado aqui: {{message}}',
+        showInternalTrail: 'Mostrar trilha interna',
+        showInternalTrailHint: 'Mostrar também as linhas que a plataforma grava junto a cada ação: valores de configuração armazenados, histórico de configurações, armazenamento e versões de metadados.',
         action: 'Ação',
         allActions: 'Todas as ações',
         object: 'Objeto',
@@ -3438,6 +3440,8 @@ const pt = {
       phoneSuccessDescription: "Sua senha foi redefinida. Agora você pode entrar com a nova senha.",
       noDeliveryTitle: "Não é possível enviar um link de redefinição por e-mail aqui",
       noDeliveryDescription: "Esta implantação não envia e-mails, então nenhum link de redefinição de senha pode chegar até você. Peça a um administrador: ele pode definir uma nova senha para você em Configuração → Usuários e organização → Usuários.",
+      noDeliveryAdminHint: "Você é o administrador? No computador que executa o sistema, execute:",
+      noDeliveryAdminCommand: "objectstack user set-password <seu e-mail>",
     },
     resetPassword: {
       title: "Definir nova senha",
@@ -3488,6 +3492,8 @@ const pt = {
       or: "Ou",
       // objectui#3546 slice three.
       resendUnavailable: "O envio de e-mails pode não estar configurado neste sistema. Entre em contato com o suporte se o problema persistir.",
+      noDeliveryTitle: "Não é possível enviar um e-mail de verificação aqui",
+      noDeliveryDescription: "Esta implantação não envia e-mails, então nenhum link de verificação pode chegar até você. Peça a um administrador: ele precisa criar sua conta ou admiti-la.",
     },
     setup: {
       welcomeTitle: "Bem-vindo ao ObjectStack",
@@ -4167,8 +4173,6 @@ const pt = {
     },
     appSwitcher: {
       switchApplication: "Trocar de aplicativo",
-      currentApp: "Aplicativo atual",
-      otherApps: "Outros aplicativos",
       yourApps: "Seus aplicativos",
       searchApps: "Pesquisar aplicativos…",
       noAppsMatch: "Nenhum aplicativo corresponde",

@@ -3,6 +3,8 @@
 '@objectstack/platform-objects': patch
 ---
 
+**Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(segmenter): Setup → Search Terms, with one entry per word and knowledge source
 
 Clause-②: yes (the adapter contract `AdapterSearchOptions` gains a field)

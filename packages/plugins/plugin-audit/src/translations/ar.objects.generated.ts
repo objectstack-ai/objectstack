@@ -46,7 +46,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           scim_refused: "رفض طلب SCIM",
           audit_signing_key_change: "تغيير مفتاح توقيع التدقيق",
           dataset_query: "استعلام مجموعة بيانات",
-          scim_manager_unresolved: "تعذّر تحديد مدير SCIM"
+          scim_manager_unresolved: "تعذّر تحديد مدير SCIM",
+          restore: "استعادة"
         }
       },
       user_id: {

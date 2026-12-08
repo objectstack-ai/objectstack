@@ -1,5 +1,94 @@
 # @objectstack/driver-sql
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- 1e49699: fix(driver-sql): on MySQL, `os migrate plan` / `apply` now converts a TEXT column to the `varchar(n)` its field declares, so an index over that column can be built
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a MySQL deployment with a text field that was created without a `maxLength`, later gained one, and is now part of an index.
+  
+  - **Before:** the column stayed `TEXT`, because the schema sync never changes an existing column's type. MySQL refuses to index a `TEXT` column, so the index was never created. No drift entry reported the column, and the only remedy was a hand-written `ALTER TABLE … MODIFY`.
+  - **Now:** `os migrate plan` reports a `narrow_varchar` entry for the column, at category `needs_confirm`. It first counts the rows whose value is longer than `n`:
+    - **No such rows:** the entry is a warning. `os migrate apply` converts the column to `varchar(n)` and keeps its NOT NULL, DEFAULT, character set, collation and comment. The next boot creates the index.
+    - **Some rows are too long:** the plan names a count and up to five row ids, and `os migrate apply` refuses the entry. The column stays `TEXT` until those values are shortened or the field declares a larger `maxLength`.
+  - The apply step checks the rows again just before it alters the column. It runs under strict SQL mode, so a value written after the plan cannot be truncated, and it waits a bounded time for the table's metadata lock.
+  - **An artifact-pinned boot** applies every entry that is not `destructive`, so it converts a clean column at boot and skips a dirty one with a warning. The entry is never `destructive`, so the boot is never refused for it.
+  - PostgreSQL and SQLite are unchanged: both can index a `text` column.
+  - The error logged when MySQL refuses such an index now names `os migrate plan` / `apply` instead of a hand-written `ALTER TABLE`.
+- 21779c2: fix(driver-sql): a `$in` / `$nin` of more than 1,000 values runs on Oracle, and one past SQL Server's 2,100-parameter ceiling is refused by name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A literal `$in` / `$nin` list compiled to one IN list however long it was. Oracle refuses an IN list of more than 1,000 expressions (ORA-01795), so on an Oracle datasource a read naming more than 1,000 values failed. On Oracle a longer list is now emitted as several lists of at most 1,000: `$in` as their disjunction, `$nin` as their conjunction inside the same NULL-safe arm, which select the same rows.
+  
+  SQL Server refuses a request of more than 2,100 parameters, and splitting a list does not change how many it binds. A `$in` / `$nin` list of more than 2,100 values on a SQL Server datasource is now refused before any statement is built, as `INVALID_FILTER` / 400 naming the ceiling, instead of reaching the server and coming back as its own error. A statement whose lists each fit but whose parameters together pass the ceiling is still answered by the server's error.
+  
+  SQLite, PostgreSQL and MySQL, and every list within the ceilings, compile to the same SQL as before.
+- d1e41c0: fix(driver-sql): the leftover `idx_sys_assignment_rule_organization_id` index on a database created before 19.0 is now a safe drop, not a destructive one
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Upgrading to 19.0: a database created by an earlier release (on a deployment that does not wall organizations apart) still has the index `idx_sys_assignment_rule_organization_id`, which 19.0 no longer declares. Dropping it is expected and safe: it is a plain lookup index, it enforces no constraint, and no data is lost. `os migrate plan` now lists it as a **safe** `drop_index`, plain `os migrate apply` drops it (no `--allow-destructive` needed), and the boot stops warning about it once it is gone.
+  
+  - **Before:** `os migrate plan` showed `1 destructive` change for it, every boot logged a `[schema-drift] … orphaned — "os migrate apply --allow-destructive" to drop it` line, only `os migrate apply --allow-destructive` cleared it, and an artifact-pinned boot refused to start until it was cleared.
+  - **Now:** the entry is `safe`, with a message that says why it is there and that the drop is expected. Dev `autoMigrate: 'safe'` and an artifact-pinned boot drop it on their own, as they apply every safe entry.
+  - Every other orphaned index with ObjectStack's generated naming is unchanged: still `destructive`, still dropped only with `--allow-destructive`. A UNIQUE index is never treated this way.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [d99b3da]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [28d9947]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/observability@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

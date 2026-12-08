@@ -49,6 +49,7 @@ import { registerCollabNotificationTopics } from './collab-notification-topics.j
 import { MENTION_EMAIL_TEMPLATES, REPLY_EMAIL_TEMPLATES } from './mention-email.js';
 import { createAppActivityWriter } from './app-activity-door.js';
 import { installReadAuditWriter, type ReadAuditWriterHandle } from './read-audit.js';
+import { installRestoreAudit } from './restore-audit.js';
 import { createAuthEventAuditSink } from './auth-event-audit.js';
 import { createActionInvocationAuditWriter } from './action-invocation-audit.js';
 import { createDataExportAuditWriter } from './data-export-audit.js';
@@ -714,6 +715,10 @@ export class AuditPlugin implements Plugin {
       });
       this.actorSnapshotOf = auditWriters?.resolveActorSnapshot;
       ctx.logger.info('AuditPlugin: audit + activity writers installed');
+
+      // [#40300, ADR-0148 D2] The `restore` row: a recycle-bin restore runs no
+      // hook, so the mirror above never hears it (`restore-audit.ts`).
+      installRestoreAudit(engine, { logger: ctx.logger as any });
 
       // [#31796] The `credential_use` row: recognised on each credential's own
       // throttled use stamp, so it adds no timer of its own

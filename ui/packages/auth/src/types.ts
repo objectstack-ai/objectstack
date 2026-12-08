@@ -15,7 +15,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import type { AudiencePosture } from '@objectstack/spec/system';
-import type { OrganizationEditionChoice } from '@objectstack/spec/api';
+import type { OrganizationEditionChoice, SignUpOfferText } from '@objectstack/spec/api';
 import type { AuthInvitationStatus } from './invitation-status.js';
 
 /**
@@ -377,6 +377,16 @@ export interface AuthPublicConfig {
      * takes no edition and no choice is drawn.
      */
     organizationEditions?: readonly OrganizationEditionChoice[];
+    /**
+     * What an account created here gets (`AuthFeaturesConfigSchema.signUpOffer`
+     * in `@objectstack/spec`): a `title` and one to three `lines` (each at
+     * most 40 characters) the host already resolved in the request language.
+     * The console register page draws it as given, as one line of small text
+     * under its description, for an ordinary sign-up only
+     * (not an invitation sign-up, not the deployment's first account). Absent
+     * ⇒ the register page says nothing of the kind.
+     */
+    signUpOffer?: SignUpOfferText;
     /**
      * When `false`, the server's `beforeCreateOrganization` hook blocks
      * creation of new organizations. The org plugin endpoints (list, update,
