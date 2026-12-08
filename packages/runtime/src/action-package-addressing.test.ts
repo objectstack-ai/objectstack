@@ -2379,6 +2379,20 @@ describe('an addressed action call is judged as the item its resolved owner key 
         engine.registry.registerItem('action', { ...def, ...(shape === 'body' ? { body } : {}) } as never, 'name' as never);
         storedRows = [{ id: 'env-approve', type: 'action', name: 'approve', state: 'active', package_id: null, metadata: JSON.stringify(def) }];
     };
+    /** {@link environmentItem}, with the handler the authored-action resync binds for it in the environment's slot. */
+    const environmentItemWithHandler = () => {
+        environmentItem('body');
+        engine.registerAction('global', 'approve', () => { ran.push('env'); return 'ran env'; }, 'metadata-service');
+    };
+    /** Package B's object-less `approve`, exposed to agents, and B's own handler for it. */
+    const packagedObjectLess = () => {
+        install(B);
+        engine.registry.registerItem('action', {
+            name: 'approve', label: 'beta', type: 'script', target: 'approve', body,
+            ai: { exposed: true, description: 'Approve the record this action is invoked on, for an agent.' },
+        } as never, 'name' as never, B);
+        engine.registerAction('global', 'approve', () => { ran.push('beta'); return 'ran beta'; }, `app:${B}`);
+    };
     /** `POST /api/v1/<path>` through the runtime's dispatcher, as the caller `ec`. */
     const post = async (path: string, ec: Record<string, unknown>) => {
         const services: Record<string, unknown> = { objectql: engine, data: engine, protocol };
@@ -2424,6 +2438,43 @@ describe('an addressed action call is judged as the item its resolved owner key 
             }
         });
     }
+
+    it('a declaration is an owner only of a handler its own dispatch reaches: the environment\'s item runs its own handler, gated by its own requirements alone', async () => {
+        for (const [order, register] of bothOrders([packagedObject, environmentItemWithHandler])) {
+            freshEngine();
+            register();
+            const response = await post('/actions/_env/account/approve', noGate);
+            expect([response.status, response.body?.data], `${order}: ${JSON.stringify(response.body)}`).toEqual([200, 'ran env']);
+            expect(ran, order).toEqual(['env']);
+        }
+    });
+
+    it('a declaration is an owner only of a handler its own dispatch reaches: a package\'s item runs its own handler, gated by its own requirements alone, on every address', async () => {
+        for (const [order, register] of bothOrders([packagedObject, packagedObjectLess])) {
+            for (const route of ['/actions/beta/account/approve', '/actions/beta/global/approve']) {
+                freshEngine();
+                register();
+                const response = await post(route, noGate);
+                expect([response.status, response.body?.data], `${order}, ${route}: ${JSON.stringify(response.body)}`).toEqual([200, 'ran beta']);
+                expect(ran, `${order}, ${route}`).toEqual(['beta']);
+            }
+        }
+    });
+
+    it('a declaration is an owner only of a handler its own dispatch reaches: the MCP qualified call on an object runs the package item\'s own handler', async () => {
+        for (const [order, register] of bothOrders([packagedObject, packagedObjectLess])) {
+            freshEngine();
+            register();
+            const answer: any = await invokeBusinessAction(deps, { request: {} } as any, 'approve', { namespace: 'beta', objectName: 'account' }, {
+                driver: engine, ec: noGate, getMeta: () => undefined,
+                readObjects: () => readMergedItems(protocol, 'object'),
+                readActions: () => readMergedItems(protocol, 'action'),
+                callData: async () => ({}),
+            } as any).catch((error: any) => ({ thrown: [error?.status, error?.code, error?.message] }));
+            expect([answer?.ok, answer?.result], `${order}: ${JSON.stringify(answer)}`).toEqual([true, 'ran beta']);
+            expect(ran, order).toEqual(['beta']);
+        }
+    });
 
     it('CONTROL — the routed object\'s own declaration on the bare route keeps its own gate', async () => {
         freshEngine();
