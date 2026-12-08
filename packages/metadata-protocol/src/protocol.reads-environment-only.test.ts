@@ -266,7 +266,7 @@ describe('§3 the boot report names the sealed overlays, per type, with their re
         return { result, warns, finds };
     }
 
-    it('one line: the sealed overlays (the two remedies)', async () => {
+    it('one line: the sealed overlays, with the remedy the delete door allows', async () => {
         const { warns } = await boot(
             {
                 sys_metadata: [
@@ -288,7 +288,10 @@ describe('§3 the boot report names the sealed overlays, per type, with their re
         expect(sealed[0]).toContain('action×1 (managed)');
         expect(sealed[0]).toContain('hook×1 (managed)');
         expect(sealed[0]).toContain('linkage-free clone');
-        expect(sealed[0]).toContain('delete the stored row');
+        // [#39652] Both types' package-less delete is refused 403 NOT_OVERRIDABLE
+        // (sealed against removal), so the line prescribes no delete for them.
+        expect(sealed[0]).toContain('A row of type action or hook is sealed against removal as well');
+        expect(sealed[0]).not.toContain('delete the stored row');
         expect(sealed[0]).not.toContain('env_grid');
     });
 
@@ -365,7 +368,9 @@ describe('§3 the boot report names the sealed overlays, per type, with their re
             expect(sealed[0]).toContain(`1 active environment sys_metadata row(s)`);
             expect(sealed[0]).toContain(`flow×1 (${FLOW})`);
             expect(sealed[0]).toContain('linkage-free clone');
-            expect(sealed[0]).toContain('delete the stored row');
+            // [#39652] A flow's package-less delete is refused 403 NOT_OVERRIDABLE: no delete prescribed.
+            expect(sealed[0]).toContain('stays at rest, served by no read');
+            expect(sealed[0]).not.toContain('delete the stored row');
         });
 
         it('control: a legacy row alone is reported as before', async () => {
