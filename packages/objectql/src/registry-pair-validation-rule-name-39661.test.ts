@@ -169,3 +169,35 @@ describe('#39661 — what stays', () => {
     expect(servedRules(registry)).toEqual([{ name: 'credit_cap', condition: 'record.amount > 7' }]);
   });
 });
+
+describe('#39731 N3 — a `.custom` package installed as a built artifact never replaces a package rule in the compared set', () => {
+  /** The pair's extension as a code layer (a built artifact): no `_provenance: 'org'`. */
+  function registryWithBuiltPair(pairRules: unknown[]) {
+    const registry = new SchemaRegistry({ multiTenant: false });
+    registry.logLevel = 'silent';
+    registry.registerObject(ownerBody() as never, BASE, undefined, 'own');
+    registry.registerObjectExtension({ extend: OBJ, validations: pairRules } as never, PAIR);
+    return registry;
+  }
+  const pairCopy = packageRule({ condition: 'record.amount > 999999' });
+
+  it('a tenant copy of the package rule, unchanged, is admitted: the compared rule is the package\'s, not the pair\'s', () => {
+    const registry = registryWithBuiltPair([pairCopy]);
+    expect(registry.tenantRuleCopyRefusal(OBJ, { name: OBJ, validations: [packageRule()] })).toBeNull();
+  });
+
+  it('a tenant copy carrying the pair\'s condition changes the package rule, and is refused', () => {
+    const registry = registryWithBuiltPair([pairCopy]);
+    const refusal = registry.tenantRuleCopyRefusal(OBJ, { name: OBJ, validations: [pairCopy] }) as (Error & { code?: string }) | null;
+    expect(refusal).not.toBeNull();
+    expect(refusal?.message).toContain('credit_cap');
+  });
+
+  it('CONTROL: a code extender that is not `.custom` still replaces the rule by name (D9.2a)', () => {
+    const registry = new SchemaRegistry({ multiTenant: false });
+    registry.logLevel = 'silent';
+    registry.registerObject(ownerBody() as never, BASE, undefined, 'own');
+    registry.registerObjectExtension({ extend: OBJ, validations: [pairCopy] } as never, PARTNER);
+    expect(registry.tenantRuleCopyRefusal(OBJ, { name: OBJ, validations: [pairCopy] })).toBeNull();
+  });
+});

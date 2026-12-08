@@ -42,6 +42,7 @@ import { PROTOCOL_VERSION, stripReadDecorations } from '@objectstack/spec/kernel
 import { describeAtRestFinding } from '@objectstack/spec/automation';
 import { collectDecisionModeReview, collectViewAllFieldsReview } from './stored-migration.js';
 import { judgeStoredViewBulkActions, servedInvalidOf } from './protocol-stored-view-selection.js';
+import { withStoredPairRuleRenames } from './protocol-stored-pair-validation-rule-rename.js';
 import type {
     StoredFlowCanonicalization,
     StoredMigrationNotice,
@@ -3084,10 +3085,16 @@ export class ProtocolSaveFacet {
             const judged = !flowResult && singular === 'view'
                 ? judgeStoredViewBulkActions(converted.item, converted.todos, host.engine.registry)
                 : { kind: 'unchanged' as const };
-            const { item, notices, todos }: { item: unknown; notices: StoredMigrationNotice[]; todos: StoredMigrationTodo[] } =
+            const staged: { item: unknown; notices: StoredMigrationNotice[]; todos: StoredMigrationTodo[] } =
                 judged.kind === 'moves'
                     ? { item: judged.item, notices: [...converted.notices, ...judged.notices], todos: judged.todos }
                     : judged.kind === 'unchanged' ? converted : { ...converted, todos: judged.todos };
+            // [ruling 7411414171 (B), term (3)] A `.custom` row's unsuffixed
+            // validation rules renamed `NAME__c`, read with the row's binding,
+            // which no conversion sees ({@link withStoredPairRuleRenames}).
+            const { item, notices, todos } = flowResult
+                ? staged
+                : withStoredPairRuleRenames(staged, { type: singular, packageId }, host.engine.registry);
             const asServed = servedBody === undefined ? {} : servedInvalidOf(singular, servedBody);
             // [#29673] …and, for an `object` row, the save door's translated-echo
             // restoration ({@link restoreTranslatedObjectEchoes}), asked of the
