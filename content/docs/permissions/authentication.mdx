@@ -1509,8 +1509,9 @@ every row through better-auth so the accounts are login-capable:
   deliverable channel (a real email + an email service that delivers, or a
   phone + a wired SMS service) is **invited** (no shared secret leaves the server); a row
   with no deliverable channel (placeholder email, phone-only without SMS, or an
-  email row when no email service delivers — a wired transport that only logs
-  does not count) falls back to a **temporary**
+  email row when no email service delivers — a wired transport that only logs,
+  or a service whose `isConfigured()` answers false or is not implemented, does
+  not count) falls back to a **temporary**
   password. This keeps the temporary-password blast radius to only the rows
   that genuinely can't be reached, and — unlike `invite` — it never fails the
   request for missing infrastructure (undeliverable rows just degrade). The
