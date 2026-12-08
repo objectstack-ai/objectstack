@@ -1206,3 +1206,116 @@ describe('[#39698] two packages extend one object: history serves both holders\'
         expect(registry).not.toContain('partner_tier');
     }, 60_000);
 });
+
+describe('[#40349] one of two holders deleted: a rollback restores only the remaining holder\'s own versions', () => {
+    // Ruling A (7517889498): each history version of the type records the
+    // package whose row it is a snapshot of, and a rollback of the name's one
+    // remaining row refuses a version recorded as another package's,
+    // `404 VERSION_NOT_FOUND` naming the writer, nothing written. A version
+    // recorded before the column was written for the type (attributed to no
+    // package) is the sole holder's, the slotted family's rule.
+    const PARTNER = 'com.acme.partner';
+    /** The partner's extension carries only a suffixed field, so the pair's `__c` judge would admit its body. */
+    const partnerBody = () => ({ extend: TARGET, fields: { partner_tier__c: { type: 'text', label: 'Partner tier' } } });
+    const fieldNames = (metadata: unknown) => Object.keys(
+        (typeof metadata === 'string' ? JSON.parse(metadata) : metadata as any)?.fields ?? {},
+    ).sort();
+
+    /** The pair writes twice, the partner once, and the partner's row is deleted. */
+    async function partnerDeleted() {
+        const rig = await boot();
+        await rig.protocol.installPackage({
+            manifest: { id: PARTNER, name: 'partner', version: '0.1.0', type: 'app', namespace: 'partner', dependencies: { [BASE]: '^3' } },
+        });
+        await rig.saveAndPublish(PAIR, regionBody());
+        await rig.saveAndPublish(PARTNER, partnerBody());
+        await rig.saveAndPublish(PAIR, regionBody({ fields: { region__c: { type: 'text', label: 'Region' }, tier__c: { type: 'text', label: 'Tier' } } }));
+        await rig.protocol.deleteMetaItem({ type: TYPE, name: TARGET, packageId: PARTNER });
+        return rig;
+    }
+    /** The name's stored versions: number, recorded writer, operation and the fields its body carries. */
+    const log = async (rig: Awaited<ReturnType<typeof boot>>) =>
+        ((await rig.engine.find('sys_metadata_history', { where: { type: TYPE, name: TARGET }, context: { isSystem: true } })) as any[])
+            .map((row) => ({
+                id: String(row.id),
+                version: Number(row.version),
+                package_id: row.package_id ?? null,
+                op: String(row.operation_type),
+                fields: row.metadata == null ? null : fieldNames(row.metadata),
+            }))
+            .sort((a, b) => a.version - b.version);
+    const stored = async (rig: Awaited<ReturnType<typeof boot>>) =>
+        ((await rig.engine.find('sys_metadata', { where: { type: TYPE, name: TARGET }, context: { isSystem: true } })) as any[])
+            .map((row) => ({ package_id: row.package_id ?? null, state: row.state, fields: fieldNames(row.metadata) }))
+            .sort((a, b) => String(a.package_id).localeCompare(String(b.package_id)));
+    const refusalOf = async (run: () => Promise<unknown>) => {
+        try {
+            await run();
+        } catch (e) {
+            return e as any;
+        }
+        return undefined;
+    };
+    const versionWith = async (rig: Awaited<ReturnType<typeof boot>>, fields: string) => {
+        const entries = await log(rig);
+        const v = entries.find((row) => row.fields?.join() === fields)?.version;
+        expect(v, JSON.stringify(entries)).toBeDefined();
+        return v!;
+    };
+
+    it('every version records the package whose row it is of, the delete tombstone included', async () => {
+        const rig = await partnerDeleted();
+        const entries = await log(rig);
+        expect(entries.map(({ package_id, op, fields }) => ({ package_id, op, fields }))).toEqual(
+            expect.arrayContaining([
+                { package_id: PAIR, op: expect.any(String), fields: ['region__c'] },
+                { package_id: PARTNER, op: expect.any(String), fields: ['partner_tier__c'] },
+                { package_id: PAIR, op: expect.any(String), fields: ['region__c', 'tier__c'] },
+                { package_id: PARTNER, op: 'delete', fields: null },
+            ]),
+        );
+        expect(entries.every((row) => row.package_id === PAIR || row.package_id === PARTNER), JSON.stringify(entries)).toBe(true);
+    }, 60_000);
+
+    it('a rollback of the remaining row to the deleted holder\'s version is refused 404 naming that holder, nothing written', async () => {
+        const rig = await partnerDeleted();
+        const toVersion = await versionWith(rig, 'partner_tier__c');
+        const rowsBefore = await stored(rig);
+        const logBefore = await log(rig);
+        const fieldsBefore = await rig.fieldsOn();
+        expect(rowsBefore).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c', 'tier__c'] }]);
+
+        const caught = await refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion }));
+        expect(caught, 'the rollback was admitted').toBeDefined();
+        expect({ code: caught.code, status: caught.status }).toEqual({ code: 'VERSION_NOT_FOUND', status: 404 });
+        expect(caught.message).toContain(`that version belongs to package '${PARTNER}'`);
+        expect(await stored(rig)).toEqual(rowsBefore);
+        expect(await log(rig)).toEqual(logBefore);
+        expect(await rig.fieldsOn()).toEqual(fieldsBefore);
+        expect(fieldsBefore.registry).not.toContain('partner_tier__c');
+    }, 60_000);
+
+    it('a rollback to the remaining holder\'s own version restores it, and the revert records that holder', async () => {
+        const rig = await partnerDeleted();
+        const toVersion = await versionWith(rig, 'region__c');
+
+        await rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion });
+
+        expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c'] }]);
+        const entries = await log(rig);
+        expect(entries[entries.length - 1]).toMatchObject({ package_id: PAIR, fields: ['region__c'] });
+        expect((await rig.fieldsOn()).registry).not.toContain('tier__c');
+    }, 60_000);
+
+    it('a version recorded before the writer was (no package_id) restores into the sole holder\'s row', async () => {
+        const rig = await partnerDeleted();
+        const toVersion = await versionWith(rig, 'region__c');
+        const unrecorded = (await log(rig)).find((row) => row.version === toVersion)!;
+        await rig.engine.update('sys_metadata_history', { id: unrecorded.id, package_id: null }, { context: { isSystem: true } } as any);
+        expect((await log(rig)).find((row) => row.version === toVersion)?.package_id).toBeNull();
+
+        await rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion });
+
+        expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c'] }]);
+    }, 60_000);
+});
