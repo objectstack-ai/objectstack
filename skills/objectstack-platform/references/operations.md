@@ -37,9 +37,9 @@ dangling dashboard widget binding renders an empty chart. Both are caught at
 author time by one command:
 
 ```bash
-os validate     # Zod schema + CEL predicates + widget bindings — no artifact
+os validate     # the gates below — no artifact
 # or
-os build        # the same three gates, plus emits dist/objectstack.json
+os build        # the same gates, plus emits dist/objectstack.json
 ```
 
 1. **Zod protocol schema** — the stack conforms to `@objectstack/spec`.
@@ -63,7 +63,7 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 --port <n>  ›  $OS_PORT  ›  $PORT  ›  3000   (default)
 ```
 
-**Conflict behaviour is mode-dependent — this is deliberate:**
+**Conflict behaviour is mode-dependent:**
 
 | Mode | If the resolved port is busy |
 |:-----|:-----------------------------|
@@ -72,7 +72,7 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 
 **Production guidance:**
 
-- **Pin the port explicitly** — `PORT=8080 os start` (or `--port 8080`).
+- **Pin the port explicitly** — `PORT=8080 os start`.
 - **Keep these in sync when you change the port** (mismatch ⇒ better-auth
   `Invalid origin` 403 / CORS failures):
   - reverse-proxy upstream (`nginx`/`caddy`)
@@ -80,7 +80,7 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
   - `OS_TRUSTED_ORIGINS` (CORS allow-list)
   - the app's `hostname`
 - **Recommended topology:** terminate TLS on a reverse proxy (`:443`) and let
-  the app listen on an internal high port (e.g. `8080`) fixed via `PORT`.
+  the app listen on an internal high port (e.g. `8080`).
 
 ## Data & migrations
 
@@ -95,15 +95,15 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 
 | Command | What it does |
 |:--------|:-------------|
-| `os environments list` / `create` / `switch` | Manage cloud environments (prod/staging/dev) |
+| `os environments list` / `create` / `switch` | Manage cloud environments |
 | `os environments use-runtime <url> --token <key>` | Deploy to a self-hosted runtime instead: the key (one it issued) is tried first (`--no-verify` skips), then kept in `~/.objectstack/cloud.json` (0600) across cloud login/logout. `--forget` or `os environments switch` targets the cloud again |
-| `os cloud login` / `logout` / `whoami` | Cloud auth subcommands (these three only — there are no `os cloud logs/metrics/status`) |
+| `os cloud login` / `logout` / `whoami` | Cloud auth subcommands (there are no `os cloud logs/metrics/status`) |
 | `os deploy` (or `npm run deploy`, or `d` in `os dev`) | See an edit on your org's ObjectOS Cloud environment: build, publish `<manifest.version>-dev.<timestamp>`, install, wait until served. Environment: `--env <id>`, else the one `os environments switch` recorded (kept across `os cloud login`), else your organization's only one. `--no-wait`; `--wait-timeout <seconds>` (600). A `use-runtime` target: below |
 | `os package publish [dist/objectstack.json] [--env … --install --visibility org]` | Upload the compiled artifact as a versioned package to the cloud catalog (ADR-0008 P3). Listing file, README, review and every screen the customer's administrator meets: [Marketplace handbook](https://objectstack.ai/docs/deployment/marketplace-handbook) |
 | `os package install <manifest-id │ ./dist/objectstack.json> [--version │ -u/--url]` | Install a package into a **running** runtime. Catalog mode (by manifest id) or air-gapped local-artifact mode. Auths as a **target runtime** user (`-t/--token` or `--email/--password`; env `OS_RUNTIME_TOKEN` or `OS_RUNTIME_EMAIL`/`OS_RUNTIME_PASSWORD`), not the cloud login. No `-u`: the `use-runtime` runtime and, with no `-t`/`--email`, its key; else `http://localhost:3000` |
 | `os mcp connect` | Register the cloud environment's MCP server (picked as `os deploy` picks it) with Claude Code (`claude mcp add`); `--url <base>` for a self-hosted or local server (named `objectstack`); `--name`; `--print` runs nothing (other clients). Stores no token: the client runs the server's own OAuth |
 
-**`os deploy` exit 1, cloud:** a refusal before any write publishes nothing: log in (`os cloud login`), pick an environment (`--env`; none: create one in the ObjectOS Cloud console), or fix the local build or `manifest.version`. `could not build …: <reason>`: the environment's build failed, it keeps serving the previous one; fix and deploy again. `Timed out after …`: the install is recorded and a failing build reads as pending for minutes; deploy again with a longer `--wait-timeout`, or see the build in the ObjectOS Cloud console.
+**`os deploy` exit 1, cloud:** a refusal before any write publishes nothing: log in (`os cloud login`), pick an environment (`--env`; none: create one in the ObjectOS Cloud console), or fix the local build or `manifest.version`; on `429 RATE_LIMIT_EXCEEDED` (installs per environment, default 5 at once then 6 a minute; a publish alone, per organization, 10 then 10), deploy again after the `Retry-After` seconds the message names; on `413` (a publish over the default 16 MiB), trim seed data or inline documents. `could not build …: <reason>`: the environment's build failed, it keeps serving the previous one. `Timed out after …`: the install is recorded and a failing build reads as pending for minutes; deploy again with a longer `--wait-timeout`, or see the build in the ObjectOS Cloud console.
 
 **A `use-runtime` target** (no `--env`) asks for no cloud login: build, dry-run plan, install, live on `hotLoaded`. Exit 1: a failed build; a dry run refused, unserved (no install-local) or ignored (an older runtime installed: upgrade it); an install refusal (rerun with the `--confirm-access-upgrade` / `--confirm-upgrade <token>` it printed, or `--confirm-global-uniques` if its installation-wide `unique` constraints are meant platform-wide, else set them `unique: 'organization'`); installed but not loaded (live after a restart).
 
@@ -129,7 +129,7 @@ as) is refused at boot until its sender ships.
 
 ## Shipping a plugin
 
-Authoring stops at `kernel.use(plugin)`; these three make it distributable.
+Authoring stops at `kernel.use(plugin)`; these make it distributable.
 `manifest.type: 'plugin'` is what marks the package as one.
 
 | Command | What it does |
@@ -176,11 +176,9 @@ that boots a kernel directly:
 
 ## HTTP Layer (Hono)
 
-Two packages exist:
-
 | Package | Export | Use When |
 |:--------|:-------|:---------|
-| `@objectstack/hono` | `createHonoApp({ kernel, prefix })` | You own the server: embed ObjectStack routes in your own Hono app / deploy target. |
+| `@objectstack/hono` | `createHonoApp({ kernel, prefix })` | You own the server: embed ObjectStack routes in your own Hono app. |
 | `@objectstack/plugin-hono-server` | `HonoServerPlugin` | ObjectStack owns the server: a kernel plugin that hosts the Hono app and opens the listening socket. |
 
 To integrate another framework, mount the Hono app (a web-standard `fetch`
@@ -194,7 +192,7 @@ boot, the refusal names both values.
 
 | Target | Driver | HTTP layer | Notes |
 |:-------|:-------|:-----------|:------|
-| Node.js server | `driver-sql` (`pg` / `mysql` / `better-sqlite3`) | `plugin-hono-server` / `@objectstack/hono` | Default — works anywhere Node runs |
+| Node.js server | `driver-sql` | `plugin-hono-server` / `@objectstack/hono` | Default |
 | Edge (Cloudflare Workers, Vercel Edge) | `driver-turso` (**cloud / EE only**) | `@objectstack/hono` | Cold-start friendly; LiteKernel only |
 | Serverless (Lambda, Vercel functions) | `driver-sql` (`pg` with pooler) / `driver-mongodb` | `@objectstack/hono` | Mind cold-start: prefer LiteKernel |
 | Browser / WebContainer | `driver-sqlite-wasm` | none (in-process) | Playground, demos |
@@ -218,6 +216,6 @@ boot, the refusal names both values.
 | Migrations apply locally but not in cloud | `env` scoping on the dataset excludes the target environment |
 | Adapter 404s on auto-generated routes | `enable.apiEnabled: false` on the object, or missing `os build` |
 | LiteKernel test passes, ObjectKernel boot fails | Test missed a plugin the CLI auto-registers — compare your test's `use()` list against the `os dev` boot log |
-| Hot reload misses new objects | Barrel `src/objects/index.ts` not re-exporting — check the file |
+| Hot reload misses new objects | Barrel `src/objects/index.ts` not re-exporting |
 | Login works but **Setup / Studio missing** | The logged-in user isn't a platform admin. Setup/Studio are gated by `setup.access` / `studio.access` on `admin_full_access`, auto-granted only to the first registered **human** (`bootstrapPlatformAdmin`). The `usr_system` seed identity is skipped, so it can't steal the grant. Either sign up first (`--seed-admin`/`--fresh` does this) or check `sys_user_permission_set` for a cross-tenant (`organization_id = NULL`) `admin_full_access` link on your user. Don't edit nav code first. |
 | The official image exits at start naming `OS_DATABASE_URL` / `OS_AUTH_SECRET` / `OS_SECRET_KEY` | The image presets `OS_DEPLOYMENT_DURABILITY_CHECK_ENABLED=true`: with any of the three unset, `os start` exits 1 before it writes a database file or a secret. Set the named ones on the run command. Upgrading a container that ran on the image's defaults? **Keep its generated values**, read from the old container's `/home/node/.objectstack` (`docker exec <container> cat <file>`, or its volume): `OS_AUTH_SECRET` is the contents of `auth-secret`, `OS_SECRET_KEY` the contents of `dev-crypto-key`, and the data is `data/objectstack.db` (`OS_DATABASE_URL=file:…` on the kept volume, or migrate it). Fresh values leave every saved credential unreadable and sign everyone out. |
