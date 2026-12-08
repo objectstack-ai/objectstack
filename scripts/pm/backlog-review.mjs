@@ -34,15 +34,21 @@
  *
  * ## The exclusions — close-cards' own, imported, printed by count and reason
  *
- * A card is left out when any of these holds, and the FIRST one met is the reason it is counted under:
+ * A card is left out when any of these holds, judged in this order (`EXCLUSION_REASONS`'s), and the FIRST one met is
+ * the reason it is counted under:
  *
  *   1. it carries an assignee, `pm:dispatched`, `pm:retriage` (a summons is outstanding), `needs-user-decision` (the
  *      maintainer's) or a parent label (`pm:epic`, `tracking`: a parent of work, not a leaf);
  *   2. the newest `Claim:` on its thread is not followed by a `Release:` (`card-pick.mjs`'s `ownershipOf`);
  *   3. it is in a KEPT CLASS — `close-cards.mjs`'s `KEPT_CLASSES`, judged by its `keepReasons` with the two extra
  *      reads its `readKeepSignals` owes (the label events behind a grade, the sub-issue parent). ⛔ Never re-spelled
- *      here: a class close-cards adds is a class this review excludes, under its own name, on the next run;
- *   4. an open pull request references it (close-cards' `prReferences`, `pm:mailbox` PRs not counted).
+ *      here: a class close-cards adds is a class this review excludes, under its own name, on the next run. The body
+ *      and thread are judged before the two reads are bought, so a card in two kept classes counts under the first
+ *      class the reads made so far show;
+ *   4. an open pull request references it (close-cards' `prReferences`, `pm:mailbox` PRs not counted);
+ *   5. it was REOPENED after a lean close: a `reopened` event on its timeline at or after its newest `Closed-as:`
+ *      comment (or, with none, while it carries `lean-close`). R1's safeguard is that the maintainer can reopen; a
+ *      reopen is his override, so the same evidence never lists the card again.
  *
  * ## The signals — one row per candidate
  *
@@ -56,10 +62,13 @@
  *   - the paused or retired line it is on, read from the triage seat post's `Paused lines` block (below).
  *
  * A candidate whose signal is machine evidence carries the close class it points at, one of close-cards'
- * `LEAN_CLOSE_CLASSES` (the self-test checks the import): `delivered` (a merged PR binds it with a closing keyword),
- * `premise-gone` (its parent or a `Restart-when:` target closed `not_planned`, or every path its body names is absent)
- * and `paused-line`. Those cards are listed first. ⚠ Evidence is what triage closes ON, after reading it — a path
- * check is a string match against the tree, and the closing comment names what was read.
+ * `LEAN_CLOSE_CLASSES` (the self-test checks the import), and the ground it rests on: `delivered` (a merged PR binds it
+ * with a closing keyword), `premise-gone` (its parent or a `Restart-when:` target closed `not_planned`, or every path
+ * its body names is absent) and `paused-line` (a FLEET-sourced card on a paused line, R3: a seat signature opens its
+ * body or the fleet bot filed it, and its `Source:` is not `maintainer` or `topic`). Those cards are listed first.
+ * ⚠ Evidence is what triage closes ON, after reading it. The path ground is a string match against the tree, so every
+ * row resting on it says so; and a body that names a path as one to add or create (`CREATE_WORDS` near it) voids the
+ * path ground — that file is absent because the work is not done, not because the premise is gone.
  *
  * ## The `Paused lines` block — triage's write on its seat post; this file only reads it
  *
@@ -106,6 +115,7 @@ import { readFileSync } from 'node:fs';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import { ownershipOf } from './card-pick.mjs';
+import { FLEET_BOT_LOGIN } from './check-handover.mjs';
 import {
   DECISION_INBOX_LABEL,
   DEFAULT_SWEEP_REPO,
@@ -115,7 +125,7 @@ import {
   partOfTargets,
   readSignatureLine,
 } from './check-half-states.mjs';
-import { KEPT_CLASSES, LEAN_CLOSE_CLASSES, keepReasons, prReferences, readKeepSignals, readTimeline } from './close-cards.mjs';
+import { KEPT_CLASSES, LEAN_CLOSE_CLASSES, LEAN_CLOSE_LABEL, keepReasons, prReferences, readClosedAs, readKeepSignals, readTimeline } from './close-cards.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 
 export const EXIT_OK = 0;
@@ -141,6 +151,12 @@ export const EVIDENCE_CLASSES = Object.freeze({ delivered: 'delivered', premiseG
 /** The evidence classes close-cards' `LEAN_CLOSE_CLASSES` no longer carries — empty, or the import moved under this file. Pure. */
 export const evidenceClassesOffList = () => Object.values(EVIDENCE_CLASSES).filter((cls) => !LEAN_CLOSE_CLASSES.includes(cls));
 
+/** Words that mark a named path as one the card asks to add or create (header: the signals). */
+export const CREATE_WORDS = /\b(?:new|add(?:s|ed|ing)?|creat(?:e|es|ed|ing)|introduc(?:e|es|ed|ing))\b|新建|新增|加/iu;
+const CHANGE_LINE = /^\s*(?:[-*+>]\s+|#{1,6}\s+)?[*_]*(?:(?:what to change|proposed (?:fix|change)|the fix|fix)\b|改法|改动)/iu;
+export const PATH_CAUTION = 'a string match on the paths the body names: open each, and read the card, before closing';
+export const REOPENED_REASON = "reopened after a lean close (the maintainer's override, R1)";
+
 /** The exclusion reasons, in the order they are judged and printed. The kept classes come from close-cards. */
 export const EXCLUSION_REASONS = Object.freeze([
   'graded above p2 as well',
@@ -152,6 +168,7 @@ export const EXCLUSION_REASONS = Object.freeze([
   'claimed (a Claim: not followed by a Release:)',
   ...KEPT_CLASSES.map((cls) => `kept: ${cls}`),
   'an open PR references it',
+  REOPENED_REASON,
 ]);
 
 const DAY_MS = 86_400_000;
@@ -257,6 +274,40 @@ export function judgePaths(named, repo, trees) {
   return out;
 }
 
+/**
+ * The named paths the body asks to add or create: a `CREATE_WORDS` word within 80 characters before or 40 after the
+ * path on its line (the path itself not read), or anywhere on a "What to change"-style line. Pure.
+ */
+export function createIntentPaths(body, paths) {
+  const hits = new Set();
+  for (const line of String(body ?? '').split(/\r?\n/u)) {
+    for (const p of paths) {
+      for (let at = line.indexOf(p); at >= 0; at = line.indexOf(p, at + 1)) {
+        const around = `${line.slice(Math.max(0, at - 80), at)} ${line.slice(at + p.length, at + p.length + 40)}`;
+        if (CREATE_WORDS.test(around) || (CHANGE_LINE.test(line) && CREATE_WORDS.test(line.split(p).join(' ')))) hits.add(p);
+      }
+    }
+  }
+  return paths.filter((p) => hits.has(p));
+}
+
+/** Is a card fleet-sourced (R3's fleet leaf card): filed by a fleet seat (signature or the fleet bot), `Source:` not `maintainer`/`topic`? Pure. */
+export const isFleetSourced = (card, source) =>
+  (readSignatureLine(card?.body) !== null || card?.user?.login === FLEET_BOT_LOGIN) && !/^(?:maintainer|topic)\b/iu.test(source ?? '');
+
+/**
+ * The reopen that overrides a lean close (header: exclusion 5): the newest `reopened` timeline event at or after the
+ * newest `Closed-as:` comment, or any when there is none but the card carries `lean-close`; `"LOGIN reopened it DATE"`
+ * or null. Pure.
+ */
+export function reopenAfterLeanClose(card, comments, events) {
+  const closes = (comments ?? []).filter((c) => readClosedAs(c?.body).ok).map((c) => Date.parse(c?.created_at ?? '') || -Infinity);
+  if (closes.length === 0 && !labelNames(card ?? {}).includes(LEAN_CLOSE_LABEL)) return null;
+  const since = closes.length ? Math.max(...closes) : -Infinity;
+  const ev = (events ?? []).filter((e) => e?.event === 'reopened' && !(Date.parse(e?.created_at ?? '') < since)).at(-1);
+  return ev ? `${ev.actor?.login ?? 'someone'} reopened it ${String(ev.created_at ?? '').slice(0, 10) || '(no date)'}` : null;
+}
+
 /** Was this comment written by a triage seat (its first line is a `triage` lane signature)? Pure. */
 export const isTriageComment = (comment) => readSignatureLine(comment?.body)?.lane === TRIAGE_LANE;
 
@@ -345,18 +396,21 @@ export function pausedLineOf(card, parentKey, paused) {
 }
 
 /**
- * The close class the signals point at, or null: `delivered` over `premise-gone` over `paused-line`, so the comment
- * names the strongest evidence. Pure.
+ * The close class the signals point at and the ground it rests on, `{ cls, ground }`, or null: `delivered` over
+ * `premise-gone` over `paused-line`, so the comment names the strongest evidence. A path named as one to create voids
+ * the path ground; a card not fleet-sourced is never `paused-line` (R3). Pure.
  */
-export function evidenceOf(signals) {
-  if (signals.mergedPrs.some((p) => p.relation === 'closes')) return EVIDENCE_CLASSES.delivered;
-  const goneParent = signals.parent?.notPlanned === true;
-  const goneRestart = signals.restartWhen?.targets?.some((t) => t.state === 'closed' && t.reason === 'not_planned');
-  const gonePaths = signals.paths.named.length > 0 && signals.paths.absent.length === signals.paths.named.length;
-  if (goneParent || goneRestart || gonePaths) return EVIDENCE_CLASSES.premiseGone;
-  if (signals.pausedLine) return EVIDENCE_CLASSES.pausedLine;
+export function judgeEvidence(signals) {
+  if (signals.mergedPrs.some((p) => p.relation === 'closes')) return { cls: EVIDENCE_CLASSES.delivered, ground: 'a merged PR closes it' };
+  const gone = (ground) => ({ cls: EVIDENCE_CLASSES.premiseGone, ground });
+  if (signals.parent?.notPlanned === true) return gone('its parent closed not_planned');
+  if (signals.restartWhen?.targets?.some((t) => t.state === 'closed' && t.reason === 'not_planned')) return gone('a Restart-when: target closed not_planned');
+  const { named, absent, created = [] } = signals.paths;
+  if (named.length > 0 && absent.length === named.length && created.length === 0) return gone(`every named path is absent — ${PATH_CAUTION}`);
+  if (signals.pausedLine && signals.fleetSourced === true) return { cls: EVIDENCE_CLASSES.pausedLine, ground: 'a fleet card on a paused line' };
   return null;
 }
+export const evidenceOf = (signals) => judgeEvidence(signals)?.cls ?? null;
 
 /** The label-only exclusion reason, or null. Pure. */
 export function labelExclusion(card) {
@@ -494,11 +548,6 @@ export async function reviewRepo({ repo, nowMs, get, paused, trees }) {
       unjudged.push({ card, why: `its timeline could not be read in full (${timeline.reason}${timeline.res?.error ? `: ${timeline.res.error}` : ''})` });
       continue;
     }
-    const prs = prReferences(timeline.events);
-    if (prs.open.length > 0) {
-      exclude('an open PR references it', prs.open.map((n) => `#${n}`).join(', '));
-      continue;
-    }
     reads.keepSignals += 1;
     const signals = await readKeepSignals(call, `/repos/${repo}/issues/${card.number}`, { card, thread: comments, ref });
     if (!signals.ok) {
@@ -510,6 +559,16 @@ export async function reviewRepo({ repo, nowMs, get, paused, trees }) {
       exclude(`kept: ${kept[0].cls}`, kept.map((k) => `${k.cls}: ${k.detail}`).join('; '));
       continue;
     }
+    const prs = prReferences(timeline.events);
+    if (prs.open.length > 0) {
+      exclude('an open PR references it', prs.open.map((n) => `#${n}`).join(', '));
+      continue;
+    }
+    const reopen = reopenAfterLeanClose(card, comments, timeline.events);
+    if (reopen) {
+      exclude(REOPENED_REASON, reopen);
+      continue;
+    }
 
     const parent = signals.parent;
     const parentKey = parent && Number.isInteger(parent.number) ? `${repoOfRow(parent, repo)}#${parent.number}` : null;
@@ -517,6 +576,8 @@ export async function reviewRepo({ repo, nowMs, get, paused, trees }) {
     const restartTargets = restartLine ? cardRefs(restartLine, repo).map(readTarget) : [];
     for (const t of restartTargets) if (t.state === 'unread') gaps.push(`${ref}'s Restart-when: target ${t.key} could not be read (${t.error ?? 'no detail'})`);
     const paths = tree.ok ? judgePaths(namedPaths(card.body, tree.index.top), repo, trees) : { named: [], absent: [], moved: [], elsewhere: [], judged: false };
+    paths.created = createIntentPaths(card.body, paths.named);
+    const sg = sourceAndGate(card.body);
     const line = pausedLineOf(card, parentKey, paused);
     const row = {
       card,
@@ -531,11 +592,14 @@ export async function reviewRepo({ repo, nowMs, get, paused, trees }) {
         mergedPrs: mergedBindingPrs(timeline.events, repo, card.number),
         paths,
         ifNeverDone: newestKeyed(card.body, comments, 'If-never-done'),
-        ...sourceAndGate(card.body),
+        ...sg,
+        fleetSourced: isFleetSourced(card, sg.source),
         pausedLine: line ? { name: line.name, status: line.status } : null,
       },
     };
-    row.evidence = evidenceOf(row.signals);
+    const ev = judgeEvidence(row.signals);
+    row.evidence = ev?.cls ?? null;
+    row.evidenceGround = ev?.ground ?? null;
     candidates.push(row);
   }
   candidates.sort((a, b) => (a.evidence ? 0 : 1) - (b.evidence ? 0 : 1) || (b.idleDays ?? 0) - (a.idleDays ?? 0) || a.card.number - b.card.number);
@@ -603,10 +667,10 @@ export function signalText(row) {
   if (s.restartWhen) parts.push(`Restart-when: ${s.restartWhen.targets.length ? s.restartWhen.targets.map((t) => `${t.key} ${t.state}${t.reason ? `/${t.reason}` : ''}`).join(', ') : `(no card named: ${s.restartWhen.line})`}`);
   parts.push(s.mergedPrs.length ? `merged PR ${s.mergedPrs.map((p) => `#${p.number} (${p.relation})`).join(', ')}` : 'no merged PR binds it');
   if (!s.paths.judged) parts.push('paths unread');
-  else if (s.paths.named.length) parts.push(`paths ${s.paths.named.length} named, ${s.paths.absent.length} absent${s.paths.absent.length ? ` (${s.paths.absent.map((p) => `\`${p}\``).join(', ')})` : ''}${s.paths.moved.length ? `, ${s.paths.moved.length} moved (${s.paths.moved.map((m) => `\`${m.path}\` → \`${m.now[0]}\``).join(', ')})` : ''}${s.paths.elsewhere.length ? `, ${s.paths.elsewhere.length} only in the other repository` : ''}`);
+  else if (s.paths.named.length) parts.push(`paths ${s.paths.named.length} named, ${s.paths.absent.length} absent${s.paths.absent.length ? ` (${s.paths.absent.map((p) => `\`${p}\``).join(', ')})` : ''}${s.paths.moved.length ? `, ${s.paths.moved.length} moved (${s.paths.moved.map((m) => `\`${m.path}\` → \`${m.now[0]}\``).join(', ')})` : ''}${s.paths.elsewhere.length ? `, ${s.paths.elsewhere.length} only in the other repository` : ''}${s.paths.created?.length ? `, ${s.paths.created.length} named as to be created (not evidence)` : ''}`);
   else parts.push('no path named');
   parts.push(`If-never-done: ${s.ifNeverDone ?? 'absent'}`);
-  parts.push(`Source: ${s.source ?? 'none'} · gate ${s.gate ?? 'none'}`);
+  parts.push(`Source: ${s.source ?? 'none'} (${s.fleetSourced ? 'fleet' : 'not fleet'}) · gate ${s.gate ?? 'none'}`);
   parts.push(s.pausedLine ? `on paused line ${s.pausedLine.name} (${s.pausedLine.status})` : 'no paused line');
   return parts.join(' · ');
 }
@@ -644,7 +708,7 @@ export function renderText(r) {
     const ev = x.candidates.filter((c) => c.evidence);
     L.push(`candidates: ${x.candidates.length} — ${ev.length} with machine evidence (listed first, with the close class it points at)`);
     for (const c of x.candidates) {
-      L.push(`  #${c.card.number} · ${c.grade} · ${areaOf(c.card)} · age ${c.ageDays}d · idle ${c.idleDays ?? '?'}d${c.idleByComment ? '' : ' (no comment but triage\'s)'}${c.evidence ? ` · evidence: ${c.evidence}` : ''} — ${title(c.card)}`);
+      L.push(`  #${c.card.number} · ${c.grade} · ${areaOf(c.card)} · age ${c.ageDays}d · idle ${c.idleDays ?? '?'}d${c.idleByComment ? '' : ' (no comment but triage\'s)'}${c.evidence ? ` · evidence: ${c.evidence} (${c.evidenceGround})` : ''} — ${title(c.card)}`);
       L.push(`      ${signalText(c)}`);
     }
   }
@@ -657,7 +721,7 @@ export function renderText(r) {
 }
 
 export function renderJson(r) {
-  const card = (c) => ({ number: c.card.number, title: c.card.title ?? '', grade: c.grade, area: areaOf(c.card), age_days: c.ageDays, idle_days: c.idleDays, idle_by_comment: c.idleByComment, evidence: c.evidence, signals: c.signals });
+  const card = (c) => ({ number: c.card.number, title: c.card.title ?? '', grade: c.grade, area: areaOf(c.card), age_days: c.ageDays, idle_days: c.idleDays, idle_by_comment: c.idleByComment, evidence: c.evidence, evidence_ground: c.evidenceGround, signals: c.signals });
   return {
     repos: r.repos,
     at: new Date(r.nowMs).toISOString(),
@@ -849,9 +913,9 @@ export const DUTIES_PHRASES = Object.freeze([
 const SELF_TEST_BATTERIES = Object.freeze({
   "the imports and the rule text: close-cards' classes are read, never re-spelled, and the duty names this file": 6,
   'the population: every open p3, and a p2 only when nobody but triage touched it for the idle window': 7,
-  'the exclusions: the first reason met, counted and named, the kept classes from close-cards': 16,
+  'the exclusions: the first reason met, counted and named, the kept classes from close-cards': 21,
   'the signals: parent, Restart-when, merged PRs, paths, If-never-done, Source and gate': 14,
-  'evidence: the close class each machine signal points at, listed first': 8,
+  'evidence: the close class each machine signal points at, listed first': 13,
   'the Paused lines block: read from live triage posts, matched by label or epic, a malformed item named': 11,
   'the count check and the gaps: INCOMPLETE, never clean; one unreadable repository is a gap, all is a prerequisite': 11,
   'the CLI: usage, exits, text and JSON': 11,
@@ -984,6 +1048,19 @@ export async function selfTest() {
     t('⭐ an open PR referencing it excludes; a pm:mailbox PR does not', [reasonOf(r, openPr), reasonOf(r, mailbox)], ['an open PR references it', 'CANDIDATE']);
     const bodyKept = await one([card(['priority:p3'], { body: 'Source: maintainer — 「做」' })]);
     t('a kept class the body or thread shows is judged before the timeline and keep reads are bought', [bodyKept.excluded[0]?.reason, bodyKept.reads.timelines, bodyKept.reads.keepSignals], ['kept: maintainer-source', 0, 0]);
+    const closedAs = { body: `${TRIAGE}\n\nClosed-as: paused-line · Reopen-when: Starter resumes`, created_at: ago(10) };
+    const reopened = { event: 'reopened', actor: HUMAN, created_at: ago(5) };
+    const [ro, roLabel, halfClose, oldReopen, prAndHand] = [card(['priority:p3']), card(['priority:p3', 'lean-close']), card(['priority:p3']), card(['priority:p3']), card(['priority:p3'])];
+    const r2 = await one([ro, roLabel, halfClose, oldReopen, prAndHand], {
+      comments: { [ro.number]: [closedAs], [halfClose.number]: [closedAs], [oldReopen.number]: [closedAs] },
+      timeline: { [ro.number]: [{ event: 'closed', created_at: ago(10) }, reopened], [roLabel.number]: [reopened], [oldReopen.number]: [{ ...reopened, created_at: ago(20) }], [prAndHand.number]: [xref(503)] },
+      events: { [prAndHand.number]: [{ event: 'labeled', label: { name: 'priority:p3' }, actor: HUMAN, created_at: ago(50) }] },
+    });
+    t('⭐ a card reopened after its Closed-as: comment is excluded under its own reason, naming who reopened it', [reasonOf(r2, ro), r2.excluded.find((e) => e.card.number === ro.number)?.detail], [REOPENED_REASON, `someone reopened it ${ago(5).slice(0, 10)}`]);
+    t('⭐ a reopened card still carrying `lean-close` is excluded the same way', reasonOf(r2, roLabel), REOPENED_REASON);
+    t('a Closed-as: comment with no reopen after it (a half-written close) is not a reopen', [reasonOf(r2, halfClose), reasonOf(r2, oldReopen)], ['CANDIDATE', 'CANDIDATE']);
+    t('⭐ the order printed is the order judged: a kept class from the paid reads counts before an open PR', reasonOf(r2, prAndHand), 'kept: hand-set-grade');
+    t('reopenAfterLeanClose: no Closed-as: comment and no lean-close label is never a reopen', reopenAfterLeanClose(card(['priority:p3']), [], [reopened]), null);
     const groups = exclusionGroups(r);
     t('the groups are printed in the declared order with their cards', [groups[0].reason, groups[0].refs, groups.reduce((s, g) => s + g.refs.length, 0)], ['assigned', [`#${assigned.number}`], r.excluded.length]);
   }
@@ -1034,10 +1111,14 @@ export async function selfTest() {
     const halfPaths = card(['priority:p3'], { body: `${LANE}\n\nscripts/pm/gone.mjs and scripts/pm/close-cards.mjs` });
     const elsewhere = card(['priority:p3'], { body: `${LANE}\n\ndocs/cloud-only.md` });
     const pausedCard = card(['priority:p3', 'area:devedition']);
+    const pausedOutside = card(['priority:p3', 'area:devedition'], { user: HUMAN, body: 'Filed from outside the fleet.' });
+    const pausedTopic = card(['priority:p3', 'area:devedition'], { body: `${LANE}\n\nSource: topic #5155` });
+    const createCard = card(['priority:p3'], { body: `${LANE}\n\nWhat to change: \`scripts/pm/fresh-tool.mjs\`, a wrapper that reads the board and the seat posts, then prints a new summary.` });
+    const createZh = card(['priority:p3'], { body: `${LANE}\n\n新增 scripts/pm/fresh-zh.mjs,读座位贴。` });
     const merged = { event: 'cross-referenced', source: { issue: { number: 700, state: 'closed', pull_request: { merged_at: ago(2) }, body: `Closes #${delivered.number}`, repository_url: `https://api.github.com/repos/${OS}` } } };
     const seatPosts = [{ number: 39279, title: '[PM seat] triage@hotlong — 🟢 hotlong', body: '## Paused lines\n- Developer Edition · 「下线」 cloud#5155 · labels: `area:devedition` · retired' }];
     const res = await run({
-      [OS]: repoFx([plain, delivered, goneParent, goneRestart, gonePaths, halfPaths, elsewhere, pausedCard], {
+      [OS]: repoFx([plain, delivered, goneParent, goneRestart, gonePaths, halfPaths, elsewhere, pausedCard, pausedOutside, pausedTopic, createCard, createZh], {
         timeline: { [delivered.number]: [merged] },
         parents: { [goneParent.number]: { number: 71, state: 'closed', state_reason: 'not_planned' } },
         rows: { 70: { number: 70, state: 'closed', state_reason: 'not_planned' } },
@@ -1055,6 +1136,13 @@ export async function selfTest() {
     t('every named path absent is `premise-gone`; one of two absent is not evidence', [ev(gonePaths), ev(halfPaths)], ['premise-gone', null]);
     t('⭐ a path present in the other repository read is never absent', [ev(elsewhere), r.candidates.find((x) => x.card.number === elsewhere.number)?.signals.paths.elsewhere], [null, ['docs/cloud-only.md']]);
     t('⭐ a card on a paused line is `paused-line`', ev(pausedCard), 'paused-line');
+    t('⭐ R3 is fleet cards: one filed from outside the fleet, or Source: topic, on a paused line carries no mark', [ev(pausedOutside), ev(pausedTopic)], [null, null]);
+    const rowOf = (c) => r.candidates.find((x) => x.card.number === c.number);
+    t('⭐ a path the body asks to create is not premise-gone evidence, and the row says why', [ev(createCard), rowOf(createCard)?.signals.paths.created, signalText(rowOf(createCard)).includes('1 named as to be created (not evidence)')], [null, ['scripts/pm/fresh-tool.mjs'], true]);
+    t('…the same for 新增 near the path; a sentence naming a deleted file is still evidence', [ev(createZh), createIntentPaths('The check in scripts/pm/gone.mjs was deleted.', ['scripts/pm/gone.mjs'])], [null, []]);
+    const text = renderText(res);
+    t('⭐ a path-ground premise-gone row carries the string-match caution on the row itself', text.split('\n').some((l) => l.includes(`#${gonePaths.number} ·`) && l.includes(`evidence: premise-gone (every named path is absent — ${PATH_CAUTION})`)), true);
+    t('a platform-state ground carries no path caution', text.split('\n').some((l) => l.includes(`#${goneParent.number} ·`) && l.includes('evidence: premise-gone (its parent closed not_planned)')), true);
     t('the strongest evidence names the class: delivered over premise-gone over paused-line', evidenceOf({ mergedPrs: [{ relation: 'closes' }], parent: { notPlanned: true }, restartWhen: null, paths: { named: [], absent: [] }, pausedLine: { name: 'x' } }), 'delivered');
     const firstPlain = r.candidates.findIndex((c) => c.evidence === null);
     t('⭐ the evidence cards come first, then the plain cards with the longest idle first', [r.candidates.slice(0, firstPlain).length, r.candidates.slice(firstPlain).every((c) => c.evidence === null), r.candidates[firstPlain]?.card.number], [5, true, plain.number]);
