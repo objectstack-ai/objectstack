@@ -9,7 +9,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
-import { AutomationEngine } from './engine.js';
+import { AutomationEngine, IN_PROCESS_DISPATCH_CLAIM_TTL_MS } from './engine.js';
 import {
     InMemoryFlowDispatchStore,
     ObjectStoreFlowDispatchStore,
@@ -371,5 +371,109 @@ describe('the settle write rule: `succeeded` is ABSORBING (#14501 contract revie
         await engine.settleDispatch('k', 'succeeded');
         await engine.settleDispatch('k', 'failed');
         await expect(engine.readDispatch('k')).resolves.toMatchObject({ outcome: 'succeeded' });
+    });
+});
+
+describe("[#38905 item 2] the dispatch claims are one engine's own", () => {
+    const inProcessOnly = (warn: ReturnType<typeof vi.fn>) =>
+        warn.mock.calls.filter((c) => typeof c[0] === 'string' && (c[0] as string).includes('IN-PROCESS ONLY'));
+    const noReadSettle = (warn: ReturnType<typeof vi.fn>) =>
+        warn.mock.calls.filter((c) => typeof c[0] === 'string' && (c[0] as string).includes('has no read()/settle()'));
+
+    it('with no ledger, a key one engine claimed is free on another, and each says IN-PROCESS ONLY once on its own logger', async () => {
+        const a = testLogger();
+        const b = testLogger();
+        const engineA = new AutomationEngine(a.logger);
+        const engineB = new AutomationEngine(b.logger);
+
+        await expect(engineA.claim('k1')).resolves.toBe(true);
+        await expect(engineB.claim('k1')).resolves.toBe(true);
+        await expect(engineA.claim('k1')).resolves.toBe(false);
+        await expect(engineB.claim('k1')).resolves.toBe(false);
+        await expect(engineB.claim('k2')).resolves.toBe(true);
+
+        expect(inProcessOnly(a.warn)).toHaveLength(1);
+        expect(inProcessOnly(b.warn)).toHaveLength(1);
+    });
+
+    it('an outcome settled in-process on one engine is not read on another', async () => {
+        const engineA = new AutomationEngine(testLogger().logger);
+        const engineB = new AutomationEngine(testLogger().logger);
+        await engineA.claim('k1');
+        await engineA.settleDispatch('k1', 'succeeded');
+        // Settling a key this engine never claimed writes nothing.
+        await engineB.settleDispatch('k1', 'failed');
+
+        await expect(engineA.readDispatch('k1')).resolves.toMatchObject({ key: 'k1', outcome: 'succeeded' });
+        await expect(engineB.readDispatch('k1')).resolves.toBeNull();
+    });
+
+    it("a ledger attached to one engine is not another's, and a claim-only ledger is said once on each engine", async () => {
+        const store = new InMemoryFlowDispatchStore();
+        const a = testLogger();
+        const b = testLogger();
+        const engineA = new AutomationEngine(a.logger);
+        const engineB = new AutomationEngine(b.logger);
+        engineA.setFlowDispatchStore(store);
+
+        await expect(engineA.claim('k1')).resolves.toBe(true);
+        await expect(engineB.claim('k1')).resolves.toBe(true);
+        await expect(store.read('k1')).resolves.toMatchObject({ key: 'k1' });
+        await expect(store.read('k2')).resolves.toBeNull();
+        await engineB.claim('k2');
+        await expect(store.read('k2'), "engine B's claim never reaches A's ledger").resolves.toBeNull();
+        expect(inProcessOnly(a.warn)).toHaveLength(0);
+        expect(inProcessOnly(b.warn)).toHaveLength(1);
+
+        const c = testLogger();
+        const d = testLogger();
+        const engineC = new AutomationEngine(c.logger);
+        const engineD = new AutomationEngine(d.logger);
+        engineC.setFlowDispatchStore({ async claim() { return true; } });
+        engineD.setFlowDispatchStore({ async claim() { return true; } });
+        await engineC.readDispatch('k1');
+        await engineC.readDispatch('k2');
+        await engineD.readDispatch('k1');
+        expect(noReadSettle(c.warn)).toHaveLength(1);
+        expect(noReadSettle(d.warn)).toHaveLength(1);
+    });
+
+    it('a ledger attached in place of another takes every later claim', async () => {
+        const first = new InMemoryFlowDispatchStore();
+        const second = new InMemoryFlowDispatchStore();
+        const engine = new AutomationEngine(testLogger().logger);
+        engine.setFlowDispatchStore(first);
+        await engine.claim('k1');
+        engine.setFlowDispatchStore(second);
+
+        await expect(engine.claim('k1'), 'the replacing ledger never saw k1').resolves.toBe(true);
+        await engine.claim('k2');
+        await expect(first.read('k2')).resolves.toBeNull();
+        await expect(second.read('k2')).resolves.toMatchObject({ key: 'k2' });
+    });
+
+    it('an in-process claim expires after IN_PROCESS_DISPATCH_CLAIM_TTL_MS: the key claims again and reads unclaimed', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            const t0 = Date.parse('2026-12-01T00:00:00.000Z');
+            vi.setSystemTime(t0);
+            const engine = new AutomationEngine(testLogger().logger);
+            await expect(engine.claim('k1')).resolves.toBe(true);
+            await engine.claim('k2');
+            await engine.settleDispatch('k2', 'succeeded');
+
+            vi.setSystemTime(t0 + IN_PROCESS_DISPATCH_CLAIM_TTL_MS);
+            await expect(engine.claim('k1'), 'still held at exactly the TTL').resolves.toBe(false);
+            await expect(engine.readDispatch('k2')).resolves.toMatchObject({
+                claimedAt: new Date(t0).toISOString(),
+                outcome: 'succeeded',
+            });
+
+            vi.setSystemTime(t0 + IN_PROCESS_DISPATCH_CLAIM_TTL_MS + 1);
+            await expect(engine.readDispatch('k2'), 'a read prunes the expired claim').resolves.toBeNull();
+            await expect(engine.claim('k1'), 'an expired claim no longer dedups').resolves.toBe(true);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
