@@ -92,7 +92,7 @@ describe("objectstack#37677 — a repeater on span 'auto' takes the whole row", 
     expect(resolveColSpan({ ...asWidget, field: { type: 'json' } }, 3)).toBe(1);
   });
 
-  it('a raw object-field type (the form designer passes one) is wide on its name', () => {
+  it('a raw object-field type on FormField.type, with no stash, is wide on its name', () => {
     expect(resolveColSpan({ name: 'lines', type: 'repeater' } as FormField, 2)).toBe(2);
     // …through the declaration rule, not the type-only answer app-shell's
     // `richtextSurfaceParity` holds equal to plugin-detail's.
