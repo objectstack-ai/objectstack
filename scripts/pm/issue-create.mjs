@@ -85,13 +85,16 @@
  * `--label` set whose `area:*` labels are not exactly one of that table's is
  * refused as usage (exit 2), dry run included, naming the labels the table
  * lists: a retired or invented area (`area:auth`), or a second area. The
- * table is read on every run by `first-touch-sweep.mjs`'s own reader
- * (`northStarAreas`, `readNorthStarFile`), imported and ⛔ never copied, so
- * the sweep that lists such a card afterwards and this door that refuses it
- * at filing cannot disagree. No `area:*` at all passes: triage's first touch
- * sets it. Another board passes untouched — cloud keeps its own areas. A
- * table this checkout cannot read is PREREQUISITE NOT MET (exit 3), asked
- * only when an `area:*` label is present, never a refusal that passes.
+ * table is read, only when an `area:*` label is present, by
+ * `first-touch-sweep.mjs`'s own reader (`northStarAreas`,
+ * `readNorthStarFile`), imported and ⛔ never copied, so the sweep and this
+ * door read one area list. They differ in the exclusions: the sweep's
+ * `offListArea` skips a card carrying `tracking`, `status:parked`,
+ * `pm:seat`, a run-record label or `security`, and this door asks the rule
+ * of every label set, so the door is the stricter of the two. No `area:*`
+ * at all passes: triage's first touch sets it. Another board passes
+ * untouched — cloud keeps its own areas. A table this checkout cannot read
+ * is PREREQUISITE NOT MET (exit 3), never a refusal that passes.
  *
  * ## A retired lane alias is written as its lane
  *
@@ -120,7 +123,8 @@
  *   2   usage, or a refusal above.
  *   3   PREREQUISITE NOT MET — no token, the platform unreachable, the
  *       credential rate-limit exhausted, or the North Star area table
- *       unreadable while an `area:*` label was given. Nothing was created.
+ *       unreadable while an `area:*` label was given (a refusal of the
+ *       caller's own input beside it wins: exit 2). Nothing was created.
  *   4   created, and the READ-BACK DISAGREES. The number is printed.
  *   5   the platform refused (403 / 404 / 422 …). Its own sentence is printed.
  *   6   UNCONFIRMED — the dispatch was accepted and its run did not appear or

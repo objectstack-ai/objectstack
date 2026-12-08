@@ -54,8 +54,8 @@
  *
  * Report-only: ⛔ this file writes nothing. Each hit is a card triage owes a first touch this fire; the order of the
  * touches (newest first when the sweep clears, oldest first when it does not) is triage's, not this file's.
- * A row card that has an assignee prints it (`assigned …`): an assigned or claimed card is touched into
- * `pm:dispatched`, ⛔ never `pm:queue`, and the line is where the touch sees that.
+ * A ①–⑤ row card that has an assignee prints it (`assigned …`; the area-list row and the two backstops print none):
+ * an assigned or claimed card is touched into `pm:dispatched`, ⛔ never `pm:queue`, and the line is where the touch sees that.
  *
  * ## The area and type backstop — two more rows, daily, and NOT part of the verdict
  *
@@ -386,7 +386,7 @@ export async function sweep({ repo, nowMs, sinceMs = NaN, get, readNorthStar = r
 }
 
 /**
- * A row card's assignees, printed so the touch sees them: an assigned or claimed card is touched into
+ * A ①–⑤ row card's assignees, printed so the touch sees them: an assigned or claimed card is touched into
  * `pm:dispatched`, ⛔ never `pm:queue` (triage-duties.md; label-write refuses a parked state beside an assignee). Pure.
  */
 export const assignedNote = (issue) => {
