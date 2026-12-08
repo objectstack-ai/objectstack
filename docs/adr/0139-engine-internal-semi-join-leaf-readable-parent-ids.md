@@ -197,6 +197,62 @@ memoised across requests (the `getReadFilter` contract's own rule). An uncompose
 driver call that bypassed the seam) is refused by the driver as uncomposed: fail closed, never evaluated as "no
 restriction".
 
+> **Note (2026-12-08, [#38842](https://github.com/objectstack-ai/objectstack/issues/38842); contract review
+> [`7343336052`](https://github.com/objectstack-ai/objectstack/pull/39124#issuecomment-7343336052) of PR
+> [#39124](https://github.com/objectstack-ai/objectstack/pull/39124), N4) — D2 describes the leaf a read rule writes;
+> the engine builds two other leaves without asking the security service, and the capability bit has five readers.**
+> Four sentences of this record no longer describe `main` as they stand. No decision changes, and each is left as
+> written. They fall under two heads.
+>
+> **How a leaf is composed.** D2 above says "every `ReadableIds` leaf is replaced by its composed form", and composes
+> that form from `canReadObject` and `getReadFilter`. The [TL;DR](#tldr) says "ObjectQL composes the leaf from
+> `canReadObject`, `getReadFilter` and nothing else". Both hold for the leaf a read rule writes, `ReadableIds.of(P)`,
+> which is the leaf of D4's consumers and of D5's seventh: the executor boundary composes it from the security service's
+> two answers (`packages/objectql/src/engine-readable-ids-permission-formula.ts#readableIdsScopeOf`). On `main` the
+> engine builds two leaves that it does not compose that way.
+>
+> - **A planned leaf**: the nested-relation lowering's, `planReadScope`'s and the analytics dimension's (the note of
+>   2026-12-02 under D3, and the notes after it). The executor boundary asks the security service nothing about its
+>   parent (`packages/objectql/src/relation-semi-join.ts#isPlannedRelationLeaf`,
+>   `packages/objectql/src/engine-readable-ids-permission-formula.ts#composeReadableIdsChain`). Its scope is the final
+>   `where` of the related object's own read, planned as the caller. That read runs its whole pipeline up to the driver
+>   call, so the caller's grant on the related object is judged there, and the row scope the pipeline injects is in the
+>   `where` the leaf carries, beside the condition. At the boundary the leaf is composed with that scope. Where that
+>   scope is the deny sentinel it is `$in: []`. Where the outer read's driver options are not the planned read's own, a
+>   `$in` comparand becomes the ids the caller reads, under the cap, and an analytics dimension is declined
+>   (`packages/objectql/src/relation-semi-join.ts#plannedRelationLeafVerdict`).
+> - **The leaf of the closed-state line probe**
+>   ([ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md) D4). The
+>   engine composes it itself, with the master's closed predicate as its scope, and hands it to the driver directly, in
+>   an existence probe of the lines a write matches
+>   (`packages/objectql/src/closed-state-lock.ts#judgeClosedStatePredicateWrite`,
+>   `packages/objectql/src/closed-state-lock.ts#judgeClosedStateCascadeSet`). It does not pass the executor boundary,
+>   and the security service is asked nothing for it. The probe serves no row: its one answer is whether a row the write
+>   matches hangs under a closed master. D2's last sentence is untouched, because this leaf reaches the driver composed.
+>
+> **Who reads the capability bit.** The Status entry of 2026-11-17 says "The engine reads it for author-written
+> conditions only". The note of 2026-11-17 under D3's refusal bullet says that bullet "no longer holds for two
+> author-written conditions", and gives the engine's reading of the bit for those two alone. One function reads
+> `DriverCapabilities.readableIdsLeaf` (`packages/objectql/src/relation-semi-join.ts#driverCompilesReadableIdsLeaf`),
+> and on `main` the engine asks it in five places.
+>
+> - The two refusals those sentences name, each a 400 before any read:
+>   `packages/objectql/src/relation-filter-lowering.ts#relationReadDriverRefusal` and
+>   `packages/objectql/src/relation-group-join.ts#relationGroupDriverRefusal`.
+> - `packages/objectql/src/relation-semi-join.ts#relationSemiJoinServes`, which chooses between a planned leaf and the
+>   id read, and refuses nothing.
+> - `packages/objectql/src/engine-query-lowering.ts#planReadScope`, which refuses `INVALID_FILTER` / 400 before anything
+>   is planned or read (`packages/objectql/src/relation-semi-join.ts#readScopeDriverRefusal`). It scopes a column that
+>   is not a declared relation, for in-process code, so it is neither of the two author-written conditions.
+> - `packages/objectql/src/closed-state-lock.ts#lineProbeServes`, which chooses the line probe above. Where it answers
+>   no, a driver that does not declare the bit among the cases, the lock is answered from the write's own read of its
+>   matched rows, as ADR-0162 D4 says.
+>
+> So "for author-written conditions only" and "two" say too little: two of the five readers choose between two ways to
+> answer and refuse nothing, and a third refusal stands on the bit. What those sentences decide stands. The ⛔ is lifted
+> for this one bit and the engine's own readers of it, and D3's envelope for a leaf that reaches a refusing driver is
+> unchanged.
+
 ### D3 — Driver obligations: compile it, or refuse loudly — no capability bit
 
 - **`driver-sql`** (`packages/drivers/driver-sql/src/sql-driver.ts#SqlDriver`) compiles the composed leaf in its filter
@@ -283,6 +339,67 @@ restriction".
 > [#39077](https://github.com/objectstack-ai/objectstack/issues/39077)), whose column is the platform-stamped
 > `sys_comment.record_id`. That path has not landed: on `main` at `1e87dc17e8` only tests call the method. This note
 > records a use of the leaf and changes no decision, D1 to D6.
+
+> **Note (2026-12-08, [#38842](https://github.com/objectstack-ai/objectstack/issues/38842); contract review
+> [`7343336052`](https://github.com/objectstack-ai/objectstack/pull/39124#issuecomment-7343336052) of the note above,
+> N1) — "a second engine path" counts the paths that place the leaf as a `$in` comparand; a third path plans the same
+> leaf and places it elsewhere.** The note above names two callers of
+> `packages/objectql/src/relation-semi-join.ts#planRelationSemiJoinLeaf`. A third is older than `planReadScope`: the
+> analytics dimension through a lookup (`packages/objectql/src/relation-group-join.ts#planRelationGroups`), the second
+> of the two conditions the note of 2026-11-17 above names. It plans the related object's own `aggregate`, as the
+> caller, stopped at its driver call. Its leaf is no `$in` comparand: at the executor boundary it is handed to the
+> driver, composed, as the related side of a join
+> (`packages/objectql/src/relation-group-join.ts#relationGroupJoinsAtBoundary`). One rule answers the three at the
+> boundary (`packages/objectql/src/relation-semi-join.ts#plannedRelationLeafVerdict`). Where that rule answers the id
+> read, this path has no list to place: it declines the join, and its caller serves the dimension as it did before the
+> join existed. So the count in the note above holds with its qualifier, "for a `$in` comparand". Without the qualifier,
+> the engine plans this leaf on three paths. No decision changes.
+
+> **Note (2026-12-08, [#38842](https://github.com/objectstack-ai/objectstack/issues/38842); contract review
+> [`7343336052`](https://github.com/objectstack-ai/objectstack/pull/39124#issuecomment-7343336052) of the note above,
+> N2) — a refusal from the read of `target` is an outcome too.** The outcomes the note above lists read as complete, and
+> they are not. `planReadScope` reads `target` through the engine's own `find`, under the caller's context, whether that
+> read is planned or run. A refusal from it is the method's answer, as it is a nested-relation condition's
+> (`packages/objectql/src/relation-semi-join.ts#planRelationSemiJoinLeaf`). It is never turned into an empty comparand.
+> Those pinned:
+>
+> - `PERMISSION_DENIED` for a caller with no read on `target`, with nothing read, and for a `where` that names a field
+>   of `target` the caller cannot read
+>   (`packages/plugins/plugin-security/src/comment-read-scope-semi-join.integration.test.ts`: "a member with no read on
+>   the parent: the same answer as the two-step route — the parent read's own refusal, nothing read", and "a filter
+>   naming a field the caller cannot read is refused PERMISSION_DENIED — never answered empty");
+> - `OBJECT_NOT_FOUND` for a `target` that is not registered, as for `object`, and `INVALID_FILTER` / 400 for a `where`
+>   whose comparand the read's doors refuse (`packages/objectql/src/engine-read-scope-leaf.test.ts`: "a refusal from the
+>   target read is the answer: an unregistered target, a bad comparand, an unknown field", whose body holds the first
+>   two).
+>
+> The sentence "Its outcomes are a nested-relation condition's" in the note above covered these by reference. Each is
+> the refusal the two-step route's first read gives. No decision changes.
+
+> **Note (2026-12-08, [#38842](https://github.com/objectstack-ai/objectstack/issues/38842); contract review
+> [`7343336052`](https://github.com/objectstack-ai/objectstack/pull/39124#issuecomment-7343336052) of the note above,
+> N3) — placing a planned leaf under the context it was planned under is its caller's duty, and nothing enforces it; one
+> caller has landed.** The note above says of a planned leaf: "So its caller places it in a read under the context it
+> was planned under." That sentence states an obligation, and the engine does not check it. At the executor boundary a
+> planned leaf is matched to the outer read by driver options alone
+> (`packages/objectql/src/relation-semi-join.ts#sameReadDriverOptions`: the tenant scope, the transaction, the timezone,
+> and every other key that can change the rows a read returns). The caller of the outer read is not compared. So a leaf
+> placed in a read made as another user of the same tenant is composed with the scope of the user it was planned for,
+> and the id read it can fall back to runs as that user too. A planned leaf carries the planning caller's read scope of
+> `target`, and a read that places it is scoped by it, whoever makes that read.
+>
+> What bounds this. Only in-process code can hold a planned leaf: the planned scope is kept by the leaf object's
+> identity, in a map private to its module, so a copy of the leaf is not a planned leaf, and no request can spell one
+> (D1, and the note above). The duty is therefore an in-process caller's: plan the comparand inside the request that
+> places it, under that request's context, and keep it no longer. The nested-relation lowering and the analytics
+> dimension plan and place within one engine call, under one context, and so meet it by construction.
+>
+> One sentence of the note above no longer describes `main`: "That path has not landed: on `main` at `1e87dc17e8` only
+> tests call the method." The comment threads read has landed (PR
+> [#39135](https://github.com/objectstack-ai/objectstack/pull/39135)), and it is the method's one caller outside tests.
+> `packages/plugins/plugin-audit/src/comment-threads-query.ts#queryCommentThreads` plans the comparand once per request,
+> under the caller's context, places it in the thread read under that same context, and keeps nothing between requests.
+> It meets the duty. No decision changes.
 
 ### D4 — The six consumers emit one leaf per parent object, and no pre-scan
 
