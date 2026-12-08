@@ -2190,8 +2190,15 @@ export function registerAuthzMiddleware(
           let transferGrant: boolean | null = null;
           const hasTransferGrant = (): boolean => {
             if (transferGrant === null) {
+              // [#40216] A Modify All holder's by-id write of a row record
+              // access alone admitted (an `edit` share, the queue) is the
+              // write a member with that share makes: the transfer the bit
+              // implies does not reach it, an explicit `allowTransfer` does.
+              const callerTransfer = preImageFloorOpts?.modifyAllRecordAccess
+                ? this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate })
+                : this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate });
               transferGrant =
-                this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate }) &&
+                callerTransfer &&
                 (!delegatorSets || this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, delegatorSets, { isPrivate: secMeta.isPrivate }));
             }
             return transferGrant;
@@ -3396,7 +3403,16 @@ async function predicateWriteFloorRelief(
       JSON.stringify(await this.computeWriteCheckFilter(permissionSets, opCtx.object, opCtx.operation, opCtx.context));
   // [#40216] A Modify All holder's update beside an authored term: each matched
   // row is also asked whether record access alone admits it (step 5).
-  const holderAsks = asksModifyAllRecordAccess(this, rlsOperation, opCtx.object, opCtx.context, permissionSets, isPrivate);
+  // A change set that writes an ownership anchor (`owner_id`, `queue`) is a
+  // transfer or a move, which a member with an `edit` share or the queue makes
+  // only under an explicit `allowTransfer`: without one, record access admits
+  // no row of it for the holder (the transfer the bit implies does not reach
+  // such a row), and the holder's write keeps the composition as it stood.
+  const writtenRows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
+  const movesAnchor = writtenRows.some((r) => !!r && typeof r === 'object' && (writesOwner(r) || writesQueue(r)));
+  const holderAsks =
+    asksModifyAllRecordAccess(this, rlsOperation, opCtx.object, opCtx.context, permissionSets, isPrivate) &&
+    (!movesAnchor || this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate }));
   if (!layerMoves && !checkMoves && !holderAsks) return null;
   const admitted = await readUnlessRefused(() =>
     this.ql.find(opCtx.object, {

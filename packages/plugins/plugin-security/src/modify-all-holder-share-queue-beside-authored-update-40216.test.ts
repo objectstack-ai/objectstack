@@ -54,6 +54,8 @@ const QUEUER = 'usr_mah_queuer';
 const MODIFY_ALL = 'usr_mah_modify_all';
 const USERS = [OWNER, CREATOR, STRANGER, MANAGER, ORG_DEPTH, EDITOR, READER, QUEUER, MODIFY_ALL];
 const QUEUE = 'mah_support';
+/** A second queue, the target of a move. */
+const OTHER_QUEUE = 'mah_billing';
 
 /** `private`, owner column. */
 const SECRET = 'qa_mah_secret';
@@ -86,7 +88,11 @@ const CLOSED_DELETABLE = { name: `${SECRET}_closed_deletable`, object: SECRET, o
 const setWith = (name: string, extra: Record<string, unknown> = {}) =>
   PermissionSetSchema.parse({
     name,
-    objects: Object.fromEntries([SECRET, NOTICE, MEMO, GUARDED].map((o) => [o, { ...CRUD, ...extra }])),
+    objects: {
+      ...Object.fromEntries([SECRET, NOTICE, MEMO, GUARDED].map((o) => [o, { ...CRUD, ...extra }])),
+      // An owner change names a user: the reference check asks the caller's own read door.
+      sys_user: { allowRead: true, viewAllRecords: true },
+    },
     rowLevelSecurity: [...CLOSED_EDITABLE, GUARDED_POLICY, CLOSED_DELETABLE],
   });
 /** Ordinary CRUD: every refusal below is row-level, never the object bit. */
@@ -97,6 +103,10 @@ const LEAD = setWith('qa_mah_lead', { readScope: 'own_and_reports', writeScope: 
 const WIDE = setWith('qa_mah_wide', { readScope: 'org', writeScope: 'org' });
 /** Modify All Data on the probed objects. */
 const ADMIN = setWith('qa_mah_admin', { viewAllRecords: true, modifyAllRecords: true });
+/** Ordinary CRUD plus an explicit transfer grant. */
+const REP_TRANSFER = setWith('qa_mah_rep_transfer', { allowTransfer: true });
+/** Modify All plus an explicit transfer grant. */
+const ADMIN_TRANSFER = setWith('qa_mah_admin_transfer', { viewAllRecords: true, modifyAllRecords: true, allowTransfer: true });
 
 const SYSTEM = { isSystem: true, tenantId: ORG } as const;
 const SYS = { context: SYSTEM } as never;
@@ -180,7 +190,7 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(fixturePlugin());
     await kernel.use(new SecurityPlugin({
-      defaultPermissionSets: [...defaultPermissionSets, REP, LEAD, WIDE, ADMIN],
+      defaultPermissionSets: [...defaultPermissionSets, REP, LEAD, WIDE, ADMIN, REP_TRANSFER, ADMIN_TRANSFER],
       fallbackPermissionSet: 'member_default',
     }));
     await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
@@ -194,6 +204,7 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
       await ql.insert('sys_member', { user_id: userId, organization_id: ORG, role: 'member' }, SYS);
     }
     await ql.insert('sys_queue', { name: QUEUE, label: 'Support', organization_id: ORG }, SYS);
+    await ql.insert('sys_queue', { name: OTHER_QUEUE, label: 'Billing', organization_id: ORG }, SYS);
     for (const recipient of [QUEUER, MODIFY_ALL]) {
       await ql.insert('sys_queue_member', { queue: QUEUE, recipient_type: 'user', recipient_id: recipient, organization_id: ORG }, SYS);
     }
@@ -228,38 +239,14 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     ((await ql.findOne(object, { where: { id }, context: SYSTEM } as never)) as { name?: string } | null)?.name;
   const updateById = (object: string, id: string, data: Record<string, unknown>, context: unknown) =>
     outcomeOf(ql.update(object, data, { where: { id }, context } as never));
-  const explainUpdate = async (object: string, id: string, context: unknown) =>
-    (await security.explain({ object, operation: 'update', recordId: id }, context as never))?.record?.visible;
-
-  /** The row each record-access basis reaches, seeded for one object. */
-  const rowFor = async (object: string, who: string): Promise<string> => {
-    switch (who) {
-      case EDITOR: {
-        const id = await seed(object, STRANGER, STRANGER);
-        await share(object, id, EDITOR, 'edit');
-        return id;
-      }
-      case READER: {
-        const id = await seed(object, STRANGER, STRANGER);
-        await share(object, id, READER, 'read');
-        return id;
-      }
-      case QUEUER:
-        return seed(object, null, STRANGER, { queue: QUEUE });
-      case MODIFY_ALL:
-        return seed(object, OWNER, CREATOR);
-      default:
-        return seed(object, OWNER, CREATOR);
-    }
-  };
-
-
   const updateByFilter = (object: string, id: string, data: Record<string, unknown>, context: unknown) =>
     outcomeOf(ql.update(object, data, { where: { id: { $in: [id] } }, multi: true, context } as never));
   const deleteById = (object: string, id: string, context: unknown) =>
     outcomeOf(ql.delete(object, { where: { id }, context } as never));
   const deleteByFilter = (object: string, id: string, context: unknown) =>
     outcomeOf(ql.delete(object, { where: { id: { $in: [id] } }, multi: true, context } as never));
+  const ownerOf = async (object: string, id: string) =>
+    ((await ql.findOne(object, { where: { id }, context: SYSTEM } as never)) as { owner_id?: unknown } | null)?.owner_id;
   const exists = async (object: string, id: string) =>
     !!(await ql.findOne(object, { where: { id }, context: SYSTEM } as never));
   const explainOf = async (object: string, operation: 'update' | 'delete', id: string, context: unknown) =>
@@ -335,17 +322,80 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
 
   // A row the holder owns stays the owner term's, stand-in check included:
   // whether the holder may hand such a row to someone else is #40217's
-  // question, and this change leaves the answer where it was (refused unless
-  // the new row matches the policy), by id and by filter.
+  // question, and the answer stays where it was. The holder here holds an
+  // explicit transfer grant, so the ownership step admits the change and the
+  // refusal is the stand-in check's: the stored row is neither the holder's
+  // nor one the policy admits.
   for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
-    it(`${SECRET}: ${how}, the holder's own open row it did not create still meets the owner-term check on a transfer away (#40217 untouched)`, async () => {
+    it(`${SECRET}: ${how}, a holder with a transfer grant still cannot hand its own open row, which it did not create, to someone else`, async () => {
       const id = await seed(SECRET, MODIFY_ALL, CREATOR);
       await share(SECRET, id, MODIFY_ALL, 'edit');
-      expect(await write(SECRET, id, { name: 'kept mine' }, holder())).toEqual({ kind: 'landed' });
-      expect((await write(SECRET, id, { owner_id: STRANGER }, holder())).kind).toBe('refused');
-      expect(await nameOf(SECRET, id)).toBe('kept mine');
+      const context = member(MODIFY_ALL, ADMIN_TRANSFER.name);
+      expect(await write(SECRET, id, { name: 'kept mine' }, context)).toEqual({ kind: 'landed' });
+      const out = await write(SECRET, id, { owner_id: STRANGER }, context);
+      expect(out).toEqual({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403 });
+      expect(await ownerOf(SECRET, id), 'the owner stays').toBe(MODIFY_ALL);
     });
   }
+
+  // On a row an `edit` share or the queue admits, the holder changes its owner
+  // exactly as a member with the same share or queue membership does: refused
+  // without an explicit transfer grant, admitted with one.
+  describe('changing the owner of a row an edit share or the queue admits: the holder gets the member\'s answer', () => {
+    for (const object of OWNED) {
+      for (const [basis, plain] of [['edit share', EDITOR], ['queue', QUEUER]] as const) {
+        for (const [target, label] of [[OWNER, 'to someone else'], [null, 'to the writer itself']] as const) {
+          it(`${object}: by id, ${basis}, owner ${label}, no transfer grant: the same refusal for both`, async () => {
+            const plainRow = await basisRow(object, basis, plain);
+            const holderRow = await basisRow(object, basis, MODIFY_ALL);
+            const plainOut = await updateById(object, plainRow, { owner_id: target ?? plain, name: 'moved' }, member(plain, REP.name));
+            const holderOut = await updateById(object, holderRow, { owner_id: target ?? MODIFY_ALL, name: 'moved' }, holder());
+            if (basis === 'queue' && target === null) {
+              // Taking a queued row for oneself is a claim (ADR-0142 D4): both are admitted.
+              expect(plainOut).toEqual({ kind: 'landed' });
+              expect(holderOut).toEqual({ kind: 'landed' });
+              return;
+            }
+            expect(plainOut.kind).toBe('refused');
+            expect(holderOut).toEqual(plainOut);
+            expect(await nameOf(object, holderRow), 'the row stays').toBe(holderRow);
+          });
+        }
+
+        it(`${object}: by id, ${basis}, moved to another queue, no transfer grant: the same refusal for both`, async () => {
+          const plainRow = await basisRow(object, basis, plain);
+          const holderRow = await basisRow(object, basis, MODIFY_ALL);
+          const plainOut = await updateById(object, plainRow, { queue: OTHER_QUEUE }, member(plain, REP.name));
+          const holderOut = await updateById(object, holderRow, { queue: OTHER_QUEUE }, holder());
+          expect(plainOut.kind).toBe('refused');
+          expect(holderOut).toEqual(plainOut);
+        });
+
+        it(`${object}: by id, ${basis}, owner to someone else, with an explicit transfer grant: admitted for both`, async () => {
+          const plainRow = await basisRow(object, basis, plain);
+          const holderRow = await basisRow(object, basis, MODIFY_ALL);
+          expect(await updateById(object, plainRow, { owner_id: OWNER }, member(plain, REP_TRANSFER.name))).toEqual({ kind: 'landed' });
+          expect(await updateById(object, holderRow, { owner_id: OWNER }, member(MODIFY_ALL, ADMIN_TRANSFER.name))).toEqual({ kind: 'landed' });
+          expect(await ownerOf(object, holderRow)).toBe(OWNER);
+        });
+
+        it(`${object}: by filter, ${basis}, owner to someone else: unchanged without a transfer grant, moved with one, for both`, async () => {
+          const plainRow = await basisRow(object, basis, plain);
+          const holderRow = await basisRow(object, basis, MODIFY_ALL);
+          await updateByFilter(object, plainRow, { owner_id: OWNER }, member(plain, REP.name));
+          await updateByFilter(object, holderRow, { owner_id: OWNER }, holder());
+          expect(await ownerOf(object, plainRow)).not.toBe(OWNER);
+          expect(await ownerOf(object, holderRow)).not.toBe(OWNER);
+          const grantedPlain = await basisRow(object, basis, plain);
+          const grantedHolder = await basisRow(object, basis, MODIFY_ALL);
+          expect(await updateByFilter(object, grantedPlain, { owner_id: OWNER }, member(plain, REP_TRANSFER.name))).toEqual({ kind: 'landed' });
+          expect(await updateByFilter(object, grantedHolder, { owner_id: OWNER }, member(MODIFY_ALL, ADMIN_TRANSFER.name))).toEqual({ kind: 'landed' });
+          expect(await ownerOf(object, grantedPlain)).toBe(OWNER);
+          expect(await ownerOf(object, grantedHolder)).toBe(OWNER);
+        });
+      }
+    }
+  });
 
   it('by filter, one predicate update: the shared row, the queued row and the owned row move, a row with no basis stays', async () => {
     for (const object of OWNED) {

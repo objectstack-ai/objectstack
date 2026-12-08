@@ -22,8 +22,16 @@
  * `own`: the `org` the bit manufactures is the bit, and a Modify All set
  * declares no depth of its own (the spec refuses a `writeScope` beside
  * `modifyAllRecords`). So an `allow` to that question is the owner, an `edit`
- * share or the record's queue, and nothing the bit adds: never a row with no
- * owner, never someone above the owner by depth.
+ * share or the record's queue, and nothing the bit adds: never a row no share
+ * or queue gives the holder, never someone above the owner by depth. A row
+ * with no owner is admitted as for any member: through its queue or an `edit`
+ * share, not otherwise. A holder whose other permission set declares a write
+ * depth is still asked at `own`: that depth is not read for this question (an
+ * under-grant by design, the composition as it stood).
+ *
+ * On a row admitted this way the holder writes as that member does: the
+ * transfer the bit implies does not move the row's owner or queue there, an
+ * explicit `allowTransfer` does.
  *
  * The key is operation-private (`__`, `@objectstack/core`
  * `operation-private-keys.ts`) and can only NARROW: a context that carries it
@@ -34,7 +42,10 @@
  * for a caller holding the bit on the object, only where the bypass `allow`
  * replaced the floor (`dropPlatformOwnershipFloor`), and only where an
  * authored term stands beside the floor: elsewhere the bypass `allow` admits
- * the row and the answer changes nothing.
+ * the row and the answer changes nothing. Not asked for a delegated write
+ * (`onBehalfOf`): a holder acting as delegator gains nothing from an `edit`
+ * share or the queue here, and the delegated write keeps the composition as it
+ * stood (the narrower answer).
  */
 
 /** The operation-private context key that withholds the Modify All bypass from the sharing service's probe. */
