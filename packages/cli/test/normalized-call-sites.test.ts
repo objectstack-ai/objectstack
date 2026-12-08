@@ -461,6 +461,11 @@ const READS: Readonly<Record<string, ReadRow>> = {
     evidence: [{ code: 'const stack = authoringRuleUnionStack(config) as any;' }],
     why: 'the types, client and migration generators fold the loaded config on entry; `stackBindingCandidates` binds its own `stack` to the fold too.',
   },
+  'utils/scaffold-permission-note.ts :: stack': {
+    reads: 'resolved',
+    evidence: [{ code: 'const stack = authoringRuleUnionStack(config as Record<string, unknown>) as Record<string, unknown>;' }],
+    why: '`os g object` names the set that must grant the new object from every set the stack declares: `declaredSets` binds `stack` to the fold, so a multi-package `preserve` stack answers its package bodies\' sets, not "no set". Pinned on a `preserve` stack in `scaffold-permission-note.test.ts`.',
+  },
   'commands/migrate/meta.ts :: stack': {
     reads: 'resolved',
     evidence: [{ code: 'pendingDataMigrations( authoringRuleUnionStack(result.stack' }],
