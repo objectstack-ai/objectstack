@@ -679,8 +679,10 @@ Note the spellings: `objectName` and `relationshipField` (not `object` /
   Earlier revisions of this page documented an **Inline Editing Related List** —
   `mode: inline_edit` on the list, with per-column `type` / `editable` / `formula`
   definitions. **None of it existed.** `RecordRelatedListProps` is `.strict()` and
-  declares no `mode`; its `columns` is an array of **field-name strings**, never
-  column-definition objects, and the column's type, editability and formula are
+  declares no `mode`; its `columns` is either an array of **field-name strings** or
+  an array of `ListColumn` objects (`field` required, plus `label`, `width`,
+  `align`, `hidden`, `sortable`, `summary`, …) — one spelling per list, never a mix.
+  Neither spelling carries a column `type`, `editable` or `formula`: those are
   properties of the field on the child object — not of the list that displays it.
   **Removed rather than implemented.**
 
