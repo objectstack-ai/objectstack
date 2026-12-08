@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 
 let served: Record<string, unknown> = {};
@@ -29,9 +29,10 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
 
 import { RemediationOverlay } from '../RemediationOverlay';
 
-async function submitWith(password: string) {
+async function submitWith(password: string, stated: string | null = 'Use at least 12 characters.') {
   render(<I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}><RemediationOverlay /></I18nProvider>);
-  await screen.findByText('Use at least 12 characters.');
+  if (stated) await screen.findByText(stated);
+  else await screen.findByLabelText('New password');
   fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'old-password-1' } });
   fireEvent.change(screen.getByLabelText('New password'), { target: { value: password } });
   fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: password } });
@@ -54,6 +55,15 @@ describe('RemediationOverlay — the served password length rule', () => {
     changePassword.mockRejectedValueOnce(Object.assign(new Error('Password too short'), { code: 'PASSWORD_TOO_SHORT' }));
     await submitWith('a'.repeat(12));
     expect(await screen.findByText(/shorter than this system's minimum length/)).toBeTruthy();
+    expect(screen.queryByText('Password too short')).toBeNull();
     expect(changePassword).toHaveBeenCalledWith('old-password-1', 'a'.repeat(12));
+  });
+
+  it('a server that serves no rule states nothing and sends the password as today', async () => {
+    served = { emailPassword: { enabled: true } };
+    await submitWith('abc', null);
+    expect(screen.queryByText(/Use at least/)).toBeNull();
+    expect(screen.getByLabelText('New password').hasAttribute('aria-describedby')).toBe(false);
+    await waitFor(() => expect(changePassword).toHaveBeenCalledWith('old-password-1', 'abc'));
   });
 });

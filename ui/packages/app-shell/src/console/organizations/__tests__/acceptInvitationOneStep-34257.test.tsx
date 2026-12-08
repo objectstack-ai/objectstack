@@ -241,4 +241,15 @@ describe('AcceptInvitationPage — the served password length rule', () => {
     fillAndSubmit();
     expect(await screen.findByRole('alert')).toHaveTextContent(builtInLocales.en.auth.login.errors.passwordTooShort);
   });
+
+  it('a server that serves no rule states nothing and sends the password as today', async () => {
+    arriveAt('/accept-invitation/inv-1#proof=p-1', false);
+    const field = await screen.findByLabelText(en.proofPasswordLabel);
+    expect(field.hasAttribute('aria-describedby')).toBe(false);
+    expect(screen.queryByText(rule.atLeast.replace('{{min}}', '8'))).toBeNull();
+    fireEvent.change(screen.getByLabelText(en.proofNameLabel), { target: { value: 'Ada' } });
+    fireEvent.change(field, { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: en.proofSubmit }));
+    await waitFor(() => expect(auth.acceptInvitationOneStep).toHaveBeenCalledWith(expect.objectContaining({ password: 'abc' })));
+  });
 });

@@ -168,9 +168,10 @@ describe('ForgotPasswordPage — the phone reset states and checks the served pa
   });
 
   it('a server PASSWORD_TOO_SHORT refusal reads the no-number sentence', async () => {
+    // better-auth's own refusal body on this door: `code` and `message` at the top level.
     const { fetchFn, resets } = phoneServer({ enabled: true, minPasswordLength: 12 }, 400, {
-      success: false,
-      error: { code: 'PASSWORD_TOO_SHORT', message: 'Password too short' },
+      code: 'PASSWORD_TOO_SHORT',
+      message: 'Password too short',
     });
     await resetWith(fetchFn, 'a'.repeat(12));
     expect(await screen.findByRole('alert')).toHaveTextContent(zhErrors.passwordTooShort);
