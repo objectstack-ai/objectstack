@@ -455,7 +455,7 @@ describe('#4839 pin — `session.roles` has zero readers left in plugin-approval
       "'admin' (ADR-0090 D3 bans the `role` spelling outright). `session.roles` has",
       'no producer at all: ObjectQL\'s `buildSession()` never writes it, so a guard',
       'reading it is dead code that merely LOOKS like an authorization decision.',
-      'Reuse `ApprovalService.isOverrideActor` (or its exact predicate) instead.',
+      'Reuse `ApprovalActors.isOverrideActor` (or its exact predicate) instead.',
     ].join('\n')).toEqual([]);
   });
 

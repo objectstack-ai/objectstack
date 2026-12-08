@@ -31,6 +31,14 @@
  *                  comment that parses as a record supersedes. The thread must carry `pm:seat` and its title must name
  *                  the claim's own seat (`round-open.mjs`'s `seatOfPostTitle` against its `claimSeat`): a record on a
  *                  card, a mailbox or another seat's post covers nothing.
+ *   blocker        a card the record does not cover by its own labels, parent or listing is still in scope when it
+ *                  BLOCKS an open card the record covers: an open issue whose `Blocked-by:` line names it (the body,
+ *                  or — for a `pm:blocked` card whose body carries no such line — its comments; `check-half-states.mjs`'s
+ *                  `blockedByTargets` reads both, the one parser for the line). A blocker takes the highest grade among
+ *                  its own and the open cards it blocks (`BLOCKER_RULE_PATH`), so it is in scope before its own grade is
+ *                  raised. The open cards that name it are found on its timeline (`cross-referenced` events, any
+ *                  repository: a line in another repository names it as `OWNER/NAME#N`), read only when the card's own
+ *                  labels miss; one level, never a chain. The claim's `Grade:` line is still the card's OWN live grade.
  *   zone claim     a claim carrying `Area: ZONE`. It also carries
  *                    `Scope-record: OWNER/NAME#issuecomment-ID` (the comment's URL reads the same), and
  *                    `Grade: LABEL …` — the card's live grade labels, or `none` when it carries none.
@@ -43,13 +51,14 @@
  *   ok:false        a judged refusal (exit 2, zero writes): no record line, a record that does not parse, another
  *                   zone's or another account's record, a record off the claim's own seat post (no `pm:seat`, or
  *                   another seat's title), a superseded record, a `Grade:` line that is not the card's
- *                   live grade, or a card the record does not cover. The text names the record, the card's labels and
- *                   the maintainer's words in the record, and says the card goes to his pick list.
+ *                   live grade, or a card the record does not cover and that blocks no open card it covers. The text
+ *                   names the record, the card's labels and the maintainer's words in the record, and says the card goes
+ *                   to his pick list.
  *   unread:true     a read the platform did not answer — a 404 included, which on a private repository is also what
  *                   "no channel" looks like — exit 3 (PREREQUISITE, NOT MEASURED), zero writes, never a verdict.
  */
 
-import { readSignatureLine, stripSignatureLine } from './check-half-states.mjs';
+import { blockedByTargets, hasBlockedByLine, readSignatureLine, stripSignatureLine } from './check-half-states.mjs';
 import { claimSeat, seatOfPostTitle } from './round-open.mjs';
 
 /** Where the procedure is written: the zone opening (〈开席〉) and the claim rule (〈区内规则〉). */
@@ -72,6 +81,15 @@ export const SCOPE_SUPERSEDE_PAGE_CAP = 10;
 export const SCOPE_SUPERSEDE_PAGE_SIZE = 100;
 /** How much of a record's words or match a refusal quotes. */
 export const SCOPE_QUOTE_CAP = 300;
+/** Where a blocker's grade rule is written: it takes the highest grade among its own and the open cards it blocks. */
+export const BLOCKER_RULE_PATH = '.claude/skills/pm-dispatch/references/filing-gate.md';
+/** The parked state whose comments may carry the `Blocked-by:` line a clean body does not. */
+export const BLOCKED_STATE_LABEL = 'pm:blocked';
+/** Pages of the card's timeline read for the open cards that name it; a full last page is NOT MEASURED, never "none". */
+export const BLOCKER_TIMELINE_PAGE_CAP = 10;
+export const BLOCKER_TIMELINE_PAGE_SIZE = 100;
+/** Pages of one candidate's comments read for a `Blocked-by:` line its body does not carry. */
+export const BLOCKER_COMMENT_PAGE_CAP = 5;
 
 const REF = /^([A-Za-z0-9][\w.-]*\/[\w.-]+)#(\d+)$/u;
 const RECORD_REF = /^(?:https:\/\/github\.com\/)?([A-Za-z0-9][\w.-]*\/[\w.-]+?)(?:\/(?:issues|pull)\/(\d+))?#issuecomment-(\d+)$/u;
@@ -299,7 +317,113 @@ export async function zoneScopeGate({ body, repo, issue, card, read }) {
   const newer = newerRecord(later, { id: ref.id, createdAt: got.json.created_at, zone: record.zone, account: record.signature.account });
   if (newer) return refuse(`${where} is SUPERSEDED by the newer record ${post[1]}#issuecomment-${newer.id} for zone \`${record.zone}\` — the newest record is the zone's scope; cite it`, parseScopeRecord(newer.body).words);
   const covers = scopeCovers(record.match, { labels, parent, card: cardRef });
-  const misses = [gradeLineMiss(claim.grade, labels), ...covers.misses].filter(Boolean);
+  const gradeMiss = gradeLineMiss(claim.grade, labels);
+  const misses = [gradeMiss, ...covers.misses].filter(Boolean);
+  // A blocker of a card the record covers is in scope (header: blocker) — asked only when the card's own labels miss.
+  if (gradeMiss === null && !covers.ok) {
+    const route = await blockerRoute({ match: record.match, repo, issue, read });
+    if (route.covered) {
+      const by = route.covered;
+      return { applies: true, ok: true, line: `zone scope ✓ — ${cardRef} BLOCKS ${by.ref} (its \`Blocked-by:\` line names ${cardRef}), and ${by.ref} is inside zone \`${record.zone}\`'s ${where} (newest for the zone; ${by.by}): a blocker takes the highest grade among its own and the open cards it blocks (${BLOCKER_RULE_PATH}), so it is in scope before its own grade is raised; grade ${tick(liveGrades(labels))} as the claim's \`${GRADE_KEY}:\` line says` };
+    }
+    if (route.unread) return { applies: true, ok: false, unread: true, why: `${cardRef} is outside zone \`${record.zone}\`'s ${where} by its own labels, and ${route.unread} — NOT MEASURED whether it blocks an open card the record covers, so the claim is not judged` };
+    misses.push(route.note);
+  }
   if (misses.length) return refuse(`${cardRef} is outside zone \`${record.zone}\`'s ${where} (\`${SCOPE_MATCH_KEY}: ${cap(record.matchText)}\`): ${misses.join('; ')}`, record.words);
   return { applies: true, ok: true, line: `zone scope ✓ — ${cardRef} is inside zone \`${record.zone}\`'s ${where} (newest for the zone; ${covers.by}); grade ${tick(liveGrades(labels))} as the claim's \`${GRADE_KEY}:\` line says` };
+}
+
+/** `OWNER/NAME` of an issue object, from `repository.full_name` or `repository_url`, lower-cased; or null. Pure. */
+export function repoOfIssue(issue) {
+  const full = issue?.repository?.full_name ?? /\/repos\/([^/]+\/[^/]+)$/u.exec(String(issue?.repository_url ?? ''))?.[1];
+  return typeof full === 'string' && full.includes('/') ? full.toLowerCase() : null;
+}
+
+/**
+ * Does `text` carry a `Blocked-by:` line naming `repo#issue`, read from a card in `sourceRepo`? A bare `#N` is the
+ * source's own repository, a bare `NAME#N` its owner's `NAME`, an `OWNER/NAME#N` itself — the reading
+ * `check-half-states.mjs`'s reverse index gives the same line. Pure.
+ */
+export function namesAsBlocker(text, { sourceRepo, repo, issue }) {
+  const source = String(sourceRepo ?? '').toLowerCase();
+  const owner = source.split('/')[0];
+  return blockedByTargets(String(text ?? '')).some((ref) => {
+    if (ref.number !== Number(issue)) return false;
+    const target = ref.repo === null ? source : ref.repo.includes('/') ? ref.repo.toLowerCase() : `${owner}/${ref.repo.toLowerCase()}`;
+    return target === String(repo).toLowerCase();
+  });
+}
+
+/**
+ * The open issues a card's timeline shows mentioning it, as `{ ref, issue, repo, named, needsComments }`: `named`
+ * when the body's `Blocked-by:` line names the card; `needsComments` for a `pm:blocked` card whose body carries no
+ * such line at all (the line may sit in a comment). Pull requests, closed cards and the card itself are not
+ * candidates; each source is listed once. Pure.
+ */
+export function blockerCandidates(timeline = [], { repo, issue }) {
+  const self = cardRefOf(repo, issue);
+  const seen = new Map();
+  for (const event of Array.isArray(timeline) ? timeline : []) {
+    if (event?.event !== 'cross-referenced') continue;
+    const src = event?.source?.issue;
+    const srcRepo = repoOfIssue(src);
+    if (!src || srcRepo === null || src.pull_request || src.state !== 'open' || !Number.isInteger(src.number)) continue;
+    const ref = `${srcRepo}#${src.number}`;
+    if (ref === self || seen.has(ref)) continue;
+    const labels = (src.labels ?? []).map((l) => String(typeof l === 'string' ? l : l?.name).toLowerCase());
+    const named = namesAsBlocker(src.body, { sourceRepo: srcRepo, repo, issue });
+    seen.set(ref, { ref, issue: src, repo: srcRepo, named, needsComments: !named && !hasBlockedByLine(src.body ?? '') && labels.includes(BLOCKED_STATE_LABEL) });
+  }
+  return [...seen.values()];
+}
+
+/**
+ * The blocker route (header: blocker): `{ covered: { ref, by } }` when an open card the record covers names this card
+ * in a `Blocked-by:` line, `{ unread }` when a read it needed was not answered and nothing else covered it, else
+ * `{ note }` — the refusal clause saying what was checked.
+ */
+export async function blockerRoute({ match, repo, issue, read }) {
+  const rows = [];
+  for (let page = 1; ; page += 1) {
+    const got = await read('blocker-timeline-read', `/repos/${repo}/issues/${issue}/timeline?per_page=${BLOCKER_TIMELINE_PAGE_SIZE}&page=${page}`);
+    if (got.verdict !== 'ok' || !Array.isArray(got.json)) return { unread: `its timeline COULD NOT BE READ (${got.call} -> HTTP ${got.status})` };
+    rows.push(...got.json);
+    if (got.json.length < BLOCKER_TIMELINE_PAGE_SIZE) break;
+    if (page >= BLOCKER_TIMELINE_PAGE_CAP) return { unread: `its timeline runs past ${BLOCKER_TIMELINE_PAGE_CAP * BLOCKER_TIMELINE_PAGE_SIZE} events` };
+  }
+  const blocked = [];
+  const unread = [];
+  for (const c of blockerCandidates(rows, { repo, issue })) {
+    let named = c.named;
+    if (!named && c.needsComments) {
+      const [owner, name] = c.repo.split('/');
+      const bodies = [];
+      for (let page = 1; ; page += 1) {
+        const list = await read('blocker-comments-read', `/repos/${owner}/${name}/issues/${c.issue.number}/comments?per_page=100&page=${page}`);
+        if (list.verdict !== 'ok' || !Array.isArray(list.json)) {
+          unread.push(`${c.ref}'s comments COULD NOT BE READ (${list.call} -> HTTP ${list.status})`);
+          break;
+        }
+        bodies.push(...list.json.map((x) => x?.body ?? ''));
+        if (list.json.length < 100) break;
+        if (page >= BLOCKER_COMMENT_PAGE_CAP) {
+          unread.push(`${c.ref} has more than ${BLOCKER_COMMENT_PAGE_CAP * 100} comments`);
+          break;
+        }
+      }
+      named = bodies.some((b) => namesAsBlocker(b, { sourceRepo: c.repo, repo, issue }));
+    }
+    if (named) blocked.push(c);
+  }
+  for (const c of blocked) {
+    const labels = (c.issue.labels ?? []).map((l) => (typeof l === 'string' ? l : l?.name)).filter(Boolean);
+    const covers = scopeCovers(match, { labels, parent: parentRefOf(c.issue), card: c.ref });
+    if (covers.ok) return { covered: { ref: c.ref, by: covers.by || `the record lists ${c.ref}` } };
+  }
+  if (unread.length) return { unread: unread.join('; ') };
+  return {
+    note: blocked.length
+      ? `and none of the ${blocked.length} open card(s) it blocks (${blocked.map((c) => c.ref).join(', ')}) is inside the record either`
+      : 'and no open card names it in a `Blocked-by:` line (its timeline read), so it is no blocker of a card the record covers',
+  };
 }

@@ -1610,12 +1610,10 @@ async function packageRequiredMessage(protocol: OpenAuthoringProtocol): Promise<
 function canonicalTypeOf(value: unknown): string | undefined {
     const type = requiredString(value);
     if (type === undefined) return undefined;
-    const folded: unknown = canonicalMetaUrlType(type);
-    // The fold reads a plain object, so an inherited member's name
-    // (`constructor`, `toString`) answers a function, not a type. The door's
-    // type stays the string the agent sent then: the spelling the protocol and
-    // the unknown-type refusal are handed for it on every `/meta` door.
-    return typeof folded === 'string' ? folded : type;
+    // [#35120] The fold looks a spelling up among its map's own keys only, so
+    // an inherited member's name (`constructor`, `toString`) folds to the string
+    // sent, and the unknown-type refusal refuses it as any other unknown type.
+    return canonicalMetaUrlType(type);
 }
 
 function requiredString(value: unknown): string | undefined {

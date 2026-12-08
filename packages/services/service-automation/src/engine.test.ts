@@ -56,29 +56,73 @@ describe('AutomationEngine', () => {
     });
 
     describe('Execution-log ring buffer (P1-2)', () => {
+        // [#38905 item 4] The ring is the run module's private state, so each
+        // case reads it through the engine's public run reads and never
+        // through a field.
+        const trivial = (name: string) => ({
+            name,
+            label: name,
+            type: 'autolaunched',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'e1', source: 'start', target: 'end' }],
+        });
+        const ledgerWithRead = () => ({
+            claim: async () => true,
+            read: async () => null,
+        });
+
         it('defaults the cap to DEFAULT_MAX_EXECUTION_LOG_SIZE', () => {
             const e = new AutomationEngine(createTestLogger());
             expect(DEFAULT_MAX_EXECUTION_LOG_SIZE).toBeGreaterThan(0);
-            expect((e as unknown as { maxLogSize: number }).maxLogSize).toBe(
-                DEFAULT_MAX_EXECUTION_LOG_SIZE,
-            );
+            // With a ledger that reads and no store cap, the missed-run bound
+            // IS the ring's bound — the one public read of it.
+            e.setFlowDispatchStore(ledgerWithRead() as never);
+            expect(e.missedRunLimit()).toBe(DEFAULT_MAX_EXECUTION_LOG_SIZE);
         });
 
         it('honours a configured maxLogSize and evicts oldest beyond it', async () => {
             const e = new AutomationEngine(createTestLogger(), undefined, { maxLogSize: 3 });
-            expect((e as unknown as { maxLogSize: number }).maxLogSize).toBe(3);
+            e.setFlowDispatchStore(ledgerWithRead() as never);
+            expect(e.missedRunLimit()).toBe(3);
 
-            // Drive the private ring buffer directly: push 5, keep newest 3.
-            // `steps` is required on the entry (recordLog folds it into the run
-            // summary, #4354) — an empty log is the honest value for a synthetic
-            // entry that never ran a node.
-            const rec = (e as any).recordLog.bind(e);
-            for (let i = 0; i < 5; i++) {
-                rec({ id: `run_${i}`, flowName: 'f', status: 'success', steps: [] });
+            e.registerFlow('f', trivial('f'));
+            for (let i = 0; i < 5; i++) expect((await e.execute('f')).success).toBe(true);
+            // No store: the ring is the only source, so five runs read back as three.
+            expect(await e.listRuns('f', { limit: 100 })).toHaveLength(3);
+        });
+
+        it('the oldest entry is the one evicted: its run no longer reads back without a store', async () => {
+            const e = new AutomationEngine(createTestLogger(), undefined, { maxLogSize: 2 });
+            e.registerFlow('f', trivial('f'));
+            const ids: string[] = [];
+            for (let i = 0; i < 3; i++) {
+                await e.execute('f');
+                const runs = await e.listRuns('f', { limit: 100 });
+                const fresh = runs.map((r) => r.id).find((id) => !ids.includes(id));
+                ids.push(fresh!);
             }
-            const buf = (e as unknown as { executionLogs: Array<{ id: string }> }).executionLogs;
-            expect(buf).toHaveLength(3);
-            expect(buf.map((l) => l.id)).toEqual(['run_2', 'run_3', 'run_4']);
+            expect(await e.getRun(ids[0])).toBeNull();
+            expect((await e.getRun(ids[1]))?.id).toBe(ids[1]);
+            expect((await e.getRun(ids[2]))?.id).toBe(ids[2]);
+        });
+
+        it('two engines keep two rings: a run of one is never read back from the other', async () => {
+            const a = new AutomationEngine(createTestLogger(), undefined, { maxLogSize: 1 });
+            const b = new AutomationEngine(createTestLogger());
+            a.registerFlow('f', trivial('f'));
+            b.registerFlow('f', trivial('f'));
+            await a.execute('f');
+            const [aRun] = await a.listRuns('f');
+            expect(await b.getRun(aRun.id)).toBeNull();
+            expect(await b.listRuns('f')).toEqual([]);
+            await b.execute('f');
+            await b.execute('f');
+            // b's two runs do not evict a's one: each ring has its own bound.
+            expect((await a.getRun(aRun.id))?.id).toBe(aRun.id);
+            expect(await b.listRuns('f', { limit: 100 })).toHaveLength(2);
         });
     });
 

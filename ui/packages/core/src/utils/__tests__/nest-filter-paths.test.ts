@@ -2,14 +2,16 @@
 
 /**
  * objectstack#40381 — `nestWidgetFilterPaths`: a `relationship.field` key in a
- * dashboard widget's filter is written as the nested-relation condition the
- * drill list serves, and a path that form cannot say exactly answers
- * `unavailable`. The widget-level behaviour (the list read, the notice) is
- * pinned in `DatasetWidget.test.tsx`.
+ * drill's filter is written as the nested-relation condition the drill list
+ * serves, and a path that form cannot say exactly answers `unavailable`. The
+ * drill-level behaviour is pinned beside each caller: `DatasetWidget.test.tsx`
+ * in `@object-ui/plugin-dashboard` (the list read, the notice) and
+ * `DatasetReportRenderer.test.tsx` in `@object-ui/plugin-report`
+ * (objectstack#40423).
  */
 
 import { describe, it, expect } from 'vitest';
-import { nestWidgetFilterPaths } from '../measureDrill';
+import { nestWidgetFilterPaths } from '../nest-filter-paths';
 
 describe('nestWidgetFilterPaths — a relationship path in the widget filter (objectstack#40381)', () => {
   it('writes a two-hop and a one-hop path nested, one level per hop', () => {

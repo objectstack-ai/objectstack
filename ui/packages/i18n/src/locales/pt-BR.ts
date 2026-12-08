@@ -4221,6 +4221,7 @@ const pt = {
       relativeMinutesAgo: "há {{count}}m",
       relativeHoursAgo: "há {{count}}h",
       relativeDaysAgo: "há {{count}}d",
+      changeJoiner: "; ",
       viewAll: "Ver toda a atividade",
     },
     metadata: {

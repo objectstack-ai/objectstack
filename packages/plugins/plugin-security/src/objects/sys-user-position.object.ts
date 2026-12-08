@@ -101,13 +101,22 @@ export const SysUserPosition = ObjectSchema.create({
     }),
 
     // [ADR-0090 Addendum; the delegated-admin boundary is ADR-0090 D12]
+    // `restrict`, not the lookup default `set_null`: deleting a unit that still
+    // anchors an assignment is refused (`409 DELETE_RESTRICTED`, naming this
+    // object and the count) until the assignment is re-anchored or removed.
+    // Under `set_null` the delete answered 200 and left each assignment
+    // unanchored, which the delegated-admin gate lets only a tenant admin
+    // modify, so the unit's delegated administrator could no longer revoke an
+    // assignment they issued, and the audit fact "manager OF WHAT" was lost.
     business_unit_id: Field.lookup('sys_business_unit', {
       label: 'Business Unit',
       required: false,
+      deleteBehavior: 'restrict',
       description:
         'Assignment-level BU anchor: where this position assignment applies. ' +
         'Depth anchor for readScope/writeScope, delegated-admin boundary, and audit fact. ' +
-        'Null = unanchored (legacy/tenant-wide); delegated admins MUST anchor assignments inside their subtree.',
+        'Null = unanchored (legacy/tenant-wide); delegated admins MUST anchor assignments inside their subtree. ' +
+        'A business unit that still anchors an assignment cannot be deleted until the assignment is moved to another unit or removed.',
     }),
 
     organization_id: Field.lookup('sys_organization', {

@@ -4321,6 +4321,7 @@ const ru = {
       relativeMinutesAgo: "{{count}} м назад",
       relativeHoursAgo: "{{count}} ч назад",
       relativeDaysAgo: "{{count}} д назад",
+      changeJoiner: "; ",
       viewAll: "Все действия",
     },
     metadata: {

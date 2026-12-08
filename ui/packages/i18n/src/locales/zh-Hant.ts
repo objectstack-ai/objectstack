@@ -4275,6 +4275,7 @@ const zhHant = {
       relativeMinutesAgo: '{{count}} 分鐘前',
       relativeHoursAgo: '{{count}} 小時前',
       relativeDaysAgo: '{{count}} 天前',
+      changeJoiner: '；',
     },
     metadata: {
       label: '中繼資料',

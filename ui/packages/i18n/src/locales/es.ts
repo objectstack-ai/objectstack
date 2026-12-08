@@ -4226,6 +4226,7 @@ const es = {
       relativeMinutesAgo: "hace {{count}}m",
       relativeHoursAgo: "hace {{count}}h",
       relativeDaysAgo: "hace {{count}}d",
+      changeJoiner: "; ",
       viewAll: "Ver toda la actividad",
     },
     metadata: {

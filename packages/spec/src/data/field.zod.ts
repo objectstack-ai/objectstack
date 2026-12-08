@@ -1628,8 +1628,10 @@ export const LookupFilterRecordReferenceSchema = lazySchema(() => strictObject({
 })).describe(
   'A lookupFilters comparand read from the record being edited: { $record: "field" } or { $record: "lookup_field.field" } (at most one lookup hop). '
   + 'The picker replaces it with that value before querying; unlike { $field }, which names a column of the candidate row. '
-  + 'A path through or to a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) '
-  + 'has no single value: it is not resolved, and lint refuses it (`object-field-ref-unknown`).',
+  + 'A path whose first field, or whose leaf behind the hop, holds a list or an object rather than one value has no '
+  + 'single value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) '
+  + 'or a structured one (json, address, location, repeater and the like). It is not resolved, and lint refuses it '
+  + '(`object-field-ref-unknown`).',
 );
 
 export type LookupFilterRecordReference = z.input<typeof LookupFilterRecordReferenceSchema>;
@@ -2664,9 +2666,11 @@ export const FieldSchema = lazySchema(() => {
       + '{ $now: true, addDays } comparand for a date relative to today, or a { $record: "path" } reference to the '
       + 'record being edited — a field of it, or one lookup hop ("account.cb_market"); a { $record } value pairs '
       + 'only with eq, ne, gt, lt, gte or lte. In a record form, whatever its layout, the picker sends the referenced '
-      + 'value in place of the reference; every other picker host leaves the entry out. A { $record } path through or '
-      + 'to a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) has no '
-      + 'single value: it is not resolved, and lint refuses it (`object-field-ref-unknown`). A { $record } that '
+      + 'value in place of the reference; every other picker host leaves the entry out. A { $record } path whose '
+      + 'first field, or whose leaf behind the hop, holds a list or an object rather than one value has no single '
+      + 'value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) or a '
+      + 'structured one (json, address, location, repeater and the like). It is not resolved, and lint refuses it '
+      + '(`object-field-ref-unknown`). A { $record } that '
       + 'reaches a server unresolved is refused (INVALID_FILTER), never read as null.',
     ),
     orEmpty: z.boolean().optional().describe(
