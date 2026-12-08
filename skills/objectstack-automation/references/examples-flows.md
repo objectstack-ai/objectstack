@@ -19,7 +19,7 @@
 
 ## A flow an installed package ships
 
-It is read-only. To change what it does, save
+It is read-only. To change it, save
 a same-named flow in the base's paired `.custom` package declaring
 `overrides: { package: '<base>', basedOn: '<base version>' }`
 (**objectstack-platform** § Customizing an installed package): it is armed in the
@@ -110,7 +110,7 @@ A recipient string, written or evaluated, may be an audience selector:
 
 > **Elevate the write, not the flow.** Prefer `SKILL.md`'s `subflow` route:
 > raising a `screen` flow silently elevates every other write in it, and an
-> `api` flow adds a webhook secret and an inbound endpoint a button never uses.
+> `api` flow adds a webhook secret and an inbound endpoint no button uses.
 >
 > **A `runAs: 'system'` identity write** is refused on every operation, insert
 > through purge, a system subflow included. Invitations and memberships change
@@ -124,8 +124,11 @@ A recipient string, written or evaluated, may be an audience selector:
 > the flow inherits the list. A `subflow` or `map` step asks the same of the
 > user the run acts for, whatever the parent's `runAs`: a miss fails the step
 > (`fault`-routable), the child never starts. A run naming no user holds no
-> capability unless the server started it as the system (a schedule, a sweep;
-> never a record-change run, whatever wrote the record).
+> capability unless the server started it as the system (a schedule, a sweep,
+> a door the system principal calls; never a record-change run, whatever wrote
+> the record). A `runAs: 'system'` child is refused there (`PERMISSION_DENIED`),
+> whatever its `requiredPermissions`, for a run begun for a guest, a run naming
+> no user the server did not start as the system, and an AI service account.
 
 > **A hook elevates itself with `runAs`, never with `sudo`.** An object hook
 > (objectstack-data) declares its own `runAs: 'system' | 'user' | 'inherit'` —
@@ -136,7 +139,7 @@ A recipient string, written or evaluated, may be an audience selector:
 
 ## Filter operands — the rest
 
-- **Query placeholders** (`{current_user_id}`, `{current_year_start}`, …) are handed to the
+- **Query placeholders** (`{current_user_id}`, `{current_year_start}`, …) go to the
   query engine; a flow variable never shadows one, and only `filter` gets this
   hand-off.
 - **A `null` operand**: the dropped condition would let a routed `delete_record`
@@ -265,7 +268,7 @@ export const caseIntake = defineAssignmentRule({
   object: 'crm_case',
   entries: [
     { name: 'urgent', criteria: 'record.priority == "urgent"',
-      assignTo: { type: 'queue', value: 'crm_escalations' } },       // no strategy: parked for a claim
+      assignTo: { type: 'queue', value: 'crm_escalations' } }, // no strategy: parked for a claim
     { name: 'rest', assignTo: { type: 'queue', value: 'crm_support_intake' },
       strategy: 'least_loaded', load: 'record.status != "closed"' }, // or 'round_robin'; `load` only with least_loaded
   ],
@@ -283,9 +286,8 @@ the write and sees that owner. Start `config`
 `{ objectName: 'crm_case', triggerType: 'record-after-create', condition: '!isBlank(record.owner_id) && record.owner_id != record.created_by' }`,
 then the `notify` of `SKILL.md` § `notify`, whose `recipients` already reads
 `record.owner_id`. `!isBlank(…)`: a parked record (no `strategy`, or a queue
-nobody staffs) has no owner, so nobody is told. The other half: a signed-in
-creator owns what they file, the rule leaves it alone, and they are not told of
-it. Whole flow:
+nobody staffs) has no owner, so nobody is told. A signed-in creator owns what
+they file: the rule leaves it alone and they are not told. Whole flow:
 https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it
 
 **A packaged rule's queue** is its package's own, else the one holder
@@ -320,7 +322,7 @@ export const EscalateOverdueCasesFlow = defineFlow({
   label: 'Escalate Overdue Cases',
   type: 'schedule',
   status: 'active',
-  runAs: 'system',   // a scheduled run has no trigger user
+  runAs: 'system', // a scheduled run has no trigger user
   nodes: [
     {
       id: 'start',
@@ -340,7 +342,7 @@ export const EscalateOverdueCasesFlow = defineFlow({
         objectName: 'support_case',
         filter: {
           status: { $in: ['new', 'open'] },
-          due_date: { $lt: '{today}' },   // query placeholder → today's date at run time
+          due_date: { $lt: '{today}' }, // query placeholder → today's date at run time
         },
         // `fields`, not `values`
         fields: { status: 'escalated' },
@@ -371,14 +373,13 @@ export const EscalateOverdueCasesFlow = defineFlow({
 
 ### Time-relative triggers — scheduled per-record date sweep
 
-**Don't** express "act N days before/after a date" (renewal reminders, "expiring
+**Don't** write "act N days before/after a date" (renewal reminders, "expiring
 soon", overdue sweeps) as a `record_change` flow gated on date-equality
-(`end_date == daysFromNow(60)`) — that predicate is evaluated only when the
-record changes, so unattended it almost never fires. Use a
-**declarative time-relative trigger**: a `schedule`-type flow whose `start` node
-carries a **`timeRelative`** descriptor is swept on a schedule (daily by default)
-and launched **once per record** whose date field falls in the window. The record
-is on the context, so the start `condition` and a `record.*` CEL value envelope work
+(`end_date == daysFromNow(60)`): evaluated only when the record changes, it
+almost never fires. A `schedule` flow whose `start` node carries a
+**`timeRelative`** descriptor is swept (daily by default) and launched
+**once per record** whose date field falls in the window. The record
+is on the context: the start `condition` and a `record.*` CEL value envelope work
 as in a record-change flow.
 
 <!-- os:check -->
@@ -396,10 +397,10 @@ defineFlow({
         timeRelative: {
           object: 'contracts',
           dateField: 'end_date',
-          offsetDays: [60, 30, 7],   // fire exactly at T-60 / T-30 / T-7
-          // — or (exactly one) — withinDays: 30   // "expiring within 30 days" (negative = overdue lookback)
-          filter: { status: 'active' },  // optional, ANDed with the date window
-          // maxRecords: 1000            // optional per-sweep cap (default 1000)
+          offsetDays: [60, 30, 7], // fire exactly at T-60 / T-30 / T-7
+          // — or (exactly one) — withinDays: 30 // "expiring within 30 days" (negative = overdue lookback)
+          filter: { status: 'active' }, // optional, ANDed with the date window
+          // maxRecords: 1000 // optional per-sweep cap (default 1000)
         },
         // Optional sweep cadence; omit for daily 08:00 UTC. Plain shape only, a
         // named hour with its zone: schedule: { type: 'cron', expression: '0 8 * * *', timezone: 'Asia/Shanghai' }
@@ -411,7 +412,7 @@ defineFlow({
 });
 ```
 
-As JSON the flow is that literal without `defineFlow(...)`; its start node:
+As JSON, that literal without `defineFlow(...)`; its start node:
 
 ```json
 { "id": "start", "type": "start", "label": "Daily Sweep", "config": { "timeRelative": {
@@ -421,8 +422,7 @@ As JSON the flow is that literal without `defineFlow(...)`; its start node:
 
 **Date EQUALITY never matches**, so a hand-rolled sweep filters windows, not
 days: a `date` field carries a time component, so `field == daysFromNow(N)` (or
-`{ $in: [...] }`) compares two differently-timed timestamps and silently returns
-nothing (build warns `flow-date-equality-filter`). Tier each threshold as a
+`{ $in: [...] }`) silently returns nothing (build warns `flow-date-equality-filter`). Tier each threshold as a
 one-day **window** (`$gte`/`$lt`) — this `filter`, plus the same window at
 30 / 31 and at 60 / 61 as further `$or` entries:
 
@@ -435,9 +435,9 @@ one-day **window** (`$gte`/`$lt`) — this `filter`, plus the same window at
 
 Abutting windows give each record exactly one tier: it fires once, no guard field. Each bound is evaluated before the
 query; any `{…}` token but a
-query placeholder such as `{today}` is refused there (`expression-invalid`).
-For "days remaining" in a message, use `daysBetween(today(), record.end_date)`.
+query placeholder (`{today}`) is refused there (`expression-invalid`).
+For "days remaining" in a message: `daysBetween(today(), record.end_date)`.
 
-`timeRelative` ships in `@objectstack/trigger-schedule` (its `requires` tokens:
-§ Prerequisite above). Full descriptor schema:
+`timeRelative` ships in `@objectstack/trigger-schedule` (`requires` tokens:
+§ Prerequisite above). Full schema:
 `node_modules/@objectstack/spec/src/automation/time-relative-trigger.zod.ts`.

@@ -96,7 +96,10 @@ vi.mock('../../../preview/usePublishAllDrafts', () => ({
   usePublishAllDrafts: () => ({ publishAll: async () => ({ ok: true }), publishing: false }),
 }));
 vi.mock('../../../runtime-config', () => ({
-  getRuntimeConfig: () => ({ branding: { productName: 'ObjectStack' } }),
+  getRuntimeConfig: () => ({ branding: { productName: 'ObjectStack' }, features: { installLocal: false } }),
+  // No cloud base: no hosted install door, so the start wizard reads no
+  // scenario list here (`WorkbenchStartWizard.test.tsx` pins the cards).
+  getCloudBase: () => '',
   isMarketplaceEnabled: () => true,
   isAiStudioEnabled: () => true,
 }));
@@ -189,7 +192,7 @@ function sectionOrder(): string[] {
     'workbench-app-dock',
     'workbench-today',
     'home-recent',
-    'workbench-add-apps',
+    'workbench-start-wizard',
   ];
   const nodes = ids.map((id) => screen.queryByTestId(id)).filter((n): n is HTMLElement => !!n);
   return nodes
@@ -209,7 +212,10 @@ describe('WorkbenchHomePage', () => {
       'workbench-ask-slot',
       'workbench-app-dock',
       'workbench-today',
+      // With a product app the start wizard is one collapsed row (objectstack#39874).
+      'workbench-start-wizard',
     ]);
+    expect(screen.getByTestId('workbench-start-wizard')).toHaveAttribute('data-state', 'collapsed');
     // The ask slot holds the ask-AI box (objectstack#39878).
     expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
   });
@@ -223,6 +229,7 @@ describe('WorkbenchHomePage', () => {
       'workbench-ask-slot',
       'workbench-today',
       'home-recent',
+      'workbench-start-wizard',
     ]);
     expect(within(screen.getByTestId('home-recent')).getAllByTestId('home-recent-row')).toHaveLength(1);
   });
@@ -297,7 +304,13 @@ describe('WorkbenchHomePage', () => {
     setViewportWidth(767);
     render(<WorkbenchHomePage />);
     expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
-    expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-app-dock', 'workbench-ask-slot', 'workbench-today']);
+    expect(sectionOrder()).toEqual([
+      'home-work-summary',
+      'workbench-app-dock',
+      'workbench-ask-slot',
+      'workbench-today',
+      'workbench-start-wizard',
+    ]);
   });
 
   it('draws no right rail: today and what follows take the full width', () => {
@@ -310,16 +323,20 @@ describe('WorkbenchHomePage', () => {
     expect(main.className).not.toMatch(/col-span/);
   });
 
-  it('expands the 「Add app」 doors for an admin on an environment with no product app; the Dock shows only 「All apps」', () => {
+  it('expands the start wizard with the 「Add app」 doors for an admin on an environment with no product app; the Dock shows only 「All apps」', () => {
     appsFixture = [SETUP, WORKBENCH];
     render(<WorkbenchHomePage />);
-    const block = screen.getByTestId('workbench-add-apps');
+    const block = screen.getByTestId('workbench-start-wizard');
+    expect(block).toHaveAttribute('data-state', 'expanded');
+    // No scenario door here: the cards are left out, never drawn as an empty list.
+    expect(within(block).queryByTestId('workbench-start-scenarios')).not.toBeInTheDocument();
+    expect(within(block).getByTestId('workbench-start-wizard-setup')).toHaveAttribute('href', '/apps/com.objectstack.setup');
     const doors = Array.from(block.querySelectorAll('a[data-testid^="workbench-add-apps-"]')).map((a) =>
       a.getAttribute('data-testid'),
     );
     expect(doors).toEqual(['workbench-add-apps-new-in-studio', 'workbench-add-apps-marketplace']);
     expect(block).not.toHaveTextContent('«home.buildWithAI»');
-    expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('workbench-today') + 1);
+    expect(sectionOrder().indexOf('workbench-start-wizard')).toBe(sectionOrder().indexOf('workbench-today') + 1);
     const dock = screen.getByTestId('workbench-app-dock');
     expect(within(dock).queryAllByRole('link')).toHaveLength(0);
     expect(within(dock).queryByTestId('workbench-dock-empty')).not.toBeInTheDocument();
@@ -337,7 +354,7 @@ describe('WorkbenchHomePage', () => {
     const tail = Array.from(dock.querySelectorAll('[data-testid]')).map((n) => n.getAttribute('data-testid'));
     expect(tail.slice(-3)).toEqual(['workbench-dock-empty', 'workbench-dock-divider', 'workbench-dock-all-apps']);
     // The main column does not repeat it, and offers no door.
-    expect(screen.queryByTestId('workbench-add-apps')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-start-wizard')).not.toBeInTheDocument();
   });
 
   it('tells an admin who may not author why there are no 「Add app」 doors', () => {

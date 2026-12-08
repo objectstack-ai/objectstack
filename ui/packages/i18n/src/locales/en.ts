@@ -4626,6 +4626,29 @@ const en = {
       allApps: 'All apps',
       empty: 'No apps have been set up for you yet',
     },
+    // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
+    startWizard: {
+      title: 'What do you want to do first?',
+      subtitle: 'Install a ready-made app with sample data and try it right away.',
+      subtitleNoScenarios: 'Create a blank app, or install one from the App Marketplace.',
+      collapse: 'Collapse',
+      expand: 'Show',
+      hide: 'Don\'t show again',
+      collapsedTitle: 'Start wizard',
+      collapsedHint: 'Install a scenario app with sample data, or add an app.',
+      collapsedHintNoScenarios: 'Create a blank app, or install one from the App Marketplace.',
+      sampleData: 'Includes sample data',
+      contents: 'Objects: {{count}} · includes sample data',
+      contents_one: '{{count}} object · includes sample data',
+      contents_other: '{{count}} objects · includes sample data',
+      noLanguage: 'Not available in your language yet',
+      install: 'Install and open',
+      installing: 'Installing…',
+      failed: '{{name}} could not be installed: {{reason}}',
+      openListing: 'See it in the App Marketplace',
+      otherWays: 'Or start another way',
+      setup: 'Finish setting up your organization in System Settings',
+    },
     // objectstack#39942 — the 「All apps」 panel's group of the platform's own apps (Setup, Studio).
     allApps: {
       platform: 'Platform',
@@ -5319,6 +5342,11 @@ const en = {
       accountDescription: 'The language of the interface and of the notifications and messages sent to you, wherever you sign in.',
       browserTitle: 'This browser',
       browserDescription: 'Kept in this browser only. Another browser or device keeps its own.',
+      // objectstack#39887 — where a sign-in starts.
+      landingTitle: 'When you sign in',
+      landingDescription: 'Where you start after signing in to this organization. A landing app your administrator sets comes first.',
+      landingWorkbench: 'The workbench',
+      landingLastApp: 'The app I used last',
     },
   },
   organizations: {

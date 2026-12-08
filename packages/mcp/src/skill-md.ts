@@ -524,9 +524,10 @@ create/update payload.
   the app author exposed to AI and your permissions allow), with each
   action's declared parameters, whether it operates on a record, and whether
   it is flagged destructive. An action that carries \`unavailable\` is listed
-  but \`run_action\` would refuse it for you (your credential, or your role in
-  this organization): \`unavailable.reason\` says why and what would let it
-  run, so tell your human instead of calling it.
+  but \`run_action\` would refuse it for you (your credential, your role in
+  this organization, or this deployment): \`unavailable.reason\` says why and
+  what would let it run or where to make the change, so tell your human
+  instead of calling it.
 - **run_action({ actionName, objectName?, recordId?, params? })** —
   invoke a business action by name. Invocation is permission-gated, but the
   action body executes the app's registered logic as trusted code (it can

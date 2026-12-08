@@ -279,6 +279,8 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
       const ok = (data: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ success: true, data }) }) as any;
       if (url.endsWith('/api/v1/cloud/environments')) return ok({ environments: [{ id: 'env_only', display_name: 'Only', status: 'active' }] });
       if (!url.endsWith('/versions')) return ok({ id: 'pkg_1', created: false, visibility: 'org' });
+      // A control plane from before cloud#5409: the dry-run capability read (no version) is refused for the version.
+      if (body.version === undefined) return { ok: false, status: 400, statusText: '', json: async () => ({ success: false, error: 'version is required (semver string)' }) } as any;
       if (body.confirm_schema_upgrade === VERDICT.findingSet) {
         return ok({ id: 'ver_1', version: body.version, listing_status: 'draft', installation: { environment_id: body.install_env_id, installation_id: 'inst_1' } });
       }
@@ -320,8 +322,8 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
     expect(await run([path, '--install', '--env', 'env_acme'])).toBe(1);
 
     const printed = output.join('\n');
-    expect(calls.filter((c) => c.url.endsWith('/versions'))).toHaveLength(1);
-    expect(calls[1].body.confirm_schema_upgrade).toBeUndefined();
+    expect(calls.filter((c) => c.url.endsWith('/versions') && c.body?.version !== undefined)).toHaveLength(1);
+    expect(calls.find((c) => c.url.endsWith('/versions') && c.body?.version !== undefined)!.body.confirm_schema_upgrade).toBeUndefined();
     expect(printed).toContain('Upgrade stopped — it would rename or retype stored fields without carrying their values. Nothing was published or installed.');
     expect(printed).toContain('acme_lead.company (text) is removed while acme_lead.account_name (text) is added');
     expect(printed).toContain("declare its old key in the new field's `renamedFrom`");
@@ -335,7 +337,8 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
 
     expect(await run([path, '--install', '--env', 'env_acme', '--confirm-upgrade', VERDICT.findingSet]), output.join('\n')).toBeUndefined();
 
-    expect(calls[1].body).toMatchObject({ install_env_id: 'env_acme', confirm_schema_upgrade: VERDICT.findingSet });
+    expect(calls.find((c) => c.url.endsWith('/versions') && c.body?.version !== undefined)!.body)
+      .toMatchObject({ install_env_id: 'env_acme', confirm_schema_upgrade: VERDICT.findingSet });
     expect(output.join('\n')).toContain('Installed into environment');
   });
 
@@ -401,7 +404,7 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
 
       expect(await run([path, '--install'])).toBe(1);
 
-      expect(calls.find((c) => c.url.endsWith('/versions'))!.body.install_env_id).toBe('env_only');
+      expect(calls.find((c) => c.url.endsWith('/versions') && c.body?.version !== undefined)!.body.install_env_id).toBe('env_only');
       expect(output.join('\n')).toContain(`os package publish ${path} --install --env env_only --confirm-upgrade ${VERDICT.findingSet}`);
     });
 

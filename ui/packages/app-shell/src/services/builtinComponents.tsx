@@ -115,8 +115,10 @@ const MetadataResourceRouter = lazy(() =>
  * ⛔ It only defers anything while nothing else in the package's eager graph
  * names the page module statically.
  */
+// objectstack#37401 — the route element, which redirects the retired
+// development face's addresses and draws Setup → Packages for the rest.
 const PackagesPage = lazyPage('packages', () =>
-  import('../views/metadata-admin/PackagesPage.js').then((m) => m.PackagesPage),
+  import('../views/metadata-admin/PackagesRoute.js').then((m) => m.PackagesRoute),
 );
 const PermissionMatrixEditPage = lazyPage('permission set', () =>
   import('../views/metadata-admin/PermissionMatrixEditor.js').then((m) => m.PermissionMatrixEditPage),
