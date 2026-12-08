@@ -20,7 +20,7 @@
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { render, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
@@ -119,7 +119,8 @@ describe('the palette offers a url entry only when its address is inside the rul
   });
 
   it('openNavEntry opens nothing for an entry that resolves to no link', () => {
-    const src = readFileSync(fileURLToPath(new URL('./CommandPalette.tsx', import.meta.url)), 'utf8');
+    const HERE = __dirname;
+    const src = readFileSync(resolve(HERE, 'CommandPalette.tsx'), 'utf8');
     expect(src).toMatch(/const \{ href, external, server \} = resolveHref\(item, baseUrl, templateContext\);[\s\S]{0,300}if \(href === '#'\) return;/);
   });
 });
