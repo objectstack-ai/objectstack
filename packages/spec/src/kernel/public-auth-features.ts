@@ -469,6 +469,14 @@ export const PUBLIC_AUTH_FEATURE_NAMES = Object.keys(PUBLIC_AUTH_FEATURES) as [
  * draws each entry with a generic block and no product words of its own (no
  * form reads it yet). `developerEditionCreate` is derived from it.
  *
+ * `signUpOffer` says what an account created here gets (`SignUpOfferTextSchema`:
+ * a title and one to three short items the host resolved in the request language).
+ * Served only when the host sets `AuthManagerOptions.signUpOffer`; absent ⇒
+ * the register page says nothing of the kind. Its reader is the console
+ * register page, which draws it under its description for an ordinary
+ * sign-up only, with no product words of its own. Display text: it gates no
+ * spec input and changes no server door.
+ *
  * `localSignIn` reports the local sign-in path behind direct sign-in: `hidden`
  * (the sign-in form stays at `/login?local=1`) or `off` (the sign-in form
  * offers no local way in). Served while the direct sign-in setting is on,
@@ -488,7 +496,7 @@ export const PUBLIC_AUTH_FEATURE_NAMES = Object.keys(PUBLIC_AUTH_FEATURES) as [
  * as an address only. Its reader is the console's mobile-app connect page,
  * which encodes it in the connect code. It gates no spec input.
  */
-export const PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS = ['termsUrl', 'privacyUrl', 'tenancyPosture', 'audiencePosture', 'turnstileSiteKey', 'organizationEditions', 'localSignIn', 'afterSignOut', 'publicBaseUrl'] as const;
+export const PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS = ['termsUrl', 'privacyUrl', 'tenancyPosture', 'audiencePosture', 'turnstileSiteKey', 'organizationEditions', 'signUpOffer', 'localSignIn', 'afterSignOut', 'publicBaseUrl'] as const;
 
 /**
  * Capabilities that are RESERVED but deliberately **not advertised** — the
