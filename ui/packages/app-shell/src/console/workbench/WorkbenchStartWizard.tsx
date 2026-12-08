@@ -131,9 +131,14 @@ export function WorkbenchStartWizard({ noProductApp, setupPath }: WorkbenchStart
             {t('workbench.startWizard.collapsedTitle', { defaultValue: 'Start wizard' })}
           </h2>
           <p className="truncate text-xs text-muted-foreground">
-            {t('workbench.startWizard.collapsedHint', {
-              defaultValue: 'Install a scenario app with sample data, or add an app.',
-            })}
+            {startScenariosOffered()
+              ? t('workbench.startWizard.collapsedHint', {
+                  defaultValue: 'Install a scenario app with sample data, or add an app.',
+                })
+              : // No hosted install door: the expanded wizard can never show a scenario.
+                t('workbench.startWizard.collapsedHintNoScenarios', {
+                  defaultValue: 'Create a blank app, or install one from the App Marketplace.',
+                })}
           </p>
         </div>
         <Button
@@ -450,10 +455,8 @@ function ScenarioCard({
         <span className="inline-flex items-center gap-1" data-testid="workbench-start-scenario-sample-data">
           <Database className="size-3.5" aria-hidden />
           {detail?.objects
-            ? t('workbench.startWizard.contents', {
-                defaultValue: '{{count}} objects · includes sample data',
-                count: detail.objects,
-              })
+            ? // A count family (`contents_one` / `_other` / …): i18next picks the slot.
+              t('workbench.startWizard.contents', { count: detail.objects })
             : t('workbench.startWizard.sampleData', { defaultValue: 'Includes sample data' })}
         </span>
         {shipped.kind === 'listed' && (

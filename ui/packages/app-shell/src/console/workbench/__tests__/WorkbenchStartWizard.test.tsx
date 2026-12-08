@@ -234,6 +234,15 @@ describe('WorkbenchStartWizard: collapsed, and who sees it', () => {
     expect(localStorage.getItem(startWizardKey('u1'))).toBe('hidden');
   });
 
+  it('the collapsed row promises scenarios only where a hosted door can install one', () => {
+    renderWizard(false);
+    expect(screen.getByTestId('workbench-start-wizard')).toHaveTextContent('«workbench.startWizard.collapsedHint»');
+    cleanup();
+    runtime.cloudBase = '';
+    renderWizard(false);
+    expect(screen.getByTestId('workbench-start-wizard')).toHaveTextContent('«workbench.startWizard.collapsedHintNoScenarios»');
+  });
+
   it('on an empty environment a closed wizard stays a row and offers no 「Don\'t show again」', () => {
     runtime.cloudBase = '';
     localStorage.setItem(startWizardKey('u1'), 'collapsed');
