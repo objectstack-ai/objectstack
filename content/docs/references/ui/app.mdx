@@ -182,7 +182,7 @@ const result = ActionNavItemSchema.parse(data);
 | **requiresObject** | `string` | optional | Hide/disable this entry unless the named object is registered in the runtime |
 | **requiresService** | `string` | optional | Hide/disable this entry unless the named kernel service is registered |
 | **type** | `'url'` | ✅ |  |
-| **url** | `string` | ✅ | Target external URL |
+| **url** | `string` | ✅ | Address the entry opens: an http:// or https:// URL, a mailto: address, or an in-app path that starts with a single / (such as /apps/crm/lead). Every other scheme, a protocol-relative //host, a ./ path and a template are refused. |
 | **target** | `Enum<'_self' \| '_blank'>` | optional (default: `"_self"`) | Link target window |
 
 ### Nested Shape: `App.navigation[number][type='report']`
@@ -617,7 +617,7 @@ Documentation entry on the app menu (ADR-0046). Targets a `book` and/or a `doc` 
 | **requiresObject** | `string` | optional | Hide/disable this entry unless the named object is registered in the runtime |
 | **requiresService** | `string` | optional | Hide/disable this entry unless the named kernel service is registered |
 | **type** | `'url'` | ✅ |  |
-| **url** | `string` | ✅ | Target external URL |
+| **url** | `string` | ✅ | Address the entry opens: an http:// or https:// URL, a mailto: address, or an in-app path that starts with a single / (such as /apps/crm/lead). Every other scheme, a protocol-relative //host, a ./ path and a template are refused. |
 | **target** | `Enum<'_self' \| '_blank'>` | optional (default: `"_self"`) | Link target window |
 
 ### Nested Shape: `NavigationArea.navigation[number][type='report']`
@@ -826,7 +826,7 @@ A navigation contribution: a package injecting nav items into an app it does not
 | **requiresObject** | `string` | optional | Hide/disable this entry unless the named object is registered in the runtime |
 | **requiresService** | `string` | optional | Hide/disable this entry unless the named kernel service is registered |
 | **type** | `'url'` | ✅ |  |
-| **url** | `string` | ✅ | Target external URL |
+| **url** | `string` | ✅ | Address the entry opens: an http:// or https:// URL, a mailto: address, or an in-app path that starts with a single / (such as /apps/crm/lead). Every other scheme, a protocol-relative //host, a ./ path and a template are refused. |
 | **target** | `Enum<'_self' \| '_blank'>` | optional (default: `"_self"`) | Link target window |
 
 ### Nested Shape: `NavigationContribution.items[number][type='report']`
@@ -1074,7 +1074,7 @@ This schema accepts one of the following structures:
 | **requiresObject** | `string` | optional | Hide/disable this entry unless the named object is registered in the runtime |
 | **requiresService** | `string` | optional | Hide/disable this entry unless the named kernel service is registered |
 | **type** | `'url'` | ✅ |  |
-| **url** | `string` | ✅ | Target external URL |
+| **url** | `string` | ✅ | Address the entry opens: an http:// or https:// URL, a mailto: address, or an in-app path that starts with a single / (such as /apps/crm/lead). Every other scheme, a protocol-relative //host, a ./ path and a template are refused. |
 | **target** | `Enum<'_self' \| '_blank'>` | optional (default: `"_self"`) | Link target window |
 
 ### Nested Shape: `NavigationItem[type='url'].dataSource`
@@ -1403,7 +1403,7 @@ Documentation entry on the app menu (ADR-0046). Targets a `book` and/or a `doc` 
 | **requiresObject** | `string` | optional | Hide/disable this entry unless the named object is registered in the runtime |
 | **requiresService** | `string` | optional | Hide/disable this entry unless the named kernel service is registered |
 | **type** | `'url'` | ✅ |  |
-| **url** | `string` | ✅ | Target external URL |
+| **url** | `string` | ✅ | Address the entry opens: an http:// or https:// URL, a mailto: address, or an in-app path that starts with a single / (such as /apps/crm/lead). Every other scheme, a protocol-relative //host, a ./ path and a template are refused. |
 | **target** | `Enum<'_self' \| '_blank'>` | optional (default: `"_self"`) | Link target window |
 
 ### Nested Shape: `UrlNavItem.dataSource`

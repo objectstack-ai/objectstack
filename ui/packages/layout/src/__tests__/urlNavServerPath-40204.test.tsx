@@ -69,7 +69,8 @@ describe('objectstack#40204 — resolveHref marks a same-tab server path', () =>
   it.each([
     ['an in-console path', '/apps/crm/page/home'],
     ['`/api/` deeper in the path (an app named api)', '/apps/api/page/home'],
-    ['a relative path', './api/x'],
+    // A `./` path is outside the navigation url rule (`classifyNavItemUrl`):
+    // it resolves to no link, pinned in `urlNavAddressRule.test.tsx`.
   ])('%s stays an in-app route', (_name, url) => {
     expect(resolveHref(urlItem('n', 'N', url), BASE)).toEqual({ href: url, external: false });
   });
