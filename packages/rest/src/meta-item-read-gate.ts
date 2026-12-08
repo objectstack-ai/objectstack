@@ -2957,7 +2957,8 @@ export function metaListUnknownParamRefusal(metaType: string, query: unknown): M
     if (metaType === 'package' && Object.prototype.hasOwnProperty.call(query, 'names')) {
         return { status: 400, code: 'VALIDATION_ERROR', message: NAMES_ON_PACKAGE_LIST_MESSAGE, rule: 'names-on-package' };
     }
-    // [#39708] `?object=` on a type whose items bind no object, and `?id=` on
+    // [#39708] `?object=` on a type no key of whose items names an object (or
+    // the object list, whose items are objects), and `?id=` on
     // any type but `app`: admitted by the closed set, read by no step, so they
     // answered every item. Refused here, before any read, on both transports.
     return metaListFilterNotServedRefusal(metaType, query);
@@ -4889,7 +4890,8 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *     (`META_LIST_OBJECT_BINDINGS` in `./meta-list-object-filter.ts`) —
  *     `?object=<object>` keeps the items bound to that object, in the list's
  *     order; an EMPTY value or a bracketed key is refused as step 4 refuses
- *     it. On a type whose items bind no object, `?object=` — and `?id=` on any
+ *     it. On a type no key of whose items names an object (and on the object
+ *     list, whose items are objects), `?object=` — and `?id=` on any
  *     type but `app` — was refused before the read, by the list's recognition
  *     step (`metaListFilterNotServedRefusal`).
  *  5. `doc` — the ADR-0046 locale collapse (the request's own preference; the
@@ -5023,7 +5025,7 @@ export function createMetaListAnswer(
         // bound to that object, in the list's order; an item that binds none,
         // and an object no item names, answer the empty list. An EMPTY one, and
         // a bracketed spelling of the key, are refused as step 4 refuses them.
-        // A type whose items bind no object refused the parameter at the
+        // A type no key of whose items names an object refused the parameter at the
         // list's recognition step, before any read.
         if (Object.prototype.hasOwnProperty.call(META_LIST_OBJECT_BINDINGS, metaType)) {
             refuseBracketedListFilter(query, 'object', 'object', metaType);

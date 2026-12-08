@@ -6,8 +6,9 @@ import type { SemanticMigration } from '../../types.js';
 // closed query set admitted `object` and `id` on every type, and the list read
 // `id` only on the app list and `object` only on the view and form lists, so
 // every other list answered 200 with every item for either. A type whose items
-// bind one object now narrows by it; a type whose items bind no object, and
-// `id` on any list but the app list, are refused 400 VALIDATION_ERROR. The
+// bind one object now narrows by it; a type no key of whose items names an
+// object (and the object list, whose items are objects), and `id` on any list
+// but the app list, are refused 400 VALIDATION_ERROR. The
 // request is a REST query, never stored in stack metadata, so there is no
 // source for the chain to rewrite and no stored row changes.
 export const entry: SemanticMigration = {
@@ -19,10 +20,11 @@ export const entry: SemanticMigration = {
   replacement:
     'On the lists whose items bind one object (action, ai_context, assignment_rule, data, dataset, knowledge_source, '
     + 'mapping, object_extension, page, seed, sharing_rule, tool, webhook) ?object=NAME now lists the items bound to '
-    + 'that object; to keep listing every item, leave the parameter out. On a list whose items bind no object, drop '
-    + '?object=. Drop ?id= on every list but app; to narrow a list by item name, send ?names=NAME (several, '
-    + 'comma-separated), which every list but package reads. The api, dashboard, flow, hook, permission, report and '
-    + 'translation lists answer ?object= as before.',
+    + 'that object; to keep listing every item, leave the parameter out. On a list that refuses ?object= (no key of its '
+    + 'items names an object, or, on the object list, each item is an object), drop it. Drop ?id= on every list but '
+    + 'app; to narrow a list by item name, send ?names=NAME (several, comma-separated), which every list but package '
+    + 'reads. The api, app, dashboard, field, flow, hook, job, permission, report, skill and translation lists answer '
+    + '?object= as before.',
   reason:
     'The parameters were admitted and never read, so a caller that asked for the items of one object, or for one '
     + 'item, was answered every item it may see with 200, and nothing told it the filter was dropped. A filter that '
