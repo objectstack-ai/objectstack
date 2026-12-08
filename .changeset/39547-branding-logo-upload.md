@@ -5,7 +5,7 @@
 
 feat(console): upload the Branding logo instead of typing its address
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Who sees it: an administrator holding `setup.write` on Setup → Branding (objectstack-ai/objectstack#39547).
