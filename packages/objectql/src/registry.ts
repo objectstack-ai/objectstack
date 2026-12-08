@@ -5620,7 +5620,10 @@ export class SchemaRegistry {
    * The resolved options of a picklist — its own, then every extension's, in
    * registration order — or `undefined` when the name reaches no list.
    * Extensions held for an unregistered list resolve nothing on their own: a
-   * list exists only once its owner declares it.
+   * list exists only once its owner declares it. The extension of a DISABLED
+   * package (a code `picklistExtensions` entry or a stored
+   * `picklist_extension` row) is withheld, as its `objectExtensions` are from
+   * the served object; it stays registered, so an enable serves it again.
    *
    * [ADR-0150 D3/D4, child E6] The name is resolved by R's package-scoped
    * resolver from `callerPackageId`, the package that WROTE the reference: its
@@ -6288,6 +6291,7 @@ export class SchemaRegistry {
       getPackage: (...a) => registry.getPackage(...a),
       getPackageScopedItem: (...a) => registry.getPackageScopedItem(...a),
       invalidateAll: (...a) => registry.invalidateAll(...a),
+      isPackageDisabled: (...a) => registry.isPackageDisabled(...a),
       judgePicklistArrival: (...a) => registry.judgePicklistArrival(...a),
       judgePicklistReference: (...a) => registry.judgePicklistReference(...a),
       listItems: (...a) => registry.listItems(...a),
