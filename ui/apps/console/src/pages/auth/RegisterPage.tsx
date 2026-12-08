@@ -482,7 +482,7 @@ export function RegisterPage() {
           emailPlaceholder: t('auth.register.emailPlaceholder', { defaultValue: 'name@example.com' }),
           passwordLabel: t('auth.register.passwordLabel', { defaultValue: 'Password' }),
           passwordPlaceholder: t('auth.register.passwordPlaceholder', {
-            defaultValue: 'Create a password (min. 8 characters)',
+            defaultValue: 'Create a password (min. {min} characters)',
           }),
           confirmPasswordLabel: t('auth.register.confirmPasswordLabel', {
             defaultValue: 'Confirm Password',
@@ -494,7 +494,7 @@ export function RegisterPage() {
             defaultValue: 'Passwords do not match',
           }),
           passwordTooShortError: t('auth.register.passwordTooShortError', {
-            defaultValue: 'Password must be at least 8 characters',
+            defaultValue: 'Password must be at least {min} characters',
           }),
           nameRequiredError: t('auth.register.nameRequiredError', { defaultValue: 'Enter your name' }),
           emailRequiredError: t('auth.register.emailRequiredError', {
