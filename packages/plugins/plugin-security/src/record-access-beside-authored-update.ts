@@ -28,11 +28,12 @@
  * (ruling of record 7403225870, A), the holder keeps the floor and the
  * authored terms and gains the OWNER term beside them, `owner_id ==
  * current_user.id`, read off the row (`modify-all-owner-delete-term.ts`). The
- * rest of the update `allow`, an `edit` share and the record's queue, is not
- * given to a Modify All holder here: the authority answers that caller with
- * the bypass, so whether a share or a queue would have admitted the row is not
- * readable from its answer. A holder's share or queue row stays bounded by the
- * authored policy.
+ * rest of the update `allow`, an `edit` share and the record's queue, is
+ * given to the holder as it is given to a member without the bit ([#40216]):
+ * the authority is asked again with the bypass withheld and at the holder's
+ * own depth (`modify-all-holder-record-access.ts`), and its `allow` admits the
+ * row whole. Nothing the bit adds (the `org` depth it manufactures, a row with
+ * no owner) is in that answer.
  *
  * ## The open model's edit grant (ruling of record 7403479935, route B)
  *
@@ -61,8 +62,9 @@
  * admits the row, that composition has a term that admits every row, so the
  * stand-in check is inert, as on the object without the rule. A declared
  * `check` still bounds the write (ruling of record 7063130499, A). A Modify
- * All holder's row was admitted by the composition carrying its owner term,
- * so its stand-in check is that composition, owner term included.
+ * All holder's row admitted by record access alone is checked as a member's
+ * is; one admitted by the composition carrying its owner term has that
+ * composition as its stand-in check, owner term included.
  *
  * Delete is not read here, and neither is Layer 0 (the tenant wall).
  */
@@ -76,12 +78,19 @@ import { policyDeclaresClause } from './rls-compiler.js';
  * Does the declared write authority's `allow` admit the row whole beside an
  * authored policy of this write class? `delete` since ruling of record
  * 7288570890 (C), `update` since ruling of record 7403226966 (B); never for a
- * Modify All holder (ADR-0066 ①), who keeps the owner term instead
- * (`modify-all-owner-delete-term.ts`). `allowGiven` is the by-id floor
+ * Modify All holder on the bypass (ADR-0066 ①), who keeps the owner term
+ * instead (`modify-all-owner-delete-term.ts`), unless record access alone
+ * admits the row for them ([#40216] `modifyAllRecordAccess`,
+ * `modify-all-holder-record-access.ts`). `allowGiven` is the by-id floor
  * decision, `dropPlatformOwnershipFloor`.
  */
-export function writeAllowAdmitsRow(rlsOperation: string, allowGiven: boolean, holdsModifyAll: boolean): boolean {
-  return allowGiven && (rlsOperation === 'delete' || rlsOperation === 'update') && !holdsModifyAll;
+export function writeAllowAdmitsRow(
+  rlsOperation: string,
+  allowGiven: boolean,
+  holdsModifyAll: boolean,
+  modifyAllRecordAccess = false,
+): boolean {
+  return allowGiven && (rlsOperation === 'delete' || rlsOperation === 'update') && (!holdsModifyAll || modifyAllRecordAccess);
 }
 
 /**

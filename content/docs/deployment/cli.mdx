@@ -1107,7 +1107,7 @@ os info --json         # JSON output for tooling
     my_app_ticket (4 fields, user) — Ticket
 
   Apps:
-    my_app_main_app — Main
+    my_app_starter_app — Starter
 
   Loaded in 57ms
 ```
@@ -4346,7 +4346,12 @@ command prints each finding and the two ways forward (declare the old key in the
 new field's `renamedFrom` and publish again, or re-run the same command with
 `--confirm-upgrade <token>` to accept the findings as listed), and exits `1`.
 The printed command repeats your arguments except `--token`, which it never
-prints: pass the key again the way you did, or through `OS_CLOUD_API_KEY`.
+prints: pass the key again the way you did, or through `OS_CLOUD_API_KEY`. It
+always ends `--env <environment> --confirm-upgrade <token>` (before a `--`
+and the words after it, if you passed any), naming the
+environment that refused even when it came from `$OS_ENVIRONMENT_ID`, the
+active environment or your organization's only one: the token names no
+environment.
 Nothing is published, so the confirmed run publishes the same version.
 
 **Options:**

@@ -52,6 +52,34 @@ export function readSchemaUpgradeRefusal(body: unknown): SchemaUpgradeRefusal | 
   return { findings, findingSet: details.findingSet };
 }
 
+/** One argv word as a shell reads it back: quoted only when it has to be. */
+export function shellWord(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * `retry` with `words` added as flags: before its `--` separator when it has
+ * one (words after `--` are positionals, so a `--confirm-upgrade TOKEN`
+ * printed there would confirm nothing), else at the end. `retry` is a line
+ * `retryCommandOf` (`publish-confirm-upgrade.ts`) built, so its only quoting
+ * is single quotes, and the separator is the first `--` word outside them.
+ */
+export function withFlagsBeforeTail(retry: string, words: readonly string[]): string {
+  const added = words.map(shellWord).join(' ');
+  let quoted = false;
+  let start = 0;
+  for (let i = 0; i <= retry.length; i++) {
+    const ch = retry[i];
+    if (ch === "'") quoted = !quoted;
+    else if (ch === '\\' && !quoted) i++;
+    else if ((ch === ' ' || ch === undefined) && !quoted) {
+      if (retry.slice(start, i) === '--') return `${retry.slice(0, start)}${added} ${retry.slice(start)}`;
+      start = i + 1;
+    }
+  }
+  return `${retry} ${added}`;
+}
+
 /**
  * The lines a Q3 refusal prints: every finding, then both ways forward —
  * declare the rename in the package (`renamedFrom`, epic ruling D3: the
@@ -73,7 +101,7 @@ export function renderSchemaUpgradeRefusal(
   lines.push('');
   if (fieldFindings) lines.push("  If a field was renamed, declare its old key in the new field's `renamedFrom` and rebuild.");
   lines.push('  To upgrade anyway, accepting each finding as listed, confirm exactly these findings:');
-  lines.push(`    ${retry} --confirm-upgrade ${findingSet}`);
+  lines.push(`    ${withFlagsBeforeTail(retry, ['--confirm-upgrade', findingSet])}`);
   return {
     headline: fieldFindings
       ? 'Upgrade stopped — it would rename or retype stored fields without carrying their values'

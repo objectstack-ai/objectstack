@@ -151,6 +151,9 @@ describe('objectstack#39419 — the share list marks a recipient denied at the o
     expect(cell(2).querySelector(MARK)).toBeNull();
     expect(cell(3).querySelector(MARK)).toBeNull();
 
+    // The label is a second read (the object list), independent of the door's
+    // answer: until it lands the mark names the api name, so wait for it.
+    await waitFor(() => expect(cell(0).querySelector(MARK)?.getAttribute('title')).toContain('Repair Order'));
     const mark = cell(0).querySelector(MARK)!;
     const sentence = mark.getAttribute('title') ?? '';
     expect(sentence, 'the object is named by its label').toContain('Repair Order');
@@ -167,7 +170,9 @@ describe('objectstack#39419 — the share list marks a recipient denied at the o
     const { fn } = explainFetch(batchOf(() => ({ visible: false, decidedBy: 'object_crud' })));
     renderRows([shareRow('rec_zh')], fn, 'zh');
     await waitFor(() => expect(cell(0).querySelector(MARK)).not.toBeNull());
-    expect(cell(0).querySelector(MARK)?.textContent).toBe('无法打开Repair Order');
+    // The label is a second read (the object list), independent of the door's
+    // answer: until it lands the mark names the api name, so wait for it.
+    await waitFor(() => expect(cell(0).querySelector(MARK)?.textContent).toBe('无法打开Repair Order'));
     expect(cell(0).querySelector(MARK)?.getAttribute('title')).toContain('权限集');
   });
 
@@ -224,7 +229,8 @@ describe('objectstack#39419 — the sharing rule page marks a named-user recipie
     await settle();
     expect(fn, 'one call while it is on the wire').toHaveBeenCalledTimes(1);
     expect(bodies[0]).toEqual({ object: OBJECT, operation: 'read', userId: MANAGER });
-    expect(cell(0).querySelector(MARK)?.getAttribute('title')).toContain('Repair Order');
+    // The label is a second read, independent of the door's answer: wait for it.
+    await waitFor(() => expect(cell(0).querySelector(MARK)?.getAttribute('title')).toContain('Repair Order'));
   });
 
   it.each([

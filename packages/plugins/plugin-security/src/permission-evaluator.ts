@@ -359,6 +359,23 @@ export class PermissionEvaluator {
 
 
   /**
+   * [#40216] Does a set the caller holds grant `transfer` on its own
+   * (`allowTransfer`), apart from the transfer `modifyAllRecords` implies?
+   * Asked where a Modify All holder writes a row record access alone admitted
+   * for them (an `edit` share, the record's queue): there the holder writes as
+   * a member with that share would, so only an explicit grant moves the
+   * row's owner or queue.
+   */
+  hasExplicitTransferGrant(
+    objectName: string,
+    permissionSets: PermissionSet[],
+    opts: { isPrivate?: boolean } = {},
+  ): boolean {
+    const merged = mergeResolvedObjectPermissions(objectName, permissionSets, opts.isPrivate ?? false);
+    return merged !== undefined && objectPermissionGrants({ ...merged, modifyAllRecords: false }, 'allowTransfer');
+  }
+
+  /**
    * [ADR-0057 D1] Effective access DEPTH for an operation class on an object,
    * merged most-permissively across the permission sets. `view/modifyAll`
    * shortcut to 'org'. A granting set with no scope defaults to 'own' (the

@@ -28,6 +28,7 @@
  * - Ask question    — the envelope a question tool's result carries, from which the console draws a question card
  * - Draft review    — the `data-draft-review` part listing the drafts an ask turn saved, drawn as a review card
  * - Turn end        — the `data-turn-end` part saying why an ask turn ended and whether it may be resumed
+ * - Round narration — the mark on streamed text whose round went on to call tools, so the chat takes it back
  */
 
 export * from './agent.zod';
@@ -56,6 +57,7 @@ export * from './solution-blueprint.zod';
 export * from './ask-question.zod';
 export * from './draft-review.zod';
 export * from './turn-end.zod';
+export * from './round-narration';
 export * from './action-tool-name';
 
 // [#12414] entry-nameability: these factories' return types expand to mention

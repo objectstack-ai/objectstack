@@ -54,6 +54,7 @@ import {
   TEMPLATES,
   SCAFFOLD_WIRED_BARRELS,
   SCAFFOLD_WIRED_REQUIRES,
+  SCAFFOLD_APP_REQUIRES,
   sanitizeNamespace,
   writeTemplateSrcFiles,
 } from '../src/commands/init.js';
@@ -200,7 +201,10 @@ describe('[#20215] the `app` and `plugin` templates wire every generator barrel'
       expect(config).toContain(`  ${b.stackKey}: exportsOf(${b.stackKey}),`);
       expect(Object.keys(template.srcFiles)).toContain(`${b.dir}/index.ts`);
     }
-    expect(config).toContain(`requires: [${SCAFFOLD_WIRED_REQUIRES.map((t) => `'${t}'`).join(', ')}],`);
+    // [#40264] An app project also opts in to `approvals`, the service the
+    // Workbench's 审批 menu entry is gated on; a plugin project does not.
+    const declared = key === 'app' ? [...SCAFFOLD_WIRED_REQUIRES, ...SCAFFOLD_APP_REQUIRES] : SCAFFOLD_WIRED_REQUIRES;
+    expect(config).toContain(`requires: [${declared.map((t) => `'${t}'`).join(', ')}],`);
   });
 
   it.each(WIRING_TEMPLATES)('`%s`: the emitted project loads, and every wired key is a list', async (key) => {
@@ -389,7 +393,7 @@ describe('[#32212] a scaffolded project lists its objects in an app, each with a
   it('`app`: the starter app navigates to every object the template scaffolds', async () => {
     const stack = await loadedStack(emitTemplate('app'));
     expect(stack.apps).toHaveLength(1);
-    expect(stack.apps[0].name).toBe(`${NS}_main_app`);
+    expect(stack.apps[0].name).toBe(`${NS}_starter_app`);
     expect(navigatedObjects(stack.apps[0]).sort()).toEqual(stack.objects.map((o) => String(o.name)).sort());
   });
 

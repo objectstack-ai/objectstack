@@ -4,8 +4,9 @@
  * The flow definitions of {@link AutomationEngine}: how a stored or authored
  * flow is canonicalised, unregistered, withdrawn, refused, toggled and rolled
  * back; how the durable toggles are hydrated; how a flow's runtime states and
- * trigger bindings are reported; and the function, connector-provider and
- * credential surfaces a flow reads.
+ * trigger bindings are reported; and the function and connector-provider
+ * surfaces a flow reads. The credential surfaces live in
+ * `engine-connector-doors.ts`, with the state they read (#38905 item 1).
  *
  * [#25222] Slices 7 and 8 of the `engine.ts` split, move-only. Each function
  * here is the body of the `AutomationEngine` method of the same name, moved
@@ -21,10 +22,8 @@ import type { AutomationContext, FlowRuntimeState, FlowUnboundCause } from '@obj
 import type { MetadataActivationWriteOptions } from '@objectstack/core';
 import type { ConversionNotice, ConversionTodoNotice } from '@objectstack/spec';
 import { applyConversionsToFlow } from '@objectstack/spec';
-import { FLOW_HOOK_SECRET_KEY, flowCredentialClassLabel, flowCredentialPositions } from './flow-credential-projection.js';
 import type { AtRestFinding, FlowParsed, ParsePosture } from '@objectstack/spec/automation';
-import { API_TRIGGER_SECRET_REF_KEY, FlowSchema, apiTriggerSecretRefOf, parseWithPosture, validateControlFlow } from '@objectstack/spec/automation';
-import { FlowCredentialUnresolvableError } from './flow-credential-channel.js';
+import { FlowSchema, parseWithPosture, validateControlFlow } from '@objectstack/spec/automation';
 // The values below (`CONVERSIONS_NOT_REPLAYED_AT_REHYDRATION`,
 // `flowRegistrationTodo` and `graftConditionEnvelopes`) are read only inside
 // the function bodies, at call time, never while a module is evaluating, so the
@@ -36,7 +35,6 @@ import {
     graftConditionEnvelopes,
     type AutomationEngine,
     type FlowContender,
-    type FlowCredentialHolding,
     type FlowFunctionRegistration,
 } from './engine.js';
 
@@ -48,9 +46,8 @@ import {
  * double set on the instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
  * passed is the field, including where an async body reads it after an
- * `await`. Three fields go through a getter, because a method reassigns each:
- * `functionResolver` (`setFunctionResolver`), `flowCredentialSource`
- * (`setFlowCredentialSource`) and `flowActivationStore`
+ * `await`. Two fields go through a getter, because a method reassigns each:
+ * `functionResolver` (`setFunctionResolver`) and `flowActivationStore`
  * (`setFlowActivationStore`). Each read in the body reads the engine's current
  * value, as it did through `this`.
  */
@@ -79,9 +76,7 @@ export interface FlowDefinitionsHost {
     readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
     readonly triggers: AutomationEngine['triggers'];
-    readonly flowCredentialSource: AutomationEngine['flowCredentialSource'];
     readonly flowVersionHistory: AutomationEngine['flowVersionHistory'];
-    readonly credentialResolver: AutomationEngine['credentialResolver'];
     readonly deactivateFlowTrigger: AutomationEngine['deactivateFlowTrigger'];
     readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
     readonly flowActivationStore: AutomationEngine['flowActivationStore'];
@@ -422,70 +417,6 @@ export function getTriggerBindingAudit(this: Pick<FlowDefinitionsHost, 'flows' |
         audit.push({ flowName: name, triggerType: resolved.triggerType, reason: unbound.reason });
     }
     return audit;
-}
-
-/** The body of {@link AutomationEngine.flowCredentialHoldings}, moved unedited; that method's docblock is its contract. */
-export function flowCredentialHoldings(this: Pick<FlowDefinitionsHost, 'flows' | 'flowCredentialSource'>, name: string): FlowCredentialHolding[] {
-    const flow = this.flows.get(name);
-    if (!flow) return [];
-    const out: FlowCredentialHolding[] = [];
-    const seen = new Set<string>();
-    for (const position of flowCredentialPositions(flow)) {
-        const id = JSON.stringify([position.nodeId, position.key]);
-        if (position.form === 'value') {
-            seen.add(id);
-            out.push({ nodeId: position.nodeId, key: position.key, label: flowCredentialClassLabel(position.key), held: 'literal' });
-        }
-    }
-    for (const { nodeId, key } of this.flowCredentialSource?.held(name) ?? []) {
-        const id = JSON.stringify([nodeId, key]);
-        if (seen.has(id)) continue;
-        out.push({ nodeId, key, label: flowCredentialClassLabel(key), held: 'channel' });
-    }
-    return out;
-}
-
-/** The body of {@link AutomationEngine.hookSecretResolver}, moved unedited; that method's docblock is its contract. */
-export function hookSecretResolver(
-    this: Pick<FlowDefinitionsHost, 'flowCredentialSource' | 'credentialResolver'>,
-    flowName: string,
-    startNodeId: string | undefined,
-    config: Record<string, unknown>,
-): (() => Promise<string | undefined>) | undefined {
-    const source = this.flowCredentialSource;
-    const written = Object.prototype.hasOwnProperty.call(config, FLOW_HOOK_SECRET_KEY);
-    // A secret NAMED by `config.secretRef`: the deployment fills the name, and
-    // it is read through the credential resolver at every post — never the
-    // channel, whose row for this position the save door removes once the
-    // definition names its secret instead. A name with no value refuses that
-    // post as unavailable; a reference the spec does not accept (or one beside
-    // a literal, which `FlowSchema` refuses) yields no reader, so the flow is
-    // refused at registration rather than armed on a guess.
-    if (Object.prototype.hasOwnProperty.call(config, API_TRIGGER_SECRET_REF_KEY)) {
-        const ref = apiTriggerSecretRefOf(config);
-        if (ref === undefined || written) return undefined;
-        const resolve = this.credentialResolver;
-        return async () => {
-            const value = await resolve(ref);
-            if (typeof value === 'string' && value.trim() !== '') return value;
-            throw new FlowCredentialUnresolvableError(
-                `Flow '${flowName}': its inbound hook secret is named by \`config.secretRef\` '${ref}', which resolved `
-                    + 'to no value, so every post is refused until the deployment fills it. Set the '
-                    + `'${ref}' environment variable, or serve '${ref}' from the host's credential resolver `
-                    + '(AutomationServicePluginOptions.credentialResolver).',
-            );
-        };
-    }
-    const literal = typeof config.secret === 'string' && config.secret.trim() !== '' ? config.secret : undefined;
-    if (written && literal === undefined) return undefined;
-    if (!source || startNodeId === undefined) {
-        return literal === undefined ? undefined : async () => literal;
-    }
-    if (literal === undefined && !source.holds(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) return undefined;
-    return async () => {
-        if (literal !== undefined && !source.holds(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) return literal;
-        return (await source.resolve(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) ?? literal;
-    };
 }
 
 /** The body of {@link AutomationEngine.rollbackFlow}, moved unedited; that method's docblock is its contract. */

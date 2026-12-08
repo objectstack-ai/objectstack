@@ -172,6 +172,21 @@ type RecordRead =
   | { key: string; state: 'ready'; record: Record<string, unknown>; schema: unknown; packs: ReaderPack[] }
   | { key: string; state: 'failed' };
 
+/** The body's text. Memoized: a click on another passage of the same body moves the mark, and draws nothing again. */
+const ReaderBody = React.memo(function ReaderBody({ name, type, value }: { name: string; type: BodyType; value: string }) {
+  if (type === 'markdown') return <MarkdownCellRenderer value={value} field={{ name, type } as never} />;
+  if (type === 'textarea') {
+    return (
+      <div className="whitespace-pre-wrap text-sm leading-relaxed">
+        {value.split(/\n{2,}/).map((para, i) => (
+          <p key={i} className="mb-3">{para}</p>
+        ))}
+      </div>
+    );
+  }
+  return <HtmlCellRenderer value={value} field={{ name, type } as never} />;
+});
+
 /**
  * The reader's host: provides {@link RecordReaderContext} to the chat below
  * it and draws the drawer.
@@ -400,16 +415,8 @@ export function RecordReaderHost({
               <p className="text-sm text-muted-foreground">{t('common.loading', { defaultValue: 'Loading…' })}</p>
             ) : loaded.state === 'failed' || !loaded.field || loaded.value === undefined ? (
               <p className="text-sm text-muted-foreground">{t('chatbot.recordReader.noBody', { defaultValue: 'This record has no body text to show.' })}</p>
-            ) : loaded.field.type === 'markdown' ? (
-              <MarkdownCellRenderer value={loaded.value} field={{ name: loaded.field.name, type: 'markdown' } as never} />
-            ) : loaded.field.type === 'textarea' ? (
-              <div className="whitespace-pre-wrap text-sm leading-relaxed">
-                {loaded.value.split(/\n{2,}/).map((para, i) => (
-                  <p key={i} className="mb-3">{para}</p>
-                ))}
-              </div>
             ) : (
-              <HtmlCellRenderer value={loaded.value} field={{ name: loaded.field.name, type: loaded.field.type } as never} />
+              <ReaderBody name={loaded.field.name} type={loaded.field.type} value={loaded.value} />
             )}
           </div>
         </SheetContent>
