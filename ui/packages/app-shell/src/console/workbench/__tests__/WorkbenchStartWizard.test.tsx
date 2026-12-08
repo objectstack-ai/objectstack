@@ -77,9 +77,9 @@ import { scenarioLandingApp, readStartScenarios } from '../../marketplace/startS
 import { startWizardFace, startWizardKey } from '../startWizardPreference';
 
 const STARTER = {
-  package_id: 'pkg_getting_started',
-  manifest_id: 'com.objectstack.getting_started',
-  app_name: 'getting_started',
+  package_id: 'pkg_starter',
+  manifest_id: 'com.objectstack.starter',
+  app_name: 'starter',
   display_name: '入门应用',
   display_name_locale: 'zh-CN',
   description: '客户、联系人和商机，开箱即用',
@@ -123,13 +123,13 @@ describe('WorkbenchStartWizard: scenario cards (objectstack#39874)', () => {
     renderWizard();
     const wizard = screen.getByTestId('workbench-start-wizard');
     expect(wizard).toHaveAttribute('data-state', 'expanded');
-    const card = await screen.findByTestId('workbench-start-scenario-pkg_getting_started');
+    const card = await screen.findByTestId('workbench-start-scenario-pkg_starter');
     expect(api.call).toHaveBeenCalledWith('/start-scenarios?locale=zh-CN');
     expect(card).toHaveTextContent('入门应用');
     expect(card).toHaveTextContent('客户、联系人和商机，开箱即用');
     // What it holds, from the manifest the install installs; its languages from its listing.
     await waitFor(() => expect(within(card).getByTestId('workbench-start-scenario-sample-data')).toHaveTextContent('«workbench.startWizard.contents»'));
-    expect(api.getMarketplacePackage).toHaveBeenCalledWith('pkg_getting_started');
+    expect(api.getMarketplacePackage).toHaveBeenCalledWith('pkg_starter');
     expect(within(card).getByTestId('workbench-start-scenario-languages')).toHaveAttribute('data-ships-mine', 'true');
     expect(within(card).queryByTestId('workbench-start-scenario-no-language')).not.toBeInTheDocument();
     // The 「Add app」 entries follow, as other ways in.
@@ -144,7 +144,7 @@ describe('WorkbenchStartWizard: scenario cards (objectstack#39874)', () => {
       versions: [],
     });
     renderWizard();
-    const card = await screen.findByTestId('workbench-start-scenario-pkg_getting_started');
+    const card = await screen.findByTestId('workbench-start-scenario-pkg_starter');
     expect(await within(card).findByTestId('workbench-start-scenario-no-language')).toBeInTheDocument();
   });
 
@@ -153,14 +153,14 @@ describe('WorkbenchStartWizard: scenario cards (objectstack#39874)', () => {
     api.installPackage.mockResolvedValue({
       installMode: 'unmanaged',
       namespace: 'starter',
-      copied: [{ type: 'object', name: 'account' }, { type: 'app', name: 'getting_started' }],
+      copied: [{ type: 'object', name: 'account' }, { type: 'app', name: 'starter' }],
     });
     localStorage.setItem(startWizardKey('u1'), 'expanded');
     renderWizard();
-    fireEvent.click(await screen.findByTestId('workbench-start-scenario-pkg_getting_started'));
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/apps/getting_started'));
+    fireEvent.click(await screen.findByTestId('workbench-start-scenario-pkg_starter'));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/apps/starter'));
     expect(api.installPackage).toHaveBeenCalledWith({
-      packageId: 'pkg_getting_started',
+      packageId: 'pkg_starter',
       environmentId: 'env_1',
       seedSampleData: true,
       installMode: 'unmanaged',
@@ -174,15 +174,15 @@ describe('WorkbenchStartWizard: scenario cards (objectstack#39874)', () => {
     serveScenarios([STARTER]);
     api.installPackage.mockRejectedValue(Object.assign(new Error('Your plan does not include this app.'), { code: 'PLAN_LIMIT', status: 402 }));
     renderWizard();
-    fireEvent.click(await screen.findByTestId('workbench-start-scenario-pkg_getting_started'));
+    fireEvent.click(await screen.findByTestId('workbench-start-scenario-pkg_starter'));
     const alert = await screen.findByTestId('workbench-start-wizard-failed');
     expect(alert).toHaveTextContent('«workbench.startWizard.failed:入门应用»');
     expect(within(alert).getByTestId('workbench-start-wizard-failed-listing')).toHaveAttribute(
       'href',
-      scenarioListingPath('pkg_getting_started'),
+      scenarioListingPath('pkg_starter'),
     );
     expect(navigate).not.toHaveBeenCalled();
-    expect(screen.getByTestId('workbench-start-scenario-pkg_getting_started')).not.toBeDisabled();
+    expect(screen.getByTestId('workbench-start-scenario-pkg_starter')).not.toBeDisabled();
   });
 
   it('with an empty list it draws no cards, never an empty list: the 「Add app」 entries alone', async () => {
@@ -292,7 +292,7 @@ describe('readStartScenarios', () => {
     const read = readStartScenarios({
       items: [STARTER, { package_id: '', display_name: 'x' }, { package_id: 'p2', display_name: 'PM', app_name: null }],
     });
-    expect(read.map((s) => s.packageId)).toEqual(['pkg_getting_started', 'p2']);
+    expect(read.map((s) => s.packageId)).toEqual(['pkg_starter', 'p2']);
     expect(read[1]!.appName).toBeNull();
     expect(readStartScenarios(null)).toEqual([]);
   });
