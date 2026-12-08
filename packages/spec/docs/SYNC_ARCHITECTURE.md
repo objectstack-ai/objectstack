@@ -221,13 +221,17 @@ Complete, production-grade integration with external systems. Includes authentic
 > `upsertKey`, an unmapped `watermark.field`) is refused before anything is written.
 > The input the call would send, the watermark parameter included, is judged against
 > the read action's declared `inputSchema` first, as a `connector_action` flow node's
-> is: a missing required parameter or a wrong type is refused with `VALIDATION_ERROR`
-> naming it, and the action is not called.
+> is: a missing required parameter, a wrong type, or a key the action does not declare
+> is refused with `VALIDATION_ERROR` naming it, and the action is not called.
 >
 > - **Watermark — read from the target.** Nothing stores it: the starting point sent as
 >   `query[watermark.param]` is the highest value already stored in the target field a
 >   `fieldMapping` entry copies `watermark.field` onto (transform `none`). Map that
->   field, or the pull is refused.
+>   field, or the pull is refused. The read action must declare `watermark.param` as a
+>   query parameter (for an `openapi` connector, an `in: query` parameter of the
+>   operation): once the target holds a value, a pull whose action does not declare it
+>   is refused, and the first pull, which sends no starting point, logs a warning
+>   naming it.
 > - ⚠️ **One response per pull.** The connector's paging is not followed — no paging
 >   convention is declared. A paged endpoint yields its first page only, and an
 >   incremental pull over a newest-first paged endpoint moves its starting point past
