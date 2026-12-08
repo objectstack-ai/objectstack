@@ -5,6 +5,7 @@ import path from 'path';
 import { Args, Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { normalizeStackInput } from '@objectstack/spec';
+import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf, type PlatformLocaleTag } from '@objectstack/spec/system';
 import { loadConfig } from '../../utils/config.js';
 import { makeDirectorySync } from '../../utils/make-directory.js';
 import {
@@ -35,6 +36,18 @@ import { resolveSourceLocale, withGatedDefaultLocale } from '../../utils/i18n-co
 import { authoringRuleUnionStack } from '../../utils/stack-collections.js';
 
 const FILL_STRATEGIES: FillStrategy[] = ['empty', 'default', 'todo'];
+
+// Keep the existing first-party bundle paths and merge keys so regeneration
+// can reuse their translations and source hashes.
+const PLATFORM_BUNDLE_LEGACY_TAGS: Partial<Record<PlatformLocaleTag, string>> = {
+  'zh-Hans': 'zh-CN',
+  ja: 'ja-JP',
+  es: 'es-ES',
+};
+
+function platformBundleLocale(tag: PlatformLocaleTag): string {
+  return PLATFORM_BUNDLE_LEGACY_TAGS[tag] ?? tag;
+}
 
 /**
  * The refusal `--check` without `--out` ends on — one string, because two faces
@@ -198,6 +211,10 @@ export default class I18nExtract extends Command {
       description:
         "Comma-separated list of locales to emit (always includes default-locale). Defaults to the config's i18n.supportedLocales, plus its i18n.defaultLocale when i18n.sourceLocale is declared.",
     }),
+    'platform-locales': Flags.boolean({
+      description: 'Generate English from source and emit the other first-party bundles for the spec locale table.',
+      exclusive: ['locales'],
+    }),
     fill: Flags.string({
       description: 'How non-default locales are filled: empty | default | todo',
       default: 'empty',
@@ -266,13 +283,16 @@ export default class I18nExtract extends Command {
       // scaffolded too, as `os i18n check` gates it: it is what every user
       // without a preference is served, declared or not in `supportedLocales`.
       // An explicit `--locales` list is the caller's whole answer.
-      const locales = flags.locales
-        ? flags.locales.split(',').map((s) => s.trim()).filter(Boolean)
-        : withGatedDefaultLocale(declaredLocales.length > 0 ? declaredLocales : undefined, declared);
-      // The locale the inline text IS — filled from it, and rewritten from it on
-      // every merge. `i18n.sourceLocale` outranks the users' `defaultLocale`,
-      // through the one reading `os lint` and `os i18n check` share.
-      const defaultLocale = flags['default-locale'] ?? resolveSourceLocale(declared);
+      const explicitLocales = flags.locales ? flags.locales.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+      const locales = flags['platform-locales']
+        ? PLATFORM_LOCALE_TAGS.map(platformBundleLocale)
+        : explicitLocales ?? withGatedDefaultLocale(declaredLocales.length > 0 ? declaredLocales : undefined, declared);
+      // The source locale is filled from the inline text on every merge.
+      const sourceLocale = flags['default-locale'] ?? resolveSourceLocale(declared);
+      if (flags['platform-locales'] && platformLocaleTagOf(sourceLocale) !== 'en') {
+        throw new Error(`Source locale '${sourceLocale}' must resolve to 'en' when using --platform-locales.`);
+      }
+      const defaultLocale = flags['platform-locales'] ? 'en' : sourceLocale;
 
       // Resolved before the extract because the previously committed provenance
       // records are an INPUT to it: they are the mechanism's only memory, and a

@@ -133,7 +133,7 @@
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findExtractConfigs, flagsFromDocstring } from './i18n-bundle-surface.mjs';
+import { findExtractConfigs, flagsFromDocstring, PLATFORM_LOCALES_FLAG } from './i18n-bundle-surface.mjs';
 import { isEntrypoint } from './invoked-as.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
@@ -441,9 +441,9 @@ export function servedByCallSite(sourceText, ident) {
 
 /**
  * Every bundle set in the repo, discovered through the extract configs' own
- * documented `--out=` and `--locales=` rather than by guessing at filenames —
- * the same seam `check:i18n` reads, so a package that lands tomorrow is gated
- * tomorrow and a package that changes its locales updates one place.
+ * documented `--out=` and locale selection. In platform mode inspect all
+ * committed bundles so this content check can run without a workspace build.
+ * `check:i18n` checks that the generated file set covers the spec table.
  */
 function discoverBundleSets() {
   const sets = [];
@@ -451,16 +451,17 @@ function discoverBundleSets() {
     const flags = flagsFromDocstring(config.abs);
     const out = flags.find((f) => f.startsWith('--out='))?.slice('--out='.length);
     const locales = flags.find((f) => f.startsWith('--locales='))?.slice('--locales='.length);
-    if (!out || !locales) continue;
+    const platform = flags.includes(PLATFORM_LOCALES_FLAG);
+    if (!out || (!platform && !locales)) continue;
     if (!existsSync(at(out))) continue;
-    const wanted = new Set([DEFAULT_LOCALE, ...locales.split(',')]);
+    const wanted = platform ? null : new Set([DEFAULT_LOCALE, ...locales.split(',')]);
     const files = readdirSync(at(out)).filter((f) => f.endsWith('.generated.ts'));
     const kinds = [...new Set(files.map((f) => f.replace(/^[^.]+\./, '')))].filter(isTranslationBundleKind).sort();
     for (const kind of kinds) {
       const members = files
         .filter((f) => f.endsWith(kind))
         .map((f) => ({ locale: f.slice(0, f.length - kind.length - 1), file: `${out}/${f}` }))
-        .filter((m) => wanted.has(m.locale));
+        .filter((m) => wanted === null || wanted.has(m.locale));
       if (members.length) sets.push({ out, kind, members });
     }
   }

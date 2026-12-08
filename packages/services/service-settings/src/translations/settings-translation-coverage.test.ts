@@ -23,10 +23,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { SettingsManifest } from '@objectstack/spec/system';
+import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf, type SettingsManifest } from '@objectstack/spec/system';
 import { lifecycleSettingsManifest } from '@objectstack/objectql';
 import * as manifestsModule from '../manifests/index.js';
-import { en, zhCN, jaJP, esES, zhHant, ar, fr, ptBR, ru, de, ko } from './index.js';
+import { settingsBuiltinTranslations, zhCN } from './index.js';
 
 // The manifests barrel also exports action handlers and the aggregate array;
 // keep only the manifest objects.
@@ -56,18 +56,8 @@ const hostedManifests: SettingsManifest[] = [lifecycleSettingsManifest];
 /** Every manifest whose `settings.<namespace>.…` copy lives in this bundle. */
 const manifests = [...bundledManifests, ...hostedManifests];
 
-const LOCALES: Array<[string, { settings?: Record<string, any> }]> = [
-  ['zh-CN', zhCN],
-  ['ja-JP', jaJP],
-  ['es-ES', esES],
-  ['zh-Hant', zhHant],
-  ['ar', ar],
-  ['fr', fr],
-  ['pt-BR', ptBR],
-  ['ru', ru],
-  ['de', de],
-  ['ko', ko],
-];
+const REGISTERED_LOCALES = Object.entries(settingsBuiltinTranslations);
+const LOCALES = REGISTERED_LOCALES.filter(([locale]) => locale !== 'en');
 
 /**
  * Field help (`keys.<key>.help`, the copy of a specifier's `description`) that
@@ -184,6 +174,11 @@ function undeclaredIn(data: { settings?: Record<string, any> }): string[] {
 }
 
 describe('settings translation coverage', () => {
+  it('registers one bundle for each platform locale', () => {
+    const tags = REGISTERED_LOCALES.map(([locale]) => platformLocaleTagOf(locale));
+    expect(tags.sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());
+  });
+
   it('covers every built-in settings manifest', () => {
     expect(bundledManifests.length).toBeGreaterThanOrEqual(9);
   });
@@ -216,7 +211,7 @@ describe('settings translation coverage', () => {
     expect(stale, `remove these from HELP_OWED: ${stale.join(', ')}`).toEqual([]);
   });
 
-  for (const [locale, data] of [['en', en], ...LOCALES] as typeof LOCALES) {
+  for (const [locale, data] of REGISTERED_LOCALES) {
     it(`${locale} carries no copy for a group, key, banner or action no manifest declares`, () => {
       const extra = undeclaredIn(data);
       expect(extra, `${locale} has undeclared settings copy: ${extra.join(', ')}`).toEqual([]);
@@ -267,7 +262,7 @@ describe('warnings live in info_banner rows, not in description or help strings'
     expect(hits, `warning glyph in manifest help strings: ${hits.join(', ')}`).toEqual([]);
   });
 
-  for (const [locale, data] of [['en', en], ...LOCALES] as typeof LOCALES) {
+  for (const [locale, data] of REGISTERED_LOCALES) {
     it(`${locale} carries the warning glyph in no description or help copy`, () => {
       const strings = bundleHelpStrings(data);
       expect(strings.length).toBeGreaterThan(50);

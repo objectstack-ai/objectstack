@@ -8,7 +8,7 @@
  * strings were seeded from @objectstack/platform-objects.)
  *
  *   os i18n extract packages/services/service-realtime/scripts/i18n-extract.config.ts \
- *     --locales=zh-CN,ja-JP,es-ES,zh-Hant,ar,fr,pt-BR,ru,de,ko --fill=default --objects-only --no-metadata-forms \
+ *     --platform-locales --fill=default --objects-only --no-metadata-forms \
  *     --source-hashes \
  *     --out=packages/services/service-realtime/src/translations
  *

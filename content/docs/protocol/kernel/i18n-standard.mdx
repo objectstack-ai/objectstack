@@ -130,16 +130,15 @@ Examples:
 The platform supports **one** list of languages, exported from
 `@objectstack/spec/system` as `PLATFORM_LOCALES` (rows `{ tag, label, rtl }`,
 in menu order) with its tags as `PLATFORM_LOCALE_TAGS`. There are no tiers.
-The table is the rule every surface is held to: the Console UI, platform
-metadata and the built-in emails each carry every language on it.
+The table defines the languages that the Console UI, platform metadata,
+and built-in emails must cover.
 
-<Callout type="warn">
-**The target, not yet the state.** Today the Console ships ten packs (`en`,
-`zh`, `es`, `ar`, `fr`, `pt`, `ru`, `de`, `ja`, `ko`; no `zh-Hant`), platform
-metadata ships four locales (`en`, `zh-CN`, `ja-JP`, `es-ES`) and the built-in
-emails four (`en-US`, `zh-CN`, `ja-JP`, `es-ES`, with `en-US` as the floor).
-The surfaces are backfilled to the table in later phases.
-</Callout>
+Platform metadata extraction uses the table through `os i18n extract --platform-locales`.
+The repository's `pnpm i18n:extract` and `pnpm check:i18n` both use this mode.
+Platform extraction always regenerates the `en` bundle from the source metadata.
+Existing generated metadata bundles keep the filenames for `zh-CN`, `ja-JP`,
+and `es-ES`, which cover `zh-Hans`, `ja`, and `es` respectively.
+Built-in email templates still use `en-US` as their fallback floor.
 
 | Language | Tag | Right to left |
 |:--|:--|:--|

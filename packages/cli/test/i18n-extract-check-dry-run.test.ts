@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 30 — spawns the real producer once per single-cause fixture: seven spawns of the source CLI's `os i18n extract`, the one real extract that writes the in-sync tree each seeded case copies, then six distinct (flags, `--out` state) runs (`--check` and `--check --dry-run` over an empty `--out`, `--check --dry-run` over a stale bundle and over the in-sync tree, `--dry-run` with an empty `--out` and with none); slowest CI reading 19.3 s (run 41217827347, over the five scheduled ci.yml runs 41199450735 to 41271604267) x 1.25, rounded up
+// test-budget: 45 — the integration cases spawn the source CLI for write, check, dry-run, platform and app locale selection. The expanded run took about 31 s across the extract suites in the development workspace.
 
 /**
  * `os i18n extract --check --dry-run` COMPARES, and says what it found (#16480).
@@ -78,6 +78,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writ
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from '@objectstack/spec/system';
 import { childEnv } from './helpers/serve-process.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
@@ -270,4 +271,46 @@ describe('os i18n extract --check --dry-run — compares, and reports what it fo
   // shared box, over vitest's 5 s default once a case spawns twice. Same
   // instrument and the same generous ceiling as the sibling CLI-spawning pins
   // in this directory.
+}, 900_000);
+
+describe('os i18n extract --platform-locales', () => {
+  it('writes one bundle per platform language and reports a missing bundle by path', () => {
+    const out = outDir('platform');
+    const englishConfig = join(fixtureRoot, 'english.config.ts');
+    writeFileSync(englishConfig, STACK_CONFIG.replaceAll('zh-CN', 'en-US'), 'utf8');
+    const args = [englishConfig, '--platform-locales', '--no-metadata-forms', `--out=${out}`];
+    const wrote = runCli(args);
+    expect(wrote.status, wrote.stdout).toBe(0);
+
+    const locales = readdirSync(out).map((file) => file.replace(/\.objects\.generated\.ts$/, ''));
+    expect(locales.map(platformLocaleTagOf).sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());
+    expect(locales).toEqual(expect.arrayContaining(['en', 'zh-CN', 'ja-JP', 'es-ES', 'zh-Hant']));
+    expect(readFileSync(join(out, 'en.objects.generated.ts'), 'utf8')).toContain('Metric');
+
+    const missing = join(out, 'zh-Hant.objects.generated.ts');
+    rmSync(missing);
+    const checked = runCli([...args, '--check']);
+    expect(verdict(checked)).toEqual({
+      status: 1,
+      drift: [`missing: ${missing}`],
+      drifted: true,
+      inSync: false,
+    });
+    expect(readdirSync(out)).not.toContain('zh-Hant.objects.generated.ts');
+  });
+
+  it('refuses to generate an English bundle from a non-English source', () => {
+    const out = outDir('non-english-source');
+    const run = runCli([CONFIG, '--platform-locales', '--no-metadata-forms', `--out=${out}`]);
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("Source locale 'zh-CN' must resolve to 'en' when using --platform-locales.");
+    expect(readdirSync(out)).toEqual([]);
+  });
+
+  it('continues to accept an explicit non-platform locale for an app', () => {
+    const out = outDir('custom');
+    const wrote = runCli([CONFIG, '--locales=th', '--no-metadata-forms', '--fill=default', `--out=${out}`]);
+    expect(wrote.status, wrote.stdout).toBe(0);
+    expect(readdirSync(out).sort()).toEqual(['th.objects.generated.ts', BUNDLE]);
+  });
 }, 900_000);

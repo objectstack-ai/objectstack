@@ -101,7 +101,7 @@ import {
   workspaceBuildFix,
 } from './cli-build-prerequisite.mjs';
 import { EXIT_FINDINGS, EXIT_PREREQUISITE_NOT_MET } from './import-prerequisite.mjs';
-import { findExtractConfigs, flagsFromDocstring } from './i18n-bundle-surface.mjs';
+import { findExtractConfigs, flagsFromDocstring, PLATFORM_LOCALES_FLAG } from './i18n-bundle-surface.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -1360,6 +1360,10 @@ for (const [index, config] of configs.entries()) {
   // rerun command print, and what the child is handed as argv. The READ of it
   // goes through the one seam (#11647).
   const flags = flagsFromDocstring(atRepoRoot(config));
+  if (!flags.includes(PLATFORM_LOCALES_FLAG)) {
+    broken.push(`${pkg}: document ${PLATFORM_LOCALES_FLAG} in its extract command to check every platform language`);
+    continue;
+  }
   const out = flags.find((f) => f.startsWith('--out='));
   if (!out) {
     broken.push(`${pkg}: its docstring documents no --out=<dir>, so the gate cannot tell where the bundles live`);

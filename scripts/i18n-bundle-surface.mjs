@@ -84,6 +84,9 @@ const SKIPPED_DIRS = new Set(['node_modules', 'dist']);
 /** The filename every extract config carries. */
 export const EXTRACT_CONFIG_FILENAME = 'i18n-extract.config.ts';
 
+/** Selects the spec locale table for first-party bundle generation. */
+export const PLATFORM_LOCALES_FLAG = '--platform-locales';
+
 /**
  * The flag a package passes to keep the shared Studio metadata-form baseline
  * out of its own bundles.
@@ -158,8 +161,9 @@ export function findMetadataFormModules(absDir, rel, out = []) {
 
 /**
  * Read the regenerate command a config documents about itself. Every flag the
- * gate passes comes from there, so a package that changes its locales or output
- * directory updates one place and both readers follow.
+ * gate passes comes from there, so a package that changes its output
+ * directory updates one place and both readers follow. First-party configs
+ * select the platform locale table here, where the gate can require it.
  *
  * `--source-hashes` (#11671) is in the recognised set for the same reason
  * `--no-metadata-forms` is: it decides WHICH FILES the extract emits, so a gate
@@ -170,7 +174,7 @@ export function findMetadataFormModules(absDir, rel, out = []) {
 export function flagsFromDocstring(configPath) {
   const src = readFileSync(configPath, 'utf8');
   const head = src.slice(0, src.indexOf('*/') + 2);
-  const flags = head.match(/--(?:locales|fill|out)=[^\s\\*]+|--(?:objects-only|no-metadata-forms|no-merge|source-hashes)\b/g) ?? [];
+  const flags = head.match(/--(?:locales|fill|out)=[^\s\\*]+|--(?:objects-only|no-metadata-forms|no-merge|source-hashes|platform-locales)(?=[\s\\*]|$)/g) ?? [];
   return [...new Set(flags)];
 }
 
