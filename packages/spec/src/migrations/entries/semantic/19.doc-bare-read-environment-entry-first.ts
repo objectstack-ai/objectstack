@@ -38,7 +38,8 @@ import type { SemanticMigration } from '../../types.js';
 // every holder of the name is disabled, the hydrated row is the environment's
 // own entry in the registry, no longer stamped as the disabled holder's doc.
 // A disable that leaves one of two holders is not covered: until the next
-// hydration the reads still serve the row there.
+// hydration the registry's getItem and resolveItem still serve the row there,
+// while the doors naming no package answer the remaining holder's doc.
 export const entry: SemanticMigration = {
   id: 'doc-bare-read-environment-entry-first',
   surface:
@@ -55,7 +56,7 @@ export const entry: SemanticMigration = {
     + 'reads with packageId) serve that package\'s own doc, beside the environment\'s entry or not. To read the '
     + 'environment\'s entry, name no package. To keep the wording of a package-less stored row beside one enabled '
     + 'holder, which no read naming no package serves as the doc (the layered read still lists it as its stored '
-    + 'overlay layer, and a disable that leaves one of two holders serves it until the next hydration), save it as a declared override in the holder\'s paired customization package. '
+    + 'overlay layer, and after a disable that leaves one of two holders the registry\'s getItem and resolveItem serve it until the next hydration), save it as a declared override in the holder\'s paired customization package. '
     + 'An in-process layered read that names no package of a doc two or more '
     + 'enabled packages hold now rejects with 409 RESOURCE_CONFLICT naming each holder in refusal.candidates, as the '
     + 'item read and every HTTP door already did; name the package there too.',

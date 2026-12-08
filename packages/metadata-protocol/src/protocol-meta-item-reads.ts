@@ -353,8 +353,9 @@ export async function judgeBareActionRead(
  * is not: it is that holder's unserved leftover, and the registry does not
  * hold it there. The hydration declines it, and a late install, enable or
  * uninstall that leaves one enabled holder takes a hydrated copy down inside
- * the registry verb (`protocol-leftover-doc-heal.ts`), so this judge never
- * meets it and the holder's doc answers.
+ * the registry verb (`protocol-leftover-doc-heal.ts`; a refused artifact run
+ * puts it back still recorded), so after those transitions this judge never
+ * meets it and the holder's doc answers. A disable is none of them.
  *
  * @returns the environment's entry beside one or more enabled holders, else
  *   `undefined` (no such entry, or a name no enabled package holds).

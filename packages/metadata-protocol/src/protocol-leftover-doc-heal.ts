@@ -104,7 +104,8 @@ export function recordPackagelessDocRow(
  * Take down every recorded entry that the holders served now make a leftover.
  * An entry the slot no longer holds as registered (a later write, delete or
  * hydration replaced it) is forgotten. Inside a registration run, the entry is
- * recorded for the run first, so a refusal later in it puts the entry back.
+ * recorded for the run first, so a refusal later in it puts the entry back and
+ * records it again for the next announcement.
  */
 function healLeftoverDocRows(registry: LeftoverDocRegistry, records: Map<string, RecordedDocRow>): void {
     for (const [name, record] of [...records]) {
@@ -115,9 +116,12 @@ function healLeftoverDocRows(registry: LeftoverDocRegistry, records: Map<string,
         }
         if (!declinesLeftoverDocRow(record.host, registry, name, record.data)) continue;
         // Inside a registration run another caller opened (an artifact's
-        // packages), a later member's refusal puts the entry back with the rest.
+        // packages), a later member's refusal puts the entry back with the rest,
+        // and records it again: the slot holds the recorded object once more,
+        // so the retried install's announcement still finds it to take down.
         registry.recordRestoreOnRefusal?.(`leftoverDocRow\u0000${name}`, () => () => {
             if (registry.getItem?.('doc', name) !== sitting) registry.registerItem('doc', sitting, 'name');
+            if (registry.getItem?.('doc', name) === sitting) records.set(name, record);
         });
         if (registry.removeRuntimeShadow?.('doc', name)) records.delete(name);
     }

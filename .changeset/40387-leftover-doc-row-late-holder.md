@@ -6,7 +6,7 @@
 
 fix(metadata-protocol)!: a package-less stored doc row is taken down when a late install, enable or uninstall leaves one enabled holder of its name
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: none
 
 <!-- adr-0087: not-required (already-registered doc-bare-read-environment-entry-first) that step-19 entry declares this read's answer and is narrowed again in this change, before 19.0.0 is stable, to the holder set changing after the hydration; no key is added, removed or re-shaped and no stored row is converted -->

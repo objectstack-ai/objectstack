@@ -31,7 +31,9 @@
 // holder's doc right after it, with no hydration between. Pinned for a late
 // install (the row hydrated while no package held the name), a late enable
 // (hydrated while the one holder was disabled: the entry no longer wears the
-// disabled holder's envelope) and an uninstall that leaves one of two holders.
+// disabled holder's envelope) and an uninstall that leaves one of two holders,
+// and for a late install whose artifact run a later member refuses: the run
+// puts the entry back still recorded, so the retried install takes it down.
 // CONTROL: a stamp-less registration (no stored row) keeps the environment's
 // envelope across a late install. ⛔ A disable that leaves one of two holders
 // is not pinned: the registry announces no disable (reported on the card).
@@ -439,6 +441,29 @@ describe('[#40387] a package-less stored doc row is taken down when a late insta
         // The metadata facade is not asserted here: it does not see a body
         // registered after the boot through the engine (it answers no doc of
         // the name, row or none), which is no part of this card.
+    }, 120_000);
+
+    it('late install refused by a later member of its artifact, then installed again: the put-back entry is still taken down', async () => {
+        // An artifact registers its packages in ONE run (the `manifest`
+        // service): alpha's install announces inside it and the heal takes the
+        // entry down, then a later member is refused and the run puts the
+        // entry back. The retried install must still find it to heal.
+        const booted = await bootCell([BETA], []);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        const manifests = booted.kernel.getService<{ register(artifact: unknown): unknown }>('manifest');
+        const alphaWithObject = () => ({ ...alphaBody(), objects: [{ name: 'qa_alpha_thing', label: 'Thing', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }] });
+        const colliding = { id: 'com.qa.alpha.extra', name: 'alpha_extra', namespace: 'alpha', version: '1.0.0', type: 'app',
+            objects: [{ name: 'qa_alpha_thing', label: 'Thing (extra)', fields: { size: { name: 'size', label: 'Size', type: 'number' } } }] };
+        const refused = await settle(Promise.resolve().then(() => manifests.register({ packages: [{ manifest: alphaWithObject() }, { manifest: colliding }] })));
+        expect(refused, 'the later member is refused, and the run with it').toEqual({ ok: false, code: 'DUPLICATE_ARTIFACT_OBJECT_NAME', status: 422 });
+        // Precondition: the refused run left nothing of alpha, and the entry back as it was.
+        expect(booted.engine.registry.getPackage(ALPHA), 'alpha after the refused run').toBeUndefined();
+        const putBack: any = booted.engine.registry.getItem('doc', NAME);
+        expect([putBack?.label, putBack?._provenance, putBack?._packageId], 'the entry after the refused run').toEqual(['environment doc', 'org', undefined]);
+        // The artifact, corrected, is installed again.
+        await manifests.register({ packages: [{ manifest: alphaWithObject() }] });
+        await expectHolderServed(booted, 'after the retried install');
     }, 120_000);
 
     it('late enable: a row hydrated while the one holder was disabled wears no envelope, and is taken down inside the enable', async () => {
