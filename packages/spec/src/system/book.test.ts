@@ -675,7 +675,7 @@ describe('a book\'s claim is the docs its tree places, for every book BookSchema
     }
   });
 
-  it('CONTROL: a doc a rule group the tree does not show selected stays `org`, and one it shows turns `public`', () => {
+  it('the doc a shadowed rule group selected stays `org`; the one the tree shows turns `public`', () => {
     const book = { name: 'manual', audience: 'public' as const, packageId: PKG, groups: SHAPES[0]![1] };
     expect(treeClaims(book)).not.toContain('a_one');
     expect(resolveDocAudiences([book], corpus).get('a_one')).toEqual(['org']);
