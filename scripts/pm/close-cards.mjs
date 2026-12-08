@@ -108,6 +108,11 @@
  *      `--stateless`, it carries ANY pm-state, one or two: that run acts only
  *      on a card carrying NONE (see below);
  *   5. an OPEN pull request references it (`--skip-pr-referenced`, default on).
+ *      A `pm:mailbox` PR is not a hit: it stays open for its seat's whole life
+ *      and a seat knocks there with the card number, so counting it would make
+ *      every knocked card unclosable. The label is read off the timeline
+ *      event's `source.issue.labels`; labels ABSENT from the event count as a
+ *      hit (fail closed). The SKIP line names the mailbox PRs it ignored.
  *
  * ### `--stateless` — the card that never carried a state
  *
@@ -277,7 +282,7 @@ import {
   resolveSweepRepo,
 } from './check-half-states.mjs';
 import { EXIT_UNCONFIRMED as DISPATCH_EXIT_UNCONFIRMED, exitForResult, packRequest, resolveRoute, sendFleetWrite, stateGuardRows, unconfirmedText } from './fleet-write/dispatch.mjs';
-import { CLIENT_PAYLOAD_MAX_BYTES, TRANSPORT_ENV } from './fleet-write/ops.mjs';
+import { CLIENT_PAYLOAD_MAX_BYTES, MAILBOX_LABEL, TRANSPORT_ENV } from './fleet-write/ops.mjs';
 import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import {
   classifyHttp,
@@ -670,23 +675,38 @@ const labelNamesOf = (raw) => (Array.isArray(raw) ? raw : []).map((l) => (typeof
 const loginsOf = (raw) => (Array.isArray(raw) ? raw : []).map((a) => (typeof a === 'string' ? a : a?.login)).filter(Boolean);
 
 /**
- * Does an OPEN pull request reference this card, read off the timeline?
+ * Which OPEN pull requests reference this card, read off the timeline — split
+ * into the ones that count (`open`) and the `pm:mailbox` ones that do not
+ * (`mailbox`).
  *
  * A `cross-referenced` event's `source.issue` is a full issue object; the
  * `pull_request` member is what makes it a PR rather than a card, and `state`
  * is that PR's. ⛔ An event with no `source.issue` is not a silent no — it is
  * simply not a cross-reference, and every other event type is ignored here.
+ *
+ * A mailbox PR is open for its seat's whole life and never lands, and seats
+ * knock there with the card number, so it is not a hit; the label is the
+ * protocol's own marker (`check-half-states.mjs` H76 excepts it the same way).
+ * ⛔ Only the label decides — a draft is still a hit, a title is never read —
+ * and an event whose `labels` is not an array counts as a hit (fail closed).
  */
-export function openPrReferences(timeline) {
-  const hits = [];
+export function prReferences(timeline) {
+  const open = [];
+  const mailbox = [];
   for (const event of Array.isArray(timeline) ? timeline : []) {
     if (event?.event !== 'cross-referenced') continue;
     const source = event?.source?.issue;
     if (!source?.pull_request) continue;
     if (source?.state !== 'open') continue;
-    hits.push(source.number);
+    if (Array.isArray(source.labels) && labelNamesOf(source.labels).includes(MAILBOX_LABEL)) mailbox.push(source.number);
+    else open.push(source.number);
   }
-  return hits;
+  return { open, mailbox };
+}
+
+/** The open PRs that hold a card open — `prReferences(timeline).open`. */
+export function openPrReferences(timeline) {
+  return prReferences(timeline).open;
 }
 
 /**
@@ -748,7 +768,7 @@ export async function readCommentsSince(call, base, sinceMs, opts = {}) {
  * only on a card carrying NO pm-state and skips one carrying any — one state or
  * two. Every other row stands in both modes.
  */
-export function skipReason(card, { expectState, stateless = false, openPrs = [] } = {}) {
+export function skipReason(card, { expectState, stateless = false, openPrs = [], mailboxPrs = [] } = {}) {
   if (card?.state !== 'open') return `not open (state ${card?.state ?? 'unknown'}${card?.state_reason ? `/${card.state_reason}` : ''})`;
   const assignees = loginsOf(card?.assignees).concat(card?.assignee?.login ? [card.assignee.login] : []);
   if (assignees.length > 0) return `has an assignee (${render([...new Set(assignees)])}) — somebody owns it`;
@@ -769,7 +789,10 @@ export function skipReason(card, { expectState, stateless = false, openPrs = [] 
       return `pm-state is \`${states[0]}\` (${PM_STATE_CLAIM[states[0]] ?? 'a state this run does not act on'}), not \`${expectState}\``;
     }
   }
-  if (openPrs.length > 0) return `an open PR references it (${openPrs.map((n) => `#${n}`).join(', ')})`;
+  if (openPrs.length > 0) {
+    const ignored = mailboxPrs.length > 0 ? `; ignored as \`${MAILBOX_LABEL}\`: ${mailboxPrs.map((n) => `#${n}`).join(', ')}` : '';
+    return `an open PR references it (${openPrs.map((n) => `#${n}`).join(', ')}${ignored})`;
+  }
   return null;
 }
 
@@ -1155,7 +1178,11 @@ export async function runCloseCards(options, deps = {}) {
         );
         return result(timeline.verdict === 'refusal' ? EXIT_PLATFORM_REFUSAL : EXIT_PREREQUISITE, { stoppedAt: issue });
       }
-      why = skipReason(card, { expectState, stateless, openPrs: openPrReferences(timeline.events) });
+      const refs = prReferences(timeline.events);
+      why = skipReason(card, { expectState, stateless, openPrs: refs.open, mailboxPrs: refs.mailbox });
+      if (!why && refs.mailbox.length > 0) {
+        record(`#${issue} open-PR skip: ignored ${refs.mailbox.map((n) => `#${n}`).join(', ')} as \`${MAILBOX_LABEL}\` — a mailbox PR does not hold a card open`);
+      }
     }
 
     if (why) {
@@ -1439,7 +1466,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the pre-flight refusal: a comment refused before the pack is ZERO writes on its card': 7,
   'the skip matrix: every reason a card is left alone': 21,
   'the skip log: a skipped card gets no payload, and the output names why': 8,
-  'the open-PR reading: a cross-reference that is a PR, and open': 7,
+  'the open-PR reading: a cross-reference that is a PR, and open': 15,
   'the timeline walk: one page is not the timeline': 8,
   'the happy path: three writes per card, in order': 10,
   'the half-write refusal: stop at the first card left in a state nobody asked for': 12,
@@ -1687,7 +1714,8 @@ const PRIOR_COMMENT = (issue, { id = 7000 + issue, text = ROW_TEXT(issue), at = 
   created_at: new Date(at).toISOString(),
   updated_at: new Date(at).toISOString(),
 });
-const CROSS_REF = (prNumber, state) => ({ event: 'cross-referenced', source: { type: 'issue', issue: { number: prNumber, state, pull_request: { url: 'x' } } } });
+const CROSS_REF = (prNumber, state, labels) => ({ event: 'cross-referenced', source: { type: 'issue', issue: { number: prNumber, state, pull_request: { url: 'x' }, ...(labels ? { labels } : {}) } } });
+const MAILBOX_REF = (prNumber) => CROSS_REF(prNumber, 'open', [{ name: 'pm:mailbox' }, { name: 'area:fleet' }]);
 
 export async function selfTest() {
   const cases = [];
@@ -1861,6 +1889,19 @@ export async function selfTest() {
   t('⛔ a malformed event does not throw', openPrReferences([{ event: 'cross-referenced' }, null]), []);
   t('⛔ a non-array timeline reads as no references, never as a crash', openPrReferences(null), []);
   t('several open PRs are all reported', openPrReferences([CROSS_REF(1, 'open'), CROSS_REF(2, 'closed'), CROSS_REF(3, 'open')]), [1, 3]);
+  t('⛔ an open `pm:mailbox` PR is not a hit — it is reported as ignored', prReferences([MAILBOX_REF(39843)]), { open: [], mailbox: [39843] });
+  t('an open PR carrying other labels (a draft included) stays a hit', prReferences([{ ...CROSS_REF(8, 'open', ['area:fleet']), draft: true }, CROSS_REF(9, 'open', [])]), { open: [8, 9], mailbox: [] });
+  t('⛔ a PR event with NO `labels` field counts as a hit — fail closed', prReferences([CROSS_REF(10, 'open')]), { open: [10], mailbox: [] });
+  {
+    const mailboxOnly = await driveOffline({ numbers: [39427] }, { cards: { ...QUEUED(39427, { timeline: [MAILBOX_REF(39843), MAILBOX_REF(39280)] }) } });
+    t('a card referenced ONLY by open `pm:mailbox` PRs is CLOSED', [mailboxOnly.res.exit, mailboxOnly.res.counts.closed, mailboxOnly.res.counts.skipped, mailboxOnly.api.cards.get(39427).state], [EXIT_OK, 1, 0, 'closed']);
+    t('…and the run names the mailbox PRs it ignored', /#39427 open-PR skip: ignored #39843, #39280 as `pm:mailbox`/.test(mailboxOnly.text));
+    const mixed = await driveOffline({ numbers: [601] }, { cards: { ...QUEUED(601, { timeline: [MAILBOX_REF(39843), CROSS_REF(9002, 'open', [{ name: 'area:fleet' }])] }) } });
+    t('a card referenced by a mailbox PR AND an open code PR is SKIPPED, untouched', [mixed.res.counts.skipped, mixed.res.counts.closed, mixed.api.cards.get(601).state, mixed.api.cards.get(601).comments.length], [1, 0, 'open', 0]);
+    t('…naming only the code PR as the hit and the mailbox PR as ignored', /#601 SKIP an open PR references it \(#9002; ignored as `pm:mailbox`: #39843\)/.test(mixed.text));
+    const unlabelled = await driveOffline({ numbers: [602] }, { cards: { ...QUEUED(602, { timeline: [CROSS_REF(39843, 'open')] }) } });
+    t('⛔ a would-be mailbox PR event with no `labels` field is SKIPPED (fail closed), untouched', [unlabelled.res.counts.skipped, unlabelled.api.cards.get(602).state, /#602 SKIP an open PR references it \(#39843\)/.test(unlabelled.text)], [1, 'open', true]);
+  }
 
   // ── the timeline walk ─────────────────────────────────────────────────────
   battery('the timeline walk: one page is not the timeline');

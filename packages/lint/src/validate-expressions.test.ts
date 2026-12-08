@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 // a copy of it: "a future `SCOPE_ROOTS` member is covered for free" is the whole
 // argument for the allowlist, and a hand-copied list would go green on exactly
 // the root the rule never saw.
-import { SCOPE_ROOTS, buildScope, ExpressionEngine } from '@objectstack/formula';
+import { SCOPE_ROOTS, buildScope, ExpressionEngine, validateExpression } from '@objectstack/formula';
 import { EVALUATED_EXPRESSION_SOURCE_REQUIRED, ExpressionInputSchema, ObjectStackSchema } from '@objectstack/spec';
 import { FieldSchema, ObjectFieldGroupSchema, ObjectSchema, SelectOptionSchema } from '@objectstack/spec/data';
 import { EvalUserSchema } from '@objectstack/spec/identity';
@@ -6998,6 +6998,65 @@ describe('validateStackExpressions — flow value envelopes take the date-text f
         ],
       };
       expect(validateStackExpressions(stack), slot).toEqual([]);
+    }
+  });
+});
+
+// [#39107] The write door of a flow value envelope (ruling 7340768551, option
+// B): a macro over a date read (`[record.due_date].exists(d, …)`) no longer
+// stands the date-text check down, so a value that faults on every row where
+// the macro answers true is refused here — `objectstack validate` and the
+// runtime publish gate both run this pass. `registerFlow` loads a flow stored
+// with one and logs it (service-automation's `flow-registration-checks.test.ts`).
+describe('validateStackExpressions — a macro over a date read no longer hides a date-text fault in a flow value envelope (#39107)', () => {
+  const LOAN = {
+    name: 'library_loan',
+    fields: {
+      title: { type: 'text' },
+      borrow_date: { type: 'date' },
+      due_date: { type: 'date' },
+      picked_up_at: { type: 'datetime' },
+    },
+  };
+  const FIELD_TYPES = { title: 'text', borrow_date: 'date', due_date: 'date', picked_up_at: 'datetime' };
+  const stackWith = (source: string) => ({
+    objects: [LOAN],
+    flows: [{
+      name: 'loan_due',
+      nodes: [
+        { id: 'start', type: 'start', config: { objectName: 'library_loan', triggerType: 'record-after-update' } },
+        { id: 'n1', type: 'assignment', config: { assignments: { due: { dialect: 'cel', source } } } },
+        { id: 'end', type: 'end' },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'n1' }, { id: 'e2', source: 'n1', target: 'end' }],
+    }],
+  });
+  /** The formula judge's answer at this door, for the code the finding is served under. */
+  const atWriteDoor = (source: string) => validateExpression(
+    'value', { dialect: 'cel', source }, { fieldTypes: FIELD_TYPES, flowValueEnvelope: true, flowValueEnvelopeWriteDoor: true },
+  );
+
+  it.each([
+    ["[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'", 'date-text-call-value-run-may-fail'],
+    ["[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')", 'date-text-arithmetic-value-run-may-fail'],
+  ])('refuses %s, under the expression rule id, as %s', (source, code) => {
+    const judged = atWriteDoor(source);
+    expect(judged.errors.map((e) => e.code)).toEqual([code]);
+    const issues = validateStackExpressions(stackWith(source));
+    expect(issues.map((i) => [i.severity, i.path])).toEqual([['error', 'flows[0].nodes[1].config.assignments.due']]);
+    expect(issues[0].message).toContain(`${ASSIGNMENT_VALUE_ENVELOPE_REFUSAL} ${judged.errors[0].message}`);
+    const stack = stackWith(source);
+    const findings = runAuthoringRules('build', { normalized: stack, parsed: stack } as never)
+      .filter((f) => f.message.includes(judged.errors[0].message));
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[EXPRESSION_INVALID, 'error']]);
+  });
+
+  it('CONTROL: the macro alone, and the value with the taught date() parse, stay clean at this door', () => {
+    for (const source of [
+      "[record.due_date].exists(d, d > '2026-01-01') ? 'late' : 'x'",
+      "[record.due_date].exists(d, d > '2026-01-01') ? isoDate(date(record.picked_up_at)) : 'x'",
+    ]) {
+      expect(validateStackExpressions(stackWith(source)), source).toEqual([]);
     }
   });
 });

@@ -5,7 +5,7 @@
  * check-harness-current -- is every harness-loaded file on `origin/main` already in the
  * shared (primary) checkout's HEAD? A seat-side fire-time reading; ⛔ not a CI gate.
  *
- *   node scripts/pm/check-harness-current.mjs [--shared <dir>] [--ref origin/main]
+ *   node scripts/pm/check-harness-current.mjs [--shared <dir>] [--ref origin/main] [--hook-settings <file>]
  *   node scripts/pm/check-harness-current.mjs --self-test
  *
  * Measured for `.claude/settings.json` and `.claude/skills/**`: the harness reads both from the
@@ -31,6 +31,15 @@
  * when the seat sat down: the touch sha is then identical from one marker to the next. See
  * `contentReading` below. A path is STALE if EITHER reading places it behind; ⛔ a reading is never
  * removed or narrowed to obtain a green verdict.
+ *
+ * A THIRD reading, once per run: the user-scope hook projection. `install-user-scope-hooks.mjs`
+ * writes the shared checkout's hook roster into `~/.claude/settings.json` (`--hook-settings` names
+ * another file) once; when the roster moves, that copy keeps the old set and every session that
+ * starts from it runs the old guards. The installer's own `--check` answers it -- the same
+ * projection a run writes, so the two cannot disagree -- and its lines are printed as they stand:
+ * a stale projection is STALE (each differing entry and the re-run command named), a file with no
+ * projection of this checkout is reported and not counted, an unreadable one is UNDECIDED, and a
+ * roster that cannot be projected is printed as `not compared` and not counted.
  *
  * Reads git only -- fetch first. Exit 0 = current; 1 = stale (each stale path printed with its
  * touch); 2 = undecidable: the ancestry test is negative on a SHALLOW clone and the touch is not
@@ -62,11 +71,12 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 
+import { check as checkHookProjection, defaultSettingsPath, install as installHookProjection } from '../../.claude/hooks/install-user-scope-hooks.mjs';
 import { isShallow, touchIsProvable } from './git-history.mjs';
 
 /**
@@ -107,6 +117,20 @@ function provenance(cwd, sha, ci, path) {
     return `${short(sha)} (${ci}) [proven: ${parents}, diff-tree touches ${v.touched.join(' ')}]`;
   }
   return `${v.boundary ? 'boundary' : 'unprovable'} (${ci}) [${v.reason}]`;
+}
+
+/**
+ * THIRD READING -- the user-scope hook projection against the shared checkout's roster. Returns
+ * `stale` or `undecided` for the verdict, `null` when the reading counts for neither. Pure read.
+ */
+function hookProjectionReading(shared, settingsPath) {
+  const r = checkHookProjection({ settingsPath, checkout: shared });
+  if (r.state === 'refused') {
+    console.log(`? user-scope hooks: not compared -- ${r.lines.join(' ').replace(/^✗ /, '')}`);
+    return null;
+  }
+  for (const line of r.lines) console.log(r.state === 'unreadable' ? `? user-scope hooks: ${line} -- UNDECIDED` : line);
+  return r.state === 'drift' ? 'stale' : r.state === 'unreadable' ? 'undecided' : null;
 }
 
 /**
@@ -171,11 +195,21 @@ function main() {
     if (pathStale) stale += 1;
     else if (pathUndecided) undecided += 1;
   }
-  const verdict = stale
-    ? `STALE -- ${stale} harness-loaded path(s) on ${ref} are not in ${shared} HEAD ${short(head.out)}: note it on the seat post and pick it up at the seat's next natural shift boundary; ⛔ never interrupt a batch for it`
-    : undecided ? `UNDECIDED -- ${undecided} path(s) could not be placed; fetch/deepen ${shared} and rerun` : `CURRENT -- every harness-loaded path on ${ref} is in ${shared} HEAD ${short(head.out)}`;
+  const hookSettings = opt('--hook-settings', defaultSettingsPath());
+  const hooks = hookProjectionReading(shared, hookSettings);
+  const staleParts = [
+    ...(stale ? [`${stale} harness-loaded path(s) on ${ref} are not in ${shared} HEAD ${short(head.out)}`] : []),
+    ...(hooks === 'stale' ? [`the user-scope hook projection in ${hookSettings} is not ${shared}'s roster (the re-run line above restores it for sessions that start after it)`] : []),
+  ];
+  const undecidedParts = [
+    ...(undecided ? [`${undecided} path(s) could not be placed; fetch/deepen ${shared} and rerun`] : []),
+    ...(hooks === 'undecided' ? [`the user-scope hook settings ${hookSettings} could not be read`] : []),
+  ];
+  const verdict = staleParts.length
+    ? `STALE -- ${staleParts.join('; and ')}: note it on the seat post and pick it up at the seat's next natural shift boundary; ⛔ never interrupt a batch for it`
+    : undecidedParts.length ? `UNDECIDED -- ${undecidedParts.join('; and ')}` : `CURRENT -- every harness-loaded path on ${ref} is in ${shared} HEAD ${short(head.out)}`;
   console.log(`check-harness-current: ${verdict}`);
-  return stale ? 1 : undecided ? 2 : 0;
+  return staleParts.length ? 1 : undecidedParts.length ? 2 : 0;
 }
 
 // ── self-test ────────────────────────────────────────────────────────────────
@@ -186,7 +220,7 @@ function main() {
  * inside the fixture block leaves the same silence. Adding cases is ordinary work; a run BELOW
  * this floor means cases stopped running, and the floor names that rather than passing.
  */
-const SELF_TEST_CASE_FLOOR = 26;
+const SELF_TEST_CASE_FLOOR = 35;
 
 const FIXTURE_EPOCH = '2026-06-01T12:00:00Z';
 const FIXTURE_COMMITS = 40;
@@ -205,8 +239,9 @@ function selfTest() {
   const root = mkdtempSync(join(tmpdir(), 'harness-current-selftest-'));
   const g = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const self = new URL(import.meta.url).pathname;
-  const run = (args, cwd) => {
-    const r = spawnSync(process.execPath, [self, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  // Every run reads a HOME of its own, so no case reads the user-scope settings of the host.
+  const run = (args, cwd, home = mkdtempSync(join(root, 'home-'))) => {
+    const r = spawnSync(process.execPath, [self, ...args], { cwd, env: { ...process.env, HOME: home }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     return { stdout: String(r.stdout || ''), stderr: String(r.stderr || ''), code: r.status };
   };
   const lineFor = (out, path) => out.split('\n').find((l) => l.includes(`${path}:`)) ?? '';
@@ -467,6 +502,91 @@ function selfTest() {
       noRefRun.code === 2
         && summaryOf(noRefRun.stdout) === `check-harness-current: UNDECIDED -- ${PATHS.length} path(s) could not be placed; fetch/deepen ${skCurrent} and rerun`,
       `exit ${noRefRun.code} :: ${summaryOf(noRefRun.stdout)}`);
+
+    // ── the THIRD reading: the user-scope hook projection ────────────────────────────────────
+    t('a roster that cannot be projected (the fixtures above register no hooks) is printed as '
+      + '`not compared` and counted for nothing: that run\'s CURRENT summary is the one pinned above',
+      fullRun.stdout.includes('? user-scope hooks: not compared -- install-user-scope-hooks: REFUSED — the repository settings register no `hooks` object')
+        && fullRun.code === 0,
+      fullRun.stdout);
+
+    const hkUp = join(root, 'hooks-up');
+    mkdirSync(join(hkUp, '.claude', 'hooks'), { recursive: true });
+    g(['init', '--quiet', '--initial-branch=main', '.'], hkUp);
+    g(['config', 'user.email', 'selftest@objectstack.ai'], hkUp);
+    g(['config', 'user.name', 'selftest'], hkUp);
+    const hook = (script) => ({ hooks: [{ type: 'command', command: `"$CLAUDE_PROJECT_DIR/.claude/hooks/${script}"` }] });
+    const hkRoster = (hooks) => {
+      writeFileSync(join(hkUp, '.claude', 'settings.json'), `${JSON.stringify({ hooks }, null, 2)}\n`);
+      g(['add', '-A'], hkUp);
+      g(['commit', '--quiet', '-m', 'roster'], hkUp);
+    };
+    // Every watched path exists, so the path readings are clean and only the hook reading moves.
+    mkdirSync(join(hkUp, '.claude', 'agents'), { recursive: true });
+    mkdirSync(join(hkUp, '.claude', 'skills', 'pm-dispatch'), { recursive: true });
+    writeFileSync(join(hkUp, '.claude', 'agents', 'a.md'), 'agent\n');
+    writeFileSync(join(hkUp, '.claude', 'skills', 'pm-dispatch', 'SKILL.md'), 'charter\n');
+    for (const script of ['h.sh', 's.sh']) writeFileSync(join(hkUp, '.claude', 'hooks', script), '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 });
+    hkRoster({ PreToolUse: [{ matcher: 'Bash', ...hook('h.sh') }] });
+    const hk = join(root, 'hooks-shared');
+    g(['clone', '--quiet', `file://${hkUp}`, hk], root);
+    const hkSettings = join(root, 'hooks-user-settings.json');
+    installHookProjection({ settingsPath: hkSettings, checkout: hk });
+    const hkCurrentRun = run(['--shared', hk, '--hook-settings', hkSettings], root);
+    t('a projection that IS the shared checkout\'s roster prints the installer\'s `✓` line and '
+      + 'leaves the CURRENT summary byte for byte, exit 0',
+      hkCurrentRun.stdout.includes(`✓ install-user-scope-hooks: --check — ${hkSettings} holds the current 1-command hook roster of ${hk}/.claude/settings.json.`)
+        && hkCurrentRun.code === 0 && summaryOf(hkCurrentRun.stdout) === expectedSummary(hk),
+      `exit ${hkCurrentRun.code} :: ${hkCurrentRun.stdout}`);
+
+    // The roster moves on main and the shared checkout follows it; the user-scope copy does not.
+    hkRoster({ PreToolUse: [{ matcher: 'Bash', ...hook('h.sh') }], SessionStart: [hook('s.sh')] });
+    g(['pull', '--quiet', '--ff-only'], hk);
+    const hkBytes = readFileSync(hkSettings, 'utf8');
+    const hkStaleRun = run(['--shared', hk, '--hook-settings', hkSettings], root);
+    t('STALE PROJECTION — the hook the roster gained is named as missing, with the exact re-run command',
+      hkStaleRun.stdout.includes(`  + missing     SessionStart "${hk}/.claude/hooks/s.sh"`)
+        && hkStaleRun.stdout.includes(`  re-run: node ${hk}/.claude/hooks/install-user-scope-hooks.mjs --settings ${hkSettings} — `),
+      hkStaleRun.stdout);
+    t('and the run is STALE at exit 1 on that reading alone: every watched path reads `✓` and `=`, and '
+      + 'the summary names the projection, not a path count',
+      hkStaleRun.code === 1
+        && PATHS.every((path) => hkStaleRun.stdout.includes(`= ${path}: HEAD content is identical to origin/main`))
+        && summaryOf(hkStaleRun.stdout) === `check-harness-current: STALE -- the user-scope hook projection in ${hkSettings} is not ${hk}'s roster (the re-run line above restores it for sessions that start after it): note it on the seat post and pick it up at the seat's next natural shift boundary; ⛔ never interrupt a batch for it`,
+      `exit ${hkStaleRun.code} :: ${hkStaleRun.stdout}`);
+    t('⛔ the reading wrote nothing: the user-scope file is byte-identical after it', readFileSync(hkSettings, 'utf8') === hkBytes);
+
+    installHookProjection({ settingsPath: hkSettings, checkout: hk });
+    const hkFixedRun = run(['--shared', hk, '--hook-settings', hkSettings], root);
+    t('FIRING CONTROL — after the installer runs, the same reading is `✓` and the run CURRENT at exit 0',
+      hkFixedRun.code === 0 && summaryOf(hkFixedRun.stdout) === expectedSummary(hk), `exit ${hkFixedRun.code} :: ${hkFixedRun.stdout}`);
+
+    // Both kinds at once: the shared HEAD steps back behind the roster change, so settings.json is a
+    // stale PATH, and the projection (now of the newer roster) is stale against the older one.
+    g(['checkout', '--quiet', 'HEAD~1'], hk);
+    const hkBothRun = run(['--shared', hk, '--hook-settings', hkSettings], root);
+    t('a stale path and a stale projection are one STALE summary, the path count first, joined by `; and`',
+      hkBothRun.code === 1 && hkBothRun.stdout.includes(`  - extra       SessionStart "${hk}/.claude/hooks/s.sh"`)
+        && summaryOf(hkBothRun.stdout).startsWith(`check-harness-current: STALE -- 1 harness-loaded path(s) on origin/main are not in ${hk} HEAD `)
+        && summaryOf(hkBothRun.stdout).includes(`; and the user-scope hook projection in ${hkSettings} is not ${hk}'s roster`),
+      `exit ${hkBothRun.code} :: ${summaryOf(hkBothRun.stdout)}`);
+    g(['checkout', '--quiet', 'main'], hk);
+
+    const hkHome = mkdtempSync(join(root, 'home-'));
+    const hkDefaultRun = run(['--shared', hk], root, hkHome);
+    t('with no --hook-settings the user scope of HOME is read; a file with no projection is reported '
+      + 'as not installed and counted for nothing (CURRENT, exit 0)',
+      hkDefaultRun.stdout.includes(`- install-user-scope-hooks: --check — ${join(hkHome, '.claude', 'settings.json')} holds no hook projected from ${hk} (not installed)`)
+        && hkDefaultRun.code === 0 && summaryOf(hkDefaultRun.stdout) === expectedSummary(hk),
+      `exit ${hkDefaultRun.code} :: ${hkDefaultRun.stdout}`);
+
+    writeFileSync(hkSettings, '{ "hooks": ');
+    const hkUnreadableRun = run(['--shared', hk, '--hook-settings', hkSettings], root);
+    t('⛔ an unreadable user-scope file is UNDECIDED at exit 2, never read as current',
+      hkUnreadableRun.code === 2
+        && hkUnreadableRun.stdout.includes('? user-scope hooks: install-user-scope-hooks: PREREQUISITE NOT MET')
+        && summaryOf(hkUnreadableRun.stdout) === `check-harness-current: UNDECIDED -- the user-scope hook settings ${hkSettings} could not be read`,
+      `exit ${hkUnreadableRun.code} :: ${hkUnreadableRun.stdout}`);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

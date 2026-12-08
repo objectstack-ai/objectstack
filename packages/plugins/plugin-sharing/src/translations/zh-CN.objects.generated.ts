@@ -423,5 +423,24 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         message: "名称须以小写字母开头，且只能包含小写字母、数字和下划线，如 route_web_leads。它用于标识该规则，不能与已安装应用提供的规则同名。"
       }
     }
+  },
+  sys_sharing_rule_backfill: {
+    label: "共享规则补授记录",
+    pluralLabel: "共享规则补授记录",
+    description: "每条代码声明的共享规则已补授到哪个版本。",
+    fields: {
+      rule: {
+        label: "共享规则",
+        help: "代码声明的共享规则的名称。"
+      },
+      version: {
+        label: "版本",
+        help: "已完成补授的规则声明的哈希值。"
+      },
+      completed_at: {
+        label: "完成时间",
+        help: "该版本补授完成的时间。"
+      }
+    }
   }
 };

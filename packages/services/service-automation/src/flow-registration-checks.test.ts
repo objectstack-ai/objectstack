@@ -402,3 +402,68 @@ describe('registration: a macro over a date read in a value envelope registers a
         expect(registering('isoDate(record.picked_up_at)')).toThrow(/date field|does not register/);
     });
 });
+
+// [#39107] Ruling 7340768551, option B: `objectstack validate` and the publish
+// gate refuse a date-text fault beside a macro over a date read in a value
+// envelope (`@objectstack/lint`'s `validate-expressions.test.ts`), and a flow
+// STORED with one keeps loading: `registerFlow` registers it and logs (warn)
+// the verdict the write door gives, so the stored flows a later refusal would
+// stop can be counted first.
+describe('registration: a stored flow whose value envelope the write door refuses loads and logs (#39107)', () => {
+    const LOAN_SCHEMA = {
+        fields: ['title', 'borrow_date', 'due_date', 'picked_up_at'],
+        fieldTypes: { title: 'text', borrow_date: 'date', due_date: 'date', picked_up_at: 'datetime' },
+    };
+    const assigning = (source: string) => ({
+        name: 'loan_due', label: 'Loan due', type: 'record_change',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start', config: { objectName: 'library_loan', triggerType: 'record-after-update' } },
+            { id: 'set', type: 'assignment', label: 'Set', config: { assignments: { due: { dialect: 'cel', source } } } },
+            { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'set' },
+            { id: 'e2', source: 'set', target: 'end' },
+        ],
+    });
+    const engineLogging = (warns: Array<{ message: string; meta: unknown }>) => {
+        const l: any = {
+            info: () => {}, error: () => {}, debug: () => {},
+            warn: (message: string, meta: unknown) => warns.push({ message, meta }),
+            child: () => l,
+        };
+        const engine = new AutomationEngine(l);
+        engine.setObjectSchemaResolver((name) => (name === 'library_loan' ? LOAN_SCHEMA : undefined));
+        return engine;
+    };
+    /** The warns `registerFlow` logs for the flow's value slot, and whether it registered. */
+    const loading = async (source: string) => {
+        const warns: Array<{ message: string; meta: unknown }> = [];
+        const engine = engineLogging(warns);
+        engine.registerFlow('loan_due', assigning(source) as never);
+        return {
+            registered: (await engine.listFlows()).includes('loan_due'),
+            logged: warns.filter((w) => w.message.includes("[flow 'loan_due']") && w.message.includes('loaded as stored')),
+        };
+    };
+
+    it.each([
+        ["[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'", 'date-text-call-value-run-may-fail'],
+        ["[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')", 'date-text-arithmetic-value-run-may-fail'],
+    ])('loads %s and logs it once, as %s', async (source, code) => {
+        const { registered, logged } = await loading(source);
+        expect(registered).toBe(true);
+        expect(logged.map((w) => (w.meta as { code?: string }).code)).toEqual([code]);
+        expect(logged[0].message).toContain("node 'set' (assignment)");
+        expect((logged[0].meta as { source?: string }).source).toBe(source);
+    });
+
+    it('CONTROL: a clean value logs nothing, and the date-text fault alone is still refused, not logged', async () => {
+        const clean = await loading("[record.due_date].exists(d, d > '2026-01-01') ? isoDate(date(record.picked_up_at)) : 'x'");
+        expect(clean).toEqual({ registered: true, logged: [] });
+        const warns: Array<{ message: string; meta: unknown }> = [];
+        expect(() => engineLogging(warns).registerFlow('loan_due', assigning('isoDate(record.picked_up_at)') as never))
+            .toThrow(/date field|does not register/);
+        expect(warns.filter((w) => w.message.includes('loaded as stored'))).toEqual([]);
+    });
+});
