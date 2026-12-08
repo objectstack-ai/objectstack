@@ -1,11 +1,11 @@
 # ADR-0109: The AI tool authoring model — the default third-party path needs no tool records
 
-**Status**: **Accepted — implemented (Phase 1)** (2026-07-28; revised same day before acceptance — see Revision note) · **Amended** (2026-12-08, [#38951](https://github.com/objectstack-ai/objectstack/issues/38951) M1, two ruling records of that day: `7506563293`, the maintainer's 「M1 照推荐」, and `7518395239`, 「其他我都同意，没问题就执行」 on the five points the first left open) — the tool record, carrying a `binding`, becomes the **recommended entry** and `ai.exposed` stays as its shorthand; a record in an app's `.custom` pair may bind the base app's actions and flows, under the guards the amendment lists; Decision 1 and Decision 4 are superseded, and Decision 3 amended, in the parts the amendment names, and each carries a pointer. The amendment is the contract for Phase 2 (#38951 M2 to M5) and implements nothing: every rule in it is enforced from the card that ships it. Where it goes beyond the two records (the `binding` shape, the policy keys, the guards on a pair's record and each rule marked *Amendment's own*) the text is #38951's proposal or the seat's, and the maintainer's merge is what decides it. See **"Amendment (2026-12-08, #38951 M1)"** at the end.
+**Status**: **Accepted — implemented (Phase 1)** (2026-07-28; revised same day before acceptance — see Revision note) · **Amended** (2026-12-08, [#38951](https://github.com/objectstack-ai/objectstack/issues/38951) M1, two ruling records of that day: `7506563293`, the maintainer's 「M1 照推荐」, and `7518395239`, 「其他我都同意，没问题就执行」 on the five points the first left open) — the tool record, carrying a `binding`, becomes the **recommended entry** and `ai.exposed` stays as its shorthand; a record in an app's `.custom` pair may bind the base app's actions and flows, under the guards the amendment lists; Decision 1 and Decision 4 are superseded, and Decision 3 amended, in the parts the amendment names, and each carries a pointer. The amendment is the contract for Phase 2 (#38951 M2 to M5) and implements nothing: every rule in it is enforced from the card that ships it. Where it goes beyond what the two records rule (the `binding` shape, the policy keys, the seat's guards on a pair's record and each rule marked *Amendment's own*) the text is #38951's proposal or the seat's, and the maintainer's merge is what decides it. See **"Amendment (2026-12-08, #38951 M1)"** at the end.
 Evidence: `packages/spec/src/system/constants/platform-tool-names.ts` (registry + `platform-tool-names.test.ts`); `packages/lint/src/validate-ai-tool-references.ts` (+ `.test.ts`, wired into `REFERENCE_INTEGRITY_RULES`); conformance in `../cloud` `service-ai`/`service-ai-studio` (`platform-tool-names-conformance.test.ts`, cloud#908). First app on the model: `../hotcrm` skills — 22 tool references, 0 findings, down from 16 references with 10 dead (hotcrm#512). Phase 2 (the optional refinement layer) remains open and is gated on a real refinement need. *(2026-12-08: superseded. Phase 2 is #38951, started by the maintainer, and the record is the recommended entry. See the Amendment at the end.)*
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0063](./0063-two-kernel-agents-skills-are-the-extension-primitive.md) (skills + tools are the third-party extension primitive), [ADR-0064](./0064-tool-scoping-to-agent.md) (an agent's tools are its skills' tools), [ADR-0078](./0078-no-silently-inert-metadata.md) (no silently inert metadata), [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove); the 2026-12-08 amendment also builds on [ADR-0011](./0011-actions-as-ai-tools.md) (the `ai.exposed` opt-in it keeps as the shorthand, and `ai.requiresConfirmation`) and on [ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md) (an app's `<app id>.custom` pair, D3, whose records may bind the base app's targets)
 **Consumers**: `@objectstack/spec` (`system/constants/platform-tool-names.ts`, `ai/tool.zod.ts`, `stack.zod.ts`), `@objectstack/lint` (`validate-ai-tool-references`), `../cloud/service-ai` + `service-ai-studio` (registry conformance)
-**Cloud record**: cloud ADR-0118, "App-package skills load on `ask`; their tools are intersected with an allow-set" ([`cloud/docs/adr/0118-app-package-skills-on-ask-tool-allow-set`](https://github.com/objectstack-ai/cloud/blob/main/docs/adr/0118-app-package-skills-on-ask-tool-allow-set.md)), separates a package skill from a platform skill (D2) and names the active package (D1); the 2026-12-08 amendment's rulings 2 and 3 are built against it. Its D2 is amended in that repository: by two cards that are open as this is written, objectstack-ai/cloud#5595 (the "trailing wildcards" clause, for a package skill) and objectstack-ai/cloud#5594 (which action tools a turn is offered), and by a third amendment the M2 cloud registration needs and no card carries yet, on how a tool record's tool enters a package skill's allow-set (see "Not decided by this amendment", point 15).
+**Cloud record**: cloud ADR-0118, "App-package skills load on `ask`; their tools are intersected with an allow-set" ([`cloud/docs/adr/0118-app-package-skills-on-ask-tool-allow-set`](https://github.com/objectstack-ai/cloud/blob/main/docs/adr/0118-app-package-skills-on-ask-tool-allow-set.md)), separates a package skill from a platform skill (D2) and names the active package (D1); the 2026-12-08 amendment's rulings 2 and 3 are built against it. Its D2 is amended in that repository: by two cards that are open as this is written, objectstack-ai/cloud#5595 (the "trailing wildcards" clause, for a package skill) and objectstack-ai/cloud#5594 (which action tools a turn is offered), and by a third amendment the M2 cloud registration needs, for which neither ruling record names a card, on how a tool record's tool enters a package skill's allow-set (see "Not decided by this amendment", point 15).
 
 > **Revision note.** The first draft framed third-party tools as *bindings to
 > actions/flows that authors declare as tool records*. Review surfaced the
@@ -280,8 +280,9 @@ those five completes something the first seven left open, and the passage it com
   MCP action tools nothing is replaced (A12). The ruling says what is replaced, and not how the
   record's tool reaches a turn: under cloud ADR-0118 D2 as it stands a record's tool is in no
   source of a package skill's allow-set, and the platform skill's `action_*` claim matches no
-  record's name. That is open, and until it is answered a record does not remove a shorthand tool
-  it does not stand in for ("Not decided by this amendment", point 15).
+  record's name. That is open ("Not decided by this amendment", point 15, which also carries
+  the rule this amendment adds for the meantime: a record does not remove a shorthand tool it
+  does not stand in for).
 - **Own package only.** A binding names a target the record's own package declares, and no record
   reaches a platform action. One relation widens "own package", by the second record: a record in
   an app's pair may bind what the base app declares (A9). No other package exposes another
@@ -605,8 +606,9 @@ One key on `ToolSchema`, in three forms: `{ type: 'action', objectName?, name, i
   authored records and stand outside this rule, by the provenance A4 asks for. G-e's refusal of a
   base tool's name for a pair record stands beside it.
 
-The key names above are the contract. Their Zod spelling, and the points listed under "Not decided
-by this amendment", belong to the schema card of the milestone that ships each row.
+Once this amendment is merged, the key names above are the contract. Their Zod spelling, and the
+points listed under "Not decided by this amendment", belong to the schema card of the milestone
+that ships each row.
 
 ### Policy fields, and the day each is enforced
 
@@ -616,10 +618,10 @@ it prohibits is a key that is parsed, unmarked and unenforced. A key that has no
 are refused that way on `main` today, each with a prescription that says why it was removed. The
 table gives the milestone each key is enforced from.
 
-**Who enforces.** The refusal of a call that lacks a person's confirmation is the tool-record
-door's, for every record (G-b, a record's own `requiresConfirmation`, a flow-bound `write`); asking
-the person and resuming the call is the cloud runtime's, on the existing seams. It is the split
-the action door already has for an action's own flag: the door refuses
+**Who enforces.** *Amendment's own.* The refusal of a call that lacks a person's confirmation is the
+tool-record door's, for every record (G-b, a record's own `requiresConfirmation`, a flow-bound
+`write`); asking the person and resuming the call is the cloud runtime's, on the existing seams. It
+is the split the action door already has for an action's own flag: the door refuses
 (`packages/runtime/src/action-execution.ts#actionConfirmationRefusal`) and the runtime that drives
 it asks. Only the door can refuse here, because only the door derives "opened by record" (A10).
 `requiredPermissions` and `maxCallsPerTurn` are placed by #38951's M3 and M4 rows, in the cloud
@@ -689,21 +691,22 @@ tool-record door and the connector dispatch are this repository's.
 | M4 | the unified tool list, reading A7 for availability; `maxCallsPerTurn`; one cap on tool result size; audit by tool | as #38951's M4 rows place them |
 | M5 | lazy loading when tools are many; cross-package tool sharing; tool records served to outside agents over MCP, through the tool-record door (A10, A12); a knowledge source as a binding type | named in #38951, not part of this contract |
 
-**The authoring checks have two doors,** because a record has two origins. `os validate`, `os lint`
-and `os build` run `@objectstack/lint` over a project's files. A record in an app's pair is saved in
-an environment, through Studio or the MCP draft door, where those commands never run; left to lint
-alone, the checks would never reach the records A9 is about. There the same checks are owed at
-publish, by this repository's publish gate
-(`packages/metadata-protocol/src/runtime-authoring-gate.ts`), whose answer the publish verdict
-reports. That half is M2's to build: no rule runs on a `tool` write at that gate today
-(`packages/lint/src/runtime-gate.ts#runtimeAuthoringRulesFor` answers none for the type), and its
+**The authoring checks have two doors,** because a record has two origins. *Amendment's own,* as are
+two checks of that row that #38951's lint row does not list: the headless path of an `action`
+target, and the advisory about MCP. `os validate`, `os lint` and `os build` run `@objectstack/lint`
+over a project's files. A record in an app's pair is saved in an environment, through Studio, REST
+or the MCP draft door, where those commands never run; left to lint alone, the checks would never
+reach the records A9 is about. There the same checks are owed at publish, by this repository's
+publish gate (`packages/metadata-protocol/src/runtime-authoring-gate.ts`), whose answer the publish
+verdict reports. That half is M2's to build: no rule runs on a `tool` write at that gate today
+(objectstack-ai/objectstack at `db0748f9`:
+`packages/lint/src/runtime-gate.ts#runtimeAuthoringRulesFor` answers none for the type), and its
 per-write snapshot carries neither `actions` nor `tools`, which an earlier ruling, made for `skill`
 writes, kept out of it (the note on the `validateAiToolReferences` member of
 `packages/lint/src/reference-integrity-suite.ts`). How the checks read a record's target there is
-the framework card's to build; if that needs the earlier ruling revisited, it is the maintainer's
-to rule. G-f needs the same read, to list what a publish opens. Where the publish gate cannot yet
-judge a target, the door still does, at dispatch and on the live declaration, and fails closed
-(G-c).
+the framework card's to build; if that needs the earlier ruling revisited, it is the maintainer's to
+rule. G-f needs the same read, to list what a publish opens. Where the publish gate cannot yet judge
+a target, the door still does, at dispatch and on the live declaration, and fails closed (G-c).
 
 ### What is unchanged
 
@@ -739,8 +742,9 @@ skill names is offered at all (point 15).
 1. **The record's own `objectName` key.** `ToolSchema` carries an optional record-level `objectName`
    today. A8 puts the target's object on the binding and says nothing of the older key: whether it
    stays, is retired or must agree with the binding is the schema card's. *Amendment's own:* it
-   does not stay as a second place to write the object with no rule between the two. Its one
-   reader today is Studio's tool preview, which shows it and binds nothing
+   does not stay as a second place to write the object with no rule between the two. The liveness
+   ledger records one reader of it (`packages/spec/liveness/tool.json`, at `db0748f9`): Studio's
+   tool preview, which shows it and binds nothing
    (`ui/packages/app-shell/src/views/metadata-admin/previews/ToolPreview.tsx#ToolPreview`). Left as
    it is beside `binding.objectName`, an author who writes it and omits the binding's key binds a
    top-level action of the same name, without a word. The schema card retires it or refuses a
@@ -800,15 +804,16 @@ skill names is offered at all (point 15).
     named vendor asks); server-side evaluation of the action's `visible`/`disabled` for
     customer-opened calls (needs its own ruling)".
 14. **M5 as a whole.**
-15. **How a record's tool reaches a turn.** Cloud ADR-0118 D2 gives a package skill its declared
-    tools intersected with an allow-set of three sources: the platform grant, the `action_*` tools
-    of the active package's own actions, and a read-only constant. A record's tool is in none of
-    the three, so a package skill that names a record does not receive it; and the platform skill
-    that offers the shorthand tools claims `action_*`, which matches no record's name. Two
-    questions follow. Whether a record's tool is in a package skill's allow-set (the second source
-    widened to the tool records of the active package and its pair) is the M2 cloud registration
-    card's, with a third amendment of cloud ADR-0118 D2. Whether a record that no skill names is
-    offered where its replaced shorthand was is the maintainer's: #38951's summary says
+15. **How a record's tool reaches a turn.** Cloud ADR-0118 D2 (read on cloud main at `a8fb503`)
+    gives a package skill its declared tools intersected with an allow-set of three sources: the
+    platform grant, the `action_*` tools of the active package's own actions, and a read-only
+    constant. A record's tool is in none of the three, so a package skill that names a record does
+    not receive it; and the platform skill that offers the shorthand tools claims `action_*`,
+    which matches no record's name. Two questions follow. Whether a record's tool is in a package
+    skill's allow-set (the second source widened to the tool records of the active package and
+    its pair) is the M2 cloud registration card's, with a third amendment of cloud ADR-0118 D2.
+    Whether a record that no skill names is offered where its replaced shorthand was is the
+    maintainer's: #38951's summary says
     「技能逐条点名工具，助手只拿到被点名的」 (skills name tools one by one, and the assistant gets
     only the named ones), ruling 1 says a record replaces its action's shorthand tool, and for an
     app with no package skill the two give different answers. *Amendment's own:* until both are
