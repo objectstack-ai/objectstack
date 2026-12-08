@@ -124,18 +124,16 @@ const BUILTIN_METADATA_CREATE_SEEDS: Partial<Record<MetadataType, unknown>> = {
     role: 'A helpful assistant.',
     instructions: 'Describe what this agent should do.',
   },
-  tool: {
-    name: 'new_tool',
-    label: 'New Tool',
-    // description + a (possibly empty) parameters record are required.
-    description: 'Describe what this tool does.',
-    parameters: {},
-    // [ADR-0109 amendment A4] An authored tool record names the action or
-    // flow it runs; a record without one is refused at parse. A top-level
-    // action, so no placeholder object sits nested where a create flow,
-    // which overrides top-level identity keys only, cannot replace it.
-    binding: { type: 'action', name: 'example_action' },
-  },
+  // `tool` HAD a create seed here. It was REMOVED with ADR-0109 amendment A4:
+  // an authored tool record must name the action or flow it runs in
+  // `binding`, so a seed that passes the schema carries a placeholder
+  // reference there. That reference is not placeholder identity — the create
+  // flow keeps `binding` whole as a structural default — so it would be
+  // pre-filled and saved, binding a new tool to an action no package declares
+  // while the form's required `binding` field never prompts. Same reason, and
+  // same category, as `knowledge_source` (see `metadata-create-seeds.test.ts`):
+  // until the form builds `binding` from the author's input, a new tool starts
+  // from the form with nothing seeded.
   skill: {
     name: 'new_skill',
     label: 'New Skill',

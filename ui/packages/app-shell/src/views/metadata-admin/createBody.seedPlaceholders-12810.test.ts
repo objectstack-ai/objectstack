@@ -59,7 +59,6 @@ const PLACEHOLDERS: Record<string, Record<string, 'refused' | 'name' | 'omitted'
   page: { name: 'name', label: 'refused', object: 'omitted' },
   permission: { name: 'name', label: 'omitted' },
   skill: { name: 'name', label: 'refused' },
-  tool: { name: 'name', label: 'refused' },
   translation: { name: 'name', label: 'omitted' },
   view: { name: 'built', object: 'built', label: 'built' },
 };
