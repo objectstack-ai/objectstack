@@ -85,6 +85,12 @@ export function ForgotPasswordPage() {
             defaultValue:
               "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
           }),
+          noDeliveryAdminHint: t('auth.forgotPassword.noDeliveryAdminHint', {
+            defaultValue: 'Are you the administrator? On the computer that runs the system, run:',
+          }),
+          noDeliveryAdminCommand: t('auth.forgotPassword.noDeliveryAdminCommand', {
+            defaultValue: 'objectstack user set-password <your email>',
+          }),
           rememberPasswordText: t('auth.forgotPassword.rememberPasswordText', {
             defaultValue: 'Remember your password?',
           }),
