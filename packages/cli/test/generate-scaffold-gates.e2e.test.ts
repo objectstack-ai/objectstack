@@ -652,7 +652,7 @@ describe('[#32153] a fresh `os init` project: the new generator variants pass ev
   it('the dashboard names the navigation entry that lists it, and the one app to add it to', () => {
     const printed = out(steps.get('g dashboard overview')!);
     expect(printed).toContain(`dashboardName: '${INIT_NS}_overview_dashboard'`);
-    expect(printed).toContain(`'${INIT_NS}_main_app'`);
+    expect(printed).toContain(`'${INIT_NS}_starter_app'`);
     // `os g` edits no app: the starter app is the one `os init` wrote.
     expect(read('src', 'apps', 'main.app.ts')).not.toContain('overview');
   });

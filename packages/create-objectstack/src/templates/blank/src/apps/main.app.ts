@@ -1,7 +1,7 @@
 import * as UI from '@objectstack/spec/ui';
 
 /**
- * Main App
+ * Starter App
  */
 // This project's app: what the Console lists beside the platform's own apps,
 // and what puts an object in the Console's navigation. An object no app lists
@@ -18,8 +18,8 @@ import * as UI from '@objectstack/spec/ui';
 // record without changing who may see that record. No entry carries a label:
 // each shows the current, localized label of what it opens.
 const mainApp: UI.App = {
-  name: 'blank_main_app',
-  label: 'Main',
+  name: 'blank_starter_app',
+  label: 'Starter',
   navigation: [
     { id: 'nav_companies', type: 'object', objectName: 'blank_company', icon: 'building-2' },
     { id: 'nav_contacts', type: 'object', objectName: 'blank_contact', icon: 'contact' },

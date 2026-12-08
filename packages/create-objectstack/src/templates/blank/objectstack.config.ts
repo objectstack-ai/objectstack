@@ -51,7 +51,9 @@ export default defineStack({
   // `objectstack generate flow NAME` writes: without it this config stops
   // loading once it holds such a flow. It can go if this project will never
   // hold one.
-  requires: ['automation', 'triggers'],
+  //
+  // `approvals` is what the Workbench's 审批 menu and a flow's approval step read.
+  requires: ['automation', 'triggers', 'approvals'],
 
   // No `plugins:` yet, on purpose. A plugin is code, and code is the one thing
   // a template install cannot copy: an app with an entry in `plugins:` installs

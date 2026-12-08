@@ -78,6 +78,7 @@ import { grantRowPolicySpeaks } from './external-owd-grant-stamp.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
 import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
+import { resolveModifyAllRecordAccess } from './security-plugin-sharing-verdicts.js';
 import { computedFieldsNotServedWhole, foldComputedFieldReads } from './field-masker.js';
 import {
   buildContextForUser,
@@ -345,7 +346,13 @@ export async function explainAccessForCaller(
     // floor itself comes off only where `masterGateCoversOperation` says the
     // master gate covers the verb (`update`, `delete`).
     const masterGateCoversThisWrite = !actsOnBehalfOf(c);
-    return { dropPlatformOwnershipFloor, masterGateCoversThisWrite };
+    // [#40216] The holder's record-access answer step 2.7 asks beside it.
+    const modifyAllRecordAccess = dropPlatformOwnershipFloor && !actsOnBehalfOf(c)
+      ? await resolveModifyAllRecordAccess
+          .call(this, engineOp, o, recordId, c, sets, (await this.getObjectSecurityMeta(o)).isPrivate)
+          .catch(() => false)
+      : false;
+    return { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess };
   };
   const withWriteScope = async (o: string, c: any): Promise<any> =>
     actsOnBehalfOf(c) ? c : { ...c, __writeScope: await this.resolveWriteScopeForSharing(o, c) };

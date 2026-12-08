@@ -7,8 +7,10 @@
  *   and the ask-AI box (its accessible name is 「Apps」): the person's product
  *   apps (`isProductApp` — the workbench, Setup, Studio and every other
  *   `com.objectstack.*` app left out), as many as fit the row, at most
- *   {@link DOCK_MAX_APPS}, then a thin divider and the fixed 「All apps」 tile.
- *   Nothing wraps to a second row. Read-only: no drag, pin or reorder.
+ *   {@link DOCK_MAX_APPS}, then a thin divider and the fixed 「All apps」 tile,
+ *   which opens the 「All apps」 panel (`WorkbenchAllAppsPanel`,
+ *   objectstack#39942). Nothing wraps to a second row. Read-only: no drag, pin
+ *   or reorder.
  * - {@link WorkbenchAddApps} — on an environment with no product app, the
  *   「Add app」 doors expanded as buttons in the main column, where the start
  *   wizard will sit; for an administrator who may not author metadata, why
@@ -30,11 +32,11 @@ import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useAddAppEntries, useMayAddApp } from '../../hooks/useAddAppEntries.js';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
-import { useCommandPalette, useCommandPaletteProviderMounted } from '../../context/CommandPaletteProvider.js';
 import { appAddressSegment } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { LauncherAppIcon } from '../home/HomeAppsStrip.js';
 import { DOCK_ICON_BOX_CLASSES, DOCK_TILE_CLASSES, DOCK_TILE_WIDTH_PX } from '../home/launcherTile.js';
+import { WorkbenchAllAppsPanel } from './WorkbenchAllAppsPanel.js';
 
 /** The most apps the Dock draws before 「All apps」. */
 export const DOCK_MAX_APPS = 8;
@@ -108,13 +110,8 @@ export function WorkbenchAppDock({ launcherApps, routeApps }: WorkbenchAppDockPr
   const { t } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
   const addAppsKind = useWorkbenchAddAppsKind();
-  // 「All apps」 opens the command palette, whose 「Switch app」 group lists
-  // every app the person may open, the ones left out here included. Drawn
-  // only where a palette is mounted (objectui#11912).
-  const { openCommandPalette } = useCommandPalette();
-  const hasAllApps = useCommandPaletteProviderMounted();
   const [row, setRow] = useState<HTMLElement | null>(null);
-  const capacity = useDockCapacity(row, hasAllApps);
+  const capacity = useDockCapacity(row, true);
 
   // The switcher's order: `/meta/app`'s, through `filterActiveApps` and the
   // `/me/apps` hide (`useLauncherApps`). No app carries a sort key, so this is
@@ -123,7 +120,6 @@ export function WorkbenchAppDock({ launcherApps, routeApps }: WorkbenchAppDockPr
   const shown = productApps.slice(0, capacity);
   // A member with no product app and no 「Add app」 block is told here.
   const showEmpty = productApps.length === 0 && addAppsKind === null;
-  if (productApps.length === 0 && !showEmpty && !hasAllApps) return null;
 
   const allAppsLabel = t('workbench.dock.allApps', { defaultValue: 'All apps' });
   return (
@@ -163,25 +159,25 @@ export function WorkbenchAppDock({ launcherApps, routeApps }: WorkbenchAppDockPr
           {t('workbench.dock.empty', { defaultValue: 'No apps have been set up for you yet' })}
         </p>
       )}
-      {hasAllApps && (
-        <>
-          {(shown.length > 0 || showEmpty) && (
-            <span aria-hidden className="mx-1 h-10 w-px shrink-0 bg-border" data-testid="workbench-dock-divider" />
-          )}
-          <button
-            type="button"
-            onClick={openCommandPalette}
-            title={allAppsLabel}
-            data-testid="workbench-dock-all-apps"
-            className={cn(DOCK_TILE_CLASSES, 'text-muted-foreground hover:text-foreground')}
-          >
-            <span className={cn(DOCK_ICON_BOX_CLASSES, 'bg-muted transition-transform group-hover:scale-105')}>
-              <LayoutGrid className="size-[22px]" aria-hidden />
-            </span>
-            <span className="w-full truncate text-xs font-medium">{allAppsLabel}</span>
-          </button>
-        </>
+      {(shown.length > 0 || showEmpty) && (
+        <span aria-hidden className="mx-1 h-10 w-px shrink-0 bg-border" data-testid="workbench-dock-divider" />
       )}
+      {/* objectstack#39942 — 「All apps」 opens the panel of every app the
+        * person may open, the ones left out here and the platform's own. */}
+      <WorkbenchAllAppsPanel launcherApps={launcherApps} routeApps={routeApps}>
+        <button
+          type="button"
+          title={allAppsLabel}
+          aria-haspopup="dialog"
+          data-testid="workbench-dock-all-apps"
+          className={cn(DOCK_TILE_CLASSES, 'text-muted-foreground hover:text-foreground')}
+        >
+          <span className={cn(DOCK_ICON_BOX_CLASSES, 'bg-muted transition-transform group-hover:scale-105')}>
+            <LayoutGrid className="size-[22px]" aria-hidden />
+          </span>
+          <span className="w-full truncate text-xs font-medium">{allAppsLabel}</span>
+        </button>
+      </WorkbenchAllAppsPanel>
     </nav>
   );
 }
@@ -204,7 +200,7 @@ export function WorkbenchAddApps() {
         <>
           <p className="mt-1 text-xs text-muted-foreground">
             {t('home.noAppsAddDescription', {
-              defaultValue: 'Build your first app, or start from a template or the app marketplace.',
+              defaultValue: 'Build your first app, or install one from the app marketplace.',
             })}
           </p>
           <AddAppButtons />

@@ -302,9 +302,12 @@ export function objectExtensionItemRefusal(
  * The rules other packages ship for an object, by name, each with the package
  * that holds it: every contributor's `validations` (in the registry's order)
  * except the writing package's own and a `.custom` package's, which are the
- * customer's layer, not a package's.
+ * customer's layer, not a package's. The one reading of "a package rule" for
+ * every asker of {@link judgePairValidationRuleNames} that holds a registry:
+ * this gate, the stored rename pass (`protocol-stored-pair-validation-rule-rename.ts`)
+ * and the install-local door.
  */
-function packageRuleHolders(
+export function packageRuleHolders(
     contributors: ReadonlyArray<{ packageId: string; definition?: unknown }> | undefined,
     binding: string,
 ): ReadonlyMap<string, string> {

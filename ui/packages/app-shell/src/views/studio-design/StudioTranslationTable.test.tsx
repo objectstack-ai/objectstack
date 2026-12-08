@@ -17,6 +17,8 @@
 import * as React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// The table loads the walk with a dynamic import; pay that load during collection, not inside a case's clock.
+import '@objectstack/lint';
 
 const DECLARED: Record<string, Array<Record<string, unknown>>> = {
   object: [
@@ -51,6 +53,15 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();
   const adapter = { getClient: () => ({ i18n: { getTranslations } }) };
   return { ...mod, useAdapter: () => adapter };
+});
+
+// `GET /api/v1/packages` as the package list serves it: the package's own manifest.
+const listedManifests = vi.fn(async () => new Map([
+  ['com.example.crm', { id: 'com.example.crm', name: 'CRM Suite', writable: true, manifest: { id: 'com.example.crm', name: 'CRM Suite', description: 'Accounts and deals' } }],
+]));
+vi.mock('./packages-io', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('./packages-io')>();
+  return { ...mod, fetchListedPackageManifests: () => listedManifests() };
 });
 
 import { StudioTranslationTable } from './StudioTranslationTable';
@@ -138,5 +149,36 @@ describe('StudioTranslationTable', () => {
     await screen.findByTestId('studio-translation-count');
     const json = screen.getByTestId('studio-translation-json-input') as HTMLTextAreaElement;
     expect(JSON.parse(json.value)).toEqual({ messages: { hello: 'Xin chào' } });
+  });
+});
+
+describe("StudioTranslationTable · the package's own name and description", () => {
+  it('lists them under the packages group, named by the package, and a typed value lands in that group', async () => {
+    const seen = vi.fn();
+    render(<Harness initial={{ name: 'crm_vi', locale: 'vi-VN' }} onSeen={seen} />);
+    await screen.findByTestId('studio-translation-count');
+    const group = document.querySelector('[data-testid="studio-translation-group"][data-group="packages.com.example.crm"]') as HTMLElement;
+    expect(group).toBeTruthy();
+    const header = group.querySelector('header') as HTMLElement;
+    expect(within(header).getByText('CRM Suite')).toBeTruthy();
+    // The manifest id is shown whole beside the name, dots included.
+    expect(within(header).getByText('com.example.crm')).toBeTruthy();
+    const name = rowFor('packages.com.example.crm.name');
+    expect(within(name).getByText('CRM Suite')).toBeTruthy();
+    expect(within(name).getByText('Packages')).toBeTruthy();
+    expect(name.getAttribute('data-state')).toBe('missing');
+    expect(within(rowFor('packages.com.example.crm.description')).getByText('Accounts and deals')).toBeTruthy();
+
+    fireEvent.change(within(name).getByTestId('studio-translation-input'), { target: { value: 'Bộ CRM' } });
+    expect(seen).toHaveBeenLastCalledWith({ name: 'crm_vi', locale: 'vi-VN', packages: { 'com.example.crm': { name: 'Bộ CRM' } } });
+    expect(rowFor('packages.com.example.crm.name').getAttribute('data-state')).toBe('here');
+  });
+
+  it('draws the rest of the table when the package list cannot be read', async () => {
+    listedManifests.mockRejectedValueOnce(new Error('offline'));
+    render(<Harness initial={{ name: 'crm_vi', locale: 'vi-VN' }} />);
+    await screen.findByTestId('studio-translation-count');
+    expect(rowFor('objects.crm_account.label')).toBeTruthy();
+    expect(rowFor('packages.com.example.crm.name')).toBeNull();
   });
 });

@@ -38,3 +38,33 @@ export function workbenchRailApps<T extends AppIdentity>(launcherApps: readonly 
   const others = launcherApps.filter((app) => app._packageId !== WORKBENCH_APP_PACKAGE_ID);
   return [...others.filter((app) => !isSetup(app)), ...others.filter((app) => isSetup(app))];
 }
+
+/** The service the workbench's 审批 entry is gated on (`requiresService`). */
+const APPROVALS_SERVICE = 'approvals';
+
+/**
+ * Whether this deployment serves approvals, as the workbench's own menu
+ * answers it (objectstack#40264). The server drops a menu entry gated on a
+ * service the kernel does not run (`requiresService`, ADR-0057 D10,
+ * `filterAppForUser`), so the served workbench app still carrying an entry
+ * gated on `approvals` IS the menu's verdict — read here, not probed a second
+ * way, so the home's 待审批 column and the 审批 menu entry cannot disagree.
+ *
+ * Unknown reads `true` (the server's own gate fails open the same way): no
+ * workbench app among `apps`, or one served without a navigation list.
+ */
+export function workbenchServesApprovals(apps: readonly unknown[] | undefined): boolean {
+  const workbench = (apps ?? []).find(
+    (app) => !!app && typeof app === 'object' && (app as AppIdentity)._packageId === WORKBENCH_APP_PACKAGE_ID,
+  ) as { navigation?: unknown; areas?: unknown } | undefined;
+  if (!workbench || (!Array.isArray(workbench.navigation) && !Array.isArray(workbench.areas))) return true;
+  const gatedOnApprovals = (entry: unknown): boolean => {
+    if (!entry || typeof entry !== 'object') return false;
+    const e = entry as Record<string, unknown>;
+    if (e.requiresService === APPROVALS_SERVICE) return true;
+    return (['navigation', 'areas', 'children'] as const).some(
+      (key) => Array.isArray(e[key]) && (e[key] as unknown[]).some(gatedOnApprovals),
+    );
+  };
+  return gatedOnApprovals(workbench);
+}

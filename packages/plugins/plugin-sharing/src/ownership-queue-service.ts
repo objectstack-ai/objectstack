@@ -425,6 +425,14 @@ export class OwnershipQueueService implements IOwnershipQueueService {
    * {@link SITTING_READ_CONCURRENCY} at a time. A failed read leaves that
    * object (or the organization's rules) out, logged once: the cost is a
    * hidden filter, never a refused payload. Ordered by name.
+   *
+   * [#40241] The organization's rule read runs BESIDE the sitting reads, not
+   * before them: the console's first screen waits on `/auth/me/permissions`,
+   * and that read used to cost one store round of its own ahead of the first
+   * sitting batch. Only a declared rule (registry plus the activation ledger)
+   * still exempts its object from a sitting read; an object routed only by an
+   * organization's own row is read once more, harmlessly, because the union
+   * names it either way. The answer is the same set.
    */
   async objectsUsingQueues(organizationId: string | null): Promise<string[]> {
     const engine = this.engine();
@@ -432,15 +440,28 @@ export class OwnershipQueueService implements IOwnershipQueueService {
     const candidates = this.queueColumnObjects(engine);
     if (candidates.size === 0) return [];
     const out = new Set<string>();
-    for (const object of await this.routedObjects(engine, organizationId)) {
+    const { objects: declaredRouted, names: declaredNames } = await this.declaredRoutedObjects(engine);
+    for (const object of declaredRouted) {
       if (candidates.has(object)) out.add(object);
     }
     const remaining = [...candidates.keys()].filter((object) => !out.has(object));
-    for (let i = 0; i < remaining.length; i += SITTING_READ_CONCURRENCY) {
-      const batch = remaining.slice(i, i + SITTING_READ_CONCURRENCY);
-      const verdicts = await Promise.all(batch.map((object) => this.hasSittingRecord(engine, object, organizationId, candidates.get(object) === true)));
-      batch.forEach((object, k) => { if (verdicts[k]) out.add(object); });
+    const sitting = (async () => {
+      const found: string[] = [];
+      for (let i = 0; i < remaining.length; i += SITTING_READ_CONCURRENCY) {
+        const batch = remaining.slice(i, i + SITTING_READ_CONCURRENCY);
+        const verdicts = await Promise.all(batch.map((object) => this.hasSittingRecord(engine, object, organizationId, candidates.get(object) === true)));
+        batch.forEach((object, k) => { if (verdicts[k]) found.push(object); });
+      }
+      return found;
+    })();
+    const [authoredRouted, sittingObjects] = await Promise.all([
+      this.authoredRoutedObjects(engine, organizationId, declaredNames),
+      sitting,
+    ]);
+    for (const object of authoredRouted) {
+      if (candidates.has(object)) out.add(object);
     }
+    for (const object of sittingObjects) out.add(object);
     return [...out].sort();
   }
 
@@ -469,14 +490,14 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   }
 
   /**
-   * The objects an active assignment rule routes into a queue: the declared
-   * rules the activation ledger leaves on, and the organization's own rows
-   * (a row under a declared rule's name is not a rule of its own, as the
-   * engine reads it). A failed read of the organization's rows contributes
-   * nothing, logged once.
+   * The objects a DECLARED assignment rule routes into a queue, the ledger
+   * leaving the rule on, plus every declared rule's name (a row under a
+   * declared rule's name is not a rule of its own, as the engine reads it).
+   * Registry reads, and one ledger read only when some declared rule routes
+   * into a queue.
    */
-  private async routedObjects(engine: OwnershipQueueEngine, organizationId: string | null): Promise<Set<string>> {
-    const out = new Set<string>();
+  private async declaredRoutedObjects(engine: OwnershipQueueEngine): Promise<{ objects: Set<string>; names: Set<string> }> {
+    const objects = new Set<string>();
     const declared = (() => {
       try {
         const items = engine.registry?.listItems?.(ASSIGNMENT_RULE_TYPE);
@@ -485,12 +506,26 @@ export class OwnershipQueueService implements IOwnershipQueueService {
         return [];
       }
     })();
-    const declaredNames = new Set(declared.map((r) => str(r.name)).filter((n): n is string => n !== null));
+    const names = new Set(declared.map((r) => str(r.name)).filter((n): n is string => n !== null));
     const routing = declared.filter((r) => r.active !== false && typeof r.object === 'string' && routesToQueue(r.entries));
     if (routing.length > 0) {
       const off = await this.switchedOff(ASSIGNMENT_RULE_TYPE, [...new Set(routing.map((r) => String(r.name)))]);
-      for (const r of routing) if (!off.has(String(r.name))) out.add(String(r.object));
+      for (const r of routing) if (!off.has(String(r.name))) objects.add(String(r.object));
     }
+    return { objects, names };
+  }
+
+  /**
+   * The objects the organization's own active `sys_assignment_rule` rows route
+   * into a queue, skipping a row under a declared rule's name. A failed read
+   * contributes nothing, logged once.
+   */
+  private async authoredRoutedObjects(
+    engine: OwnershipQueueEngine,
+    organizationId: string | null,
+    declaredNames: ReadonlySet<string>,
+  ): Promise<Set<string>> {
+    const out = new Set<string>();
     const getObject = engine.registry?.getObject;
     if (typeof getObject === 'function' && !getObject.call(engine.registry, ASSIGNMENT_RULE_OBJECT)) return out;
     try {

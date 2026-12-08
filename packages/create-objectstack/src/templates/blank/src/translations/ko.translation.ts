@@ -106,6 +106,9 @@ export const ko: TranslationData = {
     },
   },
   apps: {
-    blank_main_app: { label: '메인' },
+    blank_starter_app: {
+      label: '입문 앱',
+      description: '회사, 연락처, 도움말 문서와 함께 메뉴에 플랫폼의 작업과 메모가 있습니다.',
+    },
   },
 };

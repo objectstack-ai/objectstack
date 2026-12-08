@@ -589,8 +589,11 @@ describe('[#35802] a predicate write composes the platform ownership floor per r
       // verdict is asked about r1 or r4. The open r2 and r3 the floored Layer
       // 1 admits are asked for their post-image alone: a Modify All holder's
       // by-id write whose floor its `allow` replaced is checked with its owner
-      // term (ruling of record 7403226966, B).
-      expect(asked).toEqual(['edit:r2', 'edit:r3']);
+      // term (ruling of record 7403226966, B). [#40216] And every matched row
+      // is asked once more, with the bypass withheld, whether record access
+      // alone admits it for the holder: here nothing does (the manager owns
+      // none, holds no share and sits in no queue), so the rows stay r2, r3.
+      expect(asked).toEqual(['edit:r1', 'edit:r2', 'edit:r2', 'edit:r3', 'edit:r3', 'edit:r4']);
     });
   });
 

@@ -357,7 +357,9 @@
  *   - this file, at step ② on step ①'s own read (the plain write, `--comment-file` and `--release` alike);
  *   - `fleet-write/dispatch.mjs`, for an actions file whose stroke takes a `pm:*` state off a card, parks one or
  *     assigns someone to one — the target READ once, before the dry-run exit, as the kind rule reads it;
- *   - `close-cards.mjs`, whose every pack closes the card it strips — pinned by asking the predicate of the pack.
+ *   - `close-cards.mjs`, whose every pack closes the card it strips — pinned by asking the predicate of the pack;
+ *     on its DIRECT transport the strip is this file's `runLabelWrite`, handed `closes: true` in-process (an
+ *     option `parseOptions` never sets, so no command line can say it) because its `PATCH state: closed` follows.
  *
  * Two halves. The strip: a `pm:*` state the target drops on an OPEN issue while the target carries no state at all is
  * REFUSED (exit 2, zero writes) — the legal exits all leave a state: the same write adds another state, adds
@@ -1500,11 +1502,20 @@ export async function runLabelWrite(options, deps = {}) {
   if (twoStates) record(`[${stamp()}] ② --allow-two-states — letting it through, declared: ${twoStates}`);
 
   // The stateless write (header) — on step ①'s own read; no flag lets it through, because every legal exit is a state.
-  const stateless = refuseStatelessWrite({ state, kind: targetKind.kind, current: currentLabels, target: labels.target, currentAssignees, assigneeTarget: assignees.target });
+  // `options.closes` is the third exit declared IN-PROCESS by a caller whose same act closes the card (close-cards'
+  // direct strip, its `PATCH state: closed` next) — ⛔ never a CLI flag: `parseOptions` has no spelling that sets it.
+  const statelessAsked = { state, kind: targetKind.kind, current: currentLabels, target: labels.target, currentAssignees, assigneeTarget: assignees.target };
+  const stateless = refuseStatelessWrite({ ...statelessAsked, closes: options.closes === true });
   if (stateless) {
     record(`[${stamp()}] ② REFUSED — ${stateless}`);
     record(`[${stamp()}] ⛔ NOTHING WAS WRITTEN.`);
     return result(EXIT_USAGE, { stoppedAt: 2, refusal: stateless });
+  }
+  if (options.closes === true && refuseStatelessWrite(statelessAsked)) {
+    record(
+      `[${stamp()}] ② stateless — passes on the caller's in-process \`closes\`: the same act closes this card next, which is ` +
+        `the rule's third exit (${STATELESS_RULE_PATH}). If that close does not land, the caller owns the HALF-WRITE it leaves.`,
+    );
   }
 
   // The hand-set grade (header) — asked only of a write that changes a grade the card carries: one events read, then.
@@ -3051,7 +3062,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the release: a silent claim reclaimed in ONE relay stroke — Release: comment → pm:queue on → pm:dispatched off → unassign — on the knock\'s SERVER-clock age, RELAY-ONLY, never a direct write': 34,
   [FOLD_BATTERY]: 28,
   [REAL_TRANSPORT_BATTERY]: 5,
-  [STATELESS_BATTERY]: 19,
+  [STATELESS_BATTERY]: 23,
   // Re-pinned 70 → 64 by maintainer ruling 7269391948 (letter D): the door reads the opt-in lane's check run on the head
   // and nothing an agent typed, so the report, sibling-pull, tie and commit-walk cases left with the code they drove
   // (each flip is pre-registered in its case's name: "FLIPPED by ruling D (was …)"); the lane's own cases joined.
@@ -3168,6 +3179,17 @@ export async function selfTest() {
     t('…while keeping the holder is exit 2, zero writes', [kept.exit, kept.fake.calls.filter((c) => c.method !== 'GET').length], [EXIT_USAGE, 0]);
     const viaRelay = await driveOffline(['--repo', 'o/r', '--issue', '7', '--remove', 'pm:dispatched'], { labels: ['pm:dispatched'] }, { route: { requested: 'dispatch', transport: 'dispatch', reason: 'self-test: relay', error: null, session: 'session_01ABCDEFGHJKMNPQRSTVWXYZ' }, relay: 'success' });
     t('…on the relay transport too: refused before the dispatch, nothing sent', [viaRelay.exit, viaRelay.sent.length], [EXIT_USAGE, 0]);
+    // The in-process third exit (header): a caller whose same act closes the card — close-cards' direct strip — says
+    // `closes: true` on the options object; no command line can, because `parseOptions` has no spelling for it.
+    const closingArgv = ['--repo', 'o/r', '--issue', '7', '--remove', 'pm:queue'];
+    const closingFake = fakeBoard({ labels: ['pm:queue', 'domain:skills'] });
+    const closingOut = [];
+    const closing = await runLabelWrite({ ...parseOptions(closingArgv).options, closes: true }, { call: closingFake.call, log: (l) => closingOut.push(l), route: DIRECT_ROUTE });
+    t('⭐ `closes: true` in-process: the last pm state comes off an OPEN card, lands and reads back', [closing.exit, closingFake.board.labels], [EXIT_OK, ['domain:skills']]);
+    t('…and step ② says it passed on the caller\'s declaration, naming the rule', closingOut.some((l) => l.includes("caller's in-process `closes`") && l.includes(STATELESS_RULE_PATH)));
+    const plainQueue = await driveOffline(closingArgv, { labels: ['pm:queue', 'domain:skills'] });
+    t('⭐ the same strip from the command line (`--remove pm:queue`) is still exit 2 at step ②, zero writes', [plainQueue.exit, plainQueue.res.stoppedAt, plainQueue.fake.calls.filter((c) => c.method !== 'GET').length], [EXIT_USAGE, 2, 0]);
+    t('…because no flag spells it: `--closes` is unrecognised, and a parsed command line carries no `closes` key', [parseOptions([...closingArgv, '--closes']).ok, 'closes' in parseOptions(closingArgv).options], [false, false]);
     const ruleText = readFileSync(new URL(STATELESS_RULE_PATH, REPO_ROOT), 'utf8');
     t('the quoted rules are substrings of the files they name', [ruleText.includes(STATELESS_RULE), readFileSync(new URL(KIND_RULE_PATH, REPO_ROOT), 'utf8').includes(PARKED_RULE)], [true, true]);
   }

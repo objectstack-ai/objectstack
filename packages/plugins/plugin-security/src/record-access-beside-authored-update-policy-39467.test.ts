@@ -329,15 +329,16 @@ describe('[ruling 7403226966, B] an authored update policy on an owned object: t
         expect(await nameOf(object, theirs), 'a row someone else owns').toBe(theirs);
       });
 
-      // The named exception: the rest of the update `allow` is not readable
-      // through the bypass, so the holder's `edit` share stays bounded by the
-      // authored policy.
-      it(`${object}: an edit share does not admit the holder's update beside the authored policy`, async () => {
+      // [#40216] The rest of the update `allow` is the holder's too: an `edit`
+      // share admits the holder as it admits a member without the bit (the
+      // authority asked with the bypass withheld). The full matrix, queue and
+      // by filter included, is `modify-all-holder-share-queue-beside-authored-update-40216.test.ts`.
+      it(`${object}: an edit share admits the holder's update beside the authored policy, as a member's`, async () => {
         const id = await seed(object, STRANGER, STRANGER);
         await share(object, id, MODIFY_ALL, 'edit');
         const out = await updateById(object, id, { name: 'by modify all' }, member(MODIFY_ALL, ADMIN.name));
-        expect(out).toMatchObject({ kind: 'refused', status: 403 });
-        expect(await nameOf(object, id), 'the row stays').toBe(id);
+        expect(out).toEqual({ kind: 'landed' });
+        expect(await nameOf(object, id), 'the row changed').toBe('by modify all');
       });
     }
   });

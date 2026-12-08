@@ -7,8 +7,15 @@
 // seen on the very next signing — is `auth-prelude-query-count.pin.test.ts`;
 // this file pins the reader's own contract, one rule per case.
 
-import { describe, it, expect } from 'vitest';
-import { createSigningKeyReader, SIGNING_KEY_CACHE_TTL_MS } from './signing-key-read-cache.js';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import {
+  createSigningFailureKeyringRetirer,
+  createSigningKeyReader,
+  resolveSigningKeyCacheTtlMs,
+  SIGNING_KEY_CACHE_TTL_ENV,
+  SIGNING_KEY_CACHE_TTL_MS,
+  UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS,
+} from './signing-key-read-cache.js';
 
 type Middleware = (ctx: { operation?: string }, next: () => Promise<void>) => Promise<void>;
 
@@ -162,5 +169,115 @@ describe('[#24061] createSigningKeyReader', () => {
     first[0].alg = 'tampered';
     first.push({ id: 'k9' });
     expect(await read(ctx)).toEqual([{ id: 'k1', alg: 'EdDSA' }]);
+  });
+});
+
+describe('the (b) bound is the OS_AUTH_SIGNING_KEY_CACHE_TTL_MS knob, one hour by default', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('defaults to one hour when the knob is unset or blank', () => {
+    expect(SIGNING_KEY_CACHE_TTL_ENV).toBe('OS_AUTH_SIGNING_KEY_CACHE_TTL_MS');
+    expect(SIGNING_KEY_CACHE_TTL_MS).toBe(3_600_000);
+    expect(resolveSigningKeyCacheTtlMs({})).toBe(3_600_000);
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '  ' })).toBe(3_600_000);
+  });
+
+  it('reads a configured number of milliseconds, and 0 as off', () => {
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '600000' })).toBe(600_000);
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '0' })).toBe(0);
+  });
+
+  it('a malformed value reads as 0 (off) and warns once, naming the knob', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '36OOOOO' })).toBe(0);
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '36OOOOO' })).toBe(0);
+    expect(resolveSigningKeyCacheTtlMs({ OS_AUTH_SIGNING_KEY_CACHE_TTL_MS: '-1' })).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(String(warn.mock.calls[0]![0])).toContain('OS_AUTH_SIGNING_KEY_CACHE_TTL_MS');
+  });
+
+  it('a reader built with no explicit bound holds a keyring for the env-configured bound', async () => {
+    vi.stubEnv('OS_AUTH_SIGNING_KEY_CACHE_TTL_MS', '1000');
+    const engine = engineWithSeam();
+    const { state, ctx } = keyring([{ id: 'k1' }]);
+    let now = 1_000_000;
+    const read = createSigningKeyReader({ engine, now: () => now });
+    await read(ctx);
+    now += 999;
+    await read(ctx);
+    expect(state.reads).toBe(1);
+    now += 1;
+    await read(ctx);
+    expect(state.reads).toBe(2);
+  });
+
+  it('with no knob set, a keyring is still held 30 s after it was read, and not past one hour', async () => {
+    vi.stubEnv('OS_AUTH_SIGNING_KEY_CACHE_TTL_MS', '');
+    const engine = engineWithSeam();
+    const { state, ctx } = keyring([{ id: 'k1' }]);
+    let now = 1_000_000;
+    const read = createSigningKeyReader({ engine, now: () => now });
+    await read(ctx);
+    now += 30_000;
+    await read(ctx);
+    expect(state.reads).toBe(1);
+    now += 3_600_000 - 30_000;
+    await read(ctx);
+    expect(state.reads).toBe(2);
+  });
+
+  it('0 is off, a real path: nothing is registered on the engine and every read goes to the table', async () => {
+    const engine = engineWithSeam();
+    const { state, ctx } = keyring([{ id: 'k1' }]);
+    const read = createSigningKeyReader({ engine, ttlMs: 0 });
+    await read(ctx);
+    await read(ctx);
+    expect(state.reads).toBe(2);
+    expect(engine.registered).toEqual([]);
+  });
+});
+
+describe('the unknown-key re-read floor is decoupled from the bound', () => {
+  it('stays thirty seconds whatever the bound is', () => {
+    expect(UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS).toBe(30_000);
+    expect(UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS).toBeLessThan(SIGNING_KEY_CACHE_TTL_MS);
+  });
+});
+
+describe('a signing failure retires the held keyring, at most once per floor interval', () => {
+  it('the first failure retires at once, the next only once the floor has passed', async () => {
+    const engine = engineWithSeam();
+    const { state, ctx } = keyring([{ id: 'k1' }]);
+    let now = 1_000_000;
+    const read = createSigningKeyReader({ engine, now: () => now, ttlMs: SIGNING_KEY_CACHE_TTL_MS });
+    const onSigningFailure = createSigningFailureKeyringRetirer({ engine, now: () => now });
+    await read(ctx);
+
+    expect(onSigningFailure()).toBe(true);
+    await read(ctx);
+    expect(state.reads).toBe(2);
+
+    // Inside the floor: the held keyring stands, however many failures arrive.
+    now += UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS - 1;
+    expect(onSigningFailure()).toBe(false);
+    expect(onSigningFailure()).toBe(false);
+    await read(ctx);
+    expect(state.reads).toBe(2);
+
+    // At the floor: retired again, so a row deleted below the engine is gone
+    // from the next signing's keyring, well inside the one-hour bound.
+    state.rows = [];
+    now += 1;
+    expect(onSigningFailure()).toBe(true);
+    expect(await read(ctx)).toEqual([]);
+    expect(state.reads).toBe(3);
+  });
+
+  it('an engine with nothing held has nothing to retire', () => {
+    const onSigningFailure = createSigningFailureKeyringRetirer({ engine: {} });
+    expect(onSigningFailure()).toBe(true);
   });
 });

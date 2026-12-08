@@ -147,8 +147,9 @@ const BLOCK_SELECTOR = 'p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, pre, 
 
 /** The drawn blocks of `root` that hold text, innermost only, in document order. */
 function textBlocksOf(root: HTMLElement): HTMLElement[] {
-  const all = Array.from(root.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
-  return all.filter((el) => !all.some((other) => other !== el && el.contains(other)));
+  // Asked of each block's own subtree, never of every other block: a body that
+  // is one large table draws thousands of cells.
+  return Array.from(root.querySelectorAll<HTMLElement>(BLOCK_SELECTOR)).filter((el) => !el.querySelector(BLOCK_SELECTOR));
 }
 
 /** The blocks a quote spans in `root`, or `undefined` when it is not drawn there. */
