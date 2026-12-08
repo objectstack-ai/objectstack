@@ -107,11 +107,7 @@
     "ai/TokenUsage",
     "ai/TokenUsageStats",
     "ai/Tool",
-    "ai/ToolActionBinding",
-    "ai/ToolBinding",
-    "ai/ToolBindingInputValue",
     "ai/ToolCall",
-    "ai/ToolFlowBinding",
     "ai/TransformPipelineStep",
     "ai/TurnEnd"
   ]

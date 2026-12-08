@@ -186,7 +186,7 @@ const TOOL_STRICT_HISTORY =
  * `current_user`. An object and never a string, so no string constant can be
  * read as it.
  */
-export const TOOL_BINDING_CONTEXT_VALUES = ['current_user'] as const;
+const TOOL_BINDING_CONTEXT_VALUES = ['current_user'] as const;
 
 const SCALAR_CONSTANT_RULE =
   'a value of `binding.input` is a scalar constant (a string, number, boolean or null), '
@@ -200,7 +200,7 @@ const SCALAR_CONSTANT_RULE =
  * the two reference forms or it is refused (point 16), so no constant can be
  * read as a reference.
  */
-export const ToolBindingInputValueSchema = lazySchema(() => z.union([
+const ToolBindingInputValueSchema = lazySchema(() => z.union([
   z.string(),
   z.number(),
   z.boolean(),
@@ -226,7 +226,7 @@ const ToolBindingInputSchema = lazySchema(() => z
  * nothing else; a binding is never resolved because one action happens to bear
  * the name.
  */
-export const ToolActionBindingSchema = lazySchema(() => z.object({
+const ToolActionBindingSchema = lazySchema(() => z.object({
   type: z.literal('action'),
   objectName: z.string().regex(/^[a-z_][a-z0-9_]*$/).optional()
     .describe('The object the action belongs to; omit for a top-level action only (never inferred from a unique name)'),
@@ -235,7 +235,7 @@ export const ToolActionBindingSchema = lazySchema(() => z.object({
 }).strict().describe('Bind to an action of the record\'s own package'));
 
 /** `{ type: 'flow', name, input? }` — a flow the record's own package declares. */
-export const ToolFlowBindingSchema = lazySchema(() => z.object({
+const ToolFlowBindingSchema = lazySchema(() => z.object({
   type: z.literal('flow'),
   name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE })
     .describe('The flow\'s machine name'),
@@ -251,7 +251,7 @@ const BINDING_FORMS =
  * points; it does not run: the target keeps its own door, authorization and
  * audit. The `connector` form is not part of this release.
  */
-export const ToolBindingSchema = lazySchema(() => z.discriminatedUnion('type', [
+const ToolBindingSchema = lazySchema(() => z.discriminatedUnion('type', [
   ToolActionBindingSchema,
   ToolFlowBindingSchema,
 ], {
@@ -260,7 +260,7 @@ export const ToolBindingSchema = lazySchema(() => z.discriminatedUnion('type', [
     : undefined),
 }).describe('[PLANNED — no tool record runs yet] The action or flow this tool runs: { type: "action", objectName?, name, input? } or { type: "flow", name, input? }. Required on every authored tool record.'));
 
-export type ToolBinding = z.input<typeof ToolBindingSchema>;
+type ToolBinding = z.input<typeof ToolBindingSchema>;
 
 /**
  * A4's ruled prescription for a record with no binding, "delete it or add
