@@ -3357,6 +3357,11 @@ const zh = {
         twoFactorLocked: '失败次数过多，您的账户已被暂时锁定，请稍后再试。',
         managedPasswordSignIn: "此部署通过其身份提供方登录，这里不能使用密码。请点击上方的身份提供方按钮登录。",
         managedPasswordReset: "此部署通过其身份提供方登录，这里不设置也不重置密码。请在登录页点击身份提供方按钮登录。",
+        invalidOrigin: "本系统不接受从当前页面地址发起的登录。请改用 {{url}} 打开此页面后重试。",
+        invalidOriginNoUrl: "本系统不接受从当前页面地址发起的登录。请使用管理员提供的地址打开本系统后重试。",
+        accountDisabled: "你的账号已被停用，无法登录。请联系管理员重新启用。",
+        passwordTooShort: "该密码短于本系统要求的最小长度。请设置更长的密码，或向管理员询问最小长度要求。",
+        passwordTooLong: "该密码超过了本系统允许的长度。请设置更短的密码。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
@@ -3462,6 +3467,8 @@ const zh = {
         emailDomainNotAllowed: '该邮箱的域名不允许在此注册，请使用组织邮箱，或联系管理员获取邀请。',
         invitationSentTo: '此邀请发送至 {{email}}，请使用该邮箱注册以接受邀请。',
         invitationAddressOnly: '此邀请只能由收到邀请的邮箱接受，请使用该邮箱注册。',
+        invalidOrigin: "本系统不接受从当前页面地址发起的注册。请改用 {{url}} 打开此页面后重试。",
+        invalidOriginNoUrl: "本系统不接受从当前页面地址发起的注册。请使用管理员提供的地址打开本系统后重试。",
       },
       verifyInbox: {
         title: '请检查您的邮箱',

@@ -99,12 +99,12 @@ describe('ForgotPasswordPage — a cloud-managed reset refusal is localized (obj
   });
 });
 
-describe('passwordDoorRefusalMessages — the reset doors carry only the managed sentence (objectstack#34171)', () => {
+describe('passwordDoorRefusalMessages — the reset doors carry the managed sentence and the length bounds only (objectstack#34171, objectstack#40296)', () => {
   const t = ((key: string, opts?: { defaultValue?: string }) => opts?.defaultValue ?? key) as never;
 
-  it('maps RESOURCE_CONFLICT and nothing from the sign-in step', () => {
+  it('maps RESOURCE_CONFLICT and the length bounds, and nothing from the sign-in step', () => {
     const map = passwordDoorRefusalMessages(t);
-    expect(Object.keys(map)).toEqual(['RESOURCE_CONFLICT']);
+    expect(Object.keys(map)).toEqual(['RESOURCE_CONFLICT', 'PASSWORD_TOO_SHORT', 'PASSWORD_TOO_LONG']);
     // The sign-in map's two-factor sentence must not reach a reset door.
     expect(map.INVALID_CODE).toBeUndefined();
     expect(signInRefusalMessages(t).INVALID_CODE).toBeTruthy();

@@ -3919,7 +3919,7 @@ const en = {
         invalidCredentialsNoMail: 'Invalid email or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Ask your administrator to reset it.',
         emailNotVerified: 'Please verify your email address before signing in.',
         // objectstack#32432 — `BANNED_USER` with `details.cause: 'scim_deactivated'`:
-        // the identity provider deactivated the account. An administrator's ban keeps the server's wording.
+        // the identity provider deactivated the account. An administrator's ban (no cause) reads `accountDisabled` below.
         accountDeactivated: "Your account has been deactivated by your organization. Contact your administrator.",
         oauthCallbackFailed: 'Single sign-on could not be completed — the sign-in link expired or was already used. Please try again.',
         // objectstack#32087 — a refused single sign-on, by the code it lands
@@ -3963,6 +3963,14 @@ const en = {
         // password doors (`signInRefusalMessages`, `passwordDoorRefusalMessages`).
         managedPasswordSignIn: "This deployment signs you in through its identity provider, so a password can't be used here. Use the identity provider's button above to sign in.",
         managedPasswordReset: "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
+        // objectstack#40296 — the origin check's `INVALID_ORIGIN` (`{{url}}` is the served
+        // `features.publicBaseUrl`), an administrator's bare `BANNED_USER`, and the server's
+        // password-length bounds, which are not served, so no number is named.
+        invalidOrigin: "This system does not accept sign-in from the address this page was opened at. Open this page at {{url}} and try again.",
+        invalidOriginNoUrl: "This system does not accept sign-in from the address this page was opened at. Open it at the address your administrator gave you and try again.",
+        accountDisabled: "Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.",
+        passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
+        passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
       },
     },
     register: {
@@ -4015,6 +4023,9 @@ const en = {
         // link; `{{email}}` is the MASKED address the preview returns.
         invitationSentTo: 'This invitation was sent to {{email}}. Register with that address to accept it.',
         invitationAddressOnly: 'This invitation can only be accepted with the address it was sent to. Register with that address.',
+        // objectstack#40296 — the origin check's `INVALID_ORIGIN` on sign-up; `{{url}}` is the served `features.publicBaseUrl`.
+        invalidOrigin: "This system does not accept registration from the address this page was opened at. Open this page at {{url}} and try again.",
+        invalidOriginNoUrl: "This system does not accept registration from the address this page was opened at. Open it at the address your administrator gave you and try again.",
       },
       verifyInbox: {
         title: 'Check your inbox',
