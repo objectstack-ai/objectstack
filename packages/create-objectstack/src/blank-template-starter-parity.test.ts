@@ -435,8 +435,8 @@ describe('blank template — the app reads the Starter app\'s name', () => {
 
 // The Starter keeps its one set in one file; the template keeps one set per
 // file, as `os g permission` writes them, so its security barrel is the one
-// `os init` writes plus the export lines `os g` appends
-// (`packages/cli/test/create-objectstack-wiring-parity.test.ts`).
+// `os init` writes plus the export lines `os g` appends (the CLI's
+// wiring-parity test holds that).
 const STARTER_SECURITY_FILE = 'security/permission-sets.ts';
 const TEMPLATE_SECURITY_FILES = ['security/member.permission.ts', 'security/staff.permission.ts'];
 
