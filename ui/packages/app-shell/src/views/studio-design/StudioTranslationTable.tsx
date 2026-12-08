@@ -292,7 +292,10 @@ function TranslationGroup({
   readOnly: boolean;
   onValue: (path: readonly string[], value: string) => void;
 }): React.ReactElement {
-  const [group, item = ''] = groupKey.split('.');
+  // The item is everything after the group: a package's manifest id carries dots of its own.
+  const dot = groupKey.indexOf('.');
+  const group = dot === -1 ? groupKey : groupKey.slice(0, dot);
+  const item = dot === -1 ? '' : groupKey.slice(dot + 1);
   // The item's own label row names it, as the package declares it; a package is named by its `name`.
   const nameKey = group === 'packages' ? 'name' : 'label';
   const named = rows.find((row) => row.path.length === 3 && row.path[2] === nameKey)?.sourceText;
