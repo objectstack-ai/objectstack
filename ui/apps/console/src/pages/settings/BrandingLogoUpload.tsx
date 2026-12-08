@@ -122,11 +122,6 @@ export async function judgeLogoPick(file: File): Promise<LogoPickRefusal | null>
   return sniffLogoType(await headBytes(file)) === declared ? null : 'content';
 }
 
-const REFUSAL_KEYS: Readonly<Record<LogoPickRefusal, string>> = {
-  type: 'console.settingsView.logoRefusedType',
-  size: 'console.settingsView.logoRefusedSize',
-  content: 'console.settingsView.logoRefusedContent',
-};
 
 export interface BrandingLogoUploadProps {
   /** The logo row itself, drawn first and unchanged. */
@@ -155,7 +150,13 @@ export function BrandingLogoUpload({ children, value, onUploaded, disabled }: Br
     setUploaded(null);
     const refused = await judgeLogoPick(file);
     if (refused) {
-      setRefusal(t(REFUSAL_KEYS[refused]));
+      setRefusal(
+        refused === 'type'
+          ? t('console.settingsView.logoRefusedType')
+          : refused === 'size'
+            ? t('console.settingsView.logoRefusedSize')
+            : t('console.settingsView.logoRefusedContent'),
+      );
       return;
     }
     setUploading(true);
