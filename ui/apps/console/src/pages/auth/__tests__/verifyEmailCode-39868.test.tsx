@@ -260,4 +260,24 @@ describe('a deployment that sends no mail', () => {
     expect(await screen.findByText(en.sentTo)).toBeTruthy();
     expect(screen.queryByText(en.noDeliveryTitle)).toBeNull();
   });
+
+  it('claims no send and offers none on the sign-up arrival while the config read is pending', async () => {
+    const client = createMockClient();
+    let settle: (config: unknown) => void = () => {};
+    client.getConfig.mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+    renderPromptIn('en', client, sentArrival());
+    await waitFor(() => expect(client.getConfig).toHaveBeenCalled());
+
+    expect(await screen.findByText(en.title)).toBeTruthy();
+    expect(screen.queryByText(en.description)).toBeNull();
+    expect(screen.queryByText(en.sentTo)).toBeNull();
+    expect(screen.queryByText(en.checkSpam)).toBeNull();
+    expect(screen.getByRole('button', { name: /verification email|Resend in/ })).toBeDisabled();
+
+    await act(async () => {
+      settle({ features: { emailDelivery: false } });
+    });
+    expect(await screen.findByText(en.noDeliveryTitle)).toBeTruthy();
+    expect(client.sendVerificationEmail).not.toHaveBeenCalled();
+  });
 });

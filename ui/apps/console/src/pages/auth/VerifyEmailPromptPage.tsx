@@ -88,6 +88,9 @@ export function VerifyEmailPromptPage() {
 
   // Whether mail leaves this deployment; unknown (absent key, failed read) is not "off".
   const [emailDeliveryOff, setEmailDeliveryOff] = useState(false);
+  // Until the config read settles the page claims no send and offers none:
+  // the read may yet say no mail leaves this deployment.
+  const [deliveryKnown, setDeliveryKnown] = useState(false);
   useEffect(() => {
     let cancelled = false;
     Promise.resolve()
@@ -97,6 +100,9 @@ export function VerifyEmailPromptPage() {
       })
       .catch(() => {
         // Delivery unknown: keep the page as it is.
+      })
+      .finally(() => {
+        if (!cancelled) setDeliveryKnown(true);
       });
     return () => {
       cancelled = true;
@@ -294,7 +300,9 @@ export function VerifyEmailPromptPage() {
             {t('auth.verifyEmail.title', { defaultValue: 'Verify your email address' })}
           </CardTitle>
           <CardDescription>
-            {sentOnArrival
+            {sentOnArrival && !deliveryKnown
+              ? null
+              : sentOnArrival
               ? t('auth.verifyEmail.description', {
                   defaultValue:
                     'We sent a verification link and a 6-digit code to your email address. Click the link, or enter the code below.',
@@ -310,7 +318,7 @@ export function VerifyEmailPromptPage() {
         </CardHeader>
         <CardContent>
           <div className="flex flex-col gap-4">
-            {email && (sentOnArrival || resent) ? (
+            {email && ((sentOnArrival && deliveryKnown) || resent) ? (
               <p className="text-center text-sm text-muted-foreground">
                 {t('auth.verifyEmail.sentTo', { defaultValue: 'Sent to:' })}{' '}
                 <span className="font-medium text-foreground">{email}</span>
@@ -360,7 +368,7 @@ export function VerifyEmailPromptPage() {
 
             <Button
               onClick={handleResend}
-              disabled={resending || cooldown > 0}
+              disabled={!deliveryKnown || resending || cooldown > 0}
               className="w-full"
               variant={resent ? 'outline' : 'default'}
             >
@@ -403,7 +411,7 @@ export function VerifyEmailPromptPage() {
               {t('auth.verifyEmail.backToLogin', { defaultValue: 'Back to login' })}
             </Button>
 
-            {sentOnArrival || resent ? (
+            {(sentOnArrival && deliveryKnown) || resent ? (
               <p className="text-center text-xs text-muted-foreground">
                 {t('auth.verifyEmail.checkSpam', {
                   defaultValue:
