@@ -67,7 +67,6 @@ import chalk from 'chalk';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
-import { createInterface } from 'node:readline/promises';
 import { detectPackageManager } from './detect-package-manager.js';
 import { fileURLToPath } from 'node:url';
 
@@ -104,7 +103,7 @@ import { renderVersionBanner } from './banner.js';
 import { checkProjectName, describeInvalidProjectName } from './package-name.js';
 import {
   applyLocaleChoice,
-  nativeLanguageName,
+  askLocales,
   parseLocaleList,
   readTemplateLocales,
   suggestLocale,
@@ -513,31 +512,6 @@ function describeLocales(locales: readonly string[], available: readonly Templat
   return `${locales.join(', ')}, default ${locales[0]}`;
 }
 
-// The language question: every language the template ships, by its own name,
-// with the system language as the suggestion an empty answer takes.
-async function askLocales(available: readonly TemplateLocale[], suggestion: string): Promise<string[]> {
-  console.log(chalk.bold('  Which language(s) will this project use?'));
-  console.log(chalk.dim('    Only these are generated; the first is the default. Comma-separated, or "all".'));
-  const width = Math.max(...available.map((l) => l.tag.length)) + 2;
-  for (const { tag } of available) {
-    console.log(chalk.dim(`    ${tag.padEnd(width)}${nativeLanguageName(tag)}`));
-  }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    for (;;) {
-      const answer = (await rl.question(`  Languages [${suggestion}]: `)).trim();
-      const verdict = parseLocaleList(answer || suggestion, available);
-      if (verdict.ok) {
-        console.log('');
-        return verdict.locales;
-      }
-      printError(`Not a language this template ships: ${verdict.unknown.join(', ')}`);
-    }
-  } finally {
-    rl.close();
-  }
-}
-
 // ─── CLI Program ────────────────────────────────────────────────────
 
 const program = new Command()
@@ -637,27 +611,32 @@ const program = new Command()
       console.log('');
     }
 
-    // The languages, settled before anything is written: a `--locale` naming a
-    // language the template does not ship refuses here, with the list.
+    // A `--locale` naming a language the template does not ship refuses here,
+    // before anything is written, with the list. The question itself waits
+    // until every refusal that needs no answer has had its say.
     const availableLocales = readTemplateLocales(bundledTemplateDir(template.source.dir));
     let locales = availableLocales.map((l) => l.tag);
+    const askLanguages = options.locale === undefined && isInteractive() && availableLocales.length > 1;
     if (options.locale !== undefined) {
       const verdict = parseLocaleList(options.locale, availableLocales);
       if (!verdict.ok) {
-        printError(`Unknown language for --locale: ${verdict.unknown.join(', ')}`);
+        const named = verdict.unknown.filter((w) => w.trim());
+        printError(
+          named.length > 0
+            ? `Unknown language for --locale: ${named.join(', ')}`
+            : '--locale names no language.',
+        );
         console.log(chalk.dim(`  Available: ${locales.join(', ')}, or ${ALL_LOCALES_WORD}`));
         process.exit(1);
       }
       locales = verdict.locales;
-    } else if (isInteractive() && availableLocales.length > 1) {
-      locales = await askLocales(availableLocales, suggestLocale(availableLocales));
     }
 
     printKV('Environment', projectName);
     printKV('Namespace', namespace);
     printKV('Template', `${options.template} — ${template.description}`);
-    if (availableLocales.length > 0) printKV('Languages', describeLocales(locales, availableLocales));
     printKV('Directory', targetDir);
+    if (availableLocales.length > 0 && !askLanguages) printKV('Languages', describeLocales(locales, availableLocales));
     console.log('');
 
     if (!isCurrentDir && fs.existsSync(targetDir)) {
@@ -699,6 +678,24 @@ const program = new Command()
           ),
         );
         process.exit(1);
+      }
+
+      if (askLanguages) {
+        const answer = await askLocales(availableLocales, suggestLocale(availableLocales), {
+          input: process.stdin,
+          output: process.stdout,
+          say: (line) => console.log(line.startsWith('    ') ? chalk.dim(line) : chalk.bold(line)),
+          refuse: printError,
+        });
+        if (!answer) {
+          console.log('');
+          printError('Cancelled. Nothing was written.');
+          process.exit(130);
+        }
+        locales = answer;
+        console.log('');
+        printKV('Languages', describeLocales(locales, availableLocales));
+        console.log('');
       }
 
       fs.mkdirSync(targetDir, { recursive: true });

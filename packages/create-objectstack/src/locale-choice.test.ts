@@ -11,6 +11,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { PassThrough } from 'node:stream';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +21,8 @@ import { TranslationConfigSchema } from '@objectstack/spec/system';
 import { copyDir } from './template-copy.js';
 import {
   applyLocaleChoice,
+  askLocales,
+  findStaleLocaleReferences,
   matchLocale,
   parseLocaleList,
   readTemplateLocales,
@@ -190,6 +193,36 @@ describe('generating only the chosen languages', () => {
     expect(unusedImports(bundle)).toEqual([]);
   });
 
+  it('keeps a choice in its own order, not the template\'s', () => {
+    const target = scaffoldCopy();
+    applyLocaleChoice(target, ['ko', 'ar', 'pt-BR']);
+    const i18n = readI18n(target);
+    expect(i18n).toMatchObject({ defaultLocale: 'ko', supportedLocales: ['ko', 'ar', 'pt-BR'], sourceLocale: 'en' });
+    expect(TranslationConfigSchema.safeParse(i18n).success).toBe(true);
+    const bundle = path.join(target, 'src', 'translations', 'index.ts');
+    expect(syntaxErrors(bundle)).toEqual([]);
+    expect(unusedImports(bundle)).toEqual([]);
+    const readme = fs.readFileSync(path.join(target, 'README.md'), 'utf8');
+    const section = readme.slice(readme.indexOf('## Languages'), readme.indexOf('## Layout'));
+    // Wrapped like the rest of the README, and its example is a language the project dropped.
+    expect(section.split('\n').filter((l) => !l.startsWith('pnpm ') && l.length > 80)).toEqual([]);
+    expect(section).toContain('to `en.translation.ts`');
+    expect(section).not.toMatch(/\(`ko`, …\)/);
+  });
+
+  it('checks its own result: a dropped language left in the bundle, or a default that did not move, is named', () => {
+    const target = scaffoldCopy();
+    applyLocaleChoice(target, ['zh-Hans']);
+    const ja = AVAILABLE.find((l) => l.tag === 'ja')!;
+    const bundle = path.join(target, 'src', 'translations', 'index.ts');
+    fs.writeFileSync(bundle, fs.readFileSync(bundle, 'utf8').replace("'zh-Hans': zhHans,", "'zh-Hans': zhHans,\n  ja,"));
+    const config = path.join(target, 'objectstack.config.ts');
+    fs.writeFileSync(config, fs.readFileSync(config, 'utf8').replace(/sourceLocale: 'en',\n/, ''));
+    const stale = findStaleLocaleReferences(target, [ja], ['zh-Hans']);
+    expect(stale.some((s) => s.includes('index.ts') && s.endsWith('ja,'))).toBe(true);
+    expect(stale.some((s) => s.includes('sourceLocale: (none)'))).toBe(true);
+  });
+
   it('refuses a language the template does not ship, before touching a file', () => {
     const target = scaffoldCopy();
     const before = snapshot(target);
@@ -235,5 +268,47 @@ describe('the --locale flag', () => {
     const files = fs.readdirSync(path.join(project, 'src', 'translations')).filter((f) => f.endsWith('.translation.ts'));
     expect(files).toHaveLength(TAGS.length);
     expect(readI18n(project)).toMatchObject({ defaultLocale: 'en', supportedLocales: TAGS });
+  });
+});
+
+describe('the language question', () => {
+  function ask(lines: string[] | 'end', suggestion = 'zh-Hans') {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const said: string[] = [];
+    const refused: string[] = [];
+    const pending = askLocales(AVAILABLE, suggestion, {
+      input,
+      output,
+      say: (l) => said.push(l),
+      refuse: (l) => refused.push(l),
+    });
+    // Each answer is typed once its prompt is on screen, as a person would.
+    const queue = lines === 'end' ? [] : [...lines];
+    output.on('data', (chunk: Buffer) => {
+      if (chunk.toString().includes('Languages [') && queue.length > 0) input.write(`${queue.shift()}\n`);
+    });
+    if (lines === 'end') input.end();
+    return { pending, said, refused, input };
+  }
+
+  it('lists every language by its own name and takes the answer, first as the default', async () => {
+    const { pending, said } = ask(['ko, en']);
+    expect(await pending).toEqual(['ko', 'en']);
+    expect(said.join('\n')).toContain('简体中文');
+  });
+
+  it('takes the suggestion on an empty answer', async () => {
+    expect(await ask(['']).pending).toEqual(['zh-Hans']);
+  });
+
+  it('refuses an unknown language and asks again', async () => {
+    const r = ask(['klingon', 'ja']);
+    expect(await r.pending).toEqual(['ja']);
+    expect(r.refused).toEqual(['Not a language this template ships: klingon']);
+  });
+
+  it('answers null, not a stack trace, when the input ends (Ctrl+D)', async () => {
+    expect(await ask('end').pending).toBeNull();
   });
 });

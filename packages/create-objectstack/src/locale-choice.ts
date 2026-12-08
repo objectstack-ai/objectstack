@@ -37,6 +37,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createInterface } from 'node:readline/promises';
 
 /** The source language: every template object's inline labels are written in it. */
 export const SOURCE_LOCALE = 'en';
@@ -232,13 +233,13 @@ export function applyLocaleChoice(targetDir: string, locales: readonly string[])
   }
   fs.writeFileSync(configPath, cfg);
 
-  rewriteReadmeLanguages(targetDir, locales);
+  rewriteReadmeLanguages(targetDir, locales, dropped);
 
-  const stale = findStaleLocaleReferences(targetDir, dropped.map((l) => l.tag), locales);
+  const stale = findStaleLocaleReferences(targetDir, dropped, locales);
   if (stale.length > 0) {
     throw new Error(
-      `Scaffolding generated only ${locales.join(', ')} but the project still names a dropped ` +
-        `language:\n${stale.map((s) => `    ${s}`).join('\n')}\n` +
+      `Scaffolding generated only ${locales.join(', ')} but the project does not match the ` +
+        `choice:\n${stale.map((s) => `    ${s}`).join('\n')}\n` +
         'The generated project would not build. This is a bug in the scaffolder, not in your input.',
     );
   }
@@ -254,8 +255,29 @@ function languageList(locales: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/** Markdown prose wrapped at the README's width; fences and list items keep their shape. */
+function wrapParagraph(text: string, indent = ''): string[] {
+  const width = 78;
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (line && line.length + 1 + word.length > width) {
+      lines.push(line);
+      line = indent + word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
 /** Replace README.md's `## Languages` section with one that names the choice. */
-function rewriteReadmeLanguages(targetDir: string, locales: readonly string[]): void {
+function rewriteReadmeLanguages(
+  targetDir: string,
+  locales: readonly string[],
+  dropped: readonly TemplateLocale[],
+): void {
   const readmePath = path.join(targetDir, 'README.md');
   if (!fs.existsSync(readmePath)) return;
   const md = fs.readFileSync(readmePath, 'utf8');
@@ -264,38 +286,50 @@ function rewriteReadmeLanguages(targetDir: string, locales: readonly string[]): 
   const after = md.slice(start + 1).search(/^## /m);
   const end = after < 0 ? md.length : start + 1 + after;
 
+  // The example of a language to add back: one this project dropped.
+  const example = dropped[0] ?? { tag: 'ja', ident: 'ja' };
+  const copyFrom = locales.includes(SOURCE_LOCALE) ? `${SOURCE_LOCALE}.translation.ts` : `${locales[0]}.translation.ts`;
   const hasSource = locales.includes(SOURCE_LOCALE);
-  const source = hasSource
-    ? 'English is the source language: your objects\' own labels are written in it, ' +
-      'and `en.translation.ts` restates them.'
-    : 'Your objects\' own labels are written in English, the source language ' +
-      '(`i18n.sourceLocale`): a label a language does not translate shows its English text.';
+  const one = locales.length === 1;
   const section = [
     '## Languages',
     '',
-    `The app ships in ${languageList(locales)}, the language${locales.length === 1 ? '' : 's'} ` +
-      'chosen when this project was created, and the Console\'s language menu offers ' +
-      `${locales.length === 1 ? 'it' : 'each one'}. \`${locales[0]}\` is the default: ` +
-      'what a user who has not picked a language gets.',
-    '`src/translations/` holds one file per language, and `objectstack.config.ts` lists the ' +
-      'same languages in `i18n.supportedLocales`.',
-    source,
+    ...wrapParagraph(
+      `The app ships in ${languageList(locales)}, the language${one ? '' : 's'} chosen when this ` +
+        `project was created, and the Console's language menu offers ${one ? 'it' : 'each one'}. ` +
+        `\`${locales[0]}\` is the default: what a user who has not picked a language gets. ` +
+        '`src/translations/` holds one file per language, and `objectstack.config.ts` lists the ' +
+        'same languages in `i18n.supportedLocales`. ' +
+        (hasSource
+          ? "English is the source language: your objects' own labels are written in it, and " +
+            '`en.translation.ts` restates them.'
+          : "Your objects' own labels are written in English, the source language " +
+            '(`i18n.sourceLocale`): a label a language does not translate shows its English text.'),
+    ),
     '',
-    '`objectstack generate` writes labels in English only, so a field or object you add ' +
-      'shows its English label until you add it to each language\'s file:',
+    ...wrapParagraph(
+      '`objectstack generate` writes labels in English only, so a field or object you add shows ' +
+        "its English label until you add it to each language's file:",
+    ),
     '',
     '```bash',
     'pnpm i18n:check   # every label each language still lacks; fails while any is missing',
     '```',
     '',
-    'Run it before a release, not on every change: neither `pnpm validate` nor CI checks that ' +
-      'every label is translated.',
+    ...wrapParagraph(
+      'Run it before a release, not on every change: neither `pnpm validate` nor CI checks that ' +
+        'every label is translated.',
+    ),
     '',
-    'To add a language the platform ships (`ja`, …):',
+    ...wrapParagraph(`To add another language the platform ships (\`${example.tag}\`, …):`),
     '',
-    '1. Add its file in `src/translations/` (`ja.translation.ts`, exporting `ja`), and its ' +
-      'import and its entry in `src/translations/index.ts`.',
-    '2. Add its tag (`\'ja\'`) to `supportedLocales` in `objectstack.config.ts`.',
+    ...wrapParagraph(
+      `1. Copy \`${copyFrom}\` in \`src/translations/\` to \`${example.tag}.translation.ts\`, ` +
+        `rename its export to \`${example.ident}\` and translate its labels. Add its import and ` +
+        'its entry to `src/translations/index.ts`.',
+      '   ',
+    ),
+    ...wrapParagraph(`2. Add its tag (\`'${example.tag}'\`) to \`supportedLocales\` in \`objectstack.config.ts\`.`, '   '),
     '3. Run `pnpm i18n:check` and `pnpm validate`.',
     '',
     '',
@@ -310,28 +344,102 @@ function rewriteReadmeLanguages(targetDir: string, locales: readonly string[]): 
  */
 export function findStaleLocaleReferences(
   targetDir: string,
-  dropped: readonly string[],
+  dropped: readonly TemplateLocale[],
   chosen: readonly string[],
 ): string[] {
   const out: string[] = [];
   const dir = translationsDir(targetDir);
   const bundle = fs.readFileSync(path.join(dir, 'index.ts'), 'utf8').split('\n');
   bundle.forEach((line, i) => {
-    for (const tag of dropped) {
-      if (line.includes(`./${tag}.translation`) || line.includes(`'${tag}'`)) {
-        out.push(`src/translations/index.ts:${i + 1}  ${line.trim()}`);
-      }
+    if (/^\s*(\/\/|\*|\/\*)/.test(line)) return; // prose, not code
+    for (const { tag, ident } of dropped) {
+      const names =
+        line.includes(`./${tag}.translation`) ||
+        line.includes(`'${tag}'`) ||
+        line.includes(`"${tag}"`) ||
+        new RegExp(`(^|[^\\w$])${escapeRe(ident)}([^\\w$]|$)`).test(line);
+      if (names) out.push(`src/translations/index.ts:${i + 1}  ${line.trim()}`);
     }
   });
-  for (const tag of dropped) {
+  for (const { tag } of dropped) {
     if (fs.existsSync(path.join(dir, `${tag}${TRANSLATION_SUFFIX}`))) out.push(`src/translations/${tag}${TRANSLATION_SUFFIX}`);
   }
   for (const tag of chosen) {
     if (!fs.existsSync(path.join(dir, `${tag}${TRANSLATION_SUFFIX}`))) out.push(`missing src/translations/${tag}${TRANSLATION_SUFFIX}`);
   }
+  const cfg = fs.readFileSync(path.join(targetDir, 'objectstack.config.ts'), 'utf8');
   const listed = readSupportedLocales(targetDir) ?? [];
   if (listed.join(',') !== chosen.join(',')) {
-    out.push(`objectstack.config.ts  supportedLocales: [${listed.join(', ')}]`);
+    out.push(`objectstack.config.ts  supportedLocales: [${listed.join(', ')}] (expected ${chosen.join(', ')})`);
+  }
+  const defaultLocale = /\bdefaultLocale:\s*(['"`])([^'"`]*)\1/.exec(cfg)?.[2];
+  if (defaultLocale !== chosen[0]) {
+    out.push(`objectstack.config.ts  defaultLocale: ${defaultLocale ?? '(none)'} (expected ${chosen[0]})`);
+  }
+  const sourceLocale = /\bsourceLocale:\s*(['"`])([^'"`]*)\1/.exec(cfg)?.[2];
+  if (chosen[0] !== SOURCE_LOCALE && sourceLocale !== SOURCE_LOCALE) {
+    out.push(`objectstack.config.ts  sourceLocale: ${sourceLocale ?? '(none)'} (expected ${SOURCE_LOCALE})`);
   }
   return out;
+}
+
+/** Where the language question reads and writes; a terminal in the CLI, a stream in tests. */
+export interface QuestionIO {
+  input: NodeJS.ReadableStream;
+  output: NodeJS.WritableStream;
+  /** Prints one line (the CLI colours it). */
+  say: (line: string) => void;
+  /** Prints one refusal line. */
+  refuse: (line: string) => void;
+}
+
+/**
+ * Ask which languages the project uses: every language the template ships,
+ * by its own name, with `suggestion` as the answer an empty line takes. An
+ * answer naming a language the template does not ship is refused and asked
+ * again.
+ *
+ * Returns `null` when the person cancels (Ctrl+C, or the input ends with
+ * Ctrl+D) — readline rejects the pending question with an `AbortError` then,
+ * and a raw stack trace is not an answer to "cancel" on the first question a
+ * new customer sees. The caller says nothing was written and exits.
+ */
+export async function askLocales(
+  available: readonly TemplateLocale[],
+  suggestion: string,
+  io: QuestionIO,
+): Promise<string[] | null> {
+  io.say('  Which language(s) will this project use?');
+  io.say('    Only these are generated; the first is the default. Comma-separated, or "all".');
+  const width = Math.max(...available.map((l) => l.tag.length)) + 2;
+  for (const { tag } of available) io.say(`    ${tag.padEnd(width)}${nativeLanguageName(tag)}`);
+  const rl = createInterface({ input: io.input, output: io.output, terminal: Boolean((io.input as { isTTY?: boolean }).isTTY) });
+  // Ctrl+C on a terminal emits SIGINT on the interface; closing it rejects the
+  // pending question with the same AbortError the end of input does.
+  rl.on('SIGINT', () => rl.close());
+  // Closing settles the wait too: depending on the stream, a closed interface
+  // rejects the pending question or leaves it pending forever.
+  const closed = new Promise<null>((resolve) => rl.once('close', () => resolve(null)));
+  try {
+    for (;;) {
+      const asked = rl.question(`  Languages [${suggestion}]: `);
+      asked.catch(() => undefined); // its rejection is read below, or lost to the close
+      const raw = await Promise.race([asked, closed]);
+      if (raw === null) return null;
+      const answer = raw.trim();
+      const verdict = parseLocaleList(answer || suggestion, available);
+      if (verdict.ok) return verdict.locales;
+      io.refuse(`Not a language this template ships: ${verdict.unknown.join(', ')}`);
+    }
+  } catch (err) {
+    if (isAbort(err)) return null;
+    throw err;
+  } finally {
+    rl.close();
+  }
+}
+
+function isAbort(err: unknown): boolean {
+  const e = err as { code?: unknown; name?: unknown } | null;
+  return Boolean(e && (e.code === 'ABORT_ERR' || e.name === 'AbortError' || e.code === 'ERR_USE_AFTER_CLOSE'));
 }
