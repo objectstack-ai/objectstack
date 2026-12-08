@@ -70,9 +70,10 @@ export type { InlineMarkdownOptions } from './lib/inline-markdown';
 export { hasDeclaredVisibilityGate } from './renderers/action/visibility-gate';
 
 // The page address that opens one of a page's own buttons (objectstack#40228):
-// the console's page route provides it from its URL, `element:button` answers.
-export { PageActionAddressContext, useAddressedPageAction } from './renderers/basic/page-action-address';
-export type { PageActionAddress } from './renderers/basic/page-action-address';
+// the console's page route provides the context from its URL; `element:button`
+// answers it inside this package.
+export { PageActionAddressContext } from './renderers/basic/page-action-address';
+export type { PageActionAddress, PageActionRequest } from './renderers/basic/page-action-address';
 
 // The row menu's member of that family — "does this custom row action render
 // for THIS row?" — asking `hasDeclaredVisibilityGate` and then evaluating the

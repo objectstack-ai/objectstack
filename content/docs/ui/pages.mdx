@@ -545,10 +545,11 @@ Components may also carry `dataSource` (a per-element data binding — see below
 ### Opening a page button from the address [#page-action-address]
 
 A page address can open one of the page's own buttons: give the `element:button`'s inline
-action a `name`, and `/apps/APP/page/PAGE?runAction=NAME` draws the page and then runs that
-action once, exactly as a press would, so its parameter dialog or its confirmation opens. The
-`runAction` key then leaves the address (the history entry is replaced), so Back and a reload
-do not open it again.
+action a `name`, and `/apps/APP/page/PAGE?runAction=NAME` draws the page and then opens what a
+press would put in front of the person first: its parameter dialog, or its confirmation. The
+person still fills in or confirms it; cancelling runs nothing. The `runAction` key then leaves
+the address (the history entry is replaced; other query keys are kept), so Back and a reload do
+not open it again.
 
 ```ts
 {
@@ -562,10 +563,29 @@ do not open it again.
 // /apps/my_app/page/projects?runAction=create_project opens the Name dialog
 ```
 
-A name no drawn button carries opens nothing and the page shows nothing more. That includes a
-button the page hides with its `visibleWhen` (which is how a page keeps a button from someone
-not allowed to use it) and a `disabled` one. Only the page's own buttons are reachable; an
-object list's declared actions have their own deep link, the nav entry's `runAction`.
+The rules:
+
+- **The address opens, it never runs.** Only an action that declares a non-empty `params` list
+  or a `confirmText` answers. An action with neither would run with nobody pressing anything, so
+  it answers nothing.
+- **Only the page's own buttons.** The `element:button` inline actions of the page; not
+  `action:button` references, and not actions declared on an object (list toolbars, record
+  headers). An object list has its own deep link: the nav entry's
+  [`runAction`](/docs/ui/apps#object-navigation).
+- **Exact name, first drawn match.** The name is matched exactly, case included; if two drawn
+  buttons carry it, the first to be drawn opens and the other does not.
+- **Nothing else is said.** A name no drawn button carries opens nothing and the page shows
+  nothing more. That includes a button the page hides with its `visibleWhen` (which is how a page
+  keeps a button from someone not allowed to use it) and a `disabled` one. An object list, by
+  contrast, tells the person when its named action is hidden there.
+- **An unanswered name stays in the address** until the next navigation that is not a replace,
+  so a button drawn a moment later on the same address can still answer it. Each new address
+  carries its own request.
+
+A host that serves its own organizations page names its create-organization button's inline
+action `create_organization`: on such a host the console sends an old
+`/organizations?create=1` link to that page with `?runAction=create_organization`, so its
+create dialog opens.
 
 ### Element data sources
 

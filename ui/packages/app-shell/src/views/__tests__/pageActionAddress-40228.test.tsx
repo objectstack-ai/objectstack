@@ -2,30 +2,36 @@
 
 /**
  * objectstack#40228 — a page address (`?runAction=NAME`) opens the page's
- * button whose inline action is named NAME once the page has drawn it, as a
- * press would (here: the param dialog of an `api` action with params); the
- * name leaves the address, so Back and a re-render do not open it again; an
- * unknown, hidden or disabled button opens nothing and the address is left
- * as it was.
+ * button whose inline action is named NAME once the page has drawn it: its
+ * param dialog or its confirmation. The address opens, it never runs: an
+ * action that would not ask first answers nothing. The request belongs to the
+ * address: each navigation that is not a replace carries its own, a claim
+ * strips only the request claimed, and Back / a re-render / a reload do not
+ * reopen it. Unknown, hidden or disabled buttons open nothing and leave the
+ * address as it was.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useEffect } from 'react';
 
 import { PageActionAddressContext } from '@object-ui/components';
-import { ActionProvider, SchemaRenderer } from '@object-ui/react';
+import { ActionProvider, PredicateScopeProvider, SchemaRenderer } from '@object-ui/react';
 import { usePageActionAddress } from '../pageActionAddress';
 
 const collect = vi.fn(async () => null);
+const confirm = vi.fn(async () => false);
+const apiRun = vi.fn(async () => ({ success: true }));
 
-function button(name: string | undefined, extra: Record<string, unknown> = {}) {
+type Extra = { disabled?: boolean; visibleWhen?: string; action?: Record<string, unknown> };
+
+function button(name: string | undefined, extra: Extra = {}) {
   return {
     type: 'element:button',
-    ...extra,
+    ...(extra.visibleWhen ? { visibleWhen: extra.visibleWhen } : {}),
     properties: {
-      label: 'Create organization',
+      label: `Button ${name ?? 'unnamed'}`,
       ...(extra.disabled ? { disabled: true } : {}),
       action: {
         type: 'api',
@@ -34,6 +40,7 @@ function button(name: string | undefined, extra: Record<string, unknown> = {}) {
         target: '/api/v1/example/create',
         method: 'POST',
         params: [{ name: 'name', label: 'Name', type: 'text', required: true }],
+        ...extra.action,
       },
     },
   };
@@ -47,114 +54,183 @@ function Probe() {
   return <div data-testid="location">{`${location.pathname}${location.search}`}</div>;
 }
 
-function Page({ nodes, provide = true }: { nodes: Array<Record<string, unknown>>; provide?: boolean }) {
+type Nodes = Array<Record<string, unknown>>;
+
+/** One `PageView`-like element for every `/page/:name`, as the console's page route reuses one. */
+function Page({ nodesFor, provide = true }: { nodesFor: (page: string) => Nodes; provide?: boolean }) {
+  const { name = '' } = useParams<{ name: string }>();
   const address = usePageActionAddress();
   const body = (
-    <ActionProvider onParamCollection={collect}>
-      {nodes.map((node, i) => (
-        <SchemaRenderer key={i} schema={node as never} />
-      ))}
-    </ActionProvider>
+    <PredicateScopeProvider scope={{ user: { id: 'u1', role: 'member' } }}>
+      <ActionProvider onParamCollection={collect} onConfirm={confirm} handlers={{ api: apiRun }}>
+        {nodesFor(name).map((node, i) => (
+          <SchemaRenderer key={`${name}-${i}`} schema={node as never} />
+        ))}
+      </ActionProvider>
+    </PredicateScopeProvider>
   );
   return provide ? <PageActionAddressContext.Provider value={address}>{body}</PageActionAddressContext.Provider> : body;
 }
 
-function renderAt(entries: string[], nodes: Array<Record<string, unknown>>, provide = true) {
+function renderAt(entries: string[], nodes: Nodes | ((page: string) => Nodes), provide = true, extra?: JSX.Element) {
+  const nodesFor = typeof nodes === 'function' ? nodes : () => nodes;
   return render(
     <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
       <Routes>
-        <Route path="/page" element={<Page nodes={nodes} provide={provide} />} />
+        <Route path="/page/:name" element={<Page nodesFor={nodesFor} provide={provide} />} />
         <Route path="*" element={null} />
       </Routes>
+      {extra}
       <Probe />
     </MemoryRouter>,
   );
 }
 
 const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
+const locationText = () => screen.getByTestId('location').textContent;
 
 beforeEach(() => {
   collect.mockClear();
+  confirm.mockClear();
+  apiRun.mockClear();
   navigateRef = null;
 });
 
 describe('page action address — opens once', () => {
   it('opens the named button once and removes the name from the address', async () => {
-    renderAt(['/page?runAction=create_organization&keep=1'], [button('create_organization')]);
+    renderAt(['/page/a?runAction=create_organization&keep=1'], [button('create_organization')]);
     await waitFor(() => expect(collect).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/page?keep=1'));
+    await waitFor(() => expect(locationText()).toBe('/page/a?keep=1'));
     await settle();
     expect(collect).toHaveBeenCalledTimes(1);
+    expect(apiRun).not.toHaveBeenCalled();
+  });
+
+  it('opens the confirmation of a param-less action that declares confirmText, and runs nothing when it is cancelled', async () => {
+    renderAt(['/page/a?runAction=archive'], [button('archive', { action: { params: undefined, confirmText: 'Archive it?' } })]);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(apiRun).not.toHaveBeenCalled();
+    expect(locationText()).toBe('/page/a');
   });
 
   it('two buttons of the same name: only one opens', async () => {
-    renderAt(['/page?runAction=create_organization'], [button('create_organization'), button('create_organization')]);
+    renderAt(['/page/a?runAction=create_organization'], [button('create_organization'), button('create_organization')]);
     await waitFor(() => expect(collect).toHaveBeenCalledTimes(1));
     await settle();
     expect(collect).toHaveBeenCalledTimes(1);
   });
 
   it('Back and forward again do not reopen it', async () => {
-    renderAt(['/before', '/page?runAction=create_organization'], [button('create_organization')]);
+    renderAt(['/before', '/page/a?runAction=create_organization'], [button('create_organization')]);
     await waitFor(() => expect(collect).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/page'));
+    await waitFor(() => expect(locationText()).toBe('/page/a'));
     act(() => navigateRef!(-1));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/before'));
+    await waitFor(() => expect(locationText()).toBe('/before'));
     act(() => navigateRef!(1));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/page'));
+    await waitFor(() => expect(locationText()).toBe('/page/a'));
     await settle();
     expect(collect).toHaveBeenCalledTimes(1);
   });
 
-  it('strips the name again when a navigation from an older address brings it back', async () => {
+  it('strips the claimed name again when a replace from an older address brings it back', async () => {
     function Rewriter() {
       const navigate = useNavigate();
       // The shell's alias-to-one-address hop writes the search it arrived with.
       useEffect(() => {
-        navigate('/page?runAction=create_organization', { replace: true });
+        navigate('/page/a?runAction=create_organization', { replace: true });
       }, [navigate]);
       return null;
     }
-    render(
-      <MemoryRouter initialEntries={['/page?runAction=create_organization']}>
-        <Routes>
-          <Route path="/page" element={<Page nodes={[button('create_organization')]} />} />
-        </Routes>
-        <Rewriter />
-        <Probe />
-      </MemoryRouter>,
-    );
+    renderAt(['/page/a?runAction=create_organization'], [button('create_organization')], true, <Rewriter />);
     await waitFor(() => expect(collect).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/page'));
+    await waitFor(() => expect(locationText()).toBe('/page/a'));
     await settle();
     expect(collect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('page action address — the request belongs to the address', () => {
+  it('an in-app push to another page with a request opens it there (one page element reused)', async () => {
+    renderAt(['/page/a'], (page) => (page === 'b' ? [button('x')] : [button('create_organization')]));
+    await settle();
+    expect(collect).not.toHaveBeenCalled();
+    act(() => navigateRef!('/page/b?runAction=x'));
+    await waitFor(() => expect(collect).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(locationText()).toBe('/page/b'));
+  });
+
+  it('a second request after one claim opens again, and only the claimed request is stripped', async () => {
+    renderAt(['/page/a?runAction=create_organization'], [button('create_organization')]);
+    await waitFor(() => expect(collect).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(locationText()).toBe('/page/a'));
+    act(() => navigateRef!('/page/a?runAction=create_organization&second=1'));
+    await waitFor(() => expect(collect).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(locationText()).toBe('/page/a?second=1'));
+    await settle();
+    expect(collect).toHaveBeenCalledTimes(2);
+  });
+
+  it("an unanswered request on one page is dropped by a push: the next page's button of that name does not open", async () => {
+    renderAt(['/page/a?runAction=x'], (page) => (page === 'b' ? [button('x')] : [button('other')]));
+    await settle();
+    expect(collect).not.toHaveBeenCalled();
+    expect(locationText()).toBe('/page/a?runAction=x');
+    act(() => navigateRef!('/page/b'));
+    await waitFor(() => expect(locationText()).toBe('/page/b'));
+    await settle();
+    expect(collect).not.toHaveBeenCalled();
   });
 });
 
 describe('page action address — opens nothing', () => {
   it.each([
     ['an unknown name', [button('create_organization')], '?runAction=delete_everything'],
+    ['a name in another case', [button('create_organization')], '?runAction=Create_Organization'],
     ['an unnamed action', [button(undefined)], '?runAction=create_organization'],
-    ['a hidden button', [button('create_organization', { visibleWhen: 'false' })], '?runAction=create_organization'],
+    ['a button hidden by a literal predicate', [button('create_organization', { visibleWhen: 'false' })], '?runAction=create_organization'],
+    [
+      'a button hidden by a predicate on the signed-in user',
+      [button('create_organization', { visibleWhen: "current_user.role == 'admin'" })],
+      '?runAction=create_organization',
+    ],
     ['a disabled button', [button('create_organization', { disabled: true })], '?runAction=create_organization'],
-  ])('%s: nothing opens and the address is left as it was', async (_label, nodes, search) => {
-    renderAt([`/page${search}`], nodes as Array<Record<string, unknown>>);
+  ])('%s: nothing opens and the address is left as it was', async (label, nodes, search) => {
+    renderAt([`/page/a${search}`], nodes as Nodes);
     await settle();
     expect(collect).not.toHaveBeenCalled();
-    expect(screen.getByTestId('location').textContent).toBe(`/page${search}`);
+    expect(apiRun).not.toHaveBeenCalled();
+    expect(locationText()).toBe(`/page/a${search}`);
     expect(screen.queryByRole('alert')).toBeNull();
-    // The hidden button is not drawn at all: that is why it cannot answer.
-    if (_label === 'a hidden button') expect(screen.queryByRole('button')).toBeNull();
+    // A hidden button is not drawn at all: that is why it cannot answer.
+    if (String(label).startsWith('a button hidden')) expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('positive control: the same user predicate, admitting the member, opens the dialog', async () => {
+    renderAt(['/page/a?runAction=create_organization'], [button('create_organization', { visibleWhen: "current_user.role == 'member'" })]);
+    await waitFor(() => expect(collect).toHaveBeenCalledTimes(1));
+  });
+
+  it('the address opens, it never runs: a param-less, confirm-less action answers nothing', async () => {
+    renderAt(['/page/a?runAction=sync_now'], [button('sync_now', { action: { params: undefined } })]);
+    await settle();
+    expect(apiRun).not.toHaveBeenCalled();
+    expect(collect).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(locationText()).toBe('/page/a?runAction=sync_now');
+    // The button itself still runs when pressed.
+    act(() => screen.getByRole('button', { name: 'Button sync_now' }).click());
+    await waitFor(() => expect(apiRun).toHaveBeenCalledTimes(1));
   });
 
   it('a page address without the key opens nothing', async () => {
-    renderAt(['/page'], [button('create_organization')]);
+    renderAt(['/page/a'], [button('create_organization')]);
     await settle();
     expect(collect).not.toHaveBeenCalled();
   });
 
   it('a button outside a page route does not read the address', async () => {
-    renderAt(['/page?runAction=create_organization'], [button('create_organization')], false);
+    renderAt(['/page/a?runAction=create_organization'], [button('create_organization')], false);
     await settle();
     expect(collect).not.toHaveBeenCalled();
   });

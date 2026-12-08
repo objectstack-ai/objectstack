@@ -257,10 +257,13 @@ function useHostServesOrganizations(): boolean | undefined {
 
 /**
  * The action name a legacy `?create=1` asks the host's organizations page to
- * open (objectstack#40228): the host names its create-organization button's
- * inline action so, and the page address (`?runAction=`) opens it once the
- * page has drawn it. A host whose page carries no button of that name draws
- * its page and nothing more.
+ * open (objectstack#40228): a cross-product name, the one a host must give
+ * its create-organization button's inline action (taught in the pages guide,
+ * "Opening a page button from the address"). The page address (`?runAction=`)
+ * opens that button's dialog once the page has drawn it; the action must ask
+ * for something first (its `params`), as an address never runs an action. A
+ * host whose page carries no button of that name draws its page and nothing
+ * more.
  */
 export const HOST_CREATE_ORGANIZATION_ACTION = 'create_organization';
 
