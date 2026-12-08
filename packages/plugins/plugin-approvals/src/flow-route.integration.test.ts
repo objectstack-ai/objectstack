@@ -1599,3 +1599,148 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
     });
   });
 });
+
+/**
+ * [#38837] A run in flight across a publish that relabels its flow's nodes
+ * (a package flow's override, an edit) names its steps the way its own
+ * requests do.
+ *
+ * ## The defect
+ *
+ * The run parked on the body it started on and resumes on it, so its requests
+ * store that body's node labels: the request read serves `step_label` from
+ * the base. But `flow_route` and `flow_steps` named every step from the body
+ * armed NOW, the relabelled one, so one read named the step being decided two
+ * ways.
+ *
+ * ## The rule
+ *
+ * Unless the run provably ran the armed body (`ranArmedBody`, the witness the
+ * route's "ended" already stands on), a step one of the run's requests stored
+ * a label for is named by that stored label. A run that did run the armed
+ * body is named as before.
+ *
+ * ⚠️ Direction, predicted before the fix: the in-flight and finished pins are
+ * RED on the unfixed read (the relabelled names served); the control, a run of
+ * the relabelled body itself, is green on both sides.
+ */
+describe('[#38837] a run in flight across a relabel names its steps by the labels its own requests stored', () => {
+  let engine: ObjectQL;
+  let automation: AutomationEngine;
+  let svc: ApprovalService;
+  let now = Date.parse('2026-12-08T09:00:00.000Z');
+  let seq = 0;
+
+  const pendingOn = async (recordId: string): Promise<any> => {
+    const rows: any[] = await engine.find('sys_approval_request', {
+      where: { record_id: recordId, status: 'pending' }, context: SYSTEM,
+    } satisfies EngineQueryOptions);
+    return rows[0];
+  };
+  const submit = async (flow: string): Promise<any> => {
+    const record = { id: `R_${++seq}`, title: `Contract R${seq}`, amount: 100, route_legal: false, route_finance: false };
+    await engine.insert('crm_contract', record, { context: SYSTEM } as any);
+    const run = await automation.execute(flow, { object: 'crm_contract', record, userId: SUBMITTER } as any);
+    expect(run.status, `${flow} paused on its first step`).toBe('paused');
+    return pendingOn(record.id);
+  };
+  const approve = async (req: any, decider: string): Promise<any> => {
+    const out = await svc.decide(req.id, { decision: 'approve', actorId: decider }, asUser(decider));
+    expect([out.finalized, out.resumed], `${decider} approved ${req.flow_node_id}`).toEqual([true, true]);
+    return pendingOn(req.record_id);
+  };
+  const get = async (req: any): Promise<any> => svc.getRequest(req.id, asUser(SUBMITTER));
+  const named = (steps: any[] | undefined) => (steps ?? []).map((s) => [s.id, s.label]);
+
+  /** LINEAR under its own name: Manager, Director, General Manager. */
+  const base = (name: string) => ({ ...LINEAR, name });
+  /** The same graph, every approval step relabelled: the override a publish arms. */
+  const relabelled = (name: string) => ({
+    ...LINEAR, name,
+    nodes: LINEAR.nodes.map((n) => (n.type === 'approval' ? { ...n, label: `${n.label} (override)` } : n)),
+  });
+
+  beforeAll(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({
+      client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
+    }), true);
+    await engine.init();
+    for (const def of [sysUser, contract, ...(await packageObjects())]) {
+      engine.registry.registerObject(def as any, 'approvals-relabel-test', 'approvals-relabel-test');
+    }
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    for (const u of USERS) await engine.insert('sys_user', u, { context: SYSTEM } as any);
+
+    automation = new AutomationEngine(silent);
+    installBuiltinNodes(automation, { logger: silent, getService() { throw new Error('none'); } } as any);
+    svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(now += 1000) },
+      logger: silent,
+    });
+    svc.attachAutomation(automation as any);
+    registerApprovalNode(automation as any, svc, silent);
+  });
+
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  it('pending at the second step after the relabel: the route and the steps name the passed and the current step as the requests do', async () => {
+    const name = 'relabel_in_flight_pending';
+    automation.registerFlow(name, base(name) as any);
+    const manager = await submit(name);
+    const director = await approve(manager, 'u_mgr');
+    automation.registerFlow(name, relabelled(name) as any);
+
+    const row = await get(director);
+    expect(row.step_label, 'the request names its own step by the body its run ran').toBe('Director');
+    expect(named(row.flow_route.steps).slice(0, 2)).toEqual([['manager_review', 'Manager'], ['director_review', 'Director']]);
+    expect(row.flow_route.steps.slice(0, 2).map((s: any) => s.state)).toEqual(['done', 'current']);
+    expect(named(row.flow_steps).slice(0, 2)).toEqual([['manager_review', 'Manager'], ['director_review', 'Director']]);
+  });
+
+  it('finished on the body it started on after the relabel: every step its requests stored is named by that label', async () => {
+    const name = 'relabel_in_flight_finished';
+    automation.registerFlow(name, base(name) as any);
+    const manager = await submit(name);
+    const director = await approve(manager, 'u_mgr');
+    automation.registerFlow(name, relabelled(name) as any);
+    const gm = await approve(director, 'u_dir');
+    expect(gm.current_step_label, 'the run resumed on the body it started on').toBe('General Manager');
+    expect(await approve(gm, 'u_gm'), 'nothing pending at the end').toBeUndefined();
+    expect((await automation.getRun(gm.flow_run_id))?.status, 'the run has ended').toBe('completed');
+
+    const last = await get(gm);
+    expect(named(last.flow_route.steps)).toEqual([
+      ['manager_review', 'Manager'], ['director_review', 'Director'], ['gm_signoff', 'General Manager'],
+    ]);
+    expect(named(last.flow_steps)).toEqual([
+      ['manager_review', 'Manager'], ['director_review', 'Director'], ['gm_signoff', 'General Manager'],
+    ]);
+    expect((await get(manager)).flow_route.outcome?.step, 'where the approval went, by the label its request stored')
+      .toEqual({ id: 'gm_signoff', label: 'General Manager' });
+  });
+
+  it('CONTROL: a run of the relabelled body itself is named by the relabelled labels, pending and finished', async () => {
+    const name = 'relabel_run_of_override';
+    automation.registerFlow(name, base(name) as any);
+    automation.registerFlow(name, relabelled(name) as any);
+    const manager = await submit(name);
+    const director = await approve(manager, 'u_mgr');
+    const pending = await get(director);
+    expect(named(pending.flow_route.steps)).toEqual([
+      ['manager_review', 'Manager (override)'], ['director_review', 'Director (override)'], ['gm_signoff', 'General Manager (override)'],
+    ]);
+    expect(named(pending.flow_steps)).toEqual(named(pending.flow_route.steps));
+
+    const gm = await approve(director, 'u_dir');
+    await approve(gm, 'u_gm');
+    const last = await get(gm);
+    expect(last.flow_route.outcome, 'the run provably ran the armed body').toEqual({ status: 'approved', ended: true });
+    expect(named(last.flow_route.steps)).toEqual(named(pending.flow_route.steps));
+    expect(named(last.flow_steps)).toEqual(named(pending.flow_route.steps));
+  });
+});
