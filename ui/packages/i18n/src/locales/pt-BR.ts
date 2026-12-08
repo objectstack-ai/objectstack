@@ -3996,6 +3996,10 @@ const pt = {
       noCapability: "A criação de aplicativos não está disponível neste sistema — ela exige a permissão “Gerenciar metadados”, que sua conta não possui.",
       inStudio: "Novo aplicativo em branco",
     },
+    template: {
+      title: "Comece com um modelo",
+      marketplaceDisabled: "Este runtime não tem um marketplace de aplicativos configurado, portanto não há modelos para instalar aqui.",
+    },
     marketplace: {
       install: "Instalar do marketplace de aplicativos",
       disabled: "Este runtime não tem um marketplace de aplicativos configurado, portanto não há aplicativos para instalar aqui.",

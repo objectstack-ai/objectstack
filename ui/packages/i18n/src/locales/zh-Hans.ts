@@ -4099,6 +4099,10 @@ const zh = {
       noCapability: '本系统不提供构建应用功能 — 它需要「管理元数据」权限,而你的账号没有该权限。',
       inStudio: '新建空白应用',
     },
+    template: {
+      title: '从模板开始',
+      marketplaceDisabled: '本运行时未配置应用市场，因此这里没有可安装的模板。',
+    },
     marketplace: {
       install: '从应用市场安装',
       disabled: '本运行时未配置应用市场，因此这里没有可安装的应用。',
