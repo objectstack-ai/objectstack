@@ -3299,6 +3299,14 @@ const ja = {
         terms: "利用規約",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "{{min}}文字以上で入力してください。",
+      tooShort: "パスワードが短すぎます。{{min}}文字以上にしてください。",
+      tooLong: "パスワードが長すぎます。{{max}}文字以下にしてください。",
+    },
     register: {
       title: "アカウントを作成",
       description: "情報を入力して始めましょう",
@@ -3310,11 +3318,11 @@ const ja = {
       emailLabel: "メールアドレス",
       emailPlaceholder: "name@example.com",
       passwordLabel: "パスワード",
-      passwordPlaceholder: "パスワードを作成（8文字以上）",
+      passwordPlaceholder: "パスワードを作成（{min}文字以上）",
       confirmPasswordLabel: "パスワード確認",
       confirmPasswordPlaceholder: "パスワードを再入力",
       passwordMismatchError: "パスワードが一致しません",
-      passwordTooShortError: "パスワードは8文字以上必要です",
+      passwordTooShortError: "パスワードは{min}文字以上必要です",
       nameRequiredError: '名前を入力してください',
       emailRequiredError: 'メールアドレスを入力してください',
       emailInvalidError: 'name@example.com のようなメールアドレスを入力してください',

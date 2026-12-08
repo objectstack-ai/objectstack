@@ -3421,6 +3421,14 @@ const zhHant = {
         terms: '條款',
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: '至少使用 {{min}} 個字元。',
+      tooShort: '密碼太短，請至少使用 {{min}} 個字元。',
+      tooLong: '密碼太長，最多可使用 {{max}} 個字元。',
+    },
     register: {
       title: '建立賬戶',
       description: '建立賬號，開始搭建。',
@@ -3432,11 +3440,11 @@ const zhHant = {
       emailLabel: '郵箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密碼',
-      passwordPlaceholder: '建立密碼（至少8個字元）',
+      passwordPlaceholder: '建立密碼（至少{min}個字元）',
       confirmPasswordLabel: '確認密碼',
       confirmPasswordPlaceholder: '確認您的密碼',
       passwordMismatchError: '兩次輸入的密碼不一致',
-      passwordTooShortError: '密碼至少需要8個字元',
+      passwordTooShortError: '密碼至少需要{min}個字元',
       nameRequiredError: '請輸入姓名',
       emailRequiredError: '請輸入郵箱地址',
       emailInvalidError: '請輸入有效的郵箱地址，例如 name@example.com',
