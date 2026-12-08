@@ -12,7 +12,28 @@
  *   node scripts/pm/label-write.mjs --issue PR --comment-file verdict.md --land
  *   node scripts/pm/label-write.mjs --issue PR --comment-file request.md --handoff
  *   node scripts/pm/label-write.mjs --issue PR --handoff --dry-run   # the per-round H43/H48 reading, zero writes
+ *   node scripts/pm/label-write.mjs --preflight round-plan.txt   # a round's planned writes judged, zero writes
  *   node scripts/pm/label-write.mjs --self-test          # offline, no network at all
+ *
+ * ## `--preflight FILE` — a round's planned writes, judged before any is sent
+ *
+ * A round's refusals used to surface one at a time, as each write was made, and a filtered output could hide them.
+ * FILE holds the round's planned label-write and post-stamped command lines, one per line (`node` and the script path
+ * optional, `#` lines and blanks skipped, words split on whitespace with no quoting). Each label-write row runs this
+ * file's own `runLabelWrite` / `runRelease` under `--dry-run` with a sender that throws, so every step-② refusal — the
+ * kind rule, two states, `pm:queue` on an assigned card, a hand-set grade without `Ruling-ref: priority:pN` — and a
+ * folded comment's `judgeBody` speak exactly as the act would; each post-stamped row's `--file` body goes through
+ * post-stamped's `judgeBody` (the stamp tokens, the signature, the keyed lines, a round record's `Writes:` line). Every
+ * refusal is printed at once. It reads each card (one GET, plus the events read a grade change costs) and ⛔ writes
+ * nothing. Exit 0 every row would go out; 2 one or more refused; 3 none refused but a row was not judged (a
+ * close-cards or issue-create row — each has its own `--dry-run` — or a card read the platform did not answer).
+ * NOT judged here: post-stamped's act-time checks (a body refresh's unread comments, the round record's line against
+ * the ledger) and a first-touch `If-never-done:` field, which no rule text on `main` spells.
+ *
+ * ## The round's write ledger
+ *
+ * With `PM_WRITE_LEDGER` set, every invocation appends one line through `round-open.mjs`'s `withWriteLedger` (that
+ * file's header is the authority); unset, nothing changes.
  *
  * ## Why this file exists
  *
@@ -497,6 +518,7 @@ import {
   PLATFORM_COMMENT_FOOTER,
   classifyReadBack,
   judgeBody,
+  parseOptions as parseStampedOptions,
   pickRelayComment,
   readBackVerdict as commentReadBackVerdict,
   relayAction,
@@ -1371,6 +1393,7 @@ const USAGE = [
   `                                  --resume-from BRANCH@SHA|${RESUME_FROM_NONE} [--repo OWNER/NAME] [--dry-run] [--json]`,
   '  node scripts/pm/label-write.mjs --issue N [label/assignee flags] --comment-file PATH [--tier-evidence PATH] [--land] [--dry-run] [--json]',
   '  node scripts/pm/label-write.mjs --issue PR --comment-file PATH --handoff [--dry-run] [--json]   (--dry-run may omit the file)',
+  '  node scripts/pm/label-write.mjs --preflight FILE   (a round\'s planned writes judged, none sent; every refusal at once)',
   '  node scripts/pm/label-write.mjs --self-test',
   '',
   `  --release reclaims a SILENT claim: ${RELEASE_FROM} → ${RELEASE_TO}, every assignee cleared, behind the \`Release:\``,
@@ -3045,6 +3068,7 @@ const REAL_TRANSPORT_BATTERY = "the real transport: a comment-bearing stroke (a 
 const KIND_BATTERY = 'the kind rule: no pm state added to a pull request, no `pm:awaiting-merge` added to an issue, a removal never refused, an unreadable kind refused — on both write paths, before the transport';
 const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title or a `(narrowing)` arm lands only on a completed `success` check run named `Dogfood battery (opt-in)` on the pull's head sha — any such run on that sha, never the newest of that name — and only when the pull's own file list leaves the lane's workflow alone; nothing an agent typed is read; every NOT MEASURED refuses before any send; an unmarked pull, or one in a repository with no battery, is not judged";
 const STATELESS_BATTERY = 'the stateless write: an OPEN card never loses its last pm state unless the same write adds a state or needs-user-decision or closes it, a parked card never keeps an assignee a state or assignee move left there, a release stays legal — before the transport, zero writes';
+const PREFLIGHT_BATTERY = 'the round\'s writes: `--preflight FILE` judges every planned row by its act\'s own refusals and sends nothing, and a run under PM_WRITE_LEDGER appends its ledger line';
 const HAND_SET_BATTERY = "the hand-set grade: a `priority:*` whose newest `labeled` event is not the fleet's (no app, no bot actor), or is the fleet's with its own `Ruling-ref: <that grade>` fold beside it, is never changed — refused at step ② with zero writes unless the folded comment's `Ruling-ref:` names the grade it writes";
 const HANDOFF_BATTERY = "--handoff: the Tier H hand-off — request comment, pm:awaiting-merge, the author-approver assigned and the rest requested — as ONE relay stroke, refused with zero writes off Tier H, the size limb or a declared narrowing (the narrowed leg), or without a seat ACCEPT newer than the head and a same-head trusted PASS on the PR or its card at the tier its face owes, read back with the H43 and H48 rows themselves on a slice that carries the size limb; idempotent only with the brief on the thread, never the seat's own account; --dry-run the per-round reading, exit 7 while owed";
 const SELF_TEST_BATTERIES = Object.freeze({
@@ -3073,8 +3097,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 68 → 81 with the bounce: each trigger refused, each trigger's exit, the unbounced control and the flake,
   // foreign-author and untrusted-reviewer controls that keep it a narrowing rather than a silencer.
   [HANDOFF_BATTERY]: 81,
+  [PREFLIGHT_BATTERY]: 10,
 });
-const SELF_TEST_BATTERY_FLOOR = 19;
+const SELF_TEST_BATTERY_FLOOR = 20;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -4275,6 +4300,79 @@ export async function selfTest() {
     t('the skill\'s hand-off line points at this ONE command, the per-round reader (execution-duties 四件读数器) at its dry run, and the author-assign rule it enforces is still the skill\'s', [skill.includes('label-write.mjs --handoff'), perRound.includes('四件读数器:每 PR 跑 `label-write.mjs --issue PR --handoff --dry-run`'), skill.includes('作者是审批人 ⇒ `assign` 它'), skill.includes('Tier S 不交人')], [true, true, true, true]);
   }
 
+  // ── the round's write ledger and `--preflight FILE` ──────────────────────
+  battery(PREFLIGHT_BATTERY);
+  {
+    const PSIG = 'triage@hotlong · hotlong · session_01QSeKYmhU5KEj1nukYhp1Tg';
+    const files = {
+      '/plan/stamp.md': `${PSIG}\nTriage: lands in area:fleet · touched 2026-12-08T01:10Z`,
+      '/plan/clean.md': `${PSIG}\nTriage: lands in area:fleet · touched {{NOW}}`,
+    };
+    const readText = (p) => {
+      if (p in files) return files[p];
+      throw new Error(`ENOENT: no such file, open '${p}'`);
+    };
+    const HAND = [{ event: 'labeled', label: { name: 'priority:p3' }, actor: { login: 'hotlong', type: 'User' }, performed_via_github_app: null, created_at: '2026-12-01T00:00:00Z' }];
+    const boards = () => ({
+      40245: fakeBoard({ number: 40245, labels: ['pm:dispatched', 'area:ai'], assignees: ['os-bob'] }),
+      35769: fakeBoard({ number: 35769, labels: ['pm:queue', 'priority:p3'], events: HAND }),
+      7: fakeBoard({ number: 7, labels: ['pm:queue'] }),
+    });
+    const drive = async (plan) => {
+      const b = boards();
+      const call = (path, init) => b[Number(path.match(/\/issues\/(\d+)/u)?.[1])].call(path, init);
+      const r = await runPreflight(plan, { call, route: DIRECT_ROUTE, readText, now: () => new Date('2026-12-08T09:00:00Z') });
+      return { ...r, writes: Object.values(b).flatMap((x) => x.calls).filter((c) => c.method !== 'GET').length, text: r.lines.join('\n') };
+    };
+    const TONIGHT = [
+      '# the three refusals of one night, planned before the round writes',
+      'post-stamped --comment=40235 --file=/plan/stamp.md',
+      'node scripts/pm/label-write.mjs --issue 40245 --add pm:queue --remove pm:dispatched',
+      'label-write --issue 35769 --add priority:p2 --remove priority:p3',
+      'label-write --issue 7 --add domain:skills',
+      '',
+    ].join('\n');
+    const night = await drive(TONIGHT);
+    t('⭐ the Done-when: a bare past stamp, `pm:queue` on an assigned card and a hand-set grade without `Ruling-ref:` are ALL refused in one run, exit 2, the clean row passing', [night.exit, night.rows.map((r) => r.verdict)], [EXIT_USAGE, ['refused', 'refused', 'refused', 'pass']]);
+    t('…each refusal is the act\'s own text: the stamp contract, the parked-holder rule, the hand-set rule naming the grade marker', [night.rows[0].lines.join(' ').includes('stamp-contract'), night.rows[1].lines.join(' ').includes(PARKED_RULE), night.rows[2].lines.join(' ').includes(HAND_SET_RULE) && night.rows[2].lines.join(' ').includes(GRADE_RULING_MARK)], [true, true, true]);
+    t('⛔ nothing is sent: zero non-GET calls on every board, and the summary says so with every refused row listed', [night.writes, night.text.includes('⛔ nothing sent'), night.text.includes('PREFLIGHT: 3 refused · 0 not judged · 1 pass, of 4.')], [0, true, true]);
+    const mixed = await drive(['label-write --issue nope', 'close-cards --plan p.json', 'post-stamped --comment=1', 'label-write --issue 7 --add x --preflight q'].join('\n'));
+    t('a row that does not parse, a post-stamped row with no --file and a nested --preflight are refused; a close-cards row is NOT judged and names its own dry run', [mixed.exit, mixed.rows.map((r) => r.verdict), mixed.rows[1].lines[0].includes('close-cards.mjs --dry-run')], [EXIT_USAGE, ['refused', PREFLIGHT_UNREAD, 'refused', 'refused'], true]);
+    const clean = await drive(['label-write --issue 7 --add domain:skills', 'post-stamped --comment=7 --file=/plan/clean.md'].join('\n'));
+    const unread = await drive('issue-create --title-file t.md --body-file b.md');
+    t('a plan where every row would go out is exit 0; one with an unjudged row and no refusal is exit 3, ⛔ never a pass', [clean.exit, clean.text.includes('Every row would go out as planned'), unread.exit], [EXIT_OK, true, EXIT_PREREQUISITE]);
+    t('the plan grammar: `node`, a path and `.mjs` are dropped; blank and `#` lines are no row', [parsePreflightLine('node scripts/pm/post-stamped.mjs --comment=1')?.tool, parsePreflightLine('  # note'), parsePreflightLine('')], ['post-stamped', null, null]);
+    const hushed = async (argv) => {
+      const err = console.error;
+      console.error = () => {};
+      try {
+        return await main(argv);
+      } finally {
+        console.error = err;
+      }
+    };
+    t('the CLI: --preflight with no file, or beside another flag, is usage; it is never parsed as a label write', [await hushed(['--preflight']), await hushed(['--preflight', 'p.txt', '--issue', '7'])], [EXIT_USAGE, EXIT_USAGE]);
+
+    const dir = mkdtempSync(join(tmpdir(), 'label-write-ledger-'));
+    try {
+      const ledger = join(dir, 'round.jsonl');
+      const child = spawnSync(process.execPath, [SELF_PATH, '--repo', 'o/r', '--issue', '7', '--add', 'x'], { encoding: 'utf8', env: { ...process.env, PM_WRITE_LEDGER: ledger, GITHUB_TOKEN: '', GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '' } });
+      const row = (() => {
+        try {
+          return JSON.parse(readFileSync(ledger, 'utf8').trim());
+        } catch {
+          return {};
+        }
+      })();
+      t('⭐ the ledger line: a run with PM_WRITE_LEDGER set appends tool, target, exit, class and the refusal\'s first line', [child.status, row.tool, row.target, row.exit, row.class, row.prescription], [EXIT_PREREQUISITE, 'label-write', 'o/r#7', EXIT_PREREQUISITE, 'prerequisite', 'label-write: PREREQUISITE NOT MET — no GITHUB_TOKEN / GH_TOKEN in the environment.']);
+      t('…a dry run and a preflight are booked dry (not counted as writes); a usage line has no target', [ledgerSpec(['--issue', '7', '--add', 'x', '--dry-run']).dryRun, ledgerSpec(['--preflight', 'p']).dryRun, ledgerSpec(['--issue', 'x']).target], [true, true, null]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const own = readFileSync(SELF_PATH, 'utf8');
+    t('structural: the entrypoint runs main under the ONE writer (`round-open.mjs`), and every re-exec hands its line to the child', [/withWriteLedger\(ledgerSpec\(argv\), \(\) => main\(argv\)\)/u.test(own), (own.match(/return ledgerDelegated\(relayed\);/gu) ?? []).length, /function\s+withWriteLedger\b/u.test(own)], [true, 2, false]);
+  }
+
   // ── the floor, BEFORE the verdict ────────────────────────────────────────
   const declared = Object.keys(SELF_TEST_BATTERIES);
   const floor = [];
@@ -4354,12 +4452,131 @@ function rearmThroughProxy(args) {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// `--preflight FILE` — a round's planned writes, judged by the acts' own refusals, none sent (header)
+// ---------------------------------------------------------------------------
+
+/** The tools whose planned rows a preflight judges; any other row is NOT judged and says which dry run is its own. */
+export const PREFLIGHT_TOOLS = Object.freeze(['label-write', 'post-stamped']);
+export const PREFLIGHT_UNREAD = 'unread';
+
+/** One plan line: `[node] [path/]TOOL[.mjs] ARG…`, split on whitespace (no quoting), or null for a blank or `#` line. Pure. */
+export function parsePreflightLine(line) {
+  const text = String(line ?? '').trim();
+  if (!text || text.startsWith('#')) return null;
+  let words = text.split(/\s+/u);
+  if (words[0] === 'node') words = words.slice(1);
+  return { tool: String(words[0] ?? '').replace(/^.*\//u, '').replace(/\.mjs$/u, ''), argv: words.slice(1), text };
+}
+
+const PREFLIGHT_REFUSAL = /REFUSED|PREREQUISITE NOT MET|COULD NOT READ|✗/u;
+/** What a row printed from its first refusal line on, the stamp prefix and the closing NOTHING WAS WRITTEN line dropped. */
+const preflightLines = (out) => {
+  const flat = out.flatMap((l) => String(l).split('\n')).map((l) => l.replace(/^\[[^\]]*\]\s*/u, ''));
+  const at = flat.findIndex((l) => PREFLIGHT_REFUSAL.test(l));
+  return (at < 0 ? flat.slice(-2) : flat.slice(at)).filter((l) => l.trim() !== '' && !/^⛔ NOTHING WAS WRITTEN\.?$/u.test(l.trim()));
+};
+
+/**
+ * Judge ONE planned row and send nothing. A label-write row runs `runLabelWrite` / `runRelease` itself under
+ * `--dry-run` — every step-② refusal (the kind rule, two states, the parked holder, the hand-set grade) and a folded
+ * comment's `judgeBody` — with a `send` that throws; a post-stamped row's body goes through `judgeBody` (stamp tokens,
+ * signature, keyed lines, the round record's `Writes:` line). Answers `{ verdict: pass | refused | unread, exit, lines }`.
+ */
+export async function preflightRow(row, deps = {}) {
+  const now = deps.now ?? (() => new Date());
+  const readText = deps.readText ?? ((p) => readFileSync(p, 'utf8'));
+  const refused = (exit, lines) => ({ verdict: 'refused', exit, lines });
+  try {
+    if (row.tool === 'label-write') {
+      if (row.argv.some((a) => a === '--preflight' || a.startsWith('--preflight='))) return refused(EXIT_USAGE, ['a plan row cannot itself be a --preflight']);
+      const parsed = parseOptions(row.argv.includes('--dry-run') ? row.argv : [...row.argv, '--dry-run']);
+      if (!parsed.ok) return refused(EXIT_USAGE, [`label-write: ${parsed.error}`]);
+      const out = [];
+      const send = async () => {
+        throw new Error('a preflight sends nothing');
+      };
+      const run = parsed.options.release ? runRelease : runLabelWrite;
+      const res = await run({ ...parsed.options, dryRun: true }, { call: deps.call, route: deps.route, send, log: (l) => out.push(l), readText, now });
+      if (res.exit === EXIT_OK || res.exit === EXIT_HANDOFF_OWED) return { verdict: 'pass', exit: res.exit, lines: [] };
+      return { verdict: res.exit === EXIT_PREREQUISITE ? PREFLIGHT_UNREAD : 'refused', exit: res.exit, lines: preflightLines(out) };
+    }
+    if (row.tool === 'post-stamped') {
+      const parsed = parseStampedOptions(row.argv);
+      if (!parsed.ok) return refused(EXIT_USAGE, [`post-stamped: ${parsed.error}`]);
+      if (!parsed.options.file) return refused(EXIT_USAGE, ['post-stamped: a preflight row names its body with --file=PATH (stdin is not read here)']);
+      let text;
+      try {
+        text = readText(parsed.options.file);
+      } catch (e) {
+        return refused(EXIT_USAGE, [`post-stamped: cannot read --file ${parsed.options.file}: ${e?.message ?? e}`]);
+      }
+      const judged = judgeBody(text, { mode: parsed.options.mode, tierEvidence: parsed.options.tierEvidence, onNotice: () => {} }, now().getTime(), 'post-stamped');
+      return judged.ok ? { verdict: 'pass', exit: EXIT_OK, lines: [] } : refused(EXIT_USAGE, String(judged.text).split('\n'));
+    }
+  } catch (e) {
+    return refused(EXIT_USAGE, [`the preflight of this row stopped: ${e?.message ?? e}`]);
+  }
+  return { verdict: PREFLIGHT_UNREAD, exit: EXIT_PREREQUISITE, lines: [`\`${row.tool}\` rows are not judged here (${PREFLIGHT_TOOLS.join(', ')} only): a close plan has \`close-cards.mjs --dry-run\`, a new card \`issue-create.mjs --dry-run\``] };
+}
+
+/** Every row of a plan, judged in order, and the report: exit 2 when any row is refused, 3 when none is and some row went unread, else 0. */
+export async function runPreflight(text, deps = {}) {
+  const rows = String(text ?? '').split(/\r?\n/u).map(parsePreflightLine).filter(Boolean);
+  const judged = [];
+  for (const row of rows) judged.push({ ...row, ...(await preflightRow(row, deps)) });
+  const n = (v) => judged.filter((r) => r.verdict === v).length;
+  const exit = n('refused') > 0 ? EXIT_USAGE : n(PREFLIGHT_UNREAD) > 0 ? EXIT_PREREQUISITE : EXIT_OK;
+  const mark = { pass: '✓', refused: '✗', [PREFLIGHT_UNREAD]: '?' };
+  const lines = [`label-write --preflight: ${rows.length} planned write(s) — judged by each act's own refusals, ⛔ nothing sent.`];
+  judged.forEach((r, i) => {
+    lines.push(`  ${mark[r.verdict]} ${i + 1}. ${r.text}${r.verdict === 'pass' ? '' : `  — ${r.verdict === 'refused' ? 'REFUSED' : 'NOT JUDGED'} (exit ${r.exit})`}`);
+    for (const l of r.lines) if (l.trim() !== '') lines.push(`        ${l}`);
+  });
+  lines.push(
+    rows.length === 0
+      ? 'PREFLIGHT: the plan names no write.'
+      : `PREFLIGHT: ${n('refused')} refused · ${n(PREFLIGHT_UNREAD)} not judged · ${n('pass')} pass, of ${rows.length}. ${exit === EXIT_OK ? 'Every row would go out as planned.' : 'Every row that would not is listed above, all at once: fix them and run again.'}`,
+  );
+  return { exit, rows: judged, lines };
+}
+
+/** The CLI half of `--preflight FILE`: usage, the token and the route, then `runPreflight`. */
+async function preflightMain(argv, at) {
+  const flag = argv[at];
+  const file = flag.includes('=') ? flag.slice(flag.indexOf('=') + 1) : argv[at + 1];
+  const extra = argv.filter((_, i) => i !== at && (flag.includes("=") || i !== at + 1));
+  if (!file || extra.length > 0) {
+    console.error(`label-write: --preflight takes ONE plan file and nothing beside it${extra.length ? `; got ${extra.map((a) => `\`${a}\``).join(' ')}` : ''}\n`);
+    console.error(USAGE);
+    return EXIT_USAGE;
+  }
+  let text;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (e) {
+    console.error(`label-write: --preflight could not read the plan (${e?.message ?? e}).`);
+    return EXIT_USAGE;
+  }
+  if (!TOKEN) {
+    console.error('label-write: PREREQUISITE NOT MET — no GITHUB_TOKEN / GH_TOKEN in the environment; a preflight reads each card.\n  ⛔ NOT MEASURED: nothing was read and nothing was written.');
+    return EXIT_PREREQUISITE;
+  }
+  const relayed = rearmThroughProxy(argv);
+  if (relayed !== null) return ledgerDelegated(relayed);
+  const report = await runPreflight(text, { route: await resolveRoute(process.env) });
+  for (const l of report.lines) console.log(l);
+  return report.exit;
+}
+
 export async function main(argv) {
   if (argv.includes('--help') || argv.includes('-h')) {
     console.log(USAGE);
     return EXIT_OK;
   }
   if (argv.includes('--self-test')) return selfTest();
+  const preflightAt = argv.findIndex((a) => a === '--preflight' || a.startsWith('--preflight='));
+  if (preflightAt >= 0) return preflightMain(argv, preflightAt);
 
   const parsed = parseOptions(argv);
   if (!parsed.ok) {
