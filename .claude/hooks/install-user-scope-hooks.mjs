@@ -7,8 +7,8 @@
  * with every `$CLAUDE_PROJECT_DIR` resolved to this checkout's absolute path.
  *
  *   node .claude/hooks/install-user-scope-hooks.mjs                     # ~/.claude/settings.json
- *   node .claude/hooks/install-user-scope-hooks.mjs --settings <path>   # another settings file
- *   node .claude/hooks/install-user-scope-hooks.mjs --checkout <dir>    # another primary checkout
+ *   node .claude/hooks/install-user-scope-hooks.mjs --settings <path>   # another settings file (or --settings=<path>)
+ *   node .claude/hooks/install-user-scope-hooks.mjs --checkout <dir>    # another primary checkout (or --checkout=<dir>)
  *   node .claude/hooks/install-user-scope-hooks.mjs --dry-run           # say what would change
  *   node .claude/hooks/install-user-scope-hooks.mjs --self-test         # verify the installer
  *
@@ -139,7 +139,12 @@ export function defaultSettingsPath(home = homedir()) {
   return join(home, '.claude', 'settings.json');
 }
 
-/** The flags `parseArgv` reads: a path flag maps to its result key, `--dry-run` takes no value. */
+/**
+ * The flags `parseArgv` reads: a path flag maps to its result key; a boolean flag (`--dry-run`,
+ * `--self-test`) takes no value. `PATH_FLAGS` is read only through its OWN keys: a plain object
+ * inherits `Object.prototype`, so an indexed lookup would answer a bare `constructor`,
+ * `toString` or `__proto__` with an inherited member and read it as a path flag.
+ */
 const PATH_FLAGS = Object.freeze({ '--settings': 'settingsPath', '--checkout': 'checkout' });
 const BOOLEAN_FLAGS = Object.freeze(['--dry-run', '--self-test']);
 
@@ -163,7 +168,7 @@ export function parseArgv(argv, home = homedir()) {
     }
     const eq = arg.indexOf('=');
     const flag = arg.startsWith('--') && eq !== -1 ? arg.slice(0, eq) : arg;
-    const key = PATH_FLAGS[flag];
+    const key = Object.hasOwn(PATH_FLAGS, flag) ? PATH_FLAGS[flag] : undefined;
     if (key === undefined) {
       return { ok: false, code: EXIT_REFUSED, reason: `unknown argument \`${arg}\` (known: ${[...Object.keys(PATH_FLAGS), ...BOOLEAN_FLAGS].join(', ')})` };
     }
@@ -416,11 +421,14 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'install — on a real filesystem': 13,
   'install — refusals write nothing': 7,
   'the shipped roster — resolves, and refuses through the projection': 7,
-  'the entrypoint — argv names the file written, or nothing is': 4,
-  'parseArgv': 8,
+  'the entrypoint — argv names the file written, or nothing is': 5,
+  'parseArgv': 9,
 });
 
 const SELF_TEST_BATTERY_FLOOR = 10;
+
+/** Names a plain object inherits from `Object.prototype`; `parseArgv` must refuse each bare. */
+const INHERITED_NAMES = Object.freeze(['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', '__proto__']);
 
 const UNATTRIBUTED_BATTERY = '(no battery open)';
 
@@ -635,6 +643,12 @@ function selfTest() {
       [EXIT_REFUSED, false, false],
     );
     assert('an unknown flag alone is refused (exit 2), the user scope untouched', [run('--checkout', co, '--setings=x.json'), existsSync(homeSettings)], [EXIT_REFUSED, false]);
+    const inheritedTarget = join(scratch, 'inherited.json');
+    assert(
+      'a bare `constructor` is refused (exit 2) and nothing is written anywhere',
+      [run('--checkout', co, 'constructor', inheritedTarget), existsSync(inheritedTarget), existsSync(homeSettings)],
+      [EXIT_REFUSED, false, false],
+    );
 
     // ── The shipped roster, end to end ──────────────────────────────────────
     battery('the shipped roster — resolves, and refuses through the projection');
@@ -700,6 +714,11 @@ function selfTest() {
     [[false, EXIT_REFUSED], [false, EXIT_REFUSED], [false, EXIT_REFUSED], [false, EXIT_REFUSED]],
   );
   assert('--dry-run is read, and is false without it', [parseArgv(['--dry-run'], '/home/u').dryRun, parseArgv([], '/home/u').dryRun], [true, false]);
+  assert(
+    'a bare argument named after an Object.prototype member is refused with exit 2, not read as a path flag',
+    INHERITED_NAMES.map((name) => [name, parseArgv([name, '/x'], '/home/u').code, parseArgv([name], '/home/u').code]),
+    INHERITED_NAMES.map((name) => [name, EXIT_REFUSED, EXIT_REFUSED]),
+  );
 
   // ── The floor ─────────────────────────────────────────────────────────────
   const floorFailure = (message) => cases.push({ name: message, ok: false, actual: 'did not run', expected: 'runs' });

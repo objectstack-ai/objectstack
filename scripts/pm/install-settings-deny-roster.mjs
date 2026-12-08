@@ -7,7 +7,7 @@
  * reads this repository's settings still refuses those tools.
  *
  *   node scripts/pm/install-settings-deny-roster.mjs                     # ~/.claude/settings.json
- *   node scripts/pm/install-settings-deny-roster.mjs --settings <path>   # another file
+ *   node scripts/pm/install-settings-deny-roster.mjs --settings <path>   # another file (or --settings=<path>)
  *   node scripts/pm/install-settings-deny-roster.mjs --dry-run           # say what would change, write nothing
  *   node scripts/pm/install-settings-deny-roster.mjs --self-test         # verify the installer
  *
@@ -67,9 +67,8 @@
  *      (`parseArgv`). Nothing was written.
  *   3  PREREQUISITE NOT MET -- the file exists but cannot be read or parsed,
  *      or carries a `permissions`/`deny` of the wrong shape; or `--settings`
- *      has no value. Nothing was
- *      written: overwriting a file this script cannot read would destroy
- *      whatever else it holds.
+ *      has no value. Nothing was written: overwriting a file this script
+ *      cannot read would destroy whatever else it holds.
  */
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -253,7 +252,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'install — refusals write nothing': 5,
   'one roster — imported, never restated': 3,
   'the entrypoint — argv names the file written, or nothing is': 4,
-  'parseArgv': 8,
+  'parseArgv': 9,
 });
 
 const SELF_TEST_BATTERY_FLOOR = 7;
@@ -424,6 +423,11 @@ function selfTest() {
     [[false, EXIT_REFUSED], [false, EXIT_REFUSED], [false, EXIT_REFUSED], [false, EXIT_REFUSED]],
   );
   assert('--dry-run is false without it', parseArgv([], '/home/u').dryRun, false);
+  assert(
+    'a bare argument named after an Object.prototype member is refused with exit 2',
+    ['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', '__proto__'].map((name) => [name, parseArgv([name, '/x'], '/home/u').code]),
+    ['constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', '__proto__'].map((name) => [name, EXIT_REFUSED]),
+  );
 
   // ── The floor ─────────────────────────────────────────────────────────────
   const floorFailure = (message) => cases.push({ name: message, ok: false, actual: 'did not run', expected: 'runs' });
