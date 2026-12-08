@@ -53,16 +53,6 @@ import {
     type RegistrationCheckRefusal,
     type UndeclaredConfigKey,
 } from './flow-registration-checks.js';
-// [#25222] The Plugin Extension API's bodies: triggers and connectors. Each
-// `AutomationEngine` method of the same name calls its body.
-import {
-    registerTrigger,
-    deriveTriggerBinding,
-    registerConnector,
-    registerDegradedConnector,
-    unregisterTrigger,
-    unregisterConnector,
-} from './plugin-extension-api.js';
 // [#25222] The DAG traversal's bodies: edge traversal, regions, run attempts,
 // run variables, and condition and value evaluation. Each `AutomationEngine`
 // method of the same name calls its body.
@@ -79,7 +69,6 @@ import {
     type ValueEnvelopeRefusal,
 } from './dag-traversal.js';
 // [#35928] The record-update preview's body.
-import { listRecordUpdateStarts, type RecordUpdateStartsHost } from './record-update-starts.js';
 // [#25222] The run history's bodies: recording a run's log entry, finishing a
 // refused run, and reading runs and suspended runs back. Each
 // `AutomationEngine` method of the same name calls its body.
@@ -139,7 +128,6 @@ import {
     canonicalizeFlow,
     unregisterFlow,
     recordFlowRefusal,
-    getFlowRuntimeStates,
     describeUnboundReason,
     getTriggerBindingAudit,
     rollbackFlow,
@@ -175,7 +163,6 @@ import { FlowActivationProjection } from './flow-activation-projection.js';
 // [ADR-0150 D4, #31696] The engine holds flows by `(package, name)` slot.
 import { FlowSlotTable, isSlotKeySpelling, unfiledFlowKey, type FlowKeyMove, type FlowSlot } from './flow-slots.js';
 import { readRecordRun, readRootRun, type RecordRun, type RootRun } from './root-run.js';
-import { ConnectorInstances } from './connector-instances.js';
 import type { ConnectorInstanceOptions } from './plugin-extension-api.js';
 import { regionSuspendingCall } from './subflow-region-guard.js';
 import { ResumeGate, watchLateBranches, type PendingAncestorFailure } from './late-branch-watch.js';
@@ -373,7 +360,6 @@ import {
 } from './engine-registration.js';
 
 // [#38667] The facets the stubs below forward to, and the host each stub hands its body.
-import { ExtensionsFacet } from './engine-extensions-facet.js';
 import { FlowSlotsFacet } from './engine-flow-slots-facet.js';
 import { RegistrationFacet } from './engine-registration-facet.js';
 import { EnablementFacet } from './engine-enablement-facet.js';
@@ -383,10 +369,9 @@ import { ResumeFacet } from './engine-resume-facet.js';
 import { ConnectorDoorsModule } from './engine-connector-doors.js';
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
 import { DispatchModule, slotKeyedRunStore } from './engine-dispatch.js';
-// [#38905 item 3] The node-type registry owns its state; the engine delegates to it.
+// [#38905 item 3] The plugin extension registries own their state; the engine delegates to them.
 import { ExtensionsModule } from './engine-extensions.js';
 import {
-    extensionsHost,
     flowSlotsHost,
     registrationHost,
     enablementHost,
@@ -451,13 +436,6 @@ export class AutomationEngine implements IAutomationService {
     );
     /** [#31696] Slot keys whose trigger decline ({@link activateFlowTrigger}) has been said. */
     private readonly sharedSlotTriggerWarned = new Set<string>();
-    /**
-     * [ADR-0150 D3, #33748] The slots (`PACKAGE/NAME`) whose trigger fired
-     * while their package was disabled, and whose skipped dispatch has been
-     * said ({@link triggerRun}). A slot leaves the set when it dispatches
-     * again, so the next disable is said again.
-     */
-    private readonly disabledHolderDispatchSaid = new Set<string>();
     /**
      * [#31696] Where each key a slot change moved off went, for a run still
      * in flight under its start key ({@link flowKeyNow}). A key moved onto
@@ -650,8 +628,10 @@ export class AutomationEngine implements IAutomationService {
     /**
      * [#38905 item 3] The node executors and their action descriptors, the
      * node-type vocabulary seal and the two once-per-engine records of what
-     * was said about it, owned by the module the node-type members below
-     * delegate to.
+     * was said about it; the triggers and the flow-to-trigger bindings; the
+     * connector instances, the provider factories and the providers that ask
+     * the credential handle; and the record of the disabled-package dispatches
+     * said: owned by the module the extension members below delegate to.
      */
     private readonly extensions: ExtensionsModule;
     /** [#22450] The lazy `i18n` service reader — see {@link setI18nServiceSource}. */
@@ -698,13 +678,6 @@ export class AutomationEngine implements IAutomationService {
     private readonly entryFlowChecksums = new WeakMap<ExecutionLogEntry, string>();
     /** [#28405] Where a pinned body is read back by its identity — see {@link setFlowHistorySource}. */
     private flowHistorySource?: FlowHistorySource;
-    private triggers = new Map<string, FlowTrigger>();
-    /**
-     * Flows currently wired to a trigger, keyed by flow name → the trigger
-     * `type` that owns the binding. Used to avoid double-binding and to know
-     * which trigger to `stop()` when a flow is unregistered/disabled.
-     */
-    private boundFlowTriggers = new Map<string, string>();
     /**
      * [#17396] Flows {@link activateFlowTrigger} refused to arm because
      * package-authored scheduled work is switched off on this deployment.
@@ -795,16 +768,6 @@ export class AutomationEngine implements IAutomationService {
      * {@link withdrawFlow}.
      */
     private readonly subflowRetryDeclinedFlows = new Map<string, string>();
-    /**
-     * Registered connector instances (ADR-0018 §Addendum), by package and name
-     * ([#31699] ADR-0150 D4: a plugin's connector, or an instance the
-     * environment authored, is of no package).
-     */
-    private connectors = new ConnectorInstances();
-    /** Connector provider factories keyed by provider name (ADR-0097 §2 — `openapi`/`mcp`/`rest`/…). */
-    private connectorProviders = new Map<string, ConnectorProviderFactory>();
-    /** ADR-0143 D4 — provider keys registered with `credentialHandle: true`. */
-    private readonly credentialHandleProviders = new Set<string>();
     /** Bridge to the host function registry for `script`-node calls (#1870), if wired. */
     private functionResolver: FlowFunctionResolver | null = null;
     /** Bridge to the host object registry for schema-aware condition validation at
@@ -948,6 +911,31 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.setNodeError(...a),
             (...a) => this.refuseUndeclaredSuspension(...a),
             (...a) => this.traverseNext(...a),
+            (...a) => this.connectorDoors.hookSecretResolver(...a),
+            () => this.flowRefusals,
+            () => this.flowShadowing,
+            () => this.flowSlots,
+            () => this.sharedSlotTriggerWarned,
+            () => this.policyDisabledFlows,
+            () => this.organizationLocaleResolver,
+            (...a) => this.declineOntoDisabledSubflows(...a),
+            (...a) => this.declineOntoSuspendingSubflowNotice(...a),
+            (...a) => this.declineOntoRegionSuspendingCall(...a),
+            (...a) => this.declineOntoBranchSuspendingCall(...a),
+            (...a) => this.declineOntoSubflowRetriedCallout(...a),
+            (...a) => this.execute(...a),
+            (...a) => this.executeKey(...a),
+            (...a) => this.flowKeyNow(...a),
+            (...a) => this.flowSlotName(...a),
+            (...a) => this.flowSlotPackage(...a),
+            (...a) => this.isDisabledHolderSlot(...a),
+            (...a) => this.loneSharedFlowKey(...a),
+            (...a) => this.settleFlowName(...a),
+            (...a) => this.dispatch.readScheduledWorkPolicy(...a),
+            (...a) => this.describeUnboundReason(...a),
+            (...a) => this.seedRunVariables(...a),
+            (...a) => this.evaluateCondition(...a),
+            (...a) => this.subflowTargets(...a),
         );
     }
 
@@ -1415,110 +1403,17 @@ export class AutomationEngine implements IAutomationService {
 
     /** Register a trigger (called by plugins) */
     registerTrigger(trigger: FlowTrigger): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof registerTrigger> = {
-            triggers: this.triggers,
-            logger: this.logger,
-            flows: this.flows,
-            boundFlowTriggers: this.boundFlowTriggers,
-            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
-            activateFlowTrigger: (...a) => this.activateFlowTrigger(...a),
-        };
-        registerTrigger.call(host, trigger);
+        return this.extensions.registerTrigger(trigger);
     }
 
     /** Unregister a trigger (hot-unplug) */
     unregisterTrigger(type: string): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof unregisterTrigger> = {
-            boundFlowTriggers: this.boundFlowTriggers,
-            triggers: this.triggers,
-            logger: this.logger,
-        };
-        unregisterTrigger.call(host, type);
-    }
-
-    /**
-     * Derive a flow's trigger binding from its `start` node, or `undefined` if
-     * the flow has no auto-trigger (manual / screen). The convention —
-     * established by the showcase flows — is that the start node carries the
-     * trigger details in its `config`: `{ objectName, triggerType, condition }`
-     * for record-change, or a `schedule` descriptor for time-based flows.
-     *
-     * [#14328] WHICH KIND a flow asks for is not decided here: it is
-     * {@link resolveFlowTriggerKind}'s answer, the one `@objectstack/spec`
-     * export that `defineStack`'s trigger-capability refusal and
-     * `@objectstack/lint`'s `validate-flow-trigger-readiness` already read.
-     * This method keeps only the per-kind BINDING construction — which start-node
-     * fields each trigger needs. Before #14328 the chain was hand-kept here in
-     * parallel with the spec one, and nothing pinned them together: a branch
-     * added on one side left `defineStack` accepting a stack the runtime leaves
-     * inert, or refusing one it would arm. Now `getTriggerBindingAudit` and the
-     * boot banner name the kind authoring named, by construction.
-     */
-    private resolveTriggerBinding(
-        flowName: string,
-    ): { triggerType: string; binding: FlowTriggerBinding } | undefined {
-        return ExtensionsFacet.resolveTriggerBinding.call(extensionsHost.of(this), flowName);
-    }
-
-    /**
-     * {@link resolveTriggerBinding}'s body, over a flow that need not be
-     * registered yet — so {@link validateApiTriggerSecret} judges, at
-     * registration, the very binding {@link activateFlowTrigger} would hand the
-     * trigger, rather than a second reading of the start node.
-     */
-    private deriveTriggerBinding(
-        flowName: string,
-        flow: FlowParsed,
-    ): { triggerType: string; binding: FlowTriggerBinding } | undefined {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof deriveTriggerBinding> = {
-            hookSecretResolver: (...a) => this.connectorDoors.hookSecretResolver(...a),
-        };
-        return deriveTriggerBinding.call(host, flowName, flow);
-    }
-
-    /**
-     * Bind a flow to its matching registered trigger (idempotent). No-op when
-     * the flow may not run ({@link isFlowEnabled}), when it has no trigger
-     * binding, or when no trigger is registered for its type yet —
-     * {@link registerTrigger} re-attempts activation when one arrives.
-     */
-    private activateFlowTrigger(flowName: string): void {
-        return ExtensionsFacet.activateFlowTrigger.call(extensionsHost.of(this), flowName);
-    }
-
-    /**
-     * [ADR-0150 D4, #31696] The run a trigger armed under `armedKey` fires:
-     * the slot it armed, at whatever key the slot holds now, never the bare
-     * name re-resolved. A slot whose key moved and whose old binding was
-     * released (an event the trigger took before the release landed) fires
-     * nothing (`undefined`): the binding under its new key fires it once. A
-     * slot of an unshared name runs through {@link execute}, as before.
-     *
-     * [ADR-0150 D3, #33748; seat ruling 6884403301, amendment 3] A slot whose
-     * package is disabled is not dispatched: no flow, no run, never another
-     * slot's. Asked when the trigger fires, not when it was armed: a runtime
-     * disable leaves the slot armed (a disable is reversible and moves no key,
-     * amendment 7), so the slot dispatches again the moment its package is
-     * enabled, with no re-arm. [#33905] The same for the slot of a name one
-     * package holds (ADR-0150 D3: a disabled package holds no name), which the
-     * re-sync of the disable withdraws on the normal path; a package-less slot
-     * is no package's, and runs as before.
-     */
-    private triggerRun(armedKey: string): (ctx: AutomationContext) => Promise<AutomationResult | undefined> {
-        return ExtensionsFacet.triggerRun.call(extensionsHost.of(this), armedKey);
-    }
-
-    /** Unbind a flow from its trigger, if bound. */
-    private deactivateFlowTrigger(flowName: string): void {
-        return ExtensionsFacet.deactivateFlowTrigger.call(extensionsHost.of(this), flowName);
+        return this.extensions.unregisterTrigger(type);
     }
 
     /** Active flow→trigger bindings (observability / tests). */
     getActiveTriggerBindings(): Array<{ flowName: string; triggerType: string }> {
-        return ExtensionsFacet.getActiveTriggerBindings.call(extensionsHost.of(this));
+        return this.extensions.getActiveTriggerBindings();
     }
 
     /**
@@ -1544,13 +1439,7 @@ export class AutomationEngine implements IAutomationService {
         origin: ConnectorOrigin = 'plugin',
         instance?: ConnectorInstanceOptions,
     ): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof registerConnector> = {
-            assertSameOriginOrFree: (...a) => this.assertSameOriginOrFree(...a),
-            connectors: this.connectors,
-            logger: this.logger,
-        };
-        registerConnector.call(host, def, handlers, origin, instance);
+        return this.extensions.registerConnector(def, handlers, origin, instance);
     }
 
     /**
@@ -1622,18 +1511,7 @@ export class AutomationEngine implements IAutomationService {
         hold?: ConnectorHold,
         instance?: ConnectorInstanceOptions,
     ): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof registerDegradedConnector> = {
-            assertSameOriginOrFree: (...a) => this.assertSameOriginOrFree(...a),
-            connectors: this.connectors,
-            logger: this.logger,
-        };
-        registerDegradedConnector.call(host, def, reason, origin, cause, hold, instance);
-    }
-
-    /** Enforce the ADR-0097 §4 two-sources-of-truth rule; warn on same-origin replace. */
-    private assertSameOriginOrFree(name: string, origin: ConnectorOrigin, packageId?: string | null, soleOfName?: boolean): void {
-        return ExtensionsFacet.assertSameOriginOrFree.call(extensionsHost.of(this), name, origin, packageId, soleOfName);
+        return this.extensions.registerDegradedConnector(def, reason, origin, cause, hold, instance);
     }
 
     /**
@@ -1641,22 +1519,7 @@ export class AutomationEngine implements IAutomationService {
      * `packageId`, or every instance of `name` when `packageId` is absent.
      */
     unregisterConnector(name: string, packageId?: string | null): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof unregisterConnector> = {
-            connectors: this.connectors,
-            logger: this.logger,
-        };
-        unregisterConnector.call(host, name, packageId);
-    }
-
-    /**
-     * [#31699] The registered instance `packageId` addresses: exactly that
-     * package's instance of `name` (`null`: the one of no package), or, with
-     * `packageId` absent, the one instance of the name, `undefined` when there
-     * are two (never one of them, ADR-0150 red line 2).
-     */
-    private connectorInstance(name: string, packageId?: string | null): RegisteredConnector | undefined {
-        return ExtensionsFacet.connectorInstance.call(extensionsHost.of(this), name, packageId);
+        return this.extensions.unregisterConnector(name, packageId);
     }
 
     /**
@@ -1666,7 +1529,7 @@ export class AutomationEngine implements IAutomationService {
      * [#31699] `packageId` addresses the instance ({@link connectorInstance}).
      */
     resolveConnectorAction(connectorId: string, actionId: string, packageId?: string | null): ConnectorActionHandler | undefined {
-        return ExtensionsFacet.resolveConnectorAction.call(extensionsHost.of(this), connectorId, actionId, packageId);
+        return this.extensions.resolveConnectorAction(connectorId, actionId, packageId);
     }
 
     /**
@@ -1676,7 +1539,7 @@ export class AutomationEngine implements IAutomationService {
      * declares none or is not registered.
      */
     resolveConnectorActionInputSchema(connectorId: string, actionId: string, packageId?: string | null): unknown {
-        return ExtensionsFacet.resolveConnectorActionInputSchema.call(extensionsHost.of(this), connectorId, actionId, packageId);
+        return this.extensions.resolveConnectorActionInputSchema(connectorId, actionId, packageId);
     }
 
     /**
@@ -1693,7 +1556,7 @@ export class AutomationEngine implements IAutomationService {
      * lookup covers both origins.
      */
     resolveConnectorActionEffect(connectorId: string, actionId: string, packageId?: string | null): ConnectorActionEffect | undefined {
-        return ExtensionsFacet.resolveConnectorActionEffect.call(extensionsHost.of(this), connectorId, actionId, packageId);
+        return this.extensions.resolveConnectorActionEffect(connectorId, actionId, packageId);
     }
 
     /**
@@ -1773,7 +1636,7 @@ export class AutomationEngine implements IAutomationService {
      * rung answers; rejects when the read failed ({@link FlowOrganizationLocaleResolver}).
      */
     organizationLocale(context: AutomationContext): Promise<string | undefined> {
-        return ExtensionsFacet.organizationLocale.call(extensionsHost.of(this), context);
+        return this.extensions.organizationLocale(context);
     }
 
     /**
@@ -1816,7 +1679,7 @@ export class AutomationEngine implements IAutomationService {
 
     /** Get all registered connector names. */
     getRegisteredConnectors(): string[] {
-        return this.connectors.names();
+        return this.extensions.getRegisteredConnectors();
     }
 
     /**
@@ -1825,7 +1688,7 @@ export class AutomationEngine implements IAutomationService {
      * ({@link connectorInstance}).
      */
     getConnectorOrigin(name: string, packageId?: string | null): ConnectorOrigin | undefined {
-        return ExtensionsFacet.getConnectorOrigin.call(extensionsHost.of(this), name, packageId);
+        return this.extensions.getConnectorOrigin(name, packageId);
     }
 
     /**
@@ -1835,7 +1698,7 @@ export class AutomationEngine implements IAutomationService {
      * connector/action" in its failure message (#3017).
      */
     getConnectorDegradedReason(name: string, packageId?: string | null): string | undefined {
-        return ExtensionsFacet.getConnectorDegradedReason.call(extensionsHost.of(this), name, packageId);
+        return this.extensions.getConnectorDegradedReason(name, packageId);
     }
 
     /**
@@ -1845,7 +1708,7 @@ export class AutomationEngine implements IAutomationService {
      * that is true.
      */
     getConnectorDegradedHold(name: string, packageId?: string | null): ConnectorHold | undefined {
-        return ExtensionsFacet.getConnectorDegradedHold.call(extensionsHost.of(this), name, packageId);
+        return this.extensions.getConnectorDegradedHold(name, packageId);
     }
 
     /**
@@ -1868,27 +1731,27 @@ export class AutomationEngine implements IAutomationService {
         factory: ConnectorProviderFactory,
         options?: { readonly credentialHandle?: boolean },
     ): void {
-        return ExtensionsFacet.registerConnectorProvider.call(extensionsHost.of(this), providerKey, factory, options);
+        return this.extensions.registerConnectorProvider(providerKey, factory, options);
     }
 
     /** ADR-0143 D4 — whether the provider under `providerKey` was registered as asking the credential handle. */
     providerAppliesCredentialHandle(providerKey: string): boolean {
-        return this.credentialHandleProviders.has(providerKey);
+        return this.extensions.providerAppliesCredentialHandle(providerKey);
     }
 
     /** Unregister a connector provider factory (hot-unplug). */
     unregisterConnectorProvider(providerKey: string): void {
-        return ExtensionsFacet.unregisterConnectorProvider.call(extensionsHost.of(this), providerKey);
+        return this.extensions.unregisterConnectorProvider(providerKey);
     }
 
     /** Resolve a provider factory by key, or `undefined` when none is installed. */
     getConnectorProvider(providerKey: string): ConnectorProviderFactory | undefined {
-        return this.connectorProviders.get(providerKey);
+        return this.extensions.getConnectorProvider(providerKey);
     }
 
     /** All registered connector-provider keys (observability / boot diagnostics). */
     getRegisteredConnectorProviders(): string[] {
-        return ExtensionsFacet.getRegisteredConnectorProviders.call(extensionsHost.of(this));
+        return this.extensions.getRegisteredConnectorProviders();
     }
 
     /**
@@ -1899,7 +1762,7 @@ export class AutomationEngine implements IAutomationService {
      * Handlers are omitted — they are runtime code, not metadata.
      */
     getConnectorDescriptors(): ConnectorDescriptor[] {
-        return ExtensionsFacet.getConnectorDescriptors.call(extensionsHost.of(this));
+        return this.extensions.getConnectorDescriptors();
     }
 
     /** Get all registered node types */
@@ -1923,7 +1786,7 @@ export class AutomationEngine implements IAutomationService {
 
     /** Get all registered trigger types */
     getRegisteredTriggerTypes(): string[] {
-        return ExtensionsFacet.getRegisteredTriggerTypes.call(extensionsHost.of(this));
+        return this.extensions.getRegisteredTriggerTypes();
     }
 
     // ── IAutomationService Contract Implementation ────────
@@ -2439,18 +2302,7 @@ export class AutomationEngine implements IAutomationService {
      * toggle door reads back the slot it switched.
      */
     getFlowRuntimeStates(): FlowRuntimeStateRow[] {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const host: ThisParameterType<typeof getFlowRuntimeStates> = {
-            flows: this.flows,
-            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
-            flowShadowing: this.flowShadowing,
-            describeUnboundReason: (...a) => this.describeUnboundReason(...a),
-            isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            boundFlowTriggers: this.boundFlowTriggers,
-            flowSlotName: (...a) => this.flowSlotName(...a),
-            flowSlotPackage: (...a) => this.flowSlotPackage(...a),
-        };
-        return getFlowRuntimeStates.call(host);
+        return this.extensions.getFlowRuntimeStates();
     }
 
     /**
@@ -2461,17 +2313,7 @@ export class AutomationEngine implements IAutomationService {
      * one start-condition gate.
      */
     listRecordUpdateStarts(input: RecordUpdateStartsInput): RecordUpdateStart[] {
-        const host: RecordUpdateStartsHost = {
-            flows: this.flows,
-            boundFlowTriggers: this.boundFlowTriggers,
-            isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
-            seedRunVariables: (...a) => this.seedRunVariables(...a),
-            evaluateCondition: (...a) => this.evaluateCondition(...a),
-            flowSlotName: (...a) => this.flowSlotName(...a),
-            subflowTargets: (...a) => this.subflowTargets(...a),
-        };
-        return listRecordUpdateStarts.call(host, input);
+        return this.extensions.listRecordUpdateStarts(input);
     }
 
     /**
@@ -2517,14 +2359,14 @@ export class AutomationEngine implements IAutomationService {
         // The body lives in ./flow-definitions.ts (#25222).
         const host: ThisParameterType<typeof describeUnboundReason> = {
             isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            boundFlowTriggers: this.boundFlowTriggers,
+            boundFlowTriggers: this.extensions.readBoundFlowTriggers(),
             policyDisabledFlows: this.policyDisabledFlows,
             subflowDeclinedFlows: this.subflowDeclinedFlows,
             subflowNoticeDeclinedFlows: this.subflowNoticeDeclinedFlows,
             subflowRegionDeclinedFlows: this.subflowRegionDeclinedFlows,
             subflowBranchDeclinedFlows: this.subflowBranchDeclinedFlows,
             subflowRetryDeclinedFlows: this.subflowRetryDeclinedFlows,
-            triggers: this.triggers,
+            triggers: this.extensions.readTriggers(),
         };
         return describeUnboundReason.call(host, name, resolved);
     }
@@ -2542,7 +2384,7 @@ export class AutomationEngine implements IAutomationService {
         // The body lives in ./flow-definitions.ts (#25222).
         const host: ThisParameterType<typeof getTriggerBindingAudit> = {
             flows: this.flows,
-            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
+            resolveTriggerBinding: (...a) => this.extensions.resolveTriggerBinding(...a),
             describeUnboundReason: (...a) => this.describeUnboundReason(...a),
         };
         return getTriggerBindingAudit.call(host);
@@ -3313,8 +3155,8 @@ export class AutomationEngine implements IAutomationService {
             get flowActivationStore() { return readFlowActivationStore(); },
             flowLedgerDisabled: this.flowLedgerDisabled,
             flows: this.flows,
-            activateFlowTrigger: (...a) => this.activateFlowTrigger(...a),
-            deactivateFlowTrigger: (...a) => this.deactivateFlowTrigger(...a),
+            activateFlowTrigger: (...a) => this.extensions.activateFlowTrigger(...a),
+            deactivateFlowTrigger: (...a) => this.extensions.deactivateFlowTrigger(...a),
             rejudgeSubflowCallers: (...a) => this.rejudgeSubflowCallers(...a),
             flowSlotKeysOf: (...a) => this.flowSlotKeysOf(...a),
         };
@@ -3802,7 +3644,7 @@ export class AutomationEngine implements IAutomationService {
     private rejudgeSubflowCallers(subflow: string): void {
         // The body lives in ./subflow-guards.ts (#25222).
         const host: ThisParameterType<typeof rejudgeSubflowCallers> = {
-            boundFlowTriggers: this.boundFlowTriggers,
+            boundFlowTriggers: this.extensions.readBoundFlowTriggers(),
             subflowDeclinedFlows: this.subflowDeclinedFlows,
             subflowNoticeDeclinedFlows: this.subflowNoticeDeclinedFlows,
             subflowRegionDeclinedFlows: this.subflowRegionDeclinedFlows,
@@ -3812,8 +3654,8 @@ export class AutomationEngine implements IAutomationService {
             subflowTargets: (...a) => this.subflowTargets(...a),
             packagedSubflowCallers: (...a) => this.packagedSubflowCallers(...a),
             disabledPackagedSubflows: (...a) => this.disabledPackagedSubflows(...a),
-            deactivateFlowTrigger: (...a) => this.deactivateFlowTrigger(...a),
-            activateFlowTrigger: (...a) => this.activateFlowTrigger(...a),
+            deactivateFlowTrigger: (...a) => this.extensions.deactivateFlowTrigger(...a),
+            activateFlowTrigger: (...a) => this.extensions.activateFlowTrigger(...a),
             flowCallKey: this.flowCallKey,
         };
         rejudgeSubflowCallers.call(host, subflow);
@@ -3961,8 +3803,8 @@ export class AutomationEngine implements IAutomationService {
             get flowActivationStore() { return readFlowActivationStore(); },
             logger: this.logger,
             flowLedgerDisabled: this.flowLedgerDisabled,
-            activateFlowTrigger: (...a) => this.activateFlowTrigger(...a),
-            deactivateFlowTrigger: (...a) => this.deactivateFlowTrigger(...a),
+            activateFlowTrigger: (...a) => this.extensions.activateFlowTrigger(...a),
+            deactivateFlowTrigger: (...a) => this.extensions.deactivateFlowTrigger(...a),
             rejudgeSubflowCallers: (...a) => this.rejudgeSubflowCallers(...a),
             flowSlotName: (...a) => this.flowSlotName(...a),
             isSharedFlowKey: (...a) => this.isSharedFlowKey(...a),
@@ -6053,7 +5895,7 @@ export class AutomationEngine implements IAutomationService {
     private validateApiTriggerSecret(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
         // The body lives in ./flow-registration-checks.ts (#25222).
         const host: ThisParameterType<typeof validateApiTriggerSecret> = {
-            deriveTriggerBinding: (...a) => this.deriveTriggerBinding(...a),
+            deriveTriggerBinding: (...a) => this.extensions.deriveTriggerBinding(...a),
         };
         return validateApiTriggerSecret.call(host, flowName, flow);
     }
@@ -7008,47 +6850,14 @@ export class AutomationEngine implements IAutomationService {
     }
 
     static {
-        extensionsHost.install((engine) => ({
-            get boundFlowTriggers() { return engine.boundFlowTriggers; },
-            connectorInstance: (...a) => engine.connectorInstance(...a),
-            get connectorProviders() { return engine.connectorProviders; },
-            get connectors() { return engine.connectors; },
-            get credentialHandleProviders() { return engine.credentialHandleProviders; },
-            declineOntoBranchSuspendingCall: (...a) => engine.declineOntoBranchSuspendingCall(...a),
-            declineOntoDisabledSubflows: (...a) => engine.declineOntoDisabledSubflows(...a),
-            declineOntoRegionSuspendingCall: (...a) => engine.declineOntoRegionSuspendingCall(...a),
-            declineOntoSubflowRetriedCallout: (...a) => engine.declineOntoSubflowRetriedCallout(...a),
-            declineOntoSuspendingSubflowNotice: (...a) => engine.declineOntoSuspendingSubflowNotice(...a),
-            deriveTriggerBinding: (...a) => engine.deriveTriggerBinding(...a),
-            get disabledHolderDispatchSaid() { return engine.disabledHolderDispatchSaid; },
-            execute: (...a) => engine.execute(...a),
-            executeKey: (...a) => engine.executeKey(...a),
-            flowKeyNow: (...a) => engine.flowKeyNow(...a),
-            get flowRefusals() { return engine.flowRefusals; },
-            flowSlotName: (...a) => engine.flowSlotName(...a),
-            get flowSlots() { return engine.flowSlots; },
-            get flows() { return engine.flows; },
-            isDisabledHolderSlot: (...a) => engine.isDisabledHolderSlot(...a),
-            isFlowEnabled: (...a) => engine.isFlowEnabled(...a),
-            get logger() { return engine.logger; },
-            loneSharedFlowKey: (...a) => engine.loneSharedFlowKey(...a),
-            get organizationLocaleResolver() { return engine.organizationLocaleResolver; },
-            get policyDisabledFlows() { return engine.policyDisabledFlows; },
-            readScheduledWorkPolicy: (...a) => engine.dispatch.readScheduledWorkPolicy(...a),
-            resolveTriggerBinding: (...a) => engine.resolveTriggerBinding(...a),
-            settleFlowName: (...a) => engine.settleFlowName(...a),
-            get sharedSlotTriggerWarned() { return engine.sharedSlotTriggerWarned; },
-            triggerRun: (...a) => engine.triggerRun(...a),
-            get triggers() { return engine.triggers; },
-        }));
         flowSlotsHost.install((engine) => ({
-            activateFlowTrigger: (...a) => engine.activateFlowTrigger(...a),
+            activateFlowTrigger: (...a) => engine.extensions.activateFlowTrigger(...a),
             armedFlowPackage: (...a) => engine.armedFlowPackage(...a),
             bindPackagelessActivation: (...a) => engine.bindPackagelessActivation(...a),
             codeRegisteredInstance: (...a) => engine.codeRegisteredInstance(...a),
             get connectorNameResolver() { return engine.connectorNameResolver; },
-            get connectors() { return engine.connectors; },
-            deactivateFlowTrigger: (...a) => engine.deactivateFlowTrigger(...a),
+            get connectors() { return engine.extensions.readConnectors(); },
+            deactivateFlowTrigger: (...a) => engine.extensions.deactivateFlowTrigger(...a),
             disabledHolderHookRefused: (...a) => engine.disabledHolderHookRefused(...a),
             durableFlowHolder: (...a) => engine.durableFlowHolder(...a),
             executeKey: (...a) => engine.executeKey(...a),
@@ -7103,11 +6912,11 @@ export class AutomationEngine implements IAutomationService {
             get suspendedRuns() { return engine.suspendedRuns; },
         }));
         registrationHost.install((engine) => ({
-            activateFlowTrigger: (...a) => engine.activateFlowTrigger(...a),
+            activateFlowTrigger: (...a) => engine.extensions.activateFlowTrigger(...a),
             bareFlowKey: (...a) => engine.bareFlowKey(...a),
             canonicalizeFlow: (...a) => engine.canonicalizeFlow(...a),
-            deactivateFlowTrigger: (...a) => engine.deactivateFlowTrigger(...a),
-            deriveTriggerBinding: (...a) => engine.deriveTriggerBinding(...a),
+            deactivateFlowTrigger: (...a) => engine.extensions.deactivateFlowTrigger(...a),
+            deriveTriggerBinding: (...a) => engine.extensions.deriveTriggerBinding(...a),
             evaluateCondition: (...a) => engine.evaluateCondition(...a),
             evaluateValueEnvelope: (...a) => engine.evaluateValueEnvelope(...a),
             executeWithTimeout: (...a) => engine.executeWithTimeout(...a),

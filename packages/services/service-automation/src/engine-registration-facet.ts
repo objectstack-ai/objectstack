@@ -57,16 +57,17 @@ import type { ExtensionsModule } from './engine-extensions.js';
  * of them, and no other. Each is typed AS the member it reads (an indexed
  * access on its class), so a change to a member's signature is a change here
  * too: an engine member is typed off `AutomationEngine`, and a member the
- * node-type registry owns (#38905 item 3) is typed off `ExtensionsModule`, the
- * registry's executors and its seal flag as what its two read accessors answer.
+ * extension registries own (#38905 item 3) is typed off `ExtensionsModule`:
+ * the registry's executors and its seal flag as what its two read accessors
+ * answer, and trigger arming, disarming and binding as its methods.
  * `readonly` members are the getters; the others are fields a body assigns.
  */
 export interface RegistrationHost {
-    readonly activateFlowTrigger: AutomationEngine['activateFlowTrigger'];
+    readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
     readonly bareFlowKey: AutomationEngine['bareFlowKey'];
     readonly canonicalizeFlow: AutomationEngine['canonicalizeFlow'];
-    readonly deactivateFlowTrigger: AutomationEngine['deactivateFlowTrigger'];
-    readonly deriveTriggerBinding: AutomationEngine['deriveTriggerBinding'];
+    readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
+    readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
     readonly evaluateValueEnvelope: AutomationEngine['evaluateValueEnvelope'];
     readonly executeWithTimeout: AutomationEngine['executeWithTimeout'];

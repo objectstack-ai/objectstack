@@ -24,8 +24,9 @@
  * declarations. Slice 8 moved `unregisterNodeExecutor`, `unregisterTrigger` and
  * `unregisterConnector` here, once the census read a moved body's receiver
  * through its host (#25660). `activateFlowTrigger` and `deactivateFlowTrigger`
- * still stay: `registerFlow` reaches their warnings through same-file calls,
- * and same-file calls are all `check-startup-registry-verdict` follows.
+ * stayed in the class until the facet split (#38667) and now live in
+ * `ExtensionsModule` (`engine-extensions.ts`, #38905 item 3), with the state
+ * they write.
  */
 
 import type { ActionDescriptor, FlowParsed } from '@objectstack/spec/automation';
@@ -43,9 +44,11 @@ import type { ExtensionsModule } from './engine-extensions.js';
  * renamed or respelled member is a compile error. A member of the engine is
  * typed off `AutomationEngine`; a member a module owns is typed off that
  * module: `hookSecretResolver` off `ConnectorDoorsModule` (#38905 item 1), and
- * the node-type registry's executors, descriptors, warned-once set and the two
- * registration methods off `ExtensionsModule` (#38905 item 3), which calls the
- * node-executor bodies here with its own state. Each function takes the `Pick`
+ * the extension registries' state and methods off `ExtensionsModule` (#38905
+ * item 3: the node-type registry, the triggers and their bindings, the
+ * connector instances), which calls every body here with its own state. The
+ * engine's flow map, which only `registerTrigger` reads, is typed as the
+ * read-only view that module holds of it. Each function takes the `Pick`
  * of the members its own body reads, and its caller passes exactly those.
  * Methods go as late-bound closures, so a spy or test double set on the
  * instance is still the one called. Fields go by value: each is assigned once,
@@ -60,14 +63,14 @@ export interface PluginExtensionHost {
     readonly warnIfResumeAuthorityUndeclared: ExtensionsModule['warnIfResumeAuthorityUndeclared'];
     readonly resumeAuthorityOmissionWarned: ExtensionsModule['resumeAuthorityOmissionWarned'];
     readonly registerNodeExecutor: ExtensionsModule['registerNodeExecutor'];
-    readonly triggers: AutomationEngine['triggers'];
-    readonly flows: AutomationEngine['flows'];
-    readonly boundFlowTriggers: AutomationEngine['boundFlowTriggers'];
-    readonly resolveTriggerBinding: AutomationEngine['resolveTriggerBinding'];
-    readonly activateFlowTrigger: AutomationEngine['activateFlowTrigger'];
+    readonly triggers: ExtensionsModule['triggers'];
+    readonly flows: ReadonlyMap<string, FlowParsed>;
+    readonly boundFlowTriggers: ExtensionsModule['boundFlowTriggers'];
+    readonly resolveTriggerBinding: ExtensionsModule['resolveTriggerBinding'];
+    readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
     readonly hookSecretResolver: ConnectorDoorsModule['hookSecretResolver'];
-    readonly assertSameOriginOrFree: AutomationEngine['assertSameOriginOrFree'];
-    readonly connectors: AutomationEngine['connectors'];
+    readonly assertSameOriginOrFree: ExtensionsModule['assertSameOriginOrFree'];
+    readonly connectors: ExtensionsModule['connectors'];
 }
 
 /** The body of {@link ExtensionsModule.registerNodeExecutor}, moved unedited; that method's docblock is its contract. */

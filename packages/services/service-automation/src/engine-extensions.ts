@@ -1,15 +1,21 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#38905 item 3] The node-type registry of `AutomationEngine`, and the state
- * behind it: the registered node executors and their published action
- * descriptors, whether the host has sealed the node-type vocabulary, and the
- * two once-per-engine records of what was already said about it (a vocabulary
- * never sealed, a pausing type that declares no resume authority). The bodies
- * that read that state live here too: executor and alias registration, the
+ * [#38905 item 3] The plugin extension registries of `AutomationEngine`, and
+ * the state behind them: the node-type registry (the registered node
+ * executors and their published action descriptors, whether the host has
+ * sealed the node-type vocabulary, and the two once-per-engine records of what
+ * was already said about it), the trigger registry and the flow-to-trigger
+ * bindings, the connector instances, the connector provider factories and which
+ * of them ask the credential handle, and the record of which disabled
+ * package's slots have had their skipped dispatch said. The bodies that read
+ * that state live here too: executor, alias, trigger, connector and provider
+ * registration; trigger binding, arming and the run a trigger fires; the
  * vocabulary audit and its seal, the alias-resolved descriptor walk, the
- * registration check of node config keys, node execution, the release notice a
- * suspension's executor gets, and the settle of a suspension nothing can resume.
+ * registration check of node config keys and node execution; the connector
+ * lookups; the runtime-state rows and the record-update preview, which read
+ * the bindings; the release notice a suspension's executor gets and the settle
+ * of a suspension nothing can resume.
  *
  * {@link ExtensionsModule} OWNS that state. The engine builds one in its
  * constructor and keeps it in a private field; each public member of the engine
@@ -17,40 +23,82 @@
  * and the method's docblock on the engine is its contract. A private member's
  * docblock moved here with its body. The module reads what it does not own
  * through a getter thunk or a forwarding arrow the engine hands its constructor,
- * read at call time: the engine's logger, its flow map and enablement gate, and
- * the run, resume and registration members that node execution, a suspension's
- * release and its settle call.
+ * read at call time: the engine's logger and its organization-locale resolver;
+ * its flow map, refusal and shadowing records; its slot table and the slot
+ * readers; its enablement gate, the five subflow declines and the two records
+ * the arming gate writes (`policyDisabledFlows`, `sharedSlotTriggerWarned`,
+ * whose owners are extracted by later items); the dispatch module's
+ * scheduled-work policy; the connector doors' hook-secret resolver; and the
+ * run, resume and registration members that node execution, a trigger-fired
+ * run, a suspension's release and its settle call.
  *
- * The extensions cluster moves in two halves. This is the first: the trigger
- * bindings and the connector registries, with the bodies of
- * `engine-extensions-facet.ts` that read them, join this module in the second.
+ * The extensions cluster moved in two halves: the node-type registry first
+ * (#38905 item 3a), then the trigger bindings and the connector registries
+ * (item 3b), which retired `engine-extensions-facet.ts` and its host.
  *
  * The module imports `engine.ts` for types only. `index.ts` re-exports nothing
  * from this module.
  */
 
 import { FLOW_STRUCTURAL_NODE_TYPES, type ActionDescriptor, type FlowNodeParsed, type FlowParsed } from '@objectstack/spec/automation';
-import type { AutomationContext, AutomationResult, Logger } from '@objectstack/spec/contracts';
+import type { AutomationContext, AutomationResult, Logger, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
+import type { RecordUpdateStart } from '@objectstack/spec/api';
+import type {
+    Connector,
+    ConnectorActionEffect,
+    ConnectorDescriptor,
+    ConnectorOrigin,
+    ConnectorProviderFactory,
+} from '@objectstack/spec/integration';
+import { scheduledWorkDisabledReason } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
 import type { NodeExecutor, SuspensionReleaseReason } from './engine-node-contract.js';
 import type { SuspendedRun } from './engine-resume.js';
 import type { StepLogEntry, UnknownNodeTypeAuditEntry } from './engine-run-log.js';
+import type {
+    ConnectorActionHandler,
+    ConnectorHold,
+    FlowTrigger,
+    FlowTriggerBinding,
+    RegisteredConnector,
+} from './engine-extension-contracts.js';
+import type { ConnectorDoorsModule } from './engine-connector-doors.js';
+import type { DispatchModule } from './engine-dispatch.js';
 import {
     registerNodeExecutor,
     warnIfResumeAuthorityUndeclared,
     registerNodeAlias,
     unregisterNodeExecutor,
+    registerTrigger,
+    unregisterTrigger,
+    deriveTriggerBinding,
+    registerConnector,
+    registerDegradedConnector,
+    unregisterConnector,
+    assertSameOriginOrFree,
+    type ConnectorInstanceOptions,
 } from './plugin-extension-api.js';
 import { releaseSuspension } from './dispatch-claims.js';
 import { unknownNodeTypes } from './node-text-rendering.js';
 import { settleUnresumableSuspension } from './run-resume.js';
 import { validateNodeConfigKeys, type RegistrationCheckRefusal } from './flow-registration-checks.js';
 import { executeNode } from './dag-traversal.js';
+import {
+    getFlowRuntimeStates,
+    registerConnectorProvider,
+    unregisterConnectorProvider,
+    type FlowRuntimeStateRow,
+} from './flow-definitions.js';
+import { listRecordUpdateStarts, type RecordUpdateStartsHost } from './record-update-starts.js';
+import { ConnectorInstances } from './connector-instances.js';
+import { isSlotKeySpelling, qualifiedFlowKey } from './flow-slots.js';
+import { isTimeTriggeredKind } from './engine-registration.js';
+import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 
 /** Depth bound for the alias → canonical hop in {@link ExtensionsModule.resolveCanonicalDescriptor}. */
 const MAX_ALIAS_HOPS = 4;
 
-/** The node-type registry of one `AutomationEngine`, and the state it reads. */
+/** The plugin extension registries of one `AutomationEngine`, and the state they read. */
 export class ExtensionsModule {
     /** The registered node executors, by node type (ADR-0018). */
     private readonly nodeExecutors = new Map<string, NodeExecutor>();
@@ -82,11 +130,36 @@ export class ExtensionsModule {
      * uptime.
      */
     private readonly resumeAuthorityOmissionWarned = new Set<string>();
+    /** The registered triggers, by trigger type (called by plugins: {@link ExtensionsModule.registerTrigger}). */
+    private readonly triggers = new Map<string, FlowTrigger>();
+    /**
+     * Flows currently wired to a trigger, keyed by flow name → the trigger
+     * `type` that owns the binding. Used to avoid double-binding and to know
+     * which trigger to `stop()` when a flow is unregistered/disabled.
+     */
+    private readonly boundFlowTriggers = new Map<string, string>();
+    /**
+     * [ADR-0150 D3, #33748] The slots (`PACKAGE/NAME`) whose trigger fired
+     * while their package was disabled, and whose skipped dispatch has been
+     * said ({@link ExtensionsModule.triggerRun}). A slot leaves the set when it dispatches
+     * again, so the next disable is said again.
+     */
+    private readonly disabledHolderDispatchSaid = new Set<string>();
+    /**
+     * Registered connector instances (ADR-0018 §Addendum), by package and name
+     * ([#31699] ADR-0150 D4: a plugin's connector, or an instance the
+     * environment authored, is of no package).
+     */
+    private readonly connectors = new ConnectorInstances();
+    /** Connector provider factories keyed by provider name (ADR-0097 §2 — `openapi`/`mcp`/`rest`/…). */
+    private readonly connectorProviders = new Map<string, ConnectorProviderFactory>();
+    /** ADR-0143 D4 — provider keys registered with `credentialHandle: true`. */
+    private readonly credentialHandleProviders = new Set<string>();
 
     /**
      * @param logger the engine's logger.
-     * @param flows the engine's registered flows, read by the unknown-node-type audit.
-     * @param isFlowEnabled the engine's enablement gate, read by the same audit.
+     * @param flows the engine's registered flows, read by the unknown-node-type audit, trigger binding, the runtime-state rows and the record-update preview.
+     * @param isFlowEnabled the engine's enablement gate, read by the same audit, the arming gate, the runtime-state rows and the preview.
      * @param collectUndeclaredConfigKeys the engine's config-key walk, read by {@link ExtensionsModule.validateNodeConfigKeys}.
      * @param resolveSuspendedNodeType the engine's reader of a suspension's node type, read by {@link ExtensionsModule.releaseSuspension}.
      * @param claimAdvance the engine's run-store claim, called by {@link ExtensionsModule.settleUnresumableSuspension}.
@@ -98,6 +171,31 @@ export class ExtensionsModule {
      * @param setNodeError the engine's node error writer, called by node execution.
      * @param refuseUndeclaredSuspension the engine's `supportsPause` gate, called by node execution.
      * @param traverseNext the engine's out-edge traversal, called by node execution.
+     * @param hookSecretResolver the connector doors' hook-secret resolver, read by {@link ExtensionsModule.deriveTriggerBinding}.
+     * @param flowRefusals the engine's refused-registration records, read by the arming gate ({@link ExtensionsModule.activateFlowTrigger}).
+     * @param flowShadowing the engine's shadowing receipts, read by {@link ExtensionsModule.getFlowRuntimeStates}.
+     * @param flowSlots the engine's slot table, read by {@link ExtensionsModule.triggerRun}.
+     * @param sharedSlotTriggerWarned the engine's record of the shared-slot declines said, written by the arming gate.
+     * @param policyDisabledFlows the engine's record of the flows the scheduled-work policy refused, written by the arming gate.
+     * @param organizationLocaleResolver the engine's organization-locale resolver, read by {@link ExtensionsModule.organizationLocale}.
+     * @param declineOntoDisabledSubflows the subflow half of the arming gate.
+     * @param declineOntoSuspendingSubflowNotice the save-notice half of the arming gate.
+     * @param declineOntoRegionSuspendingCall the region half of the arming gate.
+     * @param declineOntoBranchSuspendingCall the branch half of the arming gate.
+     * @param declineOntoSubflowRetriedCallout the subflow-retry half of the arming gate.
+     * @param execute the engine's run entry, called by a trigger-fired run of an unshared slot.
+     * @param executeKey the engine's run entry by slot key, called by a trigger-fired run of a shared slot.
+     * @param flowKeyNow the engine's reader of where a moved slot key went, read by a trigger-fired run.
+     * @param flowSlotName the engine's reader of a slot key's flow name.
+     * @param flowSlotPackage the engine's reader of a slot key's package, read by the runtime-state rows.
+     * @param isDisabledHolderSlot the engine's disabled-package test, read by a trigger-fired run.
+     * @param loneSharedFlowKey the engine's reader of a shared name's one served slot, read by the arming gate.
+     * @param settleFlowName the engine's fold of a lone qualified slot, called by a trigger-fired run.
+     * @param readScheduledWorkPolicy the dispatch module's scheduled-work policy, read by the arming gate.
+     * @param describeUnboundReason the engine's unbound-reason sentence, read by the runtime-state rows.
+     * @param seedRunVariables the engine's run-variable seed, read by the record-update preview.
+     * @param evaluateCondition the engine's condition evaluator, read by the preview.
+     * @param subflowTargets the engine's subflow-call reader, read by the preview.
      */
     constructor(
         private readonly logger: () => Logger,
@@ -114,6 +212,31 @@ export class ExtensionsModule {
         private readonly setNodeError: AutomationEngine['setNodeError'],
         private readonly refuseUndeclaredSuspension: AutomationEngine['refuseUndeclaredSuspension'],
         private readonly traverseNext: AutomationEngine['traverseNext'],
+        private readonly hookSecretResolver: ConnectorDoorsModule['hookSecretResolver'],
+        private readonly flowRefusals: () => ReadonlyMap<string, unknown>,
+        private readonly flowShadowing: () => AutomationEngine['flowShadowing'],
+        private readonly flowSlots: () => AutomationEngine['flowSlots'],
+        private readonly sharedSlotTriggerWarned: () => AutomationEngine['sharedSlotTriggerWarned'],
+        private readonly policyDisabledFlows: () => AutomationEngine['policyDisabledFlows'],
+        private readonly organizationLocaleResolver: () => AutomationEngine['organizationLocaleResolver'],
+        private readonly declineOntoDisabledSubflows: AutomationEngine['declineOntoDisabledSubflows'],
+        private readonly declineOntoSuspendingSubflowNotice: AutomationEngine['declineOntoSuspendingSubflowNotice'],
+        private readonly declineOntoRegionSuspendingCall: AutomationEngine['declineOntoRegionSuspendingCall'],
+        private readonly declineOntoBranchSuspendingCall: AutomationEngine['declineOntoBranchSuspendingCall'],
+        private readonly declineOntoSubflowRetriedCallout: AutomationEngine['declineOntoSubflowRetriedCallout'],
+        private readonly execute: AutomationEngine['execute'],
+        private readonly executeKey: AutomationEngine['executeKey'],
+        private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
+        private readonly flowSlotName: AutomationEngine['flowSlotName'],
+        private readonly flowSlotPackage: AutomationEngine['flowSlotPackage'],
+        private readonly isDisabledHolderSlot: AutomationEngine['isDisabledHolderSlot'],
+        private readonly loneSharedFlowKey: AutomationEngine['loneSharedFlowKey'],
+        private readonly settleFlowName: AutomationEngine['settleFlowName'],
+        private readonly readScheduledWorkPolicy: DispatchModule['readScheduledWorkPolicy'],
+        private readonly describeUnboundReason: AutomationEngine['describeUnboundReason'],
+        private readonly seedRunVariables: AutomationEngine['seedRunVariables'],
+        private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
+        private readonly subflowTargets: AutomationEngine['subflowTargets'],
     ) {}
 
     /** The registered node executors, read-only: what the engine's dry run resolves a node's executor from. */
@@ -124,6 +247,21 @@ export class ExtensionsModule {
     /** Whether the host has sealed the node-type vocabulary ({@link ExtensionsModule.sealNodeTypeVocabulary}). */
     isNodeTypeVocabularySealed(): boolean {
         return this.nodeTypeVocabularySealed;
+    }
+
+    /** The registered triggers, read-only: what the engine's unbound-reason sentence reads. */
+    readTriggers(): ReadonlyMap<string, FlowTrigger> {
+        return this.triggers;
+    }
+
+    /** The flow-to-trigger bindings, read-only: what the engine's unbound-reason sentence and subflow re-judge read. */
+    readBoundFlowTriggers(): ReadonlyMap<string, string> {
+        return this.boundFlowTriggers;
+    }
+
+    /** The registered connector instances: what the engine's connector-name resolution reads. */
+    readConnectors(): ConnectorInstances {
+        return this.connectors;
     }
 
     /** `AutomationEngine#registerNodeExecutor`; the method's docblock there is its contract. */
@@ -583,5 +721,646 @@ export class ExtensionsModule {
             logger: this.logger(),
         };
         return settleUnresumableSuspension.call(host, run, cause);
+    }
+
+    /** `AutomationEngine#registerTrigger`; the method's docblock there is its contract. */
+    registerTrigger(trigger: FlowTrigger): void {
+        // The body lives in ./plugin-extension-api.ts (#25222).
+        const host: ThisParameterType<typeof registerTrigger> = {
+            triggers: this.triggers,
+            logger: this.logger(),
+            flows: this.flows(),
+            boundFlowTriggers: this.boundFlowTriggers,
+            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
+            activateFlowTrigger: (...a) => this.activateFlowTrigger(...a),
+        };
+        registerTrigger.call(host, trigger);
+    }
+
+    /** `AutomationEngine#unregisterTrigger`; the method's docblock there is its contract. */
+    unregisterTrigger(type: string): void {
+        // The body lives in ./plugin-extension-api.ts (#25222).
+        const host: ThisParameterType<typeof unregisterTrigger> = {
+            boundFlowTriggers: this.boundFlowTriggers,
+            triggers: this.triggers,
+            logger: this.logger(),
+        };
+        unregisterTrigger.call(host, type);
+    }
+
+    /**
+     * Derive a flow's trigger binding from its `start` node, or `undefined` if
+     * the flow has no auto-trigger (manual / screen). The convention —
+     * established by the showcase flows — is that the start node carries the
+     * trigger details in its `config`: `{ objectName, triggerType, condition }`
+     * for record-change, or a `schedule` descriptor for time-based flows.
+     *
+     * [#14328] WHICH KIND a flow asks for is not decided here: it is
+     * `resolveFlowTriggerKind`'s answer, the one `@objectstack/spec`
+     * export that `defineStack`'s trigger-capability refusal and
+     * `@objectstack/lint`'s `validate-flow-trigger-readiness` already read.
+     * This method keeps only the per-kind BINDING construction — which start-node
+     * fields each trigger needs. Before #14328 the chain was hand-kept here in
+     * parallel with the spec one, and nothing pinned them together: a branch
+     * added on one side left `defineStack` accepting a stack the runtime leaves
+     * inert, or refusing one it would arm. Now `getTriggerBindingAudit` and the
+     * boot banner name the kind authoring named, by construction.
+     */
+    resolveTriggerBinding(
+        flowName: string,
+    ): { triggerType: string; binding: FlowTriggerBinding } | undefined {
+        const flow = this.flows().get(flowName);
+        if (!flow) return undefined;
+        return this.deriveTriggerBinding(flowName, flow);
+    }
+
+    /**
+     * {@link ExtensionsModule.resolveTriggerBinding}'s body, over a flow that need not be
+     * registered yet — so `AutomationEngine#validateApiTriggerSecret` judges, at
+     * registration, the very binding {@link ExtensionsModule.activateFlowTrigger} would hand the
+     * trigger, rather than a second reading of the start node.
+     */
+    deriveTriggerBinding(
+        flowName: string,
+        flow: FlowParsed,
+    ): { triggerType: string; binding: FlowTriggerBinding } | undefined {
+        // The body lives in ./plugin-extension-api.ts (#25222).
+        const host: ThisParameterType<typeof deriveTriggerBinding> = {
+            hookSecretResolver: this.hookSecretResolver,
+        };
+        return deriveTriggerBinding.call(host, flowName, flow);
+    }
+
+    /**
+     * Bind a flow to its matching registered trigger (idempotent). No-op when
+     * the flow may not run (`AutomationEngine#isFlowEnabled`), when it has no trigger
+     * binding, or when no trigger is registered for its type yet —
+     * {@link ExtensionsModule.registerTrigger} re-attempts activation when one arrives.
+     */
+    activateFlowTrigger(flowName: string): void {
+        if (this.boundFlowTriggers.has(flowName)) return;
+        // [ADR-0126 §7.2] THE enablement gate for arming — here, at the one
+        // point every arming path crosses, and not in its callers. A flow
+        // either disable dimension switches off (the activation ledger, or an
+        // `obsolete` / `invalid` status) is never handed to a trigger, whichever
+        // path asks: `AutomationEngine#registerFlow` (boot pull, publish, hot reload),
+        // {@link ExtensionsModule.registerTrigger}, the enable half of `AutomationEngine#toggleFlow`, and
+        // any path added later.
+        //
+        // Why it cannot live in the callers: `registerTrigger` runs when a
+        // trigger plugin registers at `kernel:ready`, AFTER `start()` pulled
+        // the flows and `AutomationEngine#hydrateFlowActivations` unbound the switched-off
+        // ones. While only `registerFlow` asked, that later registration
+        // re-armed every one of them on every cold boot — `/_status` reported a
+        // disabled flow `bound: true`, and each matching event fired a run
+        // `execute()` then refused.
+        //
+        // Silent on purpose: an unarmed disabled flow is the state the switch
+        // exists to produce, the host's hydration line already named it, and
+        // `getFlowRuntimeStates()` reports it `enabled: false`. Ahead of the
+        // scheduled-work policy gate below for the same reason — a flow that
+        // may not run has no policy refusal to record.
+        if (!this.isFlowEnabled(flowName)) return;
+        const resolved = this.resolveTriggerBinding(flowName);
+        if (!resolved) return;
+        // [ADR-0150 D4, #31696] A trigger binds a slot by its key and fires
+        // that slot ({@link ExtensionsModule.triggerRun}). The one slot of a name the registry
+        // holds under two packages (the other's body refused, M1) still holds
+        // the bare key, which would read as the name's one holder: it is not
+        // armed, behind this warning, and runs when called by its package.
+        // [#33893] Both served (`AutomationEngine#loneSharedFlowKey`): beside a disabled
+        // co-holder the slot is the name's one served holder, filed under its
+        // qualified key, and is armed; the warning names no refused body.
+        // Filed under its qualified key, it is declined only once another
+        // package's body of the name was refused (recorded): a co-holder the
+        // re-sync has not registered yet is no refusal.
+        const slotName = this.flowSlotName(flowName);
+        if (this.loneSharedFlowKey(slotName) === flowName && (flowName === slotName || this.flowRefusals().has(slotName))) {
+            if (!this.sharedSlotTriggerWarned().has(flowName)) {
+                this.sharedSlotTriggerWarned().add(flowName);
+                this.logger().warn(
+                    `Flow '${flowName}' is registered but NOT armed on trigger '${resolved.triggerType}' — another `
+                        + `package holds a flow named '${this.flowSlotName(flowName)}' whose body was refused, so this `
+                        + 'flow holds the bare name it cannot be addressed by. It runs when called by its package.',
+                    { flow: this.flowSlotName(flowName), slot: flowName, triggerType: resolved.triggerType },
+                );
+            }
+            return;
+        }
+        // [#17396] The deployment gate, read HERE rather than only inside the
+        // trigger. The trigger has its own copy of this gate and throws, which
+        // is what protects a host that binds without this engine — but a
+        // refusal that arrives as a THROW can only be reported through this
+        // method's catch, and that catch says "Failed to bind", which is the
+        // one thing ruled item 6 forbids this state from reading as. Asking the
+        // policy before `start()` keeps the two apart at the source: nothing is
+        // called, nothing throws, nothing is logged as a failure.
+        //
+        // ⚠️ AHEAD of the trigger lookup, deliberately. With the switch off,
+        // registering the missing trigger would change nothing, so reporting
+        // "no 'schedule' trigger is registered — add requires: ['triggers']"
+        // hands the operator a remedy that cannot work. The switch outranks it
+        // because it is the fact that decides the outcome.
+        //
+        // ⛔ The POLICY is not cached — the resolver reads `process.env` live,
+        // so a host that rebinds after changing the environment (the CLI's
+        // `--fresh` harness, a test flipping the switch between kernels in one
+        // process) sees the value current at the bind. [#19834] A per-kernel
+        // `scheduledWorkPolicy` option replaces that read for this engine only;
+        // a resolver given there is likewise called at each bind. What IS recorded is the
+        // REFUSAL, on `AutomationEngine#policyDisabledFlows`, and that is the difference
+        // between the two: see its own docblock for why the audit must read
+        // what happened rather than re-derive it from an environment that may
+        // have moved since.
+        //
+        // The policy is read only for a time-triggered kind, as before: a
+        // record-change or api flow never asks it.
+        const policy = isTimeTriggeredKind(resolved.triggerType) ? this.readScheduledWorkPolicy() : undefined;
+        if (policy !== undefined && !policy.enabled) {
+            // [#21110] The sentence comes from the SAME reading that refused —
+            // the host's own reason when its per-kernel policy carries one, else
+            // the deployment sentence — and the bind log, the audit and the
+            // `/_status` row all read this one recorded value.
+            const reason = scheduledWorkDisabledReason(policy);
+            if (this.policyDisabledFlows().get(flowName) !== reason) {
+                this.policyDisabledFlows().set(flowName, reason);
+                // Said once per flow while it stays refused for the same
+                // reason, at `info`, for the reason the trigger's own refusal
+                // records: this is the DEFAULT state of every deployment and the
+                // deployment declared it, so nothing is wrong and nothing looks
+                // normal-but-broken. The structured channel is the audit below,
+                // which the `kernel:bootstrapped` hook and the CLI startup
+                // summary read.
+                this.logger().info(
+                    `Flow '${flowName}' is not armed on trigger '${resolved.triggerType}' — ${reason}`,
+                );
+            }
+            // [#25235] A refusal on purpose disarms what a previous kernel left
+            // armed — see `FlowTrigger.release`. On every pass, not once:
+            // the trigger may register after the flow, and a cancel by name of
+            // an already-disarmed job changes nothing.
+            const refusing = this.triggers.get(resolved.triggerType);
+            if (refusing && typeof refusing.release === 'function') {
+                try {
+                    refusing.release(flowName);
+                } catch (err) {
+                    this.logger().warn(
+                        `Flow '${flowName}' is not armed on trigger '${resolved.triggerType}', and disarming what ` +
+                            `an earlier start left armed for it failed. The failure is in this record's meta.`,
+                        describeThrownForLog(err),
+                    );
+                }
+            }
+            return;
+        }
+        // Past the gate the refusal no longer describes this flow: either it
+        // binds below, or it fails/waits for its trigger with a reason of its
+        // own. Cleared BEFORE the trigger lookup so a flow whose trigger has
+        // not arrived yet is reported as waiting for a trigger, not as
+        // policy-disabled — with the switch on, the missing trigger really is
+        // the reason.
+        this.policyDisabledFlows().delete(flowName);
+        // [#20725, ADR-0126 §7.3] The subflow half of the same gate: a PACKAGED
+        // flow is not armed while a packaged subflow it calls is disabled —
+        // armed, it would fail at its subflow node on the child's refusal, the
+        // late, inexplicable failure §7.3 exists to prevent. Here rather than
+        // in the callers for this gate's own reason: every arming path —
+        // create, republish, upgrade, hot reload, the kernel:ready trigger
+        // registration, the enable toggle — crosses this line, so none of them
+        // can arm onto a disabled child and none can forget to ask.
+        //
+        // ⛔ A DECLINE, never a refusal: `registerFlow` still registers, so a
+        // boot or an upgrade never fails on an installation's choice. The flow
+        // stays unarmed, `/_status` says why (`AutomationEngine#describeUnboundReason`),
+        // and it is armed the moment its subflow is enabled
+        // (`AutomationEngine#rejudgeSubflowCallers`). Ahead of the trigger lookup for the
+        // policy gate's reason: with the child off, registering the missing
+        // trigger would change nothing, so "no trigger registered" would name
+        // a remedy that cannot work.
+        if (this.declineOntoDisabledSubflows(flowName, resolved.triggerType)) return;
+        // [#28840] The save-notice half, a decline for the same reasons: a
+        // `save_notice` after a `subflow` / `map` node whose child can suspend
+        // is refused by name when the suspended run resumes, after the write
+        // answered, and a decision that resumes it is stranded. The flow parse
+        // cannot see the child (#28806), which may register after this flow,
+        // so the gate asks here and `AutomationEngine#rejudgeSubflowCallers` asks again
+        // when the child arrives or changes.
+        if (this.declineOntoSuspendingSubflowNotice(flowName, resolved.triggerType)) return;
+        // [#28897] The region half, a decline for the same reasons: a region
+        // body cannot carry a durable pause, so a region-nested `subflow` /
+        // `map` whose child suspends fails the run at the region boundary
+        // (`region-suspension-refusal.ts`), the first time that child
+        // suspends. That refusal stays as the second door; this is the first.
+        // Last of the halves, and `AutomationEngine#describeUnboundReason` reads the
+        // records in the same order, so a record an earlier half's decline
+        // left unasked is never the one reported.
+        if (this.declineOntoRegionSuspendingCall(flowName, resolved.triggerType)) return;
+        // [#38876] The branch half, a decline for the same reasons: a
+        // top-level `subflow` / `map` whose child suspends, on a fan-out beside
+        // another pausing branch or on a branch taken before later edges, loses
+        // work when it parks; the run-time door (`branch-suspension-refusal.ts`)
+        // fails such a run after its requests opened. The spec's pause readings,
+        // asked with the child in hand. After the region half, and
+        // `AutomationEngine#describeUnboundReason` reads its record after the region's.
+        if (this.declineOntoBranchSuspendingCall(flowName, resolved.triggerType)) return;
+        // The subflow-retry half, a decline for the same reasons: an
+        // after-record-change run waits for its `subflow` / `map` children, so
+        // an inline outbound call a child retries holds the save through the
+        // backoff ladder (ruling 6810500711, letter D). The after-save judge
+        // refuses that shape in the flow's own graph at registration; it cannot
+        // see the child, which may register after this flow. Last, and
+        // `AutomationEngine#describeUnboundReason` reads its record last.
+        if (this.declineOntoSubflowRetriedCallout(flowName, resolved.triggerType)) return;
+        const trigger = this.triggers.get(resolved.triggerType);
+        if (!trigger) return;
+        try {
+            // A trigger-fired run's result must not vanish (2026-07-17 eval:
+            // a failing record-change flow produced zero output — the failure
+            // lived only in the run-history row). Condition-skipped runs stay
+            // quiet (execute() already debug-logs them — they are high-frequency).
+            //
+            // #6587 — `result.error` is the envelope field that carries a
+            // failing node's / driver's text VERBATIM (#5912 left it that way
+            // on purpose), so foreign newlines reach this message second-hand;
+            // it goes to the structured slot — the identical class as
+            // `bubbleToParent`'s envelope branch, on the fired-run path. See
+            // `forgetSuspendedRun`'s catch for the full mechanism (#6299).
+            //
+            // #4632 verdict: stays `error`, on its own reasoning rather than
+            // inertia. This is the fire-and-forget path: NO caller holds this
+            // result envelope, so after the failure the system looks normal
+            // from the outside — the triggering event was handled and nothing
+            // retries the run — while the flow's declared effects never
+            // landed; the only other trace is the passive run-history row.
+            // That stderr also survives the CLI's boot-quiet stdout window is
+            // stream mechanics, not the verdict.
+            //
+            // [ADR-0126 §7.2] The line states only what happened. Two kinds of
+            // `execute()` answer are not a failed run:
+            //   - `FLOW_DISABLED`: the flow was switched off after the trigger
+            //     took the event — an event in flight at the switch-off, or a
+            //     trigger whose `stop()` failed. The refusal IS the switch
+            //     working, so it is said at `info`, never as an `error` that
+            //     reads as a production failure. The enablement gate above
+            //     keeps a disabled flow from being armed at all, so this is the
+            //     residue, not the steady state.
+            //   - every other never-dispatched exit (a `code` or a missing
+            //     flow, and no `status`): no node ran, so the line claims no
+            //     run-history row. Only a run that dispatched and failed
+            //     carries `status: 'failed'` — the verdict that exit also wrote
+            //     to the run history.
+            const run = this.triggerRun(flowName);
+            trigger.start(resolved.binding, (ctx: AutomationContext) =>
+                run(ctx).then((result) => {
+                    if (result === undefined) return;
+                    if (result.success) return;
+                    if (result.code === 'FLOW_DISABLED') {
+                        this.logger().info(
+                            `Trigger '${resolved.triggerType}' fired flow '${flowName}', which is disabled — the ` +
+                                `run was refused before it started, nothing ran, and no run-history row records ` +
+                                `it. The refusal is in this record's meta.`,
+                            { error: result.error },
+                        );
+                        return;
+                    }
+                    this.logger().error(
+                        `Trigger-fired run of flow '${flowName}' failed (trigger '${resolved.triggerType}') — ` +
+                            `no caller holds this result and nothing retries the run; ` +
+                            (result.status === 'failed'
+                                ? `the terminal failure is recorded in the flow's run history, and the run's ` +
+                                  `failure envelope is in this record's meta.`
+                                : `it was refused before it dispatched, and the refusal envelope is in this ` +
+                                  `record's meta.`),
+                        undefined,
+                        { error: result.error ?? 'unknown error' },
+                    );
+                }),
+            );
+            this.boundFlowTriggers.set(flowName, resolved.triggerType);
+            this.logger().info(`Flow '${flowName}' bound to trigger '${resolved.triggerType}'`);
+        } catch (err) {
+            // #6499 — plugin-supplied thrown text (`FlowTrigger.start`) to the
+            // structured slot; see `forgetSuspendedRun`'s catch above for the
+            // full mechanism (#6299).
+            //
+            // #4632 verdict: FUNCTIONAL — stays `warn`: "a trigger is not
+            // armed" is the rule's own canonical `warn` example. The flow is
+            // visibly smaller than declared (its runs never appear), and the
+            // kernel:bootstrapped binding audit re-reports every unbound
+            // triggered flow.
+            this.logger().warn(
+                `Failed to bind flow '${flowName}' to trigger '${resolved.triggerType}' — the flow stays ` +
+                    `registered but will NOT fire on this trigger until the flow or the trigger is ` +
+                    `re-registered. The trigger's own failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+        }
+    }
+
+    /**
+     * [ADR-0150 D4, #31696] The run a trigger armed under `armedKey` fires:
+     * the slot it armed, at whatever key the slot holds now, never the bare
+     * name re-resolved. A slot whose key moved and whose old binding was
+     * released (an event the trigger took before the release landed) fires
+     * nothing (`undefined`): the binding under its new key fires it once. A
+     * slot of an unshared name runs through `AutomationEngine#execute`, as before.
+     *
+     * [ADR-0150 D3, #33748; seat ruling 6884403301, amendment 3] A slot whose
+     * package is disabled is not dispatched: no flow, no run, never another
+     * slot's. Asked when the trigger fires, not when it was armed: a runtime
+     * disable leaves the slot armed (a disable is reversible and moves no key,
+     * amendment 7), so the slot dispatches again the moment its package is
+     * enabled, with no re-arm. [#33905] The same for the slot of a name one
+     * package holds (ADR-0150 D3: a disabled package holds no name), which the
+     * re-sync of the disable withdraws on the normal path; a package-less slot
+     * is no package's, and runs as before.
+     */
+    private triggerRun(armedKey: string): (ctx: AutomationContext) => Promise<AutomationResult | undefined> {
+        const slot = this.flowSlots().slot(armedKey);
+        return async (ctx) => {
+            let key = slot ? this.flowSlots().keyOf(slot.name, slot.packageId) : armedKey;
+            if (key === undefined && !isSlotKeySpelling(armedKey)) return this.execute(armedKey, ctx);
+            if (key === undefined || (key !== armedKey && !this.boundFlowTriggers.has(armedKey))) {
+                this.logger().debug(`Trigger fired flow '${armedKey}' after it moved or left and was released: not run.`);
+                return undefined;
+            }
+            // [#33893] A lone slot left under its qualified key (its disabled
+            // co-holder since uninstalled) folds back here, and this run goes
+            // to where it lands.
+            if (slot && this.settleFlowName(slot.name)) key = this.flowKeyNow(key);
+            if (slot && slot.packageId !== null) {
+                const said = qualifiedFlowKey(slot.packageId, slot.name);
+                if (this.isDisabledHolderSlot(slot.name, slot.packageId)) {
+                    // Said once per slot while its package stays disabled, at
+                    // `info`: the skip IS the package switch working, and
+                    // nothing that claims to be persisted is lost.
+                    if (!this.disabledHolderDispatchSaid.has(said)) {
+                        this.disabledHolderDispatchSaid.add(said);
+                        this.logger().info(
+                            `Trigger fired flow '${slot.name}' of package '${slot.packageId}', which is disabled — `
+                                + 'the flow was not run, no other package\'s flow of the name was run in its place, '
+                                + 'and no run-history row records it. It runs on its trigger again once the package '
+                                + 'is enabled.',
+                            { flow: slot.name, package: slot.packageId, slot: key },
+                        );
+                    }
+                    return undefined;
+                }
+                this.disabledHolderDispatchSaid.delete(said);
+            }
+            if (!slot || !this.flowSlots().isShared(slot.name)) return this.execute(key, ctx);
+            // A trigger seeds `params.flowName` with the key it was armed
+            // under; the run reads its flow's name there, never a slot key.
+            const params = ctx.params as Record<string, unknown> | undefined;
+            const named = params?.flowName === armedKey && armedKey !== slot.name ? { ...ctx, params: { ...params, flowName: slot.name } } : ctx;
+            return this.executeKey(key, named, Date.now());
+        };
+    }
+
+    /** Unbind a flow from its trigger, if bound. */
+    deactivateFlowTrigger(flowName: string): void {
+        const boundType = this.boundFlowTriggers.get(flowName);
+        if (!boundType) return;
+        try {
+            this.triggers.get(boundType)?.stop(flowName);
+        } catch (err) {
+            // #6499 — plugin-supplied thrown text (`FlowTrigger.stop`) to the
+            // structured slot; see `forgetSuspendedRun`'s catch above for the
+            // full mechanism (#6299).
+            //
+            // #4632 verdict: FUNCTIONAL — stays `warn`, same consequence shape
+            // as `unregisterTrigger`'s stop above: the binding is dropped
+            // either way, and a subscription the trigger failed to tear down
+            // fires into execute()'s own disabled/unregistered-flow guards,
+            // visibly.
+            this.logger().warn(
+                `Trigger '${boundType}' stop('${flowName}') failed while unbinding the flow — the binding is ` +
+                    `dropped anyway; whatever the trigger armed for it may keep firing until the process ` +
+                    `restarts. The trigger's own failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+        }
+        this.boundFlowTriggers.delete(flowName);
+    }
+
+    /** `AutomationEngine#getActiveTriggerBindings`; the method's docblock there is its contract. */
+    getActiveTriggerBindings(): Array<{ flowName: string; triggerType: string }> {
+        return [...this.boundFlowTriggers].map(([flowName, triggerType]) => ({ flowName, triggerType }));
+    }
+
+    /** `AutomationEngine#getRegisteredTriggerTypes`; the method's docblock there is its contract. */
+    getRegisteredTriggerTypes(): string[] {
+        return [...this.triggers.keys()];
+    }
+
+    /** `AutomationEngine#getFlowRuntimeStates`; the method's docblock there is its contract. */
+    getFlowRuntimeStates(): FlowRuntimeStateRow[] {
+        // The body lives in ./flow-definitions.ts (#25222).
+        const host: ThisParameterType<typeof getFlowRuntimeStates> = {
+            flows: this.flows(),
+            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
+            flowShadowing: this.flowShadowing(),
+            describeUnboundReason: this.describeUnboundReason,
+            isFlowEnabled: this.isFlowEnabled,
+            boundFlowTriggers: this.boundFlowTriggers,
+            flowSlotName: this.flowSlotName,
+            flowSlotPackage: this.flowSlotPackage,
+        };
+        return getFlowRuntimeStates.call(host);
+    }
+
+    /** `AutomationEngine#listRecordUpdateStarts`; the method's docblock there is its contract. */
+    listRecordUpdateStarts(input: RecordUpdateStartsInput): RecordUpdateStart[] {
+        const host: RecordUpdateStartsHost = {
+            flows: this.flows(),
+            boundFlowTriggers: this.boundFlowTriggers,
+            isFlowEnabled: this.isFlowEnabled,
+            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
+            seedRunVariables: this.seedRunVariables,
+            evaluateCondition: this.evaluateCondition,
+            flowSlotName: this.flowSlotName,
+            subflowTargets: this.subflowTargets,
+        };
+        return listRecordUpdateStarts.call(host, input);
+    }
+
+    /** `AutomationEngine#registerConnector`; the method's docblock there is its contract. */
+    registerConnector(
+        def: Connector,
+        handlers: Record<string, ConnectorActionHandler>,
+        origin: ConnectorOrigin,
+        instance?: ConnectorInstanceOptions,
+    ): void {
+        // The body lives in ./plugin-extension-api.ts (#25222).
+        const host: ThisParameterType<typeof registerConnector> = {
+            assertSameOriginOrFree: (...a) => this.assertSameOriginOrFree(...a),
+            connectors: this.connectors,
+            logger: this.logger(),
+        };
+        registerConnector.call(host, def, handlers, origin, instance);
+    }
+
+    /** `AutomationEngine#registerDegradedConnector`; the method's docblock there is its contract. */
+    registerDegradedConnector(
+        def: Connector,
+        reason: string,
+        origin: ConnectorOrigin,
+        cause?: unknown,
+        hold?: ConnectorHold,
+        instance?: ConnectorInstanceOptions,
+    ): void {
+        // The body lives in ./plugin-extension-api.ts (#25222).
+        const host: ThisParameterType<typeof registerDegradedConnector> = {
+            assertSameOriginOrFree: (...a) => this.assertSameOriginOrFree(...a),
+            connectors: this.connectors,
+            logger: this.logger(),
+        };
+        registerDegradedConnector.call(host, def, reason, origin, cause, hold, instance);
+    }
+
+    /** Enforce the ADR-0097 §4 two-sources-of-truth rule; warn on same-origin replace. */
+    private assertSameOriginOrFree(name: string, origin: ConnectorOrigin, packageId?: string | null, soleOfName?: boolean): void {
+        // The body lives in ./plugin-extension-api.ts (#25222).
+        const host: ThisParameterType<typeof assertSameOriginOrFree> = {
+            connectors: this.connectors,
+            logger: this.logger(),
+        };
+        assertSameOriginOrFree.call(host, name, origin, packageId ?? null, soleOfName ?? false);
+    }
+
+    /** `AutomationEngine#unregisterConnector`; the method's docblock there is its contract. */
+    unregisterConnector(name: string, packageId?: string | null): void {
+        // The body lives in ./plugin-extension-api.ts (#25222).
+        const host: ThisParameterType<typeof unregisterConnector> = {
+            connectors: this.connectors,
+            logger: this.logger(),
+        };
+        unregisterConnector.call(host, name, packageId);
+    }
+
+    /**
+     * [#31699] The registered instance `packageId` addresses: exactly that
+     * package's instance of `name` (`null`: the one of no package), or, with
+     * `packageId` absent, the one instance of the name, `undefined` when there
+     * are two (never one of them, ADR-0150 red line 2).
+     */
+    private connectorInstance(name: string, packageId?: string | null): RegisteredConnector | undefined {
+        return packageId === undefined ? this.connectors.sole(name)?.registered : this.connectors.get(name, packageId);
+    }
+
+    /** `AutomationEngine#resolveConnectorAction`; the method's docblock there is its contract. */
+    resolveConnectorAction(connectorId: string, actionId: string, packageId?: string | null): ConnectorActionHandler | undefined {
+        return this.connectorInstance(connectorId, packageId)?.handlers[actionId];
+    }
+
+    /** `AutomationEngine#resolveConnectorActionInputSchema`; the method's docblock there is its contract. */
+    resolveConnectorActionInputSchema(connectorId: string, actionId: string, packageId?: string | null): unknown {
+        return this.connectorInstance(connectorId, packageId)?.def.actions?.find((a) => a.key === actionId)?.inputSchema;
+    }
+
+    /** `AutomationEngine#resolveConnectorActionEffect`; the method's docblock there is its contract. */
+    resolveConnectorActionEffect(connectorId: string, actionId: string, packageId?: string | null): ConnectorActionEffect | undefined {
+        return this.connectorInstance(connectorId, packageId)?.def.actions?.find((a) => a.key === actionId)?.effect;
+    }
+
+    /** `AutomationEngine#organizationLocale`; the method's docblock there is its contract. */
+    async organizationLocale(context: AutomationContext): Promise<string | undefined> {
+        const resolver = this.organizationLocaleResolver();
+        if (!resolver) return undefined;
+        const locale = await resolver(context?.tenantId);
+        return typeof locale === 'string' && locale.trim() !== '' ? locale.trim() : undefined;
+    }
+
+    /** `AutomationEngine#getRegisteredConnectors`; the method's docblock there is its contract. */
+    getRegisteredConnectors(): string[] {
+        return this.connectors.names();
+    }
+
+    /** `AutomationEngine#getConnectorOrigin`; the method's docblock there is its contract. */
+    getConnectorOrigin(name: string, packageId?: string | null): ConnectorOrigin | undefined {
+        return this.connectorInstance(name, packageId)?.origin;
+    }
+
+    /** `AutomationEngine#getConnectorDegradedReason`; the method's docblock there is its contract. */
+    getConnectorDegradedReason(name: string, packageId?: string | null): string | undefined {
+        const reg = this.connectorInstance(name, packageId);
+        return reg?.state === 'degraded' ? (reg.degradedReason ?? 'upstream unavailable') : undefined;
+    }
+
+    /** `AutomationEngine#getConnectorDegradedHold`; the method's docblock there is its contract. */
+    getConnectorDegradedHold(name: string, packageId?: string | null): ConnectorHold | undefined {
+        const reg = this.connectorInstance(name, packageId);
+        return reg?.state === 'degraded' ? reg.degradedHold : undefined;
+    }
+
+    /** `AutomationEngine#registerConnectorProvider`; the method's docblock there is its contract. */
+    registerConnectorProvider(
+        providerKey: string,
+        factory: ConnectorProviderFactory,
+        options?: { readonly credentialHandle?: boolean },
+    ): void {
+        // The body lives in ./flow-definitions.ts (#25222).
+        const host: ThisParameterType<typeof registerConnectorProvider> = {
+            connectorProviders: this.connectorProviders,
+            logger: this.logger(),
+        };
+        registerConnectorProvider.call(host, providerKey, factory);
+        if (options?.credentialHandle === true) this.credentialHandleProviders.add(providerKey);
+        else this.credentialHandleProviders.delete(providerKey);
+    }
+
+    /** `AutomationEngine#providerAppliesCredentialHandle`; the method's docblock there is its contract. */
+    providerAppliesCredentialHandle(providerKey: string): boolean {
+        return this.credentialHandleProviders.has(providerKey);
+    }
+
+    /** `AutomationEngine#unregisterConnectorProvider`; the method's docblock there is its contract. */
+    unregisterConnectorProvider(providerKey: string): void {
+        // The body lives in ./flow-definitions.ts (#25222).
+        const host: ThisParameterType<typeof unregisterConnectorProvider> = {
+            connectorProviders: this.connectorProviders,
+            logger: this.logger(),
+        };
+        unregisterConnectorProvider.call(host, providerKey);
+        this.credentialHandleProviders.delete(providerKey);
+    }
+
+    /** `AutomationEngine#getConnectorProvider`; the method's docblock there is its contract. */
+    getConnectorProvider(providerKey: string): ConnectorProviderFactory | undefined {
+        return this.connectorProviders.get(providerKey);
+    }
+
+    /** `AutomationEngine#getRegisteredConnectorProviders`; the method's docblock there is its contract. */
+    getRegisteredConnectorProviders(): string[] {
+        return [...this.connectorProviders.keys()];
+    }
+
+    /** `AutomationEngine#getConnectorDescriptors`; the method's docblock there is its contract. */
+    getConnectorDescriptors(): ConnectorDescriptor[] {
+        return this.connectors.entries().map(({ packageId, registered: { def, origin, state, degradedReason } }) => ({
+            name: def.name,
+            // [ADR-0150 D9, #31699] two packages' instances of one name are two
+            // descriptors: the package tells them apart.
+            ...(packageId === null ? {} : { packageId }),
+            label: def.label,
+            type: def.type,
+            description: def.description,
+            icon: def.icon,
+            origin,
+            state,
+            degradedReason,
+            actions: (def.actions ?? []).map((a) => ({
+                key: a.key,
+                label: a.label,
+                description: a.description,
+                inputSchema: a.inputSchema,
+                outputSchema: a.outputSchema,
+                // #4395 — the declared upstream effect travels to the designer
+                // too, not only to the executor: `GET /connectors` is where a
+                // flow author picks the action, and "this one writes" is a fact
+                // about the pick.
+                effect: a.effect,
+            })),
+        }));
     }
 }
