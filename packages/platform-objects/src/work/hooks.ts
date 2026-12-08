@@ -269,7 +269,7 @@ export function taskAssigneeToNotify(
  * fails the write: the task is saved, and a send the deployment cannot make
  * is reported once per failure as a `warn`.
  */
-export async function notifyTaskAssignee(
+async function notifyTaskAssignee(
   messaging: TaskAssignedMessaging | undefined,
   input: { taskId: string; taskTitle: string; assigneeId: string; actorId: string | null; organizationId: string | null },
   logger?: WorkHookLogger,

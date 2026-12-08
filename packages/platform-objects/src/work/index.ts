@@ -12,8 +12,6 @@ export {
   stampTaskCompletion,
   stampNoteHeading,
   firstLineOf,
-  taskAssigneeToNotify,
-  notifyTaskAssignee,
   TASK_ASSIGNED_NOTIFICATION_TOPIC,
   TASK_ASSIGNED_NOTIFICATION_TEXT,
   TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR,

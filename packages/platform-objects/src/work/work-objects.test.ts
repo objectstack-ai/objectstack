@@ -14,11 +14,11 @@ import {
   stampTaskCompletion,
   stampNoteHeading,
   firstLineOf,
-  taskAssigneeToNotify,
   TASK_ASSIGNED_NOTIFICATION_TOPIC,
   TASK_ASSIGNED_NOTIFICATION_TEXT,
   TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR,
 } from './index.js';
+import { taskAssigneeToNotify } from './hooks.js';
 
 const NOW = '2026-11-24T12:00:00.000Z';
 const now = () => NOW;
