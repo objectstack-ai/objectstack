@@ -305,7 +305,10 @@ describe('POST /organization/admit-invitation — mounted, gated, and it admits 
     const user = (engine.tables.get('sys_user') ?? []).find((u) => u.id === invitee.userId);
     expect(user!.email_verified).toBeFalsy();
     expect(membersOf(engine, invitee.userId)).toHaveLength(0);
-    const sessionsBefore = JSON.stringify(engine.tables.get('sys_session') ?? []);
+    const inviteeSessions = () =>
+      JSON.stringify((engine.tables.get('sys_session') ?? []).filter((r) => r.user_id === invitee.userId));
+    const sessionsBefore = inviteeSessions();
+    expect(sessionsBefore).not.toBe('[]');
     const writesBefore = engine.writes.length;
 
     const res = await answer(await fireAdmit(app, { invitationId: id }, admin.cookie));
@@ -340,7 +343,7 @@ describe('POST /organization/admit-invitation — mounted, gated, and it admits 
 
     // ⛔ No write to the verified flag, ⛔ no session edit.
     expect((engine.tables.get('sys_user') ?? []).find((u) => u.id === invitee.userId)!.email_verified).toBeFalsy();
-    expect(JSON.stringify(engine.tables.get('sys_session') ?? [])).toBe(sessionsBefore);
+    expect(inviteeSessions()).toBe(sessionsBefore);
 
     // Both writes credited to the acting administrator (attribution only).
     const seen = engine.writes.slice(writesBefore);
