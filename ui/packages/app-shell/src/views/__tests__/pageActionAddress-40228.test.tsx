@@ -183,6 +183,27 @@ describe('page action address — the request belongs to the address', () => {
   });
 });
 
+describe('page action address — a replace keeps the request only while the address carries it', () => {
+  it('an unanswered request is not answered after a replace to an address that names nothing', async () => {
+    renderAt(['/page/a?runAction=x'], (page) => (page === 'b' ? [button('x')] : [button('other')]));
+    await settle();
+    act(() => navigateRef!('/page/b', { replace: true }));
+    await waitFor(() => expect(locationText()).toBe('/page/b'));
+    await settle();
+    expect(collect).not.toHaveBeenCalled();
+  });
+
+  it('a name a replace introduces never opens and is never stripped', async () => {
+    renderAt(['/page/a'], [button('x')]);
+    await settle();
+    act(() => navigateRef!('/page/a?runAction=x', { replace: true }));
+    await waitFor(() => expect(locationText()).toBe('/page/a?runAction=x'));
+    await settle();
+    expect(collect).not.toHaveBeenCalled();
+    expect(locationText()).toBe('/page/a?runAction=x');
+  });
+});
+
 describe('page action address — opens nothing', () => {
   it.each([
     ['an unknown name', [button('create_organization')], '?runAction=delete_everything'],
@@ -221,6 +242,14 @@ describe('page action address — opens nothing', () => {
     // The button itself still runs when pressed.
     act(() => screen.getByRole('button', { name: 'Button sync_now' }).click());
     await waitFor(() => expect(apiRun).toHaveBeenCalledTimes(1));
+  });
+
+  it('a confirmation whose locale map resolves to empty text asks nothing, so it answers nothing', async () => {
+    renderAt(['/page/a?runAction=archive'], [button('archive', { action: { params: undefined, confirmText: { en: '' } } })]);
+    await settle();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(apiRun).not.toHaveBeenCalled();
+    expect(locationText()).toBe('/page/a?runAction=archive');
   });
 
   it('a page address without the key opens nothing', async () => {

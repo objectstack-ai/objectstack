@@ -433,7 +433,12 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
   // A page address naming this button's action opens its param dialog or its
   // confirmation once; it never runs an action that would not ask first
   // (objectstack#40228, `page-action-address.ts`).
-  useAddressedPageAction(declaredAction, !!declaredAction && !props.disabled, handleClick);
+  // Judged on the localized action, the one `handleClick` hands to `execute`.
+  const localizedAction = React.useMemo(
+    () => (declaredAction ? (localizeActionTexts(undefined, declaredAction) as ActionDef) : undefined),
+    [declaredAction, localizeActionTexts],
+  );
+  useAddressedPageAction(localizedAction, !!declaredAction && !props.disabled, handleClick);
 
   return (
     <Button

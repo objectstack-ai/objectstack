@@ -25,7 +25,9 @@
  * was claimed is ever stripped. A name no drawn button claims stays in the
  * address and opens nothing; it stays live until the next navigation that is
  * not a replace, so a button drawn later on the same address (a predicate
- * that settles late) can still answer it.
+ * that settles late) can still answer it, but only while the address still
+ * carries its name. A name a replace introduces is no request: it never
+ * opens and is never stripped.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -73,8 +75,13 @@ export function usePageActionAddress(): PageActionAddress {
   // The synchronous once-guard: two buttons answering in one commit both call
   // `claim` before either state update lands.
   const claimedIds = useRef(new Set<string>());
-  const requestRef = useRef(current.request);
-  requestRef.current = current.request;
+  // A kept request answers only while the address still carries its name: a
+  // replace to an address that names nothing (or another name) leaves it
+  // standing but unanswerable, and a name a replace introduces is no request.
+  const carried = requestedIn(location.search);
+  const answerable = current.request && current.request.name === carried ? current.request : null;
+  const requestRef = useRef(answerable);
+  requestRef.current = answerable;
 
   const claim = useCallback((id: string, name: string) => {
     const request = requestRef.current;
@@ -103,7 +110,7 @@ export function usePageActionAddress(): PageActionAddress {
     );
   }, [claimedId, claimedName, liveId, location.pathname, location.search, location.hash, location.state, navigate]);
 
-  const open = current.request && current.request.id !== claimedId ? current.request : null;
+  const open = answerable && answerable.id !== claimedId ? answerable : null;
   const openId = open?.id;
   const openName = open?.name;
   return useMemo(

@@ -20,12 +20,16 @@
  *
  * ## The address opens, it never runs
  *
- * Only an action that puts a dialog in front of the person answers: one that
- * declares a non-empty `params` list or a `confirmText`. An action with
- * neither would run the moment the page drew, with nobody having pressed
+ * Only an action that puts a dialog in front of the person answers, judged by
+ * the runner's own test (`asksBeforeRunning` in `@object-ui/core`, the one
+ * `execute` applies) on the LOCALIZED action the button hands to `execute`:
+ * a param dialog, or a confirmation with text (a locale map that resolves to
+ * empty text asks nothing, so it does not answer). An action that asks
+ * nothing would run the moment the page drew, with nobody having pressed
  * anything, so it does not answer: nothing opens and the address is left as
  * it was. The person still confirms or fills in the dialog, and cancelling it
- * runs nothing.
+ * runs nothing. The param half needs a param-collection handler on the
+ * surface; the console's page route provides one through its action runtime.
  *
  * ## What else never answers
  *
@@ -45,6 +49,7 @@
  */
 
 import { createContext, useContext, useEffect } from 'react';
+import { asksBeforeRunning, type ActionDef } from '@object-ui/core';
 
 /** One request an address carried: `id` tells two requests for the same name apart. */
 export interface PageActionRequest {
@@ -67,38 +72,19 @@ export interface PageActionAddress {
 /** Provided by a page route; absent everywhere else, where no address opens a button. */
 export const PageActionAddressContext = createContext<PageActionAddress | null>(null);
 
-/** The fields of an inline action this module reads. */
-export interface AddressableAction {
-  name?: unknown;
-  params?: unknown;
-  confirmText?: unknown;
-}
-
-/**
- * Does running `action` put a dialog in front of the person first? A non-empty
- * `params` list (the param dialog) or a declared `confirmText` (the
- * confirmation). Only such an action answers an address.
- */
-export function opensBeforeRunning(action: AddressableAction | undefined): boolean {
-  if (!action) return false;
-  if (Array.isArray(action.params) && action.params.length > 0) return true;
-  const confirm = action.confirmText;
-  if (typeof confirm === 'string') return confirm.trim() !== '';
-  return confirm !== null && typeof confirm === 'object' && Object.keys(confirm).length > 0;
-}
-
 /**
  * Open `run` once per request when the page's address names `action` and the
  * button is enabled. A no-op outside a page route, for an unnamed action, for
- * an action that would run without a dialog ({@link opensBeforeRunning}), and
- * for every name the address does not carry.
+ * an action that would run without a dialog (`asksBeforeRunning`), and for
+ * every name the address does not carry.
  *
- * @param action  The button's declared inline action.
+ * @param action  The button's inline action as it is handed to `execute`:
+ *                localized, so the gate judges what the runner judges.
  * @param enabled `false` while the button is disabled.
  * @param run     The button's click path; may change identity on every render.
  */
 export function useAddressedPageAction(
-  action: AddressableAction | undefined,
+  action: ActionDef | undefined,
   enabled: boolean,
   run: () => void | Promise<void>,
 ): void {
@@ -106,7 +92,7 @@ export function useAddressedPageAction(
   const name = typeof action?.name === 'string' && action.name !== '' ? action.name : undefined;
   const requestId = address?.request?.id;
   const asked =
-    enabled && name !== undefined && address?.request?.name === name && opensBeforeRunning(action);
+    enabled && name !== undefined && address?.request?.name === name && !!action && asksBeforeRunning(action);
   useEffect(() => {
     // `claim` is the once-guard, per request: a re-run of this effect (a new
     // `run`, a strict-mode double effect) asks again and is answered `false`.

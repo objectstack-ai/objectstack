@@ -566,8 +566,8 @@ not open it again.
 The rules:
 
 - **The address opens, it never runs.** Only an action that declares a non-empty `params` list
-  or a `confirmText` answers. An action with neither would run with nobody pressing anything, so
-  it answers nothing.
+  or a `confirmText` with text in the reader's language answers. An action that asks nothing
+  would run with nobody pressing anything, so it answers nothing.
 - **Only the page's own buttons.** The `element:button` inline actions of the page; not
   `action:button` references, and not actions declared on an object (list toolbars, record
   headers). An object list has its own deep link: the nav entry's
@@ -579,8 +579,9 @@ The rules:
   keeps a button from someone not allowed to use it) and a `disabled` one. An object list, by
   contrast, tells the person when its named action is hidden there.
 - **An unanswered name stays in the address** until the next navigation that is not a replace,
-  so a button drawn a moment later on the same address can still answer it. Each new address
-  carries its own request.
+  so a button drawn a moment later on the same address can still answer it, while the address
+  still carries the name. Each new address carries its own request; a name that only a replace
+  (an in-place address rewrite) put there never opens and is never removed.
 
 A host that serves its own organizations page names its create-organization button's inline
 action `create_organization`: on such a host the console sends an old
