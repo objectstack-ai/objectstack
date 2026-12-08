@@ -497,7 +497,8 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     const grant = (id: string, userId: string, set: string) =>
       (ql as unknown as { getDriver(o: string): { create(o: string, r: unknown): Promise<unknown> } })
         .getDriver('sys_user_permission_set')
-        .create('sys_user_permission_set', { id, user_id: userId, permission_set: set, organization_id: ORG });
+        .create('sys_user_permission_set', { id, user_id: userId, permission_set: set, organization_id: ORG })
+        .catch(() => undefined);
     await grant('ups_mah_holder', MODIFY_ALL, ADMIN.name);
     await grant('ups_mah_editor', EDITOR, REP.name);
     const outcomes: Outcome[] = [];
@@ -514,44 +515,86 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     expect(outcomes[1].kind).toBe('refused');
   });
 
-  // A `controlled_by_parent` detail keeps the answer its master gate gave: an
-  // `edit` share on the master gives the holder no write of its details.
-  describe('a controlled_by_parent detail of a master the holder holds an edit share on: unchanged, every write refused', () => {
-    const sharedMaster = async () => {
-      const master = await basisRow(SECRET, 'edit share', MODIFY_ALL);
+  // A `controlled_by_parent` detail is written by whoever may edit its master
+  // (ADR-0055): an `edit` share on the master or the master's queue lets the
+  // holder write its details exactly as it lets a member with that share.
+  describe('a controlled_by_parent detail: the holder writes it as a member with the same basis on the master', () => {
+    const BASES = [
+      ['edit share', EDITOR, 'landed'],
+      ['queue', QUEUER, 'landed'],
+      ['read share', READER, 'refused'],
+      ['none', CREATOR, 'refused'],
+    ] as const;
+    const detailOf = async (basis: (typeof BASES)[number][0], recipient: string) => {
+      const master = await basisRow(SECRET, basis, recipient);
       const line = `line_${++seq}`;
       await ql.insert(LINE, { id: line, name: line, master }, SYS);
       return { master, line };
     };
-    it('insert, one row and a batch: refused, nothing written', async () => {
-      const { master } = await sharedMaster();
-      const one = `line_${++seq}`;
-      const two = `line_${++seq}`;
-      expect((await outcomeOf(ql.insert(LINE, { id: one, name: one, master }, { context: holder() } as never))).kind).toBe('refused');
-      expect((await outcomeOf(ql.insert(LINE, [{ id: two, name: two, master }], { context: holder() } as never))).kind).toBe('refused');
-      expect(await exists(LINE, one)).toBe(false);
-      expect(await exists(LINE, two)).toBe(false);
-    });
-    for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
-      it(`update ${how}: the row stays`, async () => {
-        const { line } = await sharedMaster();
-        const out = await write(LINE, line, { name: 'by holder' }, holder());
-        if (how === 'by id') expect(out.kind).toBe('refused');
-        expect(await nameOf(LINE, line)).toBe(line);
-      });
+    for (const [basis, plain, expected] of BASES) {
+      const actors = [['the member', plain, () => member(plain, REP.name)], ['the holder', MODIFY_ALL, holder]] as const;
+      for (const [who, recipient, ctx] of actors) {
+        it(`${basis} on the master, ${who}: insert, one row and a batch: ${expected}`, async () => {
+          const { master } = await detailOf(basis, recipient);
+          const one = `line_${++seq}`;
+          const two = `line_${++seq}`;
+          expect((await outcomeOf(ql.insert(LINE, { id: one, name: one, master }, { context: ctx() } as never))).kind).toBe(expected);
+          expect((await outcomeOf(ql.insert(LINE, [{ id: two, name: two, master }], { context: ctx() } as never))).kind).toBe(expected);
+          expect(await exists(LINE, one)).toBe(expected === 'landed');
+          expect(await exists(LINE, two)).toBe(expected === 'landed');
+        });
+        for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
+          it(`${basis} on the master, ${who}: update ${how}: ${expected}`, async () => {
+            const { line } = await detailOf(basis, recipient);
+            const out = await write(LINE, line, { name: 'written' }, ctx());
+            if (how === 'by id' || expected === 'landed') expect(out.kind).toBe(expected);
+            expect(await nameOf(LINE, line)).toBe(expected === 'landed' ? 'written' : line);
+          });
+        }
+        for (const [how, del] of [['by id', deleteById], ['by filter', deleteByFilter]] as const) {
+          it(`${basis} on the master, ${who}: delete ${how}: ${expected}`, async () => {
+            const { line } = await detailOf(basis, recipient);
+            const out = await del(LINE, line, ctx());
+            if (how === 'by id' || expected === 'landed') expect(out.kind).toBe(expected);
+            expect(await exists(LINE, line)).toBe(expected !== 'landed');
+          });
+        }
+        it(`${basis} on the master, ${who}: security/explain answers ${expected === 'landed'} for edit`, async () => {
+          const { line } = await detailOf(basis, recipient);
+          expect(await explainOf(LINE, 'update', line, ctx())).toBe(expected === 'landed');
+        });
+      }
     }
-    for (const [how, del] of [['by id', deleteById], ['by filter', deleteByFilter]] as const) {
-      it(`delete ${how}: the row stays`, async () => {
-        const { line } = await sharedMaster();
-        const out = await del(LINE, line, holder());
-        if (how === 'by id') expect(out.kind).toBe('refused');
-        expect(await exists(LINE, line)).toBe(true);
-      });
+  });
+
+  // A delegated write of a detail, made for a holder with an `edit` share on
+  // the master, gains nothing through the master gate: it gets the answer
+  // the same write made for a member with that share gets.
+  it('a delegated detail write made for a holder with an edit share on the master gets the answer one made for a member with it gets', async () => {
+    const grant = (id: string, userId: string, set: string) =>
+      (ql as unknown as { getDriver(o: string): { create(o: string, r: unknown): Promise<unknown> } })
+        .getDriver('sys_user_permission_set')
+        .create('sys_user_permission_set', { id, user_id: userId, permission_set: set, organization_id: ORG })
+        .catch(() => undefined);
+    await grant('ups_mah_holder', MODIFY_ALL, ADMIN.name);
+    await grant('ups_mah_editor', EDITOR, REP.name);
+    const answers: Outcome[][] = [];
+    for (const delegator of [EDITOR, MODIFY_ALL]) {
+      const master = await basisRow(SECRET, 'edit share', delegator);
+      const line = `line_${++seq}`;
+      await ql.insert(LINE, { id: line, name: line, master }, SYS);
+      const context = { ...member(ORG_DEPTH, WIDE.name), onBehalfOf: { userId: delegator } };
+      const inserted = `line_${++seq}`;
+      answers.push([
+        await updateById(LINE, line, { name: 'delegated' }, context),
+        await outcomeOf(ql.insert(LINE, { id: inserted, name: inserted, master }, { context } as never)),
+        await deleteById(LINE, line, context),
+      ]);
+      expect(await nameOf(LINE, line), `for ${delegator}: the detail stays`).toBe(line);
+      expect(await exists(LINE, inserted), `for ${delegator}: nothing inserted`).toBe(false);
     }
-    it('security/explain: the holder may not edit the detail', async () => {
-      const { line } = await sharedMaster();
-      expect(await explainOf(LINE, 'update', line, holder())).toBe(false);
-    });
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[1].every((a) => a.kind === 'refused')).toBe(true);
   });
 
   it('by filter, one predicate update: the shared row, the queued row and the owned row move, a row with no basis stays', async () => {
