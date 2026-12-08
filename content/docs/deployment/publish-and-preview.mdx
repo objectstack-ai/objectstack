@@ -249,7 +249,7 @@ themselves, with two exceptions the install performs once, at the install:
   `updated_at`. The answer's `advisories` reports each field:
   `stored-expression-filled` with the rows written, or
   `stored-expression-fill-incomplete` naming what is left and the command that
-  fills it. A version that changes no stored computed field, an install that is
+  fills it; `os package install` prints each one with its hint. A version that changes no stored computed field, an install that is
   refused, and a fresh install whose tables are new write no row and report
   nothing.
 
@@ -257,8 +257,9 @@ So turning a `formula` field into a stored one is safe to ship in a package
 version: the rows a tenant already holds read the computed value as soon as the
 install answers. A boot or a restart never fills: a definition changed in the
 repository and booted, rather than installed, leaves existing rows `NULL` (or
-holding the old expression's value) until each is next written, and the boot
-log names the field.
+holding the old expression's value) until each is next written. The boot log
+names the field only when the first rows it samples hold `NULL` there: rows
+still holding the old expression's value are not detected at boot.
 [`os migrate stored-expressions`](/docs/deployment/cli) fills those, and any
 row an install's fill could not write.
 
