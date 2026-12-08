@@ -136,10 +136,13 @@ composition, it is mirrored into the metadata store for Studio and discovery,
 and its name joins the resolution universe for `skill.tools[]` — so a skill
 naming it validates clean.
 
-When Phase 2 lands, a third-party tool record must carry a `binding`
-(`{ type: 'action' | 'flow', name }`) to the executable it refines. Handlers
-never live on the tool. Write the record as a *view* of something your app
-already executes, and it will still be one.
+Every authored tool record carries a `binding` to the action or flow it
+refines, and a record without one is refused at parse with the instruction to
+add one or delete the record: `{ type: 'action', objectName, name }` for an
+object-bound action (`objectName` omitted for a top-level action), or
+`{ type: 'flow', name }`. Nothing resolves a binding yet, so a bound record
+runs no more than an unbound one did. Handlers never live on the tool. Write
+the record as a *view* of something your app already executes.
 </Callout>
 
 ## The declaration shape
@@ -155,7 +158,8 @@ already executes, and it will still be one.
 | `description` | ✅ | The text the **model** reads to decide when to call the tool |
 | `parameters` | ✅ | JSON Schema for the tool input — the model generates arguments conforming to it |
 | `outputSchema` | optional | ⚠️ **Experimental, not enforced.** Nothing reads it on a tool record. To have a result validated, declare the schema as `ai.outputSchema` on the action instead — the cloud AI runtime checks the action's result against that one and withholds a result that does not conform |
-| `objectName` | optional | The object this tool operates on, when there is exactly one |
+| `binding` | ✅ | The action or flow the record refines: `{ type: 'action', objectName?, name, input? }` or `{ type: 'flow', name, input? }`. `input` maps an input of the target to a constant (a string, number, boolean or null), `{ param: '<parameter>' }` or `{ context: 'current_user' }` |
+| `objectName` | optional | The object the tool is shown against. On an `action` binding it must equal `binding.objectName` |
 | `protection` | optional | Package-author lock policy ([ADR-0010](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0010-metadata-protection-model.md)) |
 
 The shape is **strict**: an undeclared key is rejected at parse time, not
@@ -184,6 +188,13 @@ export const SummariseCaseTool = defineTool({
       length: { type: 'string', enum: ['short', 'detailed'] },
     },
     required: ['caseId'],
+  },
+  // The action this record refines, and where its inputs come from.
+  binding: {
+    type: 'action',
+    objectName: 'support_case',
+    name: 'summarise_case',
+    input: { length: { param: 'length' }, audience: 'handover' },
   },
 });
 
