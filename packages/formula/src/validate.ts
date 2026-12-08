@@ -954,6 +954,10 @@ function dateArmFault(arm: DateTextArm, ref: string | null, held: 'date' | 'text
  *
  * [#34662] `recordRoots` (flattened scope only) is the record-root pass's
  * typing of `record.<field>` / `previous.<field>` ({@link recordRootDateTextIssue}).
+ *
+ * [#38959] `throughEquality` (default `true`) is {@link firstDateTextVerdict}'s
+ * option: an equality between two types does not mask the arithmetic after it.
+ * The flow value envelope passes `false` and keeps the answer it gave before.
  */
 function dateTextIssue(
   source: string,
@@ -963,10 +967,11 @@ function dateTextIssue(
   flowArm: DateTextArm | null,
   dateOnlyFields: ReadonlySet<string>,
   recordRoots?: Readonly<Record<string, FieldCelType>>,
+  throughEquality = true,
 ): { issue: ExprValidationError; severity: 'error' | 'warning' } | null {
   const anyDate = [celFieldTypes, recordRoots].some((types) => types && Object.values(types).includes('timestamp'));
   if (role !== 'value' && !anyDate) return null;
-  const verdict = firstDateTextVerdict(source, celFieldTypes, scope, recordRoots);
+  const verdict = firstDateTextVerdict(source, celFieldTypes, scope, recordRoots, { throughEquality });
   // [#32595] A call the date text cannot take faults that typing too, so it is
   // asked only where the date-text check faulted on something but arithmetic.
   if (!verdict) return dateTextCallIssue(source, celFieldTypes, scope, flowArm, dateOnlyFields, recordRoots);
@@ -1168,9 +1173,14 @@ function flowValueEnvelopeDateTextIssue(
   // door (`writeDoor`), with a macro variable typed as its element: the
   // mismatch the earlier typing keeps on a macro over a date read is false,
   // and standing down on it passed a value that faults on every matching row.
-  if (firstTypeMismatch(source, celFieldTypes, 'record', undefined, { macroElements: writeDoor })) return null;
+  // [#38959] At both, with an equality still ending the check
+  // (`throughEquality: false`, here and in the date-text check below): a
+  // mismatch found only past one would stand this check down on a value it
+  // refuses today, and a date-text fault found only past one would refuse a
+  // value that registers today.
+  if (firstTypeMismatch(source, celFieldTypes, 'record', undefined, { macroElements: writeDoor, throughEquality: false })) return null;
   const dateOnly = new Set(Object.keys(fieldTypes).filter((name) => fieldTypes[name] === 'date'));
-  const found = dateTextIssue(source, celFieldTypes, 'record', 'value', 'value-run-may-fail', dateOnly);
+  const found = dateTextIssue(source, celFieldTypes, 'record', 'value', 'value-run-may-fail', dateOnly, undefined, false);
   return found && DATE_TEXT_FAMILY_RE.test(found.issue.code) ? found.issue : null;
 }
 

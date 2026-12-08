@@ -92,7 +92,12 @@
  * calendar meet the same refusal, word for word, so it tells a writer nothing
  * about any other organization. A create the hooks cannot read for (its row
  * names an organization other than the session's, or it has no organization
- * outside `single`) is refused the same way: write it under its organization.
+ * outside `single`, the shape of a seed load that pins no organization in an
+ * install with several) is refused on `calendar` with a reason of its own:
+ * the write's organization could not be determined, so name it on the record
+ * and write it under that organization. That cause depends only on the write,
+ * so the reason names no organization, code or id and tells nothing about
+ * any calendar.
  */
 
 import {
@@ -181,6 +186,8 @@ interface ReadScope {
   organizationId?: string | undefined;
   /** The create's row names an organization other than the session's. */
   elsewhere?: boolean;
+  /** A create the hooks make no read for: its organization could not be determined (see the module note). */
+  undetermined?: boolean;
 }
 
 /** May an elevated calendar read run in `organizationId`? Not without one, outside `single`. */
@@ -327,8 +334,8 @@ function updateReadOrganization(previous: Row, posture: TenancyPosture): ReadSco
 function insertReadOrganization(ctx: any, row: Row, posture: TenancyPosture): ReadScope {
   const organizationId = organizationOf(ctx?.session?.organizationId);
   const named = organizationOf(row.organization_id);
-  if (named !== undefined && named !== organizationId) return { read: false, elsewhere: true };
-  return mayReadIn(organizationId, posture) ? { read: true, organizationId } : { read: false };
+  if (named !== undefined && named !== organizationId) return { read: false, elsewhere: true, undetermined: true };
+  return mayReadIn(organizationId, posture) ? { read: true, organizationId } : { read: false, undetermined: true };
 }
 
 export interface WorkCalendarHookOptions {
@@ -419,6 +426,14 @@ function refuseOrganizationChange(object: string, data: Row, previous: Row): voi
 const CALENDAR_OF_OWN_ORGANIZATION = 'An exception date names a calendar of its own organization.';
 
 /**
+ * The fixed reason for an exception create the hooks cannot read for: its
+ * cause is the write alone, so it names no organization, code or id.
+ */
+const ORGANIZATION_UNDETERMINED =
+  'The organization of this exception date could not be determined, so the calendar it names cannot be checked. ' +
+  'Name the organization on the record, and write it while working in that organization.';
+
+/**
  * Refuse an exception whose `calendar` its own organization does not hold:
  * one read by id in `scope`'s organization (see the module note). A blank is
  * left to `required`.
@@ -427,6 +442,9 @@ async function refuseForeignCalendar(engine: WorkCalendarReadEngine, ctx: any, d
   if (!hasOwn(data, 'calendar')) return;
   const ref = data.calendar;
   if (ref === undefined || ref === null || ref === '') return;
+  if (scope.undetermined) {
+    refuse(WORK_CALENDAR_EXCEPTION_OBJECT, [{ field: 'calendar', code: 'invalid_value', message: ORGANIZATION_UNDETERMINED }]);
+  }
   if (scope.read && (typeof ref === 'string' || typeof ref === 'number')) {
     const held = (await engine.find(WORK_CALENDAR_OBJECT, {
       where: { id: String(ref) },

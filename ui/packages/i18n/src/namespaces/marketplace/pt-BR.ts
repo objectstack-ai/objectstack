@@ -34,7 +34,7 @@ const pt = {
       confirm: "Conceder",
       confirming: "Concedendo…",
       dismiss: "Dispensar",
-      confirmedToast: "\"{{set}}\" agora está concedido a {{anchor}}.",
+      confirmedToast: "\"{{set}}\" agora está concedido a todos os usuários autenticados (a posição Everyone).",
       dismissedToast: "Sugestão de \"{{set}}\" dispensada.",
       guestUnsupported: "Não é possível conceder aqui: os conjuntos da posição Guest não são derivados de sugestões aceitas.",
       acceptedState: "\"{{set}}\" foi aceito para todos os usuários autenticados (a posição Everyone).",

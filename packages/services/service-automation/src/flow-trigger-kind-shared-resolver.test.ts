@@ -4,8 +4,8 @@
  * [#14328] The engine's trigger KIND is spec's answer, not a second copy of the
  * chain.
  *
- * `AutomationEngine.resolveTriggerBinding` used to hand-keep the precedence that
- * decides which trigger a flow asks for — `record-*` token, array form,
+ * The engine's trigger binding (`ExtensionsModule#resolveTriggerBinding` today)
+ * used to hand-keep the precedence that decides which trigger a flow asks for — `record-*` token, array form,
  * `timeRelative`, `schedule` cadence / `type: 'schedule'`, `type: 'api'` /
  * `triggerType: 'api'` — in parallel with `@objectstack/spec`'s
  * `resolveFlowTriggerKind`, which `defineStack`'s trigger-capability refusal and

@@ -435,6 +435,7 @@ const fr = {
       genericBody: "Le texte propre de la notification",
       genericTopic: "Le sujet sous lequel elle a été envoyée",
       genericPayload: "Toute autre valeur envoyée par son sujet, par sa clé",
+      senderAvatar: "Dans un e-mail HTML, la photo de la personne qui a agi. Vide ailleurs, si personne n'a agi ou si sa photo ne convient pas, et pour un destinataire qui ne peut pas la voir.",
     },
     quietHours: {
       timeZone: "Fuseau horaire",
@@ -1578,6 +1579,7 @@ const fr = {
     viewAll: "Tout afficher",
     new: "Nouveau",
     add: "Ajouter",
+    addRefusedApiMethod: "Impossible de lier ici des enregistrements {{object}} existants : l'application n'autorise pas ce type de modification sur {{object}}. Demandez à votre administrateur si vous en avez besoin.",
     comments: "Commentaires",
     searchComments: "Rechercher des commentaires…",
     addCommentPlaceholder: "Ajouter un commentaire… (Ctrl+Entrée pour envoyer)",
@@ -2721,6 +2723,15 @@ const fr = {
       invalidFormat: "{{setting}} n’a pas un format valide.",
       invalidFormatHelp: "{{setting}} n’a pas un format valide. {{help}}",
       invalidFormatPick: "Choisissez une valeur dans la liste pour {{setting}}.",
+      logoUpload: 'Importer une image',
+      logoUploading: 'Importation…',
+      logoUploadHint: 'PNG, JPG, WebP ou SVG, 1 Mo au maximum.',
+      logoUploaded: 'Image importée. Enregistrez pour l’utiliser comme logo.',
+      logoRefusedType: 'Choisissez une image PNG, JPG, WebP ou SVG.',
+      logoRefusedSize: 'Le logo ne doit pas dépasser 1 Mo.',
+      logoRefusedContent: 'Le contenu de ce fichier ne correspond pas au type d’image indiqué par son nom. Choisissez une image PNG, JPG, WebP ou SVG.',
+      logoUploadFailed: 'L’image n’a pas pu être importée : {{error}}',
+      logoUploadIncomplete: 'L’importation n’a pas abouti, le logo n’a donc pas été modifié. Réessayez.',
     },
     firstRunChecklist: {
       title: "Préparez votre système",
@@ -3294,6 +3305,11 @@ const fr = {
         twoFactorLocked: "Trop de tentatives échouées. Votre compte est temporairement verrouillé. Réessayez plus tard.",
         managedPasswordSignIn: "Ce déploiement vous connecte via son fournisseur d'identité, aucun mot de passe ne peut donc être utilisé ici. Utilisez le bouton du fournisseur d'identité ci-dessus pour vous connecter.",
         managedPasswordReset: "Ce déploiement vous connecte via son fournisseur d'identité, aucun mot de passe n'est donc défini ni réinitialisé ici. Connectez-vous avec le bouton du fournisseur d'identité sur la page de connexion.",
+        invalidOrigin: "Ce système n'accepte pas la connexion depuis l'adresse à laquelle cette page a été ouverte. Ouvrez cette page à l'adresse {{url}} et réessayez.",
+        invalidOriginNoUrl: "Ce système n'accepte pas la connexion depuis l'adresse à laquelle cette page a été ouverte. Ouvrez-le à l'adresse fournie par votre administrateur et réessayez.",
+        accountDisabled: "Votre compte a été désactivé, vous ne pouvez donc pas vous connecter. Demandez à votre administrateur de le réactiver.",
+        passwordTooShort: "Ce mot de passe est plus court que la longueur minimale de ce système. Choisissez un mot de passe plus long ou demandez la longueur minimale à votre administrateur.",
+        passwordTooLong: "Ce mot de passe dépasse la longueur autorisée par ce système. Choisissez un mot de passe plus court.",
         invalidCredentials: "E-mail ou mot de passe invalide. Après plusieurs échecs, la connexion est suspendue pendant un moment. Mot de passe oublié ? Réinitialisez-le pour vous connecter immédiatement.",
         invalidCredentialsNoMail: 'E-mail ou mot de passe invalide. Après plusieurs échecs, la connexion est suspendue pendant un moment. Mot de passe oublié ? Demandez à votre administrateur de le réinitialiser.',
         emailNotVerified: "Veuillez vérifier votre adresse e-mail avant de vous connecter.",
@@ -3403,6 +3419,8 @@ const fr = {
         emailDomainNotAllowed: "Le domaine de cet e-mail n'est pas autorisé à s'inscrire ici. Utilisez l'e-mail de votre organisation ou demandez une invitation à un administrateur.",
         invitationSentTo: "Cette invitation a été envoyée à {{email}}. Inscrivez-vous avec cette adresse pour l'accepter.",
         invitationAddressOnly: "Cette invitation ne peut être acceptée qu'avec l'adresse à laquelle elle a été envoyée. Inscrivez-vous avec cette adresse.",
+        invalidOrigin: "Ce système n'accepte pas l'inscription depuis l'adresse à laquelle cette page a été ouverte. Ouvrez cette page à l'adresse {{url}} et réessayez.",
+        invalidOriginNoUrl: "Ce système n'accepte pas l'inscription depuis l'adresse à laquelle cette page a été ouverte. Ouvrez-le à l'adresse fournie par votre administrateur et réessayez.",
       },
       verifyInbox: {
         title: "Vérifiez votre boîte de réception",
@@ -3441,6 +3459,8 @@ const fr = {
       phoneSuccessDescription: "Votre mot de passe a été réinitialisé. Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.",
       noDeliveryTitle: "Aucun lien de réinitialisation ne peut être envoyé par e-mail ici",
       noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de réinitialisation du mot de passe ne peut donc vous parvenir. Demandez à un administrateur : il peut vous définir un nouveau mot de passe dans Configuration → Utilisateurs et organisation → Utilisateurs.",
+      noDeliveryAdminHint: "Vous êtes l'administrateur ? Sur l'ordinateur qui exécute le système, lancez :",
+      noDeliveryAdminCommand: "objectstack user set-password <votre e-mail>",
     },
     resetPassword: {
       title: "Définir un nouveau mot de passe",
@@ -3491,6 +3511,8 @@ const fr = {
       or: "Ou",
       // objectui#3546 slice three.
       resendUnavailable: "L'envoi d'e-mails n'est peut-être pas configuré pour ce système. Contactez le support si le problème persiste.",
+      noDeliveryTitle: "Aucun e-mail de vérification ne peut être envoyé ici",
+      noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de vérification ne peut donc vous parvenir. Demandez à un administrateur : il doit créer votre compte ou l'admettre.",
     },
     setup: {
       welcomeTitle: "Bienvenue sur ObjectStack",
@@ -4200,6 +4222,7 @@ const fr = {
       relativeMinutesAgo: "il y a {{count}}m",
       relativeHoursAgo: "il y a {{count}}h",
       relativeDaysAgo: "il y a {{count}}j",
+      changeJoiner: " ; ",
       viewAll: "Voir toute l'activité",
     },
     metadata: {

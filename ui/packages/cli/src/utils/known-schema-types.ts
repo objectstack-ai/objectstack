@@ -145,6 +145,7 @@ export const KNOWN_SCHEMA_TYPES: readonly string[] = [
   'field:html',
   'field:image',
   'field:json',
+  'field:locale-tag',
   'field:location',
   'field:lookup',
   'field:markdown',

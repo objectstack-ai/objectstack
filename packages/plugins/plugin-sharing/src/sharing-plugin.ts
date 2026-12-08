@@ -105,6 +105,7 @@ import {
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
 import { bindPrimaryBuHooks, backfillPrimaryBu } from './primary-bu-projection.js';
 import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
+import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
 import { bindRecordShareCascade } from './record-share-cascade.js';
 import { createDeclaredSharingRuleSource } from './declared-sharing-rules.js';
@@ -955,6 +956,18 @@ export class SharingServicePlugin implements Plugin {
         }
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: primary-bu projection not started', { error: err?.message });
+      }
+
+      // A business-unit parent change that would make a unit its own ancestor
+      // is refused (`business-unit-parent-cycle-guard.ts`). Bound here because
+      // this plugin registers `sys_business_unit`, so the guard is present
+      // wherever the table is, for every writer of it.
+      try {
+        if (typeof engine.registerHook === 'function' && typeof engine.unregisterHooksByPackage === 'function') {
+          bindBusinessUnitParentCycleGuard(engine as any);
+        }
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: business-unit parent-loop guard not bound', { error: err?.message });
       }
 
       // [#5103] Record delete ⇒ every share on that record is revoked, whatever

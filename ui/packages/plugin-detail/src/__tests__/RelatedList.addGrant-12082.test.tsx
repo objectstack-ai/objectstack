@@ -147,3 +147,37 @@ describe("a related list's Add existing reads relatedRowEdit when it re-parents 
     expect(!!queryAdd()).toBe(shown);
   });
 });
+
+/**
+ * objectstack#40378 — the pick is sent as ONE cross-object `POST /batch`, which
+ * the server gates as `bulk ∧ <the op>` on every object it writes. The grant
+ * rows above ask the op's half of the effective operation set; the `bulk`
+ * half is asked of the same object, from the same `/me/permissions` set.
+ */
+describe("a related list's Add existing asks the batch's bulk of the object it writes (objectstack#40378)", () => {
+  const WITHOUT_BULK = ['get', 'list', 'create', 'update', 'delete'];
+  const WITH_BULK = [...WITHOUT_BULK, 'bulk'];
+
+  it('junction link: an operation set serving create but not bulk on the junction withholds Add', async () => {
+    await mountList(answer({ [JUNCTION]: { ...SHAPE.full, apiOperations: WITHOUT_BULK } }), JUNCTION_ADD);
+    expect(queryAdd()).toBeNull();
+  });
+
+  it('re-parent: an operation set serving update but not bulk on the picked object withholds Add', async () => {
+    await mountList(answer({ [JUNCTION]: SHAPE.full, [CHILD]: { ...SHAPE.full, apiOperations: WITHOUT_BULK } }), REPARENT_ADD);
+    expect(queryAdd()).toBeNull();
+  });
+
+  it("re-parent: bulk refused on an object the write does not touch leaves Add offered", async () => {
+    await mountList(answer({ [JUNCTION]: { ...SHAPE.full, apiOperations: WITHOUT_BULK }, [CHILD]: SHAPE.full }), REPARENT_ADD);
+    expect(queryAdd()).not.toBeNull();
+  });
+
+  it.each([
+    ['junction link', JUNCTION_ADD, { [JUNCTION]: { ...SHAPE.full, apiOperations: WITH_BULK } }],
+    ['re-parent', REPARENT_ADD, { [JUNCTION]: SHAPE.full, [CHILD]: { ...SHAPE.full, apiOperations: WITH_BULK } }],
+  ] as const)('CONTROL — %s: an operation set that serves bulk keeps Add offered', async (_l, add, objects) => {
+    await mountList(answer(objects as Record<string, Record<string, unknown>>), add);
+    expect(queryAdd()).not.toBeNull();
+  });
+});
