@@ -48,7 +48,9 @@ export const skillForm = defineMetadataForm({
           // the item schema's `.meta({ title })`.
           fields: [
             { field: 'object', label: 'Object', widget: 'ref:object' },
-            { field: 'fields', label: 'Text Fields', widget: 'field-multi', dependsOn: 'object' },
+            // Typed, not picked: a field picker draws the form's one bound object,
+            // never a row's.
+            { field: 'fields', label: 'Text Fields', widget: 'string-tags' },
           ],
         },
       ],
