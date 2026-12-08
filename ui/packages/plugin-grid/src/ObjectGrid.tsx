@@ -128,6 +128,7 @@ import {
 import { useObjectGridRowHeightSync } from './objectGridRowHeight';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
+import { phoneCardHostTitleKey, phoneCardPartIsNumeric, PhoneCardSubtitle } from './objectGridPhoneCardFace';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
@@ -299,6 +300,13 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * table keeps its columns. A HOST prop, never authored metadata.
    */
   cardFields?: readonly string[];
+  /**
+   * [objectstack#40193] The field the phone card is titled by in place of the
+   * object's declared name field (a related list whose child names itself
+   * after the page's own record). A field the object does not have is
+   * ignored. Only the card reads it. A HOST prop, never authored metadata.
+   */
+  cardTitleField?: string;
   /**
    * [objectstack#35702] The host's own wording of the record count that leads
    * the footer row (the list's 「42 records」, plural forms included). Absent ⇒
@@ -1019,6 +1027,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   residentSummaryRow,
   cardFace: hostCardFace,
   cardFields: hostCardFields,
+  cardTitleField: hostCardTitleField,
   rowActionsPlacement: hostRowActionsPlacement,
   summaryRowLead,
   onColumnSummaryPick,
@@ -4478,8 +4487,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // keeps the first shown column as its title.
     const declaredName = declaredNameField(objectSchema);
     const nameFieldKey = typeof declaredName === 'string' && declaredName !== '' ? declaredName : undefined;
-    const titleCol = nameFieldKey !== undefined ? colMap.get(nameFieldKey) : displayColumns[0];
-    const titleKey = titleCol?.accessorKey ?? nameFieldKey;
+    // objectstack#40193 — a host's `cardTitleField` titles the card instead.
+    const hostTitleKey = phoneCardHostTitleKey(hostCardTitleField, colMap, objectFields);
+    const titleCol = hostTitleKey !== undefined
+      ? colMap.get(hostTitleKey)
+      : nameFieldKey !== undefined ? colMap.get(nameFieldKey) : displayColumns[0];
+    const titleKey = hostTitleKey ?? titleCol?.accessorKey ?? nameFieldKey;
     // The body never repeats the title: it is every shown column but the one
     // that titles the card, so a first column the name field displaced (the
     // Owner above) reads as an ordinary body row.
@@ -4495,7 +4508,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // reads with; a read through a lookup (`record.account.name`) names the
     // lookup, so the lookup's column is skipped too. A name field that is not
     // a formula reads nothing here.
-    const nameFieldDef = nameFieldKey !== undefined ? objectFields?.[nameFieldKey] : undefined;
+    const nameFieldDef = nameFieldKey !== undefined && hostTitleKey === undefined ? objectFields?.[nameFieldKey] : undefined;
     const titleReads = new Set<string>(
       nameFieldDef?.type === 'formula' ? collectPredicateFieldRefs([nameFieldDef.expression]) : [],
     );
@@ -4760,21 +4773,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                 {rowAdornment ? <span className="ml-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
               </div>
             )}
-            {subtitle.length > 0 && (
-              <div data-testid="grid-card-subtitle" className="mt-0.5 flex min-w-0 items-center text-xs text-muted-foreground">
-                {subtitle.map((col, i) => (
-                  <React.Fragment key={col.accessorKey}>
-                    {i > 0 && <span className="shrink-0 whitespace-pre"> · </span>}
-                    <span data-testid="grid-card-subtitle-part" className="min-w-0 truncate">
-                      {subtitlePartLabel(col) !== undefined && (
-                        <span data-testid="grid-card-subtitle-label">{subtitlePartLabel(col)} </span>
-                      )}
-                      {cardCell(col, row)}
-                    </span>
-                  </React.Fragment>
-                ))}
-              </div>
-            )}
+            {/* objectstack#40193 — the parts wrap; a number is never cut. */}
+            <PhoneCardSubtitle
+              parts={subtitle.map((col) => ({
+                key: col.accessorKey,
+                label: subtitlePartLabel(col),
+                value: cardCell(col, row),
+                numeric: phoneCardPartIsNumeric(col, objectFields),
+              }))}
+            />
             {statusOnAmountLine && (showStatus || showAmount) && (
               <div data-testid="grid-card-amount-line" className="mt-1 flex min-w-0 items-center gap-2">
                 {showStatus && statusChip('min-w-0 truncate text-xs')}

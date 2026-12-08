@@ -116,6 +116,7 @@ import { relatedTabConditionsChanged, useRelatedTabConditions } from './relatedT
 import { RelatedCardMenu, RelatedPanelHandle } from './RelatedCardMenu';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
+import { useRelatedCardTitleField } from './relatedCardTitle';
 import { detectStatusField } from '@object-ui/types';
 
 export interface RelatedListProps {
@@ -3982,13 +3983,15 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   const declaresCardList = (Array.isArray(columns) && columns.length > 0)
     || (Array.isArray((objectSchema as { highlightFields?: unknown } | undefined)?.highlightFields)
       && ((objectSchema as { highlightFields: unknown[] }).highlightFields.length > 0));
-  const cardFieldsKey = declaresCardList
-    ? effectiveColumns.map((c: any) => c.accessorKey || columnIdentity(c)).filter(Boolean).join(',')
-    : '';
+  const shownColumnsKey = effectiveColumns.map((c: any) => c.accessorKey || columnIdentity(c)).filter(Boolean).join(',');
+  const cardFieldsKey = declaresCardList ? shownColumnsKey : '';
   const cardFields = React.useMemo(
     () => (cardFieldsKey === '' ? undefined : cardFieldsKey.split(',')),
     [cardFieldsKey],
   );
+  // objectstack#40193 — the card's title, when the child's name field only
+  // repeats the record this list hangs under (`./relatedCardTitle`).
+  const cardTitleField = useRelatedCardTitleField(objectSchema, referenceField, shownColumnsKey, relatedData);
   const enlargedGridHost = React.useMemo(() => {
     if (!enlargedGrid) return undefined;
     const heldBefore = currentPage * (effectivePageSize || 0);
@@ -4004,6 +4007,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     const cardHost = {
       ...(previewFace ? { cardFace: true } : {}),
       ...(cardFields ? { cardFields } : {}),
+      ...(cardTitleField ? { cardTitleField } : {}),
       // objectstack#40009 — no Actions column in a related list: a row's
       // actions show at its right edge on hover, on focus and while its menu
       // is open.
@@ -4046,7 +4050,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       ...(onRowDelete ? { onDelete: handleDeleteRow } : {}),
       ...(writeTabColumnState ? { onColumnStateChange: writeTabColumnState } : {}),
     };
-  }, [writeTabColumnState, enlargedGrid, windowed, total, currentPage, effectivePageSize, relatedData.length, hasMore, sortedData.length, paginatedData.length, activeSort, handleTableSort, objectSchema, onRowEdit, onRowDelete, handleDeleteRow, tabList, tabRecordCountLead, pickTabSummary, tabFindParams, handleBulkDeleteRows, tabBulkDelete, previewFace, cardFields]);
+  }, [writeTabColumnState, enlargedGrid, windowed, total, currentPage, effectivePageSize, relatedData.length, hasMore, sortedData.length, paginatedData.length, activeSort, handleTableSort, objectSchema, onRowEdit, onRowDelete, handleDeleteRow, tabList, tabRecordCountLead, pickTabSummary, tabFindParams, handleBulkDeleteRows, tabBulkDelete, previewFace, cardFields, cardTitleField]);
 
   // objectstack#35601 — a stateful child (tasks) is grouped by its status on
   // the related tab: open groups first, completed last (`statusGroupsOf`).
