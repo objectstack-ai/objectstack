@@ -4001,6 +4001,10 @@ const es = {
       noCapability: "La creación de aplicaciones no está disponible en este sistema: requiere el permiso «Gestionar metadatos», que su cuenta no tiene.",
       inStudio: "Nueva aplicación en blanco",
     },
+    template: {
+      title: "Empezar con una plantilla",
+      marketplaceDisabled: "Este runtime no tiene un marketplace de aplicaciones configurado, por lo que no hay plantillas que instalar aquí.",
+    },
     marketplace: {
       install: "Instalar desde el mercado de aplicaciones",
       disabled: "Este runtime no tiene un marketplace de aplicaciones configurado, por lo que no hay aplicaciones que instalar aquí.",

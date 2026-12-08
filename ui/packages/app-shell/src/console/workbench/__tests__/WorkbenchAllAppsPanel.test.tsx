@@ -11,6 +11,9 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MemoryRouter } from 'react-router-dom';
 import { render, screen, cleanup, fireEvent, within, renderHook } from '@testing-library/react';
 
@@ -220,11 +223,15 @@ describe('「Start with a template」 is retired everywhere (objectstack#39942)'
     expect(result.current.map((e) => e.label)).not.toContain('Start with a template');
   });
 
-  it('no language pack carries the retired label or its `home.template` keys', () => {
+  // The released `home.template.*` keys stay in the packs, unread, until their
+  // own retirement: the label may live there and nowhere else.
+  const KEPT_UNREAD = new Set(['home.template.title', 'home.template.marketplaceDisabled']);
+
+  it('no language pack carries the retired label outside the kept, unread `home.template` keys', () => {
     const offenders: string[] = [];
     const walk = (node: unknown, path: string, lang: string) => {
       if (typeof node === 'string') {
-        if (/从模板开始|從模板開始|start with a template/i.test(node)) offenders.push(`${lang} :: ${path}`);
+        if (!KEPT_UNREAD.has(path) && /从模板开始|從模板開始|start with a template/i.test(node)) offenders.push(`${lang} :: ${path}`);
         return;
       }
       if (node && typeof node === 'object') {
@@ -236,9 +243,18 @@ describe('「Start with a template」 is retired everywhere (objectstack#39942)'
     for (const lang of langs) {
       const pack = (builtInLocales as Record<string, any>)[lang];
       walk(pack, '', lang);
-      if (pack?.home?.template !== undefined) offenders.push(`${lang} :: home.template`);
       expect(pack?.home?.marketplace?.install, lang).toEqual(expect.any(String));
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('no app-shell source reads a kept `home.template` key', () => {
+    const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+    const sources = (readdirSync(srcRoot, { recursive: true }) as string[])
+      .filter((path) => /\.tsx?$/.test(path) && !path.includes('__tests__') && !/\.test\.tsx?$/.test(path))
+      .map((path) => [path, readFileSync(join(srcRoot, path), 'utf8')] as const);
+    expect(sources.length).toBeGreaterThan(100);
+    const readers = sources.filter(([, text]) => /['"`]home\.template\./.test(text)).map(([path]) => path);
+    expect(readers).toEqual([]);
   });
 });

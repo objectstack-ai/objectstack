@@ -4705,6 +4705,11 @@ const en = {
       noCapability: 'Building apps isn\'t available in this system — it requires the “Manage Metadata” permission, which your account doesn\'t have.',
       inStudio: 'New blank app',
     },
+    // Released keys kept unread (objectstack#39942 retired the template entry); their retirement is its own card.
+    template: {
+      title: 'Start with a template',
+      marketplaceDisabled: 'This runtime has no app marketplace configured, so there are no templates to install here.',
+    },
     // The marketplace door of 「Add app」, and why it is withheld where no marketplace is mounted.
     marketplace: {
       install: 'Install from Marketplace',

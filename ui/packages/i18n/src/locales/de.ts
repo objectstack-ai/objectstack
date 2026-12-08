@@ -3919,6 +3919,10 @@ const de = {
       noCapability: "Das Erstellen von Apps ist in diesem System nicht verfügbar — es erfordert die Berechtigung „Metadaten verwalten“, die Ihr Konto nicht besitzt.",
       inStudio: "Neue leere App",
     },
+    template: {
+      title: "Mit einer Vorlage starten",
+      marketplaceDisabled: "Für diese Laufzeitumgebung ist kein App-Marktplatz konfiguriert, daher gibt es hier keine Vorlagen zum Installieren.",
+    },
     marketplace: {
       install: "Aus dem App-Marktplatz installieren",
       disabled: "Für diese Laufzeitumgebung ist kein App-Marktplatz konfiguriert, daher gibt es hier keine Apps zum Installieren.",

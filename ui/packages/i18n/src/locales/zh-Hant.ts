@@ -4099,6 +4099,10 @@ const zhHant = {
       noCapability: '本系統不提供構建應用功能 — 它需要「管理中繼資料」權限,而你的賬號沒有該權限。',
       inStudio: '新建空白應用',
     },
+    template: {
+      title: '從模板開始',
+      marketplaceDisabled: '本執行環境未配置應用市場，因此這裡沒有可安裝的模板。',
+    },
     marketplace: {
       install: '從應用市場安裝',
       disabled: '本執行環境未配置應用市場，因此這裡沒有可安裝的應用。',

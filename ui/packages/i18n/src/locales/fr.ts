@@ -3997,6 +3997,10 @@ const fr = {
       noCapability: "La création d'applications n'est pas disponible dans ce système : elle requiert l'autorisation « Gérer les métadonnées », que votre compte ne possède pas.",
       inStudio: "Nouvelle application vierge",
     },
+    template: {
+      title: "Partir d'un modèle",
+      marketplaceDisabled: "Aucune place de marché d'applications n'est configurée pour ce runtime : il n'y a donc aucun modèle à installer ici.",
+    },
     marketplace: {
       install: "Installer depuis la place de marché",
       disabled: "Aucune place de marché d'applications n'est configurée pour ce runtime : il n'y a donc aucune application à installer ici.",
