@@ -3260,7 +3260,12 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
    * family alone reach the envelope, over its `record.<field>` /
    * `previous.<field>` reads: `timestamp(record.<date field>)` faults on the
    * `YYYY-MM-DD` text on every run. The engine's `registerFlow` passes the
-   * same hint (`valueEnvelopeRefusals`), so the two doors refuse one set.
+   * same hint (`valueEnvelopeRefusals`), so the two doors refuse one set,
+   * but for what `flowValueEnvelopeWriteDoor` adds: this is the write door
+   * (`os validate`, the runtime publish gate), so a macro variable is typed as
+   * an element of its list and a date-text fault beside a macro over a date
+   * read is refused here, while `registerFlow` loads a flow stored with one
+   * and logs it ([#39107], ruling 7340768551 option B).
    * Absent (no typed object), the call is byte for byte what it was.
    *
    * @returns whether the slot was refused on SHAPE, so the caller can skip the
@@ -3285,7 +3290,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const res = validateExpression(
       'value',
       raw as { dialect?: string; source?: string },
-      fieldTypes ? { fieldTypes, flowValueEnvelope: true } : undefined,
+      fieldTypes ? { fieldTypes, flowValueEnvelope: true, flowValueEnvelopeWriteDoor: true } : undefined,
     );
     for (const e of res.errors) {
       const rewrite = fieldTypes && e.code && TYPED_VALUE_ENVELOPE_CODES.has(e.code) ? ` ${SHARED_STEPS_REWRITE}` : '';
