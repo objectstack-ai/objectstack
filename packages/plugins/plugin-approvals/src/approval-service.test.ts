@@ -2206,7 +2206,7 @@ describe('ApprovalService (node era)', () => {
     const refusalOf = (requestId: string, context: any): Promise<any> =>
       localSvc.remind(requestId, { actorId: 'u1' }, context).then(
         () => { throw new Error('expected a refusal'); }, (err) => err);
-    const req = await localSvc.openNodeRequest(openInput(['u9']), CTX);
+    const req = (await localSvc.openNodeRequest(openInput(['u9']), CTX)) as { id: string };
     await localSvc.remind(req.id, { actorId: 'u1' }, CTX);
 
     // 55 min 30 s after the reminder: 3 h 4 min 30 s left, read as 3 h 5 min.
