@@ -172,11 +172,11 @@ describe('the population is derived from Setup and Account navigation (#21972)',
   });
 
   it('cannot read exactly these named objects from this package', () => {
-    // `sys_inbox_message` is `@objectstack/service-messaging`'s; the Account
-    // app's Notifications entry names it, and names `mine`. So is
-    // `sys_notification_delivery`, which Setup's Delivery Log names with its
-    // `recent` view (#39439), a view that is not caller-scoped.
-    expect(UNRESOLVED).toEqual(['sys_inbox_message', 'sys_notification_delivery']);
+    // `sys_notification_delivery` is `@objectstack/service-messaging`'s;
+    // Setup's Delivery Log names it with its `recent` view (#39439), a view
+    // that is not caller-scoped. (`sys_inbox_message`, also messaging's, left
+    // the list with the Account app's Notifications entry, objectstack#39886.)
+    expect(UNRESOLVED).toEqual(['sys_notification_delivery']);
   });
 
   it('finds exactly these named objects declaring only caller-scoped list views', () => {

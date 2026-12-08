@@ -1,5 +1,212 @@
 # @object-ui/plugin-chatbot
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- ee43199: fix(plugin-chatbot): a refused AI approve or reject says why, not "HTTP 403"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The approve and reject doors answer a refusal with the error envelope `{ success: false, error: { code, message, details: { reason } } }`. The chat's inline confirmation card read `error` only when it was a bare string, so every refusal drew `Approval failed: HTTP <status>`, a rejection included.
+  
+  - `details.reason: 'pending_action_session_required'` (the request was not admitted by the person's own signed-in session) now draws a localized sentence, new key `aiApprovals.sessionRequired`, in the chat card and in the AI Approvals inbox alike.
+  - Any other refusal draws the server's own `error.message`; a bare-string `error` is still shown as it was.
+  - With no usable body the fallback names the button pressed: a failed rejection reads `Rejection failed: HTTP <status>`, never `Approval failed`.
+  - `ToolDecisionState`'s `error` arm gains an optional `reason`, the server's `details.reason`, for a host that draws its own card.
+  - The `headers` option docs of `useHitlInChat` and `usePendingActions` no longer offer `Authorization` as an example: the decision doors refuse an API key or service token there, whoever it resolves to.
+- ee972c1: chore(chatbot): a stored `cite_records` result is read through `parseResultEnvelope` alone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. Reading a stored message's verified citations back off its last `cite_records` result had a second unwrap of the `{ type: 'text', value }` envelope. `parseResultEnvelope` already removes that envelope, so the extra unwrap is gone.
+- 789893a: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(console): a cited passage opens where the answer quotes it, in a body reader beside the conversation
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading an AI answer that cites records (ADR-0160 D9, as amended for objectstack-ai/objectstack#39505). What is drawn as a citation is the turn's verified list, no more and no fewer: a passage the answer quotes that the turn did not cite stays plain text.
+  
+  - **The passages the answer quotes are the links** (`@object-ui/plugin-chatbot`, inside `ChatbotEnhanced`). Once the answer has finished, each passage of the answer that quotes a verified citation, whole or as an excerpt inside quotation marks, is underlined; a click opens that citation's record at the passage through the host's `onOpenRecord`, which now also receives `quote`, `context` and `siblingQuotes` (the answer's other cited passages of the same record). An ellipsis, or the `｜` of a quoted table row, splits an excerpt into pieces that each must be in the passage; the block quoting the most of a passage is the one marked. A record link in a cited answer opens its record with every passage of it the answer cites. A citation the answer does not quote is listed as a chip under it, as before. A turn's citations are drawn once, under its answer.
+  - **Citations survive a reload.** The chat (`@object-ui/plugin-chatbot`, internally) reads a stored message's verified list back off its last `cite_records` result when the message carries no citation part. The exported `hydratedMessagesToChatMessages` (`@object-ui/app-shell`) now moves a turn's `recordCitations` to the turn's last assistant message and removes them from the turn's earlier rows.
+  - **The body reader** (`@object-ui/app-shell`, internal to the console's chat). A cited open shows the record's body alone, beside the conversation: the field its context pack declares as `body` (else a long-text field that holds the passage), scrolled to the passage and marked, with the answer's other cited passages of that record marked lightly. Its inner edge resizes it (remembered per browser), and it closes when the page changes. The `ai:chat` page opens it on the right, the assistant drawer's rail on the left (the right in its full window); on a phone there is no reader. Only a cited open goes to the reader; every other record link and the `open_record` card open as before.
+  - `@object-ui/i18n`: `chatbot.recordReader.*` and `chatbot.toolCalls.cite_records` in every pack.
+- cadf919: fix(plugin-chatbot): a chart in the chat fits its column; a turn says its answer is being written; a one-question card offers no Send beside its options
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A chart in an assistant answer is now as wide as the message column, at most 520px. It was sized from the viewport (`min(520px, 80vw)`), so in the docked chat it ran past the column and its last bars were clipped. A bubble that carries a chart takes its column's full width (`MESSAGE_CONTENT_WITH_CHART_CLASS`), as a bubble with a diagram already did, so the chart keeps a definite width.
+  - While a turn is still streaming, every tool it called has finished and no answer text has arrived, the message shows "Writing the answer…" under its finished step line instead of nothing. New key `chatbot.phase.writing`, in every shipped locale.
+  - A clarifying card with one question answers on the pick, so it no longer draws a Send button beside the options; Send appears once the "type something else" row holds text. "Pick, then Send" used to send the answer, close the card and land the second click on the composer's Stop. To retry a pick after a failed send, pick the option again. Cards with several questions keep Next and Send.
+- 715cb7f: fix(ai-chat): authoring step titles, the page chip and answer-source filters no longer show internal names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone using the in-app assistant, most visibly in a non-English console.
+  
+  - **Step titles.** The seven tools of an in-app build turn (`start_app_building`, `read_skill`, `list_metadata_items`, `get_metadata_item`, `list_drafts`, `save_metadata_draft`, `delete_metadata_draft`) now have a step title in every shipped language pack. Before, they read as English title-case (`Save metadata draft`) beside localized steps. The label-coverage test now also reads the light authoring door's tool list, so a tool the door gains fails it until every pack titles it.
+  - **Page chip.** On a dashboard, report or page the chip reads the label that page's menu entry shows ("Viewing: System overview"), as an object page already did. While a label is still loading the chip shows nothing; it never prints the internal `type · name` pair, which stays on the chip's tooltip.
+  - **Answer source.** A filter on a reference field (a lookup, a master-detail or a user field) in "How this was computed" names the record it compares with ("account Equals Acme Corp") instead of its id. The names are read as the viewer, one read per referenced object; the id stays on the name's tooltip, and a record the viewer cannot read keeps its id.
+- 60d2e0f: docs(plugin-chatbot): the README documents `rateAnswers`, `saveAnswers` and their route bases
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The package README gains a section, "Rate and save an answer", for four `ChatbotEnhanced` props that shipped undocumented: `rateAnswers` and `answerFeedbackApiBase`, `saveAnswers` and `answerSaveApiBase`. It gives each prop's type and default, the server routes each control calls, when a control is not drawn, and what the chat does when the server refuses a draft action with `report_authoring_requires_manage_metadata`. The docs page `frontend/plugins/plugin-chatbot` carries the same section.
+- f652abc: feat(plugin-chatbot): the composer's accept list, size limit and refusal notice on the `/core` entry; the workbench ask box refuses a file in the composer's words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: everyone who attaches a file in the ask box under the workbench greeting.
+  
+  - **Workbench ask box:** a picked file the AI drawer's composer would refuse (a type it does not take, or over its 10 MB limit) is now refused in the box too, with the composer's amber notice naming the files; the other files of the pick still attach. Sending the question, or the notice's close button, clears it. The box reads the composer's accept list and size limit instead of keeping its own copy.
+  - **Developer note:** `@object-ui/plugin-chatbot/core` now exports `CHAT_COMPOSER_ACCEPTED_FILE_TYPES`, `CHAT_COMPOSER_MAX_FILE_SIZE`, `useAttachmentRefusalNotice`, `AttachmentRefusedNotice` and the `ComposerAttachmentRefusal` type (all already exported from the package root), plus the new `sortComposerFiles(files, { acceptedFileTypes, maxFileSize })`, which sorts a native file pick the way `PromptInput` does and returns the refusals ready for the notice's `report`. A host can import them without loading the chat UI.
+- a095b32: fix(plugin-chatbot): after Stop, the console chat shows the stopped turn's answer once the server has stored it, so it is not asked for twice
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `useObjectChat` takes a new `onStopped` callback (API mode). It fires after the person's Stop ends a turn and names that turn (`StoppedTurn`, exported): a resume's `resume.turnId`, otherwise the request's top-level `turnId`. The AI SDK's Stop never reaches `onError`, so a host that reconciles the thread with the store only on errors never learned of it. It fires from the first render that shows the chat idle (`isLoading` false), not from the SDK's `onFinish`, which runs before React re-renders: a host that reads its own loading state then sees the chat as the person does. The stop the SDK makes itself when the chat unmounts does not fire it, and a new request before that render drops the report.
+  - The stop `useObjectChat` returns in API mode is now that tracked Stop; it still stops the request as before.
+  - The console chat pane looks for the stopped turn's answer in the stored conversation, at once and then at about 2, 7, 17, 37 and 77 seconds after the Stop while the server may still be finishing it, and shows it once it is there. It takes only an answer stored under the stopped turn's id, and stops looking when the person sends again or another request (Regenerate, Continue) runs.
+- 784e769: feat(spec,console): the chat protocol carries an explicit stop for a turn, and the console's Stop sends it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Stop in the AI chat used to close the stream only. The server was never told, so the turn kept running its remaining rounds, stored them and drew on the AI allowance. Ruled on objectstack-ai/objectstack#39750 (ruling A, 「A 真停(推荐)」): Stop really stops.
+  
+  - **Spec (`@objectstack/spec/api`)**: new `POST /api/v1/ai/conversations/:id/turns/:turnId/stop`, declared in `ai-turn-stop.zod.ts`. Success `data` is `StopAiTurnResponseSchema` (`conversationId`, `turnId`, `outcome`), with `outcome` one of `stopped`, `already_stopped`, `already_ended`. Idempotent, and safe to race the turn: a stop that arrives before the turn starts holds it stopped (kept at least 10 minutes). A stopped turn is never run again: a retry by its `turnId` or a resume by `resume.turnId` runs nothing and answers a stream carrying only the stopped turn end. A stop of a turn that ended resumable answers `stopped` and takes the resume away; `already_ended` answers only a turn that ended for good. Refusals use standard codes only (`AiTurnStopErrorCodeSchema`): 403 for a conversation that is not the caller's, 404 for one that does not exist, plus the AI door's 401, 501 and 503. The route is served by the cloud AI service; until it ships, the console's stop gets no `stopped` answer and nothing changes on screen.
+  - **Spec (`@objectstack/spec/ai`)**: `TurnEndSchema` gains optional `stopped`. The server stores the stopped turn's end with `stopped: true` and `resumable: false` on the turn's last stored message, whatever its role (`AiConversationMessageSchema.turnEnd`): with no answer stored after the stop, that can be the person's own message or a `tool` row. A reloaded conversation still shows the turn as stopped. Absent reads as `false`. An older console that still reads `TurnEndSchema` closed treats a turn end carrying the key as no turn end: on that turn it draws no Continue.
+  - **Console**: with `turnStopApiBase` (the AI page and dock pass the AI service base), Stop first sends the stop for the turn in flight, through the host's authenticated `apiFetch` with cookies, then closes the stream. Until cloud#5516 serves the route, the turn still runs on the server as before. The turn's last message shows "Stopped · Changes already made are not undone." only when the server answers `stopped` or `already_stopped`, or the stored turn end says `stopped: true`. The history reload reads a stored turn end from the person's message or a `tool` row too, so the label survives a reload when no answer was stored. New keys `chatbot.turnStopped.label` and `chatbot.turnStopped.note`, in every shipped locale.
+- bc7e63a: fix(plugin-chatbot): cited passages are no longer listed before the answer has begun
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - An answer's verified record citations reach the chat before its first word. Until then the message listed every cited passage as a chip, and the list went away once the answer quoted them. A turn now lists its citations only once it draws an answer: text, a question card, or, when the turn has ended, a chart or a draft review. The same holds for a conversation opened while its turn still runs.
+- b82e007: feat(spec,console): a round's text can stream live and be taken back as narration
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  - `AiAgentChatRequestSchema` gains an optional `streamRounds`. `true` says the client can take text back, so the server may send the text of a round that can call tools as the model writes it. Absent or `false`, the stream is unchanged, and a server that does not know the field ignores it.
+  - `@objectstack/spec/ai` exports `ROUND_NARRATION_PROVIDER_METADATA`, the mark on a text part whose round went on to call tools, and its reader `isRoundNarrationPart`.
+  - The console's chat sends `streamRounds: true`. Marked text leaves the answer, is drawn with the turn's steps when they are expanded, and is not sent back to the agent. "How this was computed" is drawn once the answer has ended.
+  - After a dropped stream the console keeps looking for the turn's stored answer, as it does after Stop, and shows it in place of the error.
+- 10141e4: fix(console): the record reader no longer freezes on a body with a large table
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Opening a cited passage in a body of several thousand table cells blocked the page for seconds: every text block was compared with every other one, once per cited passage. Each block is now asked only about its own subtree, and the same blocks are found.
+  - Clicking another passage of the same body moves the mark without drawing the body again.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [ee43199]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [e15e96e]
+- Updated dependencies [4b7826d]
+- Updated dependencies [789893a]
+- Updated dependencies [fcfe54b]
+- Updated dependencies [5796b9b]
+- Updated dependencies [9979315]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [cadf919]
+- Updated dependencies [715cb7f]
+- Updated dependencies [8e8b136]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [b37e2a0]
+- Updated dependencies [b4fe7d7]
+- Updated dependencies [b8b7727]
+- Updated dependencies [9d033b7]
+- Updated dependencies [43b0afa]
+- Updated dependencies [3d1482a]
+- Updated dependencies [04c6bb7]
+- Updated dependencies [7e7f128]
+- Updated dependencies [c8bd98f]
+- Updated dependencies [ac67006]
+- Updated dependencies [b1df2c9]
+- Updated dependencies [4bdc776]
+- Updated dependencies [a817739]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [b0478d0]
+- Updated dependencies [adfb29e]
+- Updated dependencies [51ec127]
+- Updated dependencies [10023a6]
+- Updated dependencies [e913b3b]
+- Updated dependencies [14fce1d]
+- Updated dependencies [b9183ea]
+- Updated dependencies [08f57e2]
+- Updated dependencies [3591ecf]
+- Updated dependencies [6eb313c]
+- Updated dependencies [c385d91]
+- Updated dependencies [e4ac351]
+- Updated dependencies [e5d395d]
+- Updated dependencies [39f28e8]
+- Updated dependencies [a7886d3]
+- Updated dependencies [81c37c2]
+- Updated dependencies [9804d81]
+- Updated dependencies [af545ea]
+- Updated dependencies [d4e6020]
+- Updated dependencies [296c0e9]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [a660413]
+- Updated dependencies [57bffa6]
+- Updated dependencies [cf323ff]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [3fd287b]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [0defe10]
+- Updated dependencies [425b0ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+  - @object-ui/i18n@19.0.0-next.6
+  - @object-ui/components@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/react@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

@@ -4269,8 +4269,6 @@ const ru = {
     },
     appSwitcher: {
       switchApplication: "Сменить приложение",
-      currentApp: "Текущее приложение",
-      otherApps: "Другие приложения",
       yourApps: "Ваши приложения",
       searchApps: "Поиск приложений…",
       noAppsMatch: "Нет подходящих приложений",

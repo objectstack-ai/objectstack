@@ -1,5 +1,267 @@
 # @object-ui/plugin-detail
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- b88d069: feat(spec,ui): a field group declares one or two columns for the record page
+  
+  Clause-②: yes (widening: a new optional key on `ObjectFieldGroupSchema`)
+  Metadata-protocol: added
+  
+  `fieldGroups[].columns` is a new optional key: `1` (one field a row) or `2`. There is no default, so a group that leaves it out renders exactly as before. A declared value is a ceiling: a drawer or a phone still shows one column, and a wide field (long text, rich text, a repeater, a multi-file field) takes the whole row of a two-column group. A `record:details` section that references the group with its own `columns` still wins on that page. The key is refused on a group that places a related list, which draws a table. The create and edit forms do not read it.
+  
+  The record page's details lay a declaring group out in that many columns, beside other tabs as on a page of its own. `DetailViewSection` (`@object-ui/types`) gains `fieldGroupColumns`, the group's declared count carried beside `columns`.
+  
+  The field-layout designer (Studio and design mode) sets it from each group's header (Auto, 1 column, 2 columns) and from Studio's group inspector. Its canvas now draws each group in the columns the record page draws: the declared count, else one column. Before, the canvas used the create form's density, so a group the page showed in one column could appear in two or more on the canvas.
+  
+  Studio's object metadata form offers the key as a Columns row in each field group, with its label and help text translated in every shipped locale.
+- 40bc109: fix(plugin-detail)!: a record page's body table totals a currency column only when the parent rolls it up with sum
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: registered body-table-currency-total-needs-sum-roll-up -->
+  
+  **BREAKING** visible default. The totals row under a related list drawn as a record's body table used to add up every `currency` column, whatever it held, so a rate column was summed: a quote's two lines at 50,000 and 75,000 a unit showed a total of 125,000 under the unit price. A `currency` column now follows the rule a `number` / `integer` / `decimal` column already followed: it is totalled only when the record's own object declares a `summary` field with `summaryOperations.function: 'sum'` over that column of the child. A body table whose parent rolls none of its columns up draws no totals row.
+  
+  - **Totals lost on upgrade:** a rate column (a unit price, a list price, a unit cost), which is the intended reading; a money column the parent never rolled up; and every `record`-mode amount whose rows carry their own currency code in a sibling field. That last one used to be totalled when every row came back in one currency. The engine refuses a `sum` roll-up over it at registration (ADR-0144 D6), so no declaration brings that total back.
+  - **Unchanged for a column that totals:** the figure is still the server's (the parent's stored roll-up when it sums the same rows, otherwise an aggregate over the list's condition), in its one currency: a `fixed` code, the tenant default for `dynamic`, or the parent's code for a `record` amount that follows its parent.
+  - **Unchanged elsewhere:** the editable line-item grid's Subtotal, Tax and Total stack, and list views' column summaries.
+  
+  Upgrade note: an app that relied on a body table totalling a money column it never rolled up loses that total on upgrade. To keep it for a `fixed`, `dynamic` or parent-following amount, declare the roll-up on the parent: a `summary` field whose `summaryOperations` names the child object, the child's stored `currency` column and `function: 'sum'`. A formula column cannot be rolled up; store the amount as a `currency` field carrying the same `expression`. A `record`-mode amount with a sibling code field cannot be rolled up at all; its consolidated figure, as ADR-0144 D6 gives it, is a `sum` roll-up over the stored home-currency amount, shown as its own column. Until HotCRM declares roll-ups on its quote and opportunity lines, their body tables show no total, which is the intended reading: their unit price is a rate and their line total is an on-read formula.
+  
+  The upgrade guide carries the change as the semantic entry `body-table-currency-total-needs-sum-roll-up`.
+
+### Patch Changes
+
+- 5b66451: fix(app-shell, plugin-detail): the record page pads its sides once, and its body lines up with the header row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone opening a record, on the full page or in the side preview, at any width.
+  
+  - **Before:** the record page's scroller and the page drawn in it each padded the sides (12 px below 640 px, 16 px from 640/768 px, 24 px from 1024 px), so the body sat 24, 32 or 48 px in from the main column while the header row above it sits 12 px in.
+  - **Now:** the scroller pads no sides and the page pads its own. A record page laid out from the object's fields pads 12 px at every width, the header row's own padding, so its body lines up with the header row on the full page and in the side preview. An authored page keeps its own padding (12, 16 or 24 px by width), once. What else the scroller draws beside the page (a print page's on-screen Print row, the approval band, the appended approvals and attachments panels, the provenance footer and the inline-edit Save bar) takes the page's own side inset, so it lines up with the page's cards. Printed paper is unchanged: only the page is printed.
+- 4e8b349: fix(console): a record page's in-place field editor keeps an 8px corner, an input's border is the neutral border grey, a date editor is as wide as its calendar, and its quick picks share one quiet style
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who edits a field in place on a record page, in the light and the dark theme.
+  
+  - **Corner.** The console's stylesheet no longer gives a popover the 20px corner: a popover keeps its own 8px corner, like a menu, so the 6px search box and rows inside it are concentric. Every popover of the console changes the same way. The bottom drawer keeps its rounded top.
+  - **Input border.** An input's border (`--input`) is the theme's `--border` in both themes, the same neutral grey as the popover's border, not the stock blue-grey.
+  - **Width.** The in-place editor is as wide as the value it covers only where it takes the value's place: a typed input (text, number and the other typed faces) and a multi-line text. A calendar, an option list and the other pickers are drawn at their own width, with the 12rem floor kept, so the date editor hugs its calendar instead of leaving an empty band beside it.
+  - **Quick picks.** Today, tomorrow, next week and no date under the calendar are one style: text buttons in the muted colour, a background on hover only, 28px high and spread across the row. Below the `sm` breakpoint they keep the 44px touch height.
+- cfcbd0b: feat(plugin-grid): a related list's enlarged table has no Actions column, and an overflowing list shows its row actions at the row's right edge instead of beside the name column
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A related list's enlarged table (on the record page's related tab, in its right rail and in the drawer) no longer draws an "Actions" column; the related list's plain data-table and compact faces keep their row actions as before. In the enlarged table, a row's actions show in a small cluster at the row's right edge while the pointer is over the row, while the row holds the keyboard focus and while its "⋮" menu is open. On a touch device with no hover, the "⋮" is always shown. Before, in the record page's narrow right rail, the related list's table almost always overflowed, and the Actions column was drawn second, between the name and the next data column, taking a column's width where there was least to spare.
+  
+  A list grid whose table overflows its box now uses the same row-edge cluster. It no longer moves the Actions column into the frozen zone right after the name column (the placement objectstack#35446 chose). Nothing covers a data column at rest, which is what #35446 asked for. A list whose table fits keeps the right-edge Actions column with its inline buttons, and returns to it when it is widened again.
+  
+  - The cluster holds the row's "⋮" menu and, when the row has a primary action with an icon, that action as an icon button named by its label (shown in a tooltip). A primary action without an icon is the first item in the menu. Every action a row offered before is still reachable.
+  - The Actions header has no visible text and no width. Its "Actions" label is kept for screen readers.
+  - An author's own right-pinned columns are unchanged. The cluster sits over the last visible column's right edge only while it is shown.
+  - `ObjectGrid` takes a new optional host prop, `rowActionsPlacement: 'column' | 'overlay'` (default `'column'`). It is passed by the host component, never authored in metadata. `RelatedList` passes `'overlay'` for its enlarged face.
+- 81c37c2: feat(fields): time, code, JSON and location fields edit with the platform's own controls
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who edits a `time` field, or edits or reads a `code`, `json` or `location` field, in a record form, an action dialog, a grid cell or a record page's in-place editor.
+  
+  - **Time.** A text box showing the time as the record page writes it (`2:30 pm`, `下午2:30`) replaces the browser's time input, whose clock followed the computer's language rather than the console's. Type a time and press Enter or leave the box: `9:5` is 09:05, `930` is 09:30, `2:30 pm` is 14:30. Text that is not a time is not saved; the box is marked and says how to type it. A clock button opens hour and minute lists, the same ones the date-and-time picker shows under its calendar; in a grid cell those lists show under the box already. The saved value is unchanged: `HH:mm`, or `HH:mm:ss` when the stored time had seconds, which an edit keeps. The picker loads with the date picker, not on the console's first load.
+  
+  - **Code and JSON.** Both fields use one code box: the text is coloured for its language (`json`, `javascript`, `typescript`, `sql`, `python`, `html`, `css`, `yaml`, `bash`; any other language shows plain text), in 13px monospace. The box opens 3 lines tall when empty and grows with the content up to 16 lines; past that it scrolls. Tab indents by two spaces (each selected line when the selection spans lines) and Shift+Tab outdents. Enter is a new line; in a record page's in-place editor, Ctrl/Cmd+Enter saves. The read-only face is the same box, coloured, without the text area; a record page now reads `code` and `json` values through it too, instead of as wrapped prose and a one-line compact JSON. Copying a value is unchanged. In the in-place editor the box is at least 28rem wide.
+  - **JSON formats on leaving the box.** Valid JSON is rewritten with a two-space indent when the box loses focus (`{"a":1}` becomes a block). Invalid text stays as typed, with the existing "Invalid JSON" message, and nothing is written.
+  - **Location.** Two boxes side by side, latitude then longitude, each named and hinted by its coordinate. A pair typed or pasted into either box (`31.23, 121.47`) fills both, and a comma typed after the latitude moves on to the longitude. The range refusal and its message are unchanged, shown under the pair. A "Use my location" button fills both boxes from the device where the browser can locate, and is hidden where it cannot. The saved value is unchanged: `{ lat, lng }`, with any stored `altitude` and `accuracy` kept.
+  - **Loading.** The highlighter loads the first time a code box is shown, in a chunk of its own; it is not part of the console's first load. Until it arrives, and if it cannot be fetched, the text shows plain and edits as before.
+- 9804d81: feat(plugin-detail): a password, secret or container field on the record page opens the record form at that field
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone who may change a `password`, `secret` or container field (`object`, `grid`, and their `composite`, `record` and `repeater` spellings) on a record page.
+  
+  What changes:
+  - The row now shows **Edit in form** on hover and on keyboard focus.
+  - The button opens the same record form as the header's Edit. The form scrolls to that field and puts focus on it.
+  - If the object declares that field's section collapsed, the section is drawn open.
+  
+  What stays the same:
+  - No editor opens on the page. The form is still the only place these values are written.
+  - On a page with body tables, the header's Edit enters the edit state, and that state still draws no input for these rows. The button still opens the form there.
+  - The button shows only while the header's Edit is offered and can be pressed.
+  
+  API surface:
+  - `@object-ui/plugin-detail` exports `RecordFormOpenerContext` and the `RecordFormOpener` type.
+  - `@object-ui/plugin-form`'s `ModalForm` takes `focusField`, and `@object-ui/plugin-form` exports `watchNamedFieldFocus`.
+  - `RecordDetailView`'s `onEdit` gets `{ focusField }` as a third argument.
+  - New locale key `detail.editInForm` in all 11 packs.
+- af545ea: feat(plugin-detail): Markdown, HTML and rich text are edited from the record page in an editor panel with a preview
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone who edits a `markdown`, `html` or `richtext` field on a record page.
+  
+  - **Before:** a click on a `markdown` value opened a bare source text box over the rows below it, with no preview and no visible save. `html` and `richtext` could not be edited on the record page at all.
+  - **Now:** one click on any of the three opens an editing panel: the field's label, a Write | Preview toggle and an Expand button on top, the source editor below, and Cancel / Save in a footer with the keyboard hint. Preview draws the value the way the page will show it; HTML goes through the same sanitizer as the read face, so a `<script>` never runs. Enter is a new line; Cmd/Ctrl+Enter, Save or a click outside saves; an unchanged value writes nothing. Esc over a changed value asks "Discard changes?" first. Expand moves the editing into the fullscreen editor, where Save writes once and Cancel returns to the page. In the header's Edit, `html` and `richtext` now edit as a multi-line source text box, like `markdown`.
+  - `FullscreenEditor` (`@object-ui/components`) takes an optional controlled `open` / `onOpenChange` (no expand button drawn) and a `commitLabel`; left out, it behaves as before.
+  - New labels for the panel in all 11 language packs.
+- 296c0e9: feat(plugin-detail): a rich text value is written formatted on the record page, with a Source toggle for its HTML
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone editing a `richtext`, `markdown` or `html` field in place on a record page.
+  
+  - **`richtext` in the long-content panel.** Clicking a `richtext` value opens the formatted editor (the toolbar the record form already uses) instead of an HTML source box. The panel's "Write | Preview" toggle is replaced for this type by a **Source** toggle at the header's right, which shows the raw HTML; an edit there is what the editor shows when toggled back. The panel's rules hold inside the editor: Ctrl/Cmd+Enter saves, Esc over a change asks first, and the link popover counts as part of the panel. Expand opens the same editor in the fullscreen dialog. `markdown` and `html` keep "Write | Preview".
+  - **Fullscreen fills the dialog.** In the panel's fullscreen dialog the editor now fills the body down to the footer; before, the source box took half the screen and left an empty band under it.
+  - `@object-ui/fields`: `RichTextField` and `RichTextSourceField` take `fill`, for a host that gives the editor a box to fill. Ctrl/Cmd+Enter in the formatted editor now reaches the host unprevented, so a host that saves on it (the record page panel) does.
+  - `@object-ui/i18n`: the "Source" label in all 11 languages (`detail.longContentSource`).
+- 3dbe4fe: fix(plugin-detail,app-shell): the record 动态 tab, a field's change history card and the workbench home feed draw a rich text or markdown change as plain text, and the home feed reads an empty side as the record tab does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who opens a record's 动态 (Activity) tab, a field's 修改历史 (Change history) card (the history button beside a field on the record page, or a grid cell's Change history item), or the workbench home's activity card after a `richtext`, `html` or `markdown` field changed.
+  
+  - **Before:** all three surfaces printed the stored markup as the change, for example `说明: ∅ → <p>回电要点：<strong>报价</strong></p><ul>…`, and a markdown change printed its `#`, `**` and `-` with the line breaks run together. The home feed also printed the audit writer's empty marker `∅` where the record tab already reads 空 / "Empty".
+  - **Now:** a side of such a change reads as its plain text, tags and markdown syntax taken out, line breaks kept, and a list item keeps a bullet or its number: `说明： 空 → 回电要点：报价` / `• 确认交期`. The record tab and the change history card keep their existing 展开 control for a long or multi-line side. The home feed draws the change the record tab's way (the field label, the word for empty, each side) and cuts each side to its first two lines so a long old value cannot push the new one out of the row.
+  - The plain text is extracted, never rendered: nothing stored is drawn as markup on any of these surfaces, so a `<script>` or an event attribute stored in an `html` field is dropped with its tag and never runs. The extraction takes time linear in the value's length, so a long or deliberately malformed value cannot stall the page.
+  - Other field types keep their served text unchanged.
+  - New on `@object-ui/plugin-detail/core`: `activityFieldChangesOf`, `useFieldChangeWording` and `fieldValuePlainText`, the readings these surfaces share. `ActivityItem` gains an optional `fieldChanges`.
+- dcf643a: fix(plugin-grid, plugin-detail): a phone card's subtitle wraps so no number is cut, and a related tab's card is not titled by the record it hangs under
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading a list of records as cards on a phone (below 768 px) — every list page and every enlarged related tab, since they share one card renderer.
+  
+  - **Every phone card's subtitle (`@object-ui/plugin-grid`).** Before, the parts under the title (for example deal · quantity · total) shared one line that ended in an ellipsis. A number could be cut to `Quanti…` with its value hidden, and a cut value had no tooltip. Now the parts wrap onto further lines. A number, currency or percent part, its label included, is never cut. Only a text or lookup part that alone is wider than the card is truncated, and it carries its full text as a tooltip (`title`) and as `aria-label`. The table at desktop widths is unchanged.
+  - **A related tab's card title (`@object-ui/plugin-detail`, `@object-ui/plugin-grid`).** Before, a child whose name field repeats the parent titled every card with the parent's name: HotCRM's opportunity line items, whose name field mirrors the product, showed the product name on every card of a product's page. Now the child's declared name field still titles the card unless it repeats the parent: it is the key back to the parent, a formula that reads that key, or every loaded row carries the parent's title in it. Then the card is titled by the list's first column that is not the key back to the parent (the deal, in HotCRM's case), and the subtitle no longer repeats that column. The grid takes this as a new host prop, `cardTitleField`, which is not authored metadata. No metadata changes, and no app needs to change anything.
+- 425b0ab: fix(plugin-detail): a related list bound by `parentDataSource` waits with the list's skeleton, and its no-parent sentence is translated
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: every viewer of an `app` page whose `record:related_list` names its parent with `parentDataSource`, such as a members page bound to the active organization.
+  
+  - While the parent is not known yet, the list draws its heading and three placeholder rows. Before, a binding filtered by `{current_org_id}` was read while the console still had no active organization, answered no row, and drew the English "No … record matches this related list's parent binding" sentence until the organization arrived.
+  - `FilterScopeProvider` (`@object-ui/react`) takes an optional `resolving` flag, published as `FilterTokenScope.sessionResolving` (`@object-ui/core`). The console sets it until the organization list has answered. A bound one-row read whose filter still carries a session placeholder sends nothing while it is set. Hosts that do not set it behave as before.
+  - The same wait applies to `record:details`, `record:highlights` and `record:quick_actions` bound by `dataSource`: they no longer show their "record not found" or empty state for a moment before a session-filtered row arrives.
+  - The no-parent sentence reads `element.relatedList.parentAbsent` from the bundle in every platform language. When no row answers once the session is known, it is still drawn, and a failed parent read still draws the same error panel.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [ee43199]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [e15e96e]
+- Updated dependencies [4b7826d]
+- Updated dependencies [789893a]
+- Updated dependencies [fcfe54b]
+- Updated dependencies [5796b9b]
+- Updated dependencies [9979315]
+- Updated dependencies [6e9dd28]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [cadf919]
+- Updated dependencies [715cb7f]
+- Updated dependencies [8e8b136]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [b37e2a0]
+- Updated dependencies [b4fe7d7]
+- Updated dependencies [b8b7727]
+- Updated dependencies [9d033b7]
+- Updated dependencies [43b0afa]
+- Updated dependencies [3d1482a]
+- Updated dependencies [04c6bb7]
+- Updated dependencies [7e7f128]
+- Updated dependencies [c8bd98f]
+- Updated dependencies [ac67006]
+- Updated dependencies [b1df2c9]
+- Updated dependencies [4bdc776]
+- Updated dependencies [a817739]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [b0478d0]
+- Updated dependencies [adfb29e]
+- Updated dependencies [51ec127]
+- Updated dependencies [10023a6]
+- Updated dependencies [e913b3b]
+- Updated dependencies [14fce1d]
+- Updated dependencies [b9183ea]
+- Updated dependencies [08f57e2]
+- Updated dependencies [3591ecf]
+- Updated dependencies [6eb313c]
+- Updated dependencies [04bd17a]
+- Updated dependencies [c385d91]
+- Updated dependencies [e4ac351]
+- Updated dependencies [4e8b349]
+- Updated dependencies [e5d395d]
+- Updated dependencies [39f28e8]
+- Updated dependencies [a7886d3]
+- Updated dependencies [7b7b4c0]
+- Updated dependencies [81c37c2]
+- Updated dependencies [9804d81]
+- Updated dependencies [af545ea]
+- Updated dependencies [d4e6020]
+- Updated dependencies [296c0e9]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [a660413]
+- Updated dependencies [57bffa6]
+- Updated dependencies [cf323ff]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [3fd287b]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [0defe10]
+- Updated dependencies [425b0ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+  - @object-ui/i18n@19.0.0-next.6
+  - @object-ui/fields@19.0.0-next.6
+  - @object-ui/components@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/react@19.0.0-next.6
+  - @object-ui/permissions@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

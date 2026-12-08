@@ -1,6 +1,6 @@
 {
   "name": "@object-ui/plugin-tree",
-  "version": "19.0.0-next.5",
+  "version": "19.0.0-next.6",
   "type": "module",
   "license": "MIT",
   "description": "Tree / tree-grid visualization plugin for ObjectUI",

@@ -1,5 +1,72 @@
 # @objectstack/example-starter
 
+## 0.1.1-next.6
+
+### Patch Changes
+
+- a630b68: fix(create-objectstack, example-starter): the app a new project starts with is named Starter (入门应用), the same name as the platform's starter app
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer who runs `npm create objectstack` and opens the Console, and an organization that installs the platform's starter app.
+  
+  - **Before:** the project's one app read **Main** (主应用, Haupt-App, Principal …) on the Workbench home and in the app switcher, while the same app installed from the platform's starter package read **Starter** (起步应用). One app had two names.
+  - **Now:** both read **Starter** in English and **入门应用** in Simplified Chinese, with matching wording in the other nine languages, and both carry the same description. The starter's own labels change too in Chinese and in several other languages, to shorter words that fit under a Workbench tile. A test holds the two equal, so they cannot drift again.
+  - A new project's app is named `NAMESPACE_starter_app` (was `NAMESPACE_main_app`); `os init` writes the same name. The file stays `src/apps/main.app.ts`. Projects already scaffolded keep their own files: nothing in an existing project changes.
+  - The starter package keeps its id and its app keeps the name `biz_app`. An environment that already installed it shows the new label once it upgrades the package.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [d412014]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [c24c527]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [e090bdd]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [c8bb9a5]
+- Updated dependencies [793e077]
+- Updated dependencies [425f170]
+- Updated dependencies [92b9906]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/runtime@19.0.0-next.6
+
 ## 0.1.1-next.5
 
 ### Patch Changes

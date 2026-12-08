@@ -9,6 +9,8 @@
 '@objectstack/verify': patch
 ---
 
+**Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 fix(knowledge): a Chinese question is cut into whole words once, with the platform segmenter and the administrator's search words, before every keyword search
 
 Clause-②: yes (the adapter contract `AdapterSearchOptions` gains a field)
