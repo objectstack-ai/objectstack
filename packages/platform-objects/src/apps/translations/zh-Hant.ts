@@ -285,5 +285,6 @@ export const zhHant: TranslationData = {
     // Platform record pages (#15743) -- see `en.ts` for the key set.
     sys_user_detail: { label: '使用者' },
     sys_organization_detail: { label: '組織' },
+    workbench_home: { label: '首頁' },
   },
 };
