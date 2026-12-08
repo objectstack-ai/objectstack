@@ -25,6 +25,7 @@ import {
   DatasetProvenanceSchema,
   DRAFT_REVIEW_PART_TYPE,
   DraftReviewListSchema,
+  isRoundNarrationPart,
   ObjectQuerySourceSchema,
   RECORD_CITATIONS_PART_TYPE,
   RecordCitationsSchema,
@@ -33,6 +34,7 @@ import {
 } from '@objectstack/spec/ai';
 import type { ChatbotEnhancedMessage as ChatMessage, ChatbotEnhancedToolInvocation as ChatToolInvocation, ChatSource } from './ChatbotEnhanced';
 import { chartsFromParts, detectPendingApproval, extractCharts, parseResultEnvelope, type AnyPart } from './toolResultParsers';
+import { extractNarration } from './chat/roundNarration';
 import { extractFileAttachments, extractLocalAttachments, extractModelNote, isModelNotePart } from './chat/userTurn';
 
 // The parsers the eager `/core` entry shares live in `./toolResultParsers`, so
@@ -630,7 +632,10 @@ export function uiMessageToChatMessage(
   msg: AnyUIMessage,
   opts: { streaming?: boolean } = {},
 ): ChatMessage {
-  const parts = Array.isArray(msg.parts) ? msg.parts : [];
+  const allParts = Array.isArray(msg.parts) ? msg.parts : [];
+  const narration = extractNarration(allParts);
+  // Every read below is of the answer: its text, and the chart offsets into it.
+  const parts = allParts.filter((p) => !isRoundNarrationPart(p));
   // Only the live streaming tail may keep tools in a "Running" state; for any
   // other (historical) message a dangling tool state is stale by definition.
   const tools = extractToolInvocations(parts, { liveTail: opts.streaming });
@@ -647,6 +652,7 @@ export function uiMessageToChatMessage(
     role: (msg.role ?? 'assistant') as ChatMessage['role'],
     content: extractText(msg, parts),
     reasoning: extractReasoning(parts),
+    ...(narration ? { narration } : {}),
     toolInvocations: resolvedTools,
     sources: extractSources(parts),
     charts: extractCharts(parts, { anchored: typeof msg.content !== 'string' }),

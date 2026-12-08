@@ -201,3 +201,50 @@ describe('after Stop (objectstack#40046)', () => {
     expect(fetchConversation).toHaveBeenCalledTimes(looks);
   });
 });
+
+describe('after a dropped stream (objectstack#40245)', () => {
+  it('shows the banner, then the answer the server stored after the drop', async () => {
+    const { useReconcileOnError } = await load();
+    storeAnswers(STOPPED_ASKED, STOPPED_ASKED, STOPPED_ANSWERED);
+    const setMessages = vi.fn();
+    const { result } = renderHook(() => useReconcileOnError({ chatApi: API, conversationId: 'c1' }));
+    result.current.setMessagesRef.current = setMessages;
+
+    await act(async () => {
+      await result.current.handleChatError(new Error('stream dropped'));
+    });
+    expect(result.current.errorSuppressed).toBe(false);
+    expect(setMessages).not.toHaveBeenCalled();
+
+    await flushLooks();
+    expect(fetchConversation).toHaveBeenCalledTimes(3);
+    expect(setMessages).toHaveBeenCalledTimes(1);
+    expect(result.current.errorSuppressed).toBe(true);
+  });
+
+  it('a new send ends the looking, and the banner state stays the send\'s', async () => {
+    const { useReconcileOnError } = await load();
+    storeAnswers(STOPPED_ASKED, STOPPED_ANSWERED);
+    const setMessages = vi.fn();
+    const { result } = renderHook(() => useReconcileOnError({ chatApi: API, conversationId: 'c1' }));
+    result.current.setMessagesRef.current = setMessages;
+    await act(async () => {
+      await result.current.handleChatError(new Error('stream dropped'));
+      result.current.resetSuppression();
+    });
+    await flushLooks();
+    expect(fetchConversation).toHaveBeenCalledTimes(1);
+    expect(setMessages).not.toHaveBeenCalled();
+  });
+
+  it('a request that was never sent asks nothing', async () => {
+    const { useReconcileOnError } = await load();
+    storeAnswers(STOPPED_ANSWERED);
+    const { result } = renderHook(() => useReconcileOnError({ chatApi: API, conversationId: 'c1' }));
+    await act(async () => {
+      await result.current.handleChatError(Object.assign(new Error('429'), { notSent: true }));
+    });
+    await flushLooks();
+    expect(fetchConversation).not.toHaveBeenCalled();
+  });
+});

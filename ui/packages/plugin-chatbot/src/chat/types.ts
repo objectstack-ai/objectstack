@@ -49,6 +49,8 @@ export interface ChatbotEnhancedMessage {
   toolInvocations?: ChatbotEnhancedToolInvocation[];
   /** Chain-of-thought / reasoning text emitted alongside the answer. */
   reasoning?: string;
+  /** What the agent said before its tool calls (objectstack#40245); drawn with the turn's steps, not in the answer. */
+  narration?: string[];
   /** Optional citation / RAG sources for this assistant message. */
   sources?: ChatSource[];
   /** Optional backend trace id (e.g. `ai_traces.id`) for debugging. */
