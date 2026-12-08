@@ -237,6 +237,26 @@ describe('[#34872] HTTP MCP list_objects and describe_object serve labels and de
         expect(memberCount).toBe(staffCount - 1);
     });
 
+    // The definition `query_records` and `aggregate_records` label option
+    // values and their `source` line with: the object as the caller is served
+    // it, through the same translation `describe_object` reads.
+    it('localizedObjectDefinitionOf under zh-CN: the served definition with the bundle laid over it; a masked field stays absent; no locale serves the authored text', async () => {
+        const member = await bridgeAs(PERSONAS.member, 'zh-CN');
+        const def = await member.localizedObjectDefinitionOf(OBJ);
+        expect(def).toMatchObject({ name: OBJ, label: '交易' });
+        expect(def.fields.stage).toMatchObject({
+            label: '阶段',
+            options: [{ value: 'won', label: '赢单' }, { value: 'lost', label: 'Lost' }],
+        });
+        expect(def.fields[DENIED]).toBeUndefined();
+        expect(JSON.stringify(def)).not.toContain('毛利');
+        // The facts the tools read off the untranslated twin are the same object, in authored words.
+        expect((await member.servedObjectDefinitionOf(OBJ)).fields.stage.label).toBe('Stage');
+        const authored = await (await bridgeAs(PERSONAS.staff)).localizedObjectDefinitionOf(OBJ);
+        expect(authored.fields.stage.options).toEqual([{ value: 'won', label: 'Won' }, { value: 'lost', label: 'Lost' }]);
+        expect(await member.localizedObjectDefinitionOf('no_such_object')).toBeNull();
+    });
+
     it('without a locale preference (the default `en` carries no entry): the authored labels and descriptions', async () => {
         const bridge = await bridgeAs(PERSONAS.staff);
         const described = await bridge.describeObject(OBJ);

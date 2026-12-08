@@ -8,11 +8,18 @@
 
 import type { AuthInvitationPreview } from '@object-ui/auth';
 import type { TranslateFn } from '@object-ui/i18n';
+import { invalidOriginMessage, passwordLengthRefusalMessages } from './signInRefusalMessages.js';
 
 /** The register page's invitation, when its `?redirect=` is one (#27509). */
 export interface SignUpRefusalInvitation {
   /** The signed-out preview (`useInvitationArrival`), or `null` while unknown. */
   preview: AuthInvitationPreview | null;
+}
+
+/** What the register page read from the public auth config (objectstack#40296). */
+export interface SignUpRefusalContext {
+  /** `features.publicBaseUrl`: the `INVALID_ORIGIN` copy names it as the address to open. */
+  publicBaseUrl?: string;
 }
 
 /**
@@ -33,10 +40,16 @@ export interface SignUpRefusalInvitation {
  * invitation": the visitor is holding one. The refusal then names the masked
  * address the preview returned, or, without a preview, says that only the
  * invited address can accept it.
+ *
+ * `context.publicBaseUrl` is named by the `INVALID_ORIGIN` sentence, the
+ * origin check's refusal of a page opened at an address the server does not
+ * trust; the password-length refusals read the password doors' sentences
+ * (objectstack#40296).
  */
 export function signUpRefusalMessages(
   t: TranslateFn,
   invitation?: SignUpRefusalInvitation,
+  context: SignUpRefusalContext = {},
 ): Record<string, string> {
   const userExists = t('auth.register.errors.userExists', {
     defaultValue: 'An account with this email already exists. Try signing in instead.',
@@ -71,6 +84,8 @@ export function signUpRefusalMessages(
     // never the provider's text.
     MISSING_RESPONSE: captchaFailed,
     VERIFICATION_FAILED: captchaFailed,
+    INVALID_ORIGIN: invalidOriginMessage(t, 'register', context.publicBaseUrl),
+    ...passwordLengthRefusalMessages(t),
   };
 }
 

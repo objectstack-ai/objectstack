@@ -111,4 +111,14 @@ export const ko: TranslationData = {
       description: '회사, 연락처, 도움말 문서와 함께 메뉴에 플랫폼의 작업과 메모가 있습니다.',
     },
   },
+  permissions: {
+    blank_member: {
+      label: '스타터 구성원',
+      description: '회사, 연락처, 도움말 문서를 조회하고 만들고 편집합니다.',
+    },
+    blank_staff: {
+      label: '스타터 직원',
+      description: '회사, 연락처, 도움말 문서를 조회하고 내보냅니다.',
+    },
+  },
 };

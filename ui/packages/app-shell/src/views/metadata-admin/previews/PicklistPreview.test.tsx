@@ -92,6 +92,7 @@ vi.mock('../../studio-design/packages-io.js', async (importOriginal) => {
   return { ...mod, ensureCustomizationPackage: (...args: unknown[]) => pairDoors.ensure(...args) };
 });
 
+import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { PicklistPreview } from './PicklistPreview';
 import { extensionsOf } from './picklist-extensions';
 import { registerBuiltinPreviews } from './index';
@@ -288,5 +289,88 @@ describe('PicklistPreview — 添加选项 (objectstack#39536)', () => {
       packageId: 'com.example.showcase.custom',
     });
     expect(within(pair).getByText('Webinar').closest('tr')).toHaveTextContent('webinar__c');
+  });
+});
+
+/**
+ * objectstack#39472 — the page shows the list's SOURCE text (what the package
+ * declares) and, where the reader's bundle translates it, the translation
+ * beside it: the list's label (`picklists.NAME.label`) and each option's
+ * label (`picklists.NAME.options.VALUE`), an option another package adds
+ * included (its translation is keyed under the list it extends), a value
+ * containing dots included. Read from the console's own resolver, so the
+ * words are the ones the console shows readers.
+ */
+describe('PicklistPreview — the reader\'s translation beside the source (objectstack#39472)', () => {
+  const PAIR_ROW: Row = { enabled: true, status: 'installed', manifest: { id: 'com.example.showcase.custom', name: 'showcase-custom' } };
+  const DOTTED_LIST: Row = {
+    ...SERVED_LIST,
+    options: [...(SERVED_LIST.options as Row[]), { label: 'Silver Plus', value: 'silver.plus' }],
+  };
+
+  function renderIn(picklists: Record<string, unknown> | null, draft: Row = DOTTED_LIST) {
+    const instance = createI18n({
+      defaultLanguage: 'zh-CN',
+      detectBrowserLanguage: false,
+      resources: { 'zh-CN': picklists ? { showcase: { picklists } } : {} },
+    });
+    return render(
+      <I18nProvider instance={instance}>
+        <PicklistPreview type="picklist" name="showcase_priority_tier" draft={draft} locale="en-US" />
+      </I18nProvider>,
+    );
+  }
+  const TRANSLATED = {
+    showcase_priority_tier: {
+      label: '优先级',
+      options: { gold: '金牌', 'silver.plus': '银牌加', platinum: '铂金', webinar__c: '网络研讨会', bronze: 'Bronze' },
+    },
+  };
+  const translationIn = (row: HTMLElement) => within(row).queryByTestId('picklist-option-translation');
+
+  it('draws the translated list label beside the source label, which stays as declared', async () => {
+    renderIn(TRANSLATED);
+    expect(screen.getByText('Priority Tier')).toBeInTheDocument();
+    const beside = screen.getByTestId('picklist-label-translation');
+    expect(beside).toHaveTextContent('优先级');
+    expect(beside).toHaveAccessibleName(/优先级/);
+    // The translation takes the source label's size, never the row's larger base size.
+    expect(screen.getByTestId('picklist-label')).toContainElement(beside);
+    expect(screen.getByTestId('picklist-label')).toHaveTextContent('Priority Tier');
+    await screen.findAllByTestId('picklist-extension');
+  });
+
+  it('draws each option\'s translation beside its source label, a dotted value included', async () => {
+    renderIn(TRANSLATED);
+    const options = screen.getByRole('region', { name: 'Options' });
+    const row = (label: string) => within(options).getByText(label).closest('tr')! as HTMLElement;
+    expect(translationIn(row('Gold'))).toHaveTextContent('金牌');
+    expect(translationIn(row('Silver Plus'))).toHaveTextContent('银牌加');
+    // No translation, and a translation equal to the source: nothing beside.
+    expect(translationIn(row('Silver'))).toBeNull();
+    expect(translationIn(row('Bronze'))).toBeNull();
+    await screen.findAllByTestId('picklist-extension');
+  });
+
+  it('an option another package adds, and one the customer\'s pair stores, show their translation too', async () => {
+    packages.answer = async () => [...PACKAGES, PAIR_ROW].map((p) => JSON.parse(JSON.stringify(p)) as Row);
+    pairDoors.stored = {
+      extend: 'showcase_priority_tier',
+      options: [{ label: 'Webinar', value: 'webinar__c' }],
+      _packageId: 'com.example.showcase.custom',
+    };
+    renderIn(TRANSLATED);
+    const [ext] = await screen.findAllByTestId('picklist-extension');
+    expect(translationIn(within(ext).getByText('Platinum').closest('tr')! as HTMLElement)).toHaveTextContent('铂金');
+    const pair = await screen.findByTestId('picklist-extension-pair');
+    expect(translationIn(within(pair).getByText('Webinar').closest('tr')! as HTMLElement)).toHaveTextContent('网络研讨会');
+  });
+
+  it('CONTROL: a bundle with no translation for the list draws nothing beside the source', async () => {
+    renderIn({ some_other_list: { label: '别的', options: { gold: '别的金牌' } } });
+    await screen.findAllByTestId('picklist-extension');
+    expect(screen.queryByTestId('picklist-label-translation')).toBeNull();
+    expect(screen.queryByTestId('picklist-option-translation')).toBeNull();
+    expect(screen.getByText('Gold')).toBeInTheDocument();
   });
 });

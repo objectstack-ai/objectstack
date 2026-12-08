@@ -62,6 +62,7 @@ import { printHeader, printSuccess, printError, printInfo, printStep, printWarni
 import { metadataFileName } from '../utils/metadata-file-name.js';
 import { namespacedItemName, readProjectNamespace, type ProjectNamespace } from '../utils/project-namespace.js';
 import { reportGenerateLocaleHint } from '../utils/generate-locale-hint.js';
+import { reportObjectPermissionNote } from '../utils/scaffold-permission-note.js';
 import { findEmissionParseFailures } from '../utils/emitted-source-parses.js';
 import { findBarrelAliasRefusal } from '../utils/importable-binding.js';
 import {
@@ -2334,6 +2335,9 @@ async function runMetadataGeneration(
     reportStackReach(reach, { type, dir, scaffoldLabel, stackKey, itemName, requires, barrelDir: fullDir });
     if (generator.navEntry) {
       reportNavEntry(generator.navEntry(name, namespace), type, project.kind === 'loaded' ? project.config : undefined);
+    }
+    if (type === 'object') {
+      reportObjectPermissionNote(itemName, project.kind === 'loaded' ? project.config : undefined);
     }
     reportGenerateLocaleHint(project.kind === 'loaded' ? project.config : undefined);
 }

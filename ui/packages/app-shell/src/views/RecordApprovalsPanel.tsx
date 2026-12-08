@@ -367,7 +367,8 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
     } catch (err: any) {
       toast.error(
         err?.code === 'THROTTLED' || err?.status === 429
-          ? tr('remindThrottled', 'A reminder was sent recently — try again later.')
+          // The server's localized wait when it sent one (objectstack#40392), else the static line.
+          ? err?.userMessage || tr('remindThrottled', 'A reminder was sent recently — try again later.')
           : err?.message || tr('loadFailed', 'Failed to load request'),
       );
     } finally {

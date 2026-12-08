@@ -1174,7 +1174,7 @@ widgets, so the record form offers choices instead of a bare box:
 | Widget | Field | Draws | Stores |
 |---|---|---|---|
 | `notification-topic` | `topic` (`text`; also on `sys_notification_template`) | a pick-or-type list from `GET /api/v1/messaging/preference-options` | the topic as written, `*` for all |
-| `notification-channel` | `channel` (`text`) | the same list, marking a known channel whose service is not configured | the channel id as written, `*` for all |
+| `notification-channel` | `channel` (`text`) | the same list, marking a known channel whose service is not configured; on `sys_notification_template`, a dropdown of the channels a template is read for (`email`, `sms`), with no typed value | the channel id as written, `*` for all |
 | `quiet-hours` | `quiet_hours` (`json`) | a time-zone picker and two times | `{ tz?, start: 'HH:MM', end: 'HH:MM' }`, or `{ off: true }` for no quiet hours |
 
 A preference's `digest` and `quiet_hours` each have three states. Empty means not set: the next
@@ -1193,6 +1193,23 @@ language the door answers. On a notification template's form (`sys_notification_
 the chosen topic's variables are listed under the picker: the ones its sending feature
 declared, or, for any other topic, the generic ones every template can use (`{{ title }}`,
 `{{ body }}`, `{{ topic }}` and `{{ payload.<key> }}`).
+
+### Language tag input (`locale-tag`)
+
+A `text` field that stores a language tag (BCP-47: `en`, `zh-CN`) can declare
+`widget: 'locale-tag'`; the notification template's `locale` does. The record form then offers
+a pick-or-type list instead of a bare box:
+
+| Widget | Draws | Stores |
+|---|---|---|
+| `locale-tag` | the languages the deployment ships, each by its own name beside its tag, the organization's language first | the tag as picked or typed |
+
+The list is read from the organization's Localization settings (`GET /api/settings/localization`):
+the served options of its `locale` key and the language in effect. It only suggests. Any tag the
+field accepts is still stored, up to the field's `maxLength`, and a stored tag the list does not
+hold is shown as written. The widget fills nothing in: a new record shows the field's declared
+`defaultValue`, not the organization's language. The settings page is for administrators
+(`setup.access`); for anyone else, and whenever the read fails, the field is the plain text box.
 
 ### A widget's face on the record heading
 

@@ -24,6 +24,13 @@
  *     `picklistExtensions: [{ extend: NAME, options }]`, each under the package
  *     that declares it, and the values the customer's own pair stores.
  *
+ * The list's label and every option label (extensions included) are the
+ * SOURCE text, what the package declares; where the reader's translation
+ * bundle carries another wording (`picklists.NAME.label`,
+ * `picklists.NAME.options.VALUE`, which an extension's options are keyed
+ * under too), it is drawn beside the source, from the console's own resolver
+ * (`useObjectLabel`), as the object header does (objectstack#39472).
+ *
  * ## Where the extensions come from
  *
  * `GET /meta/picklist/NAME` serves the owning list only: the runtime merges the
@@ -41,12 +48,14 @@
 
 import * as React from 'react';
 import { ListOrdered, Lock, Package, PackagePlus } from 'lucide-react';
+import { useObjectLabel } from '@object-ui/i18n';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { useMetadataClient } from '../useMetadata.js';
 import { usePickerLoad, type LoadState } from '../loadState.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { useCustomizeDoorWalled } from '../../studio-design/customizeOverride.js';
+import { TranslatedBeside } from '../../studio-design/translatedLabel.js';
 import {
   extensionsOf,
   listedPairOf,
@@ -87,7 +96,13 @@ function usePicklistExtensions(picklist: string, owner: string | undefined): Loa
   return usePickerLoad(load);
 }
 
-function OptionTable({ options, locale }: { options: ShownOption[]; locale?: string }) {
+/** The translation that differs from `source`, or `null` where none does. */
+function differing(translated: string, source: string): string | null {
+  return translated && translated !== source ? translated : null;
+}
+
+function OptionTable({ picklist, options, locale }: { picklist: string; options: ShownOption[]; locale?: string }) {
+  const { picklistOptionLabel } = useObjectLabel();
   return (
     <table className="w-full text-xs">
       <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -99,7 +114,14 @@ function OptionTable({ options, locale }: { options: ShownOption[]; locale?: str
       <tbody>
         {options.map((o) => (
           <tr key={o.value} className="border-t">
-            <td className="px-2 py-1">{o.label}</td>
+            <td className="px-2 py-1">
+              {o.label}
+              <TranslatedBeside
+                translated={differing(picklistOptionLabel(picklist, o.value, ''), o.label)}
+                locale={locale}
+                testId="picklist-option-translation"
+              />
+            </td>
             <td className="px-2 py-1 font-mono text-[11px] text-muted-foreground">{o.value}</td>
           </tr>
         ))}
@@ -144,7 +166,7 @@ function ExtensionsSection({
             <PackagePlus className="h-3 w-3 text-muted-foreground" />
             <span>{tFormat('engine.picklistPreview.addedByPair', locale, { package: pair.packageId })}</span>
           </div>
-          <OptionTable options={pair.options} locale={locale} />
+          <OptionTable picklist={picklist} options={pair.options} locale={locale} />
         </div>
       )}
       {state.status === 'error' ? (
@@ -167,7 +189,7 @@ function ExtensionsSection({
                 })}
               </span>
             </div>
-            <OptionTable options={ext.options} locale={locale} />
+            <OptionTable picklist={picklist} options={ext.options} locale={locale} />
           </div>
         ))
       )}
@@ -182,6 +204,8 @@ export function PicklistPreview({ name, draft, locale }: MetadataPreviewProps) {
   const description = typeof d.description === 'string' ? d.description : '';
   const owner = typeof d._packageId === 'string' ? d._packageId : undefined;
   const options = shownOptions(d.options);
+  const { picklistLabel } = useObjectLabel();
+  const translatedLabel = picklistName ? differing(picklistLabel(picklistName, ''), label) : null;
   // The customize door's walled verdict: under it only the platform operator
   // may write into a pair, so the page offers no add (the door would refuse).
   const walled = useCustomizeDoorWalled();
@@ -204,7 +228,11 @@ export function PicklistPreview({ name, draft, locale }: MetadataPreviewProps) {
               <ListOrdered className="h-4 w-4 mt-0.5 text-muted-foreground shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-sm font-medium truncate">{label}</span>
+                  {/* One size for the source label and its translation, as the object header draws them. */}
+                  <span className="text-sm truncate" data-testid="picklist-label">
+                    <span className="font-medium">{label}</span>
+                    <TranslatedBeside translated={translatedLabel} locale={locale} testId="picklist-label-translation" />
+                  </span>
                   <span className="font-mono text-[10px] text-muted-foreground">{picklistName}</span>
                 </div>
                 {description && <div className="text-xs text-muted-foreground mt-0.5">{description}</div>}
@@ -229,7 +257,7 @@ export function PicklistPreview({ name, draft, locale }: MetadataPreviewProps) {
               <p className="text-[11px] text-muted-foreground">{tr('engine.picklistPreview.noOptions', locale)}</p>
             ) : (
               <div className="rounded border">
-                <OptionTable options={options} locale={locale} />
+                <OptionTable picklist={picklistName} options={options} locale={locale} />
               </div>
             )}
           </section>

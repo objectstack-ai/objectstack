@@ -12,7 +12,7 @@
  * suspends its caller, the write that fired the caller answers, and the
  * `save_notice` after the call then refuses by name when the run resumes. So
  * the engine reads it here, over the flows it holds, and
- * {@link AutomationEngine.activateFlowTrigger} declines to arm such a caller.
+ * `ExtensionsModule#activateFlowTrigger` declines to arm such a caller.
  *
  * The walk is the #28806 one: any path over the top-level `edges`, loops
  * included, with a region body's node judged by its top-level container. It
