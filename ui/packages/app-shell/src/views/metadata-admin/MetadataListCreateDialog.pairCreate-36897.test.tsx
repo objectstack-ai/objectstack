@@ -4,10 +4,12 @@
  * objectstack#36897 — the metadata list's 「新建」 for an object and a flow.
  *
  *  - On a read-only base the item is written to the pair the ensure door
- *    answers (ADR-0146 D3), never to the base, and an object does not try to
- *    join an app menu (the pair has no app). On a writable package — the
- *    control — the door is never knocked on, the item is written to the list's
- *    package and the object joins the menu.
+ *    answers (ADR-0146 D3), never to the base. On a writable package — the
+ *    control — the door is never knocked on and the item is written to the
+ *    list's package.
+ *  - objectstack#40373 — either way the object joins an app menu: the join is
+ *    handed the package it was written to (the pair, whose base's menu it
+ *    joins) and the app Studio was opened from (`readAppReturnPage`).
  *  - The object carries the organization-wide default it was given.
  *  - A flow is created from a starting point; one that watches an object
  *    writes nothing until it has one.
@@ -71,12 +73,14 @@ vi.mock('../studio-design/packageSurfaces.js', async (importOriginal) => ({
 }));
 
 import { MetadataListCreateDialog } from './MetadataListCreateDialog';
+import { rememberAppReturnPage, resetAppReturnPageForTests } from '../../utils/appReturnPage';
 import { publishCreated } from '../studio-design/studioSaveBar.js';
 import { t, tFormat } from './i18n';
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  resetAppReturnPageForTests();
 });
 
 const L = 'en-US' as const;
@@ -105,7 +109,8 @@ function fill(labelKey: string, idKey: string, label: string, id: string) {
 }
 
 describe('list 「新建」 lands in the paired .custom package on a read-only base (objectstack#36897)', () => {
-  it('an object on a read-only base: the ensure door is asked, the pair is written, its namespace names it, no menu join', async () => {
+  it('an object on a read-only base: the ensure door is asked, the pair is written, its namespace names it, and it joins the menu of the app Studio was opened from', async () => {
+    rememberAppReturnPage({ path: '/apps/hr_service/object/employee', app: 'hr_service', label: 'HR Service' });
     const onCreated = open('object', 'com.vendor.hr', true);
     fireEvent.keyDown(screen.getByTestId('create-object-owd'), { key: 'ArrowDown' });
     fireEvent.click(await screen.findByRole('option', { name: t('engine.studio.settings.sharingPublicRead', L) }));
@@ -119,7 +124,25 @@ describe('list 「新建」 lands in the paired .custom package on a read-only b
     expect(body).toHaveProperty('sharingModel', 'public_read');
     expect(publish).toHaveBeenCalledWith(expect.anything(), { type: 'object', name: 'hrx_leave_request', packageId: 'com.vendor.hr.custom' }, false, publishCreated);
     expect(onCreated).toHaveBeenCalledWith({ name: 'hrx_leave_request', packageId: 'com.vendor.hr.custom' });
-    expect(joinMenu).not.toHaveBeenCalled();
+    // objectstack#40373 — the pair's package and the app Studio was opened from.
+    await waitFor(() => expect(joinMenu).toHaveBeenCalledTimes(1));
+    expect((joinMenu.mock.calls[0] as unknown[])[1]).toEqual({
+      packageId: 'com.vendor.hr.custom',
+      objectName: 'hrx_leave_request',
+      openedIn: 'hr_service',
+    });
+  });
+
+  it('an object on a read-only base with Studio opened directly: it joins with no app it was opened from', async () => {
+    const onCreated = open('object', 'com.vendor.hr', true);
+    fill('engine.studio.data.nameLabel', 'engine.studio.data.idLabel', 'Leave request', 'leave_request');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    await waitFor(() => expect(joinMenu).toHaveBeenCalledTimes(1));
+    expect((joinMenu.mock.calls[0] as unknown[])[1]).toEqual({
+      packageId: 'com.vendor.hr.custom',
+      objectName: 'hrx_leave_request',
+      openedIn: null,
+    });
   });
 
   it('CONTROL — an object in a writable package: no ensure, the list package is written and the object joins its menu', async () => {

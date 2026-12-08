@@ -3441,6 +3441,8 @@ const fr = {
       phoneSuccessDescription: "Votre mot de passe a été réinitialisé. Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.",
       noDeliveryTitle: "Aucun lien de réinitialisation ne peut être envoyé par e-mail ici",
       noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de réinitialisation du mot de passe ne peut donc vous parvenir. Demandez à un administrateur : il peut vous définir un nouveau mot de passe dans Configuration → Utilisateurs et organisation → Utilisateurs.",
+      noDeliveryAdminHint: "Vous êtes l'administrateur ? Sur l'ordinateur qui exécute le système, lancez :",
+      noDeliveryAdminCommand: "objectstack user set-password <votre e-mail>",
     },
     resetPassword: {
       title: "Définir un nouveau mot de passe",
@@ -3491,6 +3493,8 @@ const fr = {
       or: "Ou",
       // objectui#3546 slice three.
       resendUnavailable: "L'envoi d'e-mails n'est peut-être pas configuré pour ce système. Contactez le support si le problème persiste.",
+      noDeliveryTitle: "Aucun e-mail de vérification ne peut être envoyé ici",
+      noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de vérification ne peut donc vous parvenir. Demandez à un administrateur : il doit créer votre compte ou l'admettre.",
     },
     setup: {
       welcomeTitle: "Bienvenue sur ObjectStack",
