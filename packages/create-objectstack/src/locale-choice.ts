@@ -230,7 +230,6 @@ export function applyLocaleChoice(targetDir: string, locales: readonly string[])
         `$1sourceLocale: '${SOURCE_LOCALE}',\n`,
     );
   }
-  cfg = cfg.replace(I18N_COMMENT_RE, (_m, indent: string) => i18nComment(indent, locales));
   fs.writeFileSync(configPath, cfg);
 
   rewriteReadmeLanguages(targetDir, locales);
@@ -247,22 +246,6 @@ export function applyLocaleChoice(targetDir: string, locales: readonly string[])
 
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-// The comment block directly above the config's `i18n:` key.
-const I18N_COMMENT_RE = /^([ \t]*)\/\/[^\n]*\n(?:\1\/\/[^\n]*\n)*(?=\1i18n:\s*\{)/m;
-
-function i18nComment(indent: string, locales: readonly string[]): string {
-  const lines = [
-    `The languages chosen when this project was created: the Console's language`,
-    `menu offers only the languages listed here, and \`defaultLocale\` is the one a`,
-    `user who has not picked a language gets.`,
-  ];
-  if (locales.includes('zh-Hans')) {
-    lines.push(`\`zh-Hans\` is the tag for Simplified Chinese; \`zh-CN\` is only read as an`, `alias of it.`);
-  }
-  lines.push(`To add a language, see "Languages" in README.md.`);
-  return lines.map((l) => `${indent}// ${l}\n`).join('');
 }
 
 function languageList(locales: readonly string[]): string {
