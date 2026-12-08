@@ -194,7 +194,7 @@
  */
 
 import type { ISecurityService, SecurityContext } from '@objectstack/spec/contracts';
-import { referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
+import { SEARCH_COMPANION_FIELD, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
 import {
   ACTIVITY_CHANGED_FIELDS_COLUMN,
   ACTIVITY_KIND_KEY,
@@ -913,4 +913,44 @@ export function installActivityFieldRedaction(
     },
     { object: ACTIVITY_OBJECT },
   );
+}
+
+/**
+ * A column the PLATFORM maintains on a record and nobody edits: what an
+ * activity row never carries (the card's ruled Expected: "The feed never lists
+ * system-maintained columns (`__search` and its kin)"; ADR-0061 keeps the
+ * search companion off every person-facing surface).
+ *
+ * The one list, read off the declaration rather than spelled per column: a
+ * field declared `hidden`, `readonly` and `system` together is a column the
+ * platform injects and stamps itself (the `__search` companion
+ * `provisionSearchCompanion` declares, the tenant column, the owning business
+ * unit, the sync provenance columns). A hidden system column a person CAN
+ * write (`queue`, claimed and released by users) and a visible one (`owner_id`)
+ * stay: their changes are activity. The companion is also matched by its name,
+ * because its declaration is withheld on an object that stops qualifying while
+ * a written column may remain.
+ */
+export function isPlatformMaintainedColumn(key: string, field: unknown): boolean {
+  if (key === SEARCH_COMPANION_FIELD) return true;
+  return isRecord(field) && field.hidden === true && field.readonly === true && field.system === true;
+}
+
+/**
+ * `record` without its platform-maintained columns ({@link isPlatformMaintainedColumn}),
+ * judged against `fields` (the object's field map). A copy; `null` stays `null`.
+ * The CRUD mirror takes the activity row's `{ old, new }` through this before
+ * it composes the summary from them, so the change, its code, its sentence and
+ * the stamped `changed_fields` agree. The compliance ledger keeps the column.
+ */
+export function omitPlatformMaintainedColumns(
+  record: Record<string, any> | null,
+  fields: Record<string, unknown> | null | undefined,
+): Record<string, any> | null {
+  if (!record) return record;
+  const out: Record<string, any> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (!isPlatformMaintainedColumn(key, fields?.[key])) out[key] = value;
+  }
+  return out;
 }

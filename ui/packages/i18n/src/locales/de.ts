@@ -4137,6 +4137,7 @@ const de = {
       relativeMinutesAgo: "vor {{count}}m",
       relativeHoursAgo: "vor {{count}}h",
       relativeDaysAgo: "vor {{count}}d",
+      changeJoiner: "; ",
       viewAll: "Alle Aktivitäten anzeigen",
     },
     metadata: {
