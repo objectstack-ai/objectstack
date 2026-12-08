@@ -186,8 +186,9 @@ const STORE: Record<string, any[]> = {
     // [#37086] Translated by the `forms` family (ADR-0159) — a cell of the translatable-type axis.
     form: [{ name: 'lead.web_intake', label: 'Web intake', object: 'lead', type: 'simple', sections: [{ fields: [{ field: 'company' }] }] }],
     // [#39708] A type whose items bind one object narrows `?object=` by its
-    // binding key; one whose items reach no object refuses it; an unruled one
-    // (its items reach objects, not one at one key) answers as before.
+    // binding key; one whose items reach no object refuses it; a fork (its
+    // items reach objects only through other items, or carry the object on
+    // the stored row) answers as before.
     ai_context: [{ name: 'lead_brief', label: 'Lead brief', object: 'lead' }, { name: 'case_brief', label: 'Case brief', object: 'case' }],
     assignment_rule: [{ name: 'route_leads', label: 'Route leads', object: 'lead' }],
     data: [{ name: 'lead_rows', object: 'lead', records: [] }, { name: 'case_rows', object: 'case', records: [] }],
