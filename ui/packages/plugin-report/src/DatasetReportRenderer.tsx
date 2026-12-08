@@ -230,6 +230,14 @@ export interface DatasetDrillArgs {
    * after the record's name (objectstack-ai/objectstack#36256).
    */
   fields?: string[];
+  /**
+   * `'unavailable'`: the clicked records cannot be listed from here — the
+   * report filter names a relationship path the record list cannot be scoped
+   * by, or a relationship dimension cannot be resolved. Such a drill carries
+   * no `objectFilter`, and the host shows the notice rather than build a list
+   * of its own: a list from the bucket alone would drop the report's scope.
+   */
+  notice?: 'unavailable';
 }
 
 /** A report (or joined block) bound to a dataset. Field access is permissive — */
@@ -932,10 +940,10 @@ function drillFilterOrRefusal(
  * matches in the database; no related id is read here.
  *
  * A bucket it cannot resolve (a path past ADR-0071's hop limit, an unknown
- * relationship, the empty bucket) or a read that fails emits no drill and logs
- * why (the `too-many` branch below is no longer produced): the host builds its
- * own fallback from an absent `objectFilter`, which would drop the scope, so
- * there is no drill rather than a wider one — the posture
+ * relationship, the empty bucket) calls `unavailable` and logs why (the
+ * `too-many` branch below is no longer produced); the host shows its
+ * 'unavailable' notice, never a list of its own, which would drop the scope.
+ * A read that fails emits no drill and logs why — the posture
  * {@link drillFilterOrRefusal} takes for a refused filter.
  */
 function resolveRelationshipDrill(
@@ -948,6 +956,7 @@ function resolveRelationshipDrill(
   rawRanges: Record<string, DatasetDrillRange> | undefined,
   dataSource: unknown,
   emit: (objectFilter: Record<string, unknown>) => void,
+  unavailable: () => void,
 ): void {
   resolveDatasetDrillFilter({
     object,
@@ -970,6 +979,7 @@ function resolveRelationshipDrill(
             : `${resolution.reason}: ${resolution.field}`
         }).`,
       );
+      unavailable();
     },
     (error: unknown) => {
       console.warn('[DatasetReportRenderer] drill-down not opened — its relationship dimension could not be resolved:', error);
@@ -1015,17 +1025,22 @@ function emitBucketDrill({
     ...Object.values(rowRanges ?? {}).map((range) => range.field.split('.')[0]),
     ...measuredFieldsOf(scope),
   ]));
-  // objectstack-ai/objectstack#40423 — the list refuses a `relationship.field`
-  // key, so the report filter a bucket filter carries is written nested first
-  // (`nestWidgetFilterPaths`, the dashboard drill's rewrite). A path the nested
-  // form cannot say exactly opens no list: no drill, never a refused or wider one.
+  // A drill whose records cannot be listed says so: the 'unavailable' notice,
+  // with no `objectFilter` — never a refused list, nor a wider one.
+  const drillUnavailable = () =>
+    onDrill({ dataset, groupKey, runtimeFilter, object: state.object, notice: 'unavailable', ...(fields.length ? { fields } : {}) });
+  // The list refuses a `relationship.field` key, so the report filter a bucket
+  // filter carries is written nested first (`nestWidgetFilterPaths`, the
+  // dashboard drill's rewrite). A path the nested form cannot say exactly is
+  // the notice; the console names the path, which the notice does not.
   let listScope: unknown = runtimeFilter;
   if (state.object && (drillDims.length > 0 || hasRange)) {
     const nested = nestWidgetFilterPaths(runtimeFilter);
     if (nested.status === 'unavailable') {
       console.warn(
-        `[DatasetReportRenderer] drill-down not opened — the report filter names a relationship path the record list cannot be scoped by (${nested.reason}: ${nested.field}).`,
+        `[DatasetReportRenderer] drill-down list not opened — the report filter names a relationship path the record list cannot be scoped by (${nested.reason}: ${nested.field}).`,
       );
+      drillUnavailable();
       return;
     }
     listScope = nested.filter;
@@ -1033,7 +1048,7 @@ function emitBucketDrill({
   if (state.object && datasetDrillHasRelationshipPath(drillDims, state.dimensionFields)) {
     const object = state.object;
     resolveRelationshipDrill(object, scope, rawRow, drillDims, state.dimensionFields ?? {}, listScope, rowRanges, dataSource, (resolved) =>
-      onDrill({ dataset, groupKey, runtimeFilter, object, objectFilter: resolved, ...(fields.length ? { fields } : {}) }));
+      onDrill({ dataset, groupKey, runtimeFilter, object, objectFilter: resolved, ...(fields.length ? { fields } : {}) }), drillUnavailable);
     return;
   }
   let objectFilter: Record<string, unknown> | undefined;
