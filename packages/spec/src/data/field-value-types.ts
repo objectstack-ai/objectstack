@@ -259,14 +259,15 @@ function describeCarrierValue(value: unknown): string {
 
 /**
  * Media/attachment types. The STORED value of every member is an opaque
- * `sys_file` id ({@link FileReferenceIdValueSchema}). The `expanded` READ
+ * `sys_file` id (`FileReferenceIdValueSchema`). The `expanded` READ
  * value is one of three forms: the inline metadata object
- * (`{url, name?, size?, ...}`, {@link FileValueSchema}), derived rather than
+ * (`{url, name?, size?, ...}`, `FileValueSchema`), derived rather than
  * stored, when the id resolves to a file; the bare id, unchanged, when it does
- * not; and `{ id, metadataRefused: true }` ({@link FileRefusedValueSchema})
+ * not; and `{ id, metadataRefused: true }` (`FileRefusedValueSchema`)
  * when the reader is refused the `sys_file` read that resolves it. ADR-0104 D3
- * wave 2 (file-as-reference) narrowed the stored value, and the classifier
- * below is where that landed: `valueSchemaFor` returns the id ALONE for
+ * wave 2 (file-as-reference) narrowed the stored value, and the classifier in
+ * `./field-value.zod.ts`, beside those three schemas, is where that landed:
+ * `valueSchemaFor` returns the id ALONE for
  * `form === 'stored'` and the union of all three only for `'expanded'`. Both
  * directions are pinned in `field-value.test.ts`.
  *
