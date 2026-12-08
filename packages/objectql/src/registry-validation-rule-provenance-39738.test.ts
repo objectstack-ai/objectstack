@@ -20,8 +20,9 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { servedValidationRuleProvenanceOf } from '@objectstack/metadata-protocol';
+import { SERVED_VALIDATION_RULE_PROVENANCE, servedValidationRuleProvenanceOf } from '@objectstack/metadata-protocol';
 import { SchemaRegistry } from './registry.js';
+import { SERVED_VALIDATION_RULE_PROVENANCE as WRITTEN_UNDER } from './registry-pair-validation-rules.js';
 
 const OBJ = 'crm_account';
 const BASE = 'com.acme.crm';
@@ -110,6 +111,10 @@ describe('#39738 — each served rule names the package the fold took it from', 
     expect(servedValidationRuleProvenanceOf({ ...served })).toBeUndefined();
     expect(servedValidationRuleProvenanceOf(JSON.parse(JSON.stringify(served)))).toBeUndefined();
     expect(Object.keys(served).some((k) => k.includes('rovenance') && k !== '_provenance')).toBe(false);
+  });
+
+  it('the fold writes under the very symbol the served object read reads', () => {
+    expect(WRITTEN_UNDER).toBe(SERVED_VALIDATION_RULE_PROVENANCE);
   });
 
   it('CONTROL: an unknown object answers undefined', () => {

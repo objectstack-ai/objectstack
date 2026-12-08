@@ -14,7 +14,7 @@
 
 import { EXTENSION_FIELD_SUFFIX, isExtensionFieldName } from '@objectstack/spec/data';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
-import { SERVED_VALIDATION_RULE_PROVENANCE, type ValidationRuleProvenance } from '@objectstack/metadata-protocol';
+import type { ValidationRuleProvenance } from '@objectstack/metadata-protocol';
 import { stableStringify, validationRuleName, type ObjectContributor } from './registry-top-level.js';
 
 /**
@@ -77,6 +77,15 @@ export function reportHeldPairRules(
     );
   }
 }
+
+/**
+ * [#39738] `SERVED_VALIDATION_RULE_PROVENANCE` of `@objectstack/metadata-protocol`,
+ * spelled here as the same registered symbol rather than imported: a value
+ * import of that package would pull it whole into this package's lean `core`
+ * entry (`check:lean-entry-closure`). `Symbol.for` makes the two spellings one
+ * symbol; `registry-validation-rule-provenance-39738.test.ts` pins them equal.
+ */
+export const SERVED_VALIDATION_RULE_PROVENANCE: unique symbol = Symbol.for('objectstack.servedValidationRuleProvenance');
 
 /**
  * [#39738] What the fold did with each rule name, recorded as it merges:
