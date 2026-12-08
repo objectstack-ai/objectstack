@@ -120,7 +120,7 @@ import type { ExtensionsModule } from './engine-extensions.js';
  * What an UNDECLARED `resumeAuthority` resolves to (#5561 step two).
  *
  * The single source of truth for the fail-closed default — the registration
- * warning, the refusal message and {@link resolveResumeAuthority} all speak
+ * warning, the refusal message and {@link SuspensionModule.resolveResumeAuthority} all speak
  * about the same constant rather than three copies of a string literal.
  * `ActionDescriptorSchema.resumeAuthority` deliberately carries no Zod
  * `.default()` (that is what makes an omission observable at all), so this is
@@ -159,32 +159,32 @@ const LINKED_RUN_PREFIXES = ['subflow:', 'map:'] as const;
 export class SuspensionModule {
     /**
      * Runs paused at a node, keyed by runId (ADR-0019). Process-local copy of
-     * the pause — mirrored to {@link store} when one is configured, so a pause
+     * the pause — mirrored to {@link SuspensionModule.store} when one is configured, so a pause
      * survives a process restart. See {@link SuspendedRun}.
      *
      * [#13617] NOT a read-through cache sitting in front of the store. When a
      * store is configured the STORE is the authority and this map answers only
-     * for the runs it never accepted ({@link cacheOnlySuspensions}). Reading
+     * for the runs it never accepted ({@link SuspensionModule.cacheOnlySuspensions}). Reading
      * this map first is what made a multi-replica approval flow re-create every
-     * level — the mechanism is in {@link loadSuspendedRunStrict}.
+     * level — the mechanism is in {@link SuspensionModule.loadSuspendedRunStrict}.
      */
     private suspendedRuns = new Map<string, SuspendedRun>();
     /**
-     * [#13617] Runs whose durable save FAILED, so {@link store} holds no row
+     * [#13617] Runs whose durable save FAILED, so {@link SuspensionModule.store} holds no row
      * for them and its "no such run" says nothing about them. These are the
-     * only runs {@link loadSuspendedRunStrict} will answer out of
-     * {@link suspendedRuns} while a store is configured — which is what keeps
-     * {@link persistSuspendedRun}'s documented degradation (a save failure
+     * only runs {@link SuspensionModule.loadSuspendedRunStrict} will answer out of
+     * {@link SuspensionModule.suspendedRuns} while a store is configured — which is what keeps
+     * {@link SuspensionModule.persistSuspendedRun}'s documented degradation (a save failure
      * costs cross-restart durability, not in-process resumability) working.
      *
-     * Written by {@link persistSuspendedRun} — added when a save throws,
+     * Written by {@link SuspensionModule.persistSuspendedRun} — added when a save throws,
      * cleared when one lands — and dropped alongside the cache entry by
-     * {@link forgetSuspendedRun}, the single choke point every consumption
+     * {@link SuspensionModule.forgetSuspendedRun}, the single choke point every consumption
      * passes through, so it is bounded by the map it qualifies.
      */
     private cacheOnlySuspensions = new Set<string>();
     /**
-     * Optional durable backing for {@link suspendedRuns}. When set, suspended
+     * Optional durable backing for {@link SuspensionModule.suspendedRuns}. When set, suspended
      * runs are persisted on suspend and rehydrated on resume after a restart;
      * when absent, behaviour is purely in-memory (the historical default).
      */
@@ -204,9 +204,9 @@ export class SuspensionModule {
     private pendingAncestorFailures = new Map<string, PendingAncestorFailure>();
     /**
      * [#13909] Suspensions this process consumed on a resume that then failed
-     * downstream — the hot half of {@link restoreConsumedSuspension}, mirrored
-     * to the run's terminal history row when a {@link store} is configured
-     * (exactly the {@link suspendedRuns} + {@link store} pairing one field up).
+     * downstream — the hot half of {@link SuspensionModule.restoreConsumedSuspension}, mirrored
+     * to the run's terminal history row when a {@link SuspensionModule.store} is configured
+     * (exactly the {@link SuspensionModule.suspendedRuns} + {@link SuspensionModule.store} pairing one field up).
      *
      * Bounded by {@link MAX_CONSUMED_SUSPENSIONS}, oldest first: each entry
      * holds a whole suspension, and the durable copy is the record.
@@ -215,10 +215,10 @@ export class SuspensionModule {
     /**
      * [#15556] The subflow PARENT strand a child's completion bubbled into,
      * keyed by the CHILD run id — i.e. exactly the run id a caller resuming
-     * the child already holds. {@link bubbleToParent} writes an entry only on
+     * the child already holds. {@link SuspensionModule.bubbleToParent} writes an entry only on
      * its `'stranded'` exit (never on the tolerated `RESUME_IN_PROGRESS` /
      * `STORE_UNAVAILABLE` arms, which stay functional per #15556's ruling);
-     * {@link takeSubflowParentStrand} is the one reader, and it deletes on
+     * {@link SuspensionModule.takeSubflowParentStrand} is the one reader, and it deletes on
      * read so an entry nobody asks for does not accumulate forever.
      *
      * Bounded by {@link MAX_CONSUMED_SUSPENSIONS} for the same reason that
@@ -229,7 +229,7 @@ export class SuspensionModule {
     private subflowParentStrands = new Map<string, SubflowParentStrand>();
     /**
      * [#13909] Run ids currently mid-RESTORE — the same synchronous in-process
-     * guard shape as {@link resuming}, so two operators racing the verb produce
+     * guard shape as {@link SuspensionModule.resuming}, so two operators racing the verb produce
      * one restored pause and one refusal instead of two `restored: true`
      * answers. Across processes the guarantee is carried by the paused row
      * itself: a suspension is keyed by run id, so a second restore finds one
@@ -345,11 +345,11 @@ export class SuspensionModule {
      * [#14333] Claim the right to advance this run past the node it is parked
      * at — the CROSS-REPLICA half of the resume idempotency guard.
      *
-     * {@link resuming} is a per-PROCESS `Set`, which is a complete guard for
+     * {@link SuspensionModule.resuming} is a per-PROCESS `Set`, which is a complete guard for
      * exactly one deployment shape: a single process. Put two replicas behind
      * a load balancer over one store and two decisions on one run arriving in
      * the same instant each pass their OWN `resuming` check, both read the
-     * same fresh row through {@link loadSuspendedRunStrict}, both consume it,
+     * same fresh row through {@link SuspensionModule.loadSuspendedRunStrict}, both consume it,
      * and both traverse forward — every downstream side effect runs twice.
      * Measured on the two-engines-over-one-shared-store harness at 25/25
      * raced runs before this claim existed.
@@ -364,10 +364,10 @@ export class SuspensionModule {
      *  - **no store** — nothing is shared, so there is no second replica to
      *    race and `resuming` is already the whole guarantee. Not a
      *    degradation: there is no cross-replica guarantee to weaken.
-     *  - **a run the store never accepted** ({@link cacheOnlySuspensions},
+     *  - **a run the store never accepted** ({@link SuspensionModule.cacheOnlySuspensions},
      *    #13617) — the store holds no row for it, so a compare-and-set would
      *    answer `lost` for a run that is legitimately resumable in this
-     *    process, converting {@link persistSuspendedRun}'s documented
+     *    process, converting {@link SuspensionModule.persistSuspendedRun}'s documented
      *    degradation (a failed save costs cross-RESTART durability, not
      *    in-process resumability) into an unresumable run.
      *  - **a store without the member** — a third-party store predating it.
@@ -430,7 +430,7 @@ export class SuspensionModule {
      * The authority a node type **declared**, following a deprecated ADR-0018
      * alias to its canonical type — `undefined` when nothing declared one.
      *
-     * An alias's descriptor is synthesized by {@link registerNodeAlias} and does
+     * An alias's descriptor is synthesized by {@link AutomationEngine.registerNodeAlias} and does
      * NOT copy the canonical's capabilities, so reading it directly would hand
      * anyone who authors the old type name an ungated pause — the gate is
      * declared and not enforced, one rename away. Resolving live (rather than
@@ -438,7 +438,7 @@ export class SuspensionModule {
      * order the two register in. No alias of a pausing type exists today; this
      * keeps it from becoming a hole the day one does.
      *
-     * Split out from {@link resolveResumeAuthority} because since #5561 step two
+     * Split out from {@link SuspensionModule.resolveResumeAuthority} because since #5561 step two
      * the two facts differ: a type that declared `'service'` and a type that
      * declared nothing are both refused, but for opposite reasons, and the
      * refusal has to say which (one is working as designed, the other is a
@@ -450,9 +450,9 @@ export class SuspensionModule {
     }
 
     /**
-     * [#29333] {@link resolveSuspensionChain} for a caller that is about to
+     * [#29333] {@link SuspensionModule.resolveSuspensionChain} for a caller that is about to
      * CANCEL the chain, read through the STRICT loader
-     * ({@link loadSuspendedRunStrict}, the read {@link cancelRun} itself takes).
+     * ({@link SuspensionModule.loadSuspendedRunStrict}, the read {@link AutomationEngine.cancelRun} itself takes).
      *
      * The degrading walk answers a link it cannot read as "nothing suspended
      * there" and stops, which is right for the incidental readers (the resume
@@ -490,7 +490,7 @@ export class SuspensionModule {
      * carries none, `null` when no run is suspended under that id, read for
      * the doors that resume a run on a caller's request (a delegated agent
      * resumes only a run that carries its own delegation). Reads the store
-     * strictly, as {@link hasSuspendedRun} does: an outage throws. See
+     * strictly, as {@link SuspensionModule.hasSuspendedRun} does: an outage throws. See
      * ./run-resume-delegation.ts.
      */
     async suspendedRunDelegation(runId: string): Promise<SuspendedRunDelegation | null> {
@@ -507,8 +507,8 @@ export class SuspensionModule {
 
     /**
      * [#28405] The stored version of flow `name` whose identity is `checksum`,
-     * read back through {@link setFlowHistorySource} and parsed the way
-     * {@link registerFlow} parses (the shared canonicalization, no arming and
+     * read back through {@link AutomationEngine.setFlowHistorySource} and parsed the way
+     * {@link AutomationEngine.registerFlow} parses (the shared canonicalization, no arming and
      * no registration checks: it executes one waiting run, it is not armed).
      * `undefined` when no source is attached, nothing is stored under that
      * identity, or the stored body no longer parses. REJECTS when the source
@@ -541,8 +541,8 @@ export class SuspensionModule {
     /**
      * [#28405] A body this process registered under `name` whose identity is
      * `checksum` — a code-loaded version, which has no history row (ADR-0009
-     * §2.4) — or `undefined`. Read from {@link flowVersionHistory}, so it is
-     * lost on restart and on {@link withdrawFlow}.
+     * §2.4) — or `undefined`. Read from {@link AutomationEngine.flowVersionHistory}, so it is
+     * lost on restart and on {@link AutomationEngine.withdrawFlow}.
      */
     heldFlowVersion(name: string, checksum: string): FlowParsed | undefined {
         const versions = this.flowVersionHistory.get(name) ?? [];
@@ -741,10 +741,10 @@ export class SuspensionModule {
      * [#15556] Best-effort at the ENGINE layer only, since this call never
      * throws either way: on the `'stranded'` exit — the one #15556's ruling
      * names — it also records a {@link SubflowParentStrand} under the CHILD's
-     * own run id in {@link subflowParentStrands}, so the caller who resumed
+     * own run id in {@link SuspensionModule.subflowParentStrands}, so the caller who resumed
      * that child (`resumeInternal` returns before this method's caller sees
      * anything beyond `success: true`) can retrieve it via
-     * {@link takeSubflowParentStrand} and tell its OWN caller the truth. The
+     * {@link SuspensionModule.takeSubflowParentStrand} and tell its OWN caller the truth. The
      * two tolerated arms below (`RESUME_IN_PROGRESS` / `STORE_UNAVAILABLE`)
      * record nothing — #15556's ruling is scoped to the strand, and those two
      * stay the functional degradation the old verdict already had right.
@@ -760,7 +760,7 @@ export class SuspensionModule {
          * mapped signal, the same best-effort contract, the same per-outcome
          * #4632 grading below — except that the parent ends on the child's
          * refusal instead of continuing past its awaiting node. Carried to
-         * {@link resumeInternal} as its own argument, ⛔ never folded into
+         * {@link SuspensionModule.resumeInternal} as its own argument, ⛔ never folded into
          * `sig`: the signal is the parent's variable map, and a refusal is
          * control flow, not a variable.
          */
@@ -816,7 +816,7 @@ export class SuspensionModule {
                 // downstream. That exit journals a repair snapshot and records
                 // the parent `failed`, so the parent is neither parked nor
                 // merely failed: nothing in the engine will ever move it again
-                // and only {@link restoreConsumedSuspension} can re-arm it.
+                // and only {@link SuspensionModule.restoreConsumedSuspension} can re-arm it.
                 //
                 // That is AGENTS.md's DURABILITY class verbatim — persisted
                 // state and runtime state disagree and nothing looks broken
@@ -906,7 +906,7 @@ export class SuspensionModule {
         }
     }
 
-    /** Build a refusal from {@link restoreConsumedSuspension}. */
+    /** Build a refusal from {@link SuspensionModule.restoreConsumedSuspension}. */
     refuseRestore(
         runId: string,
         refusal: SuspensionRestoreRefusal,
@@ -989,7 +989,7 @@ export class SuspensionModule {
         reason: SuspensionReleaseReason,
         /**
          * [#14333] Set only by the resume path, and only when
-         * {@link claimAdvance} has ALREADY removed the durable row as its
+         * {@link SuspensionModule.claimAdvance} has ALREADY removed the durable row as its
          * compare-and-set. The unconditional delete below would then be a
          * second round-trip that can only re-delete what is gone — while the
          * rest of this choke point (the cache entry, the cache-only
@@ -1018,7 +1018,7 @@ export class SuspensionModule {
      *
      * ## Why this exists at all, and why not on the `'lost'` branch
      *
-     * {@link forgetSuspendedRun} is the one eviction site, and it runs in
+     * {@link SuspensionModule.forgetSuspendedRun} is the one eviction site, and it runs in
      * whichever process CONSUMES the suspension. Put two replicas over one
      * store and the parking process is routinely not that one: A parks a run
      * and B resumes it, so A's entry is never removed by anything. The card
@@ -1029,12 +1029,12 @@ export class SuspensionModule {
      * leave the ordinary multi-replica deployment untouched.
      *
      * The retained snapshot is not only memory. Two readers hand it back:
-     * {@link listSuspendedRuns} — synchronous, cache-only, and the one listing
+     * {@link SuspensionModule.listSuspendedRuns} — synchronous, cache-only, and the one listing
      * on the `AutomationService` spec contract — and
-     * {@link listSuspendedRunsDurable}, which deliberately appends map entries
+     * {@link SuspensionModule.listSuspendedRunsDurable}, which deliberately appends map entries
      * the durable list lacks. After the other replica COMPLETES the run both
      * report a phantom: a finished run listed as suspended, whose
-     * {@link getSuspendedScreen} answers `null`, so a consumer that lists and
+     * {@link SuspensionModule.getSuspendedScreen} answers `null`, so a consumer that lists and
      * then opens gets an entry it cannot act on.
      *
      * ## What this does NOT do
@@ -1050,7 +1050,7 @@ export class SuspensionModule {
      *
      * ⛔ It does not notify the paused node's executor
      * ({@link NodeExecutor.onSuspensionReleased}). That notification belongs to
-     * {@link forgetSuspendedRun} because it is the choke point every
+     * {@link SuspensionModule.forgetSuspendedRun} because it is the choke point every
      * CONSUMPTION passes through, and an eviction is not a consumption — this
      * process consumed nothing, the replica that did fired its own. Firing one
      * here would tear down a pause twice, once per replica.
@@ -1060,10 +1060,10 @@ export class SuspensionModule {
      *  - **no store** — the map IS the authority (`loadSuspendedRunStrict`
      *    returns from it directly), so there is no second reader to be wrong
      *    about and nothing may be dropped.
-     *  - **{@link cacheOnlySuspensions}** — a run whose durable save failed was
+     *  - **{@link SuspensionModule.cacheOnlySuspensions}** — a run whose durable save failed was
      *    never handed to the store, so the store's "no row" is SILENCE about it
      *    rather than an answer (#13617). Evicting on that would convert
-     *    {@link persistSuspendedRun}'s documented degradation — a failed save
+     *    {@link SuspensionModule.persistSuspendedRun}'s documented degradation — a failed save
      *    costs cross-restart durability, not in-process resumability — into a
      *    run that vanishes from its own process.
      *
@@ -1104,7 +1104,7 @@ export class SuspensionModule {
      * #4632 verdict: FUNCTIONAL — `warn`, not `error`. Nothing that claims to
      * be persisted fails to land here; what is smaller than advertised is a
      * GUARANTEE, and the next person to run two replicas finds out the way
-     * this line says they will. Byte-for-byte the call {@link claim}'s
+     * this line says they will. Byte-for-byte the call {@link AutomationEngine.claim}'s
      * missing-ledger branch makes one screen up, and for the same reason: a
      * silent fallback hides a permanently weakened guarantee, while an
      * `error` here would train everyone to skim `error`.
@@ -1139,11 +1139,11 @@ export class SuspensionModule {
      *
      * The ONE answer the disable direction of the subflow guard takes, for its
      * verdict and for its refusal text alike
-     * ({@link refuseUnderReachingCallers}), so the runs a refusal names
+     * ({@link AutomationEngine.refuseUnderReachingCallers}), so the runs a refusal names
      * are exactly the runs that made it refuse.
      *
-     * Read through {@link readSuspendedRuns}, the same merge
-     * {@link listSuspendedRunsDurable} serves, with one difference: an
+     * Read through {@link SuspensionModule.readSuspendedRuns}, the same merge
+     * {@link SuspensionModule.listSuspendedRunsDurable} serves, with one difference: an
      * enumeration that FAILS throws here instead of degrading to the cache.
      * The listing is an operability read and says so in a warning; this
      * answer decides a write, and "the store could not say" is not "no parked
@@ -1204,7 +1204,7 @@ export class SuspensionModule {
      * resume instead, before any state is touched. A `subflow` link is not a
      * skip — the signal is delegated to the child — and is unchanged. A map
      * whose item row is gone answers by that item's run history (#27971):
-     * `cancelled` hands {@link resume} a continuation that records the item's
+     * `cancelled` hands {@link SuspensionModule.resume} a continuation that records the item's
      * marker; anything else is refused with the same code.
      *
      * **An UNDECLARED node type is refused, not deferred** (#5561 step two). It
@@ -1332,8 +1332,8 @@ export class SuspensionModule {
         return this.walkSuspensionChain(runId, (id) => this.loadSuspendedRun(id));
     }
 
-    /** The one chain walk behind {@link resolveSuspensionChain} and
-     *  {@link resolveSuspensionChainForCancel}; `load` answers `null` to stop. */
+    /** The one chain walk behind {@link SuspensionModule.resolveSuspensionChain} and
+     *  {@link SuspensionModule.resolveSuspensionChainForCancel}; `load` answers `null` to stop. */
     private async walkSuspensionChain(
         runId: string,
         load: (runId: string) => Promise<SuspendedRun | null>,
@@ -1363,9 +1363,9 @@ export class SuspensionModule {
      *
      *  Degrading form: a store read failure becomes `null`, i.e. "no such run".
      *  Correct for the incidental readers (a gate lookup, a screen fetch) that
-     *  only need a best-effort answer. NOT correct for {@link resumeInternal},
+     *  only need a best-effort answer. NOT correct for {@link SuspensionModule.resumeInternal},
      *  which must tell a dead run from an unreachable store — it uses
-     *  {@link loadSuspendedRunStrict}. */
+     *  {@link SuspensionModule.loadSuspendedRunStrict}. */
     private loadSuspendedRun(runId: string): Promise<SuspendedRun | null> {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof loadSuspendedRun> = {
@@ -1375,12 +1375,12 @@ export class SuspensionModule {
         return loadSuspendedRun.call(host, runId);
     }
 
-    /** {@link loadSuspendedRun} without the degradation: a store read failure
+    /** {@link SuspensionModule.loadSuspendedRun} without the degradation: a store read failure
      *  THROWS instead of reading as "no such run".
      *
      *  [#13617] STORE-AUTHORITATIVE. When a {@link SuspendedRunStore} is
-     *  configured, the store answers and {@link suspendedRuns} answers only for
-     *  a run the store never accepted ({@link cacheOnlySuspensions}). It used
+     *  configured, the store answers and {@link SuspensionModule.suspendedRuns} answers only for
+     *  a run the store never accepted ({@link SuspensionModule.cacheOnlySuspensions}). It used
      *  to be the other way round — this process's map first, the store only on
      *  a miss — which is a correct read for exactly one deployment shape: a
      *  single process. Put several replicas behind a load balancer over one
@@ -1401,17 +1401,17 @@ export class SuspensionModule {
      *  never behind.
      *
      *  Both callers that must not be wrong funnel through here: `resumeInternal`
-     *  (which node does this resume continue from) and {@link hasSuspendedRun}
+     *  (which node does this resume continue from) and {@link SuspensionModule.hasSuspendedRun}
      *  (the approvals pre-flight that decides whether to record a decision at
      *  all), so one seam settles both.
      *
      *  ⛔ NOT a re-ordering of the resume path. The suspension is still consumed
-     *  before `traverseNext` and {@link forgetSuspendedRun} is untouched —
+     *  before `traverseNext` and {@link SuspensionModule.forgetSuspendedRun} is untouched —
      *  the #13937 shape-4 ruling (maintainer 2026-09-01) keeps that order, for
      *  exactly-once across a crash. This changes only WHICH suspension is
      *  read, never when it is consumed.
      *
-     *  A run read out of {@link suspendedRuns} (no store, or a run the store
+     *  A run read out of {@link SuspensionModule.suspendedRuns} (no store, or a run the store
      *  never accepted) is handed out as a store hands a row: the same record
      *  with its own copy of `variables`. So a resume that writes into its
      *  values changes neither the held pause nor a value the parked run
@@ -1454,7 +1454,7 @@ export class SuspensionModule {
      *   child's own up-bubble must stay off so the parent isn't resumed twice.
      * @param childSummary - #4354: totals of the child run whose completion
      *   triggered this resume (the up-bubble path), credited to the awaiting step.
-     * @param childRefusal - [#18714] Set ONLY by {@link bubbleToParent}'s
+     * @param childRefusal - [#18714] Set ONLY by {@link SuspensionModule.bubbleToParent}'s
      *   refusal arm: the child this run is parked on finished `refused`, so
      *   this run must refuse too instead of continuing past its `subflow` /
      *   `map` node. Carried as a parameter rather than on the resume signal
@@ -1535,7 +1535,7 @@ export class SuspensionModule {
      * a no-op — so leaving no snapshot left the operator exit reaching the
      * stranded leaf and NOTHING above it: restoring the leaf completed it into
      * an ancestor that never continues. The journal is written from the same
-     * one producer ({@link journalConsumedSuspension}) and carried into the
+     * one producer ({@link SuspensionModule.journalConsumedSuspension}) and carried into the
      * durable terminal row by the same third argument to
      * `RunModule#recordLog` as the strand's own, so a chain is repairable from any
      * replica and across a restart, not only from this process's memory.
@@ -1553,7 +1553,7 @@ export class SuspensionModule {
      * (the ancestor never resumed at all, or — on the delegation path — its
      * own resume has not passed the consumption point yet), so `run.steps` is
      * the pause's own step log and `run.variables` the pause's own scope. That
-     * is why there is no {@link cloneVariablesAtPause} here: the #15660
+     * is why there is no {@link SuspensionModule.cloneVariablesAtPause} here: the #15660
      * aliasing hazard is a FAILED ATTEMPT writing through a shared scope
      * object, and no attempt has run against this run.
      */
@@ -1605,7 +1605,7 @@ export class SuspensionModule {
      * VERBATIM, and that word is load-bearing:
      *
      *  - `variablesAtPause` is the pause's OWN snapshot, deep-copied by
-     *    {@link cloneVariablesAtPause} before the failed attempt ran. The
+     *    {@link SuspensionModule.cloneVariablesAtPause} before the failed attempt ran. The
      *    resume's signal was folded into a separate `Map` built from
      *    `run.variables`, never into this object, so what is journalled is the
      *    state at the pause, not the state the failed attempt was working from.
@@ -1670,7 +1670,7 @@ export class SuspensionModule {
     /**
      * [#15358] The two-witness READ of a run's consumed suspension — this
      * process's hot journal against the durable terminal row — factored out of
-     * {@link restoreConsumedSuspension} so that {@link inspectConsumedSuspension}
+     * {@link SuspensionModule.restoreConsumedSuspension} so that {@link SuspensionModule.inspectConsumedSuspension}
      * answers from the same reading and the two cannot disagree. PURE: it
      * mutates nothing. A hot copy the row proves stale is REPORTED
      * (`staleHot`) for the restore verb to drop; the read-only verb leaves it.
@@ -1696,7 +1696,7 @@ export class SuspensionModule {
      *    red on the durable-first tree).
      *
      * So: the hot copy is preferred whenever both describe the SAME pause
-     * ({@link rowSupersedesJournal}). When they describe different pauses,
+     * ({@link SuspensionModule.rowSupersedesJournal}). When they describe different pauses,
      * the newest strand wins — a hot copy whose own write never landed
      * (`persisted` is not `'landed'`: the #13617 exception, a row the store
      * was never handed says nothing) beats the older row, and a landed hot
@@ -1782,7 +1782,7 @@ export class SuspensionModule {
      * [#15222] Is there a consumed suspension to put back for `runId` — without
      * putting anything back, and without evicting the stale hot copy the
      * restore verb would drop? The read-only step of a chain walk, taking the
-     * same two witnesses {@link resolveConsumedSuspensionWitnesses} reconciles
+     * same two witnesses {@link SuspensionModule.resolveConsumedSuspensionWitnesses} reconciles
      * for every other reader.
      *
      * A run that is still SUSPENDED answers `undefined`: it is not a member to
@@ -1793,7 +1793,7 @@ export class SuspensionModule {
      *   HOP, and only so that an unreadable store is reported: the walk stops
      *   there, and a chain silently truncated by an outage would read to an
      *   operator as a complete repair. The named run's own read is not
-     *   reported here because {@link restoreOneConsumedSuspension} takes the
+     *   reported here because {@link SuspensionModule.restoreOneConsumedSuspension} takes the
      *   identical read immediately afterwards and refuses `STORE_UNAVAILABLE`
      *   on it — one degradation, said once.
      */
@@ -1810,7 +1810,7 @@ export class SuspensionModule {
     }
 
     /**
-     * One run's half of {@link restoreConsumedSuspension}: every guard, both
+     * One run's half of {@link SuspensionModule.restoreConsumedSuspension}: every guard, both
      * witnesses, the re-arm and the trace, for exactly one run id. The public
      * verb is this call for a flat run, and this call per member — in a fixed
      * order — for a nested chain (#15222).
@@ -1856,7 +1856,7 @@ export class SuspensionModule {
 
     /**
      * Walk a failed run's `$parentRunId` chain and fail each suspended
-     * ancestor (see {@link failSuspendedRun}). Bounded so a corrupt context
+     * ancestor (see {@link SuspensionModule.failSuspendedRun}). Bounded so a corrupt context
      * can't loop forever.
      *
      * [#15222] Each hop carries the run BELOW it, so every ancestor's pause is
@@ -1899,8 +1899,8 @@ export class SuspensionModule {
 
     /**
      * The ONE reader of "which runs are parked" over BOTH run stores — the
-     * body of {@link listSuspendedRunsDurable}, and the read the §7.3 disable
-     * guard takes through {@link parkedRunsOf}, so the listing and the guard
+     * body of {@link SuspensionModule.listSuspendedRunsDurable}, and the read the §7.3 disable
+     * guard takes through {@link SuspensionModule.parkedRunsOf}, so the listing and the guard
      * can never disagree about a run the store answered for.
      *
      * They differ in ONE thing, the posture on an enumeration that FAILS:

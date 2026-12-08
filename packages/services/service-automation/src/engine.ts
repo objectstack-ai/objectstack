@@ -62,35 +62,17 @@ import {
     type ValueEnvelopeRefusal,
 } from './dag-traversal.js';
 // [#35928] The record-update preview's body.
-// [#25222] The run history's bodies: reading suspended runs back. Each
-// `AutomationEngine` method of the same name calls its body. [#38905 item 4]
-// Recording a run's log entry, finishing a refused run and reading runs back
-// are the run module's (./engine-run.ts).
-import {
-    listSuspendedRuns,
-} from './run-history.js';
-// [#25222] The run context and resume bodies: resolving a run's context,
-// grants and declared lookups; persisting, loading, gating and resuming a
-// suspended run, and forgetting or evicting one; failing one, along with its
-// ancestors; and taking a subflow child's parent strand. Each
-// `AutomationEngine` method of the same name calls its body. [#38905 item 4]
-// Cancelling a run and crediting a child run are the run module's.
+// [#25222] The run context bodies: resolving a run's context, grants and
+// declared lookups. Each `AutomationEngine` method of the same name calls its
+// body. [#38905 item 4] Cancelling a run and crediting a child run are the run
+// module's. [#38905 item 5] Persisting, loading, gating, resuming, failing and
+// forgetting a suspended run are the suspension module's.
 import {
     resolveRunContext,
     seedRunGrants,
     resolveDecisionSegmentContext,
     expandDeclaredLookups,
-    resume,
-    refuseGatedResume,
-    loadSuspendedRun,
-    loadSuspendedRunStrict,
-    resumeInternal,
-    resolveResumeTarget,
-    forgetSuspendedRun,
 } from './run-resume.js';
-// [#25222] The body of announcing a degraded advance claim; the
-// `AutomationEngine` method of the same name calls it. [#38905 item 4] Minting
-// a run id is the run module's.
 // [#25222] The flow definitions' bodies: canonicalising, unregistering,
 // withdrawing, refusing, toggling and rolling back a flow, hydrating the
 // durable toggles, reporting a flow's runtime states and trigger bindings, and
@@ -119,7 +101,6 @@ import {
 import {
     subflowTargets,
     packagedSubflowCallers,
-    parkedRunsOf,
     refuseUnderReachingCallers,
     disabledPackagedSubflows,
     ledgerDisabledChainReaches,
@@ -140,14 +121,6 @@ import type { RecordRun, RootRun } from './root-run.js';
 import type { ConnectorInstanceOptions } from './plugin-extension-api.js';
 import { regionSuspendingCall } from './subflow-region-guard.js';
 import { subflowRetriedCallout } from './subflow-retry-guard.js';
-// [#25222] The consumed-suspension restore's bodies: journaling a consumed
-// suspension, resolving its witnesses, and restoring, peeking at or inspecting
-// one. Each `AutomationEngine` method of the same name calls its body.
-import {
-    resolveConsumedSuspensionWitnesses,
-    restoreConsumedSuspension,
-    inspectConsumedSuspension,
-} from './consumed-suspension-restore.js';
 // [#25222] The DAG traversal's node-level helpers: a failed node's error
 // variable, and rendering refusal messages and flow text slots. Each
 // `AutomationEngine` method of the same name calls its body.
@@ -2935,13 +2908,13 @@ export class AutomationEngine implements IAutomationService {
      * subflow node. So a packaged caller guards when:
      *  - it is ENABLED ({@link isFlowEnabled}) — the step is to disable it; or
      *  - it is disabled, by the ledger or by its definition's `status` alike,
-     *    and holds a parked run ({@link parkedRunsOf}) — the step is to cancel
+     *    and holds a parked run (`SuspensionModule#parkedRunsOf`) — the step is to cancel
      *    each named run through the operator cancel door (ADR-0044) or to let
      *    it finish.
      * A disabled caller with no parked run cannot reach the node, and does not
      * guard.
      *
-     * `parked` is {@link parkedRunsOf} over the switched-off `callers`, read by
+     * `parked` is `SuspensionModule#parkedRunsOf` over the switched-off `callers`, read by
      * {@link toggleFlow} only when there is one to judge — so a flow whose
      * callers are all armed never touches the run stores, and awaits nothing
      * it did not await before.
@@ -2950,7 +2923,7 @@ export class AutomationEngine implements IAutomationService {
      *
      * `act: 'remove'` is {@link unregisterFlow} — the `DELETE /automation/:name`
      * door, synchronous by the `IAutomationService.unregisterFlow` contract, so
-     * it cannot await {@link parkedRunsOf} and passes no `parked`. It decides
+     * it cannot await `SuspensionModule#parkedRunsOf` and passes no `parked`. It decides
      * the same reachability without that read:
      *  - an ENABLED caller reaches `name` — the step is to disable it first,
      *    exactly as on the disable door;
@@ -3745,7 +3718,7 @@ export class AutomationEngine implements IAutomationService {
      * which advances past the in-flight item — so a run whose item child is
      * still suspended answers a coded refusal naming that child's run id, and
      * nothing moves. Resuming the child is the door; the map continues when it
-     * completes. See {@link refuseGatedResume}.
+     * completes. See `SuspensionModule#refuseGatedResume`.
      *
      * **A cancelled item is recorded, never skipped (#27971).** When the item's
      * run was cancelled (`cancelRun`, which leaves the parent parked), resuming
@@ -3811,7 +3784,7 @@ export class AutomationEngine implements IAutomationService {
      * flow and leaves the parked row — so {@link hasSuspendedRun} still
      * answers `true`, the decision used to be recorded, and only the resume
      * after it found the run could not continue. The classification is
-     * {@link resolveResumeTarget}, the one the resume's own never-dispatched
+     * `SuspensionModule#resolveResumeTarget`, the one the resume's own never-dispatched
      * exits use, so the two cannot disagree.
      *
      * Read-only: it settles nothing and records nothing; settling a
@@ -3873,7 +3846,7 @@ export class AutomationEngine implements IAutomationService {
 
     /**
      * [#15556] Read — and clear — the {@link SubflowParentStrand}
-     * {@link bubbleToParent} recorded for `childRunId`'s most recent
+     * `SuspensionModule#bubbleToParent` recorded for `childRunId`'s most recent
      * completion, if any. `undefined` on every other outcome: no parent, a
      * parent that resumed cleanly, or a parent bubble that hit the tolerated
      * `RESUME_IN_PROGRESS` / `STORE_UNAVAILABLE` arms (#15556's ruling leaves
@@ -3909,10 +3882,10 @@ export class AutomationEngine implements IAutomationService {
      * resumable. That path is reported at `error` (#4632/#6299) precisely
      * because nothing above it can tell the difference; see the catch below.
      *
-     * [#14332] WHERE THE RUN IS READ FROM: {@link loadSuspendedRunStrict} —
+     * [#14332] WHERE THE RUN IS READ FROM: `SuspensionModule#loadSuspendedRunStrict` —
      * the same store-authoritative read `resumeInternal` takes, and the STRICT
      * loader by deliberate choice rather than the degrading
-     * {@link loadSuspendedRun}. NOT FOUND (the store answered and holds no row
+     * `SuspensionModule#loadSuspendedRun`. NOT FOUND (the store answered and holds no row
      * for this id) reads as "already terminal / unknown" and returns `false`,
      * exactly as before; a store that cannot be READ throws out of the loader
      * into the catch below, which keeps this site's own #4632 DURABILITY record
@@ -3926,7 +3899,7 @@ export class AutomationEngine implements IAutomationService {
      * for a run THIS replica is holding — where the old cache-first read
      * cancelled from the local snapshot instead. That snapshot is the defect:
      * the row delete is by id and is therefore right either way, but
-     * {@link forgetSuspendedRun} notifies the executor of the node recorded on
+     * `SuspensionModule#forgetSuspendedRun` notifies the executor of the node recorded on
      * the SNAPSHOT, so a stale replica tore down the pause of a node the run had
      * already left and left the live one's armed.
      */
@@ -3955,7 +3928,7 @@ export class AutomationEngine implements IAutomationService {
      * it exits from is `AutomationResult.status: 'stranded'`, stamped by the
      * resume that consumed the pause and then failed downstream. This method
      * changes no resume semantics for any pausing node type — the ordering,
-     * {@link forgetSuspendedRun} and `traverseNext` are all exactly as they
+     * `SuspensionModule#forgetSuspendedRun` and `traverseNext` are all exactly as they
      * were.
      *
      * ## Deliberate — never automatic
@@ -3994,7 +3967,7 @@ export class AutomationEngine implements IAutomationService {
      * A suspension is keyed by run id, so a restore cannot produce two
      * resumable pauses however many operators ask: the second call finds one
      * live and answers `RUN_SUSPENDED`. That holds across processes and across
-     * a restart, because the paused row is durable. {@link restoring} adds the
+     * a restart, because the paused row is durable. `SuspensionModule#restoring` adds the
      * in-process half — two callers racing in one process get one
      * `restored: true` and one `RESTORE_IN_PROGRESS`, rather than two calls
      * both claiming the restore.
@@ -4044,9 +4017,9 @@ export class AutomationEngine implements IAutomationService {
      * [#15358] **Read-only**: would {@link restoreConsumedSuspension} have a
      * consumed suspension to put back for `runId`? Answers from the SAME two
      * witnesses that verb reads — this process's hot journal and the durable
-     * terminal row, reconciled by {@link resolveConsumedSuspensionWitnesses}
+     * terminal row, reconciled by `SuspensionModule#resolveConsumedSuspensionWitnesses`
      * — and re-arms nothing and writes nothing. The one incidental mutation is
-     * the strict suspension read's own: {@link loadSuspendedRunStrict} may
+     * the strict suspension read's own: `SuspensionModule#loadSuspendedRunStrict` may
      * evict a phantom `suspendedRuns` entry the store has already answered
      * "no row" for (#15832; `evictConsumedSuspension` touches `suspendedRuns`
      * only, never the consumed-suspension journal) — identical to
@@ -4128,7 +4101,7 @@ export class AutomationEngine implements IAutomationService {
      * UI flow-runner re-fetch the form after a refresh.
      *
      * Durable (#4515): the hot cache is the fast path, and a miss falls through
-     * to the {@link SuspendedRunStore} via the same {@link loadSuspendedRun}
+     * to the {@link SuspendedRunStore} via the same `SuspensionModule#loadSuspendedRun`
      * that {@link resume} rehydrates from — one loader, two callers. Without
      * that fallback a screen run that survived a restart could be *resumed* but
      * not *rendered*, which is precisely when a refresh-safe re-fetch matters.

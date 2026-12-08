@@ -11,6 +11,10 @@
  * published `.d.ts`) and calls the body with a {@link RunHistoryHost} literal
  * holding exactly the members the body reads. An async method's stub is no
  * longer `async`: it returns the promise the moved function makes.
+ *
+ * [#38905 item 5] {@link listSuspendedRuns} and {@link readSuspendedRuns} read
+ * the parked runs, so `SuspensionModule` (./engine-suspension.ts), which owns
+ * them, is the one that calls those two bodies.
  */
 
 import type { ExecutionStatus, FlowParsed } from '@objectstack/spec/automation';
@@ -39,16 +43,18 @@ import type { SuspensionModule } from './engine-suspension.js';
  * by an indexed access, so a renamed or respelled member is a compile error: a
  * run log member (the ring, its bound, the summary level, the step compaction,
  * the log writer and the two row converters) off `RunModule` (#38905 item 4),
- * which calls the run log bodies with its own state, and every other member
- * off `AutomationEngine`, which calls {@link listSuspendedRuns} and
- * {@link readSuspendedRuns}. Each function takes the `Pick` of the members its
+ * which calls the run log bodies with its own state, a suspension member (the
+ * parked runs, the store, the cache-only set, the journal and the eviction)
+ * off `SuspensionModule` (#38905 item 5), which calls {@link listSuspendedRuns}
+ * and {@link readSuspendedRuns}, and every other member off
+ * `AutomationEngine`. Each function takes the `Pick` of the members its
  * own body reads, and its caller passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
  * passed is the field, including where an async body reads it after an
- * `await`. `store` goes through a getter, because `setSuspendedRunStore`
- * replaces it: each read in the body reads the engine's current store, as it
- * did through `this`.
+ * `await`. `store` goes through a getter, because
+ * `SuspensionModule#setSuspendedRunStore` replaces it: each read in the body
+ * reads the current store, as it did through `this`.
  */
 export interface RunHistoryHost {
     readonly listRunsPage: AutomationEngine['listRunsPage'];
@@ -510,7 +516,7 @@ export function listSuspendedRuns(this: Pick<RunHistoryHost, 'suspendedRuns'>): 
     }));
 }
 
-/** The body of {@link AutomationEngine.readSuspendedRuns}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#readSuspendedRuns`, moved unedited; that method's docblock is its contract. */
 export async function readSuspendedRuns(
     this: Pick<RunHistoryHost, 'store' | 'logger' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension'>,
     onEnumerationFailure: 'degrade' | 'throw',

@@ -23,9 +23,10 @@
  * and the slot readers (`resolveFlowKey`, `flowCallerPackage`,
  * `flowSlotPackage`, `flowKeyNow`); its enablement gate and the disabled
  * flow's message; the body checksum and the node input check of a flow; the
- * run's context, variables, conditions and terminal messages; the run store,
- * the consumed-suspension journal and the suspension members a pause, a
- * cancel and a late branch call; the dispatch module's run-started note; and
+ * run's context, variables, conditions and terminal messages; the suspension
+ * module's run store, consumed-suspension journal and the members a pause, a
+ * cancel and a late branch call (#38905 item 5); the dispatch module's
+ * run-started note; and
  * the extensions module's node execution and vocabulary warning. Two public
  * engine members the bodies call, `cancelRun` and `listRunsPage`, are reached
  * back through the engine, so an instance spy or a subclass override of

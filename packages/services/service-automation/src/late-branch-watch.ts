@@ -192,7 +192,7 @@ export interface LateBranchHost extends CancelHost {
 }
 
 /**
- * The body of `AutomationEngine.watchLateBranches`, armed by every place that
+ * The body of `SuspensionModule#watchLateBranches`, armed by every place that
  * stores a pause right after it stored it (see the module docblock).
  *
  * Two things are judged here, both against the pause `signal` just stored:
