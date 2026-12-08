@@ -30,6 +30,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, resolveHomePath } from '@object-ui/app-shell';
+import type { LandingPreference } from '@object-ui/app-shell';
 import { resolveLandingPath } from './RootLandingRedirect';
 
 const SETUP = { name: 'setup', _packageId: 'com.objectstack.setup' };
@@ -116,7 +117,13 @@ describe('objectstack#39872 — the landing and the Home are one answer', () => 
   // readers apply: no choice, either value, and a value neither writes.
   // A stored word neither writes reaches the readers only through a broken
   // row, and both must treat it as "no choice".
-  const CHOICES = [undefined, null, 'workbench', 'last_app', 'home' as unknown as 'workbench'];
+  const CHOICES: readonly (LandingPreference | null | undefined)[] = [
+    undefined,
+    null,
+    'workbench',
+    'last_app',
+    'home' as unknown as LandingPreference,
+  ];
 
   it.each(ALL_LISTS)('$label: every record, tab map and landing choice lands both on the same path', ({ apps }) => {
     for (const lastApp of RECORDS) {
