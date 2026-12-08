@@ -43,7 +43,8 @@ import {
 } from '@objectstack/spec/integration';
 
 import { AutomationServicePlugin, type CredentialResolver } from './plugin.js';
-import type { AutomationEngine } from './engine.js';
+import { AutomationEngine } from './engine.js';
+import type { ConnectorCredentialDoor } from './engine.js';
 import { SysConnectorCredential } from './sys-connector-credential.object.js';
 import { SysFlowCredential } from './sys-flow-credential.object.js';
 import {
@@ -837,5 +838,86 @@ describe('[#28016] a dispatch to an instance held on a refused stored credential
         expect(error).toContain('The instance is retried with backoff.');
         expect(error).toContain('Dispatch is unavailable until that is resolved; the platform retries automatically.');
         expect(error).not.toMatch(/does not retry/);
+    });
+});
+
+// [#38905 item 1] The credential door is state the engine's connector-doors
+// module owns. These pin, through the engine's public members, what a bare
+// engine answers, that an attached door is reached with the request as sent,
+// that detaching restores the refusal, and that the door is one engine's own.
+describe('[#38905 item 1] the connector credential door, attached to and detached from one engine', () => {
+    const silent = { debug() {}, info() {}, warn() {}, error() {} } as any;
+    const REF = { ref: 'billing_api_key', status: 'set', source: 'object', writable: true, declared: true, connectors: [] } as any;
+
+    function stubDoor() {
+        const detach = vi.fn();
+        const door: ConnectorCredentialDoor = {
+            list: vi.fn(async () => [REF]),
+            set: vi.fn(async () => REF),
+            clear: vi.fn(async () => REF),
+            attachClusterPubSub: vi.fn(() => detach),
+            resyncFromCluster: vi.fn(async () => {}),
+        };
+        return { door, detach };
+    }
+
+    async function refusals(engine: AutomationEngine) {
+        const thrown = (fn: () => unknown) => {
+            try { fn(); } catch (e) { return e; }
+            return undefined;
+        };
+        return [
+            await engine.listConnectorCredentialRefs().catch((e: unknown) => e),
+            await engine.setConnectorCredential({ ref: 'billing_api_key', value: 'v' }).catch((e: unknown) => e),
+            await engine.clearConnectorCredential({ ref: 'billing_api_key' }).catch((e: unknown) => e),
+            await engine.resyncConnectorCredentialPubSub().catch((e: unknown) => e),
+            thrown(() => engine.attachConnectorCredentialPubSub({} as any, 'node-1')),
+        ];
+    }
+
+    it('a bare engine refuses every credential verb with SERVICE_UNAVAILABLE 503', async () => {
+        for (const refusal of await refusals(new AutomationEngine(silent))) {
+            expect(refusal).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+        }
+    });
+
+    it('an attached door receives each request as sent and its answer comes back unchanged', async () => {
+        const engine = new AutomationEngine(silent);
+        const { door, detach } = stubDoor();
+        engine.setConnectorCredentialDoor(door);
+
+        await expect(engine.listConnectorCredentialRefs()).resolves.toEqual([REF]);
+        const set = { ref: 'billing_api_key', value: 'v' };
+        await expect(engine.setConnectorCredential(set)).resolves.toBe(REF);
+        expect(door.set).toHaveBeenCalledWith(set);
+        const clear = { ref: 'billing_api_key' };
+        await expect(engine.clearConnectorCredential(clear)).resolves.toBe(REF);
+        expect(door.clear).toHaveBeenCalledWith(clear);
+        const pubsub = {} as any;
+        expect(engine.attachConnectorCredentialPubSub(pubsub, 'node-1')).toBe(detach);
+        expect(door.attachClusterPubSub).toHaveBeenCalledWith(pubsub, 'node-1');
+        await engine.resyncConnectorCredentialPubSub();
+        expect(door.resyncFromCluster).toHaveBeenCalledTimes(1);
+    });
+
+    it('a door without resyncFromCluster still attaches, and a resync through it does nothing', async () => {
+        const engine = new AutomationEngine(silent);
+        const { door } = stubDoor();
+        delete door.resyncFromCluster;
+        engine.setConnectorCredentialDoor(door);
+        await expect(engine.resyncConnectorCredentialPubSub()).resolves.toBeUndefined();
+    });
+
+    it('detaching the door restores the refusal, and a door attached to one engine is not another\'s', async () => {
+        const engine = new AutomationEngine(silent);
+        const other = new AutomationEngine(silent);
+        engine.setConnectorCredentialDoor(stubDoor().door);
+        for (const refusal of await refusals(other)) {
+            expect(refusal).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+        }
+        engine.setConnectorCredentialDoor(undefined);
+        for (const refusal of await refusals(engine)) {
+            expect(refusal).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+        }
     });
 });

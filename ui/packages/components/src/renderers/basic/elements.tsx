@@ -418,6 +418,10 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
         successMessage: action.successMessage,
         errorMessage: action.errorMessage,
         refreshAfter: action.refreshAfter,
+        // The post-success hop (objectstack#40210), on spec's pick list too:
+        // the runner performs it after the call answers, so a create can land
+        // on what it created (`${result.id}`).
+        onSuccess: action.onSuccess,
         ...paramsPayload,
       });
     } finally {
