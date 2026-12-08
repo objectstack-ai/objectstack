@@ -283,12 +283,13 @@ describe.each([
 // own `_provenance`), as the bare by-name read above serves it; each holder's
 // doc keeps its own envelope in the same list (#22024), and a list scoped to a
 // holder (`?package=X`) is unchanged. Pinned on the runtime dispatcher, on
-// `RestServer`'s registered handler and in process (`protocol.getMetaItems`),
-// for both forms of the entry, except the stored row beside ONE holder: under
-// ruling 7380913307 (B) that row is the holder's unserved leftover, not the
-// environment's entry, and the list read's own hydration still stamps it as
-// the holder's (#38952), so that cell is #38952's. CONTROL: another sealed
-// type (`book`) keeps declining the same arrangement, as it does today.
+// `RestServer`'s registered handler and in process (`protocol.getMetaItems`
+// and its execution face), for both forms of the entry, except the stored row
+// beside ONE holder: under ruling 7380913307 (B) that row is the holder's
+// unserved leftover, not the environment's entry, and the list read's own
+// hydration still stamps it as the holder's (#38952), so that cell is
+// #38952's. CONTROL: another sealed type (`book`) keeps declining the same
+// arrangement, as it does today.
 //
 // FROM (origin/main c524352c, this rig, every cell pinned here, measured):
 // each transport's list left the environment's entry out — only the holders'
@@ -322,7 +323,7 @@ async function listViaRest(booted: Booted, type: string, query: Record<string, s
     return { status: res.statusCode as number, body: res.body?.data ?? res.body };
 }
 
-/** The list read of `type` on the three transports. */
+/** The list read of `type` on the three transports, and the in-process execution face. */
 async function listReads(booted: Booted, type: string, query: Record<string, string> = {}) {
     const at = query.package ? `?package=${query.package}` : '';
     const protocol = booted.kernel.getService<any>('protocol');
@@ -330,6 +331,7 @@ async function listReads(booted: Booted, type: string, query: Record<string, str
         { door: `dispatcher ${type}${at}`, ...(await listViaDispatcher(booted.kernel, type, query)) },
         { door: `rest ${type}${at}`, ...(await listViaRest(booted, type, query)) },
         { door: `in-process getMetaItems ${type}${at}`, status: 200, body: await protocol.getMetaItems({ type, ...(query.package ? { packageId: query.package } : {}) }) },
+        { door: `in-process getMetaItemsForExecution ${type}${at}`, status: 200, body: await protocol.getMetaItemsForExecution({ type, ...(query.package ? { packageId: query.package } : {}) }) },
     ];
 }
 
