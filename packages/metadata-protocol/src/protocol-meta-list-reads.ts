@@ -19,6 +19,7 @@
  */
 
 import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
+import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
 import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
 import { isAggregatedViewContainer, isServedViewItem } from '@objectstack/spec/ui';
 import {
@@ -35,7 +36,7 @@ import {
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { formRequestScope, inFormRequestScope, readEffectiveFormList, servedViewItemAnswer, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
-import { getMetaItem } from './protocol-meta-item-reads.js';
+import { getMetaItem, refuseAmbiguousBareDocRead } from './protocol-meta-item-reads.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { mergePackageAwareOverlay, servedViewExpansion, withoutServedRowName } from './protocol-overlay-merge.js';
 import {
@@ -45,6 +46,7 @@ import {
     envelopePackageId,
     mergeArtifactProtection,
     perPackageLayerEnvelope,
+    servesEnvironmentOwnItem,
     withRowBinding,
 } from './protocol-package-bindings.js';
 import { storedEntryRow } from './protocol-stored-overlay-types.js';
@@ -336,7 +338,31 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
     // [#21922] …and a code-defined datasource name serves the
     // MetadataService's code definition, merged in below. One predicate
     // for both: {@link declinesStoredRow}, whose registry half this is.
-    items = items.filter((it) => !host.isStoredEntryOfDeclinedName(request.type, it));
+    // [#38977, ruling 6942962369] …except the environment's own `doc` entry
+    // (the registry's package-less bare-slot item) beside one or more enabled
+    // holders of its name, on the effective list that names no package: the
+    // bare by-name read serves that entry first ({@link
+    // refuseAmbiguousBareDocRead}), so the list lists it too, under no
+    // holder's envelope (the artifact lookup below). Judged by the by-name
+    // read's own verdict, so the two doors cannot disagree on which entry is
+    // the environment's; every other type and name keeps the decline, and a
+    // list scoped to a package never lists the entry.
+    const environmentOwnDocNames = new Set<string>();
+    if (!packageId && layer === 'effective' && (PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'doc') {
+        for (const it of items) {
+            const name = (it as { name?: unknown } | null | undefined)?.name;
+            if (typeof name === 'string' && host.isStoredEntryOfDeclinedName(request.type, it)
+                && servesEnvironmentOwnItem(refuseAmbiguousBareDocRead(host, name, bundleMemberOf('doc', it)), it)) {
+                environmentOwnDocNames.add(name);
+            }
+        }
+    }
+    const servesEnvironmentOwnDoc = (it: unknown): boolean => {
+        const name = (it as { name?: unknown } | null | undefined)?.name;
+        return typeof name === 'string' && environmentOwnDocNames.has(name)
+            && it !== null && typeof it === 'object' && storedItemPackageId(it) === undefined;
+    };
+    items = items.filter((it) => !host.isStoredEntryOfDeclinedName(request.type, it) || servesEnvironmentOwnDoc(it));
 
     // Always consult the DB so metadata persisted by the seeder /
     // bulkRegister shows up even when the registry already has unrelated
@@ -1197,7 +1223,13 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         const itemPackageId = envelopePackageId(packageId, it);
         // [#23074] …and to the item's own bundle member, whose artifact
         // alone may lend it an envelope ({@link mergeArtifactProtection}).
-        let a = host.lookupArtifactItem(request.type, itemName, itemPackageId, bundleMemberOf(request.type, it));
+        // [#38977, ruling 6942962369] …and the environment's own doc entry
+        // wears none ({@link servesEnvironmentOwnItem}, the same verdict), as the bare by-name
+        // read serves it: the package-less lookup would answer the first
+        // registered holder's artifact.
+        let a = servesEnvironmentOwnDoc(it)
+            ? undefined
+            : host.lookupArtifactItem(request.type, itemName, itemPackageId, bundleMemberOf(request.type, it));
         // [#28831] …and on the per-package layer, an item bound to a
         // package wears ITS OWN package's artifact envelope, or none
         // ({@link perPackageLayerEnvelope}): never another package's, which
