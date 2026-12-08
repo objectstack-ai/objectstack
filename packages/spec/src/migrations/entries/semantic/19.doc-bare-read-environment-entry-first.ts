@@ -30,7 +30,11 @@ import type { SemanticMigration } from '../../types.js';
 // And when the holder set changes after the hydration (#40387, ruling
 // 7520215027): a late install or enable of the one holder, or the uninstall of
 // one of two, takes the hydrated row's entry down inside that verb, so the
-// reads answer the holder's doc at once, not after the next hydration. While
+// plain read on both transports, the in-process item read and the registry's
+// getItem and resolveItem answer the holder's doc at once, not after the next
+// hydration. The metadata facade read follows only the enable: it does not
+// follow a late install or an uninstall (#40488), and no boot report runs
+// between, so neither is claimed for those transitions. While
 // every holder of the name is disabled, the hydrated row is the environment's
 // own entry in the registry, no longer stamped as the disabled holder's doc.
 // A disable that leaves one of two holders is not covered: until the next
@@ -74,8 +78,11 @@ export const entry: SemanticMigration = {
     + 'For every doc name exactly one enabled package holds and a package-less sys_metadata row also bears: in both '
     + 'hydration orders every read that names no package (the HTTP doors, the registry read and the metadata facade '
     + 'read) answers the holder\'s doc under the holder\'s envelope, the row is not registered and stays at rest, and '
-    + 'the boot report names it; the same holds right after a late install or enable of that holder, or the '
-    + 'uninstall of a second holder, with no hydration between. For every doc name two or more enabled packages hold with no such entry: every '
+    + 'the boot report names it. Right after a late install or enable of that holder, or the uninstall of a second '
+    + 'holder, with no hydration between: GET /api/v1/meta/doc/NAME naming no package on both transports, the '
+    + 'in-process item read and the registry\'s getItem and resolveItem answer the holder\'s doc under the holder\'s '
+    + 'envelope and the row stays at rest; the metadata facade read answers it after the enable only, and no boot '
+    + 'report is claimed for these transitions. For every doc name two or more enabled packages hold with no such entry: every '
     + 'read that names no package, the in-process layered read included, answers 409 RESOURCE_CONFLICT naming each '
     + 'holder, and each read naming a holder answers its own doc. The plain read naming no package serves the environment\'s '
     + 'entry under the environment\'s own envelope (no `_packageId`, the entry\'s own `_provenance`), never a holder\'s.',
