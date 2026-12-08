@@ -465,11 +465,17 @@ export const SysInvitation = ObjectSchema.create({
     // Issuance is authorized against the issuer's `adminScope` (ADR-0090
     // D12) by the `invitation-placement` service — an invitation can never
     // place what its issuer could not have assigned directly.
+    //
+    // Keeps the lookup default `set_null`: only a pending, unexpired invitation
+    // carries live placement, and `restrict` cannot be conditioned on status.
+    // plugin-security's `business-unit-pending-invitation-delete-refusal.ts`
+    // refuses the unit's delete (`409 DELETE_RESTRICTED`) while one holds it.
     business_unit_id: Field.lookup('sys_business_unit', {
       label: 'Placement Business Unit',
       required: false,
       description:
-        'Business unit the invitee is placed under on acceptance. Must lie inside the issuer\'s delegated subtree.',
+        'Business unit the invitee is placed under on acceptance. Must lie inside the issuer\'s delegated subtree. ' +
+        'A business unit that a pending invitation places into cannot be deleted until the invitation is canceled or moved to another unit; accepted, declined, canceled and expired invitations do not block it.',
     }),
 
     positions: Field.json({

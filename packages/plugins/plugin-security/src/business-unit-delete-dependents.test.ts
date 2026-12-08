@@ -80,7 +80,8 @@ async function boot(opts: { refusal?: boolean } = {}): Promise<ObjectQL> {
 async function assign(engine: ObjectQL, id: string, unit: string | null): Promise<void> {
   await engine.insert(
     'sys_user_position',
-    { id, user_id: 'usr_ann', position: 'plant_manager', business_unit_id: unit, organization_id: ORG },
+    // One holder per row: (user_id, position, organization_id) is unique.
+    { id, user_id: `usr_${id}`, position: 'plant_manager', business_unit_id: unit, organization_id: ORG },
     { context: SYS },
   );
 }
@@ -219,6 +220,32 @@ describe('a business unit holding a pending invitation refuses its delete (real 
     expect(err.code).toBe('DELETE_RESTRICTED');
     expect(err.status).toBe(409);
     expect(err.dependentObject).toBe('sys_invitation');
+    expect(await units(engine)).toEqual(['bu_other', 'bu_plant']);
+  });
+
+  it("words the refusal in the caller's locale, and withholds the count from a caller who cannot read the invitations", async () => {
+    const engine = await boot({ refusal: false });
+    registerBusinessUnitPendingInvitationDeleteRefusal(engine as never, undefined, {
+      labelsIn: (doc: any) => ({
+        ...doc,
+        label: doc.name === 'sys_invitation' ? '邀请' : '业务单元',
+        fields: { business_unit_id: { label: '落位业务单元' } },
+      }),
+    });
+    await invite(engine, 'inv_1', 'pending');
+    // The caller's own read of the invitations is refused; the system read is not.
+    engine.registerHook('beforeFind', (ctx: any) => {
+      if (ctx?.session?.isSystem !== true) throw Object.assign(new Error('no read'), { code: 'PERMISSION_DENIED', status: 403 });
+    }, { object: 'sys_invitation' });
+
+    const caller = { userId: 'usr_delegate', tenantId: ORG, locale: 'zh-CN' } as any;
+    const err: any = await del(engine, 'bu_plant', caller).catch((e) => e);
+    expect(err.code).toBe('DELETE_RESTRICTED');
+    expect(err.status).toBe(409);
+    expect(err.dependentObject).toBe('sys_invitation');
+    expect(err).not.toHaveProperty('dependentCount');
+    expect(err.message).toContain('邀请');
+    expect(err.message).not.toMatch(/\d/);
     expect(await units(engine)).toEqual(['bu_other', 'bu_plant']);
   });
 
