@@ -3283,6 +3283,14 @@ const ko = {
         terms: "이용약관",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "{{min}}자 이상 입력하세요.",
+      tooShort: "비밀번호가 너무 짧습니다. {{min}}자 이상 입력하세요.",
+      tooLong: "비밀번호가 너무 깁니다. {{max}}자 이하로 입력하세요.",
+    },
     register: {
       title: "계정 만들기",
       description: "정보를 입력하여 시작하세요",
@@ -3294,11 +3302,11 @@ const ko = {
       emailLabel: "이메일",
       emailPlaceholder: "name@example.com",
       passwordLabel: "비밀번호",
-      passwordPlaceholder: "비밀번호 생성 (최소 8자)",
+      passwordPlaceholder: "비밀번호 생성 (최소 {min}자)",
       confirmPasswordLabel: "비밀번호 확인",
       confirmPasswordPlaceholder: "비밀번호를 다시 입력하세요",
       passwordMismatchError: "비밀번호가 일치하지 않습니다",
-      passwordTooShortError: "비밀번호는 최소 8자 이상이어야 합니다",
+      passwordTooShortError: "비밀번호는 최소 {min}자 이상이어야 합니다",
       nameRequiredError: '이름을 입력하세요',
       emailRequiredError: '이메일 주소를 입력하세요',
       emailInvalidError: 'name@example.com 같은 이메일 주소를 입력하세요',

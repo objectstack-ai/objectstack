@@ -18,8 +18,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { useAuth, TurnstileWidget } from '@object-ui/auth';
-import { signUpCaptchaFailedMessage } from '@object-ui/app-shell';
+import { passwordLengthProblem, useAuth, usePasswordLengthRule, TurnstileWidget } from '@object-ui/auth';
+import { passwordDoorRefusalMessages, signUpCaptchaFailedMessage } from '@object-ui/app-shell';
 import { useObjectTranslation } from '@object-ui/i18n';
 import {
   Button,
@@ -35,6 +35,9 @@ import { withConsoleBase } from '../../utils/consoleBase';
 import { browserTimeZone } from '../settings/firstRunChecklistLogic';
 
 const AUTH_BASE = `${import.meta.env.VITE_SERVER_URL || ''}/api/v1/auth`;
+
+/** The line under the password field stating the served minimum. */
+const RULE_HINT_ID = 'password-rule';
 
 /**
  * Both exits below are FULL-PAGE navigations, and they have to stay that way —
@@ -94,6 +97,12 @@ export function SetupPage() {
   const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | undefined>(undefined);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  // The length rule the server serves (objectstack#40443): stated under the
+  // field and checked before submit; absent, the field keeps the minimum of 8.
+  const { rule } = usePasswordLengthRule();
+  const ruleHint = rule.served
+    ? t('auth.passwordRule.atLeast', { defaultValue: 'Use at least {{min}} characters.', min: rule.min })
+    : undefined;
 
   useEffect(() => {
     let cancelled = false;
@@ -149,6 +158,14 @@ export function SetupPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const lengthProblem = passwordLengthProblem(password, rule);
+    const lengthRefusal =
+      lengthProblem
+      && passwordDoorRefusalMessages(t, rule)[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG'];
+    if (lengthRefusal) {
+      toast.error(lengthRefusal);
+      return;
+    }
     setSubmitting(true);
     try {
       await signUp(name, email, password, undefined, turnstileSiteKey ? captchaToken ?? undefined : undefined);
@@ -298,13 +315,21 @@ export function SetupPage() {
                   type="password"
                   autoComplete="new-password"
                   required
-                  minLength={8}
-                  placeholder={t('auth.setup.passwordHint', {
+                  minLength={rule.min}
+                  aria-describedby={ruleHint ? RULE_HINT_ID : undefined}
+                  // The served rule is stated under the field; without it the
+                  // placeholder keeps the default minimum, as before.
+                  placeholder={ruleHint ? undefined : t('auth.setup.passwordHint', {
                     defaultValue: 'Minimum 8 characters',
                   })}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
+                {ruleHint ? (
+                  <p id={RULE_HINT_ID} className="text-xs text-muted-foreground">
+                    {ruleHint}
+                  </p>
+                ) : null}
               </div>
               {turnstileSiteKey && (
                 <TurnstileWidget

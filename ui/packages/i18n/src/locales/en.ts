@@ -3952,6 +3952,14 @@ const en = {
         managedPasswordReset: "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: 'Use at least {{min}} characters.',
+      tooShort: 'This password is too short. Use at least {{min}} characters.',
+      tooLong: 'This password is too long. Use at most {{max}} characters.',
+    },
     register: {
       title: 'Create an account',
       description: 'Create your account to start building.',
@@ -3963,11 +3971,12 @@ const en = {
       emailLabel: 'Email',
       emailPlaceholder: 'name@example.com',
       passwordLabel: 'Password',
-      passwordPlaceholder: 'Create a password (min. 8 characters)',
+      // `{min}` is filled by RegisterForm with the served minimum (objectstack#40443).
+      passwordPlaceholder: 'Create a password (min. {min} characters)',
       confirmPasswordLabel: 'Confirm Password',
       confirmPasswordPlaceholder: 'Confirm your password',
       passwordMismatchError: 'Passwords do not match',
-      passwordTooShortError: 'Password must be at least 8 characters',
+      passwordTooShortError: 'Password must be at least {min} characters',
       // #32021 — each field's own line under it; the form is `noValidate`.
       nameRequiredError: 'Enter your name',
       emailRequiredError: 'Enter your email address',

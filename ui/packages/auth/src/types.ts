@@ -250,6 +250,19 @@ export interface AuthPublicConfig {
     enabled: boolean;
     disableSignUp?: boolean;
     requireEmailVerification?: boolean;
+    /**
+     * The shortest password the server accepts (the `auth.password_min_length`
+     * setting, otherwise better-auth's default of 8). Absent from a server that
+     * predates it; read it through `readPasswordLengthRule`, which falls back
+     * to 8.
+     */
+    minPasswordLength?: number;
+    /**
+     * The longest password the server accepts (`auth.password_max_length`,
+     * otherwise better-auth's default of 128). Absent from a server that
+     * predates it; the forms then check no maximum and the server still refuses.
+     */
+    maxPasswordLength?: number;
   };
   socialProviders?: AuthSocialProvider[];
   features?: {

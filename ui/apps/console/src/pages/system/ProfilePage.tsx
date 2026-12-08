@@ -8,6 +8,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   useAuth,
+  usePasswordLengthRule,
+  passwordLengthProblem,
   getUserInitials,
   useWorkspaceAdminStatus,
   ORG_ROLE_ADMIN,
@@ -479,6 +481,14 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  // The length rule the server serves (objectstack#40443): stated under the
+  // field and checked before submit; absent, the minimum of 8 and its sentence
+  // stay as before.
+  const { rule } = usePasswordLengthRule();
+  const refusals = passwordDoorRefusalMessages(t, rule);
+  const ruleHint = rule.served
+    ? t('auth.passwordRule.atLeast', { defaultValue: 'Use at least {{min}} characters.', min: rule.min })
+    : undefined;
 
   useEffect(() => {
     let cancelled = false;
@@ -499,9 +509,17 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
     setError(null);
     setSuccess(null);
 
-    if (newPassword.length < 8) {
-      setError(t('profile.password.tooShort', { defaultValue: 'Password must be at least 8 characters' }));
-      return;
+    const lengthProblem = passwordLengthProblem(newPassword, rule);
+    if (lengthProblem) {
+      const served = refusals[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG'];
+      if (served) {
+        setError(served);
+        return;
+      }
+      if (lengthProblem === 'too_short') {
+        setError(t('profile.password.tooShort', { defaultValue: 'Password must be at least 8 characters' }));
+        return;
+      }
     }
     if (newPassword !== confirmPassword) {
       setError(t('profile.password.mismatch', { defaultValue: 'Passwords do not match' }));
@@ -534,7 +552,6 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
       // `RESOURCE_CONFLICT`, whose server text is English in every language.
       // Any other code keeps the server's own message.
       const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
-      const refusals = passwordDoorRefusalMessages(t);
       const localized = code && Object.prototype.hasOwnProperty.call(refusals, code) ? refusals[code] : undefined;
       setError(localized ?? (err instanceof Error ? err.message : String(err)));
     } finally {
@@ -598,9 +615,15 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               disabled={submitting || initializing}
-              minLength={8}
+              minLength={rule.min}
+              aria-describedby={ruleHint ? 'new-password-rule' : undefined}
               required
             />
+            {ruleHint ? (
+              <p id="new-password-rule" className="text-xs text-muted-foreground">
+                {ruleHint}
+              </p>
+            ) : null}
           </div>
           <div className="space-y-2">
             <Label htmlFor="confirm-password">
@@ -613,7 +636,7 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               disabled={submitting || initializing}
-              minLength={8}
+              minLength={rule.min}
               required
             />
           </div>

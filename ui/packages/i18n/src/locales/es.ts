@@ -3363,6 +3363,14 @@ const es = {
         terms: "Términos",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "Usa al menos {{min}} caracteres.",
+      tooShort: "Esta contraseña es demasiado corta. Usa al menos {{min}} caracteres.",
+      tooLong: "Esta contraseña es demasiado larga. Usa como máximo {{max}} caracteres.",
+    },
     register: {
       title: "Crear una cuenta",
       description: "Ingresa tu información para comenzar",
@@ -3374,11 +3382,11 @@ const es = {
       emailLabel: "Correo electrónico",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Contraseña",
-      passwordPlaceholder: "Crear una contraseña (mín. 8 caracteres)",
+      passwordPlaceholder: "Crear una contraseña (mín. {min} caracteres)",
       confirmPasswordLabel: "Confirmar contraseña",
       confirmPasswordPlaceholder: "Confirma tu contraseña",
       passwordMismatchError: "Las contraseñas no coinciden",
-      passwordTooShortError: "La contraseña debe tener al menos 8 caracteres",
+      passwordTooShortError: "La contraseña debe tener al menos {min} caracteres",
       nameRequiredError: 'Introduce tu nombre',
       emailRequiredError: 'Introduce tu correo electrónico',
       emailInvalidError: 'Introduce un correo como nombre@ejemplo.com',

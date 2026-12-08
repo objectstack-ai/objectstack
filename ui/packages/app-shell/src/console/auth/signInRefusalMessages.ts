@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import type { PasswordLengthRule } from '@object-ui/auth';
 import type { TranslateFn } from '@object-ui/i18n';
 
 /**
@@ -110,12 +111,39 @@ export function signInRefusalMessages(
  * sign-in page. It is kept apart from `signInRefusalMessages` on purpose:
  * that map's two-factor sentences (`INVALID_CODE`, …) describe the sign-in step
  * and would be wrong on a reset door. Any other code keeps the server's text.
+ *
+ * `rule` is the password length rule the server serves
+ * (`usePasswordLengthRule` from `@object-ui/auth`, objectstack#40443). With it,
+ * `PASSWORD_TOO_SHORT` names the served minimum and `PASSWORD_TOO_LONG` the
+ * served maximum: the server's refusal and the form's own check before submit
+ * read the same sentence. A bound the server does not serve gets no numbered
+ * sentence, since the fallback number may not be the server's.
  */
-export function passwordDoorRefusalMessages(t: TranslateFn): Record<string, string> {
+export function passwordDoorRefusalMessages(
+  t: TranslateFn,
+  rule?: PasswordLengthRule,
+): Record<string, string> {
   return {
     RESOURCE_CONFLICT: t('auth.login.errors.managedPasswordReset', {
       defaultValue:
         "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
     }),
+    ...(rule?.served
+      ? {
+          PASSWORD_TOO_SHORT: t('auth.passwordRule.tooShort', {
+            defaultValue: 'This password is too short. Use at least {{min}} characters.',
+            min: rule.min,
+          }),
+        }
+      : {}),
+    ...(rule?.max !== undefined
+      ? {
+          PASSWORD_TOO_LONG: t('auth.passwordRule.tooLong', {
+            defaultValue: 'This password is too long. Use at most {{max}} characters.',
+            max: rule.max,
+          }),
+        }
+      : {}),
   };
 }
+
