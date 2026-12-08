@@ -232,15 +232,15 @@ describe('the builder chips (objectui#12601)', () => {
     // The page did render: the greeting row's summary is there.
     expect(screen.getByTestId('home-work-summary')).toBeInTheDocument();
     expect(screen.queryByTestId('home-build-app')).toBeNull();
-    expect(screen.queryByTestId('home-start-template')).toBeNull();
+    expect(screen.queryByTestId('home-install-marketplace')).toBeNull();
   });
 
   it('CONTROL — an admin gets the template chip, live, beside the greeting, and no "Build an app"', async () => {
     const user = userEvent.setup();
     render(<HomePage />);
-    const template = screen.getByTestId('home-start-template');
+    const template = screen.getByTestId('home-install-marketplace');
     expect(template).toBeEnabled();
-    expect(template).toHaveTextContent('«home.template.title»');
+    expect(template).toHaveTextContent('«home.marketplace.install»');
     // One row: the chip shares the summary's section, with no cover card.
     const section = screen.getByTestId('home-work-summary').closest('section')!;
     expect(section).toContainElement(template);
@@ -265,7 +265,7 @@ describe('the builder chips (objectui#12601)', () => {
     expect(reason).toHaveClass('sr-only');
     expect(reason.id).not.toBe('');
 
-    for (const testId of ['home-start-template']) {
+    for (const testId of ['home-install-marketplace']) {
       const chip = screen.getByTestId(testId);
       expect(chip).toBeDisabled();
       // The button and its wrapper are both described by the one reason.
@@ -277,11 +277,11 @@ describe('the builder chips (objectui#12601)', () => {
       expect(wrapper).toHaveAttribute('aria-describedby', reason.id);
     }
 
-    await user.hover(screen.getByTestId('home-start-template').parentElement!);
+    await user.hover(screen.getByTestId('home-install-marketplace').parentElement!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('«home.build.noCapability»');
 
     // Withheld means inert: a click reaches no route.
-    await user.click(screen.getByTestId('home-start-template'));
+    await user.click(screen.getByTestId('home-install-marketplace'));
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
@@ -291,16 +291,16 @@ describe('the builder chips (objectui#12601)', () => {
     render(<HomePage />);
 
     expect(screen.queryByTestId('home-build-app')).toBeNull();
-    const template = screen.getByTestId('home-start-template');
+    const template = screen.getByTestId('home-install-marketplace');
     expect(template).toBeDisabled();
     const reason = screen.getByTestId('home-marketplace-disabled-reason');
-    expect(reason).toHaveTextContent('«home.template.marketplaceDisabled»');
+    expect(reason).toHaveTextContent('«home.marketplace.disabled»');
     expect(template).toHaveAttribute('aria-describedby', reason.id);
     expect(template.parentElement).toHaveAttribute('tabindex', '0');
     expect(screen.queryByTestId('home-authoring-gate-reason')).toBeNull();
 
     template.parentElement!.focus();
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('«home.template.marketplaceDisabled»');
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('«home.marketplace.disabled»');
     await user.click(template);
     expect(navigateMock).not.toHaveBeenCalled();
   });
