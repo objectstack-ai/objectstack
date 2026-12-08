@@ -17,6 +17,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '@object-ui/auth';
 import type { AuthClient } from '@object-ui/auth';
+import { I18nProvider } from '@object-ui/i18n';
+import { builtInLocales } from '@object-ui/i18n/locales';
 import { serveDeploymentWithOwner } from '../../../__tests__/helpers/ownerProbeDouble';
 
 serveDeploymentWithOwner();
@@ -185,5 +187,97 @@ describe('the resend button waits out its cooldown after every send', () => {
     await waitFor(() => expect(client.sendVerificationEmail).toHaveBeenCalledTimes(1));
     expect(await screen.findByRole('button', { name: `Resend in ${RESEND_COOLDOWN_SECONDS}s` })).toBeDisabled();
     expect(await codeField()).toBeTruthy();
+  });
+});
+
+/**
+ * objectstack#40324 — on a deployment that sends no mail
+ * (`features.emailDelivery: false` on `/auth/config`) no link and no code can
+ * arrive: the prompt says so, offers no send and no code field, and names the
+ * way in. Only an explicit `false` swaps the page.
+ */
+describe('a deployment that sends no mail', () => {
+  function clientWithDelivery(emailDelivery: boolean | undefined) {
+    const client = createMockClient();
+    client.getConfig.mockResolvedValue(emailDelivery === undefined ? { features: {} } : { features: { emailDelivery } });
+    return client;
+  }
+
+  function renderPromptIn(language: 'zh' | 'en', client: AuthClient, search: string) {
+    window.history.replaceState({}, '', `/_console/verify-email-prompt${search}`);
+    return render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+        <AuthProvider authUrl="/api/v1/auth" client={client}>
+          <MemoryRouter initialEntries={[`/verify-email-prompt${search}`]}>
+            <VerifyEmailPromptPage />
+          </MemoryRouter>
+        </AuthProvider>
+      </I18nProvider>,
+    );
+  }
+
+  const en = builtInLocales.en.auth.verifyEmail;
+
+  it.each([
+    ['an arrival that sent nothing', `?email=${encodeURIComponent(EMAIL)}`],
+    ['the sign-up arrival', sentArrival()],
+  ])('on %s, says no mail can reach the person, claims no send and offers none', async (_label, search) => {
+    const client = clientWithDelivery(false);
+    renderPromptIn('en', client, search);
+
+    expect(await screen.findByText(en.noDeliveryTitle)).toBeTruthy();
+    expect(screen.getByText(en.noDeliveryDescription)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /verification email|Resend in/ })).toBeNull();
+    expect(screen.queryByLabelText(en.codeLabel)).toBeNull();
+    expect(screen.queryByText(en.description)).toBeNull();
+    expect(screen.queryByText(en.sentTo)).toBeNull();
+    expect(screen.queryByText(en.checkSpam)).toBeNull();
+    expect(screen.getByRole('button', { name: en.backToLogin })).toBeTruthy();
+    expect(client.sendVerificationEmail).not.toHaveBeenCalled();
+  });
+
+  it('draws the zh bundle value, not the English default', async () => {
+    const zh = builtInLocales['zh-Hans'].auth.verifyEmail;
+    for (const key of ['noDeliveryTitle', 'noDeliveryDescription'] as const) {
+      expect(typeof zh[key], `zh auth.verifyEmail.${key}`).toBe('string');
+      expect(zh[key], `zh auth.verifyEmail.${key}`).not.toBe(en[key]);
+    }
+    renderPromptIn('zh', clientWithDelivery(false), `?email=${encodeURIComponent(EMAIL)}`);
+    expect(await screen.findByText(zh.noDeliveryTitle)).toBeTruthy();
+    expect(screen.getByText(zh.noDeliveryDescription)).toBeTruthy();
+    expect(screen.queryByText(en.noDeliveryTitle)).toBeNull();
+  });
+
+  it.each([
+    ['emailDelivery is true', true],
+    ['the server sends no emailDelivery key', undefined],
+  ])('keeps the send button and its success when %s', async (_label, emailDelivery) => {
+    const client = clientWithDelivery(emailDelivery);
+    renderPromptIn('en', client, `?email=${encodeURIComponent(EMAIL)}`);
+    await waitFor(() => expect(client.getConfig).toHaveBeenCalled());
+    await userEvent.click(await screen.findByRole('button', { name: /^Send verification email$/ }));
+    await waitFor(() => expect(client.sendVerificationEmail).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(en.sentTo)).toBeTruthy();
+    expect(screen.queryByText(en.noDeliveryTitle)).toBeNull();
+  });
+
+  it('claims no send and offers none on the sign-up arrival while the config read is pending', async () => {
+    const client = createMockClient();
+    let settle: (config: unknown) => void = () => {};
+    client.getConfig.mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+    renderPromptIn('en', client, sentArrival());
+    await waitFor(() => expect(client.getConfig).toHaveBeenCalled());
+
+    expect(await screen.findByText(en.title)).toBeTruthy();
+    expect(screen.queryByText(en.description)).toBeNull();
+    expect(screen.queryByText(en.sentTo)).toBeNull();
+    expect(screen.queryByText(en.checkSpam)).toBeNull();
+    expect(screen.getByRole('button', { name: /verification email|Resend in/ })).toBeDisabled();
+
+    await act(async () => {
+      settle({ features: { emailDelivery: false } });
+    });
+    expect(await screen.findByText(en.noDeliveryTitle)).toBeTruthy();
+    expect(client.sendVerificationEmail).not.toHaveBeenCalled();
   });
 });

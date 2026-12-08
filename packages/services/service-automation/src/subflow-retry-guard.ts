@@ -14,7 +14,7 @@
  * past a `subflow` / `map` node: the child is another flow, which may register
  * after the caller, so judging it at registration would depend on load order.
  * So the engine reads it here, over the flows it holds, and
- * {@link AutomationEngine.activateFlowTrigger} declines to arm such a caller,
+ * `ExtensionsModule#activateFlowTrigger` declines to arm such a caller,
  * and asks again whenever a flow its calls reach changes.
  *
  * A call is "retried" when anything above it on the call chain re-runs it:

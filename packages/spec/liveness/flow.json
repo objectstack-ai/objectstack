@@ -62,7 +62,7 @@
     "type": {
       "status": "live",
       "verifiedAt": "2026-08-28",
-      "evidence": "packages/services/service-automation/src/plugin-extension-api.ts#deriveTriggerBinding (the binding behind `AutomationEngine.resolveTriggerBinding`: the kind `resolveFlowTriggerKind` answers decides which trigger the flow is bound to); packages/spec/src/automation/flow-trigger-kind.ts#resolveFlowTriggerKind (`f.type === 'schedule'` and `f.type === 'api'`, beside the start node's own config, answer the `schedule` and `api` kinds)",
+      "evidence": "packages/services/service-automation/src/plugin-extension-api.ts#deriveTriggerBinding (the binding behind `ExtensionsModule#resolveTriggerBinding` in `engine-extensions.ts`: the kind `resolveFlowTriggerKind` answers decides which trigger the flow is bound to); packages/spec/src/automation/flow-trigger-kind.ts#resolveFlowTriggerKind (`f.type === 'schedule'` and `f.type === 'api'`, beside the start node's own config, answer the `schedule` and `api` kinds)",
       "note": "flow.type==='schedule'/'api' drives trigger dispatch. 2026-08-28: RE-ANCHORED (commit 8f10a79f7) and REPOINTED — `:637` had rotted onto a docblock about the unknown-node-type audit being structured rather than logged, ~1,430 lines above the dispatch. Re-closed by hand against 8cb96ec41."
     },
     "variables": {
