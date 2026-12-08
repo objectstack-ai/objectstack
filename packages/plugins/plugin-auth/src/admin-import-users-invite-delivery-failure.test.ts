@@ -256,7 +256,7 @@ describe('[#23598] the import reports an invitation the email transport did not 
         getAuthContext: () => manager.getAuthContext(),
         getDataEngine: () => manager.getDataEngine() as never,
         phoneNumberEnabled: () => false,
-        emailServiceAvailable: () => manager.isEmailServiceAvailable(),
+        emailServiceAvailable: () => manager.isEmailDeliveryLive(),
         smsInviteAvailable: () => false,
         sendInviteSms: async () => {},
         noteMustChangePasswordIssued: () => {},

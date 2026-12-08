@@ -69,6 +69,8 @@ beforeAll(async () => {
     plugins: { admin: true },
   } as never);
   manager.setEmailService({
+    // Mail leaves this deployment: the import invites only where delivery is live.
+    isConfigured: () => true,
     sendTemplate: async (input: SentMail) => {
       sent.push(input);
       if (failing.has(input.to.address)) return { status: 'failed', error: '550 mailbox unavailable' };
@@ -105,7 +107,7 @@ describe('[#23343] the account-invitation marker under the WebContainer request-
         getAuthContext: () => manager.getAuthContext(),
         getDataEngine: () => manager.getDataEngine() as never,
         phoneNumberEnabled: () => false,
-        emailServiceAvailable: () => manager.isEmailServiceAvailable(),
+        emailServiceAvailable: () => manager.isEmailDeliveryLive(),
         smsInviteAvailable: () => false,
         sendInviteSms: async () => {},
         noteMustChangePasswordIssued: () => {},
@@ -170,7 +172,7 @@ describe('[#23343] the account-invitation marker under the WebContainer request-
         getAuthContext: () => manager.getAuthContext(),
         getDataEngine: () => manager.getDataEngine() as never,
         phoneNumberEnabled: () => false,
-        emailServiceAvailable: () => manager.isEmailServiceAvailable(),
+        emailServiceAvailable: () => manager.isEmailDeliveryLive(),
         smsInviteAvailable: () => false,
         sendInviteSms: async () => {},
         noteMustChangePasswordIssued: () => {},

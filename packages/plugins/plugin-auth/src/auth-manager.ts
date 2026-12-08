@@ -3230,6 +3230,9 @@ export class AuthManager {
    * exactly the deployments where sign-up would not mail either. [#30107]
    * `getPublicConfig()`'s `features.emailDelivery` serves the same answer, so
    * the forgot-password page stops saying a reset link was sent where none is.
+   * [#40439] Public because the user-import door asks it as well: `auth-plugin.ts`
+   * wires `IdentityImportDeps.emailServiceAvailable` here, so an import on a
+   * deployment that does not deliver mail hands out one-time passwords.
    *
    * ⛔ An implementation WITHOUT the member is NOT live: the contract says an
    * absent member is unknown, and the flow asking — a success answer that only
@@ -3238,7 +3241,7 @@ export class AuthManager {
    * "a service object is wired" — true on every default boot, whose transport
    * logs instead of sending. A throwing member is unknown too.
    */
-  private isEmailDeliveryLive(): boolean {
+  public isEmailDeliveryLive(): boolean {
     const email = this.getEmailService();
     if (!email || typeof email.isConfigured !== 'function') return false;
     try {
