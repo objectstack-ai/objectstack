@@ -7007,11 +7007,11 @@
       "title": "A multi-currency invoice stores its home-currency amount at the rate in force on its document date, refuses a date no rate covers, and keeps a currency-less amount blank",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
-        "seeded admin (admin@objectos.ai / admin123) — the Default Organization owner; the only persona that may read Setup → Exchange Rates"
+        "seeded admin (admin@objectos.ai / admin123) — the Default Organization owner; the only persona that may read Setup → Currency & Units → Exchange Rates"
       ],
       "fixtures": {
         "app": "showcase",
@@ -7109,6 +7109,12 @@
           "date": "2026-11-22",
           "change": "fixtures.knownGaps[0] and steps[2]: the invoice lines and the Subtotal now follow the invoice's currency (#36005), so a seed invoice with a line locks its currency_code and the old steps[2] PATCH of the seed USD draft INV-1002 (one line) is refused. steps[2] now POSTs a USD draft with no line and PATCHes that; acceptance[3] reads the same id before and after, as before. Measured on a stock boot of this branch: PATCH INV-1010 EUR to USD answers 400 naming showcase_invoice_line; a lineless USD draft PATCHed to EUR answers 200. No clause changed",
           "ref": "#36005"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-08",
+          "change": "personas[0] names the Setup path as the console menu spells it today: 'Setup → Exchange Rates' → 'Setup → Currency & Units → Exchange Rates' (packages/platform-objects/src/apps/setup-nav.contributions.ts nav_exchange_rates in group_currency_units). Stale path left by the Setup regroup, listed in the release of the week-of-2026-12-01 ux sweep. Read at base 1eaaf6fad7. No clause changed",
+          "ref": "#39768"
         }
       ]
     },
@@ -7117,7 +7123,7 @@
       "title": "Undo a business-record delete from its toast: the confirm asks without promising permanence, the toast offers Undo, and Undo restores the record through the recycle bin, while a platform-object delete keeps \"cannot be undone\"",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -7137,7 +7143,7 @@
         "reload the project's record page and its Tasks related list",
         "from the showcase_project list view, delete QA-RB2-<run> from its row menu, read the toast and click Undo",
         "bulk delete on Tasks: in the showcase_task All Tasks list select the two tasks of this run (the ones under PID) and bulk-delete them; read the toast. ⛔ Not on the project list: the stock showcase's only project grid (All Projects) declares its own bulkActionDefs (examples/app-showcase/src/ui/views/project.view.ts), and a grid that declares them draws no implicit bulk Delete (ui/packages/plugin-grid/src/ObjectGrid.tsx, effectiveBulkActions), so no project surface offers a bulk delete",
-        "open Setup → Exchange Rates (or any sys_ object the admin may delete), choose Delete on a scratch row and read the confirm text, then cancel"
+        "open Setup → Currency & Units → Exchange Rates (or any sys_ object the admin may delete), choose Delete on a scratch row and read the confirm text, then cancel"
       ],
       "acceptance": [
         {
@@ -7202,6 +7208,12 @@
           "date": "2026-11-15",
           "change": "steps[0] finds Delete under the record header's ⋯ 'More actions' menu (row 222), and negative[1] drops 'this item cannot show the absence': the showcase_ops member that qa-fixture.mjs contributor-member --position showcase_ops mints may delete showcase_project_membership rows with no restore grant, so the absence and the 403 restore door are observable on a stock boot (row 221). QA run #33914. No clause changed. Ledger 6896511848 of the v18.5.0 sweep anchor #33761, carried by batch-A card #33963; read at base 895783a1.",
           "ref": "#33990"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-08",
+          "change": "steps[5] names the Setup path as the console menu spells it today: 'Setup → Exchange Rates' → 'Setup → Currency & Units → Exchange Rates' (the group the entry sits under, packages/platform-objects/src/apps/setup-nav.contributions.ts nav_exchange_rates in group_currency_units). Stale path left by the Setup regroup, listed in the release of the week-of-2026-12-01 ux sweep. Read at base 1eaaf6fad7. No clause changed",
+          "ref": "#39768"
         }
       ]
     },

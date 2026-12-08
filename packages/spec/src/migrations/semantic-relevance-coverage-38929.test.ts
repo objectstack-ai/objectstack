@@ -177,7 +177,8 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
   '19:packages-adopt-orphans-door-retired': { class: 'code', why: 'a REST door and the client method that calls it' },
   '19:pair-validation-rule-suffix': {
     class: 'deployment',
-    why: 'a `.custom` package\'s stored extension rows, judged against the rules the installed packages ship',
+    why: 'a `.custom` package\'s stored extension rows, judged against the rules the installed packages ship and '
+      + 'renamed by `os migrate meta --stored --apply`',
   },
   '19:permission-view-all-modify-all-cast-no-field-vote': {
     class: 'deployment',

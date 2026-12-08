@@ -32,6 +32,15 @@
  * the line does not promise them: a topic that sends them lists them in its
  * own variables, as the notification senders do.
  *
+ * Under every list, one more line names `{{ sender_avatar }}`, the picture of
+ * the person who acted (maintainer ruling 7473784420, Q4 A′). It is not a
+ * payload member, so no topic's own list carries it; the platform builds it
+ * (service-messaging `platform-inline-image-holes.ts`), and only the email
+ * channel fills it, on an html face, when a person acted, their picture
+ * qualifies and the recipient may see it — empty everywhere else. Nothing on
+ * this widget names the template's channel, so the line is drawn under every
+ * topic and its text says where it is filled.
+ *
  * ## Which form
  *
  * The picker is shared with the notification preference's `topic`, where a
@@ -62,6 +71,9 @@ const GENERIC_VARIABLES: ReadonlyArray<{ hole: string; key: string }> = [
  */
 const ALWAYS_FILLED: readonly string[] = ['topic'];
 
+/** The platform-built picture of the person who acted, filled by an html email only. */
+const SENDER_AVATAR_HOLE = 'sender_avatar';
+
 /** How a hole is written in a template. */
 function holeText(name: string): string {
   return `{{ ${name} }}`;
@@ -91,6 +103,15 @@ function AlwaysToo({ text }: { text: string }) {
           <code className="font-mono">{holeText(hole)}</code>
         </React.Fragment>
       ))}
+    </p>
+  );
+}
+
+/** The sender's picture: named under every list, with where it is filled. */
+function SenderAvatar({ text }: { text: string }) {
+  return (
+    <p className="text-xs text-muted-foreground" data-testid="notification-topic-variables-sender-avatar">
+      <code className="font-mono">{holeText(SENDER_AVATAR_HOLE)}</code> {text}
     </p>
   );
 }
@@ -128,6 +149,12 @@ export function NotificationTopicVariables({ topic, entry }: { topic: string; en
           <VariableList rows={GENERIC_VARIABLES.map((v) => ({ name: v.hole, description: t(v.key) }))} />
         </>
       )}
+      <SenderAvatar
+        text={t('fields.notificationTopicVariables.senderAvatar', {
+          defaultValue:
+            'In an HTML email, the picture of the person who acted. Empty anywhere else, when no one acted or their picture does not fit, and for a recipient who may not see it.',
+        })}
+      />
     </div>
   );
 }

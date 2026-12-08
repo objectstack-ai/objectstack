@@ -435,6 +435,7 @@ const pt = {
       genericBody: 'O texto da própria notificação',
       genericTopic: 'O tópico com que foi enviada',
       genericPayload: 'Qualquer outro valor que o tópico envia, pela sua chave',
+      senderAvatar: 'Em um e-mail HTML, a foto da pessoa que agiu. Vazio em qualquer outro lugar, quando ninguém agiu ou a foto não serve, e para um destinatário que não pode vê-la.',
     },
     quietHours: {
       timeZone: "Fuso horário",

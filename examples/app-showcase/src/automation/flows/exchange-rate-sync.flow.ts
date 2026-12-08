@@ -7,9 +7,9 @@ import { defineFlow } from '@objectstack/spec';
  * a rates feed (multi-currency, ADR-0144).
  *
  * The platform ships no rates feed and never calls one: rates are typed in
- * Setup → Exchange Rates, imported from a file, or written by an app. This flow
- * is the "written by an app" kind, as an example a customer copies and turns
- * on. Once a day it reads a JSON feed and writes one rate row per currency,
+ * Setup → Currency & Units → Exchange Rates, imported from a file, or written
+ * by an app. This flow is the "written by an app" kind, as an example a
+ * customer copies and turns on. Once a day it reads a JSON feed and writes one rate row per currency,
  * marked `source: 'app'`.
  *
  * ## The feed, and what it must say
@@ -68,7 +68,7 @@ export const ExchangeRateSyncFlow = defineFlow({
   name: 'showcase_exchange_rate_sync',
   label: 'Exchange Rate Sync (template)',
   description:
-    'Once a day, reads exchange rates from a feed quoted from the home currency and writes them to Setup → Exchange Rates (source: app). A template: switch it on and point rate_feed_url at your provider.',
+    'Once a day, reads exchange rates from a feed quoted from the home currency and writes them to Setup → Currency & Units → Exchange Rates (source: app). A template: switch it on and point rate_feed_url at your provider.',
   type: 'schedule',
   status: 'obsolete',
   runAs: 'system',

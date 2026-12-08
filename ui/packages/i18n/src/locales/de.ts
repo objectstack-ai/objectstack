@@ -431,6 +431,7 @@ const de = {
       genericBody: "Der eigene Text der Benachrichtigung",
       genericTopic: "Das Thema, unter dem sie gesendet wurde",
       genericPayload: "Jeder andere Wert, den das Thema sendet, über seinen Schlüssel",
+      senderAvatar: "In einer HTML-E-Mail das Bild der Person, die gehandelt hat. Leer überall sonst, wenn niemand gehandelt hat oder das Bild nicht passt, und für Empfänger, die es nicht sehen dürfen.",
     },
     quietHours: {
       timeZone: "Zeitzone",

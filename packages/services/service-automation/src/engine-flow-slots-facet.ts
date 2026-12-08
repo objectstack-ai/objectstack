@@ -55,22 +55,26 @@ import type {
     ConnectorInstanceResolution,
 } from './engine-registration.js';
 import type { AutomationEngine } from './engine.js';
+import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link FlowSlotsFacet} read — every one
- * of them, and no other. Each is typed AS the class member (an indexed access
- * on the class), so a change to a member's signature on the class is a change
- * here too. `readonly` members are the getters; the others are fields a body
+ * of them, and no other. Each is typed off the class that owns it (an indexed
+ * access), so a change to a member's signature is a change here too: an engine
+ * member is typed off `AutomationEngine`, and a member the extension
+ * registries own (#38905 item 3) off `ExtensionsModule`, arming and disarming
+ * as its methods and the connector instances as what its read accessor
+ * answers. `readonly` members are the getters; the others are fields a body
  * assigns.
  */
 export interface FlowSlotsHost {
-    readonly activateFlowTrigger: AutomationEngine['activateFlowTrigger'];
+    readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
     readonly armedFlowPackage: AutomationEngine['armedFlowPackage'];
     readonly bindPackagelessActivation: AutomationEngine['bindPackagelessActivation'];
     readonly codeRegisteredInstance: AutomationEngine['codeRegisteredInstance'];
     readonly connectorNameResolver: AutomationEngine['connectorNameResolver'];
-    readonly connectors: AutomationEngine['connectors'];
-    readonly deactivateFlowTrigger: AutomationEngine['deactivateFlowTrigger'];
+    readonly connectors: ReturnType<ExtensionsModule['readConnectors']>;
+    readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
     readonly disabledHolderHookRefused: AutomationEngine['disabledHolderHookRefused'];
     readonly durableFlowHolder: AutomationEngine['durableFlowHolder'];
     readonly executeKey: AutomationEngine['executeKey'];

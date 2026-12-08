@@ -56,7 +56,7 @@ export interface FlowTriggerBinding {
      *
      * `undefined` here is a REFUSAL condition for the trigger that receives it,
      * never a default to be filled in downstream: the time triggers THROW from
-     * `start()` on it, so {@link activateFlowTrigger}'s catch records the flow
+     * `start()` on it, so `ExtensionsModule#activateFlowTrigger`'s catch records the flow
      * as unbound and {@link getTriggerBindingAudit} lists it — see the schedule
      * trigger's `refuseMissingOrganization`.
      */

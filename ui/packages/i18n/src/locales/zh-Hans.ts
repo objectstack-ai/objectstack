@@ -441,6 +441,7 @@ const zh = {
       genericBody: '通知自身的正文',
       genericTopic: '发送时所用的主题',
       genericPayload: '该主题发送的其他任意值，按其键名引用',
+      senderAvatar: '仅在 HTML 邮件中显示触发通知者的头像。其他场合、无人触发或头像不合要求、收件人无权查看时为空。',
     },
     quietHours: {
       timeZone: '时区',
