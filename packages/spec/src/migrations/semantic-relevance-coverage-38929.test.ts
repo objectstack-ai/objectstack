@@ -461,7 +461,11 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     ],
   },
   { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired'] },
-  { site: 'skills[]', stack: { skills: [{ name: 's', label: 'S', tools: [] }] }, entries: ['app-skill-text-over-cap-refused'] },
+  {
+    site: 'skills[]',
+    stack: { skills: [{ name: 's', label: 'S', tools: [] }] },
+    entries: ['app-skill-text-over-cap-refused', 'package-skill-tool-wildcard-refused'],
+  },
 ];
 
 const BY_KEY = new Map(COVERED.map(({ key, entry }) => [key, entry]));
