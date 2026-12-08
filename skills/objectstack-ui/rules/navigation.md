@@ -89,8 +89,8 @@ export const CrmApp = App.create({
   routable and permission-checked; the shell surfaces it (e.g. `account`) from
   the avatar menu.
 - **First app, per position.** `tabPermissions` `'default_on'` on a set the
-  position distributes: a holder's sign-in opens it, ahead of their last-used
-  app and own landing choice. An `isDefault: true` app outranks it for all.
+  position distributes: holders sign in to it, at any width, ahead of their
+  last app, unless an app declares `isDefault: true`.
 
 ---
 
