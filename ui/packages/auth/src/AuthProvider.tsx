@@ -1057,6 +1057,7 @@ export function AuthProvider({
     setSession,
     setOrganizations,
     setActiveOrganization,
+    setOrganizationsLoading: setIsOrganizationsLoading,
   });
 
   const createOrganization = useCallback(

@@ -50,6 +50,16 @@ export interface ServerOrganizationAdoptionOptions {
   setSession: (session: AuthClientSession) => void;
   setOrganizations: (organizations: AuthOrganization[]) => void;
   setActiveOrganization: (organization: AuthOrganization) => void;
+  /**
+   * objectstack#40336 — the provider's `isOrganizationsLoading`. Raised while a
+   * re-read runs for a provider that holds NO active organization, so the
+   * console's organization gate (`RequireOrganization`) waits for the answer
+   * instead of judging a person with no organization yet: a page action's
+   * post-success hop (`onSuccess.navigate`) lands while this re-read is still
+   * in flight. A provider that already holds one is left alone: its gate
+   * passes either way, and a loading flag would only blank the page.
+   */
+  setOrganizationsLoading: (loading: boolean) => void;
 }
 
 /**
@@ -64,6 +74,11 @@ export interface ServerOrganizationAdoptionOptions {
  * nothing, and a reading the server did not answer changes nothing either.
  * The member row follows through the provider's own effect on
  * `activeOrganization`.
+ *
+ * While it reads for a provider that holds no active organization (a person
+ * creating their first one), it holds the provider's organizations loading
+ * flag (objectstack#40336), so the hop to the created organization's page
+ * waits for this answer instead of being sent to `/organizations`.
  */
 export function useServerOrganizationAdoption(options: ServerOrganizationAdoptionOptions): void {
   const { active, client } = options;
@@ -73,6 +88,12 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
   // The generation of the adoption that holds `sessionLoadInFlight`, or null
   // when no adoption holds it (a switch or a boot read may).
   const flagOwner = useRef<number | null>(null);
+  // The generation of the adoption that raised the provider's organizations
+  // loading flag (objectstack#40336), or null. The latest report made with no
+  // active organization holds it, and only the holder lowers it, so an older
+  // answer settling first does not release a newer read, and every raise is
+  // lowered by a `finally` (a failed read lowers it too, and the gate decides).
+  const loadingOwner = useRef<number | null>(null);
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
@@ -87,6 +108,10 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
         flagOwner.current = generation;
       }
       o.sessionLoadInFlight.current = true;
+      if (o.activeOrgIdRef.current === null || loadingOwner.current !== null) {
+        loadingOwner.current = generation;
+        o.setOrganizationsLoading(true);
+      }
       void (async () => {
         try {
           const reading = await readServerOrganizations(client);
@@ -104,6 +129,10 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
         } catch {
           /* an unanswered read moves nothing */
         } finally {
+          if (loadingOwner.current === generation) {
+            loadingOwner.current = null;
+            o.setOrganizationsLoading(false);
+          }
           if (flagOwner.current === generation) {
             flagOwner.current = null;
             if (o.sessionLoadGeneration.current === generation) o.sessionLoadInFlight.current = false;
