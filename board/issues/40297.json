@@ -13,16 +13,13 @@
   "labels": [
     "area:ux",
     "bug",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T03:16:04Z",
-  "updated_at": "2026-12-08T11:58:43Z",
+  "updated_at": "2026-12-08T14:31:43Z",
   "closed_at": "2026-12-08T11:58:43Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -30,7 +27,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40297",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough the maintainer ordered on 2026-12-08, 「开始执行」, against a project made by `npm create objectstack` from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite).\nDedupe: `使用部署默认值 locale` 0 hits; `deployment default locale localStorage stays` 37 hits — #33985 (closed: no-locale user boots in the app default even when the browser differs) and #39902 (closed: language row moves to a dialog) are neighbours, neither covers returning to the default.\n\nGrading: `area:i18n` · Bug · p2 · reach: Console, measured · evidence: measured.\n\n## Problem\nDeployment language zh-Hans. Owner opens 账户 → 偏好, picks English (console switches), then picks 「使用部署默认值」.\n- Server side is right: `GET /api/v1/auth/me/localization` answers zh-Hans and the user row has no locale.\n- The console stays English, also after a full reload. localStorage still holds `objectui-locale=en`, `os:boot:lang=en` and `objectui-locale-seed=en`, and boot reads them before the server answer.\nThe user is stuck in English until they pick 简体中文 explicitly, which then pins a personal locale they did not want.\n\n## Expected\nChoosing the deployment default clears the console's cached language keys and re-renders in the deployment language at once; a later change of the deployment default reaches this user.\n\n## Business reason\nAn owner trying English once and going back is a normal first-week action; afterwards the whole UI stays in the wrong language with no visible cause. Reader: console locale boot / preferences page."

@@ -2,7 +2,7 @@
   "number": 40428,
   "kind": "pull_request",
   "title": "fix(plugin-auth): development boot accepts a web client's http loopback redirect (#39366)",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-08T13:01:14Z",
-  "updated_at": "2026-12-08T13:52:18Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-08T14:19:51Z",
+  "closed_at": "2026-12-08T14:19:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T14:19:49Z",
   "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40428",

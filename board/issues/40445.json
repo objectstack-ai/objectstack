@@ -1,0 +1,35 @@
+{
+  "number": 40445,
+  "kind": "issue",
+  "title": "fleet: flag a new @object-ui/i18n pack key or a new published export beside a Clause-② no declaration, before L1",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "enhancement",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-08T14:39:12Z",
+  "updated_at": "2026-12-08T18:03:54Z",
+  "closed_at": "2026-12-08T18:02:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40445",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② fleet tooling gap · Source: fleet (osa-L1-c reading 2026-12-08: four ux PRs today, #40395 #40411 #40394 #40431, declared `Clause-②: no` while adding published i18n pack keys or a new export; each cost a REWORK round and a CI run)\nGrading: area:fleet · Enhancement · Suggested-grade: p2 · reach: every PR touching `ui/packages/i18n/src/locales/*.ts` or a published package's entry exports — left for triage to grade.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open Clause-② i18n pack key flag` (no hit); words: 'clause2 widening i18n key', 'l1-face declarations new export'\n\n## 维护者速读\n- 是什么：给开发和 L1 加一个机械检查：PR 往已发布的 `@object-ui/i18n` 语言包加了新 key，或给已发布包加了新导出，而正文写 `Clause-②: no` 时，直接标出来。\n- 为什么：今天 4 个 ux PR 都因此多返工一轮、多跑一次 CI；按现行规则（#39079 先例）这些都是 `yes (widening)`。\n- 要你做什么：无。\n\n## What happens\n- `scripts/pm/l1-face.mjs` reads the `Clause-②:` line (`clause2-line.mjs`) but does not compare it with the diff, so a new pack key under `no` is only caught by the L1 reader.\n- The rule: a new key in a published `@object-ui/i18n` pack, a new export, a new union member or a new optional member of a published package is `Clause-②: yes (widening)` and owes a TIER_DEFAULT declaration L2.\n\n## Expected\n- [ ] `l1-face.mjs` (or `check-dispatch-gates.mjs`, whichever the dev runs before pr_create) FLAGs a diff that adds a key line in `ui/packages/i18n/src/locales/*.ts` while the body says `Clause-②: no`, naming the first added key.\n- [ ] Same for an added `export` in a published package's entry file, if it can be read without a build; otherwise say so in the PR and leave it to the reader.\n- [ ] Self-test rows: pack key + `no` → FLAG; pack key + `yes (widening)` → OK; private app-shell export → OK.\n\n## Business reason\nEach missed declaration costs a rework round and a CI run on PRs that are otherwise ready, which slows the zones the maintainer asked to finish fast.\n\n## Who acts\nThe area:fleet zones of seat repo:objectstack@os-support-ai, after triage grades it. Seam: l1-face declarations item ↔ the PR diff."
+}

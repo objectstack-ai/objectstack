@@ -1,0 +1,32 @@
+{
+  "number": 40463,
+  "kind": "issue",
+  "title": "plugin-approvals leaf modules carry 40 unresolvable {@link ApprovalService…} links moved verbatim from approval-service.ts",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "documentation",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T17:58:48Z",
+  "updated_at": "2026-12-08T18:16:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40463",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpY47UcZwoVs6SDq5T\n\nClosing card for one family of findings from the #38665 approval-service split. The links were moved word for word into leaf modules, and a leaf module cannot import the service class, so they no longer resolve. The PRs disclosed them (#40390 and #40456 dev reports; 0a-6 L1 re-counted 40).\n\nSites at main after PR #40456, in `packages/plugins/plugin-approvals/src/approval-service/`:\n- `options.ts` 21\n- `run-liveness` 7\n- `approver-directory` 5\n- `action-page` 4\n- `runs-read.ts` 2\n- `actors` 1\n\n## Done when\n\nNo `{@link ApprovalService…}` remains in a leaf module under `approval-service/`. Each link is reworded as backticked prose, the way #40390 and #40456 did it, or it points at a declaration the module can name. Doc-only, no behaviour change.\n\nRe-check: `grep -rn \"{@link ApprovalService\" packages/plugins/plugin-approvals/src/approval-service/ | wc -l` (40 while open).\n\nCan ride a later #38665 step that touches these files."
+}

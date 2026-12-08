@@ -1,0 +1,31 @@
+{
+  "number": 40447,
+  "kind": "issue",
+  "title": "Related list bulk delete is offered and sent when the child object's apiMethods has no bulk, so it fails with a 405",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T14:43:39Z",
+  "updated_at": "2026-12-08T15:21:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40447",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzgJA5Q2NQv1ragxXEh\n\nFiling gate: ① product defect (named site) · Source: fleet (review follow-up of PR #40415 for #40378: the dev's out-of-scope observation in report 7516419155, filing asked by L1 osa-L1-c in verdict 7519754682)\nGrading: area:ux · Bug · p3 · reach: not measured on a boot; named site below (read at origin/main) · triage may raise to p2 on a repro.\nDedupe: `related list bulk delete apiMethods` 19 hits, `bulkDelete related list` 9 hits, open: only #40378 (its PR gates Add, not delete).\n\n## 维护者速读\n- 是什么：相关列表批量删除不看子对象是否允许批量操作，子对象不允许时照样提供，点了才报错。\n- 为什么：PR #40415 让「添加」在子对象不允许批量写时不再出现，批量删除还没跟上。\n- 要你做什么：无。\n\n## What happens\n- `ui/packages/plugin-detail/src/RelatedList.tsx` `handleConfirmBulkDelete` (origin/main line ~2718) calls `dataSource.bulkDelete(api, ids)` (~2730); the bulk-delete control is not gated on the child's served `bulk` operation, while PR #40415 gates Add on it (`addBatchServed`, from `/me/permissions` `apiOperations`).\n\n## Expected\n- [ ] On a related tab whose child object's served operations lack `bulk`, the bulk-delete control is not offered (or deletes per row, if that write is served), using the same served-operations read as Add.\n- [ ] Pins: control absent without `bulk`; present in the normal case.\n\n## Business reason\nA user selecting several related rows to delete gets a 405 after confirming instead of not being offered an action that cannot work. Reader: the area:ux zone that picks it up (domain:ui)."
+}

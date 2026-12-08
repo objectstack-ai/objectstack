@@ -2,8 +2,8 @@
   "number": 40346,
   "kind": "issue",
   "title": "pm-dispatch: a text-only delta owes one at-tier L2 delta, not an L1 delta plus L2 (SKILL.md 审核两级 carve-out)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,21 +13,22 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T06:09:44Z",
-  "updated_at": "2026-12-08T13:50:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-08T19:38:59Z",
+  "closed_at": "2026-12-08T19:37:10Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40346",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzj3GTv4Rs5i18r8Q7S\n\nCarries item 2 of #39862; #39862 keeps items 1 and 3 (PR #40339, `Part of #39862`).\n\nFiling gate: ③ maintainer-directed. Ruling-ref: the maintainer's ruling quoted in #39862's body, verbatim 「文字返工改用 sonnet，剩用量的方案立车队技能卡」 (2026-12-06, security seat `security@sunhaolin`). Split by seat routing record 7507833104 on mailbox #38766 (option A of zone request 7507810687). ⛔ Not a claim.\n\n## 维护者速读\n- 是什么：PR 已经有过一次契约审核（L2）之后，如果后面的返工只改文字（注释、changeset、PR 说明、测试标题），只需要再做一次同档 L2 增量审核，不再另跑一遍 L1 增量。\n- 为什么拆出来：这条和 `SKILL.md`〈审核两级〉现有的「修后读 delta」「L2 永不替代 L1」直接冲突，只写进 references 会被 SKILL.md 的「冲突取更严」作废，所以必须在 SKILL.md 加一句例外；SKILL.md 是最高档施工面，原卡的施工没有覆盖它。\n- 要你做什么：PR 出来后照常批（受治理改动）。\n\n## What to change\n1. `.claude/skills/pm-dispatch/SKILL.md` 〈审核两级〉: one carve-out clause — a text-only delta on a PR that already holds an L2 record at an earlier head is reviewed once, by the at-tier L2 delta; no separate L1 delta pass is owed. Paid by deletions (the file is byte-ratcheted; headroom 0).\n2. `references/contract-review.md`: the L2 delta record states the delta is text-only and names the diff range.\n3. `references/l1-review-checklist.md`: the L1 pass stays owed for any delta that touches code, test assertions, or a published contract surface.\n- \"Text-only\" is the definition #39862 item 1 writes into 〈定档〉 (PR #40339): comments, docblocks, changesets, test titles and headers, PR text or generated docs; no change to code, assertions or string literals. Point at it; never restate it.\n\n## What does not move\n- Security, permission or tenancy code keeps its at-tier L2 and its L1; no change to `--tier` MANDATORY globs, Tier H, or the governed-merge path; no new label, workflow or gate.\n- Gate reading (from #39862's dev report): `label-write.mjs --handoff` needs a newest seat-record ACCEPT newer than the head; a one-line ACCEPT that adopts the L2 delta record meets it, so no gate edit is owed. If the author finds otherwise, the PR names the gate.\n\n## Acceptance\n- One governed skill-text PR touching the three files above, the skill line ratchet green, the ruling quoted with date and seat.\n- SKILL.md 〈审核两级〉 and the two references read as one rule (no stricter-rule conflict left).\n- Blocked-by: none (PR #40339 may land first or after; if it has not landed, this PR points at #39862's definition by card).\n\nDedupe words: text-only delta · L1 delta · L2 delta · 审核两级 · rework review."

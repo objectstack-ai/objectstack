@@ -1,0 +1,34 @@
+{
+  "number": 40443,
+  "kind": "issue",
+  "title": "auth: /auth/config serves the password length rule, and the console password forms read it instead of a hard-coded 8",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T14:38:13Z",
+  "updated_at": "2026-12-08T20:10:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 12,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40443",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ① product defect (user-visible) · Source: fleet (split from #40296 by zone osa-dux; dev report 7512176615 q2; PR #40437 builds the message half as Part of #40296)\nGrading: area:ux · Bug · Suggested-grade: p2 · reach: every console password form (sign-up, set, reset, setup, profile) on a deployment that changes `auth.password_min_length` — left for triage to grade.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open password policy auth config min length` (1 hit: #40296, the source card); words: 'password_min_length', 'minPasswordLength auth config', 'password rule before submit'\n\n## 维护者速读\n- 是什么：管理员可以配置密码最短长度（`auth.password_min_length`），但控制台各个密码表单都写死了「至少 8 位」，提交前也无法从服务端得知真实规则。\n- 为什么：配置改成 12 时，表单仍提示 8 位，用户提交后才被拒；#40296 要求提交前说清规则，需要服务端公开这条规则。\n- 要你做什么：无。\n\n## What happens\n- `auth.password_min_length` maps to better-auth `emailAndPassword.minPasswordLength` (`packages/plugins/plugin-auth/src/auth-settings-declared.ts:107`); the max is `maxPasswordLength`.\n- `/auth/config` (the public config the sign-in page reads: `packages/spec/src/api/auth-endpoints.zod.ts`, `PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS` in `packages/spec/src/kernel/public-auth-features.ts`, plugin-auth `getPublicConfig`) serves no password length.\n- The console forms check a fixed 8: `ui/apps/console/src/pages/auth/ResetPasswordPage.tsx`, `SetPasswordPage.tsx`, `SetupPage.tsx`, `ui/apps/console/src/pages/system/ProfilePage.tsx`, and the shared RegisterForm.\n\n## Expected\n- [ ] `/auth/config` serves the configured min and max password length (a new optional key: `Clause-②: yes (widening)`, TIER_DEFAULT declaration L2).\n- [ ] Every console password form states that rule before submit and checks against it, falling back to the library default when the key is absent.\n- [ ] Pins: a deployment with `password_min_length` 12 shows and enforces 12 on sign-up and reset; the key absent keeps today's behaviour.\n\n## Business reason\nA company that raises its password length for compliance sees its own sign-up page advertise the old rule; users fail once before they learn the real one.\n\n## Who acts\nThe area:ux zones of seat repo:objectstack@os-support-ai (osa-dux), after triage grades it. Seam: spec:auth-endpoints public config → plugin-auth getPublicConfig → console password forms."
+}

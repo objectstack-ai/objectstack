@@ -2,8 +2,8 @@
   "number": 40378,
   "kind": "issue",
   "title": "Related list \"Add\" (link existing) is offered when the child's lookup is readonly or its object disallows `bulk`, and the refusal shows the raw English \"API operation 'bulk' is not allowed on object …\" (19.0.0-next.5)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T09:22:29Z",
-  "updated_at": "2026-12-08T14:17:28Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-08T15:22:53Z",
+  "closed_at": "2026-12-08T15:21:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40378",
   "body": "repo:hotcrm#1 · huangyiirene · session_01J8VVAk8tegvAi1ECkgCFfc\n\nFiling gate ① (user-visible defect with a named site) · Source: maintainer — Irene, HotCRM test thread: 「报销单「添加」报错那张 bug 提，报错信息需要中文并说明原因」 (2026-12-08T09:19Z), the platform half of hotcrm#2969. · Type: Bug · Grade: left to objectstack triage.\n\nreach: HotCRM main 947860d on `@objectstack/*` 19.0.0-next.5, zh-CN console, admin. An expense report (`crm_expense_report`, Draft) → **Expenses** related tab (`crm_expense.crm_expense_report`, a plain lookup declared `readonly: true`; `crm_expense.apiMethods = ['get','list','create','update','delete']`, no `bulk`) → **+ Add** → pick expenses → confirm. The console sends the link through `bulk` and shows, untranslated in a zh-CN UI, the red `API operation 'bulk' is not allowed on object 'crm_expense'`; nothing is linked.\n\n## Expected\n\n1. A related list's **Add** (link existing) is not offered when the child's relationship lookup is `readonly`, or when the child object's `apiMethods` would refuse the write the link uses — the same way it is already withheld for master-detail children (objectstack#36704). An app should not have to hide it by hand.\n2. When an API refusal does reach a person (`OBJECT_API_METHOD_NOT_ALLOWED` and the like), the console shows it in the user's language and says why and what to do, not the raw API sentence. E.g. zh-CN: 「这里不能直接关联已有的费用记录：费用的报销单字段只读。」 plus any app-supplied hint.\n\n## Reader\n\nThe objectstack console seat that owns record-page related lists (triage assigns). HotCRM hides the Add on its side in hotcrm#2969; nothing further is expected in HotCRM once this lands.\n\nDedupe: searched objectstack-ai/objectstack for `\"is not allowed on object\"`, `related list Add link existing readonly lookup`, `apiMethods bulk link existing` (open and closed): no open hit. Related, closed: #34566 (inline row save 405 when the parent lacks `bulk`, different surface), #36659 (Add picker queried the wrong object), #15416 (refusal wording of OBJECT_API_METHOD_NOT_ALLOWED)."

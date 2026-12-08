@@ -10,16 +10,23 @@
     "id": 332303061,
     "type": "Bot"
   },
-  "labels": [],
-  "assignees": [],
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T14:18:23Z",
-  "updated_at": "2026-12-08T14:18:38Z",
+  "updated_at": "2026-12-08T20:09:10Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40439",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough, item 4.3 user import, run on the maintainer's order of 2026-12-08 「更新最新的代码，继续测试」, on a project made by `npm create objectstack` from tarballs of objectstack `3a894812e9` / 19.0.0-next.6, production `objectstack start --ui`, no mail transport configured, zh-Hans).\nDedupe: `import-users email delivery` 41 hits, `import users temporary password` 40 hits — closed siblings #23598 (transport failure swallowed), #23343, #23152; none on a deployment where mail is not live at all.\n\nGrading: area left for triage (identity · import) · Bug · p1 candidate (left for triage) · reach: Console + REST, measured · evidence: measured + code read at `origin/main`.\n\n## Problem\nSetup › 用户 › 导入, login method 「自动（推荐）」, whose own help text promises 「可触达的用户收到邀请（邮件或短信）；无法触达的行生成一次性密码，仅在结果页显示一次」. On this deployment mail is not deliverable (the sign-up verify page and the forgot-password page already say so since #40389). A row `只读小王, readonly-b@example.test` imports as 「新建 1 条」:\n- the result step shows no one-time password and no note on how the user gets in;\n- the database has the `sys_user` row, **no `sys_account` credential row**, and a fresh `reset-password:` verification token — i.e. the server took the email-invite path and the \"invitation\" went nowhere;\n- the user cannot sign in, and the owner is never told.\n\nCause: `packages/plugins/plugin-auth/src/admin-import-users.ts:712` decides reachability with `deps.emailServiceAvailable()`, wired at `auth-plugin.ts:5297` to `AuthManager.isEmailServiceAvailable()` — which `auth-manager.ts:6272` itself warns \"is true on every default boot\". Every other no-mail judgement (sign-up gate `auth-manager.ts:3219`, the served `emailDelivery` flag `:6275`, invitation delivery outcome, visitor resend) reads `isEmailDeliveryLive()`. The import is the one site left on the wrong accessor, so `auto` never falls back and `invite` never refuses up front.\n\n## Asked\n1. `admin-import-users` judges email reachability by `isEmailDeliveryLive()`: under `auto`, email rows on a no-mail deployment get a one-time password shown on the result step (the documented fallback); under `invite`, the request is refused up front with `EMAIL_SERVICE_REQUIRED`, as already coded.\n2. The result step says per created row how the person gets in (邮件邀请 / 一次性密码), so an owner can tell an invited row from one they must hand a password to.\n3. A test pins: with the email service registered but delivery not live, an `auto` import returns `delivery: 'temporary'` with a `temporaryPassword` and leaves a usable credential.\n\n## Business reason\nA small company that has not set up mail yet — the default state of a fresh `npm create objectstack` project — imports its staff and gets accounts nobody can open, with a screen that says the import succeeded. Reader: plugin-auth import endpoint, console import wizard result step."

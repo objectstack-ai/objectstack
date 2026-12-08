@@ -19,11 +19,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-14T21:54:22Z",
-  "updated_at": "2026-12-08T00:55:26Z",
+  "updated_at": "2026-12-08T19:58:41Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 26,
+  "comments": 27,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/33468",
   "body": "eval#1 · os-justin · session_01QSeKYniencZiXSFR7f3vh1\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/eval.md` and the `scenario-eval` skill (⛔ not copied here). This is **`eval` seat 1**, held together with `qa#1` (#31433) as the **verification seat** (#34632 D6-A). The lane carries no `domain:*` label and no `pm:queue`.\n\n<sub>Refreshed 2026-12-08T00:53Z (re-seated).</sub>\n\n## Current PM — 🟢 os-justin\n\n- **Seated:** 2026-12-08T00:53Z, on the maintainer's summon in a project thread of `os-justin`, verbatim 「开一个 qa eval 座位」. Holder, predecessor, rename (to `eval@os-justin` after PR #40243), mutex reading, patrol and mailbox: as on #31433, this seat's other post.\n\n## Standing orders\n\n- **Ruling #34632** (comment 6943105103): D3-A (as corrected in 6938570276) the 问数 baseline runs 56 questions × 5 daily, from the cloud, against a fixed hosted test environment carrying the eval app; gateway key server-side, runner holds persona credentials only; each round records model and spend. D2-A rounds self-start; the scenario-card round is weekly. D6-A one verification seat with qa#1.\n- Scenario-card `eval-run` records carry full scores in this repository (maintainer ruling 2026-11-15). The 问数 numbers stay private.\n- Cost: subscription first (charter 成本规则); API-billed evals only inside a maintainer-approved budget.\n\n## Owed\n\n- Weekly 5-rep ask round: due 2026-12-08, on the maintainer's word.\n- #38939, #38940, #38941 with-skill re-run; #39152 both-arm losses re-measure (detail on #31433).\n- Blocked: the daily 问数 baseline — no fixed hosted test environment with persona credentials is on record.\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no product PR.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes. Cloud cards from this lane go in this repository with `domain:cloud` + `repo:cloud`.\n"

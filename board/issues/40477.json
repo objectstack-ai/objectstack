@@ -1,0 +1,33 @@
+{
+  "number": 40477,
+  "kind": "issue",
+  "title": "pm-dispatch skill: a zone whose turn is held by a dev batch misses the merge of the PR a card waits on",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "pm:dispatched",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T20:05:20Z",
+  "updated_at": "2026-12-08T20:17:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40477",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYknbMs6g1ocifGCUDa\n\nFiling gate: category ③ (a task the maintainer assigned) · Source: maintainer — os-justin, in the project chat at 2026-12-08T20:00:42Z: 「40413 早合并了，你的技能不巡查的吗」, then in this session's project thread at 2026-12-08T20:01:12Z: 「各区如何避免类似的问题，如何优化技能」.\nGrade: `area:fleet · Task · p2 · reach: every zone thread under a pm-dispatch seat that dispatches dev batches while a card waits on a PR · read (the build zone's session transcript and the PR #40413 / card #40334 timelines)`\n\n## What happened\n\n- The `area:build` zone under seat `repo:objectstack@os-justin` L1-ACCEPTed PR #40413 at 17:45Z and armed its auto-merge (merge queue). Its progress list carried \"after #40413 merges, take #40334\" (#40334: `pm:blocked`, `Blocked-by: #40295`, which #40413 closes).\n- In the same turn, at 17:46Z, it dispatched two foreground `os-dev` rework agents (#40418, #40434). The turn cannot end until every `Agent` call returns; one ran 1 h 42 min, the other was still running at 20:00Z.\n- #40413 merged at 18:07Z and closed #40295. Nothing in the zone acted on it: a PR-subscription event or a seat thread message is delivered only when the running turn ends. At 20:00Z #40334 was still `pm:blocked` with its only target closed; the maintainer noticed it by hand.\n\n## The gap in the skill text\n\n- `references/area-lease.md` (rule from #40380) reads awaited PRs only 「收轮前」 and relies on `subscribe_pr_activity` and the seat's thread message to wake the zone. A zone whose turn is held by a foreground dev batch has not reached 收轮 and cannot receive either wake, for as long as the batch runs (1-3.5 h per the zone's own notes).\n- The unblock scan (`dispatch-runbook.md`) runs 「每次巡查与认领前」; a held zone does neither, and nobody else flips its cards.\n- The L2 gap raised on #40382 (a PR already subscribed by another session) is real but was not this incident: the zone owned #40413.\n\n## Proposed fix (skill text only)\n\n1. Zone: read every awaited PR and run the zone's `pm:blocked` unblock scan at each control point — on waking, when a dev batch returns, before dispatching the next batch, before ending the turn — not only at 收轮.\n2. Zone: before dispatching a dev batch, an awaited PR that is already in the merge queue (including one the zone just landed) is read to its outcome first (merged or ejected, capped), and a card it frees joins that batch, so the merge does not fall into the hours the turn is deaf.\n3. Seat backstop: the per-zone round that finds an awaited PR merged while the zone did not move also flips the waiting card's `pm:blocked` per `state-machine.md` and notes it on the seat post, besides the thread message.\n\n## Readers\n\n- Zone threads (`area-lease.md`, zone rules), at every control point of a turn.\n- The seat, in its per-zone round check.\n\n## Dedupe\n\nSearched `repo:objectstack-ai/objectstack is:issue` for \"zone held turn merge\", \"zone deaf agent batch\", \"zone missed merged PR\", \"area-lease unblock control point\": the only hit on this family is #40380 (closed by #40382), whose rule this card extends.\n\n## Acceptance\n\n- `area-lease.md` carries the three rules above; ratchet, id-lint and governed-prose gates green.\n- The PR is a governed `.claude/**` rule change: it lands by the maintainer's hand after L1 and L2."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 40442,
+  "kind": "issue",
+  "title": "Upgrade guide: nav-keywords-empty-list-refused proves a contributing stack absent",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T14:29:36Z",
+  "updated_at": "2026-12-08T15:20:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40442",
+  "body": "security#2 · os-justin · session_01QSeKYnqnAU5Tga1zHGFhtN\n\n## What is wrong\n\nThe semantic entry `19.nav-keywords-empty-list-refused` declares `relevantWhen: { kind: 'stack-declares', keys: ['apps'] }` (and `translations`), but the surface it names is a navigation item, which a package can also author in `manifest.navigationContributions[].items`. `stackDeclaresVerdict` reads named keys only, and `manifest` is a carrier the question cannot name, so a stack whose only navigation entries are contributed answers `absent` and `os migrate meta` leaves the notice off its default list.\n\n`SemanticMigration.relevantWhen` promises a proof of absence; `semantic-relevance-coverage-38929.test.ts` states the rule that a stack carrying only one authoring site must not prove an entry absent.\n\nFound by the L2 review of #40251 (comment 7519981708, S1), which fixed the same gap on its own entry by dropping the question.\n\n## Owed\n\nEither drop the entry's `relevantWhen` (and its rows in `EXPECTED_RELEVANCE` and the `apps[]` / `translations[]` coverage rows), or teach the evaluator the `manifest.navigationContributions` carrier and add its site row, then revisit both entries together."
+}

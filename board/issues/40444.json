@@ -1,0 +1,35 @@
+{
+  "number": 40444,
+  "kind": "issue",
+  "title": "console sign-in: an uploaded wide wordmark logo is drawn tiny inside the square brand chip",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T14:38:41Z",
+  "updated_at": "2026-12-08T19:45:59Z",
+  "closed_at": "2026-12-08T19:44:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40444",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ① product defect (user-visible) · Source: fleet (live check of PR for #39547 by zone osa-dux; screenshot `/mnt/project-files/osa-dux/issue-39547/7-desktop-signin-signed-out.png` in the project files)\nGrading: area:ux · Bug · Suggested-grade: p2 · reach: the public sign-in page of any deployment that uploads a wide (wordmark) company logo — left for triage to grade.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open sign-in brand logo small` (hits #39547, the upload card, and #39752, unrelated); words: 'wordmark sign-in logo chip', 'brand chip square logo'\n\n## 维护者速读\n- 是什么：#39547 让公司可以上传自己的 logo。上传的是横版字标（宽 logo）时，登录页把它塞进一个正方形的小品牌框里，显示得非常小。\n- 为什么：登录页是客户员工每天看到的第一屏，品牌 logo 看不清，上传功能就打了折扣。\n- 要你做什么：无。\n\n## What happens\n- On the signed-out sign-in page the brand logo renders inside a fixed square chip; a wide wordmark is scaled to fit the square's width and comes out a thin strip.\n- Seen on desktop in the #39547 live check (screenshot 7 above). A square logo looks right.\n\n## Expected\n- [ ] A wide logo on the sign-in page keeps a readable height (for example the chip widens to the logo's aspect ratio within a max width), and a square logo looks as it does today.\n- [ ] Pins: a 4:1 logo and a 1:1 logo both render at the target height on the sign-in page.\n\n## Business reason\nA company that uploads its real wordmark expects its staff to see it on the sign-in page; today it is barely legible.\n\n## Who acts\nThe area:ux zones of seat repo:objectstack@os-support-ai (osa-dux), after triage grades it. Seam: branding logo (#39547) → console sign-in page brand chip."
+}

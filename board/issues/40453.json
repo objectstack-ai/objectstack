@@ -1,0 +1,36 @@
+{
+  "number": 40453,
+  "kind": "pull_request",
+  "title": "fix(console): an uploaded wide logo keeps its height on the sign-in page",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T16:20:19Z",
+  "updated_at": "2026-12-08T19:44:47Z",
+  "closed_at": "2026-12-08T19:44:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T19:44:45Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40453",
+  "body": "Fixes #40444\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：公司上传了横版字标 logo 后，登录页顶部的 logo 按原比例显示成正常高度，不再被塞进小方框里缩成一条细线；方形 logo 和没上传 logo 时看起来和以前一样。\n- 为什么做：公司品牌 logo 上传功能（让公司换成自己的 logo）的后续修补，让员工每天看到的登录页能认清自家品牌。\n- 出错会怎样：最坏是登录页顶部 logo 尺寸显示不理想，不影响登录本身；改动只在一个界面文件里，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n- `AuthLayout.tsx` `BrandMark`: with an uploaded logo, the brand mark no longer draws it inside the fixed 36 px `--primary` square. The `img` is now `h-9 w-auto max-w-40 rounded-xl object-contain`: 36 px tall, width by its own aspect ratio, capped at 160 px. A 4:1 wordmark measures 144 x 36 (it was a 36 x 9 strip inside the square), and a 1:1 logo measures 36 x 36 with the same rounded corners as before.\n- The logo sits on no coloured chip and has no padding. It brings its own colours, which matches the \"restrained\" design note at the top of the file and the one-accent rule (the accent stays on the default glyph tile).\n- With no logo, the default glyph tile is byte-identical: same element, same classes, same SVG.\n- `data-testid=\"auth-brand-tile\"` stays on the wrapper in both branches. The `img` gains `data-testid=\"auth-brand-logo\"`.\n\n## Tests\n- New `ui/apps/console/src/pages/auth/__tests__/AuthLayout.brand-logo.test.tsx` (3 tests). jsdom does no layout and loads no image, so it pins classes and structure: for a 4:1 logo URL and for a 1:1 logo URL, the `img` carries `h-9` / `w-auto` / `max-w-40` / `object-contain` and not `w-full`, and its wrapper carries none of `w-9` / `bg-primary` / `overflow-hidden`. With no logo, the glyph tile keeps `h-9 w-9 rounded-xl bg-primary text-primary-foreground` and the SVG. The screenshots below show the rendered result.\n- Ablation: with `AuthLayout.tsx` restored to `origin/main`, the 4:1 and 1:1 cases fail (2 failed, 1 passed). With the fix, all pass.\n\n<details><summary>Targeted run (head 77c9a26cec)</summary>\n\n```\nvitest run --project @object-ui/console AuthLayout.brand-logo.test.tsx AuthLayout.powered-by.test.tsx LoginPage.layout-12600.test.tsx\n Test Files  3 passed (3)\n      Tests  15 passed (15)\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n## Screenshots\nEach shot is the real `LoginPage` markup, rendered by the component tree in jsdom with branding served through a stubbed `GET /api/v1/runtime/config`, then styled with the console's own compiled `src/index.css` (Tailwind v4) and shot in Chromium at deviceScaleFactor 2. The harness was throwaway and is not committed. Logo `img` box sizes were measured in the browser.\n\nFiles are under `/mnt/project-files/os-support-ai/pr-40453/`:\n- `after-wordmark-1280.png`, `after-wordmark-390.png`: 4:1 wordmark (400x100 source) at **144 x 36**\n- `after-square-1280.png`, `after-square-390.png`: 1:1 logo (100x100 source) at **36 x 36**, same as today\n- `after-none-1280.png`, `after-none-390.png`: no logo, default glyph tile, unchanged\n- `before-wordmark-1280.png`, `before-wordmark-390.png`: origin/main, 4:1 wordmark squeezed into the 36 x 36 chip\n- `before-square-1280.png`, `before-square-390.png`: origin/main, 1:1 logo, for comparison with the after-square shots\n\n## Acceptance notes\n- A logo with a transparent background used to show the `--primary` chip behind it. Now it shows on the page background. An opaque square logo looks the same as before, because the corners stay `rounded-xl`. A wordmark also gets `rounded-xl` corners, which only shows on an opaque, edge-to-edge wordmark.\n- A logo wider than 4.4:1 hits the 160 px cap and gets shorter than 36 px (`object-contain` letterboxes it). 160 px keeps the brand row within the 384 px form column at 390 px width next to an ordinary product name.\n- The product name is still drawn next to an uploaded wordmark, so the name can appear twice (see the wordmark shots). This was out of scope for this card and is noted here only.\n\n## Verification\nRead first (by risk):\n1. `ui/apps/console/src/pages/auth/AuthLayout.tsx`, the `BrandMark` logo branch: the `img` class list carries all the sizing.\n2. `ui/apps/console/src/pages/auth/__tests__/AuthLayout.brand-logo.test.tsx`\n\nTwo-minute check: open `after-wordmark-1280.png` beside `before-wordmark-1280.png`. The after shot shows the ACME wordmark at full 36 px height. The before shot shows it shrunk into a small purple square.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgJA5Q2NQv1ragxXEh\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzgJA5Q2NQv1ragxXEh -->\n"
+}

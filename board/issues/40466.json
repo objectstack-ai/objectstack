@@ -1,0 +1,31 @@
+{
+  "number": 40466,
+  "kind": "issue",
+  "title": "close-cards pending list: `--gap` reads rows without an author check, and a kept-class row behind an open PR still reaches the maintainer once past 48 h",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T19:15:03Z",
+  "updated_at": "2026-12-08T20:14:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40466",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② fleet tooling gap · Source: fleet (contract reviews 7526630286 and 7528097654 of PR #40383, carried as accepted deviations at seat hand-off 7528188522)\nGrading: area:fleet · Bug · Suggested-grade: p3 · reach: the triage lane's `close-cards` pending list and the round line that reads it — left for triage to grade. If-never-done: a forged or foreign `Pending-close:` row can appear on the `--gap` count, and a kept-class card can sit on the maintainer's 48 h list once with nothing to close.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open close-cards pending gap author` (no hit); words: 'Pending-close gap trusted author', 'kept class 48h pending'\n\n## 维护者速读\n- 是什么：#40383 的两处小尾巴。一是 `--gap` 读待关清单时不查作者；二是一张受保护的卡如果挂在一个开了超过 48 小时的 PR 后面，还会被推给你看一次，然后才自动掉出清单。\n- 为什么：都不会误关卡，只会让清单数字和提醒多一行。\n- 要你做什么：无。\n\n## What happens\n- At PR #40383's head `8a31e5d343`, `readPendingList` binds rows to trusted, seat-signed blocks of the run's seat. The `--gap` hint path reads the same comments without that binding.\n- A kept-class card recorded while its PR was open is dropped only when a re-drive reaches row 6. If the PR stays open past 48 hours, the rule line lists the row for the maintainer once before that.\n\n## Expected\n- [ ] `--gap` reads the pending list through the same trusted-author and seat binding as `readPendingList`, with a self-test case for a foreign block.\n- [ ] A row whose card carries a kept class is not counted for the 48 h push, or is dropped at record time once the kept class is known, with a self-test case.\n- [ ] `triage-duties.md:18` and the `close-cards.pending.mjs` header spell `--seat` beside `--retry-pending` and `--withdraw-pending`.\n\n## Business reason\nThe pending list is the record a seat reads before closing a card on the maintainer's approval; it should count only rows the seat wrote, and never ask the maintainer about a card the tool will not close.\n\n## Who acts\nAn area:fleet zone of seat repo:objectstack@os-support-ai after PR #40383 merges, or batched onto the next PR that edits `scripts/pm/close-cards.pending.mjs`."
+}

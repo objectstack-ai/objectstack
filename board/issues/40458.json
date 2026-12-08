@@ -1,0 +1,33 @@
+{
+  "number": 40458,
+  "kind": "issue",
+  "title": "Ruling reader: RULING_COMMENT_SHAPES reads none of the record shapes seats write today (`Ruled:`, `Maintainer ruling:`, `Ruling record`)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T17:28:01Z",
+  "updated_at": "2026-12-08T19:31:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40458",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② fleet tooling gap · Source: fleet (contract review 7522147449 of PR #40425, ③ out-of-scope finding 1, escalated to the seat; zone osa-fleet asked for a carrier card 2026-12-08)\nGrading: area:fleet · Bug · Suggested-grade: p2 · reach: every reader of the one ruling-comment reader (H73, H81, `check-owed-reviews.mjs --decisions`, `check-prior-rulings.mjs`, and PR #40425's round line and dispatch hold once it lands) — left for triage to grade.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open RULING_COMMENT_SHAPES` (no hit); words: 'ruling comment shape', 'classifyRulingComment', 'Ruled: record not read'\n\n## 维护者速读\n- 是什么：脚本里只有一份「认出裁定记录」的读取器，它只认三种开头（`Ruling:`、`Ruling addendum`、`Ruling recorded`）。今天各席位实际写的裁定记录开头是 `Ruled:`、`Maintainer ruling:`、`Ruling record of witness`、`Ruling record ·`，一条都认不出。\n- 为什么：#40425 落地后，派发闸门和每轮的「待裁定」清单都用这份读取器。已裁定的卡会被当成没裁定：派发时被拒，或者又被列进待裁定清单。\n- 要你做什么：无。\n\n## What happens\n- `scripts/pm/check-half-states.mjs` `RULING_COMMENT_SHAPES` (re-exported by `check-prior-rulings.mjs`) matches the first content line against `^Ruling\\s*[:：]`, `^Ruling addendum\\b`, `^Ruling recorded\\b`, case-sensitive; its census counted 54 instances, from the director era.\n- First content lines of records the seats wrote on 2026-12-08, none matched:\n  - 7520317234 (#40325) and 7511834794 (#36646): `## Ruled: … · recorded …`\n  - 7512999414 and 7513044480 (#39864): `Maintainer ruling: … (recorded) · …`\n  - 7517891785 (#39862): `## Ruling record of witness · recorded …`\n  - 7510010766 (#40254): `Ruling record · posted …`\n- The contract review of #40425 counted ten rulings recorded in the previous 24 hours; the reader recognised none.\n\n## Expected\n- [ ] One decision, written in one place: either the reader widens to the shapes seats write (measured census, self-test rows per shape, each with a negative control such as a dev report that quotes a ruling), or the skill names one record shape and the seats' records move to it. The choice belongs to the fleet; the widening is the smaller change.\n- [ ] Every record id above reads as a ruling with the reader at this card's head; a `ruling:` line inside prose and a quoted ruling mid-body still read as not one.\n- [ ] PR #40425's round line and dispatch hold read the same reader, so they need no change of their own.\n\n## Business reason\nWithout this, PR #40425's new gates refuse dispatch on cards the maintainer already ruled, and its round line lists them again as asks. A seat then re-posts records, or asks the maintainer a question he already answered.\n\n## Who acts\nThe area:fleet zones of seat repo:objectstack@os-support-ai, after triage grades it. It lands before #40425's round line is used as a knock list. Surface: `scripts/pm/check-half-states.mjs` (reader + self-test), and `check-prior-rulings.mjs`'s census header if the census changes."
+}

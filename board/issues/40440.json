@@ -1,0 +1,30 @@
+{
+  "number": 40440,
+  "kind": "issue",
+  "title": "Moving a project from `objectstack dev` to `objectstack start` on the same database silently hides its audit log, record activity and notifications (they stay in the dev-only `*.telemetry.db` sibling)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T14:22:39Z",
+  "updated_at": "2026-12-08T15:15:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40440",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough, run on the maintainer's order of 2026-12-08 「更新最新的代码，继续测试」, on a project made by `npm create objectstack` from tarballs of objectstack `9d6088cf89` then upgraded to `3a894812e9` / 19.0.0-next.6).\nDedupe: `telemetry.db dev start` 10 hits, `OS_TELEMETRY_DB serve` 13 hits, `telemetry datasource dev serve audit missing` 58 hits — closest is closed #22579 (migrate never provisioned the sibling); none on the dev → start move.\n\nGrading: area left for triage (CLI · data lifecycle) · Bug · reach: every scaffolded project that follows its own `package.json` from `dev` to `start`, measured · evidence: measured + code read at `origin/main`.\n\n## Problem\nThe scaffold ships `\"dev\": \"objectstack dev\"` and `\"start\": \"objectstack start\"`. The walkthrough project ran under `pnpm run dev -d file:…/customer.db` for a day (users, a company, a discount approval submitted / approved / rejected / recalled, settings changes), then under `objectstack start --ui -d file:…/customer.db` — **same database file**. After the switch:\n- the company record's 动态 tab says 「暂无动态」 (0);\n- Setup › 审计日志 starts at the moment of the switch;\n- the bell's earlier notifications are gone.\n\nNothing was lost on disk — it is all in `customer.telemetry.db` (`sys_audit_log` 80 rows, `sys_activity` 70, `sys_notification` 6), which `start` never opens; `start` writes new rows into `customer.db`, so the history is now split across two files. The boot log says nothing about the unopened sibling.\n\nCause: `packages/cli/src/utils/telemetry-datasource.ts` `resolveTelemetryDbPath` — dev with a file-backed primary defaults the sibling ON; serve defaults it OFF (\"production stays opt-in\") and does not look at whether a sibling already holds this database's lifecycle data.\n\n## Asked\n1. A `start`/serve boot whose primary has an existing `<primary>.telemetry.<ext>` sibling (and no `OS_TELEMETRY_DB` opt-out) does not silently write lifecycle-classed rows into the primary: either it opens the sibling, or it refuses to boot with a sentence naming the file and the two choices (`OS_TELEMETRY_DB=<path>` to keep using it, or a documented one-shot merge into the primary). Which of the two is the maintainer's call.\n2. The scaffold README's run/deploy section says where audit, activity and notifications are stored under `dev` and under `start`.\n3. A CLI test pins the dev-then-start sequence on one file: audit rows written under dev are readable through the audit API after the switch (or the boot refuses as in 1).\n\n## Business reason\nAn owner who tries the system with `pnpm run dev` and then puts it into production with `pnpm start` loses sight of the audit trail and every record's history on day one, with no message — the compliance record they were told is always on. Reader: `packages/cli` boot / serve, scaffold README."
+}

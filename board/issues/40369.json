@@ -13,19 +13,21 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T07:41:30Z",
-  "updated_at": "2026-12-08T08:22:46Z",
+  "updated_at": "2026-12-08T18:49:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40369",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzj3GTv4Rs5i18r8Q7S\n\nCarries the scope addition of #40254 (comment 7506899750 by `repo:objectstack@os-warren`, 2026-12-08T05:19Z); #40254 keeps its three approved items and the fable-analysis fold-in (PR #40342). Split per that comment's own route (「splits this part into a sub-card with `Blocked-by:`」) on contract review 7509819769 M1.\n\nBlocked-by: #40254\n\nFiling gate: ③ maintainer-directed. Source: the maintainer in the project chat, 2026-12-08, as quoted by os-warren in 7506899750: 「阻塞 p2 的也应该升级 p2啊，技能没有这个规则吗」. The witness ruling record is os-warren's to write on #40254. ⛔ Not a claim.\n\n## 维护者速读\n- 是什么：挡住 p2 卡的卡，自己也应该是 p2。规则 SKILL.md 里已有，但没有机制执行，所以 #40228（p3）挡着 #40181（p2）却没人接。\n- 改法：写 `Blocked-by:` 时自动把车队定的低级挡路卡升到被挡卡的级（人定的级不动、只报你）；区的认领范围检查把\"挡住范围内卡的卡\"算在范围内；定期巡查补齐旧链接。\n- 要你做什么：PR 出来后照常批（受治理改动）。\n\n## The change (verbatim from 7506899750)\n1. **Raise the grade when the blocker link is written.** The stroke that writes a `Blocked-by:` line (the `pm:blocked` transition through `label-write.mjs`) reads each named open card's grade and raises a lower fleet-set grade on it to the blocked card's grade in the same run, with a comment naming the blocked card. A hand-set grade is still never changed (`filing-gate.md`); the stroke reports it to the maintainer instead, as the existing bullet says.\n2. **The scope check counts it.** At claim time (#40254 item 3), a card that blocks an open card covered by the zone's scope record is in scope, even before its own label is raised.\n3. **Catch-up.** A periodic reading (half-state patrol row or `card-pick.mjs`) lists every open blocker whose grade is below a card it blocks, so links written before this lands are fixed too.\n\n## Acceptance\n- A `pm:blocked` write naming a lower-grade fleet-set blocker raises it and reads back; a hand-set one is reported, not changed.\n- A zone claim on a blocker of an in-scope card passes the scope check (needs #40254's gate, `scripts/pm/zone-scope.mjs`, merged first).\n\n## File surface (from 7506899750)\n`scripts/pm/label-write.mjs` (the `pm:blocked` stroke), `scripts/pm/zone-scope.mjs` (item 2), one periodic reader (`scripts/pm/check-half-states.mjs` or `scripts/pm/card-pick.mjs`). `SKILL.md`〈状态模型〉's existing bullet may need one clause pointing at the mechanism: a ceiling-tier path, the claiming seat decides.\n\nDedupe words: blocker grade · Blocked-by raise · 挡路卡的级 · scope check blocker."

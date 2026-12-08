@@ -1,0 +1,36 @@
+{
+  "number": 40464,
+  "kind": "pull_request",
+  "title": "test(ui): pin fetch-history's blobless unshallow in select-affected-tests (#40459)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T18:13:45Z",
+  "updated_at": "2026-12-08T18:53:10Z",
+  "closed_at": "2026-12-08T18:53:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T18:53:08Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40464",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB4oAQceMJ3qcerm5CFoXk4J)_\n\nFixes #40459\n\n## 维护者速读\n\n- 用户无感:这是 CI 自检测试里的一处期望值修正,不改任何产品行为。\n- 为什么做:主干上的 CI 选测脚本测试因历史拉取脚本改为只拉提交与目录树(不拉旧文件内容)而变红。\n- 出错会怎样:只影响这条测试,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`ui/scripts/__tests__/select-affected-tests.test.ts`: the pin on `scripts/ci/fetch-history.sh` now reads `deepen=(--unshallow --filter=blob:none)`, matching objectstack#40427 (PR #40432: blobless unshallow, history readers byte-identical per probe report 7516430536). One assertion plus a comment; nothing else touched.\n\n## Tests\n\n- Before: `pnpm exec vitest run --project unit scripts/__tests__/select-affected-tests.test.ts` from ui/ gave `Tests  1 failed | 73 passed (74)`.\n- After: `Tests  74 passed (74)`.\n\n## Acceptance notes\n\nOther readers of fetch-history.sh's text were grepped on origin/main; none other pins the changed line (`scripts/ci/fetch-history.selftest.sh` already expects `--unshallow --filter=blob:none` and the new `History:` line). No changeset: test-only, nothing published.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj3GTv4Rs5i18r8Q7S\n"
+}

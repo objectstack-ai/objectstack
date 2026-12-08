@@ -2,8 +2,8 @@
   "number": 40427,
   "kind": "issue",
   "title": "Queue speed lever F build: fetch Test Core and Test UI history blobless (`--filter=blob:none`)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,21 +13,22 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T12:48:06Z",
-  "updated_at": "2026-12-08T13:45:29Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-08T16:39:25Z",
+  "closed_at": "2026-12-08T16:38:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40427",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzj3GTv4Rs5i18r8Q7S\n\nThe build card that probe #40374 asks for. The probe report 7516430536 on #40374 found that a blobless unshallow gives byte-identical answers from every history reader the five fetching jobs run, on 9 real heads. Every depth-bounded variant failed that check.\n\nBlocked-by: none\n\n## 维护者速读\n- 是什么：CI 里 Test Core / Test UI 每个任务都要拉完整历史，现在 runner 上中位 73 秒，计划和分片各拉一次。改成只拉提交和目录树、不拉文件内容（blobless），读历史的结果逐字节不变；容器里实测 116 秒降到 16 秒，runner 上预计每个任务省 55–60 秒，两条关键路径各省约 2 分钟。\n- 改动：只改 `scripts/ci/fetch-history.sh` 一行参数和它的自测，不改 ci.yml。\n- 要你做什么：不需要，不受治理。\n\n## Measured (report 7516430536)\n- Runner today: the fetch step p50 is 73 s over 367 steps in the last 22 merge_group runs (14 s server, 16 s receive, 48 s resolving deltas).\n- Container, against github.com: full fetch p50 116.4 s, blobless p50 16.1 s (n=5 each). Pack 744 MiB becomes 107 MiB. All 24617 commits stay, and the clone is not shallow.\n- Identity: blobless passes 9/9 cases. Every reader output is byte-identical: select-shard-packages.sh, turbo `--affected`, plan-test-core-shards, select-affected-tests, lockfile-integrity, i18n-drift, the Type Check UI scope and spec's anchor reads.\n- Lazy blob reads after the fetch: spec's anchor reads add about 5 s on an uncached spec build. The other readers stay within 0.3 s.\n- Expected runner saving is about 55–60 s per job. The modelled queue p50 lands between #36646's half-cost model (22.7) and its no-fetch ceiling (21.6). It was not re-modelled.\n\n## The change\nThe build-shaped diff is on `claude/issue-40374-fetch-history-probe` at ab47e4f. The probe harness `scripts/ci/fetch-history-probe/` is not part of the build.\n1. `scripts/ci/fetch-history.sh`: `deepen=(--unshallow)` becomes `deepen=(--unshallow --filter=blob:none)`. A full clone is untouched. The closing History line adds `promisor=…`, and a header paragraph names the property and the lazy readers.\n2. `scripts/ci/fetch-history.selftest.sh`: the fixture upstream sets `uploadpack.allowFilter true`, and new cases cover the promisor, the lazy read and merge-base parity. The probe measured 70 PASS, and an ablation turns exactly 6 checks red.\n\n## Decide in the build\n- (a) Lazy blob reads are new network reads after the retried fetch, and they have no retry: spec's `git show` uses a 60 s timeout, and lockfile-integrity reports \"reading not taken\". Either prefetch the anchor's blobs inside the retried loop, or accept the risk and say so.\n- (b) The ci.yml comments that quote the fetch's cost and contents (the `test` job, around lines 1290–1360) go stale. They are governed (Tier H): leave them for a follow-up card, or fold them here and route the PR as Tier H.\n\n## Acceptance\n- On the PR's own CI, the fetch step of Plan Test Core and of the Test Core shards is read before and after. A PR touching `scripts/ci/**` trips the `crosspkg` filter. Test UI and Type Check UI are read on the merge group.\n- The selftest is green, and the ablation is red without the change.\n- ⛔ Keep this saving apart from #36646 A1+ PR 1's queue-median reading (osa-fleet-c): name the landing order in both PRs.\n\n## File surface\n`scripts/ci/fetch-history.sh`, `scripts/ci/fetch-history.selftest.sh`. Not governed (`check-governed-merges --test scripts/ci/fetch-history.sh` exits 0) unless (b) folds ci.yml in.\n\n## Related\n#40374 (probe, report 7516430536), #36646 (queue speed, ruling 7511834794 A1+), #34561 and #34994 (the fetch's attempt bounds). An out-of-scope finding in the report: spec's tombstone-tag read (`git fetch --depth=1` of `@objectstack/spec@N.0.0`) re-grafts a complete clone as shallow. It was noted and not filed.\n\nDedupe words: fetch-history blobless · filter=blob:none · history fetch build · queue speed F build."
