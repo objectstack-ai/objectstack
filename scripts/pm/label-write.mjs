@@ -18,17 +18,19 @@
  * ## `--preflight FILE` — a round's planned writes, judged before any is sent
  *
  * A round's refusals used to surface one at a time, as each write was made, and a filtered output could hide them.
- * FILE holds the round's planned label-write and post-stamped command lines, one per line (`node` and the script path
+ * FILE holds the round's planned label-write, post-stamped and issue-create command lines, one per line (`node` and the script path
  * optional, `#` lines and blanks skipped, words split on whitespace with no quoting). Each label-write row runs this
  * file's own `runLabelWrite` / `runRelease` under `--dry-run` with a sender that throws, so every step-② refusal — the
  * kind rule, two states, `pm:queue` on an assigned card, a hand-set grade without `Ruling-ref: priority:pN` — and a
  * folded comment's `judgeBody` speak exactly as the act would; each post-stamped row's `--file` body goes through
- * post-stamped's `judgeBody` (the stamp tokens, the signature, the keyed lines, a round record's `Writes:` line). Every
- * refusal is printed at once. It reads each card (one GET, plus the events read a grade change costs) and ⛔ writes
+ * post-stamped's `judgeBody` (the stamp tokens, the signature, the keyed lines, a round record's `Writes:` line); each
+ * issue-create row runs issue-create's own `--dry-run` in a child process (its plan refusals, no request; a module
+ * import would close a cycle, as that file imports this one) — so the filing gate's fields, the `If-never-done:` line
+ * included once that gate is on `main`, speak without a line here. Every refusal is printed at once. It reads each card (one GET, plus the events read a grade change costs) and ⛔ writes
  * nothing. Exit 0 every row would go out; 2 one or more refused; 3 none refused but a row was not judged (a
- * close-cards or issue-create row — each has its own `--dry-run` — or a card read the platform did not answer).
+ * close-cards row — its own `--dry-run` reads the board — or a card read the platform did not answer).
  * NOT judged here: post-stamped's act-time checks (a body refresh's unread comments, the round record's line against
- * the ledger) and a first-touch `If-never-done:` field, which no rule text on `main` spells.
+ * the ledger).
  *
  * ## The round's write ledger
  *
@@ -1393,7 +1395,7 @@ const USAGE = [
   `                                  --resume-from BRANCH@SHA|${RESUME_FROM_NONE} [--repo OWNER/NAME] [--dry-run] [--json]`,
   '  node scripts/pm/label-write.mjs --issue N [label/assignee flags] --comment-file PATH [--tier-evidence PATH] [--land] [--dry-run] [--json]',
   '  node scripts/pm/label-write.mjs --issue PR --comment-file PATH --handoff [--dry-run] [--json]   (--dry-run may omit the file)',
-  '  node scripts/pm/label-write.mjs --preflight FILE   (a round\'s planned writes judged, none sent; every refusal at once)',
+  '  node scripts/pm/label-write.mjs --preflight FILE   (a round\'s planned label-write, post-stamped and issue-create rows judged, none sent; every refusal at once)',
   '  node scripts/pm/label-write.mjs --self-test',
   '',
   `  --release reclaims a SILENT claim: ${RELEASE_FROM} → ${RELEASE_TO}, every assignee cleared, behind the \`Release:\``,
@@ -3097,7 +3099,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 68 → 81 with the bounce: each trigger refused, each trigger's exit, the unbounced control and the flake,
   // foreign-author and untrusted-reviewer controls that keep it a narrowing rather than a silencer.
   [HANDOFF_BATTERY]: 81,
-  [PREFLIGHT_BATTERY]: 10,
+  [PREFLIGHT_BATTERY]: 11,
 });
 const SELF_TEST_BATTERY_FLOOR = 20;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -4338,8 +4340,17 @@ export async function selfTest() {
     t('⛔ nothing is sent: zero non-GET calls on every board, and the summary says so with every refused row listed', [night.writes, night.text.includes('⛔ nothing sent'), night.text.includes('PREFLIGHT: 3 refused · 0 not judged · 1 pass, of 4.')], [0, true, true]);
     const mixed = await drive(['label-write --issue nope', 'close-cards --plan p.json', 'post-stamped --comment=1', 'label-write --issue 7 --add x --preflight q'].join('\n'));
     t('a row that does not parse, a post-stamped row with no --file and a nested --preflight are refused; a close-cards row is NOT judged and names its own dry run', [mixed.exit, mixed.rows.map((r) => r.verdict), String(mixed.rows[1]?.lines?.[0]).includes('close-cards.mjs --dry-run')], [EXIT_USAGE, ['refused', PREFLIGHT_UNREAD, 'refused', 'refused'], true]);
+    const dirIc = mkdtempSync(join(tmpdir(), 'label-write-preflight-'));
+    try {
+      writeFileSync(join(dirIc, 't.md'), 'a title\n', 'utf8');
+      writeFileSync(join(dirIc, 'b.md'), `${PSIG}\n\nA body.\n`, 'utf8');
+      const ic = await drive([`issue-create --repo o/r --title-file ${join(dirIc, 't.md')} --body-file ${join(dirIc, 'b.md')}`, `issue-create --repo o/r --title-file ${join(dirIc, 't.md')}`].join('\n'));
+      t('an issue-create row is judged by its own --dry-run in a child: a whole filing passes, one with no body is refused by its own words', [ic.rows.map((r) => r.verdict), (ic.rows[1]?.lines ?? []).join(' ').includes('a body is required')], [['pass', 'refused'], true]);
+    } finally {
+      rmSync(dirIc, { recursive: true, force: true });
+    }
     const clean = await drive(['label-write --issue 7 --add domain:skills', 'post-stamped --comment=7 --file=/plan/clean.md'].join('\n'));
-    const unread = await drive('issue-create --title-file t.md --body-file b.md');
+    const unread = await drive('close-cards --plan p.json');
     t('a plan where every row would go out is exit 0; one with an unjudged row and no refusal is exit 3, ⛔ never a pass', [clean.exit, clean.text.includes('Every row would go out as planned'), unread.exit], [EXIT_OK, true, EXIT_PREREQUISITE]);
     t('the plan grammar: `node`, a path and `.mjs` are dropped; blank and `#` lines are no row', [parsePreflightLine('node scripts/pm/post-stamped.mjs --comment=1')?.tool, parsePreflightLine('  # note'), parsePreflightLine('')], ['post-stamped', null, null]);
     const hushed = async (argv) => {
@@ -4457,7 +4468,9 @@ function rearmThroughProxy(args) {
 // ---------------------------------------------------------------------------
 
 /** The tools whose planned rows a preflight judges; any other row is NOT judged and says which dry run is its own. */
-export const PREFLIGHT_TOOLS = Object.freeze(['label-write', 'post-stamped']);
+export const PREFLIGHT_TOOLS = Object.freeze(['label-write', 'post-stamped', 'issue-create']);
+/** issue-create is judged by its own `--dry-run` in a child process: importing it here would close a module cycle (it imports this file). */
+const ISSUE_CREATE_PATH = fileURLToPath(new URL('./issue-create.mjs', import.meta.url));
 export const PREFLIGHT_UNREAD = 'unread';
 
 /** One plan line: `[node] [path/]TOOL[.mjs] ARG…`, split on whitespace (no quoting), or null for a blank or `#` line. Pure. */
@@ -4514,10 +4527,19 @@ export async function preflightRow(row, deps = {}) {
       const judged = judgeBody(text, { mode: parsed.options.mode, tierEvidence: parsed.options.tierEvidence, onNotice: () => {} }, now().getTime(), 'post-stamped');
       return judged.ok ? { verdict: 'pass', exit: EXIT_OK, lines: [] } : refused(EXIT_USAGE, String(judged.text).split('\n'));
     }
+    if (row.tool === 'issue-create') {
+      if (row.argv.some((a) => a === '--self-test')) return refused(EXIT_USAGE, ['a plan row cannot be a --self-test']);
+      // Its own plan refusals on its own dry run (no request leaves); the child books nothing in the round's ledger.
+      const argv = row.argv.includes('--dry-run') ? row.argv : [...row.argv, '--dry-run'];
+      const child = (deps.spawn ?? spawnSync)(process.execPath, [ISSUE_CREATE_PATH, ...argv], { encoding: 'utf8', env: { ...process.env, PM_WRITE_LEDGER: '' } });
+      if (child.status === EXIT_OK) return { verdict: 'pass', exit: EXIT_OK, lines: [] };
+      const lines = String(child.stderr ?? '').split('\n').filter((l) => l.trim() !== '' && !/^\s*Nothing was sent\.?$/u.test(l));
+      return { verdict: child.status === EXIT_PREREQUISITE ? PREFLIGHT_UNREAD : 'refused', exit: child.status, lines: lines.length ? lines : [`issue-create --dry-run exited ${child.status ?? child.signal}`] };
+    }
   } catch (e) {
     return refused(EXIT_USAGE, [`the preflight of this row stopped: ${e?.message ?? e}`]);
   }
-  return { verdict: PREFLIGHT_UNREAD, exit: EXIT_PREREQUISITE, lines: [`\`${row.tool}\` rows are not judged here (${PREFLIGHT_TOOLS.join(', ')} only): a close plan has \`close-cards.mjs --dry-run\`, a new card \`issue-create.mjs --dry-run\``] };
+  return { verdict: PREFLIGHT_UNREAD, exit: EXIT_PREREQUISITE, lines: [`\`${row.tool}\` rows are not judged here (${PREFLIGHT_TOOLS.join(', ')} only): a close plan has its own \`close-cards.mjs --dry-run\`, which reads the board`] };
 }
 
 /** Every row of a plan, judged in order, and the report: exit 2 when any row is refused, 3 when none is and some row went unread, else 0. */
