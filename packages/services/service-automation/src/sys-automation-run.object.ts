@@ -194,7 +194,7 @@ export const SysAutomationRun = ObjectSchema.create({
     // `node_type`'s below, for the same reason: the restore verb re-arms the
     // pause from this column (`ObjectStoreSuspendedRunStore` rebuilds the
     // consumed snapshot's node from it — there is no other column), so on that
-    // one terminal-row class the writer (`AutomationEngine.recordLog`) puts
+    // one terminal-row class the writer (`RunModule#recordLog`) puts
     // the PAUSED node here, not the last step. This column is also what the
     // Runs surface titles and highlights a row with (`display_title` /
     // `highlightFields` above), so the carve-out is visible there too, by
@@ -464,7 +464,7 @@ export const SysAutomationRun = ObjectSchema.create({
     // `cancelled` into `failed`: a distinction destroyed at write time cannot
     // be recovered afterwards.
     //
-    // Written only by the refusal path (`AutomationEngine.finishRefusedRun`)
+    // Written only by the refusal path (`RunModule#finishRefusedRun`)
     // and always as an explicit value — NULL included — because the terminal
     // write is an upsert.
     refusal_message: Field.textarea({

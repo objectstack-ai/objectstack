@@ -662,9 +662,10 @@ empty list until then.
 **A skill is offered only where its tools are.** A skill's instructions teach
 the model to call the tools it binds, so `prompts/list` and `prompts/get` offer
 a skill only when the connection's own tool list carries every entry of its
-`tools`: a plain name by a tool of that name, a trailing wildcard (`describe_*`)
-by any listed tool it matches, and any entry that starts with `action_`
-(`action_*` included) also by `run_action`. `case_triage` above is offered on a
+`tools`: a plain name by a tool of that name, and any entry that starts with
+`action_` also by `run_action`. A trailing wildcard is a platform-skill pattern
+(`os validate` refuses one in an app skill): where a skill carries one, it is
+served by any listed tool it matches. `case_triage` above is offered on a
 connection that lists `query_records` and `run_action`. A token without the `actions:execute` scope
 lists no `run_action`, so it is not offered `case_triage`, and `prompts/get`
 answers it as it answers an unknown prompt name. A skill that binds no tool is
@@ -680,12 +681,15 @@ shortened to its head plus a hash, so take the exact spelling from
 `actionToolName` in `@objectstack/spec/ai` rather than writing a long one by
 hand. The older `action_<action>` spelling of an object-bound Action still
 resolves, but to every exposed Action of that name, whatever its object.
-`action_*` keeps its meaning: every exposed Action.
+A skill your app ships names each of those tools, one entry per tool:
+`os validate` refuses a trailing wildcard such as `action_*` there
+(`ai-skill-tool-wildcard`) and lists the names to write in its place. Only the
+platform's own skills subscribe with `action_*`, to every exposed Action.
 
 **A skill written for the in-product agents opts out.** The binding answers
 whether a connection *can* run a playbook, not whether the playbook is written
 for MCP: a skill can bind tools MCP serves under the same names
-(`create_record`, `action_*` through `run_action`) and still tell the model to
+(`create_record`, an `action_` tool through `run_action`) and still tell the model to
 call in-product tools or wait for the in-product approval card. Set
 `mcpPrompt: false` on such a skill and it is never offered as a prompt:
 `prompts/list` leaves it out and `prompts/get` answers it as an unknown prompt

@@ -48,7 +48,10 @@ shortened to its head plus a hash, so take the exact spelling from
 `actionToolName` in `@objectstack/spec/ai` rather than writing a long one by
 hand. The older `action_<action>` spelling of an object-bound Action still
 resolves, but to every exposed Action of that name, whatever its object.
-`action_*` keeps its meaning: every exposed Action.
+A skill your app ships names each of those tools, one entry per tool:
+`os validate` refuses a trailing wildcard such as `action_*` there
+(`ai-skill-tool-wildcard`) and lists the names to write in its place. Only the
+platform's own skills subscribe with `action_*`, to every exposed Action.
 </Callout>
 
 ## The open path: Actions over MCP

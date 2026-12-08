@@ -339,6 +339,7 @@ import {
 import { buildPluginList, type PluginListHost } from './auth-manager-plugin-list.js';
 import { resolveTurnstileKeys } from './turnstile-sign-up.js';
 import { publicBaseUrlOf } from './public-base-url.js';
+import { publicPasswordLength } from './public-password-length.js';
 import { assertTrustedAppSchemes, registeredAppSchemesOf } from './one-time-token-handoff.js';
 import type { MintScimConnectionCredentialInput, MintedScimConnectionCredential } from './scim-connection-service.js';
 import type { OrganizationBoundaryJudge } from './scim-group-projection.js';
@@ -6148,6 +6149,10 @@ export class AuthManager {
         audience.posture,
         emailPasswordConfig.requireEmailVerification,
       ),
+      // The length range the password doors enforce, read the way better-auth
+      // resolves it, so the console forms state and check the real rule
+      // (`public-password-length.ts`).
+      ...publicPasswordLength(emailPasswordConfig),
     };
 
     // Extract enabled features
