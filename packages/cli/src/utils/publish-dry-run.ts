@@ -124,15 +124,17 @@ export function printDeclaredRenames(preview: PublishPreview | undefined): void 
 }
 
 /**
- * The refusal the real POST would answer, read off the dry run: same status,
- * code and token, so `os deploy` asks and `--json` reports exactly as it does
- * for the control plane's own refusal — and nothing was sent that could store.
+ * The stop the real POST would answer, read off the dry run: the same findings
+ * and token, so `os deploy` asks and `--json` reports the stop as it does for
+ * the control plane's own refusal — and nothing was sent that could store.
+ * Not a refusal the control plane answered, so it carries the dry run's own
+ * status and no error code (`details.fromDryRun` says where it came from).
  */
 export function previewRefusal(preview: PublishPreview, manifestId: string): PublishRefusal {
   const stop = preview.wouldStop!;
   return {
-    status: 409,
-    code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED',
+    status: 200,
+    code: null,
     message: `The dry run says the upgrade of ${manifestId} would change stored fields in a way the schema sync does not carry.`,
     details: {
       manifest_id: manifestId,
