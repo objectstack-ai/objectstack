@@ -229,7 +229,9 @@ function judgeTarget(raw: string, subject: string, grammar: TargetGrammar): stri
 
   const scheme = SCHEME_RE.exec(raw)?.[1];
   if (scheme !== undefined) {
-    const after = ADMITTED_SCHEMES[scheme.toLowerCase()];
+    const lower = scheme.toLowerCase();
+    // Own keys only: an inherited member (`constructor`, `toString`, ...) names no admitted scheme.
+    const after = Object.prototype.hasOwnProperty.call(ADMITTED_SCHEMES, lower) ? ADMITTED_SCHEMES[lower] : undefined;
     if (after === undefined) {
       return `${subject} opens with \`${scheme}:\`, a scheme a url target never opens. `
         + grammar.schemeRefusalTail

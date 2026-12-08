@@ -57,6 +57,7 @@ const REFUSED: ReadonlyArray<readonly [string, string, string]> = [
   ['data:', 'data:text/plain,hello', ' opens with `data:`, a scheme a url target never opens.'],
   ['vbscript:', 'vbscript:msgbox', ' opens with `vbscript:`, a scheme a url target never opens.'],
   ['tel: (no authored navigation url writes one)', 'tel:+15550100', ' opens with `tel:`, a scheme a url target never opens.'],
+  ['a scheme spelled like an inherited object member', 'constructor:x', ' opens with `constructor:`, a scheme a url target never opens.'],
   ['a protocol-relative //host', '//example.com/x', ' opens with `//`, which is protocol-relative, not an in-app path.'],
   ['a backslash after the slash', '/\\example.com', ' opens with `/` followed by a backslash, which the browser reads as `//`.'],
   ['https without the //', 'https:example.com', ' opens with `https:` but not `https://`.'],
