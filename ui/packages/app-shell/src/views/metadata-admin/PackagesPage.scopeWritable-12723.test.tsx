@@ -15,7 +15,12 @@
  *
  * The wire is stubbed (`fetch`); the runtime config is the real module booted
  * over a served body, with the install-local marketplace on so the Source
- * column can name the marketplace row beside its Scope badge.
+ * column can name the marketplace row.
+ *
+ * objectstack#37401 — the badge was a column of the Packages page's retired
+ * development face; Setup → Packages draws it in a package's detail sheet,
+ * where these pins read it. The platform rows are not listed on Setup →
+ * Packages, so their badges are read off the sheet opened on them.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -28,7 +33,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
 }));
 
-import { PackagesPage, type InstalledPackageRow } from './PackagesPage';
+import { PackageDetailSheet, PackagesPage, type InstalledPackageRow } from './PackagesPage';
 import type { PackageSource } from './packageSource';
 import { t, tFormat } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
@@ -97,16 +102,18 @@ function renderPackages() {
   );
 }
 
-/** The Scope badge text each drawn row carries, keyed by package id. */
-async function drawnScopes(): Promise<Record<string, string>> {
-  await screen.findAllByTestId('pkg-scope');
-  const out: Record<string, string> = {};
-  for (const r of screen.getAllByTestId(/^pkg-row-(?!uninstall|details)/)) {
-    const id = r.getAttribute('data-testid')!.slice('pkg-row-'.length);
-    // A ledger install the runtime did not load has no registry row: '—'.
-    out[id] = within(r).queryByTestId('pkg-scope')?.textContent ?? '—';
-  }
-  return out;
+/** The Scope badge the detail sheet draws for one row. */
+function sheetScope(pkg: InstalledPackageRow): string {
+  // The sheet's own reads (its drafts, a read-only base's customizations) answer empty.
+  vi.stubGlobal('fetch', vi.fn(async () => reply(200, { success: true, data: { drafts: [] } })));
+  render(
+    <MemoryRouter>
+      <PackageDetailSheet pkg={pkg} open onOpenChange={() => {}} onChanged={() => {}} />
+    </MemoryRouter>,
+  );
+  const text = within(screen.getByRole('dialog')).getByTestId('pkg-scope').textContent ?? '';
+  cleanup();
+  return text;
 }
 
 afterEach(() => {
@@ -117,36 +124,31 @@ afterEach(() => {
 
 describe('Packages Scope badge reads the served `writable` verdict (objectui#12723)', () => {
   it('a scope-less marketplace install (`writable: false`) is badged Read-only, never Writable', async () => {
+    const scope = sheetScope(MARKET);
+    expect(scope).toBe(t('engine.packages.scope.readOnly', 'en'));
+    expect(scope).not.toBe(t('engine.packages.scope.writable', 'en'));
+    // H5: no row reads Source "Marketplace" beside Scope "Writable".
     await serve([MARKET]);
     renderPackages();
     const r = await screen.findByTestId('pkg-row-com.example.todo');
-    expect(within(r).getByTestId('pkg-scope')).toHaveTextContent(t('engine.packages.scope.readOnly', 'en'));
-    expect(within(r).getByTestId('pkg-scope')).not.toHaveTextContent(t('engine.packages.scope.writable', 'en'));
-    // H5: no row reads Source "Marketplace" beside Scope "Writable".
     expect(within(r).getByTestId('pkg-source').getAttribute('data-source')).toBe('marketplace');
   });
 
-  it('a scope-less authored base (`writable: true`) is still badged Writable', async () => {
-    await serve([AUTHORED]);
-    renderPackages();
-    const r = await screen.findByTestId('pkg-row-app.b2r4');
-    expect(within(r).getByTestId('pkg-scope')).toHaveTextContent(t('engine.packages.scope.writable', 'en'));
+  it('a scope-less authored base (`writable: true`) is still badged Writable', () => {
+    expect(sheetScope(AUTHORED)).toBe(t('engine.packages.scope.writable', 'en'));
   });
 
-  it('system, cloud and project keep their badges; the writable half follows the verdict', async () => {
-    await serve([SCOPELESS_CODE, SYSTEM, CLOUD, PROJECT_CODE, PROJECT_BASE]);
-    renderPackages();
-    // system / cloud rows sit behind the page's show-kernel switch.
-    await screen.findByTestId('pkg-row-com.acme.bare');
-    fireEvent.click(document.getElementById('show-kernel')!);
-    expect(await drawnScopes()).toEqual({
+  it('system, cloud and project keep their badges; the writable half follows the verdict', () => {
+    const scopes = Object.fromEntries(
+      [SCOPELESS_CODE, SYSTEM, CLOUD, PROJECT_CODE, PROJECT_BASE].map((r) => [r.manifest.id, sheetScope(r)]),
+    );
+    expect(scopes).toEqual({
       'com.acme.bare': t('engine.packages.scope.readOnly', 'en'),
       'com.objectstack.system': t('engine.packages.scope.system', 'en'),
       'com.objectstack.cloud': t('engine.packages.scope.cloud', 'en'),
       'com.acme.code': t('engine.packages.scope.project', 'en'),
       // A project-scoped DB base the server marks writable is not "Read-only · code".
       'com.acme.base': t('engine.packages.scope.writable', 'en'),
-      'com.example.todo': '—',
     });
   });
 

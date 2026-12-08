@@ -201,15 +201,18 @@ describe('the retired Installed Apps address (objectui#13356, objectstack#36834)
   });
 });
 
-describe('the development surface is unchanged (objectui#13356)', () => {
-  it('with no `face` and no `source` it is titled "Packages", with the development description', async () => {
+describe('the page with no `face` (objectui#13356)', () => {
+  // objectstack#37401 — the development surface retired: the route redirects
+  // an address with no face before the page is drawn (`PackagesRoute.tsx`),
+  // and the page itself draws the administration face whatever it is given.
+  it('with no `face` and no `source` the page draws Setup → Packages, never the development description', async () => {
     await serve([CODE, MARKET], [LEDGER_TODO]);
     renderAt(PACKAGES_PATH);
 
     expect(await screen.findByRole('heading', { name: row('engine.packages.title') })).toBeInTheDocument();
-    expect(screen.getByText(row('engine.packages.description'))).toBeInTheDocument();
-    expect(screen.queryByText(row('engine.packages.admin.description'))).toBeNull();
-    expect(screen.queryByTestId('pkg-source-picker')).toBeNull();
+    expect(screen.getByText(row('engine.packages.admin.description'))).toBeInTheDocument();
+    expect(screen.queryByText(row('engine.packages.description'))).toBeNull();
+    expect(screen.getByTestId('pkg-source-picker')).toBeInTheDocument();
   });
 
   it('with nothing installed it offers to create the first package', async () => {

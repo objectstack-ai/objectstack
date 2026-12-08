@@ -130,18 +130,16 @@ afterEach(() => {
 });
 
 describe('Packages — the Actions column follows the rows that carry an action (objectui#13166)', () => {
-  it('draws no Actions header when no row can hold an action, even with the platform rows shown', async () => {
+  it('draws no Actions header when no row can hold an action', async () => {
+    // objectstack#37401 — the platform rows' switch retired with the
+    // development face; Setup → Packages lists no platform row.
     await serve([CODE_APP, CODE_SERVICE, PLATFORM], []);
     renderPackages();
 
     await screen.findByTestId('pkg-row-app.objectstack.hotcrm');
     expect(actionsHeader()).toBeNull();
     expectRowsMatchHeader();
-
-    fireEvent.click(document.getElementById('show-kernel')!);
-    await screen.findByTestId('pkg-row-com.objectstack.platform-base');
-    expect(actionsHeader()).toBeNull();
-    expectRowsMatchHeader();
+    expect(screen.queryByTestId('pkg-row-com.objectstack.platform-base')).toBeNull();
   });
 
   it('draws no Actions header for a marketplace row the marketplace list does not hold: it has no action to act on', async () => {

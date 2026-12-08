@@ -1,34 +1,22 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * PackagesPage — the package management entry point for Studio.
- *
- * Studio previously exposed packages only through the sidebar `active_package`
- * *filter* dropdown; there was no surface to see all packages, create one, or
- * act on one (publish / revert / enable / disable). This page fills that gap.
- *
- * It is the authoring home for the Studio → package → publish workflow:
- *   1. Create a package (POST /api/v1/packages with a minimal manifest).
- *   2. Author metadata bound to it (via the sidebar scope + ResourceEditPage).
- *   3. Publish it (POST /api/v1/packages/:id/publish).
+ * PackagesPage — Setup → Packages, the administrator's list of every package
+ * in the environment.
  *
  * Backed entirely by the existing `/api/v1/packages` REST surface
  * (see framework `http-dispatcher.handlePackages`).
  *
- * objectstack#36834 — the page has two faces, chosen by the URL's `face` param
- * (`readPackagesFace` in `packageSource.ts`):
- *   - the DEVELOPMENT surface (no `face`): the one Studio opens, every action
- *     above, unchanged;
- *   - the ADMINISTRATION face (`?face=admin`, Setup → Packages): every package
- *     of every source, one line per app with its modules folded under it, a
- *     Source filter, and in the detail sheet only enable / disable and delete
- *     (with its keep-data choice); New Package lands in Studio on the new
- *     package, and Import sits beside it (objectstack#37139). Publish, revert,
- *     discard drafts and manifest edit stay on the development surface.
- *
- * objectstack#37139 — the development face's whole-package actions (Edit,
- * Export, Duplicate, Revert) are shared with Studio's 「⋯」
- * package menu through `packageActions.tsx`.
+ * objectstack#36834 — the page had two faces, chosen by the URL's `face`
+ * param. objectstack#37401 retired the DEVELOPMENT face (no `face`): its
+ * addresses redirect (`PackagesRoute.tsx`, `retiredPackagesFace.ts`, which
+ * also maps each of its actions to its home in Studio or here). What is left
+ * is the ADMINISTRATION face, Setup → Packages (`?face=admin`, or the retired
+ * Installed Apps address `?source=marketplace`): every package of every
+ * source, one line per app with its modules folded under it, a Source filter,
+ * Import and New Package (which lands in Studio on the new package) in the
+ * header, and in the detail sheet View info, enable / disable and delete
+ * (with its keep-data choice), plus "Open in Studio" on an authored package.
  */
 
 import * as React from 'react';
@@ -37,17 +25,12 @@ import {
   Package as PackageIcon,
   Plus,
   Search,
-  Upload,
-  Download,
   FileUp,
-  Undo2,
   Power,
   PowerOff,
   ExternalLink,
   AlertTriangle,
   Trash2,
-  Copy,
-  Pencil,
   Eye,
   MoreHorizontal,
   ChevronDown,
@@ -58,7 +41,6 @@ import {
   Button,
   Input,
   Badge,
-  Switch,
   Label,
   Separator,
   Skeleton,
@@ -98,25 +80,15 @@ import { useMetadataLocale, t, tFormat } from './i18n.js';
 import { useMetadataClient } from './useMetadata.js';
 import { newAppStep } from '../studio-design/newAppDoor.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
-import {
-  DuplicatePackageForm,
-  EditPackageDialog,
-  PACKAGES_API,
-  exportPackageFile,
-  packagesApiJson,
-  revertPackage,
-} from './packageActions.js';
+import { EditPackageDialog, PACKAGES_API, packagesApiJson } from './packageActions.js';
 import { readPackageRemovalContents, type PackageRemovalState } from './packageRemovalContents.js';
 import { PackageRemovalSummary } from './PackageRemovalSummary.js';
 import { useAdapter } from '@object-ui/react';
 import { useObjectLabel } from '@object-ui/i18n';
 import { PageHeader } from '../../layout/PageHeader.js';
 import { errorCodeIs } from '@object-ui/types';
-import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
-import { refusedItemsText } from '../../preview/publishRefusal.js';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
-import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
-import { duplicatePackage, forgetPackageListReads } from '../studio-design/packages-io.js';
+import { forgetPackageListReads } from '../studio-design/packages-io.js';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { getRuntimeConfig, isMarketplaceEnabled } from '../../runtime-config.js';
 import {
@@ -132,7 +104,6 @@ import { useDependencyMissingText } from '../../console/marketplace/dependencyMi
 import { useProtocolCheckSkippedText } from '../../console/marketplace/protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolCheckSkippedNote.js';
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
-import type { PackagePublishResult } from '@objectstack/spec/system';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
 import { LooseItemsBanner } from './LooseItemsBanner.js';
 import { PackageCustomizationsPanel } from '../studio-design/PackageCustomizationsPanel.js';
@@ -150,7 +121,6 @@ import {
   readServedSource,
   readSourceFilter,
   type PackageSource,
-  type PackagesFace,
 } from './packageSource.js';
 
 /* -------------------------------------------------------------------------- */
@@ -361,43 +331,6 @@ class PackageWritableRefusal extends Error {
     this.name = 'PackageWritableRefusal';
     this.subject = subject;
   }
-}
-
-/** One `validationErrors` element of the package publish door's answer (the spec's shape). */
-type PackagePublishValidationError = NonNullable<PackagePublishResult['validationErrors']>[number];
-
-/**
- * A package publish the server refused, carrying the server's own reasons
- * (objectui#13160).
- *
- * `POST /packages/:id/publish` answers a refusal on a 200: its
- * `PackagePublishResult` says `success: false`, nothing was published, and
- * `validationErrors` holds one `message` per reason, each against the item
- * (`type`, `name`) it judged. The sheet used to throw the count sentence alone,
- * so the author read "Publish blocked by 1 validation error(s)." and never the
- * reason. `message` stays that count sentence, the heading the sheet shows;
- * `reasons` are the lines under it, in the server's words.
- */
-class PackagePublishRefusal extends Error {
-  readonly reasons: readonly string[];
-
-  constructor(heading: string, reasons: readonly string[]) {
-    super(heading);
-    this.name = 'PackagePublishRefusal';
-    this.reasons = reasons;
-  }
-}
-
-/**
- * A `validationErrors` element as one line: the item it names, then the
- * server's message. Where a reason belongs to no one item the producer leaves
- * `name` empty (a namespace the whole package lacks: `api: …`), or `type` and
- * `name` both (a package with no items), and the line then names only what it
- * was given, or is the message alone.
- */
-function publishRefusalLine(error: PackagePublishValidationError): string {
-  const subject = [error.type, error.name].filter(Boolean).join('/');
-  return subject ? `${subject}: ${error.message}` : error.message;
 }
 
 /**
@@ -657,60 +590,38 @@ export { EditPackageDialog };
  */
 type DeleteMode = '' | 'structure' | 'all';
 
+/**
+ * One package's detail sheet on Setup → Packages. It offers the administration
+ * actions only (objectstack#36834; objectstack#37401 retired the development
+ * face's): View info, Disable / Enable and Delete, plus "Open in Studio" on an
+ * authored package; a read-only base also draws what this deployment changed
+ * on it (objectstack#36908).
+ */
 export function PackageDetailSheet({
   pkg,
-  appBase,
-  face = 'development',
   open,
   onOpenChange,
   onChanged,
 }: {
   pkg: InstalledPackageRow | null;
-  /** Base for metadata-browse / draft-review links. Omit (e.g. in Studio, which
-   *  has no console app context) to hide those links; every lifecycle action
-   *  still works without it. */
-  appBase?: string;
-  /**
-   * objectstack#36834 — which face of the Packages page opened the sheet. The
-   * `admin` face (Setup → Packages) offers the administration actions only:
-   * View info, Disable / Enable and Delete, plus "Open in Studio" on an
-   * authored package. Edit, Publish, Revert, Export, Duplicate and the
-   * pending changes' Publish / Discard stay on the development
-   * face. On the administration face a read-only base also draws what this
-   * deployment changed on it (objectstack#36908).
-   */
-  face?: PackagesFace;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onChanged: () => void;
 }) {
   const locale = useMetadataLocale();
   const { packageName, packageDescription } = useObjectLabel();
-  // `ce986aafc` — the console's metadata client, for the ONE action on this
-  // sheet that must report: "publish drafts" promotes metadata, and the runtime
-  // authoring gate's findings for those promotions ride the response. This hook
-  // is where the advisory sink is wired (`useMetadataClient` → the toast
-  // renderer), so a call made through it reports and a call made through the
-  // page-private `apiJson` cannot. The other lifecycle actions on this sheet
-  // write no metadata and stay on `apiJson`.
-  const client = useMetadataClient();
   const [busy, setBusy] = React.useState<string | null>(null);
-  // `details`: the lines a refusal carries under its sentence, in the server's
-  // own words (objectui#13160). `heading`: a console sentence, in the reader's
+  // `heading`: a console sentence, in the reader's
   // language, drawn above a refusal that is then shown whole rather than cut
   // to its first sentence (objectstack#31003).
   const [msg, setMsg] = React.useState<{
     kind: 'ok' | 'err';
     text: string;
-    details?: readonly string[];
     heading?: string;
   } | null>(null);
-  // ADR-0033 — pending DRAFT items bound to this package. AI-authored metadata
-  // lands as drafts that the active-only browsers hide, so without this the
-  // package looks empty right after a build. We list them here with a link to
-  // the existing per-item review/diff (?review=1) so the user can publish them.
+  // ADR-0033 — pending DRAFT items bound to this package, counted in the
+  // Delete dialog's summary of what goes (`PackageRemovalSummary`).
   const [drafts, setDrafts] = React.useState<Array<{ type: string; name: string }> | null>(null);
-  const [editOpen, setEditOpen] = React.useState(false);
   const [viewOpen, setViewOpen] = React.useState(false);
   // objectui#11784 — the confirmations this sheet asks are in-app, never
   // `window.confirm` / `window.prompt`: those are blocked or auto-answered in
@@ -731,16 +642,12 @@ export function PackageDetailSheet({
   React.useEffect(() => {
     adapterRef.current = adapter;
   });
-  const [discardOpen, setDiscardOpen] = React.useState(false);
-  const [dupOpen, setDupOpen] = React.useState(false);
   const fieldId = React.useId();
 
   React.useEffect(() => {
     setMsg(null);
     setBusy(null);
     setDeleteOpen(false);
-    setDiscardOpen(false);
-    setDupOpen(false);
   }, [pkg?.manifest.id]);
 
   React.useEffect(() => {
@@ -809,20 +716,14 @@ export function PackageDetailSheet({
   // Scope badge above draws Writable: the same served verdict, the row's
   // top-level `writable` (objectstack#14375), read the same way (anything but
   // `true` is never writable). On a read-only package the server refuses
-  // Edit, Publish, Revert and Delete (`WRITABLE_PACKAGE_REQUIRED`) and
-  // Duplicate (`DUPLICATE_SOURCE_NOT_A_BASE`: its source must be a writable
-  // base). So none of them is offered there. The reads stay. Disable has its
-  // own served verdict, `disableable`, below.
+  // Delete (`WRITABLE_PACKAGE_REQUIRED`), so it is not offered there. The
+  // reads stay. Disable has its own served verdict, `disableable`, below.
   const writable = pkg.writable === true;
   // objectstack#28118 — Disable is offered from the disable door's own served
   // verdict (`disableable`, objectstack#28318), never re-derived here: it is
   // `true` for a writable base and for a module of an installed app, which
   // stays read-only for every other write action above and below.
   const disableable = pkg.disableable === true;
-  // objectstack#36834 — the authoring actions are offered on the development
-  // face only; the administration face keeps the reads, Disable / Enable and
-  // Delete.
-  const authoring = face !== 'admin';
   // The name the delete dialog asks the author to type: the one the sheet's
   // title shows — the package's name in the reader's language where its
   // translation bundle carries one (objectstack#35513), else `manifest.name`.
@@ -832,10 +733,10 @@ export function PackageDetailSheet({
 
   // objectui#13339 — the sheet's one message line answers the action the
   // author started LAST. An action that runs straight away clears it as it
-  // starts (`run`, and the delete / duplicate calls); one that first
-  // opens a dialog or a form clears it here, at the press that opens it, so
-  // a previous action's answer (a Revert refusal, say) never stands under
-  // the next action's form as if it were that action's.
+  // starts (`run`, and the delete call); one that first opens a dialog
+  // clears it here, at the press that opens it, so a previous action's answer
+  // (a Disable refusal, say) never stands under the next action's dialog as if
+  // it were that action's.
   const startAction = (open: () => void) => {
     setMsg(null);
     open();
@@ -852,7 +753,6 @@ export function PackageDetailSheet({
       setMsg({
         kind: 'err',
         text: e?.message ?? t('engine.packages.detail.actionFailed', locale),
-        ...(e instanceof PackagePublishRefusal ? { details: e.reasons } : {}),
         // objectstack#31003 — the disable door refuses while an enabled
         // validation rule reads a field the package adds. The server's sentence
         // names every such rule (package · object · rule) and then the remedy,
@@ -866,163 +766,6 @@ export function PackageDetailSheet({
       setBusy(null);
     }
   }
-
-  const publish = () =>
-    run(
-      'publish',
-      () =>
-        apiJson<PackagePublishResult>(`${API}/${encodeURIComponent(id)}/publish`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({}),
-        }).then((r) => {
-          if (r && r.success === false) {
-            // objectui#13160 — the count is the heading, and each reason the
-            // server returned is a line under it; the count alone told the
-            // author that something was wrong, never what.
-            const errors = r.validationErrors ?? [];
-            if (errors.length > 0) {
-              throw new PackagePublishRefusal(
-                tFormat('engine.packages.detail.publishBlocked', locale, { count: errors.length }),
-                errors.map(publishRefusalLine),
-              );
-            }
-            throw new Error(t('engine.packages.detail.nothingToPublish', locale));
-          }
-          return r;
-        }),
-      t('engine.packages.detail.published', locale),
-    );
-
-  // ADR-0033 — publish every pending draft of this app in one shot, then
-  // refresh the pending list (it should now be empty). Distinct from the
-  // registry-based `publish` above; this hits `/publish-drafts`.
-  //
-  // `ce986aafc` — through `MetadataClient`, not `apiJson`. This promotes
-  // metadata, so the runtime authoring gate grades it and answers its findings
-  // on each `published[]` element (objectstack#9343); the client is the seam
-  // that reports them to the author. `apiJson` could not — and the response
-  // type declared here could not even hold them: it listed the two counts and
-  // `failed[]`, with no `published[]` at all. The declared shape now comes from
-  // the spec, through the client's return type.
-  const publishDrafts = () =>
-    run(
-      'publish-drafts',
-      async () => {
-        const r = await client.publishPackageDrafts(id).catch((e: unknown) => {
-          // The ADR-0112 rule `36fc74629` landed on this page: a
-          // producer-marked `error.userMessage` outranks the diagnostic
-          // `error.message`. `MetadataClient` raises with the diagnostic and
-          // keeps the body, so the marked sentence is re-read here rather
-          // than lost on the way through the seam.
-          const marked = readEnvelopeFailureText((e as { body?: unknown } | null)?.body);
-          throw marked ? new Error(marked) : e;
-        });
-        // objectui#11922 — `failed[]` is read BEFORE the batch's own `success`.
-        // A refusal carries both: `success` is false on it, and `failed[]` is
-        // where its items and reasons are. Asked in the other order, every
-        // refusal reached the author as "Action failed".
-        const failedList = Array.isArray(r.failed) ? r.failed : [];
-        // objectstack#33277 — except `published_unregistered`: its drafts DID
-        // land (the registry refused an object, whose warning the client has
-        // already reported), so it keeps the success row it had while the
-        // server answered `published` for it.
-        if (
-          failedList.length === 0 &&
-          (r as { success?: boolean }).success === false &&
-          r.outcome !== 'published_unregistered'
-        ) {
-          // Preserves what `apiJson` did for this call: a batch that did not
-          // publish is an error on this surface, read through the same
-          // envelope ladder. The status is no longer in hand — a non-2xx
-          // threw above — so the last rung is a sentence, not "(200)".
-          throw new Error(
-            readEnvelopeFailureText(r) ||
-              (typeof r.error === 'string' ? r.error : '') ||
-              (typeof r.message === 'string' ? r.message : '') ||
-              t('engine.packages.detail.actionFailed', locale),
-          );
-        }
-        // objectui#13057 — announce the publish, as every other publish path
-        // does (Studio's publish-all, Home's and the chat bar's): each mounted
-        // `MetadataProvider` drops the adapter's caches and re-reads its loaded
-        // types, so the views, forms and nav this tree already read show what
-        // just went live, and the pending-drafts surfaces converge. Sent before
-        // the `failed[]` verdict below, as Studio sends it: a pre-15.1 server's
-        // partial publish still made some drafts live.
-        emitMetadataRefresh();
-        try {
-          const fresh = await apiJson<{ drafts?: Array<{ type: string; name: string }> }>(
-            `/api/v1/meta/_drafts?package=${encodeURIComponent(id)}`,
-          );
-          setDrafts(fresh?.drafts ?? []);
-        } catch {
-          setDrafts([]);
-        }
-        if (failedList.length > 0) {
-          // framework 15.1+ (ADR-0067 D2): the batch is all-or-nothing — a
-          // failure means NOTHING landed and `failed[]` marks the rolled-back
-          // drafts `BATCH_ABORTED`, with the causal item carrying the real
-          // error. Say "rolled back because X", not "{n} failed" (which reads
-          // as a partial publish that no longer exists).
-          const cause = refusedItemsText(failedList);
-          if (failedList.some((f) => errorCodeIs(f, 'BATCH_ABORTED'))) {
-            throw new Error(tFormat('engine.packages.detail.publishDraftsRolledBack', locale, { cause }));
-          }
-          // No aborted sibling: a pre-flight refusal, or a pre-15.1 server's
-          // genuine partial publish. Either way every element is an item that
-          // did not publish, so each is named with its reason.
-          throw new Error(
-            `${tFormat('engine.packages.detail.publishDraftsPartial', locale, {
-              published: r.publishedCount ?? 0,
-              failed: failedList.length,
-            })} ${cause}`,
-          );
-        }
-        return r;
-      },
-      t('engine.packages.detail.publishDraftsOk', locale),
-    );
-
-  const revert = () =>
-    run(
-      'revert',
-      () => revertPackage(id),
-      t('engine.packages.detail.reverted', locale),
-    );
-
-  // ADR-0033 — discard every pending draft of this app in one shot, reverting
-  // it to the last published baseline. Published metadata and data are
-  // untouched, but the drafts are gone for good, so the *Discard changes*
-  // button opens a confirmation that names the count (objectui#11784) and only
-  // its confirm runs this. Distinct from the metadata-service `/revert` above —
-  // this hits the robust `/discard-drafts` (sys_metadata) path.
-  const discardDrafts = () =>
-    run(
-      'discard-drafts',
-      () =>
-        apiJson<{ discardedCount?: number; failedCount?: number }>(
-          `${API}/${encodeURIComponent(id)}/discard-drafts`,
-          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) },
-        ).then(async (r) => {
-          try {
-            const fresh = await apiJson<{ drafts?: Array<{ type: string; name: string }> }>(
-              `/api/v1/meta/_drafts?package=${encodeURIComponent(id)}`,
-            );
-            setDrafts(fresh?.drafts ?? []);
-          } catch {
-            setDrafts([]);
-          }
-          if (r?.failedCount) {
-            throw new Error(tFormat('engine.packages.detail.discardDraftsPartial', locale, {
-              discarded: r.discardedCount ?? 0,
-              failed: r.failedCount,
-            }));
-          }
-          return r;
-        }),
-      t('engine.packages.detail.discardDraftsOk', locale),
-    );
 
   // ADR-0033 — delete the WHOLE package: every metadata row (active + draft),
   // and — unless the author keeps the data — each object's physical table
@@ -1058,38 +801,6 @@ export function PackageDetailSheet({
     }
   };
 
-  // ADR-0070 D4 — duplicate this base into a NEW writable package
-  // (re-namespaced). An inline duplicate form, on this sheet
-  // (objectui#11784): `DuplicatePackageForm` (`packageActions.tsx`, shared
-  // with Studio's package menu) asks for the name and id by the spec's id
-  // rule, and the same call (`duplicatePackage`, which also refuses a 200
-  // whose verdict is `success: false`) sends it, instead of a `window.prompt`.
-  const toggleDuplicate = () => {
-    if (dupOpen) {
-      setDupOpen(false);
-      return;
-    }
-    startAction(() => setDupOpen(true));
-  };
-
-  const duplicateApp = async (target: string, name: string) => {
-    setBusy('duplicate');
-    setMsg(null);
-    try {
-      await duplicatePackage(id, target, name);
-      setDupOpen(false);
-      setMsg({ kind: 'ok', text: t('engine.packages.detail.duplicated', locale) });
-      onChanged();
-    } catch (e: unknown) {
-      setMsg({
-        kind: 'err',
-        text: e instanceof Error && e.message ? e.message : t('engine.packages.detail.actionFailed', locale),
-      });
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const toggleEnable = () =>
     run(
       'toggle',
@@ -1100,7 +811,6 @@ export function PackageDetailSheet({
       enabled ? t('engine.packages.detail.disabled', locale) : t('engine.packages.detail.enabled', locale),
     );
 
-  const exportPkg = () => run('export', () => exportPackageFile(id), t('engine.packages.detail.exported', locale));
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -1130,7 +840,7 @@ export function PackageDetailSheet({
         {/* objectstack#36834 — the administration face sends an authored
             package's author to Studio, where its design and its authoring
             actions are; it browses no metadata itself. */}
-        {!authoring && pkg.source === 'authored' && (
+        {pkg.source === 'authored' && (
           <>
             <Separator className="my-4" />
             <Link
@@ -1152,91 +862,10 @@ export function PackageDetailSheet({
             base only: an authored package is changed in place, a `.custom`
             pair is read through its base, and a kernel package takes no
             customization. */}
-        {!authoring && !writable && !isKernel && !isCustomizationPackage(id) && (
+        {!writable && !isKernel && !isCustomizationPackage(id) && (
           <>
             <Separator className="my-4" />
             <PackageCustomizationsPanel key={id} packageId={id} locale={locale} onNavigate={() => onOpenChange(false)} />
-          </>
-        )}
-
-        {authoring && appBase && (
-          <>
-            <Separator className="my-4" />
-            <Link
-              to={`${appBase}/metadata/object?package=${encodeURIComponent(id)}`}
-              className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
-              onClick={() => onOpenChange(false)}
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              {t('engine.packages.detail.browseMetadata', locale)}
-            </Link>
-          </>
-        )}
-
-        {authoring && drafts && drafts.length > 0 && (
-          <>
-            <Separator className="my-4" />
-            <div className="space-y-2">
-              {/* A `div`, not a `p` (objectui#11804): the draft-count `Badge`
-                  renders a `<div>`, and a `<div>` inside a `<p>` is invalid
-                  HTML — React logged "In HTML, <div> cannot be a descendant of
-                  <p>" every time a package with pending drafts opened this
-                  sheet. Same classes; Tailwind's preflight zeroes a `p`'s
-                  margins, so the swap changes no spacing. */}
-              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {t('engine.packages.detail.pendingChanges', locale)}
-                <Badge variant="secondary">{drafts.length}</Badge>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {t('engine.packages.detail.pendingHint', locale)}
-              </p>
-              {!isKernel && (
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" onClick={publishDrafts} disabled={!!busy}>
-                    <Upload className="mr-1.5 h-3.5 w-3.5" />
-                    {busy === 'publish-drafts'
-                      ? t('engine.packages.detail.publishing', locale)
-                      : tFormat('engine.packages.detail.publishApp', locale, { count: drafts.length })}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => startAction(() => setDiscardOpen(true))}
-                    disabled={!!busy}
-                  >
-                    <Undo2 className="mr-1.5 h-3.5 w-3.5" />
-                    {busy === 'discard-drafts'
-                      ? t('engine.packages.detail.discarding', locale)
-                      : tFormat('engine.packages.detail.discardChanges', locale, { count: drafts.length })}
-                  </Button>
-                </div>
-              )}
-              <ul className="space-y-1">
-                {drafts.map((d) =>
-                  appBase ? (
-                    <li key={`${d.type}/${d.name}`}>
-                      <Link
-                        to={`${appBase}/metadata/${encodeURIComponent(d.type)}/${encodeURIComponent(d.name)}?review=1`}
-                        className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
-                        onClick={() => onOpenChange(false)}
-                      >
-                        <FileUp className="h-3.5 w-3.5" />
-                        <span className="font-mono text-xs">{d.type}</span>
-                        <span className="text-muted-foreground">·</span>
-                        {d.name}
-                      </Link>
-                    </li>
-                  ) : (
-                    <li key={`${d.type}/${d.name}`} className="inline-flex items-center gap-1.5 text-sm">
-                      <FileUp className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span className="font-mono text-xs">{d.type}</span>
-                      <span className="text-muted-foreground">·</span>
-                      {d.name}
-                    </li>
-                  ),
-                )}
-              </ul>
-            </div>
           </>
         )}
 
@@ -1265,24 +894,6 @@ export function PackageDetailSheet({
               <Eye className="mr-1.5 h-3.5 w-3.5" />
               {t('engine.packages.detail.viewInfo', locale)}
             </Button>
-            {authoring && writable && (
-              <Button size="sm" variant="outline" onClick={() => startAction(() => setEditOpen(true))} disabled={!!busy}>
-                <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                {t('engine.packages.detail.edit', locale)}
-              </Button>
-            )}
-            {authoring && writable && (
-              <Button size="sm" onClick={publish} disabled={!!busy}>
-                <Upload className="mr-1.5 h-3.5 w-3.5" />
-                {busy === 'publish' ? t('engine.packages.detail.publishing', locale) : t('engine.packages.detail.publish', locale)}
-              </Button>
-            )}
-            {authoring && writable && (
-              <Button size="sm" variant="outline" onClick={revert} disabled={!!busy}>
-                <Undo2 className="mr-1.5 h-3.5 w-3.5" />
-                {t('engine.packages.detail.revert', locale)}
-              </Button>
-            )}
             {/* Disable is offered where the disable door accepts it, the
                 served `disableable`; Enable is not refused anywhere (the
                 server's enable door has no writability gate), so any disabled
@@ -1302,24 +913,6 @@ export function PackageDetailSheet({
                 {enabled ? t('engine.packages.detail.disable', locale) : t('engine.packages.detail.enable', locale)}
               </Button>
             )}
-            {authoring && (
-              <Button size="sm" variant="outline" onClick={exportPkg} disabled={!!busy}>
-                <Download className="mr-1.5 h-3.5 w-3.5" />
-                {busy === 'export' ? t('engine.packages.detail.exporting', locale) : t('engine.packages.detail.export', locale)}
-              </Button>
-            )}
-            {authoring && writable && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={toggleDuplicate}
-                disabled={!!busy}
-                aria-expanded={dupOpen}
-              >
-                <Copy className="mr-1.5 h-3.5 w-3.5" />
-                {busy === 'duplicate' ? t('engine.packages.detail.duplicating', locale) : t('engine.packages.detail.duplicate', locale)}
-              </Button>
-            )}
             {writable && (
               <Button
                 size="sm"
@@ -1333,17 +926,6 @@ export function PackageDetailSheet({
               </Button>
             )}
           </div>
-          {authoring && writable && dupOpen && (
-            <DuplicatePackageForm
-              sourceId={id}
-              displayName={displayName}
-              busy={!!busy}
-              duplicating={busy === 'duplicate'}
-              onDuplicate={(target, name) => void duplicateApp(target, name)}
-              onCancel={() => setDupOpen(false)}
-              locale={locale}
-            />
-          )}
         </div>
 
         {msg && (
@@ -1371,28 +953,9 @@ export function PackageDetailSheet({
             ) : (
               msg.text
             )}
-            {msg.details && msg.details.length > 0 && (
-              // Not capped: the sheet scrolls (`overflow-y-auto`), as it does
-              // for the pending-drafts list above. `break-words` keeps a long
-              // item id inside the sheet's width.
-              <ul className="mt-1 list-disc space-y-0.5 pl-4 break-words">
-                {msg.details.map((line, i) => (
-                  <li key={i}>{line}</li>
-                ))}
-              </ul>
-            )}
           </div>
         )}
 
-        <EditPackageDialog
-          pkg={pkg}
-          open={editOpen}
-          onOpenChange={setEditOpen}
-          onSaved={() => {
-            setMsg({ kind: 'ok', text: t('engine.packages.edit.saved', locale) });
-            onChanged();
-          }}
-        />
         <PackageFormDialog
           mode="view"
           open={viewOpen}
@@ -1527,30 +1090,6 @@ export function PackageDetailSheet({
           </AlertDialogContent>
         </AlertDialog>
 
-        <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
-          <AlertDialogContent data-testid="pkg-detail-discard-dialog">
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {tFormat('engine.packages.detail.discardTitle', locale, { count: drafts?.length ?? 0 })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {t('engine.packages.detail.discardDescription', locale)}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel data-testid="pkg-detail-discard-cancel">
-                {t('engine.cancel', locale)}
-              </AlertDialogCancel>
-              <AlertDialogAction
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                data-testid="pkg-detail-discard-confirm"
-                onClick={() => void discardDrafts()}
-              >
-                {tFormat('engine.packages.detail.discardChanges', locale, { count: drafts?.length ?? 0 })}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
       </SheetContent>
     </Sheet>
   );
@@ -1588,7 +1127,6 @@ export function PackagesPage() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState('');
-  const [showKernel, setShowKernel] = React.useState(false);
   const [createOpen, setCreateOpen] = React.useState(false);
   const [selected, setSelected] = React.useState<InstalledPackageRow | null>(null);
   const [detailOpen, setDetailOpen] = React.useState(false);
@@ -1616,14 +1154,16 @@ export function PackagesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   // objectstack#36834 — the face is URL state too (`?face=admin`), read
   // beside the Source filter; an unknown or repeated value is refused the same
-  // way, and the refused page draws the development surface's header.
-  const sourceFilter: { value: PackageSource | null; face: PackagesFace; refusal: string | null } = (() => {
+  // way. objectstack#37401 — an address with no face draws nothing here: the
+  // route redirects it (`PackagesRoute.tsx`) before this page is drawn.
+  const sourceFilter: { value: PackageSource | null; refusal: string | null } = (() => {
     try {
       const value = readSourceFilter(searchParams.getAll(PACKAGES_SOURCE_PARAM));
-      return { value, face: readPackagesFace(searchParams.getAll(PACKAGES_FACE_PARAM), value), refusal: null };
+      readPackagesFace(searchParams.getAll(PACKAGES_FACE_PARAM), value);
+      return { value, refusal: null };
     } catch (e) {
       if (e instanceof PackageSourceRefusal) {
-        return { value: null, face: 'development', refusal: sourceRefusalText(e, locale) };
+        return { value: null, refusal: sourceRefusalText(e, locale) };
       }
       throw e;
     }
@@ -1703,18 +1243,15 @@ export function PackagesPage() {
     if (fresh && fresh !== selected) setSelected(fresh);
   }, [packages, selected]);
 
-  // objectstack#36834 — Setup → Packages opens the ADMINISTRATION face
+  // objectstack#36834 — Setup → Packages is the ADMINISTRATION face
   // (`?face=admin`, or the retired Installed Apps address `?source=marketplace`):
   // the administrator's view this page first drew for marketplace installs
   // (objectstack#34722, ADR-0146 D1), now over every source. One line per app
   // with its modules folded under it, the columns an administrator reads (Name,
-  // Version, Status, Source, Update), a Source filter, New Package — which
-  // lands in Studio on the new package — and none of the developer's doors:
-  // the platform packages switch and the authoring actions stay on the
-  // development surface (this page with no `face`). Import sits in both faces'
-  // headers beside New Package (objectstack#37139): it creates a package from
-  // a file, which is not an action on one package.
-  const adminFace = sourceFilter.face === 'admin';
+  // Version, Status, Source, Update), a Source filter, and Import beside New
+  // Package — which lands in Studio on the new package (objectstack#37139).
+  // The platform packages are not listed: nothing on them is the
+  // administrator's to change.
 
   // objectstack#36908 — the console's new-package doors land here with New
   // Package open (`SETUP_NEW_PACKAGE_PATH`, `?new=package` on this face), the
@@ -1725,7 +1262,7 @@ export function PackagesPage() {
   const newParam = searchParams.get(PACKAGES_NEW_PARAM);
   React.useEffect(() => {
     if (newParam !== PACKAGES_NEW_PACKAGE_VALUE) return;
-    if (adminFace) setCreateOpen(true);
+    setCreateOpen(true);
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -1734,7 +1271,7 @@ export function PackagesPage() {
       },
       { replace: true },
     );
-  }, [newParam, adminFace, setSearchParams]);
+  }, [newParam, setSearchParams]);
 
   // objectstack#37139 — Studio's 「Manage in Setup…」 lands here on one
   // package (`setupPackagePath`, `?package=ID`): once the list has loaded, that
@@ -1764,14 +1301,12 @@ export function PackagesPage() {
     const q = query.trim().toLowerCase();
     return rows.filter((r) => {
       if (sourceFilter.value && r.source !== sourceFilter.value) return false;
-      const kernel = r.pkg?.manifest.scope === 'system' || r.pkg?.manifest.scope === 'cloud';
-      // The administration face lists no platform package: it has no switch to
-      // show them, and nothing on them is the administrator's to change.
-      if (kernel && (adminFace || !showKernel)) return false;
+      // No platform package is listed: nothing on them is the administrator's to change.
+      if (r.pkg?.manifest.scope === 'system' || r.pkg?.manifest.scope === 'cloud') return false;
       if (!q) return true;
       return rowMatches(r, q, rowName);
     });
-  }, [rows, query, showKernel, sourceFilter.value, adminFace, rowName]);
+  }, [rows, query, sourceFilter.value, rowName]);
 
   // objectui#13166 — the Actions column follows the cells it sits over: it is
   // drawn only when a row IN VIEW carries an action. Gating it on the page-level
@@ -1794,7 +1329,6 @@ export function PackagesPage() {
   // a group is shown when its app or one of its modules matches, and a module
   // the search found is shown without a click.
   const appGroups = React.useMemo(() => {
-    if (!adminFace) return [];
     const q = query.trim().toLowerCase();
     const scoped = rows.filter((r) => {
       if (sourceFilter.value && r.source !== sourceFilter.value) return false;
@@ -1807,7 +1341,7 @@ export function PackagesPage() {
         return rowMatches(g.row, q, rowName) || matchedModules ? { ...g, matchedModules } : null;
       })
       .filter((g): g is InstalledAppGroup & { matchedModules: boolean } => g !== null);
-  }, [adminFace, rows, query, sourceFilter.value, rowName]);
+  }, [rows, query, sourceFilter.value, rowName]);
   const [expandedApps, setExpandedApps] = React.useState<ReadonlySet<string>>(() => new Set());
   const moduleIdBase = React.useId();
   const toggleApp = (id: string) =>
@@ -1819,35 +1353,27 @@ export function PackagesPage() {
     });
 
   // The catalog is asked about each marketplace app's line — never about a
-  // module, which updates with its app — and only on the administration face.
+  // module, which updates with its app.
   // Keyed on the candidates' ids, versions and package ids (primitives), so a
   // reload that serves the same installs asks nothing again.
-  const updateCandidates: UpdateCandidate[] = adminFace
-    ? groupInstalledApps(rows.filter((r) => r.source === 'marketplace'))
-        .map((g) => g.row)
-        .filter((r): r is PackageListRow & { install: LocalInstallEntry } => !!r.install && !r.install.notLoaded)
-        .map((r) => ({ id: r.id, install: r.install }))
-    : [];
+  const updateCandidates: UpdateCandidate[] = groupInstalledApps(rows.filter((r) => r.source === 'marketplace'))
+    .map((g) => g.row)
+    .filter((r): r is PackageListRow & { install: LocalInstallEntry } => !!r.install && !r.install.notLoaded)
+    .map((r) => ({ id: r.id, install: r.install }));
   const updateKey = updateCandidates.map((c) => `${c.id}@${c.install.version}@${c.install.packageId}`).join('|');
   const [updateRead, setUpdateRead] = React.useState<UpdateRead>({ state: 'reading' });
   const updateSeq = React.useRef(0);
   React.useEffect(() => {
-    if (!adminFace || loading) return;
+    if (loading) return;
     const seq = ++updateSeq.current;
     setUpdateRead({ state: 'reading' });
     void readUpdateTargets(updateCandidates, appBase).then((read) => {
       if (updateSeq.current === seq) setUpdateRead(read);
     });
     // `updateKey` spells `updateCandidates`; the array itself is rebuilt each render.
-  }, [adminFace, loading, updateKey, appBase]);
+  }, [loading, updateKey, appBase]);
   const updateCount = updateRead.state === 'read' ? updateRead.targets.size : 0;
   const updatesUnavailable = updateRead.state === 'read' && updateRead.unavailable;
-
-  const clearSourceFilter = () => {
-    const next = new URLSearchParams(searchParams);
-    next.delete(PACKAGES_SOURCE_PARAM);
-    setSearchParams(next, { replace: true });
-  };
 
   // objectstack#36834 — the administration face's Source filter writes the
   // same `?source=` the list reads, and writes `face` with it: a list opened
@@ -1905,11 +1431,7 @@ export function PackagesPage() {
     }
   };
 
-  const kernelCount = packages.filter(
-    (p) => p.manifest.scope === 'system' || p.manifest.scope === 'cloud',
-  ).length;
-
-  // The header's actions, drawn in both of its faces (objectui#12705).
+  // The header's actions (objectui#12705).
   const importInput = (
     <input
       ref={fileRef}
@@ -1934,15 +1456,10 @@ export function PackagesPage() {
           the header's own. Refresh is its icon button; New stays rightmost. */}
       <PageHeader
         title={t('engine.packages.title', locale)}
-        subtitle={
-          adminFace
-            ? t('engine.packages.admin.description', locale)
-            : t('engine.packages.description', locale)
-        }
+        subtitle={t('engine.packages.admin.description', locale)}
         icon={<PackageIcon className="h-4 w-4" />}
         refresh={{ onRefresh: () => void load(), label: t('engine.packages.refresh', locale), busy: loading }}
-        // objectstack#37139 — Import beside New Package on both faces: Setup →
-        // Packages draws it as the development face does, and it works the same.
+        // objectstack#37139 — Import beside New Package.
         actions={
         <>
           {importInput}
@@ -1985,7 +1502,7 @@ export function PackagesPage() {
       {/* objectstack#34722 — what the catalog says about the installed apps,
           once: how many have a newer version, or that it could not be asked.
           An unread catalog is never drawn as "up to date". */}
-      {adminFace && !loading && !error && updateCount > 0 && (
+      {!loading && !error && updateCount > 0 && (
         <p className="mb-4 flex items-center gap-2 text-sm font-medium" data-testid="pkg-updates-summary">
           <Info className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
           {updateCount === 1
@@ -1993,7 +1510,7 @@ export function PackagesPage() {
             : tFormat('engine.packages.installedApps.updatesSummary', locale, { count: updateCount })}
         </p>
       )}
-      {adminFace && !loading && !error && updatesUnavailable && (
+      {!loading && !error && updatesUnavailable && (
         <p className="mb-4 flex items-start gap-2 text-sm text-muted-foreground" data-testid="pkg-updates-unavailable">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {t('engine.packages.installedApps.updatesUnavailable', locale)}
@@ -2028,56 +1545,35 @@ export function PackagesPage() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        {/* objectstack#36834 — the administration face's Source filter: All
-            and the closed set of origins, writing `?source=`. */}
-        {adminFace && (
-          <div className="flex items-center gap-2" data-testid="pkg-source-picker">
-            <span className="text-sm text-muted-foreground" id={`${moduleIdBase}source-picker-label`}>
-              {t('engine.packages.col.source', locale)}
-            </span>
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              value={sourceFilter.value ?? 'all'}
-              // A press on the value already chosen answers `''`: the filter
-              // stays as it is rather than reading as "no choice".
-              onValueChange={(v) => {
-                if (v === 'all') setSourceFilter(null);
-                else if ((PACKAGE_SOURCES as readonly string[]).includes(v)) setSourceFilter(v as PackageSource);
-              }}
-              aria-labelledby={`${moduleIdBase}source-picker-label`}
-            >
-              <ToggleGroupItem value="all" data-testid="pkg-source-picker-all">
-                {t('engine.packages.source.all', locale)}
+        {/* objectstack#36834 — the Source filter: All and the closed set of
+            origins, writing `?source=`. */}
+        <div className="flex items-center gap-2" data-testid="pkg-source-picker">
+          <span className="text-sm text-muted-foreground" id={`${moduleIdBase}source-picker-label`}>
+            {t('engine.packages.col.source', locale)}
+          </span>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            value={sourceFilter.value ?? 'all'}
+            // A press on the value already chosen answers `''`: the filter
+            // stays as it is rather than reading as "no choice".
+            onValueChange={(v) => {
+              if (v === 'all') setSourceFilter(null);
+              else if ((PACKAGE_SOURCES as readonly string[]).includes(v)) setSourceFilter(v as PackageSource);
+            }}
+            aria-labelledby={`${moduleIdBase}source-picker-label`}
+          >
+            <ToggleGroupItem value="all" data-testid="pkg-source-picker-all">
+              {t('engine.packages.source.all', locale)}
+            </ToggleGroupItem>
+            {PACKAGE_SOURCES.map((value) => (
+              <ToggleGroupItem key={value} value={value} data-testid={`pkg-source-picker-${value}`}>
+                {t(`engine.packages.source.${value}`, locale)}
               </ToggleGroupItem>
-              {PACKAGE_SOURCES.map((value) => (
-                <ToggleGroupItem key={value} value={value} data-testid={`pkg-source-picker-${value}`}>
-                  {t(`engine.packages.source.${value}`, locale)}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-        )}
-        {sourceFilter.value && !adminFace && (
-          <div className="flex items-center gap-2" data-testid="pkg-source-filter">
-            <span className="text-sm text-muted-foreground">
-              {t('engine.packages.col.source', locale)}:
-            </span>
-            <SourceBadge source={sourceFilter.value} />
-            <Button variant="ghost" size="sm" onClick={clearSourceFilter}>
-              {t('engine.packages.source.showAll', locale)}
-            </Button>
-          </div>
-        )}
-        {kernelCount > 0 && !adminFace && (
-          <div className="flex items-center gap-2" data-testid="pkg-show-platform">
-            <Switch id="show-kernel" checked={showKernel} onCheckedChange={setShowKernel} />
-            <Label htmlFor="show-kernel" className="text-sm text-muted-foreground">
-              {tFormat('engine.packages.showPlatform', locale, { count: kernelCount })}
-            </Label>
-          </div>
-        )}
+            ))}
+          </ToggleGroup>
+        </div>
       </div>
 
       {marketplaceMsg && (
@@ -2132,10 +1628,9 @@ export function PackagesPage() {
               </EmptyDescription>
             </Empty>
           </div>
-        ) : adminFace ? (
+        ) : (
           // objectstack#34722 — the administrator's columns: Name, Version,
-          // Status, Source, Update. The package id and the Scope badge are the
-          // developer's reading, on Studio's Packages.
+          // Status, Source, Update.
           <Table data-testid="pkg-installed-apps-table">
             <TableHeader>
               <TableRow>
@@ -2245,94 +1740,22 @@ export function PackagesPage() {
               })}
             </TableBody>
           </Table>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('engine.packages.col.name', locale)}</TableHead>
-                <TableHead>ID</TableHead>
-                <TableHead className="w-24">{t('engine.packages.col.version', locale)}</TableHead>
-                <TableHead className="w-24">{t('engine.packages.col.scope', locale)}</TableHead>
-                <TableHead className="w-24">{t('engine.packages.col.status', locale)}</TableHead>
-                <TableHead className="w-28">{t('engine.packages.col.source', locale)}</TableHead>
-                {showActionsColumn && (
-                  <TableHead className="text-right">{t('engine.packages.col.actions', locale)}</TableHead>
-                )}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((row) => {
-                const { id: rowId, pkg: p, source, install } = row;
-                const actionEntry = rowActionEntry(row);
-                return (
-                  <TableRow
-                    key={rowId}
-                    className={p ? 'cursor-pointer' : undefined}
-                    onClick={p ? () => openDetail(p) : undefined}
-                    data-testid={`pkg-row-${rowId}`}
-                  >
-                    <TableCell className="font-medium">{p ? packageName({ id: rowId, name: p.manifest.name }) : rowId}</TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {rowId}
-                    </TableCell>
-                    <TableCell>{p?.manifest.version || install?.version || '—'}</TableCell>
-                    <TableCell>
-                      {p ? <ScopeBadge pkg={p} /> : '—'}
-                    </TableCell>
-                    <TableCell>
-                      {install?.notLoaded ? (
-                        <MarketplaceNotLoaded marker={install.notLoaded} />
-                      ) : p ? (
-                        <StatusBadge pkg={p} />
-                      ) : (
-                        '—'
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <SourceBadge source={source} />
-                    </TableCell>
-                    {showActionsColumn && (
-                      <TableCell className="text-right">
-                        {actionEntry && (
-                          <MarketplaceRowActions
-                            entry={actionEntry}
-                            listSource={marketplaceList}
-                            basePath={appBase}
-                            onResult={setMarketplaceMsg}
-                            onChanged={() => void load()}
-                          />
-                        )}
-                      </TableCell>
-                    )}
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
         )}
       </div>
 
       <CreatePackageDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        onCreated={async (id) => {
+        onCreated={(id) => {
           // objectstack#36834 — created from Setup, the empty package is
           // designed next: straight into Studio on it, on its 概览 Overview,
           // where every door into a package lands (objectstack#38392).
-          // The development surface stays
-          // where it is and shows the new row.
-          if (adminFace) {
-            forgetPackageListReads();
-            navigate(studioPackageOverviewPath(id));
-            return;
-          }
-          await load();
+          forgetPackageListReads();
+          navigate(studioPackageOverviewPath(id));
         }}
       />
       <PackageDetailSheet
         pkg={selected}
-        appBase={appBase}
-        face={sourceFilter.face}
         open={detailOpen}
         onOpenChange={setDetailOpen}
         onChanged={() => void load()}
