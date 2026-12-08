@@ -911,11 +911,48 @@ export function withRelatedListsArrangementDecoration(registry: unknown, item: u
 const VALIDATION_RULE_PROVENANCE_DECORATION = '_validationRuleProvenance' satisfies MetadataReadDecoration;
 
 /**
+ * [#39738, ruling 7411414171 (B)] One validation rule of a served object, as
+ * the registry fold that serves it decided: the package whose rule it is, and
+ * whether it runs. `active`: the rule is in the served `validations` (its own
+ * `active: false` aside, which is the rule's switch, not this). `held`: a
+ * `.custom` package's copy under a name a package ships; the fold left it
+ * out, so it does not run, and `heldBy` names the package whose rule runs
+ * under that name.
+ */
+export interface ValidationRuleProvenance {
+    readonly name: string;
+    /** The package that contributes the rule; absent when its contributor names none. */
+    readonly packageId?: string;
+    readonly state: 'active' | 'held';
+    /** `held` only: the package whose rule runs under the name; absent when its contributor names none. */
+    readonly heldBy?: string;
+}
+
+/**
+ * [#39738] The key under which the registry fold leaves a served object's
+ * rule provenance on the body it serves (`SchemaRegistry.getObject`), as a
+ * non-enumerable property: no spread, clone or serialisation of the body
+ * carries it, so it reaches a client only through
+ * {@link withValidationRuleProvenanceDecoration}. A registered symbol
+ * (`Symbol.for`), so the writer (`@objectstack/objectql`) and this reader
+ * agree even where the two load different builds of this package.
+ */
+export const SERVED_VALIDATION_RULE_PROVENANCE: unique symbol = Symbol.for('objectstack.servedValidationRuleProvenance');
+
+/** [#39738] The rule provenance the fold left on a served object body, or `undefined` when it left none. */
+export function servedValidationRuleProvenanceOf(served: unknown): readonly ValidationRuleProvenance[] | undefined {
+    if (served === null || typeof served !== 'object') return undefined;
+    const provenance = (served as { [SERVED_VALIDATION_RULE_PROVENANCE]?: unknown })[SERVED_VALIDATION_RULE_PROVENANCE];
+    return Array.isArray(provenance) ? provenance as readonly ValidationRuleProvenance[] : undefined;
+}
+
+/**
  * [#39738, ruling 7411414171 (B)] `item` with the served object read's
  * `_validationRuleProvenance` decoration: each served validation rule with
  * the package it is folded from and `state: 'active'`, then each `.custom`
  * copy the fold holds (`state: 'held'`, `heldBy` the package whose rule runs
- * under its name), as `SchemaRegistry.getValidationRuleProvenance` answers.
+ * under its name), as the registry fold left it on the object it serves
+ * ({@link servedValidationRuleProvenanceOf} over `SchemaRegistry.getObject`).
  * `item` itself when no package extends the object (every served rule is
  * then the owner's), or when the registry cannot answer.
  *
@@ -931,11 +968,11 @@ export function withValidationRuleProvenanceDecoration(registry: unknown, item: 
     if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
     const body = item as Record<string, unknown>;
     const objectName = typeof name === 'string' && name !== '' ? name : body.name;
-    const r = registry as { getValidationRuleProvenance?: (name: string) => unknown[] | undefined } | null | undefined;
-    if (typeof objectName !== 'string' || typeof r?.getValidationRuleProvenance !== 'function') return item;
-    const provenance = r.getValidationRuleProvenance(objectName);
+    const r = registry as { getObject?: (name: string) => unknown } | null | undefined;
+    if (typeof objectName !== 'string' || typeof r?.getObject !== 'function') return item;
+    const provenance = servedValidationRuleProvenanceOf(r.getObject(objectName));
     if (provenance === undefined) return item;
-    return { ...body, [VALIDATION_RULE_PROVENANCE_DECORATION]: provenance };
+    return { ...body, [VALIDATION_RULE_PROVENANCE_DECORATION]: provenance.map((entry) => ({ ...entry })) };
 }
 
 /**

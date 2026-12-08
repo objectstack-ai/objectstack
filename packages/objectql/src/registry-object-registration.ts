@@ -1023,7 +1023,7 @@ export class ObjectRegistrationFacet {
     // …and what the `.custom` tab list says that `relatedLists` cannot travels
     // beside the body it describes ({@link getRelatedListsArrangement}).
     rememberRelatedListsArrangement(served, arranged.relatedLists);
-    // [#39738] …and so does each served rule's package (`getValidationRuleProvenance`).
+    // [#39738] …and so does each served rule's package (`servedValidationRuleProvenanceOf`, `@objectstack/metadata-protocol`).
     rememberValidationRuleProvenance(served, ruleLedger, contributors.find((c) => c.ownership === 'own')?.packageId);
     return served;
   }

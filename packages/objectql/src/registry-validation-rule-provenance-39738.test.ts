@@ -14,10 +14,13 @@
  *     body comparison read as the customer's);
  *  4. the provenance is read off the served fold itself: every `active` entry
  *     is a served rule and every served rule has one;
- *  5. CONTROL: an object no package extends carries no provenance.
+ *  5. CONTROL: an object no package extends carries no provenance;
+ *  6. the provenance rides on the served body, non-enumerable: no spread or
+ *     serialisation of the body carries it.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { servedValidationRuleProvenanceOf } from '@objectstack/metadata-protocol';
 import { SchemaRegistry } from './registry.js';
 
 const OBJ = 'crm_account';
@@ -39,6 +42,8 @@ function registryWith(opts: { partner?: unknown[]; pair?: unknown[] }) {
   return registry;
 }
 
+const provenanceOf = (registry: SchemaRegistry) => servedValidationRuleProvenanceOf(registry.getObject(OBJ));
+
 const servedNames = (registry: SchemaRegistry) =>
   ((registry.getObject(OBJ) as unknown as { validations?: Array<{ name: string }> }).validations ?? []).map((r) => r.name);
 
@@ -47,7 +52,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 describe('#39738 — each served rule names the package the fold took it from', () => {
   it('the owner\'s, a partner extender\'s and the pair\'s own suffixed rule are each reported active, under their package', () => {
     const registry = registryWith({ partner: [rule('partner_check', 'record.amount < 0')], pair: [rule('mine__c', 'record.amount == 7')] });
-    expect(registry.getValidationRuleProvenance(OBJ)).toEqual([
+    expect(provenanceOf(registry)).toEqual([
       { name: 'credit_cap', packageId: BASE, state: 'active' },
       { name: 'partner_check', packageId: PARTNER, state: 'active' },
       { name: 'mine__c', packageId: PAIR, state: 'active' },
@@ -58,7 +63,7 @@ describe('#39738 — each served rule names the package the fold took it from', 
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const registry = registryWith({ pair: [rule('credit_cap', 'record.amount > 1000000'), rule('mine__c', 'record.amount == 7')] });
     expect(servedNames(registry)).toEqual(['credit_cap', 'mine__c']);
-    expect(registry.getValidationRuleProvenance(OBJ)).toEqual([
+    expect(provenanceOf(registry)).toEqual([
       { name: 'credit_cap', packageId: BASE, state: 'active' },
       { name: 'mine__c', packageId: PAIR, state: 'active' },
       { name: 'credit_cap', packageId: PAIR, state: 'held', heldBy: BASE },
@@ -68,7 +73,7 @@ describe('#39738 — each served rule names the package the fold took it from', 
   it('a pair copy identical to the package\'s rule is held too, and the served rule stays the package\'s', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const registry = registryWith({ pair: [{ ...CAP }] });
-    expect(registry.getValidationRuleProvenance(OBJ)).toEqual([
+    expect(provenanceOf(registry)).toEqual([
       { name: 'credit_cap', packageId: BASE, state: 'active' },
       { name: 'credit_cap', packageId: PAIR, state: 'held', heldBy: BASE },
     ]);
@@ -77,7 +82,7 @@ describe('#39738 — each served rule names the package the fold took it from', 
   it('a pair copy of a name a partner extender ships is held by the partner', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const registry = registryWith({ partner: [rule('partner_check', 'record.amount < 0')], pair: [rule('partner_check', 'record.amount < 5')] });
-    expect(registry.getValidationRuleProvenance(OBJ)).toEqual([
+    expect(provenanceOf(registry)).toEqual([
       { name: 'credit_cap', packageId: BASE, state: 'active' },
       { name: 'partner_check', packageId: PARTNER, state: 'active' },
       { name: 'partner_check', packageId: PAIR, state: 'held', heldBy: PARTNER },
@@ -87,17 +92,27 @@ describe('#39738 — each served rule names the package the fold took it from', 
   it('every active entry is a served rule, and every served rule has one (read off the served fold)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const registry = registryWith({ partner: [rule('partner_check', 'record.amount < 0')], pair: [rule('credit_cap', 'record.amount > 1'), rule('mine__c', 'record.amount == 7')] });
-    const active = (registry.getValidationRuleProvenance(OBJ) ?? []).filter((e) => e.state === 'active').map((e) => e.name);
+    const active = (provenanceOf(registry) ?? []).filter((e) => e.state === 'active').map((e) => e.name);
     expect(active).toEqual(servedNames(registry));
   });
 
   it('CONTROL: an object no package extends carries no provenance', () => {
     const registry = registryWith({});
     expect(servedNames(registry)).toEqual(['credit_cap']);
-    expect(registry.getValidationRuleProvenance(OBJ)).toBeUndefined();
+    expect(provenanceOf(registry)).toBeUndefined();
+  });
+
+  it('the provenance is not an enumerable key of the served body: a spread or a JSON copy does not carry it', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const registry = registryWith({ pair: [rule('mine__c', 'record.amount == 7')] });
+    const served = registry.getObject(OBJ) as unknown as Record<string, unknown>;
+    expect(provenanceOf(registry)).toHaveLength(2);
+    expect(servedValidationRuleProvenanceOf({ ...served })).toBeUndefined();
+    expect(servedValidationRuleProvenanceOf(JSON.parse(JSON.stringify(served)))).toBeUndefined();
+    expect(Object.keys(served).some((k) => k.includes('rovenance') && k !== '_provenance')).toBe(false);
   });
 
   it('CONTROL: an unknown object answers undefined', () => {
-    expect(registryWith({}).getValidationRuleProvenance('no_such_object')).toBeUndefined();
+    expect(servedValidationRuleProvenanceOf(registryWith({}).getObject('no_such_object'))).toBeUndefined();
   });
 });

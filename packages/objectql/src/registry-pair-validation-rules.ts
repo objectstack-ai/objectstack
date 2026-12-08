@@ -14,6 +14,7 @@
 
 import { EXTENSION_FIELD_SUFFIX, isExtensionFieldName } from '@objectstack/spec/data';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { SERVED_VALIDATION_RULE_PROVENANCE, type ValidationRuleProvenance } from '@objectstack/metadata-protocol';
 import { stableStringify, validationRuleName, type ObjectContributor } from './registry-top-level.js';
 
 /**
@@ -78,24 +79,6 @@ export function reportHeldPairRules(
 }
 
 /**
- * [ruling 7411414171 (B); #39738] One validation rule of a served object, as
- * the fold that serves it decided: the package whose rule it is, and whether
- * it runs. `active`: the rule is in the served `validations` (its own
- * `active: false` aside, which is the rule's switch, not this). `held`: a
- * `.custom` package's copy under a name a package ships ({@link
- * packageRuleHoldersOf}); the fold left it out, so it does not run, and
- * `heldBy` names the package whose rule runs under that name.
- */
-export interface ValidationRuleProvenance {
-  readonly name: string;
-  /** The package that contributes the rule; absent when its contributor names none. */
-  readonly packageId?: string;
-  readonly state: 'active' | 'held';
-  /** `held` only: the package whose rule runs under the name; absent when its contributor names none. */
-  readonly heldBy?: string;
-}
-
-/**
  * [#39738] What the fold did with each rule name, recorded as it merges:
  * which contributor's rule a name ends on, and which `.custom` copies it left
  * out. Filled by {@link noteFoldedRules} with the same `packaged` set the merge
@@ -144,18 +127,14 @@ export function noteFoldedRules(
 }
 
 /**
- * The served objects whose rules more than one package folds, each with its
- * rules' provenance. Keyed on the served body's identity, as the related-list
- * arrangement is (`registry-custom-arrangement.ts`), so a fold of other
- * contributors (a package's own export layer) answers for itself and an entry
- * leaves with the body it describes.
- */
-const servedRuleProvenance = new WeakMap<object, readonly ValidationRuleProvenance[]>();
-
-/**
  * [#39738] Record, once per served body, each served rule with the package it
  * ends on (a name no `extend` contributor folded is the owner's, `ownerPackageId`),
- * then each held copy. Nothing is recorded when no `extend` contributor was
+ * then each held copy. Left on the body itself under
+ * `SERVED_VALIDATION_RULE_PROVENANCE` (`@objectstack/metadata-protocol`, whose
+ * served object read stamps it as the `_validationRuleProvenance` decoration),
+ * non-enumerable, so no spread, clone or serialisation of the body carries
+ * it; read off the served fold's own body, so it and the served `validations`
+ * cannot disagree. Nothing is recorded when no `extend` contributor was
  * folded: every served rule is then the owner's, and the read says so by
  * carrying no decoration.
  */
@@ -176,26 +155,6 @@ export function rememberValidationRuleProvenance(
     out.push({ name, ...(packageId === undefined ? {} : { packageId }), state: 'active' });
   }
   out.push(...ledger.held.values());
-  if (out.length > 0) servedRuleProvenance.set(served, out);
-}
-
-/** [#39738] A served body's rule provenance, or `undefined` when no `extend` contributor folds the object. */
-export function validationRuleProvenanceOf(served: unknown): readonly ValidationRuleProvenance[] | undefined {
-  return typeof served === 'object' && served !== null ? servedRuleProvenance.get(served) : undefined;
-}
-
-/**
- * [#39738] The body of `SchemaRegistry#getValidationRuleProvenance`: the
- * provenance the served fold of `name` recorded ({@link
- * rememberValidationRuleProvenance}), read off the served fold's own body so
- * this answer and the served `validations` cannot disagree. Accepts a short
- * name or an FQN, as `getObject` does.
- */
-export function getValidationRuleProvenance(
-  this: { resolveObjectKey(name: string): string | undefined; resolveObject(fqn: string): unknown },
-  name: string,
-): ValidationRuleProvenance[] | undefined {
-  const fqn = this.resolveObjectKey(name);
-  const provenance = fqn === undefined ? undefined : validationRuleProvenanceOf(this.resolveObject(fqn));
-  return provenance === undefined ? undefined : provenance.map((entry) => ({ ...entry }));
+  if (out.length === 0) return;
+  Object.defineProperty(served, SERVED_VALIDATION_RULE_PROVENANCE, { value: out, enumerable: false, configurable: true });
 }
