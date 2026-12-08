@@ -79,7 +79,7 @@ function packagesStack(betaNs: string): Record<string, unknown> {
     type: 'app',
     namespace: ns,
     pages: [{ name: 'nsn_home', label: `${tag} home`, type: 'app', regions: [] }],
-    tools: [{ name: tool, label: `${tag} lookup`, description: 'Looks a record up', parameters: {} }],
+    tools: [{ name: tool, label: `${tag} lookup`, description: 'Looks a record up', parameters: {}, binding: { type: 'flow', name: 'lookup_flow' } }],
   });
   const betaTool = betaNs === 'nsn' ? 'nsn_lookup' : `${betaNs}_lookup`;
   return {
