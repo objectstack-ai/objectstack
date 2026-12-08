@@ -1,0 +1,33 @@
+{
+  "number": 40260,
+  "kind": "pull_request",
+  "title": "fix(cli): publish --install schema-upgrade retry names the environment that refused",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T01:31:39Z",
+  "updated_at": "2026-12-08T02:14:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40260",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8X564EaMGTPiXFrhHxkmNPb)_\n\nPart of #30887\n\nThe N5 leg the L2 record 7375093227 left on the card (comment 7375217408), plus its two test nits. The card's remaining body item (the full plan before install, declared renames in the result, `os deploy --dry-run` on cloud) still waits on objectstack-ai/cloud#5409; after this lands the card goes back to `pm:blocked` on it (seat ruling A, 2026-12-08).\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 开发者用 `os package publish --install` 往云端环境装软件包、被「没声明的改名或改类型」拦下时，屏幕上给的确认命令现在一定写明是哪个环境拦的。以前如果环境不是用 `--env` 敲进去的（来自环境变量、记录的当前环境或组织唯一的环境），提示里不写环境，之后切换了当前环境再照抄，就可能确认装进另一个环境。\n- 和 `os deploy` 已有的做法一致；仍然从不打印密钥。\n- 风险：只改提示文字里的重试命令，不改请求和放行规则，回退即可撤回。\n- 要你做：无。\n\n## What changes\n\n- `packages/cli/src/commands/package/publish.ts`: new `publishRetryCommand(argv, environmentId)`. The printed retry drops a typed `--env` and appends `--env <the environment that refused>` from the resolved install target, then `--confirm-upgrade TOKEN` as before. Same pin `os deploy` makes with `CLOUD_RETRY_FLAGS` + `['--env', target.environmentId]`. `os deploy`'s own `retryCommand` still wins when set.\n- A typed `--env X` therefore moves to the end of the retry (`… --server URL -n notes --env X --confirm-upgrade TOKEN`); one existing expectation follows that order.\n- L1 S2: `retryCommandOf` now puts its appended words (the pinned `--env`) before a `--` tail, and the new `withFlagsBeforeTail` (in `utils/upgrade-plan.ts`, beside the now-exported `shellWord`) inserts `--confirm-upgrade TOKEN` before that tail, in the printed stop line (`renderSchemaUpgradeRefusal`) and in `os deploy --json`'s `confirm`. After `--` those words parsed as positionals and confirmed nothing. This covers `os deploy` and `os package install` too.\n- `content/docs/deployment/cli.mdx` (`os package publish`): the retry always ends `--env <environment> --confirm-upgrade <token>`, before a `--` tail, naming the refusing environment.\n\n**Read first:** `publishRetryCommand` in `publish.ts`, then `withFlagsBeforeTail` in `utils/upgrade-plan.ts`.\n\n**Two-minute check:** `pnpm --filter @objectstack/cli exec vitest run test/package-publish-error-envelope.test.ts test/deploy.test.ts`.\n\n## Tests\n\n- `test/package-publish-error-envelope.test.ts`, new describe \"the retry is pinned to the environment that refused\": the organization's only environment resolved without `--env` (the install goes to `env_only`, the retry names `--env env_only`); `$OS_ENVIRONMENT_ID` names it; a typed `--env=env_acme` is named once as `--env env_acme`. HOME is a temp dir so no recorded active environment leaks in.\n- Nit 1: `test/deploy.test.ts` `it.each` over `-t KEY`, `--token=KEY`, `-tKEY` on the cloud Q3 stop: the key never prints, `--no-wait` and `--env env_b` are kept.\n- Nit 2: the retry builder keeps a `--` tail verbatim and a kept boolean's `--no-` form, and drops an unkept `--no-` boolean without eating the next word.\n- S2: the appended `--env e1` and the `--confirm-upgrade tok` land before `--`; a quoted word reading ` -- ` (including one with an escaped quote) is not taken for the separator; with no separator the flags go last.\n\n## Verification\n\nHead `4d0bad91f2`.\n\n- Round 2 (L1 S2), targeted `deploy` + `package-publish-error-envelope` + `package-install-dry-run` + `dev-deploy-key`: `Tests 103 passed (103)`. Ablations, each committed first and restored to the HEAD blob: append after the tail in `retryCommandOf` → 1 red; never find the separator → 1 red; ignore quoting → 1 red. cli typecheck exit 0; eslint on the 4 changed files exit 0. The diff now derives 30 more (docs) gate families: all 30 exit 0.\n- Round 1:\n\n- `pnpm --filter @objectstack/cli exec vitest run test/package-publish-error-envelope.test.ts test/deploy.test.ts test/package-install-dry-run.test.ts test/dev-deploy-key.test.ts test/publish-active-environment-store.test.ts` (under `env -u OS_CLOUD_API_KEY -u OS_CLOUD_API_KEY_PROD`): `Test Files 5 passed (5)`, `Tests 119 passed (119)`.\n- Ablation via `scripts/ablation-replace.mjs` (restored to the HEAD blob, empty `git diff HEAD` each time): drop the appended `--env` → 8 red (the 3 new pin cases, the stop case, the 4 key-form cases); keep a typed `--env` as typed → 6 red.\n- `pnpm --filter @objectstack/cli typecheck`: exit 0. Root `eslint --no-inline-config` on the 3 changed files: exit 0.\n- `dispatch-gates --ran`: 76 derived, 72 run (all exit 0; `check:query-options-erasure` re-ran on a 590 s bound after a 280 s cap), 4 NOT-MEASURED: `check:dual-build-cjs-loads`, `check:i18n`, `check:i18n-coverage`, `check:i18n-walk-parity` exited 3 (prerequisite: a whole-workspace build this thread did not run). CI runs them.\n\n## Acceptance notes\n\n- `publishRetryCommand` is module-private (not exported). No published flag, key, export or output document changes, only the text of the printed retry line, so `Clause-②: no`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbXWrLKhyMZaPnzt7GL\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbXWrLKhyMZaPnzt7GL -->\n"
+}

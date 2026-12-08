@@ -2,8 +2,8 @@
   "number": 40158,
   "kind": "issue",
   "title": "triage patrol: a ruled card still carrying `needs-user-decision` is caught only by the on-demand half-state patrol, so it sits in the box for days",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:dispatched",
     "priority:p1",
     "tooling"
   ],
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-07T12:38:27Z",
-  "updated_at": "2026-12-07T19:52:35Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T23:20:02Z",
+  "closed_at": "2026-12-07T20:41:17Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 9,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40158",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed. Source: the maintainer on the triage thread, 2026-12-07, verbatim: 「开一张卡，把这个检查加进巡检，p1」 (open a card to add this check to the patrol, p1), answering triage's question whether a card that was ruled but kept its label is a skill gap. Grade: area:fleet · Task · p1 · domain:devx (grade set by the maintainer).\n\n## 维护者速读\n\n- **问题**：卡已经有裁决，却还挂着「等你决定」。没人发现，卡就一直留在决策箱，维护者被重复问同一个问题。\n- **现状**：规则里有这面旗（旗一），实现是 `check-half-states.mjs` 的 H73。但它只读卡正文的 `Ruled:` 行，写在评论里的裁决看不到；而且整个脚本要扫全仓，只按需跑，不在每小时巡检里。\n- **要做的**：每小时巡检本来就逐张列决策箱的卡（`check-owed-reviews.mjs --decisions`），在这张列表里直接标出「已裁决、该出箱」的卡，写进轮次记录，并敲负责出箱的席位。\n- **验收**：#32481 这类情况，下一轮巡检就会被点名。\n\n## What happens\n\nMeasured 2026-12-07: cloud and objectstack together carried nine `needs-user-decision` cards that the triage seat presented to the maintainer for a ruling. At least one, #32481 (remote Turso transactions), had already been answered on 2026-12-06 (「远程事务目前没有计划」). The director recorded that answer as an ordinary pointer comment, with no `Ruled:` body line and no state change, so the card stayed in the box and the maintainer was asked again.\n\nTwo readers could have caught it, and neither did:\n\n1. **H73** (`scripts/pm/check-half-states.mjs`, 「旗一」 in `references/dispatch-runbook.md`) reads the **body only**, for a line-leading `Ruled: <comment id>` record. A ruling recorded in a comment, as a `Ruling ·` record or a first-line `Ruling-ref:`, is invisible to it. The patrol is also a full-repository sweep, run on demand (`execution-duties.md:3`), so no hourly round reads it.\n2. **`check-owed-reviews.mjs --decisions`** is the hourly per-card list of the box (`triage-duties.md:14`). It already detects a ruling comment after the analysis carrier (`classifyRulingComment`, or a first-line `Ruling-ref:`) and a body `Ruled:` record. But it reads that only as `current: stale`, and its act is `re-run at tier before presenting`. That is the wrong next step for a ruled card: the card owes an **exit**, not a fresh analysis.\n\n## Expected\n\n- `--decisions` gains a row state, for example `ruled`. It applies when a ruling record follows the card's latest entry into the box: a body `Ruled:` record (`ruledRecords`), a ruling comment (`classifyRulingComment`), or a first-line `Ruling-ref:` comment. Exception: a card that re-entered with a new question, whose `Prior rulings on this card:` line names that ruling, is not `ruled`. This mirrors H73.\n- A `ruled` row's act names the exit: `ruled — exit owed, Ruling-ref <id>`, with the ruling's age, the recorder and the lane seat that owns the exit. It never says `re-run`.\n- The summary line counts `ruled` rows apart from the rest.\n- `references/triage-duties.md` 〈待维护者〉 (line 14): every round reads `--decisions` for both boards, objectstack and cloud. It lists each `ruled` card in the round record with its ruling id and age, and knocks the lane seat once with `Request: exit · #N · Ruling-ref <id>`. A card still `ruled` after two rounds goes into the round's one push to the maintainer (⑥ 车道不动).\n  - When the ruling was given in the triage seat's own session, triage executes the exit itself, as it does today.\n- H73 reads the same comment shapes as `--decisions`, through one shared reader with no second copy, so the on-demand patrol and the hourly list cannot disagree.\n\n⛔ Report-only stays: neither script writes a label. The exit is still the lane seat's act, with `Ruling-ref`, as `dispatch-runbook.md` 〈出决策箱〉 requires.\n\n## Acceptance\n\n- Offline battery cases in `check-owed-reviews.mjs`:\n  - a box card with a `Ruling ·` comment after its analysis reads `ruled`, with an act naming the exit and the ruling id;\n  - the same with a body `Ruled:` line;\n  - a card whose `Prior rulings on this card:` line names that ruling reads as before, not `ruled`;\n  - a claim or audit comment citing `Ruling-ref:` below its first content line does not make a card `ruled`.\n- Battery case in `check-half-states.mjs`: H73 fires on a comment-recorded ruling older than `RULED_IN_BOX_STALE_HOURS`.\n- After it lands, one triage round over both boards lists every currently ruled box card, or none, and the list matches a hand check.\n\n## Re-check\n\n`node --use-env-proxy scripts/pm/check-owed-reviews.mjs --decisions --repo objectstack-ai/cloud` prints each row's state. Positive control: the battery's `Ruling ·` fixture. On the live board, #32481 as it stood before its 2026-12-07 exit would have read `ruled`."

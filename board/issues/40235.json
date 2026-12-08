@@ -1,0 +1,33 @@
+{
+  "number": 40235,
+  "kind": "issue",
+  "title": "AI doors offer platform actions that the deployment's feature gate already hides (9 always refused on a cloud-managed env)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T00:24:12Z",
+  "updated_at": "2026-12-08T01:29:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40235",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01TsNV8DuNPYng6Z3ngyswxk\n\n## 维护者速读\n\n- **问题**：托管环境里，问询助手和 MCP 入口会提供 9 个平台动作（四个邀请成员入口、重发邀请、接受邀请、移除成员、退出组织、新建组织），调用一定被拒；其中移除成员和退出组织还会先让用户点一次确认再失败。\n- **原因**：这些动作早已声明「托管环境隐藏」的条件，界面已经不显示；只是 AI 入口没读这条已有声明。\n- **裁定**：你在 2026-12-08 选了「AI 入口读已有的托管隐藏条件」：框架一个 PR，cloud 升级固定版本后另一张卡；自托管不变，不新增配置项。\n- **要你做什么**：现在无；PR 出来后照常审。\n\n## Ruling\n\nMaintainer (Jerry), 2026-12-08T00:22Z, decision card in the project thread linked in this card's signature session, option chosen verbatim: 「AI 入口读已有的托管隐藏条件」 — consequence as shown on the card: 「框架一个 PR、cloud 升级固定版本后再一个 PR；托管上不再提供这 9 个动作，自托管不变，不新增配置项。」 The options not chosen: drop `ai.exposed` on the nine in the framework; leave as is. A cloud-side filter was ruled out earlier (cloud#5402 ruling, comment 7494285488: keep the platform actions open on hosted; the failing-tool noise goes to the framework).\n\nAnalysis: independent read-only analysis (contract-review tier subagent) on 2026-12-07, item (7) of the #38951 M1 brief. It was not verified by running a stack.\n\n## Business reason\n\n- **Who.** Every member of a cloud-managed (hosted) environment using the ask assistant or an MCP client, after cloud#5544 (merged 2026-12-07) made platform `ai.exposed` actions reach the hosted ask registry.\n- **Today.** Asked to invite a colleague, the assistant calls a tool the server always refuses with 409 `RESOURCE_CONFLICT`. `sys_member.remove_member` and `sys_organization.leave_organization` declare `requiresConfirmation: true`, so the person approves a card first and then gets the refusal.\n- **Not this card.** Scoping app action tools by package (#38951 M1 item 3); trimming duplicate invite mirrors (needs an ADR-0011 list amendment); the cloud consumer (filed separately, blocked on a release carrying this card's export).\n\n## Readings (objectstack main 7b7b4c02; cloud pins 1602a49dc)\n\n- **The gate already exists.** `packages/spec/src/kernel/public-auth-features.ts:309-338`: `cloudManaged` (`semantics: 'hide-when-on'`) lists in `gatedInputs` all nine actions, among others. Each action declares `visible: 'features.cloudManaged != true'` (e.g. `packages/platform-objects/src/identity/sys-member.object.ts:110,237,265`).\n- **No AI door reads it.** `git grep -n -E \"cloudManaged|isCloudManaged\" -- packages/runtime/src/domains/mcp.ts packages/runtime/src/action-execution.ts packages/mcp/src` → no hits. MCP `list_actions` (`packages/runtime/src/domains/mcp.ts:1560-1675`) hides by permission and handler presence and marks `unavailable` by credential kind, service-account confirmation and membership reach, but never by the feature gate.\n- **The nine always refused on a managed env** (door refusal: `packages/plugins/plugin-auth/src/auth-manager-before-hook.ts:152-162`, `:476-483`, `:986-992`; `auth-manager-organization-plugin.ts:351-356`): `sys_user.invite_user`, `sys_member.invite_user`, `sys_invitation.invite_user`, `sys_organization.invite_user`, `sys_invitation.resend_invitation`, `sys_invitation.accept_invitation`, `sys_member.remove_member`, `sys_organization.leave_organization`, `sys_organization.create_organization`.\n- **Correction to the cloud#5402 ruling record.** It said \"roughly 11\", counting ban/unban as 501. At the pin, ban and unban write through the data engine on a kernel without the admin plugin (`packages/plugins/plugin-auth/src/auth-plugin.ts:5046-5060`), so they are not in the set.\n\n## Acceptance\n\n1. One exported predicate (spec or core, beside the registry) answers whether an action is available under the kernel's live `features`, read from the registry's `hide-when-on` / `opt-in` semantics. No new metadata key on actions.\n2. MCP `list_actions` marks such actions `unavailable` with a reason (the existing mark shape, ruling record 6812625052 letter E: \"list and mark, do not hide\"), and the shared execution path refuses them with the same reason before any confirmation is queued.\n3. A test on a kernel with `cloudManaged` on: the nine are marked unavailable and a call does not queue a confirmation; with it off, nothing changes.\n4. The predicate is exported for the cloud ask registry to consume (cloud card to follow after release).\n\nGoverning text: NORTH-STAR rule 4, \"what the MCP surface exposes is what the application really can do\"; `packages/runtime/src/domains/mcp.ts:1572-1576`, \"ONE source for advertising and running\".\n\nRelated: #38951 (epic; M1 amendment gets one sentence that availability is one predicate read by every AI door), #33758 / #33956 (same defect class on the console), cloud#5402, cloud#5544.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

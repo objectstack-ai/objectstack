@@ -2,8 +2,8 @@
   "number": 40210,
   "kind": "issue",
   "title": "控制台新建组织：成功后不跳转、当前组织要刷新才更新、拒绝原因的下一步被折进「更多」",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,23 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
     "os-warren"
   ],
   "milestone": null,
-  "type": null,
+  "type": "Task",
   "created_at": "2026-12-07T19:53:12Z",
-  "updated_at": "2026-12-07T20:14:19Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-08T01:51:22Z",
+  "closed_at": "2026-12-08T01:50:25Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40210",
   "body": "repo:cloud@os-warren · os-warren · session_01JQwxbW36TXLwwAEByLUJLJ\n\nTopic: cloud#5533 (platform gaps found by cloud#5539, PR cloud#5563 \"Part of\"; cloud#5539 closes only after the get_started hop ships)\n\n## Problem\nBuilding cloud#5539's in-page create dialog on the pinned console (report cloud#5539 comment 7494024326) found three platform gaps:\n1. **No hop after success.** A button action that creates a record has no `onSuccess` navigation, so a created organization cannot land the person on its get-started page (cloud#5539 acceptance: create → new org active → get_started).\n2. **Stale active organization.** After the create (which sets the active organization server-side), the console keeps its old `activeOrganizationId` until a reload.\n3. **Refusal next step folded.** `RefusalMessage` draws a refusal's next step (upgrade / contact support) behind 更多 by default, so the step the refusal exists to offer is hidden.\n\n## Acceptance\n- [ ] A create action can name where to go on success (route with the created record's id / org), pinned by a test.\n- [ ] The console's active organization follows a server-side switch without a reload (or the create answer carries it).\n- [ ] A refusal's next step is visible without expanding."

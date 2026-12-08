@@ -1,0 +1,32 @@
+{
+  "number": 40274,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Cloud's system record keeps its own page on a phone and in the drawer",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T02:00:13Z",
+  "updated_at": "2026-12-08T02:01:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40274",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8V3YBxvpHoNF3JqEncA6Suc)_\n\nFixes #40242\n\n## What changes\n- `ui/packages/app-shell/src/views/recordPageSurface.ts`: `sys_environment` joins `OBJECTS_KEEPING_AUTHORED_PAGE` (now `sys_approval_request`, `sys_environment`, `sys_user`). The list's docblock gains a bullet giving the reason (Cloud's Organization settings page declares the Apps and General tabs and their actions, rename the organization, cancel it, uninstall an app, which have no object-level place on the standard record page; cloud#5556) and citing the maintainer's decision of 2026-12-08 recorded on #40242.\n- `ui/packages/app-shell/src/views/RecordDetailView.authoredPageDesktopOnly-36150.test.tsx`:\n  - the list pin now reads the three names;\n  - `sys_environment` on the phone (375 px) and in the drawer (embedded) draws its assigned full page, and the standard tab row is absent (the same assertion added to the existing `sys_approval_request` / `sys_user` rows);\n  - CONTROL: an unlisted object whose name only resembles the listed one (`sys_environment_x`) still draws the standard page on the phone and in the drawer. The existing `qa_project` rows (unlisted, phone and drawer → standard page) are unchanged.\n- `.changeset/sys-environment-keeps-authored-page.md` (patch, `@object-ui/app-shell`).\n\nNo author-facing switch is added (still none, per #36150). No spec, schema or export changes.\n\n## Why\nOn a phone and in the desktop list drawer, Cloud's system record drew the platform's standard record page instead of its authored Organization settings page, so a manager on a phone could not reach the Apps and General tabs or their actions (cloud#5556). The list is ruling-gated (7066490078 on #36150); the maintainer chose to add `sys_environment` to it (decision recorded on #40242). Cloud picks this up with its next framework pin bump; cloud#5556 closes then.\n\n## Verification\n- `pnpm exec vitest run` (from `ui/`) on `RecordDetailView.authoredPageDesktopOnly-36150.test.tsx`, the ADR-0060 ratchet `product-neutral-renderer.ratchet.test.ts`, and the readers of `authoredRecordPageApplies` / the record-route object scope (`appObjectScope-12811`, `appObjectScope.rootRecordRoute-35416`, `appObjectScope.appScopedRecordPage-29592`, `pageObjectNames.arms-12980`): 6 files, 97 tests pass (the 36150 file alone: 23 pass).\n- `pnpm run type-check` in `ui/packages/app-shell` (src + test tsconfig): exit 0.\n- `eslint` on the two changed files: 0 errors (2 pre-existing `no-explicit-any` warnings in the test file's `mount`, lines not touched).\n- Not run locally: the whole app-shell views directory (the container restarted mid-run); left to CI.\n- Live: measured before the change on the Cloud local stack at pin `01503f89` (375 px, the system record draws 详情 / 系统元数据 / 更多, `/mnt/project-files/5533-topic/5556/zh-CN-phone-375-system-record.png`). An after shot needs a Cloud pin bump carrying this PR.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (spec untouched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (eslint on changed files: 0 errors)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbYQz9gzXgGy9woo1tn\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbW36TXLwwAEByLUJLJ -->\n"
+}

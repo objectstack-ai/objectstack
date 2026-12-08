@@ -1,0 +1,37 @@
+{
+  "number": 40213,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): a package publish locks its batch's names first, in one order, so overlapping publishes queue instead of deadlocking (40P01)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T20:28:25Z",
+  "updated_at": "2026-12-07T22:48:02Z",
+  "closed_at": "2026-12-07T22:48:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-07T22:48:00Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40213",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ88saFv5WuVbfyts8y7KTQ7V)_\n\nPart of #40196\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 在 PostgreSQL 上同时发布两个含有相同几个名字草稿的包时，此前其中一个会因数据库死锁失败、什么都没发布；现在后到的那个排队等前一个完成后照常发布。\n- 属于「元数据并发写入不串改」那一组工作的收尾：补上一次发布涉及多个名字时的加锁顺序。\n- 出错的影响只是两个并发发布互相等待更久，不改数据形状，可直接撤回。\n- 要你定一件事：MySQL 上同一名字草稿与发布并发创建的漏洞，是补一把 MySQL 锁，还是像已有的 MySQL 唯一索引缺口那样写进文档的已知限制（区线程会带选项来）。\n\n## What changes\n\nItem 2 of #40196 only. Item 1 (MySQL) stops for a maintainer reading; this PR leaves it open, hence `Part of`.\n\n- `lockMetadataNames` (`sys-metadata-name-lock.ts`): takes the advisory locks of several names inside the open transaction, each key once, in ascending signed 64-bit key order. The module header gains a section on why one order is needed.\n- `SysMetadataRepository.lockNames`: the repository door to it, same transaction rules as `lockName`.\n- `publishPackageDrafts`: the first statement of its Phase 1 transaction locks every name of the batch, under the singular canonical type each promotion's put locks it by (so the put's own lock is the same key, re-granted at once in the same transaction).\n- A `form` draft in the batch also adds the old-shape `view` rows its promotion deletes or re-saves (`applyOldShapeFormRowRemovals`), named without writing by the new `oldShapeFormRowNames` (`protocol-form-writes.ts`, the read factored out of `applyOldShapeFormRowRemovals`, behaviour unchanged). So the form promotion's `view` put takes no lock outside the batch's order.\n- Clause-② is `yes (widening)`: `SysMetadataRepository` is exported from the package root and gains the method `lockNames`. Additive; release level stays patch.\n\n## Tests\n\n- `sys-metadata-name-lock.live-postgres.test.ts` (live PostgreSQL 16, READ COMMITTED): package A publishes x then y and is held after x; package B publishes y then x. **On main: `{ bWaited: true, a: null, b: '40P01' }`** (B aborted by deadlock detection). **With the fix: both land**, B observed waiting on a lock, and the four active rows are there.\n- `sys-metadata-name-lock.test.ts`: dedupe, the one order whatever the listing order, order by numeric value not decimal spelling (negative and positive keys), no statement where no lock is taken.\n- `protocol-publish-drafts-name-locks.test.ts`: the publish door locks the whole batch (plural type folded to singular) once, before the first writing promotion; and a `form` draft adds the view row of the package that carries it (under another name), not another package's. Ablations: removing the `lockNames` call, or the form-view addition, turns its case red.\n- Package at 02550998: `typecheck` exit 0; `test` 397 files passed, 4 skipped; the 6 live PostgreSQL files (the local server had stopped mid-run) re-run alone: 6 passed, 32 tests.\n\n## Acceptance notes\n\n- Item 1 reading (MySQL as a metadata store): `content/docs/data-modeling/drivers.mdx` says MySQL \"is a supported deployment target\", and the platform tables (`sys_metadata` included) run there. The same page documents two `sys_metadata` / `sys_setting` integrity gaps on MySQL as dialect caveats with \"no in-dialect fix … run the platform on SQLite or PostgreSQL\" for the guarantee. So the sources say \"supported\", and also set a precedent of recording a MySQL-only integrity gap rather than building around it. Which of the two this race gets is the maintainer's call; handed to the zone with options.\n- The old-shape `view` names are read before the locks are taken: a view row that starts carrying the form between that read and the promotion is still locked by its own put, as before this change (mid-batch). Narrow corner, not closed here.\n- Other multi-name transactional writers (batch save, package move-in) do not take the batch lock; only the publish path was in this card's surface.\n\n## Verification\n\nRead first: `packages/metadata-protocol/src/sys-metadata-name-lock.ts` (`lockMetadataNames`), the Phase 1 hunk in `protocol-history-and-publish.ts`.\n\nTwo-minute check: `OS_TEST_POSTGRES_URL=postgres://… pnpm --filter @objectstack/metadata-protocol exec vitest run sys-metadata-name-lock.live` → 6 passed; revert the `repo.lockNames` call and the opposite-order case reads `b: '40P01'`.\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbYTM2rZbmfmTdwTSuV -->\n"
+}

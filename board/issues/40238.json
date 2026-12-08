@@ -1,0 +1,32 @@
+{
+  "number": 40238,
+  "kind": "pull_request",
+  "title": "docs(drivers): concurrent same-name metadata creates on MySQL recorded as a fourth dialect caveat",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T00:38:36Z",
+  "updated_at": "2026-12-08T02:12:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40238",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ88saFv5WuVbfyts8y7KTQ7V)_\n\nFixes #40196\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 选用 MySQL 部署的管理员读数据库说明页时，会多看到一条已知限制：两个人同一时刻创建同名的元数据，可能各留下一条；用户无感，系统行为不变。\n- 属于「元数据并发写入不串改」那一组工作的收尾：按你选的方案，把 MySQL 这半记为已知限制，另一半（发布死锁）已在 #40213 修好合并。\n- 只改文档和一段代码注释，出错的影响只是文字不准，可直接撤回。\n- 无\n\n## What changes\n\nItem 1 of #40196, as the maintainer ruled (option A, recorded on the card): the MySQL half is a known dialect limit, not a gap to build around. Item 2 landed via #40213.\n\n- `content/docs/data-modeling/drivers.mdx`: a fourth row in the MySQL caveats table and a section \"Concurrent metadata creates of one name\": the per-name lock is a PostgreSQL transaction-scoped advisory lock; MySQL has none (`GET_LOCK` is session-scoped), so two same-moment creates of one name, one draft and one published, can both land. Way out, as for the other integrity caveats: run the platform on SQLite/PostgreSQL. The intro and the driver table now say four caveats (three without a workaround).\n- `content/docs/deployment/environment-variables.mdx`, `content/docs/deployment/self-hosting.mdx`, `content/docs/plugins/packages.mdx`: the caveat count they state (three → four; integrity guarantees two → three), and the list in `packages.mdx`.\n- `packages/metadata-protocol/src/sys-metadata-name-lock.ts`: comments only. The module header's \"Where it is a no-op\" names the MySQL limit and points at the docs section; the dialect check carries a one-line comment.\n\nNo behaviour change. No changeset: docs and source comments only, nothing a package ships changes (`skip-changeset`).\n\n## Tests\n\nNone added: no behaviour changed. Local gates below.\n\n## Acceptance notes\n\n- `check-handover --inflight` reads an overlap with #40186's `content/docs/` claim (wide directory); no file here is named by it. Queueing is the zone's call.\n\n## Verification\n\n<details><summary>Local derived gates at 067c71f7</summary>\n\n81 derived commands, each capped at 120 s locally: 74 exit 0. NOT MEASURED locally, owned by CI: `check-comment-mask-corpus` and `check:slot-lookup` (over the 120 s cap); `check-plugin-teardown-shape --self-test` (shallow clone, exit 3); `check:dual-build-cjs-loads`, `check:lean-entry-closure`, spec `check:skill-examples` (exit 3, no whole-workspace build); spec `check:docs` (stale local `packages/spec/json-schema`, prerequisite; the reference docs it renders are untouched here).\n</details>\n\nTwo-minute check: open the drivers page's MySQL caveats table. It has four rows, and the new row links to \"Concurrent metadata creates of one name\".\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbaSL539dajVLXwGuTH -->\n"
+}

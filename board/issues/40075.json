@@ -14,18 +14,20 @@
     "area:fleet",
     "domain:ui",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T02:35:49Z",
-  "updated_at": "2026-12-07T03:13:49Z",
+  "updated_at": "2026-12-08T01:28:59Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40075",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPB6jBaHzvYizfaKEa\n\n## What happened\nMerge-queue build 47733806020 (PR #40042, 2026-12-07T02:18Z), job Live E2E UI 146349249927: `ui/e2e/live/master-detail.spec.ts:199` (\"the New Invoice form draws its line grid on its body…\") failed in its `beforeEach` at `:65`: `page.goto(PAGE)` then `expect(getByRole('heading', { name: 'New Project + Tasks' })).toBeVisible()` timed out at 5000 ms, element not found. The test at `:215`, same `beforeEach`, passed in the same run; 25 of 26 specs passed.\n\n## Why it is not the PR\n#40042 changes plugin-grid row actions and a RelatedList host prop; it touches no form, master-detail or console boot file.\n\n## Prior\n#38138 had this exact signature (beforeEach heading timeout kicking #38090 from the queue) and was closed 2026-11-29 as fixed after #38252 shortened the cold Console load (re-measure: median heading after goto 1.79 s on a busy box). This run shows the 5 s budget can still be missed on a queue runner.\n\n## Reach\nMerge-queue only (Live E2E UI); each miss re-builds every PR queued behind it.\n\n## Suggested next step (not a ruling)\nRe-measure the heading-after-goto time on the queue runner class; either the cold-load path regressed since #38252 or the 5 s beforeEach budget is below the queue runner's tail."

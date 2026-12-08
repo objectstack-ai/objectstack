@@ -1,0 +1,36 @@
+{
+  "number": 40227,
+  "kind": "pull_request",
+  "title": "docs(skills,adr): 数据技能与 ADR-0066/0058 同步更新策略旁的记录访问与 Modify All 所有者条款 (#40215)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T22:43:10Z",
+  "updated_at": "2026-12-08T00:53:20Z",
+  "closed_at": "2026-12-08T00:50:01Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-08T00:50:01Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40227",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ82YXzFpJCMCrQca67kC4Z4s)_\n\nFixes #40215\n\nClause-②: no\nMetadata-protocol: none\n\n## What changes (text only, no code)\n\nThe published data skill and two authorization ADRs now say what PR #40143 (merged `54e71e9306`) already made the engine do on `update`:\n\n- `skills/objectstack-data/rules/security.md` (§ Row-Level Security): an `update`/`delete` row policy only adds rows to those the caller could write without it (owner, `writeScope` depth, an `edit` share, the record's queue, every internal member on `public_read_write`); on `delete`, and on `update` of a `private`/`public_read` object, `modifyAllRecords` adds no row beside the policy: its holder keeps rows they own or created, and its update still gets the `using` stand-in, so transferring away a row the holder did not create needs a matching `using`; a `controlled_by_parent` detail policy bounds every row; to restrict edit, tighten `sharingModel` or declare `check`.\n- `docs/adr/0066-unified-authorization-model.md` precedence step 3: dated note (2026-12-07), decision text unchanged. Names the open exception #40216 (a holder's share/queue is not used on update).\n- `docs/adr/0058-expression-and-predicate-surface.md` D4: dated note on which composition stands in for a missing `check` on update, including the Modify All holder's owner term (floor OR authored `using` OR `owner_id == current_user.id`); names the transfer-away boundary and cites the open question #40217; \"by id and by filter alike\" is scoped to beside an authored update `using`.\n- Rulings cited: 7403226966 (#39467, B), 7403479935 (#39510, B), 7403225870 (#39464, A). Wording reuses the #40143 changeset, `packages/spec/src/security/rls.zod.ts` JSDoc and `content/docs/permissions/rls.mdx`.\n\n## Token ratchet\n\n`skills/objectstack-data/rules/security.md` was at zero headroom; the new teaching measures 5163 → 5346 tokens (20651 → 21383 bytes). Raised on the gate-recognised standing ruling, verbatim: 「A:先削重复,余额按实测提高」 (ruling record 6513306068). Paid down first: 15 bytes of word tightening inside the sentence the new text follows (\"the policies\" → \"they\", 8 bytes; \" target\", 7 bytes), no sentence removed; nothing else in the file restates this teaching. Row pinned AT the measurement (+183 over 5163).\n\n## Checks\n\n- Round 2 (L1 REWORK S1 S2 N1 N3, head be819fb5): `node scripts/check-skills-token-ratchet.mjs` :: exit 0 (5346, headroom 0) and `--self-test` :: exit 0\n- `node ui/scripts/check-skill-eval-tokens.mjs` :: exit 0; no eval case asserts the old rule\n- `pnpm check:role-word`, `check:adr-anchors`, `check:adr-index`, `check:adr-symbol-anchors`, `check:skill-links`, `check:skill-identifier-liveness`, `check:skill-frame-sync`, `check:skill-compatibility` :: exit 0\n- `node scripts/check-commit-card-trailers.mjs --range origin/main..HEAD` :: exit 0\n- NOT-MEASURED: `check:doc-authoring`, `check-adr-0087-registration` and other gates needing an install/build (left to CI); live `skill-evals --skills objectstack-data` (no case exercises the changed paragraph).\n\nTier H (`skills/**`, `docs/adr/**`, the ratchet row): approval by os-zhuang.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbanQYfaAG7JrRVfhUS\n\n<!-- signed: repo:objectstack@os-warren · os-warren · session_01JQwxbanQYfaAG7JrRVfhUS -->\n"
+}

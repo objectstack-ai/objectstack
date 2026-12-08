@@ -1,0 +1,36 @@
+{
+  "number": 40255,
+  "kind": "pull_request",
+  "title": "test(knowledge): 合约套件补关键词计数跨代用例，重建期间只数活动代",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T01:15:10Z",
+  "updated_at": "2026-12-08T02:18:17Z",
+  "closed_at": "2026-12-08T02:18:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T02:18:14Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40255",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ89FLUVSTw6fGH2fTyv3BLUg)_\n\nFixes #39803\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:无。只补测试,不改任何适配器或服务代码。\n- 为什么做:知识库重建期间（新一代索引在建、旧一代仍在用），检索词预览里的「命中段落数」必须只数正在用的那一代。turso 和 pgvector 现在都是这么做的，但合约套件里没有用例守着；以后谁改坏了，不会有测试变红。\n- 出错会怎样:这条用例就是为了出错时变红。消融已证明：把 turso 的计数改成读在建代，新用例两种存储都变红。\n- 要你做什么:无。\n\n## What changes\n\n`keywordCountCases` (`testing-keyword-counts.ts`) gets one case under `keywordCounts && generations`:\n\n- one source, three passages upserted under `FP_OLD`; counts read `{ passages: 3, matches: [2, 0, 1, 1, 1, 0, 1] }` over `花岗岩 大理石 出口 采石 granite marble quarry`;\n- `beginBuild(FP_NEW)`, two different passages upserted under `FP_NEW`; while the build is open the count still reads the old generation, with and without the old fingerprint on the context;\n- `completeBuild(FP_NEW)`; the count reads only the new generation `{ passages: 2, matches: [0, 1, 0, 1, 0, 1, 1] }`, and the old-only terms `花岗岩` / `出口` count 0.\n\nThe terms take both count paths: a 3-character Han term (turso trigram) and 2-character ones (`LIKE`), plus Latin.\n\n`content/docs/protocol/knowledge.mdx` (the contract-suite paragraph, flagged by Docs Drift Check) now says the count case covers the active generation for an adapter that also keeps generations.\n\n`KeywordCountCaseHarness` takes `generations`, an index-aware `ctxOf(source, index?)` and the suite's two fingerprints; `testing.ts` passes them on the one call line. No adapter edit.\n\nWho runs it: turso (`contract.test.ts`, declares generations + keywordCounts) and pgvector (`contract.live-postgres.test.ts`, on the live-PG lane). The memory adapter declares `generations` but not `keywordCounts`, so the case does not run there.\n\n## Tests\n\n- turso `pnpm test`: 8 files, 353 tests passed; the new case runs on both `:memory:` and `file:` stores.\n- service-knowledge `pnpm test`: 35 files, 950 tests passed.\n- `pnpm typecheck` (incl. `check:test-typecheck`) for service-knowledge and knowledge-turso: exit 0. eslint on both files: exit 0.\n- pgvector: NOT MEASURED here (no Postgres in this container); the live-PG lane reads it.\n\n<details><summary>Ablation</summary>\n\n`scripts/ablation-replace.mjs` on `packages/plugins/knowledge-turso/src/turso-adapter.ts` `countKeywordMatches`: `generationTable(ctx.source.name, active.generation)` → `generationTable(ctx.source.name, (building ?? active).generation)`. Contract suite `-t countKeywordMatches`: 2 failed (the new case, memory and file), 2 passed (the existing count case). First failure: `the generation being built is not counted: expected { passages: 2, … } to deeply equal { passages: 3, … }`. Restored: blob equals HEAD.\n\n</details>\n\n<details><summary>Gates</summary>\n\n`dispatch-gates.mjs --commands`: 59 derived; 58 run, all exit 0; 1 NOT MEASURED: `pnpm check:dual-build-cjs-loads` exited 3 (reads every package's dist; whole workspace not built here). `--ran`: 59 accounted. Docs commit bb224d09a3: 31 further families derived for the `.mdx`; 30 exit 0, 1 NOT MEASURED: `pnpm --filter @objectstack/spec run check:skill-examples` exited 3 (prerequisite not met in this worktree). `check-governed-merges --test` on the 3-file list: NOT governed (0 of 3 paths).\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbZMRcb5axY1bwFsKam\n\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbZMRcb5axY1bwFsKam -->\n"
+}

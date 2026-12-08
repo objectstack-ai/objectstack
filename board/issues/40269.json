@@ -1,0 +1,31 @@
+{
+  "number": 40269,
+  "kind": "issue",
+  "title": "开启签名密钥自动轮换（新旧重叠）",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T01:49:10Z",
+  "updated_at": "2026-12-08T02:15:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40269",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbWL6QGm5cN8ceKvW1D\n\n## What\n\nTurn on better-auth signing-key rotation for the `sys_jwks` keyring, so keys rotate on a schedule with an old/new overlap, as mainstream identity providers do. Follow-up of #40240 (keyring cache bound → 1 h, maintainer ruling 「1小时」 2026-12-08T00:45:52Z; rotation was put out of that card's scope in the same analysis).\n\n## Findings (fable read of better-auth 1.7.29, not yet measured)\n\n- `buildJwtPlugin` (`packages/plugins/plugin-auth/src/auth-manager-plugin-assembly.ts`) passes only `jwks: { keyPairConfig }`: `rotationInterval` is unset, so no key ever rotates. `sys-jwks.object.ts` header says keys rotate automatically — not true today.\n- better-auth has no publish-ahead: the next key is minted lazily at the first signing after the current key's `expiresAt`, and signs at once; the old key stays published in `/jwks` for `gracePeriod` (default 30 days).\n- Existing rows carry a null `expires_at` and never expire, so enabling rotation does nothing until they are backfilled.\n- Replicas may each mint a key at the boundary; harmless (all published).\n\n## Proposed (needs the maintainer's pick of values)\n\n`rotationInterval` 90 days, `gracePeriod` 30 days (default), `jwt.expirationTime` 15 min (default), plus a one-time backfill of `expires_at` on existing keys. Correct the `sys-jwks.object.ts` header.\n\nResponsibility: n/a — not a defect card"
+}

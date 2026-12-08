@@ -1,0 +1,37 @@
+{
+  "number": 40215,
+  "kind": "issue",
+  "title": "数据技能与 ADR：同步更新策略旁的所有者/共享/队列准入与 Modify All 所有者条款",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "documentation",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T20:54:11Z",
+  "updated_at": "2026-12-08T00:52:33Z",
+  "closed_at": "2026-12-08T00:50:02Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40215",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbaSL539dajVLXwGuTH\n\nFiling gate: ① (governed carrier text disagrees with shipped behaviour; `Skills-docs:` follow-up owed by PR #40143, merged `54e71e9306`) · Source: fleet (zone o2-D2, #39467/#39510)\nGrade: area:data · Task · p2 · reach: every reader of the published data skill and the authorization ADRs — they describe update RLS as \"default deny among the policies that apply\", which is no longer what the engine does beside an authored `update` policy\nDedupe: `repo:objectstack-ai/objectstack \"authored update policy\" is:issue is:open` (only #39467/#39510, now closed); `security.md default deny is:issue is:open` (none)\n\n## What happens\n\nPR #40143 (Fixes #39467, #39510) shipped two update rules:\n- beside an authored `update` policy, the sharing service's whole `allow` (owner, edit share, record queue, write depth) also admits the row, as it already did for `delete`;\n- a Modify All holder is excluded from that term and keeps an owner term (`owner_id == current_user.id`) instead; with no declared `check`, that holder's post-image is checked against floor OR authored OR owner term.\n\nThe governed texts still read the old rule:\n- `skills/objectstack-data/rules/security.md:96-104` (\"Default deny, among the policies that apply …\") — no update/delete exception;\n- `docs/adr/0066-unified-authorization-model.md:116` (precedence ③, RLS OR-combine) — no mention of the sharing `allow` term beside an authored policy;\n- ADR-0058 D4 (check stand-in) — no dated note for the Modify All owner term in the post-image check.\n\n## Expected\n\n- [ ] Skill text names the update/delete exception and the Modify All holder's owner term, in the PR's own published wording (changeset, spec JSDoc in `rls.zod.ts`, `content/docs/permissions/*`).\n- [ ] ADR-0066 and ADR-0058: a dated note each (no rewrite), citing PR #40143 and rulings 7403226966 / 7403479935 / 7403225870.\n- [ ] Skill eval cases that read this rule still pass.\n\n## Who acts\n\nTier H (`skills/**`, `docs/adr/**`): approval by os-zhuang. Zone o2-D2 dispatches. Size S, docs only."
+}

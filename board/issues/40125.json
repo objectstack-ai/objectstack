@@ -2,8 +2,8 @@
   "number": 40125,
   "kind": "issue",
   "title": "First-party create paths send only the first-write pin and can overwrite existing metadata like #39998 did",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "domain:ui",
     "finding",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T08:32:55Z",
-  "updated_at": "2026-12-07T20:10:57Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-07T22:28:40Z",
+  "closed_at": "2026-12-07T22:27:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 11,
+  "comments": 14,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40125",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## What\n\n#39998 found Studio's create overwriting already-published metadata; the fix (seat ruling D, comment 7469668834) is an additive `createOnly` save key that create callers set to declare create intent. Other first-party create paths still send only the first-write pin and so can overwrite an existing item of the same name the same way:\n\n- `ConsoleCreateAppPage`\n- `newAppDoor`\n- `datasetCreate`\n- the MCP create tool\n- possibly others (the list is from review reading, not a full census)\n\n## Source\n\nl2-review record 7475469829 on PR #40110 (#39998 PR 2) and L1-b's note on the same head. Code reading.\n\n## Work\n\n1. Census every first-party caller that creates metadata through the save path.\n2. For each, decide whether it is a create (sets `createOnly`, gets a \"name already exists\" refusal) or an intended upsert, and record the reading.\n3. Set `createOnly` on the creates; pin one refusal test per door.\n\n## Done when\n\nEvery first-party create path in the census either sends `createOnly` or carries a recorded reason it is an upsert.\n\nRelated: #39998, PR #40110."

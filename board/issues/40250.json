@@ -1,0 +1,31 @@
+{
+  "number": 40250,
+  "kind": "pull_request",
+  "title": "fix(fleet): installers read --settings=PATH and refuse unknown arguments",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T01:07:53Z",
+  "updated_at": "2026-12-08T01:31:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40250",
+  "body": "Fixes #40071\nClause-②: no\nMetadata-protocol: none\nRule-change: none\n\n## 维护者速读\n\n- 用户无感:只影响车队维护者在本机或云环境里运行的两个设置安装脚本,写错参数时不再悄悄改写个人设置文件。\n- 属于车队写入身份加固,替运行安装脚本的会话解决把临时文件参数写成等号拼法却改到真实设置的问题。\n- 出错时安装脚本会拒绝运行并说明哪个参数不认识,什么都不写;改动只在参数解析,可直接撤回。\n- 要你做的事:审阅后合并(钩子目录属于必须由你亲手落地的受管路径)。\n\n## What changes\n\nBoth user-scope settings installers parsed argv with `indexOf`, so any argument they did not know was skipped and the run fell back to `~/.claude/settings.json`. That covered `--settings=PATH` (only the spaced spelling was read) and any typo'd or unknown flag.\n\n- `.claude/hooks/install-user-scope-hooks.mjs` `parseArgv`: reads `--settings` and `--checkout` in both spellings (`--flag PATH`, `--flag=PATH`); any other argument (unknown flag, stray positional, a path flag given twice) is refused with exit 2 (`REFUSED`) before anything is written. A path flag with no value (including `--settings=`) keeps its existing exit 3 refusal.\n- `scripts/pm/install-settings-deny-roster.mjs` `parseArgv`: the same for `--settings`.\n- Exit-contract headers of both files name the new exit-2 cause. What the installers write, and what the hook guards enforce, is unchanged: parsing only, hence `Rule-change: none`.\n\n## Tests\n\nEach script's existing `--self-test` (battery floor + verdict handshake) is extended, no new harness:\n\n- `parseArgv` battery (4 -> 8 per file): `=` spelling equals spaced spelling; empty `--settings=` refused with exit 3; unknown flag, `--dry-run=1`, stray positional, repeated path flag each refused with exit 2; `--dry-run` default false.\n- New battery `the entrypoint — argv names the file written, or nothing is` (4 cases per file): the script is run as a child with `HOME` pointed at a fresh scratch directory per case, asserting exit code, that the named target exists, and that the scratch user-scope file does not.\n\nAblation (main's `parseArgv` spliced into a sibling copy of each fixed file, self-test run, copy deleted): hooks 6 of 65 cases red, deny-roster 6 of 44 red, both exit 1; the spaced-spelling control stays green in both.\n\n## Acceptance notes\n\n- Exit codes: unknown argument -> 2 as the card asks; a missing value stays at 3 (its existing behaviour, already pinned) rather than being folded into 2.\n- `--self-test` is still dispatched before `parseArgv`, so `--self-test` plus a stray argument still runs the self-test.\n- No changeset: both paths are in the non-publishing fast lane (`.claude/**`, `scripts/pm/**`), so `skip-changeset`.\n\n## Verification\n\nTwo-minute check: `bash .claude/hooks/install-user-scope-hooks.selftest.sh && node scripts/pm/install-settings-deny-roster.mjs --self-test` -> two lines starting with a check mark, exit 0.\n\n<details><summary>Before (origin/main acfff2a26) / after, scratch HOME, real runs</summary>\n\nEach run: `HOME=SCRATCH/home node SCRIPT ARG` (hooks installer also given `--checkout` the primary checkout), target dir and scratch home emptied between runs.\n\n| Script | Argument | Before | After |\n|---|---|---|---|\n| install-settings-deny-roster | `--settings=SCRATCH/target/eq.json` | exit 0, wrote `SCRATCH/home/.claude/settings.json` | exit 0, wrote `SCRATCH/target/eq.json` only |\n| install-settings-deny-roster | `--bogus-flag` | exit 0, wrote `SCRATCH/home/.claude/settings.json` | exit 2 `REFUSED — unknown argument`, nothing written |\n| install-user-scope-hooks | `--settings=SCRATCH/target/eq.json` | exit 0, wrote `SCRATCH/home/.claude/settings.json` | exit 0, wrote `SCRATCH/target/eq.json` only |\n| install-user-scope-hooks | `--bogus-flag` | exit 0, wrote `SCRATCH/home/.claude/settings.json` | exit 2 `REFUSED — unknown argument`, nothing written |\n\n</details>\n\n<details><summary>Local gates at fddd7345e</summary>\n\n- Self-tests: `bash .claude/hooks/install-user-scope-hooks.selftest.sh` exit 0 (65 cases pass); `node scripts/pm/install-settings-deny-roster.mjs --self-test` exit 0 (44 cases pass).\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 38 commands; all 38 run, all exit 0. `pnpm --filter @objectstack/lint run check:doc-formula-expressions` first exited 3 (prerequisite: unbuilt formula/lint dist, nothing measured); after `turbo run build --filter=@objectstack/formula --filter=@objectstack/lint` it exited 0.\n- `dispatch-gates --ran`: 38 derived families accounted for, 38 run, 0 NOT-MEASURED (derived from recorded exit codes).\n- `eslint --no-inline-config` on the two changed files: exit 0. Repo-wide lint, type-check lanes and the remaining CI-only families are CI's.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzfWWgrLkABDvbRjhAk\n"
+}

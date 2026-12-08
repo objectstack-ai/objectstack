@@ -14,18 +14,20 @@
     "area:build",
     "domain:server",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-warren"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T16:55:38Z",
-  "updated_at": "2026-12-07T19:41:40Z",
+  "updated_at": "2026-12-08T02:12:34Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40196",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## What\n\nPR #40164 (#40124) closes the createOnly cross-lifecycle race on Postgres: writers of one metadata name take a transaction-scoped advisory lock. L1-b's ACCEPT (7484561047) names two gaps it leaves open. Neither has been measured.\n\n1. **MySQL.** MySQL has no transaction-scoped named lock (`GET_LOCK` is session-scoped), and the overlay fallback index there is not unique. So on MySQL the race #40124 reproduced on Postgres stays open. This matters only if MySQL is a supported production store for metadata; first settle whether it is.\n2. **Deadlock across names.** Two overlapping publishes that each lock several names, taking them in different orders, can deadlock. Postgres aborts one with `40P01`. That fails the publish rather than hanging, but the user sees a failed publish with no retry.\n\n## Likely shape\n\n1. Record whether MySQL is a supported metadata store. If it is, use a unique key spanning both lifecycles, or a session lock released in `finally`. If it is not, write that down where the lock is taken.\n2. Take a multi-name publish's locks in one sorted order, so overlapping publishes queue instead of deadlocking. Alternatively, retry once on `40P01`.\n\n## Done when\n\n- Item 1: a test that interleaves two writers on MySQL is refused by the store, or a recorded reading that MySQL is not a supported metadata store.\n- Item 2: a test with two overlapping multi-name publishes in opposite orders on Postgres, where both succeed or one is refused cleanly, with no `40P01`.\n\nRelated: #39998, #40124, PR #40164. Dedupe words: mysql, createOnly, GET_LOCK, advisory lock, 40P01."

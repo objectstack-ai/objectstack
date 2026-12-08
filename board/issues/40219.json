@@ -1,0 +1,37 @@
+{
+  "number": 40219,
+  "kind": "pull_request",
+  "title": "refactor(plugin-approvals): move the action-link page declarations and actor helpers out of approval-service.ts",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-07T21:08:56Z",
+  "updated_at": "2026-12-08T00:55:41Z",
+  "closed_at": "2026-12-08T00:55:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T00:55:39Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40219",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-justin\"} -->\n_Requested by **Justin** · [project thread](https://claude.ai/code/project/chan_01XbJKNqXnfaWXKXjRwr6PxY?thread=cmsg_01XbJKNqXnfaWXKXjRwr6PxYAYBKhcKJpsKLrRu8LCodqv)_\n\nPart of #38665 (step 0a-3a: pre-class declarations; the class is untouched. The approver-directory refusals, 0a-3b, and every later step stay on the card.)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，审批服务内部代码整理，行为不变。\n- 为什么做：审批服务拆分系列的一步，把审批链接页面和\"谁在操作\"的判断挪到独立小文件，让大文件继续变小。\n- 出错会怎样：审批链接页面或撤回、催办等提交人判断可能出错；整包测试全过，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nMove-only, under ruling 7310432861 on #38665. Two new leaf modules beside the service; neither imports `../approval-service.ts`.\n\n| Moved declaration | From `approval-service.ts` | To |\n|---|---|---|\n| `ACTION_TOKEN_TTL_MS` (exported) | prelude | `approval-service/action-page.ts` |\n| `ACTION_PAGE_PATH` | prelude | `approval-service/action-page.ts` |\n| `actionPageResponse` | prelude | `approval-service/action-page.ts` |\n| `ActionTokenOutcome` (exported type) | prelude | `approval-service/action-page.ts` |\n| `rejectReasonIssues` | prelude | `approval-service/action-page.ts` |\n| `actionRedemptionPage` (exported) | prelude | `approval-service/action-page.ts` |\n| `actingUserId`, `impersonatorOf`, `delegationMembersOf`, `recordedActor`, `actsAsSubmitter`, `overrideApprovesOwnRequest`, `slotsName` | prelude | `approval-service/actors.ts` |\n\n- `approval-service.ts` re-exports the three names it exported (`ACTION_TOKEN_TTL_MS`, `actionRedemptionPage`, `ActionTokenOutcome`), so the package's public names, values and types are unchanged; no new package export. It imports the rest. Its now-unused `validateActionParams` import is dropped. 14,631 -> 14,465 lines.\n- Net growth past a pure move, per file: `action-page.ts` +11 (header comment, three imports, blank lines), `actors.ts` +9 (header comment, two imports); the moved bodies are verbatim except `export` added to the declarations that were file-local.\n- **Not moved, deliberately: `SYSTEM_CTX`.** Moving it dropped the tenant-audit census for this package from 50 sites read as \"threading a decidably elevated (`isSystem`) context\" to 6: the census reads the constant's declaration in the same file. It stays in `approval-service.ts`, beside the class that uses it, and the census is unchanged.\n- `text-field-html-outlets.pin.test.ts`: the new `approval-service/action-page.ts` touches HTML (it wraps a page in a `text/html` Response), so it is registered in `NOT_OUTLETS`; the `approval-service.ts` row's reason is updated to what that file still does (hands the rendered page to the new module). No value is rendered by either.\n\n## Tests\n\n- New `approval-service-prelude-actors.test.ts` (12 cases): drives each moved helper through its new module (action page: status and content type of the response, reject-reason refusal for missing/blank/non-string, decided -> 200 result page, dead link -> 200 result page, reject with no reason -> 400 confirm page carrying the token and the refusal; actors: session user id only, impersonator trimming, delegation rebuild, submitter-less request is no one's, override own-request, slot address matching with email case folding) and pins that `approval-service.ts` still exports the same values.\n- Package suite at head 168594e98: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2` -> Test Files 151 passed (151), Tests 2511 passed (2511).\n- Move only: no tested behaviour changed, so no ablation is owed.\n\n## Acceptance notes\n\n- The moved docblocks keep their `{@link ApprovalService.…}` / `{@link SYSTEM_CTX}` / `{@link SLA_ACTOR_ID}` references verbatim; in the new modules those names are not in scope, so the links no longer resolve in an IDE (no gate reads them). Same situation as the earlier steps of this series.\n- `docs/qa/platform-checklist/areas/approvals.json` prose mentions `ACTION_TOKEN_TTL_MS ... (approval-service.ts)`; still true through the re-export, untouched. `check-platform-checklist --changed-from origin/main`: 20 anchors judged, 0 lost.\n\n## Verification\n\nRead first, by risk: `approval-service.ts` import and re-export block (the three re-exported names); `approval-service/action-page.ts`; `text-field-html-outlets.pin.test.ts` rows.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/approval-service-prelude-actors.test.ts` -> `Tests  12 passed (12)` (run at head 168594e98).\n\n<details><summary>Local gates at head 168594e98</summary>\n\n- Dependency closure `pnpm turbo run build --filter='@objectstack/plugin-approvals^...' --concurrency=2`: 40/40, exit 0.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0 (check:test-typecheck OK).\n- `eslint --no-inline-config` on the touched sources and tests: exit 0.\n- `node scripts/pm/dispatch-gates.mjs --ran`: \"Run reconciliation — 77 derived, 77 run, 0 NOT-MEASURED, 0 UNRUN.\" Every line exit 0. `check-plugin-teardown-shape --self-test` needed its pinned fixture commit fetched first (shallow clone).\n- `check-platform-checklist --changed-from origin/main`: OK, 20 anchors, 0 lost.\n\n</details>\n\nLine budget: 559 changed lines (+373 / -186) across 6 files, under 3,000.\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYnu8pxC2sQHEwHYXN5 -->\n"
+}

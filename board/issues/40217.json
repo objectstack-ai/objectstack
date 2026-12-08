@@ -1,0 +1,32 @@
+{
+  "number": 40217,
+  "kind": "issue",
+  "title": "Modify All 持有者能否把非本人创建的自有记录转给他人（无 check 的更新策略）",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3",
+    "question"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-07T20:56:03Z",
+  "updated_at": "2026-12-07T21:15:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40217",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbaSL539dajVLXwGuTH\n\nFiling gate: ① (boundary named in PR #40143's body: post-image owner term; ADR-0058 D4 read literally) · Source: fleet (zone o2-D2, L2 finding F6)\nGrade: area:data · Question · p3 · reach: a Modify All holder who owns a row they did not create, on an object with an authored `update` policy and no declared `check`, cannot reassign it to another owner unless the new row matches the policy; a plain owner can\nDedupe: `repo:objectstack-ai/objectstack \"modify all\" transfer owner update policy is:issue is:open` (none)\n\n## What happens\n\nWith no declared `check`, a Modify All holder's update is post-image-checked against floor OR authored OR owner term (`owner_id == current_user.id`). Changing `owner_id` to someone else drops the owner term, so unless the holder created the row (floor) or the new row matches the authored policy, the transfer is refused. A plain owner, admitted by the whole sharing `allow`, has no stand-in check and can transfer. PR #40143 kept this on purpose (ADR-0058 D4 read literally for the holder's composition, by id and by filter alike).\n\n## Expected\n\n- [ ] Decide whether a Modify All holder's transfer-away should be admitted like a plain owner's (maintainer call; present both readings with a measured example).\n- [ ] If yes: the post-image composition for the holder admits an owner change from a row they owned; pins by id and by filter. If no: name it in the guides beside the Modify All exception.\n\n## Who acts\n\nZone o2-D2 files the decision first. Size S once ruled."
+}

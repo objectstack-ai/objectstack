@@ -1,7 +1,7 @@
 {
   "number": 39935,
   "kind": "issue",
-  "title": "[PM seat] qa@os-warren — 🟢 os-warren · 由 os-warren 账户的项目负责 · verification seat (qa charter)",
+  "title": "[PM seat] qa@os-warren — ⏳ vacant · os-warren clocked out 2026-12-08",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -19,12 +19,12 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-06T14:14:28Z",
-  "updated_at": "2026-12-06T14:17:12Z",
+  "updated_at": "2026-12-08T00:58:07Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
   "comments": 0,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39935",
-  "body": "qa@os-warren · os-warren · session_01JQwxbWSNRtzgWhNa6of6uN\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/qa.md` and the `checklist-test` skill §4–§6 (⛔ not copied here). This account's **verification seat** is two posts, one per charter (#34632 D6-A: one seat, two charters): #39934 (`eval`) and this post (`qa`), held by one session. No `domain:*` label, no `pm:queue`.\n\n## Current PM — 🟢 os-warren\n\n- **Seated:** `os-warren` · `session_01JQwxbWSNRtzgWhNa6of6uN` · 2026-12-06T14:16Z, on the maintainer's summons in this account's project (「开一个 qa 和 eval 座位」, 2026-12-06T14:10Z). Effort `medium` (execution-duties.md 定档); verdict work goes to isolated `high` sub-agents.\n- **Patrol:** `trig_01CZLiShPYZnUYAvx8KhZzsk` · `15 */4 * * *` (self-bound, shared by both charters; 待命期兜底 per execution-duties.md 收集节②).\n- **Mailbox:** none of its own (this session can push one branch only): knock on #39936 with `To: qa@os-warren`, or on this post (read at the next patrol).\n- Posture and ledger live in this account's project; this stub keeps what other accounts read.\n\n## Hand-over ledger (pointers)\n\n- Previous holder of this lane on another account: `qa@os-elon-musk` (#32023, clocked out 2026-12-06T13:58Z). Its owed list (next-tag `smoke:npm`, #38907 test 2 RC run, weekly round due from 2026-12-11) stays unclaimed until this seat claims through its project; ⛔ no claim by this stub.\n- Live evals that spend API or hit the hosted test environment run on the maintainer's word (this account's standing rule); the seat prepares and records them.\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no PR.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes.\n"
+  "body": "qa@os-warren · os-warren · session_01JQwxbWSNRtzgWhNa6of6uN\n\n⚠️ **Seat stub.** Job description: `lanes/qa.md` and the `checklist-test` skill §4–§6 (⛔ not copied here). This account's verification seat is two posts, one per charter: this post (`qa`) and #39934 (`eval`).\n\n## Current PM — ⏳ vacant\n\n- **Signed off:** `os-warren` · `session_01JQwxbWSNRtzgWhNa6of6uN` · 2026-12-08T00:57Z, on the maintainer's word in this account's project, 「qa eval 座位可以下班了」 (2026-12-08T00:51Z). `check-handover.mjs` exit 0.\n- **Patrol:** deleted (`trig_01CZLiShPYZnUYAvx8KhZzsk`). **Mailbox:** PR #39936 closed (head `claude/project-thread-rgc6sc` left for a person to delete).\n- **Re-seating on this account:** read this post first.\n\n## Hand-over ledger (pointers)\n\n- **Claims held:** none; every taken item carries a `Release:` comment. This seat writes no code and holds no PR.\n- **Owed, unclaimed, for the next holder:**\n  - On the next tag after `19.0.0-next.5`: `smoke:npm` in the shape of #39808 (re-judge #39810) and #38907 test 1 in the shape of #39809.\n  - #38907 test 2 (release-candidate full Tier 1) on the RC.\n- **Records filed this tenure:** #40169 (`priority:P0` on main `5219f448`, 22 PASS / 2 PARTIAL, closed). Findings filed: #40170, #40171. Gaps and checklist-text notes parked on anchor #39828.\n\n## Hot-file serial queue\n\n- None.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes.\n"
 }

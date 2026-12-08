@@ -1,0 +1,33 @@
+{
+  "number": 40263,
+  "kind": "issue",
+  "title": "create-objectstack: the blank template's app is named Main (主应用) — it is the platform's Starter and must read 起步应用 / Starter in every locale",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T01:36:59Z",
+  "updated_at": "2026-12-08T01:54:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40263",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer-directed** · Source: maintainer walkthrough of a locally scaffolded project before the next release, desktop session 2026-12-08: 「而且这个不是叫起步应用例子吗？怎么会叫主应用？」, then 「这几个都是 p1，立卡让 warren 立刻派发」.\nDedupe: objectstack `blank_main_app` 3 hits (#32212, #32295, #38590 — all closed, none about the name); `main app Starter scaffold` 5 hits (#36945 made the template the Starter's content, #38456 / #39323 its locale bundles — closed, none renames the app).\n\nGrading: `priority:p1` (maintainer) · `area:ux` · Bug · every developer who runs `npm create objectstack` sees it on first Console visit.\n\n## Problem\nSince #36945 the blank template ships the same companies, contacts and help articles as the platform's Starter app (`examples/app-starter`), and its own comments say \"The menu is the platform's Starter app's\". But the app is declared `name: 'blank_main_app'`, `label: 'Main'`, and the 11 translation bundles translate that word: 主应用, Haupt-App, Principal, الرئيسية …\n\n- `packages/create-objectstack/src/templates/blank/src/apps/main.app.ts:21-22`\n- `packages/create-objectstack/src/templates/blank/src/translations/*.translation.ts` (`apps.blank_main_app.label`)\n- The Starter calls the same app 起步应用: `examples/app-starter/src/translations/zh-Hans.translation.ts:108` (`biz_app`), and that is the name a hosted environment shows for it.\n\nSo one app has two names: 起步应用 on a cloud environment, 主应用 on the Workbench home (\"主应用\" tile) and app switcher of a local project. Measured on a fresh scaffold from the packed 19.0.0-next.5 tarballs (`scripts/publish-smoke.sh` pack mode, objectstack `36e2766b5c`).\n\n## Scope\n- The blank template's app label reads the Starter's label in every shipped locale (en `Starter`, zh-Hans `起步应用`, and the Starter's own wording in the other nine), and its description matches the Starter's.\n- The app's machine name follows (e.g. `<namespace>_starter_app` through the template's identity rewrite), and so does the file name if the template keeps one file per app; `os init` (`packages/cli/src/commands/init.ts`) emits the same.\n- The scaffold summary, README and AGENTS.md text that name the app follow.\n\n## Acceptance criteria\n- [ ] A fresh `npm create objectstack` project shows 起步应用 (zh-Hans) / Starter (en) on the Workbench home tile and app switcher; no locale bundle of the template contains the Main wording.\n- [ ] The template's app label and description equal `examples/app-starter`'s in every locale both ship, pinned by a test so the two cannot drift again.\n- [ ] `scripts/create-scaffold-smoke.sh` and `scripts/publish-smoke.sh` stay green."
+}

@@ -1,0 +1,36 @@
+{
+  "number": 40246,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a row-table on a record page reads again after its own api row action",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T01:01:00Z",
+  "updated_at": "2026-12-08T01:59:34Z",
+  "closed_at": "2026-12-08T01:59:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T01:59:32Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40246",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ88wR6d5NpPsrkTesaGWK4Ty)_\n\nFixes #40232\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 记录页上的行表格（首个是云控制台环境记录的「应用」页签），行操作成功后会自动重新读取，被卸载的应用行和数量当场消失，不用再刷新页面。\n- 操作失败或被拒时不重新读取，表格保持原样，只提示服务器给的原因；声明了 `refreshAfter: false` 的操作也不重新读取，与普通页面一致。\n- 不加任何新的配置键；是 cloud#5543「从应用页签卸载应用」的收尾。\n\n## What changes\n- `RecordDetailView` builds its own `ActionProvider`, so the re-read the `row-table` row-action contract promises (#40180, the `rowTableActions.tsx` module header) reached no scope on a record page: only `PageView` hosted an `ElementApiRereadScope`.\n- The record page now makes one re-read signal per mount (`useState(createElementApiReread)`), mounts `ElementApiRereadScope` just inside its `ActionProvider`, and wraps its registered `api` handler with the new `withElementApiRereadOnSuccess` (`ui/packages/app-shell/src/utils/elementApiRereadAfterAction.ts`): a result with `success: true` asks the scope to read again unless the action opts out with `refreshAfter: false` (the gate the console runtime's `refresh()` keeps on a page route); a refusal, a failed request or a thrown handler asks nothing. The `newTabUrl` fast path stays outside the wrapper (it sends no request).\n- Nested: a record page drawn inside a `PageView` (or any outer scope) shadows the outer scope, and its own `ActionProvider` shadows the page's runtime, so an action run on the record page asks only the record page's readers, once. The new test pins that the outer signal is never asked.\n- `RowTableRowActionSchema` is untouched: no new keys.\n- Follow-up note (not this card): `flow` and `script` successes on a record page still re-read nothing, while a page route re-reads after them through the runtime's `refresh()`. Row actions are `url` / `api` only, so this card is unaffected.\n\n## Why\nA row-table on a record page kept a row its own `api` row action had just removed (cloud#5543's uninstall on the `sys_environment` apps tab) until reload, and the strict row-action schema gives a product no metadata workaround.\n\n## Verification\n- New `ui/packages/app-shell/src/views/RecordDetailView.rowTableReread-40232.test.tsx`: the real `RecordDetailView` (real `ActionProvider`, real `api` handler) with a real `stat` count and a real `row-table` drawn through the real `SchemaRenderer` as its page body, each on its own `api` binding; only `authFetch`, the bindings' `apiFetch` and toasts are stubbed. Success: both bindings read twice, the removed row goes and the count drops 2 → 1. Refusal (409): each binding reads once, row stays. `refreshAfter: false` success through the page's api handler: each binding reads once. Inside an outer `ElementApiRereadScope`: both bindings read twice, outer generation stays 0. 4/4 pass.\n- Ablations: with `RecordDetailView.tsx` reverted to `origin/main`, the success and nested cases go red (2 failed | 2 passed); with the `refreshAfter` gate removed from the wrapper, the opt-out case goes red (1 failed | 3 passed).\n- `pnpm --dir ui exec vitest run packages/app-shell/src/views/RecordDetailView packages/app-shell/src/console/blocks/__tests__/rowTable packages/app-shell/src/__tests__/product-neutral-renderer.ratchet.test.ts packages/app-shell/src/views/PageView` → 110 files, 1001 tests pass (includes the ADR-0060 product-neutral ratchet).\n- `@object-ui/app-shell` `tsc --noEmit` and `tsc -p tsconfig.test.json` → exit 0 (re-run at head d671865f). ESLint on the touched files → 0 errors (pre-existing warnings only).\n- Round 2 (L1 7501455110: S1, N2, N3) at head d671865f; origin/main's 10 newer commits touch none of these files, so no merge.\n- `node scripts/pm/dispatch-gates.mjs --ran` → 39 derived, 37 run (all exit 0), 2 NOT-MEASURED left to CI: `pnpm --dir ui exec vitest run scripts/` (>9 min / 8 GB here) and `pnpm check:query-options-erasure` (ratchet pass over the 280 s foreground cap; its self-test passed).\n- Not run: a live console run on a record page with a row-table (needs an authored record page with an api row action on a built stack). The cloud#5543 apps tab is the place to see it after the next pin move.\n\n## Human Minimum\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbYgSpfqpsGiXASKDbp\n\n<!-- signed: repo:cloud@os-warren · os-warren · session_01JQwxbW36TXLwwAEByLUJLJ -->\n"
+}

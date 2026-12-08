@@ -1,0 +1,33 @@
+{
+  "number": 40247,
+  "kind": "issue",
+  "title": "起步应用进开始向导：首方发布带上 start_wizard_order = 1",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:cloud",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T01:02:23Z",
+  "updated_at": "2026-12-08T02:19:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40247",
+  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling gate: **② feature slice of a ruled epic** · Source: zone o2-W via the coordinator (2026-12-08 01:01Z), on the maintainer's ruling 2026-12-08 00:56Z that the platform Starter is the start wizard's first scenario.\nReader: the start wizard (#39874) and anyone checking why its scenario list is empty.\nDedupe: objectstack + cloud open issues for `start_wizard_order`, `start wizard starter`: 0 hits besides the epic #39871 and the wizard card #39874.\nGrade: p1 (the wizard #39874 is p1; without this its list is empty). The wizard does not wait on this card.\n\nRefs #39874 · Parent #39871 · cloud half shipped in objectstack-ai/cloud#5479\n\n## 维护者速读\n- **问题**：云端已经有「开始向导场景清单」（cloud#5479），但它只列 `sys_package.start_wizard_order` 有值的首方应用，而现在没有任何发布会写这个值，清单是空的。\n- **做法**：起步应用（`com.example.starter`）的首方发布脚本在建包请求里加 `start_wizard_order: 1`，然后在 staging 重跑一次发布。\n- **生产**：生产发布（`publish-starter-production.yml`）由维护者确认后自己跑，本卡不碰生产。\n\n## What exists\n- `scripts/ci/publish-starter-marketplace.mjs` upserts `com.example.starter` with `visibility: marketplace`, `is_starter: true`, no owner (first-party). It sends no `start_wizard_order`.\n- Cloud's publish door honours `start_wizard_order` (1–999, `null` clears) only on a first-party service-mode publish (`packages/service-cloud/src/routes/package-publish.ts`, cloud main f204f8dad). `GET /api/v1/marketplace/start-scenarios` lists a row when the flag is set, it is first-party, its latest approved release installs unmanaged on hosted, and it ships seed data. The starter declares `installModes: ['managed','unmanaged']` and `data: StarterSeedData`, so the flag is the only missing piece.\n\n## What to change\n1. Send `start_wizard_order: 1` on the package upsert. Extend the script's self-test and dry-run checks that assert the first-party body.\n2. Update the script header (what it writes, and who reads it).\n3. After merge, dispatch `publish-starter-staging.yml` (dry_run false) once. Record on this card whether `GET https://cloud.objectos.app/api/v1/marketplace/start-scenarios` lists the Starter. A 409 on the version is fine: the upsert still writes the flag.\n\n## Acceptance\n- [ ] The self-test passes and the dry run prints `\"start_wizard_order\": 1` in the package body.\n- [ ] On staging, start-scenarios lists `com.example.starter` with order 1.\n- [ ] Production is not run. The production run goes to the maintainer.\n\n## Out of scope\n- Production data writes, other scenarios (项目管理 #39875 gets its own order when it publishes), and the wizard UI."
+}

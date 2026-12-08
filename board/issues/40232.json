@@ -1,0 +1,36 @@
+{
+  "number": 40232,
+  "kind": "issue",
+  "title": "记录页上的行表格在行动作成功后不刷新（只有 PageView 承载 ElementApiRereadScope）",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:cloud",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T00:10:10Z",
+  "updated_at": "2026-12-08T02:00:33Z",
+  "closed_at": "2026-12-08T01:59:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40232",
+  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbW36TXLwwAEByLUJLJ\n\nFiling gate: **scope split from a card in flight** · Source: cloud#5543 card thread (zone rc-5533, PR objectstack-ai/cloud#5571)\nDedupe: objectstack `ElementApiRereadScope`, `row-table re-read`, `rowActions refresh`. The only hit is #31891, which is closed. No open card covers a record page's row-table re-reading after a row action.\nTopic: objectstack-ai/cloud#5533\n\nRefs objectstack-ai/cloud#5543\n\n## Problem\nA row-table on a **record page** keeps showing a row after that row's `api` action succeeds. The row disappears only when the page is reloaded.\n\nThe row-table row actions contract (#40180, PR #40191) promises that the table re-reads after a successful `api` row action (`ui/packages/app-shell/src/console/blocks/rowTableActions.tsx:22-24`). At 01503f8971, however, `ElementApiRereadScope` is hosted only in `PageView.tsx:530`, and the record page hosts none. On a record page the re-read request therefore reaches no scope. `RowTableRowActionSchema` is strict and has no refresh or onSuccess key, so a product cannot work around this from its metadata.\n\nSeen on Cloud's 应用 tab (the `sys_environment` record page). After 卸载 succeeds the app row and its count stay until reload (cloud#5543). The same applies to any row-table placed on a record page.\n\n## Acceptance criteria\n- [ ] After a successful `api` row action, a row-table on a record page re-reads its rows and its count without a reload, as it does on a page route.\n- [ ] A failed or refused action re-reads nothing.\n- [ ] A test covers a row-table inside the record page host, not only inside PageView.\n\n## Out of scope\n- New row-action keys (refresh, onSuccess)."
+}

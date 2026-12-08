@@ -1,0 +1,37 @@
+{
+  "number": 40252,
+  "kind": "pull_request",
+  "title": "perf(plugin-sharing): read queue assignment rules beside the sitting reads (#40241)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T01:12:10Z",
+  "updated_at": "2026-12-08T02:10:43Z",
+  "closed_at": "2026-12-08T02:10:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-08T02:10:40Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40252",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8JdgzS7eXrUHpsPXuiD1Ajh)_\n\nPart of #40241\n\nThis PR leaves the card open: its acceptance also needs the hosted reading (same tenant, route and method as 7500404111) and, for the hosted per-query latency, the repo:cloud card beside cloud#5508 (card step 3). Both belong to whoever holds the hosted half.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：有「队列」的组织打开控制台时，`me/permissions` 少一轮数据库往返（本地真实内核、每次读 50 ms：432 ms → 383 ms）。没有队列的组织不变。\n- 为什么做：#39929 之后控制台外框卡在 `me/permissions`；本卡先数轮数（报告 7501337923），这是本仓里唯一不改权限语义的削减。\n- 出错会怎样：回答的对象集合不变；最坏是多一次 `limit 1` 读。可直接撤回。\n- 要你做什么：无。其余大头（托管存储每次读的延迟、或把队列信息移出首屏）见下方「未做」。\n\n## What changes\n- `OwnershipQueueService.objectsUsingQueues` (plugin-sharing) used to read the organization's `sys_assignment_rule` rows first and only then start the \"is a record sitting in a queue\" `limit 1` reads, in batches of 8. The rule read now runs beside the sitting batches.\n- `routedObjects` is split into `declaredRoutedObjects` (registry + activation ledger, unchanged) and `authoredRoutedObjects` (the organization's rows, unchanged). Declared routed objects are still exempt from a sitting read, as the existing pin requires; an object routed only by an organization's own row is now also read once (a `limit 1` read that can scan an unindexed `queue` column), which changes nothing in the union. Up to one round fewer: none when every candidate is exempted by a declared rule. The bound of 8 sitting reads per batch is kept; the first round now holds those 8 plus the one rule read.\n- Not an authorization path: `objectsUsingQueues` discloses which readable objects can show the \"in a queue\" filter; the `/auth/me/permissions` narrowing to readable objects is untouched. No caching added or changed.\n\n## Measurement (step 1, report 7501337923 on #40241)\nReal kernel (ObjectQL, sqlite-wasm, Hono, platform objects, auth, security, sharing, REST, dispatcher), seeded admin signed in, warm `GET /api/v1/auth/me/permissions`, every driver verb delayed 0 / 50 ms, a round opens when a call starts with none in flight. Scratch test, not committed.\n\n| Case | Before | After |\n|---|---|---|\n| Organization without a queue | 9 calls, 4 rounds, 214-221 ms @50 | unchanged |\n| Organization with a queue, 20 queue objects | 30 calls, 8 rounds, 432 ms @50 | 30 calls, 383 ms @50 (rule read inside the first batch) |\n\nR1-R3 are the shared session/grant prelude (same as get-session, #39930); the handler's own reads are `sys_queue` (`hasAnyQueue`), then for a queue organization the rule read and ceil(N/8) sitting batches.\n\n## Not done here (needs a decision, listed in the report)\n1. Raising the sitting-read bound of 8 (pool protection, deliberate).\n2. Moving `hasAnyQueue` / `objectsUsingQueues` off `/auth/me/permissions` to a lazily read endpoint (takes every queue round off the boot path; changes the served contract).\n3. Starting the `sys_queue` read beside the prelude's grant wave (needs the organization id before `resolveAuthzContext` returns).\n4 rounds cannot explain hosted 1.6-3.1 s; the rest is hosted per-query latency or a queue organization with many objects: a hosted fact (does huayan's organization have a queue) decides which.\n\n## Tests\n- `src/ownership-queue.test.ts` › `[#40241] store rounds` (3 cases): the rule read joins the first sitting batch (1 round, same answer); 20 objects stay ≤ 3 rounds with the rule read in round 1; a declared rule still exempts its object. Red on main (2 of 3 fail), green on this head.\n- `pnpm --filter @objectstack/plugin-sharing test` :: exit 0 (91 files, 1964 passed, 11 skipped); `typecheck` :: exit 0.\n- Derived gates run locally (all exit 0): check-adr-0087-registration, check-changeset-no-major, check-empty-changeset, check-issue-citations, check-comment-mask-adoption, check-comment-mask-corpus, check-tenant-audit-census, check-temporal-live-filter, check-plugin-teardown-shape, docs-audit check-affected-docs / check-drift-comment, check-closing-keyword-parity. Every other family: CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbZz51BW8SCKggqZhr6\n\n<!-- signed: repo:objectstack@os-warren · os-warren · session_01JQwxbZz51BW8SCKggqZhr6 -->\n"
+}

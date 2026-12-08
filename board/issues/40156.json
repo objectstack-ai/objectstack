@@ -14,18 +14,20 @@
     "area:ux",
     "domain:ui",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-warren"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T12:25:47Z",
-  "updated_at": "2026-12-07T12:34:40Z",
+  "updated_at": "2026-12-08T02:13:16Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40156",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPqHQJLNEWxkgJNhYn\n\n## 维护者速读\n- 一个界面单测有时序竞争：对象名称还没读回来就去检查带本地化的标记，偶尔变红，拖慢合并。\n- 修法已在一个被关闭的 PR 里验证过，只改测试的等待条件，期望值不变。\n\nParent: objectstack-ai/objectstack#39925 (found on #39937's PR #40076, closed unmerged by the maintainer's ruling, so the fix never reached main)\n\n## Reading\n`ui/packages/app-shell/src/views/widget-ref-cells/__tests__/recipientObjectAccess-39419.test.tsx` turned `Test UI (13/16)` red on PR #40076's CI before commit `16280c06`. The test asserts the localized mark while the object label, a separate read, may still be pending. Commit `16280c06` on PR #40076 (L1 delta ACCEPT 7472772882, item 4: \"a race fix, not a mask: the expected string is unchanged\") made the test wait for the object label first. PR #40076 was closed unmerged (7481703598), so the race is still on main.\n\n## Possible change (not ruled)\nPort `16280c06`'s test-only change: wait for the object label before reading the mark. No product code changes.\n\n## Re-check\n`git grep -n \"localized\\|findByText\\|waitFor\" origin/main -- ui/packages/app-shell/src/views/widget-ref-cells/__tests__/recipientObjectAccess-39419.test.tsx`"

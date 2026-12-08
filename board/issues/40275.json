@@ -1,0 +1,32 @@
+{
+  "number": 40275,
+  "kind": "pull_request",
+  "title": "fix(console): the record reader no longer freezes on a body with a large table",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T02:04:38Z",
+  "updated_at": "2026-12-08T02:05:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40275",
+  "body": "Fixes #40273\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在 AI 对话里点「依据」原文、从侧边看正文时，正文是大表格的记录不再卡住几秒。\n- 为什么做：实测一份近 7000 个单元格的正文，每次点击页面卡死 3.4–3.9 秒。\n- 出错会怎样：只影响侧边正文的定位和高亮，不碰数据，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- `textBlocksOf` (`recordReader.ts`) and the same filter in `CitedAnswer` kept the innermost text blocks by comparing every block with every other one. Each block is now asked only about its own subtree (`!el.querySelector(BLOCK_SELECTOR)`). The same blocks are found.\n- The reader's body is a memoized component, so a click on another passage of the same body moves the mark and draws nothing again. The marks are set on the DOM by the existing effect, which clears the old ones first.\n\n## Measured\n\nChromium, live instance, a body with 6,974 cells and 7,396 text blocks, four cited passages of it.\n\n| click | before | after |\n|---|---|---|\n| first passage | 3.9 s until marked | 0.7 s (drawing the table) |\n| another passage of the same body | 3.9 s blocked | no long task |\n\nThe two filters were also compared on 3,000 random DOM trees with both selectors: no difference.\n\n## Tests\n\n- New `recordReader.locateQuote-40273.test.tsx`: the innermost block is marked; every cell of a quoted row is marked; no block is compared with another.\n- `packages/app-shell/src/console/ai`: 310 passed. `ChatbotEnhanced.recordCitations-37365.test.tsx`: passed.\n\nNot covered by a test: that the body is not drawn again (measured in the browser only).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

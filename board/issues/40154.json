@@ -2,7 +2,7 @@
   "number": 40154,
   "kind": "pull_request",
   "title": "chore(build): build sweep, week of 2026-12-01: --yes docs, an inventory reason, field-group-empty over extension fields, an explain text",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -23,10 +23,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-07T12:09:08Z",
-  "updated_at": "2026-12-07T19:18:29Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-08T00:48:08Z",
+  "closed_at": "2026-12-08T00:48:06Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-08T00:48:06Z",
   "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40154",

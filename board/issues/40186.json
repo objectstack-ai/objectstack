@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-07T15:20:32Z",
-  "updated_at": "2026-12-07T17:58:41Z",
+  "updated_at": "2026-12-08T01:55:17Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40186",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2Ad9cC79Kxy2KTifZNg\n\nFiling gate: ③ maintainer-directed. Source: the maintainer bob in this seat's project, verbatim: 「你叫复制流程或者另存为我能理解，为什么叫 新建相似」, 「对啊，为什么不用大家通用的名字」 and 「同意，每一种语言都考虑一下。」 (2026-12-07). Copy only: no behaviour, door, route, key name or contract changes.\n\n## 维护者速读\n- 是什么：Studio 里给流程和权限集「复制一份新的再改」的操作，现在中文叫「新建类似」、英文叫 \"New similar\"，用户看不懂。改成大家通用的叫法：中文「另存为新流程 / 另存为新权限集」，英文 \"Save as new\"（对话框标题 \"Save as new flow\" / \"Save as new permission set\"），其它语言用各自主流软件的通用说法。\n- 范围：界面文案、服务端拒绝提示里点名这个操作的句子（含日、韩、西等多语言版本）、以及 content/docs 里的说明。只改文字，功能不变。\n- 要你做什么：无（ADR-0146 D4 的命名说明另开一个受管 PR 补一条注记，届时请你批）。\n\n## Work\n1. **UI labels** — `ui/packages/i18n/src/namespaces/studio/en.ts` and `zh.ts`: every string that names the action (`perm.clone.action`, `perm.clone.dialogTitle`, `engine.studio.auto.newSimilar.action` / `.title`, and the hints, refusals and landing lines that mention it). Key names stay.\n2. **Server sentences that name the action** — e.g. `packages/plugins/plugin-security/src/packaged-permission-set-lock.ts` (its en/zh/ja/ko/es/… refusal sentences, which today leave \"New similar\" untranslated) and `packages/metadata-protocol/src/protocol-packaged-base-refusal.ts` (\"new similar\" in the remedy). Each locale names the action by that language's common \"Save as new\" wording.\n3. **Docs** — `content/docs/**` pages that name the action (not `content/docs/releases/**`).\n4. **ADR-0146 D4 naming note** — a dated add-only note that the action's user-facing name is now \"Save as new\"; governed, its own PR after items 1–3.\n\n## Done when\nNo user-facing string in any locale names the action \"New similar\" / 新建类似; tests that pin those strings follow; item 4 lands as its own governed PR."

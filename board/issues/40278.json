@@ -1,0 +1,31 @@
+{
+  "number": 40278,
+  "kind": "pull_request",
+  "title": "test(app-shell): wait for the object label before reading the share mark",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T02:12:34Z",
+  "updated_at": "2026-12-08T02:13:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40278",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8PD6FQGsgVrpwdo6PdrWYKc)_\n\nFixes #40156\n\n## What\n\nTest-only. `recipientObjectAccess-39419.test.tsx` read the share mark's object label as soon as the mark appeared. The mark draws on the access-explain door's answer; the object's label is a second, independent read (the metadata object list), so under load a case could read the mark while it still named the api name.\n\nPorts `16280c06` from the closed PR #40076 (L1 delta ACCEPT 7472772882, item 4) and applies the same wait to the two other cases that read the label (the first share-list case's `title`, and the sharing-rule page case). Every expected string is unchanged; no product code.\n\n## Evidence (race before / after)\n\n- Delayed object-label mock (`ensureType` held 60 ms, local only, not committed): origin/main **3 failed / 14** (the zh case plus the two other label reads); this head **14 / 14**.\n- This head under a 4-core busy-loop load: **20 / 20** runs green.\n\n## Ran\n\n```\npnpm --dir ui exec vitest run packages/app-shell/src/views/widget-ref-cells/__tests__/recipientObjectAccess-39419.test.tsx :: exit 0 (14/14)\nsame, with delayed-label mock on origin/main :: exit 1 (3 failed)\nsame, with delayed-label mock on this head :: exit 0 (14/14)\nsame, 20x under 4-core load :: exit 0 x20\n```\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbZ2GRprz8qgPhProT5\n"
+}

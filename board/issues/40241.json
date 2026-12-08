@@ -1,0 +1,32 @@
+{
+  "number": 40241,
+  "kind": "issue",
+  "title": "Hosted boot: me/permissions takes 1.6–3.1 s on the server and is now the console shell's critical path — count its store rounds, then cut them (or route the hosted half to cloud)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "enhancement",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T00:47:36Z",
+  "updated_at": "2026-12-08T02:12:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 12,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40241",
+  "body": "repo:objectstack#2 · os-warren · session_01JQwxbZNh1Wb5cRpHscogkP\n\nBlocked-by: objectstack-ai/cloud#5579 (hosted per-round latency of this read; Warren ruled D 2026-12-08 01:45Z, record 7502342767; this card closes on cloud's hosted reading)\n\nFiling gate: ① (follow-up the maintainer asked for) · Source: fleet · Warren 2026-12-08 00:46Z tapped 「关卡，权限读取另立卡」 on the zone's decision card about #39929: close #39929 and file the permissions read as its own card.\n\n## 维护者速读\n- 做什么：控制台外框现在卡在 `me/permissions` 这一个请求上，线上服务端要 1.6–3.1 秒。先在本地数清它查了几轮库，再砍轮数；若慢在托管存储本身，转 cloud 仓。\n- 为什么：#39929 已让四个启动请求并发、白屏阶段消失，外框快了约 0.9 秒；剩下的时间主要是这个请求。\n- p2，专题 #39925。\n\nParent: objectstack-ai/objectstack#39925\n\n## Measured (hosted, reading 7500404111 on #39929)\nTenant `huayan.objectos.app`, route `/_console/apps/app.xeil/xeil_supplier`, build `ade01382`, 5 warm loads. `get-session`, `me/permissions`, `meta/app` and the app bundle now start in the same millisecond. `me/permissions` ends at 2.0–3.6 s (1.6–3.1 s wall for this read alone) and is the critical path to the shell; `meta/app` ends 1.3–2.2 s, the bundle 1.3–1.8 s.\n\n## What to build\n1. Measure first, locally: count the store rounds `GET /api/v1/auth/me/permissions` makes on main (method: the get-session round count of #39930, report 7494411800 — wrap each engine verb with a fixed delay; a round opens when a call starts with none in flight). Post rounds, calls and which objects each round reads, here, before any change.\n2. If rounds can be cut in this repo (independent reads made serial, a lookup repeated per permission set, an expand done as a second find): cut them, pinned by a round-count test.\n3. If what is left is per-query latency of the hosted store, file a `repo:cloud` card (area:cloud, Refs this card, beside objectstack-ai/cloud#5508 which covers get-session) and close this one with the reading.\n\n## Acceptance\n- The local round count drops (or the card states with the reading why no cut is possible in this repo and names the cloud card).\n- A hosted reading (same tenant, route and method as 7500404111, 5 loads) shows `me/permissions` no longer the slowest boot read, or the shell faster — taken by whoever holds the hosted half.\n\nReader: zone o2-U3 (topic #39925), next dispatch.\n\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open \"me/permissions\"` → only #39929 (closing now). objectstack-ai/cloud#5508 is get-session, not permissions.\n\nGrading: area:ux · Task · p2 · size S (measure-first) · domain:server.\n"
+}

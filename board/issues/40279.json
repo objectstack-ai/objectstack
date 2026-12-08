@@ -1,0 +1,32 @@
+{
+  "number": 40279,
+  "kind": "pull_request",
+  "title": "feat(app-shell): workbench start wizard installs a scenario app with sample data in one click",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T02:13:01Z",
+  "updated_at": "2026-12-08T02:13:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40279",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\nFixes #39874\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8UnUE5XMnhmYtUjsXcGEuu9)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员打开一个还没有应用的工作台，看到「你想先用来做什么？」：点场景卡片一次，就装好一个带示例数据的应用副本并直接进入；装过应用或手动收起后缩成一行小卡片。\n- 属于「工作台」专题，是新工作区唯一一键试用示例数据的入口（云端已不再自动安装起步应用）。\n- 安装失败会说明原因并给出应用市场链接，不影响其他入口；成员仍只看到「管理员还没有为你开通应用」。\n- 无（场景卡片要等云端给入门应用打上向导标记后才出现，那是另一张卡）。\n\n## What changes\n- **Start wizard in the workbench's 「Add app」 slot** (`WorkbenchStartWizard`), replacing `WorkbenchAddApps`. Expanded on an environment with no product app: 「What do you want to do first?」, the scenario cards, then the existing `useAddAppEntries` entries (\"Or start another way\"), then a link to Setup's home for the first-run checklist (not listed again, per the 2026-12-06 revision). No AI-build entry.\n- **Scenario list**: `GET /api/v1/marketplace/start-scenarios?locale=` through the environment's marketplace proxy (`startScenarios.ts`, items narrowed one by one). Read only where the hosted install door exists (a cloud base and no install-local route, the package page's `hostedModeDoor` reading); elsewhere, and on an empty list or a failed read, no cards are drawn, never an empty list.\n- **Per scenario**: languages from `GET /packages/:id` (`latest_version.supported_locales`, the ruling's source), with a note when the person's language is not shipped; the object count from the served manifest (`installPreviewOf`, the read the install confirm already makes) because the detail answer carries no contents field; 「Includes sample data」 always (the control plane only lists scenarios that ship seed records).\n- **One click**: `installPackage` with `installMode: 'unmanaged'`, `seedSampleData: true` (the hosted door's same-origin `/cloud-connection/install`), refresh the app list, then open the copy's app. Which app: `scenarioLandingApp` reads the door's own answer (`copied`, `namespace`) the way cloud's first-open `landingAppPath` does (kept name, else the one namespace-renamed name, else the only copied app); no reading opens the listing. A refusal shows the door's message and links the listing.\n- **Collapsed**: once the environment has a product app (an install clears the person's record) or the person collapses it: one row with 「Show」, plus 「Don't show again」 only when an app exists. Per person, in this browser (`startWizardPreference.ts`, the `connectAssistantCardGate` pattern).\n- Who sees it is unchanged (`useWorkbenchAddAppsKind`): members read the Dock's existing line (zh 「管理员还没有为你开通应用」); an admin without manage_metadata reads the authoring-gate reason on an empty environment.\n- `marketplaceApi.ts` (over 1,000 lines): only `call` is exported; the new read lives in its own module.\n- 17 `workbench.startWizard.*` keys in all 11 locale packs.\n\n## Tests\n- New `WorkbenchStartWizard.test.tsx` (19 cases): cards from a stubbed list with one item, contents + language lines, language-missing note, one-click install arguments and landing, refusal text + listing link, empty list, failed read, no hosted door (no read), Setup link, collapsed/expand/hide, member, authoring gate, `scenarioLandingApp`, `readStartScenarios`, `startWizardFace`.\n- `WorkbenchHomePage.test.tsx` updated: the slot's testid, the collapsed row after today when a product app exists.\n- `vitest run packages/app-shell/src/console/workbench/__tests__/` (head de0b52e3): 5 files, 93 passed. `pnpm --filter @object-ui/app-shell type-check`: exit 0.\n\n## Acceptance notes\n- Until the cloud flag lands (objectstack#40247 flags 入门应用 / Getting Started as `start_wizard_order = 1`) the list is empty everywhere and the wizard shows the add entries alone, as step 5 requires; screenshots cover both with a stubbed list.\n- After #39942 (draft PR #40267) lands, 「从模板开始」 disappears from the entries automatically (they come from `useAddAppEntries`); this branch will be rebased on it.\n- Language match compares the person's UI language with `supported_locales`; the install itself picks the sample-data locale server-side.\n- A local (install-local) runtime reads no scenario list: the listed scenarios are hosted-unmanaged-only by the control plane's rule.\n- The landing navigates by app name; the name alias canonicalises to the package-id address.\n\n## Verification\nTwo-minute check: on staging after the flag, sign in as an admin of a new workspace, open the workbench home, click the 入门应用 card: it lands inside the copied app; back on the workbench the wizard is one collapsed row.\n\n<details><summary>Local gates (head de0b52e3)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 42 commands; all ran exit 0. `pnpm --dir ui exec vitest run scripts/` first timed out one test (`check-vi-mock-specifiers` \"puts the census\", 15 s, while the dev servers ran); re-run alone: 35/35 passed. Also `ui check:i18n-keys`, `check:i18n`, `ui check:new-line-citations`: exit 0.\n</details>\n\n## Screenshots\nApp-starter backend + console dev, the hosted door and the control plane's reads stubbed in the browser (script `shots.cjs` beside the images in the project files, `39874-start-wizard/`): zh-CN and en × 1280 and 390 × admin empty environment with one scenario, admin empty environment with an empty list, member, after install (collapsed). 16 images.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbX1ieAp5TVn52473MY\n"
+}

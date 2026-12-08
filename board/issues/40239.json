@@ -1,0 +1,39 @@
+{
+  "number": 40239,
+  "kind": "pull_request",
+  "title": "feat(spec): browser-safe serves the filter AST helpers (parseFilterAST, isFilterAST, canonicalAstOperator)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "protocol:data",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T00:44:28Z",
+  "updated_at": "2026-12-08T01:50:26Z",
+  "closed_at": "2026-12-08T01:50:24Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-08T01:50:24Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40239",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8GBMfA22HALQ8z9ciguUcfa)_\n\nPart of #40029 (PR 4: the third helper-move batch, the filter AST helpers. PR 1 #40074, PR 2 #40111 and PR 3 #40149 have landed. The card stays open for the remaining batches and the ui import switch.)\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感：把过滤条件数组格式的解析与识别（`parseFilterAST`、`isFilterAST`）连同运算符词表，从校验文件里原样搬到不带校验库的新文件，并加进浏览器安全入口；界面和首屏大小这一批都不变。\n- 属于「控制台启动与刷新加载」专题，是分批搬小工具的第三批；顺带修了上一批评审留下的两处注释小问题。\n- 如果出问题，只可能是某个搬走的名字在原入口丢了绑定，或两条入口拿到的不是同一个对象；测试逐个钉住了这两点，有问题可直接撤回。\n- 无需你决定。\n\n## What changes\n\n- **The filter AST block of `data/filter.zod.ts` moved, verbatim, into the zod-free `data/filter-ast.ts`.** It is lines 2670–3175 on `main` (the \"AST Array Format Detection & Validation\" and \"AST Array → FilterCondition Conversion\" sections: `AST_OPERATOR_MAP`, `VALID_AST_OPERATORS`, `canonicalAstOperator`, `dollarFilterOperatorOf`, `isFilterAST`, `convertComparison`, `parseFilterAST`, `refuseFixedReadLeafAtParse`, `lowerFilterAST`) plus the private `isNowAnchorShape` predicate (lines 402–412), which `convertComparison` reads. A diff of the cut text against the new module, under its header, differs in exactly two words: `export` on `AST_OPERATOR_MAP` and on `isNowAnchorShape`, which `filter.zod.ts` now imports back (`FilterArrayOperator` is `keyof typeof AST_OPERATOR_MAP`, imported as a type; `nowAnchorIssueMessage` and the list-member walk call `isNowAnchorShape`). Neither is re-exported by `filter.zod.ts`, so neither reaches `./data` or the root.\n- **`filter.zod.ts` re-exports the five public names by name** (`VALID_AST_OPERATORS`, `canonicalAstOperator`, `dollarFilterOperatorOf`, `isFilterAST`, `parseFilterAST`), the same way PR 3 did, so `@objectstack/spec/data` and the root serve the same objects and the ADR anchors `filter.zod.ts#parseFilterAST` / `#VALID_AST_OPERATORS` (ADR-0139, ADR-0155) still resolve. It drops the four imports only the moved code used. The module docblock stays on `filter.zod.ts`, where `build-docs.ts` and `build-skill-references.ts` read it; every generated artifact other than the two surface shards below is byte-identical to `main`.\n- **`filter-ast.ts` imports** `assertListComparandShapes`, `normalizeFilterComparandTypes`, the fixed-read-leaf helpers and `isComposedReadableIds` (all zod-free, walked file by file), and `import type { FilterCondition } from './filter.zod'` (erased).\n- **`@objectstack/spec/browser-safe` grows by 3 values:** `parseFilterAST`, `isFilterAST` and `canonicalAstOperator`. The card named the first two; `canonicalAstOperator` is added because `plugin-list`'s `ListView.tsx` imports it from `@objectstack/spec/data` and the ui import switch will need it. `parseFilterAST`'s return type `FilterCondition` was already re-exported there as a type.\n- **Generated:** `export-origins/data.json` changes only the declaring file of 5 existing rows (`filter.zod.ts` → `filter-ast.ts`); `api-surface/browser-safe.json` and `export-origins/browser-safe.json` gain the 3 rows. `api-surface/data.json`, `api-surface/root.json` and `export-origins/root.json` do not change.\n- **The two L2 nits from PR 3 (record 7481703369):** N1, the `FILE_REFERENCE_TYPES` docblock in `field-value-types.ts` no longer `{@link}`s three schemas declared in another module and no longer says the classifier is \"below\"; it names `./field-value.zod.ts`. N2, the `filter-empty-operator.ts` header names `./field-value-types.ts`, the module it imports.\n\n## Why\n\nSame as PRs 1–3 (#40029): a browser consumer that imports one plain helper from `@objectstack/spec/data` reaches the whole schema graph. `parseFilterAST` / `isFilterAST` are among the most-imported spec helpers in `ui/` (list, grid, dashboard, app-shell), so they have to be servable zod-free before the ui import switch can move first-load bytes. First-load bytes do not move in this PR: no ui import changed.\n\n`i18n-resolver` (via `walk.ts` → `component.zod`) is left for PR 5: this batch is already ~540 moved lines, over the order's ~400-line bar for folding it in.\n\n## Verification\n\n- **`browser-safe-entry.test.ts`, extended:** the identity loop covers the 3 new names against `./data`; the positive control adds `parseFilterAST` and `isFilterAST` and the floor rises to 83; a new case runs the moved helpers through `./data` (logical AND lowering, the `is_empty` → `$empty` lowering, object passthrough, `canonicalAstOperator('greater_than')`, the shape door still refusing `['stage', 'in', 'open']`) and checks `FilterArraySchema` still reads the vocabulary (`gte` accepted, `roughly` refused).\n- **Spec tests:** `vitest run src/data src/browser-safe`: 198 files, 7,092 passed, 1 todo. `tsc --noEmit` on spec: exit 0.\n- **Ablation:** appending `import { z } from 'zod'; export const AblationSchema = …` to `filter-ast.ts`, rebuilding spec and running `check-browser-reachable-entries.ts` exits 1 with `✗ './browser-safe' is DECLARED browser-reachable but its built graph links 'zod'`; restored and rebuilt, it exits 0 (`3 declared browser-reachable entries link no zod`).\n- **Gates:** `dispatch-gates --commands` derives 97 families for this diff. 94 exit 0. `check:dual-build-cjs-loads`, `check:lean-entry-closure` and `check:published-readme-exports` exit 3 (prerequisite: a whole-workspace build): NOT MEASURED here, CI measures them. `check:query-options-erasure` overran the 280 s batch timeout and was re-run alone: exit 0 (~10 min).\n\n**Where to start reading:** `filter.zod.ts` (the cut site, the re-export block and the import block), then `filter-ast.ts` (the cut text under a header), then `browser-safe/index.ts`.\n\n**Two-minute check:** `pnpm --filter @objectstack/spec exec vitest run src/browser-safe/`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbZbWCFKkGR7HRoSWje\n<!-- signed: repo:objectstack#2 · os-warren · session_01JQwxbZbWCFKkGR7HRoSWje -->\n"
+}

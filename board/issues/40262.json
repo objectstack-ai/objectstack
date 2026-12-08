@@ -1,0 +1,33 @@
+{
+  "number": 40262,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): census prescribes no delete for a sealed row the delete door refuses",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T01:36:40Z",
+  "updated_at": "2026-12-08T01:38:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40262",
+  "body": "Fixes #39652\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感的服务端日志改动:运维看启动日志时,对删不掉的遗留封存记录不再被叫去删除,改为说明它原样保留且不被读取。\n- 属于元数据封存与覆盖治理,替看启动普查日志的运维解决「照提示去删却被拒」的问题。\n- 出错只会让启动日志的建议措辞不准,不改任何读写行为,可直接撤回。\n- 无\n\n## What changes\n\nThe boot census `metadata_sealed_overlay_unserved` now asks the delete door's own verdict per row: `sealedOverlayRowOf` calls `packagedBaseRefusal({ type, name, operation: 'delete' })` (its delete limb is `refusePackagedBaseRemoval`) and marks the row `removalRefused` when the door refuses it. Such a row (a `hook` and the other sealed types with no override channel, and a `flow`/`action`/`doc`/`mapping` row with no single pair to name) is told: sealed against removal as well, the delete naming no package answers 403 NOT_OVERRIDABLE, the row stays at rest, served by no read, no delete needed; keep the change as a new item under a new name or a new version of the shipping package. A row the door removes (merge-at-read: `page`, `app`, `dataset`, `book`, `skill`) keeps its old remedy word for word; the paired-override remedy from the earlier fix is unchanged.\n\nRead first (by risk):\n1. `packages/metadata-protocol/src/protocol-sealed-overlay-report.ts`: the `bare` row in `sealedOverlayRowOf` (door call) and `refusedRemedy` in `reportSealedOverlayRows`.\n2. `packages/metadata-protocol/src/protocol-diff-delete-load.ts`: one key (`packagedBaseRefusal`) added to `loadMetaFromDb`'s host `Pick`, nothing else.\n3. `packages/metadata-protocol/src/protocol.reads-environment-only.test.ts`: two stale fixtures that pinned \"delete the stored row\" for `action`/`hook`/`flow` rows the real door refuses.\n\nTwo-minute check: `pnpm --filter @objectstack/metadata-protocol exec vitest run --maxWorkers=2 src/protocol-sealed-overlay-report-39345.test.ts` → 13 passed; the `[#39652]` describe shows a `hook` row the door refuses 403 and a census line with no \"delete the stored row\".\n\n## Tests\n\n- New `[#39652]` describe in `protocol-sealed-overlay-report-39345.test.ts`: a `hook` row (door refuses 403 NOT_OVERRIDABLE over the real `ProtocolWriteGatesFacet.packagedBaseRefusal` and the real overlay-capable table, census prescribes no delete), a `skill` control (door takes the delete, old remedy kept), and a mixed paired/refused/removable line.\n- `sealedOverlayRowOf` cells now carry the door verdict (`removalRefused`) where it refuses.\n- Two fixtures in `protocol.reads-environment-only.test.ts` updated: they ran the real protocol, whose delete door refuses those rows.\n\n## Acceptance notes\n\n- File surface: beyond the claim's file, `protocol-diff-delete-load.ts` gains one `Pick` key so the census host carries the door; `protocol.reads-environment-only.test.ts` carries the two stale fixtures this change made false.\n- The census asks the environment-kernel protocol door. On a host-config kernel (no environment), that door's block is skipped and the repository's delete gate decides; per the step-18 entry, `job`, `queue`, `sharing_rule`, `assignment_rule`, `agent` and `api` take the delete there, so on such a kernel the census would call those rows sealed against removal while the delete succeeds. Not measured whether that census fires on a host-config kernel.\n- Measured on a booted kernel (scratch rig, not committed; the `meta-sealed-leftover-doc-39345` rig with a `hook` shipped): on `origin/main` c524352c the line ended \"…then delete the stored row; otherwise delete the stored row.\" while `protocol.deleteMetaItem` and `DELETE /api/v1/meta/hook/NAME` both answered 403 NOT_OVERRIDABLE; after the change the line reads \"A row of type hook is sealed against removal as well … no delete is needed for it.\"\n\n## Verification\n\nSee the report comment on the card for gate readings.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYnYaJbGisnUGwkNbBf\n"
+}
