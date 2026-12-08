@@ -23,8 +23,9 @@
  *   plus `revoked_at` / `revoke_reason` for the audit trail. better-auth's
  *   session read then answers `null` and the next request is unauthenticated.
  *   That is the user's own sessions and every session the user opened acting
- *   as another account (`impersonated_by`, {@link endSessionsActingFor}), read
- *   page by page, so every one is reached however many rows the user holds.
+ *   as another account (`impersonated_by`, {@link endSessionsActingFor}), walked
+ *   by key, so every one is reached however many rows the user holds and
+ *   whatever rows leave the set while it is read.
  * - Every unrevoked `sys_api_key` row the user owns is revoked: `revoked: true`,
  *   the flag the key-admission seam (`resolveApiKeyAdmission`) filters on, so
  *   the very next call with the key resolves no principal. The same write
@@ -252,9 +253,20 @@ export interface EndedSessions {
  * Tombstone every live `sys_session` row that acts for `userId`: the rows it
  * signed in as itself (`user_id`), and the rows it opened acting as another
  * account (`impersonated_by`), which read as that account and act for this
- * one. Each set is read page by page in a stable order until a short page, so
- * every row is reached however many the account holds; rows are never deleted,
- * so the pages do not shift under the writes. Never throws.
+ * one. Never throws.
+ *
+ * Each set is walked by key, never by offset: a page is the next rows ordered
+ * by `id` whose `id` is past the last one read, so a row that leaves the set
+ * between two reads (a sign-out or a revoke deletes it, another writer
+ * tombstones it, this arm tombstones it) cannot shift a later row out of
+ * reach. That is also why the query itself filters to unrevoked rows
+ * (`revoked_at: null`): the walk does not depend on the set staying put.
+ * Expiry is judged on each row read ({@link isLiveSession}), not in the query:
+ * a row with no readable `expires_at` reads as live, which an
+ * `expires_at: { $gt: … }` predicate would narrow away. A full page that
+ * brings no row not already read means the engine is not paging; the walk
+ * stops there and reports the read unfinished, so the outcome never claims a
+ * completeness it did not reach.
  */
 export async function endSessionsActingFor(
   engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> },
@@ -266,19 +278,16 @@ export async function endSessionsActingFor(
   const result: EndedSessions = { ended: 0, failed: 0, read: true };
   for (const column of ['user_id', 'impersonated_by'] as const) {
     const seen = new Set<string>();
-    for (let offset = 0; ; offset += pageSize) {
+    let after: string | undefined;
+    for (;;) {
+      const where: Record<string, unknown> = { [column]: userId, revoked_at: null };
+      if (after !== undefined) where.id = { $gt: after };
       let page: Array<Record<string, any>>;
       try {
         page = rowsOf(
           await engine.find(
             SystemObjectName.SESSION,
-            {
-              where: { [column]: userId },
-              fields: ['id', 'expires_at', 'revoked_at'],
-              orderBy: [{ field: 'id', order: 'asc' }],
-              limit: pageSize,
-              offset,
-            },
+            { where, fields: ['id', 'expires_at', 'revoked_at'], orderBy: [{ field: 'id', order: 'asc' }], limit: pageSize },
             { context: SYSTEM_CTX },
           ),
         );
@@ -310,12 +319,12 @@ export async function endSessionsActingFor(
         }
       }
       if (page.length < pageSize) break;
-      // A full page that brings no row not already read: the engine is not
-      // paging, and reading on would never end. What it did not page is unread.
-      if (fresh === 0) {
+      const last = page[page.length - 1]?.id;
+      if (fresh === 0 || !last) {
         result.read = false;
         break;
       }
+      after = String(last);
     }
   }
   return result;

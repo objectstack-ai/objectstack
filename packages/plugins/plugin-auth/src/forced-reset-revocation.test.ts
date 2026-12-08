@@ -99,4 +99,33 @@ describe('a reset ends every session that acts for the account', () => {
 
     expect({ sessions: outcome.sessions, live: !(await revoked(engine, 'ses_live_last')) }).toEqual({ sessions: 1, live: false });
   }, 30_000);
+
+  it('the revocation reaches every live session of the account while other writers delete its rows, and reports complete only then', async () => {
+    const engine = await rig();
+    for (const id of ['ses_a', 'ses_b', 'ses_c', 'ses_d', 'ses_e']) await session(engine, id, { user_id: RESET });
+    // A sign-out deletes the account's lowest row between the first and the second page read.
+    const find = engine.find.bind(engine);
+    let reads = 0;
+    const racing = Object.create(engine, {
+      find: {
+        value: async (object: string, query: any, opts?: any) => {
+          const answer = await find(object, query, opts);
+          if (object === 'sys_session' && query?.where?.user_id === RESET && ++reads === 1) {
+            await engine.delete('sys_session', { where: { id: 'ses_a' }, ...SYS } as never);
+          }
+          return answer;
+        },
+      },
+    });
+
+    const outcome = await revokeSessionsAndApiKeys(racing as never, RESET, { maxRowScan: 2 });
+
+    expect({
+      live: (await Promise.all(['ses_b', 'ses_c', 'ses_d', 'ses_e'].map(async (id) => [id, !(await revoked(engine, id))])))
+        .filter(([, live]) => live)
+        .map(([id]) => id),
+      reads: reads > 1,
+    }).toEqual({ live: [], reads: true });
+    expect(outcome).toMatchObject({ sessions: 5, failed: 0, complete: true });
+  }, 30_000);
 });
