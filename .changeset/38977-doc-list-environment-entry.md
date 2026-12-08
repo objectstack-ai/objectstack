@@ -22,8 +22,13 @@ Metadata-protocol: none
   refused until `package` names one, and the refusal names only those apps. A search hit for the environment's page
   reads back as that page.
 - A book that belongs to a package shows that package's own doc of a name, not the environment's doc of the same
-  name: `resolveBookTree` (and so `GET /api/v1/meta/book/NAME/tree`) and the Console docs sidebar resolve a page a
-  group pins, by name or as `{ doc }`, to the package's own doc first, then the environment's, then any app's, and
-  list the name once in a group's derived members, its `...` rest and the Uncategorized group. The environment's doc
-  still appears in a book of a package that ships no doc of that name. A book that names no package resolves as
-  before, and the tree's response shape is unchanged.
+  name: `resolveBookTree` (and so `GET /api/v1/meta/book/NAME/tree`) and the Console docs sidebar leave the
+  environment's doc out of a group's derived members, its `...` rest, an explicit `group` placement and the
+  Uncategorized group wherever one of the book's packages (the book's own, or a group's `package`) ships a doc of that
+  name, whatever order the groups come in. A page a group pins, by name or as `{ doc }`, still resolves to the group's
+  package's doc first, then the environment's, then the last listed. The environment's doc still appears in a book none
+  of whose packages ships that name. A book that names no package resolves as before, and the tree's response shape is
+  unchanged.
+- The Console docs sidebar now reads a name several docs share as one doc, the way the book tree route does: the
+  group's package's doc, else the environment's, else the last listed, so the sidebar and the tree route list the
+  same pages.
