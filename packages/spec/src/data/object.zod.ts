@@ -27,7 +27,7 @@ import { suggestRename } from '../shared/rename-guess';
 import { refuseRecordProtoKey } from '../shared/record-proto-key-guard';
 import { bannedKeys } from '../shared/refinement-projection';
 import { FIELD_GROUP_KEY_PATTERN } from './field-group-layout';
-import { RECORD_PAGE_BUILTIN_TABS, relatedListEntryHidden, relatedListEntryName, relatedListNameCovers } from './related-list-entry';
+import { RECORD_PAGE_BUILTIN_TABS, relatedListEntryHidden, relatedListEntryName, relatedListFieldTabRefusals, relatedListNameCovers } from './related-list-entry';
 // [#23809] The stage-field option-kind rule, in its own module so the AI
 // blueprint object (`ai/solution-blueprint.zod.ts`) runs this same refinement.
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
@@ -1334,6 +1334,20 @@ const RELATED_LIST_ENTRY_NAME_MESSAGE =
   'A relatedLists entry is a child object name (e.g. "task") or object.field (e.g. "event.related_to"), in snake_case';
 
 /**
+ * [#40473] The BARE form of a record-page tab entry (an object's
+ * `relatedLists`, and the paired `.custom` package's): every name
+ * {@link RELATED_LIST_ENTRY_PATTERN} admits, or `field:FIELD`, the tab of one
+ * of the object's own long-text fields (`RECORD_PAGE_FIELD_TAB_ENTRY_PREFIX`).
+ * The object form's `list` stays a relationship: a field tab takes no label
+ * or columns. A pattern, so the published JSON Schema admits the same set.
+ */
+const RELATED_LIST_TAB_ENTRY_PATTERN = /^(?:[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?|field:[a-z_][a-z0-9_]*)$/;
+
+const RELATED_LIST_TAB_ENTRY_NAME_MESSAGE =
+  'A relatedLists entry is a child object name (e.g. "task"), object.field (e.g. "event.related_to"), ' +
+  'or field:FIELD for a long-text field\'s tab (e.g. "field:body"), in snake_case';
+
+/**
  * [#35899] The OBJECT form of one `ObjectSchema.relatedLists` entry: the
  * relationship it names (`list`, spelled as the bare entry is), and that
  * list's own title and columns, declared on the PARENT so an author arranging
@@ -1408,7 +1422,7 @@ export const RelatedListEntryObjectSchema = lazySchema(() => strictObject({
  * carrying the list's own title and columns. The two mix freely.
  */
 export const RelatedListEntrySchema = lazySchema(() => z.union([
-  z.string().regex(RELATED_LIST_ENTRY_PATTERN, { message: RELATED_LIST_ENTRY_NAME_MESSAGE }),
+  z.string().regex(RELATED_LIST_TAB_ENTRY_PATTERN, { message: RELATED_LIST_TAB_ENTRY_NAME_MESSAGE }),
   RelatedListEntryObjectSchema,
 ]));
 /** One `relatedLists` entry as an author writes it. */
@@ -5100,6 +5114,14 @@ const ObjectSchemaBase = strictObject(
    * `sys_comment` and `sys_audit_log` are parts of that stream, not tabs;
    * `@objectstack/lint` warns on them and prescribes `'sys_activity'`.
    *
+   * [#40473] `'field:FIELD'` (`RECORD_PAGE_FIELD_TAB_ENTRY_PREFIX`) places the
+   * tab the default record page draws for one of this object's long-text
+   * fields (`markdown`, `richtext`, `html`;
+   * `RECORD_PAGE_LONG_TEXT_FIELD_TYPES`). Unlisted, such a tab leads the tabs
+   * in field-definition order, so leaving it out never hides it; listed, it
+   * sits at its entry's position. Written only bare. The parse refuses one
+   * naming no field of this object, or a field of another type.
+   *
    * An entry is the bare name, or the object form
    * {@link RelatedListEntryObjectSchema} (`{ list, label?, columns? }`) giving
    * that list its own title and columns on the parent; the two forms mix. A
@@ -5145,7 +5167,7 @@ const ObjectSchemaBase = strictObject(
    * (`ui/packages/app-shell/src/utils/deriveRelatedLists.ts`) and the
    * synthesized page's tab list (`buildDefaultTabs`).
    */
-  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows (owned master_detail children, then lookup children), then attachments, approvals and the activity stream, as before. Declared: only the lists named here show, in this order; leaving one out hides its tab. A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins. Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (wins over the child FK\'s relatedListTitle / relatedListColumns, used wherever the list is drawn); a built-in tab is written only as its bare name. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships, as relatedListColumns is) is refused.'),
+  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows (owned master_detail children, then lookup children), then attachments, approvals and the activity stream, as before. Declared: only the lists named here show, in this order; leaving one out hides its tab. A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins. Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last), or "field:FIELD" (the tab of one of this object's markdown / richtext / html fields, which the record page draws in a tab of its own instead of among the overview's fields; when unlisted it leads the tabs, in field-definition order; refused when FIELD is no such field of this object). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (wins over the child FK\'s relatedListTitle / relatedListColumns, used wherever the list is drawn); a built-in tab is written only as its bare name. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships, as relatedListColumns is) is refused.'),
   /**
    * [ADR-0085, Note of 2026-11-27, a ruled exception] Whether the desktop
    * full standard record page pins the overview (the 概览 tab: the record's
@@ -5686,6 +5708,11 @@ const ObjectSchemaBase = strictObject(
   // [ADR-0085, Note of 2026-11-27] Each field tab names declared groups of
   // fields, each once. See the helper's docblock.
   refuseDishonestFieldTabs(object.fieldTabs, object.fieldGroups, ctx);
+  // [#40473] A `field:FIELD` tab entry names one of this object's own
+  // long-text fields — the same door: only the object holds the field map.
+  for (const refusal of relatedListFieldTabRefusals(object.relatedLists, object.fields)) {
+    ctx.addIssue({ code: 'custom', path: ['relatedLists', refusal.index], message: refusal.message });
+  }
   // [ADR-0055 §1 · #23100 ruling B, as amended by #30905 ruling A] Exactly one
   // master `master_detail` under `controlled_by_parent` (the required one, or
   // the only one declared `required: false`) — the one master relation the
@@ -7099,7 +7126,7 @@ export const ObjectExtensionRelatedListEntryObjectSchema = lazySchema(() => stri
  * {@link ObjectExtensionRelatedListEntryObjectSchema}'s object form.
  */
 export const ObjectExtensionRelatedListEntrySchema = lazySchema(() => z.union([
-  z.string().regex(RELATED_LIST_ENTRY_PATTERN, { message: RELATED_LIST_ENTRY_NAME_MESSAGE }),
+  z.string().regex(RELATED_LIST_TAB_ENTRY_PATTERN, { message: RELATED_LIST_TAB_ENTRY_NAME_MESSAGE }),
   ObjectExtensionRelatedListEntryObjectSchema,
 ]));
 /** One entry of the paired `.custom` package's `relatedLists`, as an author writes it. */
@@ -7268,7 +7295,8 @@ function objectExtensionRelatedListsDescription(): string {
   return (
     'The whole tab list of the extended object\'s record page, in order: an object\'s `relatedLists`, in the same ' +
     'shape, whose object form also takes `hidden`. ' + CUSTOM_ARRANGEMENT_WRITER + ' An entry may name any list ' +
-    'the object has, whoever brings it (a child object, object.field, or a built-in tab; `{ list, label?, ' +
+    'the object has, whoever brings it (a child object, object.field, a built-in tab, or field:FIELD for the tab of ' +
+    'one of the object\'s markdown / richtext / html fields, written only bare and never hidden; `{ list, label?, ' +
     'columns?, hidden? }` gives the list its own title and columns, or hides it). Written, it replaces the tab ' +
     'list the owner declares and the other extensions\' `place` entries add to, whole, and nothing is merged ' +
     'entry by entry. A tab this list does not name is not hidden, the reverse of an object\'s own `relatedLists`: ' +
