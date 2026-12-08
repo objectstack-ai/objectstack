@@ -1215,8 +1215,11 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
     // recorded before the column was written for the type (attributed to no
     // package) is the sole holder's, the slotted family's rule.
     const PARTNER = 'com.acme.partner';
-    /** The partner's extension carries only a suffixed field, so the pair's `__c` judge would admit its body. */
-    const partnerBody = () => ({ extend: TARGET, fields: { partner_tier__c: { type: 'text', label: 'Partner tier' } } });
+    /**
+     * The partner's extension carries no field and no rule: the pair's `__c`
+     * judges admit its body, so only the writer says it is not the pair's.
+     */
+    const partnerBody = () => ({ extend: TARGET, description: 'Accounts the partner resells' });
     const fieldNames = (metadata: unknown) => Object.keys(
         (typeof metadata === 'string' ? JSON.parse(metadata) : metadata as any)?.fields ?? {},
     ).sort();
@@ -1242,11 +1245,17 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
                 package_id: row.package_id ?? null,
                 op: String(row.operation_type),
                 fields: row.metadata == null ? null : fieldNames(row.metadata),
+                description: row.metadata == null ? null : (JSON.parse(String(row.metadata)).description ?? null),
             }))
             .sort((a, b) => a.version - b.version);
     const stored = async (rig: Awaited<ReturnType<typeof boot>>) =>
         ((await rig.engine.find('sys_metadata', { where: { type: TYPE, name: TARGET }, context: { isSystem: true } })) as any[])
-            .map((row) => ({ package_id: row.package_id ?? null, state: row.state, fields: fieldNames(row.metadata) }))
+            .map((row) => ({
+                package_id: row.package_id ?? null,
+                state: row.state,
+                fields: fieldNames(row.metadata),
+                description: JSON.parse(String(row.metadata)).description ?? null,
+            }))
             .sort((a, b) => String(a.package_id).localeCompare(String(b.package_id)));
     const refusalOf = async (run: () => Promise<unknown>) => {
         try {
@@ -1258,7 +1267,7 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
     };
     const versionWith = async (rig: Awaited<ReturnType<typeof boot>>, fields: string) => {
         const entries = await log(rig);
-        const v = entries.find((row) => row.fields?.join() === fields)?.version;
+        const v = entries.find((row) => row.op !== 'delete' && row.fields?.join() === fields)?.version;
         expect(v, JSON.stringify(entries)).toBeDefined();
         return v!;
     };
@@ -1269,7 +1278,7 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
         expect(entries.map(({ package_id, op, fields }) => ({ package_id, op, fields }))).toEqual(
             expect.arrayContaining([
                 { package_id: PAIR, op: expect.any(String), fields: ['region__c'] },
-                { package_id: PARTNER, op: expect.any(String), fields: ['partner_tier__c'] },
+                { package_id: PARTNER, op: expect.any(String), fields: [] },
                 { package_id: PAIR, op: expect.any(String), fields: ['region__c', 'tier__c'] },
                 { package_id: PARTNER, op: 'delete', fields: null },
             ]),
@@ -1279,11 +1288,11 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
 
     it('a rollback of the remaining row to the deleted holder\'s version is refused 404 naming that holder, nothing written', async () => {
         const rig = await partnerDeleted();
-        const toVersion = await versionWith(rig, 'partner_tier__c');
+        const toVersion = await versionWith(rig, '');
         const rowsBefore = await stored(rig);
         const logBefore = await log(rig);
         const fieldsBefore = await rig.fieldsOn();
-        expect(rowsBefore).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c', 'tier__c'] }]);
+        expect(rowsBefore).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c', 'tier__c'], description: null }]);
 
         const caught = await refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion }));
         expect(caught, 'the rollback was admitted').toBeDefined();
@@ -1292,7 +1301,6 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
         expect(await stored(rig)).toEqual(rowsBefore);
         expect(await log(rig)).toEqual(logBefore);
         expect(await rig.fieldsOn()).toEqual(fieldsBefore);
-        expect(fieldsBefore.registry).not.toContain('partner_tier__c');
     }, 60_000);
 
     it('a rollback to the remaining holder\'s own version restores it, and the revert records that holder', async () => {
@@ -1301,7 +1309,7 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
 
         await rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion });
 
-        expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c'] }]);
+        expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c'], description: null }]);
         const entries = await log(rig);
         expect(entries[entries.length - 1]).toMatchObject({ package_id: PAIR, fields: ['region__c'] });
         expect((await rig.fieldsOn()).registry).not.toContain('tier__c');
@@ -1316,6 +1324,21 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
 
         await rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion });
 
-        expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c'] }]);
+        expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: ['region__c'], description: null }]);
+    }, 60_000);
+
+    it('with no holder left, a rollback answers as before (400, the write names no package), its own version or another\'s, nothing written', async () => {
+        for (const fields of ['region__c', '']) {
+            const rig = await partnerDeleted();
+            const toVersion = await versionWith(rig, fields);
+            await rig.protocol.deleteMetaItem({ type: TYPE, name: TARGET, packageId: PAIR });
+            const logBefore = await log(rig);
+
+            const caught = await refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion }));
+            expect(caught, `the rollback to [${fields}] was admitted`).toBeDefined();
+            expect({ code: caught.code, status: caught.status }).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
+            expect(await stored(rig)).toEqual([]);
+            expect(await log(rig)).toEqual(logBefore);
+        }
     }, 60_000);
 });

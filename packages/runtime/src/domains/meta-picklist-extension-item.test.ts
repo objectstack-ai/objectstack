@@ -431,3 +431,107 @@ describe('[#39536] refused at the door, leaving no row and registering nothing',
         expect((await rig.rows()).filter((r) => r.state === 'active')).toEqual([{ name: LIST, package_id: PARTNER, state: 'active' }]);
     }, 60_000);
 });
+
+describe('[#40349] one of two holders deleted: a rollback restores only the remaining holder\'s own versions', () => {
+    // Ruling A (7517889498), the twin of the object-extension item's pins:
+    // each version records the package whose row it is of, and a rollback of
+    // the one remaining row refuses a version recorded as another package's,
+    // `404 VERSION_NOT_FOUND` naming the writer, nothing written. A version
+    // attributed to no package (recorded before the column was written for the
+    // type) is the sole holder's.
+    /** The name's stored versions: number, recorded writer, operation and the values its body carries. */
+    const log = async (rig: Awaited<ReturnType<typeof boot>>) =>
+        ((await rig.engine.find('sys_metadata_history', { where: { type: TYPE, name: LIST }, context: { isSystem: true } })) as any[])
+            .map((row) => ({
+                id: String(row.id),
+                version: Number(row.version),
+                package_id: row.package_id ?? null,
+                op: String(row.operation_type),
+                values: row.metadata == null ? null : (JSON.parse(String(row.metadata)).options ?? []).map((o: any) => o.value),
+            }))
+            .sort((a, b) => a.version - b.version);
+    const versionWith = async (rig: Awaited<ReturnType<typeof boot>>, values: string) => {
+        const entries = await log(rig);
+        const v = entries.find((row) => row.values?.join() === values)?.version;
+        expect(v, JSON.stringify(entries)).toBeDefined();
+        return v!;
+    };
+    /** The pair writes twice, the partner once, and the partner's row is deleted. */
+    async function partnerDeleted() {
+        const rig = await boot();
+        await rig.saveAndPublish(PAIR, tradeShow(['trade_show__c']));
+        await rig.saveAndPublish(PARTNER, { extend: LIST, options: [{ label: 'Partner', value: 'partner__c' }] });
+        await rig.saveAndPublish(PAIR, tradeShow(['webinar__c']));
+        await rig.protocol.deleteMetaItem({ type: TYPE, name: LIST, packageId: PARTNER });
+        return rig;
+    }
+
+    it('every version records the package whose row it is of, the delete tombstone included', async () => {
+        const rig = await partnerDeleted();
+        const entries = await log(rig);
+        expect(entries.map(({ package_id, op, values }) => ({ package_id, op, values }))).toEqual(
+            expect.arrayContaining([
+                { package_id: PAIR, op: expect.any(String), values: ['trade_show__c'] },
+                { package_id: PARTNER, op: expect.any(String), values: ['partner__c'] },
+                { package_id: PAIR, op: expect.any(String), values: ['webinar__c'] },
+                { package_id: PARTNER, op: 'delete', values: null },
+            ]),
+        );
+        expect(entries.every((row) => row.package_id === PAIR || row.package_id === PARTNER), JSON.stringify(entries)).toBe(true);
+    }, 60_000);
+
+    it('a rollback of the remaining row to the deleted holder\'s version is refused 404 naming that holder, nothing written', async () => {
+        const rig = await partnerDeleted();
+        const toVersion = await versionWith(rig, 'partner__c');
+        const rowsBefore = await rig.rows();
+        const logBefore = await log(rig);
+        const before = await rig.values();
+        expect(before.registry).toEqual([...VENDOR, 'webinar__c']);
+
+        const caught = await rig.refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion }));
+        expect(caught, 'the rollback was admitted').toBeDefined();
+        expect({ code: caught.code, status: caught.status }).toEqual({ code: 'VERSION_NOT_FOUND', status: 404 });
+        expect(caught.message).toContain(`that version belongs to package '${PARTNER}'`);
+        expect(await rig.rows()).toEqual(rowsBefore);
+        expect(await log(rig)).toEqual(logBefore);
+        expect(await rig.values()).toEqual(before);
+    }, 60_000);
+
+    it('a rollback to the remaining holder\'s own version restores it, and the revert records that holder', async () => {
+        const rig = await partnerDeleted();
+        const toVersion = await versionWith(rig, 'trade_show__c');
+
+        await rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion });
+
+        expect((await rig.values()).registry).toEqual([...VENDOR, 'trade_show__c']);
+        const entries = await log(rig);
+        expect(entries[entries.length - 1]).toMatchObject({ package_id: PAIR, values: ['trade_show__c'] });
+    }, 60_000);
+
+    it('a version recorded before the writer was (no package_id) restores into the sole holder\'s row', async () => {
+        const rig = await partnerDeleted();
+        const toVersion = await versionWith(rig, 'trade_show__c');
+        const unrecorded = (await log(rig)).find((row) => row.version === toVersion)!;
+        await rig.engine.update('sys_metadata_history', { id: unrecorded.id, package_id: null }, { context: { isSystem: true } } as any);
+        expect((await log(rig)).find((row) => row.version === toVersion)?.package_id).toBeNull();
+
+        await rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion });
+
+        expect((await rig.values()).registry).toEqual([...VENDOR, 'trade_show__c']);
+    }, 60_000);
+
+    it('with no holder left, a rollback answers as before (400, the write names no package), its own version or another\'s, nothing written', async () => {
+        for (const values of ['trade_show__c', 'partner__c']) {
+            const rig = await partnerDeleted();
+            const toVersion = await versionWith(rig, values);
+            await rig.protocol.deleteMetaItem({ type: TYPE, name: LIST, packageId: PAIR });
+            const logBefore = await log(rig);
+
+            const caught = await rig.refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion }));
+            expect(caught, `the rollback to [${values}] was admitted`).toBeDefined();
+            expect({ code: caught.code, status: caught.status }).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
+            expect(await rig.rows()).toEqual([]);
+            expect(await log(rig)).toEqual(logBefore);
+        }
+    }, 60_000);
+});
