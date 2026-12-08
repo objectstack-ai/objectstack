@@ -1325,6 +1325,19 @@ describe('an equality ahead of a date ordered against text no longer masks it (#
     ]) expect(findings(s, hint), s).toEqual({ errors: [], warnings: [] });
   });
 
+  it.each(SITES)('CONTROL at %s: an equality ahead of a shape the run answers stays clean, as before', (_site, hint) => {
+    // Past the equality the #32595 walk could keep only the equality itself;
+    // whether an equality is judged is not this change's question.
+    for (const s of [
+      "record.due_date == record.title && record.due_date < '2026-01-01'",
+      "record.due_date != record.title || record.due_date < '2026-01-01'",
+      "record.due_date == record.title && 'Due: ' + record.due_date == 'x'",
+    ]) {
+      expect(findings(s, hint), s).toEqual({ errors: [], warnings: [] });
+      expect(run(s), s).toEqual({ ok: true, value: expect.any(Boolean) });
+    }
+  });
+
   it('CONTROL: a flow value envelope keeps its answer, the equality still ends its stand-down check', () => {
     // An equality ahead of a mismatch the value check does not judge, beside a
     // date-text fault: refused before this change, and still refused, at the
