@@ -258,7 +258,7 @@ export async function runOrganizationAdmitInvitation(
     if (envelope?.code === ALREADY_A_MEMBER_CODE) {
       return {
         status: answer.status,
-        body: { ...answer.body, error: { ...envelope, message: ADMIT_INVITATION_MESSAGES.alreadyMember } },
+        body: { ...answer.body, error: { ...envelope, code: envelope.code, message: ADMIT_INVITATION_MESSAGES.alreadyMember } },
       };
     }
     return answer;
