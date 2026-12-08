@@ -58,7 +58,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { META_LIST_OBJECT_BINDINGS, META_LIST_OBJECT_FILTER_UNRULED, META_LIST_QUERY_PARAMS, RestServer } from '@objectstack/rest';
 import { TRANSLATABLE_METADATA_TYPES } from '@objectstack/spec/system';
-import { pluralToSingular } from '@objectstack/spec/shared';
+import { META_URL_TO_SINGULAR, canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -265,7 +265,10 @@ const BUNDLE: Record<string, any> = {
 };
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-const singular = (type: unknown): string => pluralToSingular(String(type ?? ''));
+// [#39708] The protocol reads a list under the full `/meta` URL-spelling fold
+// (`canonicalizeMetaRequestType`), the snake_case plurals included, which the
+// manifest-collection fold (`pluralToSingular`) leaves unfolded.
+const singular = (type: unknown): string => canonicalMetaUrlType(String(type ?? ''));
 
 // ── Callers ───────────────────────────────────────────────────────────────────
 
@@ -299,6 +302,12 @@ const CALLERS = {
         readableFields: ['amount'],
     },
     anonymous: { ctx: { isSystem: false, systemPermissions: [] }, holdings: [], readableFields: [] },
+    /** [#39708] Reaches every list, the platform-settings-gated datasource and external catalog lists included. */
+    'platform-admin': {
+        ctx: { userId: 'u_platform_admin', isSystem: false, systemPermissions: ['manage_metadata', 'studio.access', 'manage_platform_settings'] },
+        holdings: [],
+        readableFields: ['amount'],
+    },
     /** [#20408] A member whose field visibility could not be determined (ADR-0106 D6 tier 2). */
     undetermined: {
         ctx: { userId: 'u_undetermined', isSystem: false, systemPermissions: [] },
@@ -747,6 +756,51 @@ describe('[#20320] row A: the dispatcher lists what RestServer lists — every t
             });
         }
     }
+});
+
+/**
+ * [#39708] Every `/meta/:type` spelling the list is read under
+ * (`META_URL_TO_SINGULAR`) answers `?object=` and `?id=` as its canonical type,
+ * on both transports. Each transport folds the segment with the
+ * manifest-collection map alone, so the snake_case plurals (`sharing_rules`,
+ * `fields`, `translations`, …) reach the shared decisions unfolded; the
+ * decisions fold them through the URL-spelling contract themselves.
+ */
+describe('[#39708] every list spelling answers ?object= and ?id= as its canonical type, on both transports', () => {
+    const PROBES: ReadonlyArray<Record<string, string>> = [
+        { object: 'lead' }, { object: 'nope' }, { object: '' }, { 'object[]': 'lead' }, { id: 'x' },
+    ];
+    const across = (a: Answer) => JSON.stringify({ status: a.status, code: a.code, items: a.items });
+    const within = (a: Answer) => JSON.stringify({ status: a.status, code: a.code, items: a.items, message: a.body?.error?.message ?? a.body?.message });
+    for (const [spelling, type] of Object.entries(META_URL_TO_SINGULAR)) {
+        it(`GET /meta/${spelling} answers as GET /meta/${type}`, async () => {
+            const { dispatcher, rest } = censusPair('platform-admin');
+            const mismatches: unknown[] = [];
+            for (const query of PROBES) {
+                const d = { spelled: await dispatcher.read(`/meta/${spelling}`, query), canonical: await dispatcher.read(`/meta/${type}`, query) };
+                const r = { spelled: await rest.read(`/meta/${spelling}`, query), canonical: await rest.read(`/meta/${type}`, query) };
+                if (within(d.spelled) !== within(d.canonical) || within(r.spelled) !== within(r.canonical) || across(d.spelled) !== across(r.spelled)) {
+                    mismatches.push({ query, dispatcher: { spelled: brief(d.spelled), canonical: brief(d.canonical) }, rest: { spelled: brief(r.spelled), canonical: brief(r.canonical) } });
+                }
+            }
+            expect(mismatches).toEqual([]);
+        });
+    }
+
+    it('the reference moves: a snake_case plural narrows, refuses or stays unchanged as its type does', async () => {
+        for (const transport of ['dispatcher', 'rest'] as const) {
+            const { read } = censusPair('platform-admin')[transport];
+            expect(names((await read('/meta/sharing_rules', { object: 'lead' })).items), transport).toEqual(['share_leads']);
+            expect(names((await read('/meta/object_extensions', { object: 'case' })).items), transport).toEqual(['case_ext']);
+            expect(names((await read('/meta/ai_contexts', { object: 'lead' })).items), transport).toEqual(['lead_brief']);
+            expect(names((await read('/meta/fields', { object: 'lead' })).items), transport).toEqual(['lead.score', 'rating']);
+            expect(names((await read('/meta/translations', { object: 'lead' })).items), transport).toEqual(['crm_zh']);
+            for (const [path, query] of [['/meta/email_templates', { object: 'lead' }], ['/meta/sharing_rules', { id: 'share_leads' }], ['/meta/seeds', { object: '' }]] as const) {
+                const refused = await read(path, query);
+                expect({ status: refused.status, code: refused.code, items: refused.items }, `${transport} ${path}`).toEqual({ status: 400, code: 'VALIDATION_ERROR', items: undefined });
+            }
+        }
+    });
 });
 
 describe('[#20320] row A: the reference moves — each probe changes RestServer\'s answer for the type it targets', () => {
