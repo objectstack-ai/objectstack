@@ -14,8 +14,14 @@
  * permission set that hides it hides the row with it, and a deployment that
  * does not register it draws the switcher exactly as before.
  *
+ * The one order every app switcher lists apps in, desktop menus and the
+ * phone list alike, is {@link appSwitcherOrder} (objectstack#39886): the
+ * workbench first, Setup last, every other app as served.
+ *
  * @module
  */
+
+import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from './setupApp.js';
 
 /** The workbench app's package id (ADR-0048, one app per package). */
 export const WORKBENCH_APP_PACKAGE_ID = 'com.objectstack.workbench';
@@ -37,4 +43,17 @@ export function isWorkbenchApp(app: { name?: unknown; _packageId?: unknown } | n
  */
 export function workbenchFirst<T extends { name?: unknown; _packageId?: unknown }>(apps: readonly T[]): T[] {
   return [...apps.filter((app) => isWorkbenchApp(app)), ...apps.filter((app) => !isWorkbenchApp(app))];
+}
+
+/**
+ * The app switchers' one order (objectstack#39886): the workbench first when
+ * the list holds it, Setup last, every other app in the list's own order. The
+ * desktop sidebar's app menu and the phone's app list both draw it, so a row
+ * sits in the same place on either; the top bar's dropdown draws it too, with
+ * Setup as its 「Settings」 row below the apps. The app the viewer is in does
+ * not change it.
+ */
+export function appSwitcherOrder<T extends { name?: unknown; _packageId?: unknown }>(apps: readonly T[]): T[] {
+  const isSetup = (app: T) => app?._packageId === SETUP_APP_PACKAGE_ID || app?.name === SETUP_APP_NAME;
+  return workbenchFirst([...apps.filter((app) => !isSetup(app)), ...apps.filter((app) => isSetup(app))]);
 }

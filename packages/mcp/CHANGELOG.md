@@ -1,5 +1,121 @@
 # @objectstack/plugin-mcp-server
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- d769237: docs(spec,mcp): the `uiReadonly` / `uiReadonlyWhen` hand lock binds the in-app assistant too
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The in-app assistant acting for a person now judges the hand lock on its record writes, so the descriptions no longer say it "does not honour it yet". The lock binds people and the in-app assistant acting for a person alike.
+  
+  - **`uiReadonly` describe and reference docs**: the field reference now lists the in-app assistant among the surfaces the lock binds.
+  - **Field and object metadata-form help texts** (`uiReadonly`, field and object `uiReadonlyWhen`): the closing sentence says the assistant honours the lock too, in every locale bundle.
+  - **MCP `describe_object`**: the uiReadonly clause says neither a person at the console nor the in-app assistant acting for a person may edit the field; a write through MCP may still set it, judged by the validations, as before.
+  
+  Text only: no schema, key or behaviour changes.
+- 1d3472c: fix(plugin-auth): a sign-up audience domain list or permission set saved alone under a declared posture that does not read it logs that it is ignored again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator of a deployment that declares its sign-up audience in stack config (`open` or `invite_only`) and then stores only the allowed email domain list (or, under `invite_only`, only the self-registration permission set), through Setup or an `OS_AUTH_*` override, without a posture.
+  
+  - **Before:** the stored value was left out of the running audience with no log line, so nothing said that no domain wall stands.
+  - **Now:** the server logs one `error` line, `[auth] audience settings IGNORED`, naming the stored key and the declared posture that does not read it. The running audience is unchanged. A posture saved beside it logs nothing, as before (closing the wall leaves the hidden field's text behind on purpose).
+  
+  Also in this release, prose only, no behaviour change: the `auth` settings page comments and plugin-auth's declared-defaults notes state the current rule (a sibling runs under the stored posture, else the declared one). `@objectstack/formula`'s hand-lock TSDoc and the `describe_object` notes in `@objectstack/mcp` and `@objectstack/runtime` no longer say that the in-app AI assistant ignores the hand lock: it binds a person at the console and through the in-app assistant acting for one, while REST, import, action, flow and MCP agent writes still set the field, judged by the object's validations.
+- c254bd7: fix(mcp): the manual-first rule now reaches questions phrased as general business advice
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an AI agent connected over MCP to an environment whose apps ship manuals. The server's `initialize` answer-order rule (`packageDocAnswerRule`) now opens with what counts as a question about the installed apps: one about the apps, or about how work is done (customers, sales, approvals, collections, projects, tickets, budgets, who does what, what happens when), even when it is asked as general advice. The `search_package_docs` description's lead sentence carries the same words, for clients that drop server instructions or that find a deferred tool by its description. Eval-run #38830 measured an agent that answered such questions ("how do I chase a late payment") from general knowledge with no tool call, although the rule was in the instructions it received. Nothing else changes: the same tools register under the same grants, their arguments and answers are unchanged, and a host that composes its own `initialize` text from the exported `packageDocAnswerRule` picks up the new opening as it is. The longest default `initialize` text stays under the 4,096 characters a client reads.
+- 111b057: feat(console): Connect an AI Assistant is now pick your assistant, three steps, and a Connected panel where each assistant and API key is revoked in place
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone who opens Account → Connect an AI Assistant.
+  
+  - **Before:** one long page: what an assistant can do, the address, a tab per assistant, a collapsed "Advanced: scripts and CI" section for API keys, then the list of what can act as you at the very bottom. "Acts as you" was said three times.
+  - **Now:** "Which AI assistant do you use?" offers six tiles (remembered on this browser). Three steps follow for the chosen one: copy the address, add it in the assistant, try a request. For Claude a switch picks claude.ai / Desktop or Claude Code; when this system is not at a public HTTPS address, Claude opens on Claude Code, the web way is struck through and the reason is shown in step 2. The Connected panel beside the steps counts and lists the AI assistants and the API keys that still work; Revoke asks in the row itself and takes effect at once. New API key sits at the bottom of the panel: the key must be named, is shown once with a copy button, and the request-header spellings wait behind one button. On a phone the panel moves under the steps and a bar on top says how many are connected. When connecting assistants is turned off, the panel still shows, so earlier access can still be revoked.
+  - The page's subtitle is now one line on what connecting does; that each assistant acts as you is said once, under the Connected title, in all eleven languages.
+  - An administrator's view of a person's AI assistants (the user record page) revokes in the row the same way.
+- c0847eb: feat(identity): business units carry a location, and `get_current_user` tells the AI where the asker's unit is
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator editing a business unit in Setup, and any AI client that calls MCP `get_current_user` (#40165).
+  
+  - `sys_business_unit.location` (Setup label **Location**, zh-CN 「所在地」): optional free text for the province and city where the unit is, such as 浙江省绍兴市, in the Identity group. No format validation and no default: empty takes the parent unit's. Capped at 80 characters, the cut the per-conversation asker block applies to every value it prints, so the stored value is never longer than what the model is told. The help says the value is read once per conversation, so a change applies from the next one.
+  - `get_current_user` answers a new `location` member, `{ value, source, businessUnit? }`, resolved on the same parent walk it already reads (`resolveCallerIdentity`, `@objectstack/core`): the asker's own primary unit (`own_unit`), then the nearest unit above it with a value (`parent_unit`, named), then Company Settings' state and city (`company_settings`), then nothing. Per the maintainer's ruling, a unit of kind `company` with no location stops the walk and nothing is answered: one group-level address could name the wrong province for a subsidiary. A location field-level security hides from the caller, or a chain that ends before the top, answers nothing too. A unit row served without a `location` key (a driver may omit null keys; every unit saved before the column existed) reads as no value, so the walk goes on.
+  - The Company Settings stand-in reads only `state` and `city`, through the settings service's trusted in-process read (one grouped `getMany` where offered) scoped to the caller's organization, so it applies for an ordinary member without `setup.access`.
+  - `@objectstack/mcp` exports `McpCallerLocation`; `@objectstack/core` exports `CallerLocation`, `CallerCompanyAddressReader` and `CALLER_LOCATION_MAX_LENGTH`, and `resolveCallerIdentity` takes an optional third `options` argument. Existing callers are unchanged.
+- Updated dependencies [80ff391]
+- Updated dependencies [736cb26]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [4b7826d]
+- Updated dependencies [d99b3da]
+- Updated dependencies [78ec104]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [5a65139]
+- Updated dependencies [28d9947]
+- Updated dependencies [8e8b136]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/lint@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/rest@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

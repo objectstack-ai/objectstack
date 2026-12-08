@@ -81,7 +81,7 @@ describe('#14419 — create_record surfaces the engine code on $error (regressio
       edges: [
         { id: 'e1', source: 'start', target: 'mk' },
         { id: 'e2', source: 'mk', target: 'end' },
-        // This is the DIRECT fault-edge read path (engine.ts's `executeNode`,
+        // This is the DIRECT fault-edge read path (`ExtensionsModule#executeNode` in engine-extensions.ts,
         // not nested in a `try_catch`) — a plain node, own fault edge.
         { id: 'e_fault', source: 'mk', target: 'handler', type: 'fault' },
         { id: 'e3', source: 'handler', target: 'end' },

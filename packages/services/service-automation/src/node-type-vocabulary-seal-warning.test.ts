@@ -96,8 +96,7 @@ function fakeObjectqlPlugin(flows: unknown[]): Plugin {
     };
 }
 
-const sealedState = (engine: AutomationEngine) =>
-    (engine as unknown as { nodeTypeVocabularySealed: boolean }).nodeTypeVocabularySealed;
+const sealedState = (engine: AutomationEngine) => engine.getSealedNodeTypeVocabulary() !== undefined;
 
 describe('#4792 — a never-sealed node-type vocabulary announces itself at the first execution', () => {
     it('warns on the first execute() of an embedded host that never sealed', async () => {
@@ -224,5 +223,28 @@ describe('#4792 — a never-sealed node-type vocabulary announces itself at the 
             spy.mockRestore();
             await kernel.shutdown();
         }
+    });
+});
+
+// [#38905 item 3] The seal and the once-per-engine flag moved into a module
+// each engine builds for itself: one engine's seal is no other engine's.
+describe('#38905 item 3 — the seal belongs to the engine that was sealed', () => {
+    it('a sealed engine stays quiet while an unsealed one beside it says the omission once', async () => {
+        const sealedLines: string[] = [];
+        const openLines: string[] = [];
+        const sealed = new AutomationEngine(loggerCapturing(sealedLines));
+        const open = new AutomationEngine(loggerCapturing(openLines));
+        sealed.registerFlow('a', trivialFlow('a'));
+        open.registerFlow('a', trivialFlow('a'));
+        sealed.sealNodeTypeVocabulary();
+
+        await sealed.execute('a');
+        await open.execute('a');
+        await open.execute('a');
+
+        expect(omissionLines(sealedLines)).toEqual([]);
+        expect(omissionLines(openLines)).toHaveLength(1);
+        expect(sealed.getSealedNodeTypeVocabulary()).toBeDefined();
+        expect(open.getSealedNodeTypeVocabulary(), 'warning does not seal, and the other seal does not reach it').toBeUndefined();
     });
 });

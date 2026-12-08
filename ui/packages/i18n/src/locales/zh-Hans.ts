@@ -4209,8 +4209,6 @@ const zh = {
   layout: {
     appSwitcher: {
       switchApplication: '切换应用',
-      currentApp: '当前应用',
-      otherApps: '其他应用',
       yourApps: '你的应用',
       searchApps: '搜索应用…',
       noAppsMatch: '没有匹配的应用',
