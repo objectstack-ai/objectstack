@@ -40,5 +40,10 @@ export const ICON_BOX_CLASSES = 'relative inline-flex size-14 items-center justi
 export const DOCK_TILE_CLASSES = cn(TILE_CLASSES, 'w-24 shrink-0 gap-1.5 px-1.5 py-2');
 /** {@link DOCK_TILE_CLASSES}' box width, in px (`w-24`). */
 export const DOCK_TILE_WIDTH_PX = 96;
+/**
+ * The phone's Dock grid (objectstack#39886) draws the Dock tile filling its
+ * cell of a four-column grid, so four tiles share a phone's width.
+ */
+export const DOCK_GRID_TILE_CLASSES = cn(TILE_CLASSES, 'w-full min-w-0 gap-1.5 px-1 py-2');
 /** The Dock tile's 48 px icon square. */
 export const DOCK_ICON_BOX_CLASSES = cn(ICON_BOX_CLASSES, 'size-12 rounded-xl');

@@ -4436,8 +4436,6 @@ const ar = {
     },
     appSwitcher: {
       switchApplication: "تبديل التطبيق",
-      currentApp: "التطبيق الحالي",
-      otherApps: "تطبيقات أخرى",
       yourApps: "تطبيقاتك",
       searchApps: "ابحث عن تطبيق…",
       noAppsMatch: "لا توجد تطبيقات مطابقة",

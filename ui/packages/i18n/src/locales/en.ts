@@ -4820,8 +4820,6 @@ const en = {
   layout: {
     appSwitcher: {
       switchApplication: 'Switch Application',
-      currentApp: 'Current app',
-      otherApps: 'Other apps',
       yourApps: 'Your apps',
       searchApps: 'Search apps…',
       noAppsMatch: 'No apps match',
