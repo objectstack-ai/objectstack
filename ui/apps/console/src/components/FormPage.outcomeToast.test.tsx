@@ -283,11 +283,11 @@ describe('FormPage — an internal submit confirms with the record-named message
 
   it('a create whose record has no name says the object was created', async () => {
     renderInternal({
-      fields: { notes: { type: 'textarea', label: 'Notes' } },
-      saved: { id: 't-2', notes: 'call back' },
+      fields: { progress: { type: 'number', label: 'Progress' } },
+      saved: { id: 't-2', progress: 40 },
     });
 
-    await userEvent.type(await screen.findByLabelText(/Notes/), 'call back');
+    await userEvent.type(await screen.findByLabelText(/Progress/), '40');
     await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
     await waitFor(() =>
       expect(onScreen()).toEqual([{ type: 'success', message: 'Task created successfully' }]),
