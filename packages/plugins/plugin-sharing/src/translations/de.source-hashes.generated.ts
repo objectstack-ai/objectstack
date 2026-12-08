@@ -30,4 +30,13 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_sharing_rule.fields.package_id.label": "aacf5e74a8641b2b",
   "objects.sys_sharing_rule.fields.recipient_type.options.position": "9a24c02e441eb0b4",
   "objects.sys_sharing_rule.fields.recipient_type.options.team": "42b87165ac826b2b",
+  "objects.sys_sharing_rule_backfill.description": "cc953636ec5fd0e6",
+  "objects.sys_sharing_rule_backfill.fields.completed_at.help": "a760882c21c5c801",
+  "objects.sys_sharing_rule_backfill.fields.completed_at.label": "b40cb7828f15542f",
+  "objects.sys_sharing_rule_backfill.fields.rule.help": "08d6e54d8ca10234",
+  "objects.sys_sharing_rule_backfill.fields.rule.label": "cf830ba1411953a3",
+  "objects.sys_sharing_rule_backfill.fields.version.help": "57c0bc74f4505cb9",
+  "objects.sys_sharing_rule_backfill.fields.version.label": "b74a37c0879ec50e",
+  "objects.sys_sharing_rule_backfill.label": "5958ee991680ac09",
+  "objects.sys_sharing_rule_backfill.pluralLabel": "1e06efbeec74ae79",
 };

@@ -88,6 +88,9 @@ const MACHINERY_OBJECTS = [
   SystemObjectName.JWKS,
   SysMigration.name,
   SysMigrationJournal.name,
+  // #40300: a metadata save's storage rows and their version history.
+  SystemObjectName.METADATA,
+  'sys_metadata_history',
 ];
 
 describe('sys_audit_log default list view — the rows it serves', () => {
@@ -144,6 +147,8 @@ describe('sys_audit_log default list view — the rows it serves', () => {
         metadata: JSON.stringify({ event: 'settings.set', namespace: 'branding', key: 'workspace_name', scope: 'tenant' }) },
       { action: 'config_change', object_name: SysPlatformSetting.name, record_id: null, user_id: 'u_admin', created_at: at(3),
         metadata: JSON.stringify({ event: 'settings.set', namespace: 'mail', key: 'smtp_password', scope: 'global', encrypted: true }) },
+      // #40300: the metadata service's own trail row records the save, so it stays.
+      { action: 'create', object_name: 'sys_metadata_audit', record_id: 'ma1', user_id: 'u_admin', created_at: at(4) },
       ...MACHINERY_OBJECTS.map((object, i) => ({
         action: 'create', object_name: object, record_id: `m${i}`, user_id: null, created_at: at(10 + i),
       })),
@@ -183,6 +188,8 @@ describe('sys_audit_log default list view — the rows it serves', () => {
     expect(users).toHaveLength(2);
     // A settings store's own write is out; the `config_change` row naming that store is in.
     expect(shape).toContain(`config_change ${SysPlatformSetting.name}`);
+    // A metadata save: its trail row is in, its storage and history rows are out.
+    expect(shape).toContain('create sys_metadata_audit');
     for (const row of recent.filter((r) => r.action !== 'config_change')) {
       expect(MACHINERY_OBJECTS).not.toContain(row.object_name);
     }

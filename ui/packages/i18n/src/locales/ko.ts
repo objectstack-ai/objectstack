@@ -3096,6 +3096,8 @@ const ko = {
         presets: '프리셋',
         presetOtherSource: '이 뷰는 다른 데이터 소스를 읽습니다.',
         presetFilterUnsupported: '이 뷰의 필터는 여기에 적용할 수 없습니다: {{message}}',
+        showInternalTrail: '내부 기록 표시',
+        showInternalTrailHint: '각 작업과 함께 플랫폼이 기록하는 행(저장된 설정 값, 설정 기록, 메타데이터 저장 및 버전)도 표시합니다.',
         action: '작업',
         allActions: '모든 작업',
         object: '개체',

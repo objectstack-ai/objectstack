@@ -46,7 +46,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           scim_refused: "SCIM 要求の拒否",
           audit_signing_key_change: "監査署名キーの変更",
           dataset_query: "データセットクエリ",
-          scim_manager_unresolved: "SCIM マネージャーの未解決"
+          scim_manager_unresolved: "SCIM マネージャーの未解決",
+          restore: "復元"
         }
       },
       user_id: {
