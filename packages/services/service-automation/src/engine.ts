@@ -208,10 +208,8 @@ export {
     type NodeExecutionResult,
 } from './engine-node-contract.js';
 import type {
-    FlowTriggerBinding,
     FlowTrigger,
     ConnectorActionHandler,
-    RegisteredConnector,
     ConnectorHold,
     FlowFunctionRegistration,
     FlowFunctionResolver,
@@ -434,7 +432,7 @@ export class AutomationEngine implements IAutomationService {
         (name) => this.durableFlowHolder(name)?.status === 'refused',
         (name) => this.durableFlowHolder(name)?.status === 'refused' && this.flowHolder(name)?.status !== 'refused',
     );
-    /** [#31696] Slot keys whose trigger decline ({@link activateFlowTrigger}) has been said. */
+    /** [#31696] Slot keys whose trigger decline (`ExtensionsModule#activateFlowTrigger`) has been said. */
     private readonly sharedSlotTriggerWarned = new Set<string>();
     /**
      * [#31696] Where each key a slot change moved off went, for a run still
@@ -679,7 +677,7 @@ export class AutomationEngine implements IAutomationService {
     /** [#28405] Where a pinned body is read back by its identity — see {@link setFlowHistorySource}. */
     private flowHistorySource?: FlowHistorySource;
     /**
-     * [#17396] Flows {@link activateFlowTrigger} refused to arm because
+     * [#17396] Flows `ExtensionsModule#activateFlowTrigger` refused to arm because
      * package-authored scheduled work is switched off on this deployment.
      *
      * ## Why a record and not a re-read
@@ -701,7 +699,7 @@ export class AutomationEngine implements IAutomationService {
      * is still filling, because a provider registering a moment later cannot
      * undo the record. None of that applies: the input is an environment
      * variable, not a registry, and the record is not terminal —
-     * {@link activateFlowTrigger} DELETES the entry the moment a flow gets past
+     * `ExtensionsModule#activateFlowTrigger` DELETES the entry the moment a flow gets past
      * the gate, and {@link unregisterFlow} drops it with the flow. A later
      * registration under a switched-on deployment clears it by the ordinary
      * path.
@@ -717,7 +715,7 @@ export class AutomationEngine implements IAutomationService {
      */
     private readonly policyDisabledFlows = new Map<string, string>();
     /**
-     * [#20725, ADR-0126 §7.3] Packaged callers {@link activateFlowTrigger}
+     * [#20725, ADR-0126 §7.3] Packaged callers `ExtensionsModule#activateFlowTrigger`
      * declined to arm because a packaged subflow they call is disabled — each
      * with the reason `/_status` and the binding audit read, naming those
      * subflows.
@@ -725,14 +723,14 @@ export class AutomationEngine implements IAutomationService {
      * A record, for {@link policyDisabledFlows}'s reason: the audit and the
      * status door run long after the bind, and must say what HAPPENED rather
      * than "binding failed". And not a terminal verdict either:
-     * {@link activateFlowTrigger} deletes the entry the moment the flow gets
+     * `ExtensionsModule#activateFlowTrigger` deletes the entry the moment the flow gets
      * past the gate, {@link rejudgeSubflowCallers} re-asks the gate for every
      * entry whenever one of its subflows changes state, and
      * {@link unregisterFlow} drops it with the flow.
      */
     private readonly subflowDeclinedFlows = new Map<string, string>();
     /**
-     * [#28840] Flows {@link activateFlowTrigger} declined to arm because a
+     * [#28840] Flows `ExtensionsModule#activateFlowTrigger` declined to arm because a
      * `save_notice` of theirs runs after a `subflow` / `map` node whose child
      * flow can suspend, each with the reason `/_status` and the binding audit
      * read. A record for {@link subflowDeclinedFlows}'s reasons: deleted the
@@ -742,7 +740,7 @@ export class AutomationEngine implements IAutomationService {
      */
     private readonly subflowNoticeDeclinedFlows = new Map<string, string>();
     /**
-     * [#28897] Flows {@link activateFlowTrigger} declined to arm because a
+     * [#28897] Flows `ExtensionsModule#activateFlowTrigger` declined to arm because a
      * `subflow` / `map` node inside one of their region bodies calls a child
      * flow that can suspend, each with the reason `/_status` and the binding
      * audit read. A record for {@link subflowNoticeDeclinedFlows}'s reasons,
@@ -752,14 +750,14 @@ export class AutomationEngine implements IAutomationService {
      */
     private readonly subflowRegionDeclinedFlows = new Map<string, string>();
     /**
-     * [#38876] Flows {@link activateFlowTrigger} declined to arm because a
+     * [#38876] Flows `ExtensionsModule#activateFlowTrigger` declined to arm because a
      * top-level `subflow` / `map` node whose child can suspend sits on a branch
      * that loses work when it parks, each with the reason `/_status` and the
      * binding audit read; kept as {@link subflowRegionDeclinedFlows} is.
      */
     private readonly subflowBranchDeclinedFlows = new Map<string, string>();
     /**
-     * Flows {@link activateFlowTrigger} declined to arm because they run after
+     * Flows `ExtensionsModule#activateFlowTrigger` declined to arm because they run after
      * a record change and a `subflow` / `map` node of theirs reaches an inline
      * outbound call that is retried, each with the reason `/_status` and the
      * binding audit read. A record for {@link subflowRegionDeclinedFlows}'s
@@ -916,7 +914,9 @@ export class AutomationEngine implements IAutomationService {
             () => this.flowShadowing,
             () => this.flowSlots,
             () => this.sharedSlotTriggerWarned,
-            () => this.policyDisabledFlows,
+            (name) => this.policyDisabledFlows.get(name),
+            (name, reason) => this.policyDisabledFlows.set(name, reason),
+            (name) => this.policyDisabledFlows.delete(name),
             () => this.organizationLocaleResolver,
             (...a) => this.declineOntoDisabledSubflows(...a),
             (...a) => this.declineOntoSuspendingSubflowNotice(...a),
@@ -1526,7 +1526,7 @@ export class AutomationEngine implements IAutomationService {
      * Resolve the handler for a connector action, used by the baseline
      * `connector_action` node. Returns `undefined` when the connector or action
      * is not registered, so the node can fail the step with a clear error.
-     * [#31699] `packageId` addresses the instance ({@link connectorInstance}).
+     * [#31699] `packageId` addresses the instance (`ExtensionsModule#connectorInstance`).
      */
     resolveConnectorAction(connectorId: string, actionId: string, packageId?: string | null): ConnectorActionHandler | undefined {
         return this.extensions.resolveConnectorAction(connectorId, actionId, packageId);
@@ -1534,7 +1534,7 @@ export class AutomationEngine implements IAutomationService {
 
     /**
      * [#31699] The declared `inputSchema` of an action of the instance
-     * `packageId` addresses ({@link connectorInstance}), read from its stored
+     * `packageId` addresses (`ExtensionsModule#connectorInstance`), read from its stored
      * def as {@link getConnectorDescriptors} projects it; `undefined` when it
      * declares none or is not registered.
      */
@@ -1685,7 +1685,7 @@ export class AutomationEngine implements IAutomationService {
     /**
      * The origin a connector was registered under, or `undefined` if
      * unregistered. [#31699] `packageId` addresses the instance
-     * ({@link connectorInstance}).
+     * (`ExtensionsModule#connectorInstance`).
      */
     getConnectorOrigin(name: string, packageId?: string | null): ConnectorOrigin | undefined {
         return this.extensions.getConnectorOrigin(name, packageId);
@@ -2350,7 +2350,7 @@ export class AutomationEngine implements IAutomationService {
      * deployment switch's sentence is reported only where that switch decided.
      *
      * @param resolved the caller's already-resolved binding, so neither door
-     *   pays for a second {@link resolveTriggerBinding} on the same row.
+     *   pays for a second `ExtensionsModule#resolveTriggerBinding` on the same row.
      */
     private describeUnboundReason(
         name: string,
@@ -2600,7 +2600,7 @@ export class AutomationEngine implements IAutomationService {
      * are `unadmitted` — the door's one refusal, answered once the body is
      * read in full, the same bytes the address gets once the disable's
      * re-sync has withdrawn the slot. Nothing is enqueued, so no post is
-     * accepted whose run {@link triggerRun} would then skip. The slot is
+     * accepted whose run `ExtensionsModule#triggerRun` would then skip. The slot is
      * judged after the address has picked it, and no other holder is served
      * in its place. The cause goes to the server log only, here, once per
      * refused post. The question is asked at post time, so the address
@@ -3137,7 +3137,7 @@ export class AutomationEngine implements IAutomationService {
      * so in its bootstrap audit.
      *
      * [#34655] A row switching a flow ON is offered to the arming gate
-     * ({@link activateFlowTrigger}, idempotent, still declined by a disarming
+     * (`ExtensionsModule#activateFlowTrigger`, idempotent, still declined by a disarming
      * `status`), so a flow its package ships off that an administrator
      * switched on is armed after a restart on a host whose trigger was
      * registered before the pull. The return value names only what it
@@ -3498,7 +3498,7 @@ export class AutomationEngine implements IAutomationService {
 
     /**
      * [#20725, ADR-0126 §7.3] The arming gate's subflow half, asked by
-     * {@link activateFlowTrigger} of an ENABLED flow it is about to arm: is it
+     * `ExtensionsModule#activateFlowTrigger` of an ENABLED flow it is about to arm: is it
      * a packaged caller of a packaged subflow that is disabled? Then it is
      * declined — recorded on {@link subflowDeclinedFlows} for `/_status` and
      * the binding audit, and said once as a `warn` naming each subflow and the
@@ -3524,7 +3524,7 @@ export class AutomationEngine implements IAutomationService {
 
     /**
      * [#28840] The arming gate's save-notice half, asked by
-     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does a
+     * `ExtensionsModule#activateFlowTrigger` of an enabled flow it is about to arm: does a
      * `save_notice` of it run after a `subflow` / `map` node whose child flow
      * can suspend ({@link subflowNoticeTrap}: a pausing node reachable from the
      * child's start, or a child of the child that can suspend, transitively)?
@@ -3550,7 +3550,7 @@ export class AutomationEngine implements IAutomationService {
 
     /**
      * [#28897] The arming gate's region half, asked by
-     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does a
+     * `ExtensionsModule#activateFlowTrigger` of an enabled flow it is about to arm: does a
      * `subflow` / `map` node inside one of its region bodies (a `loop` body, a
      * `parallel` branch, a `try_catch` slot, at any depth) call a child flow
      * that can suspend ({@link regionSuspendingCall}, which reads the calls
@@ -3587,7 +3587,7 @@ export class AutomationEngine implements IAutomationService {
 
     /**
      * The arming gate's subflow-retry half, asked by
-     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does
+     * `ExtensionsModule#activateFlowTrigger` of an enabled flow it is about to arm: does
      * it run after a record change and reach, through a `subflow` / `map` node
      * (top-level or in a region body), an inline outbound call that something
      * on the call chain retries ({@link subflowRetriedCallout})? The save waits
@@ -5966,7 +5966,7 @@ export class AutomationEngine implements IAutomationService {
      * in arithmetic) as ADVISORY warnings (logged, never thrown). Flow conditions
      * bind the record's fields flat, so the schema pass uses `flattened` scope.
      * The object they are typed against is the one the run binds: a
-     * time-relative flow's swept object, read off {@link deriveTriggerBinding}
+     * time-relative flow's swept object, read off `ExtensionsModule#deriveTriggerBinding`
      * (#30396).
      * The fatal set is unchanged by it but for one verdict: a flow VALUE
      * envelope is typed with the same object where the run's `record` is that

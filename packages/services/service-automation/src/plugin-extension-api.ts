@@ -202,7 +202,7 @@ export function registerTrigger(this: Pick<PluginExtensionHost, 'triggers' | 'lo
     }
 }
 
-/** The body of {@link AutomationEngine.deriveTriggerBinding}, moved unedited; that method's docblock is its contract. */
+/** The body of `ExtensionsModule#deriveTriggerBinding`, moved unedited; that method's docblock is its contract. */
 export function deriveTriggerBinding(
     this: Pick<PluginExtensionHost, 'hookSecretResolver'>,
     flowName: string,
@@ -426,7 +426,7 @@ export function describeHold(hold: ConnectorHold): string {
     return 'its declaration is edited';
 }
 
-/** The body of {@link AutomationEngine.assertSameOriginOrFree}, moved unedited; that method's docblock is its contract. */
+/** The body of `ExtensionsModule#assertSameOriginOrFree`, moved unedited; that method's docblock is its contract. */
 export function assertSameOriginOrFree(
     this: Pick<PluginExtensionHost, 'connectors' | 'logger'>,
     name: string,

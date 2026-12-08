@@ -541,7 +541,7 @@ export class RegistrationFacet {
      * in arithmetic) as ADVISORY warnings (logged, never thrown). Flow conditions
      * bind the record's fields flat, so the schema pass uses `flattened` scope.
      * The object they are typed against is the one the run binds: a
-     * time-relative flow's swept object, read off {@link deriveTriggerBinding}
+     * time-relative flow's swept object, read off `ExtensionsModule#deriveTriggerBinding`
      * (#30396).
      * The fatal set is unchanged by it but for one verdict: a flow VALUE
      * envelope is typed with the same object where the run's `record` is that

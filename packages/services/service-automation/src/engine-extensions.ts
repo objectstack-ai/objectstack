@@ -26,9 +26,10 @@
  * read at call time: the engine's logger and its organization-locale resolver;
  * its flow map, refusal and shadowing records; its slot table and the slot
  * readers; its enablement gate, the five subflow declines and the two records
- * the arming gate writes (`policyDisabledFlows`, `sharedSlotTriggerWarned`,
- * whose owners are extracted by later items); the dispatch module's
- * scheduled-work policy; the connector doors' hook-secret resolver; and the
+ * the arming gate writes, whose owners are extracted by later items
+ * (`policyDisabledFlows` through three forwarding arrows over the engine's
+ * map, `sharedSlotTriggerWarned` through a getter thunk); the dispatch
+ * module's scheduled-work policy; the connector doors' hook-secret resolver; and the
  * run, resume and registration members that node execution, a trigger-fired
  * run, a suspension's release and its settle call.
  *
@@ -176,7 +177,9 @@ export class ExtensionsModule {
      * @param flowShadowing the engine's shadowing receipts, read by {@link ExtensionsModule.getFlowRuntimeStates}.
      * @param flowSlots the engine's slot table, read by {@link ExtensionsModule.triggerRun}.
      * @param sharedSlotTriggerWarned the engine's record of the shared-slot declines said, written by the arming gate.
-     * @param policyDisabledFlows the engine's record of the flows the scheduled-work policy refused, written by the arming gate.
+     * @param policyDisabledReason the engine's record of the flows the scheduled-work policy refused: the reason recorded for one flow, read by the arming gate.
+     * @param recordPolicyDisabled records a flow the policy refused, with its reason (the arming gate).
+     * @param clearPolicyDisabled drops a flow's policy refusal once it gets past the gate.
      * @param organizationLocaleResolver the engine's organization-locale resolver, read by {@link ExtensionsModule.organizationLocale}.
      * @param declineOntoDisabledSubflows the subflow half of the arming gate.
      * @param declineOntoSuspendingSubflowNotice the save-notice half of the arming gate.
@@ -217,7 +220,9 @@ export class ExtensionsModule {
         private readonly flowShadowing: () => AutomationEngine['flowShadowing'],
         private readonly flowSlots: () => AutomationEngine['flowSlots'],
         private readonly sharedSlotTriggerWarned: () => AutomationEngine['sharedSlotTriggerWarned'],
-        private readonly policyDisabledFlows: () => AutomationEngine['policyDisabledFlows'],
+        private readonly policyDisabledReason: (flowName: string) => string | undefined,
+        private readonly recordPolicyDisabled: (flowName: string, reason: string) => void,
+        private readonly clearPolicyDisabled: (flowName: string) => void,
         private readonly organizationLocaleResolver: () => AutomationEngine['organizationLocaleResolver'],
         private readonly declineOntoDisabledSubflows: AutomationEngine['declineOntoDisabledSubflows'],
         private readonly declineOntoSuspendingSubflowNotice: AutomationEngine['declineOntoSuspendingSubflowNotice'],
@@ -882,8 +887,8 @@ export class ExtensionsModule {
             // the deployment sentence — and the bind log, the audit and the
             // `/_status` row all read this one recorded value.
             const reason = scheduledWorkDisabledReason(policy);
-            if (this.policyDisabledFlows().get(flowName) !== reason) {
-                this.policyDisabledFlows().set(flowName, reason);
+            if (this.policyDisabledReason(flowName) !== reason) {
+                this.recordPolicyDisabled(flowName, reason);
                 // Said once per flow while it stays refused for the same
                 // reason, at `info`, for the reason the trigger's own refusal
                 // records: this is the DEFAULT state of every deployment and the
@@ -919,7 +924,7 @@ export class ExtensionsModule {
         // not arrived yet is reported as waiting for a trigger, not as
         // policy-disabled — with the switch on, the missing trigger really is
         // the reason.
-        this.policyDisabledFlows().delete(flowName);
+        this.clearPolicyDisabled(flowName);
         // [#20725, ADR-0126 §7.3] The subflow half of the same gate: a PACKAGED
         // flow is not armed while a packaged subflow it calls is disabled —
         // armed, it would fail at its subflow node on the child's refusal, the
