@@ -45,6 +45,7 @@ import { artifactPackageId } from '@objectstack/core';
 import { collectManifestPicklistNames, collectPicklistReferences, describePicklistReferencesBrokenByInstall, describeUnresolvedPicklistReferences, duplicatePicklistValueError, findDuplicatePicklistValue, mergePicklistOptions, resolvePicklistFieldsOnto } from './picklist-resolution.js';
 import type { DisagreeingPicklistReference, PicklistArrivalAct, PicklistContribution, PicklistOptionLike, UnresolvedPicklistExtension, UnresolvedPicklistReference } from './picklist-resolution.js';
 import type { PackageScopedHolder, PackageScopedRefusal, PackageScopedRegistry } from './package-scoped-resolver.js';
+import { PackageAddressingFacet } from './registry-package-addressing.js';
 import { NO_PACKAGE_REFERRER, picklistReferrerOf, sameHolder } from './registry-top-level.js';
 import type { PicklistReferrer } from './registry-top-level.js';
 import type { SchemaRegistry } from './registry.js';
@@ -65,7 +66,6 @@ export interface PicklistsHost {
   getPackage: SchemaRegistry['getPackage'];
   getPackageScopedItem: SchemaRegistry['getPackageScopedItem'];
   invalidateAll: SchemaRegistry['invalidateAll'];
-  isPackageDisabled: SchemaRegistry['isPackageDisabled'];
   judgePicklistArrival: SchemaRegistry['judgePicklistArrival'];
   judgePicklistReference: SchemaRegistry['judgePicklistReference'];
   listItems: SchemaRegistry['listItems'];
@@ -167,15 +167,18 @@ export class PicklistsFacet {
   }
 
   /** The body of `SchemaRegistry#resolvePicklistOptions`; the method's docblock there is its contract. */
-  static resolvePicklistOptions(this: Pick<PicklistsHost, 'isPackageDisabled' | 'picklistContributions'>, name: string, callerPackageId?: string | null): PicklistOptionLike[] | undefined {
+  static resolvePicklistOptions(this: Pick<PicklistsHost, 'getPackage' | 'picklistContributions'>, name: string, callerPackageId?: string | null): PicklistOptionLike[] | undefined {
     const contributions = this.picklistContributions(name, callerPackageId);
     if (!contributions.some((c) => c.kind === 'picklist')) return undefined;
-    // A disabled package's extension is withheld from the served list, as its
-    // `objectExtensions` are withheld from the served object
-    // (`withholdDisabledExtensions`, the same `isPackageDisabled` reading).
-    // Only here: the registration stays, so an enable serves it again, and the
-    // additive rule ({@link picklistContributions}) still counts its values.
-    return mergePicklistOptions(contributions.filter((c) => c.kind !== 'extension' || !this.isPackageDisabled(c.packageId)));
+    // A disabled package's extension (a code `picklistExtensions` entry or a
+    // stored `picklist_extension` row) is withheld from the served list, as
+    // its `objectExtensions` are withheld from the served object
+    // (`withholdDisabledExtensions`): the same reading, the body of
+    // `SchemaRegistry#isPackageDisabled` itself. Only here: the registration
+    // stays, so an enable serves it again, and the additive rule
+    // ({@link picklistContributions}) still counts its values.
+    const disabled = (packageId: string | undefined) => PackageAddressingFacet.isPackageDisabled.call(this, packageId);
+    return mergePicklistOptions(contributions.filter((c) => c.kind !== 'extension' || !disabled(c.packageId)));
   }
 
   /**
