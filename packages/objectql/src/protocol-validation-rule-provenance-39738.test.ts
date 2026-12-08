@@ -173,6 +173,14 @@ describe('#39738 — the served object read names each validation rule\'s packag
     const draft = (await protocol.getMetaItem({ type: 'object', name: OBJ, state: 'draft' }))?.item;
     expect(draft?.label, 'precondition: the draft read answers the pending draft').toBe('Lead (draft)');
     expect('_validationRuleProvenance' in draft, 'the pending-draft read is not decorated').toBe(false);
+
+    // [L2 S1] The preview arm (`previewDrafts`, no `state`: REST `?preview=draft`,
+    // MCP `get_metadata_item`'s default) serves the same unfolded draft body, so it
+    // carries no list of the published fold either.
+    const preview = (await protocol.getMetaItem({ type: 'object', name: OBJ, previewDrafts: true }))?.item;
+    expect(preview?._draft, 'precondition: the preview read answers the pending draft').toBe(true);
+    expect(preview?.label).toBe('Lead (draft)');
+    expect('_validationRuleProvenance' in preview, 'the draft preview is not decorated').toBe(false);
   });
 
   it('a published pair rule is reported as the pair\'s, beside the package\'s', async () => {

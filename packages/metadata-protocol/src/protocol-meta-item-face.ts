@@ -954,7 +954,9 @@ export function servedValidationRuleProvenanceOf(served: unknown): readonly Vali
  * under its name), as the registry fold left it on the object it serves
  * ({@link servedValidationRuleProvenanceOf} over `SchemaRegistry.getObject`).
  * `item` itself when no package extends the object (every served rule is
- * then the owner's), or when the registry cannot answer.
+ * then the owner's), when the registry cannot answer, or when `item` is a
+ * pending draft's body (`_draft: true`): a draft is never folded, so the
+ * published fold's list would not describe its `validations`.
  *
  * Why it is served: which package a served rule comes from, and that a
  * customer's copy does not run, are decisions of the registry fold. A console
@@ -967,6 +969,11 @@ export function servedValidationRuleProvenanceOf(served: unknown): readonly Vali
 export function withValidationRuleProvenanceDecoration(registry: unknown, item: unknown, name?: string): unknown {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
     const body = item as Record<string, unknown>;
+    // [#39738, L2 S1] A pending draft's body (`previewDrafts`, `?preview=draft`,
+    // MCP `get_metadata_item` with no `state`) was never folded with its
+    // extenders, so the published fold's provenance would describe rules that
+    // body does not carry. It is served undecorated.
+    if (body._draft === true) return item;
     const objectName = typeof name === 'string' && name !== '' ? name : body.name;
     const r = registry as { getObject?: (name: string) => unknown } | null | undefined;
     if (typeof objectName !== 'string' || typeof r?.getObject !== 'function') return item;

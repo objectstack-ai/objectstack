@@ -49,7 +49,7 @@
  * | masking disabled (D8 escape hatch) / no `security` service / exempt caller (D4) | `passthrough` | serve unmasked, byte-identical to pre-ADR |
  * | `getReadableFields` → `undefined` (field universe unresolvable) | `undetermined` | serve unmasked + structured warn + metric + `Cache-Control: private, no-store`, **no shared ETag** |
  * | `getReadableFields` throws | throws {@link ObjectSchemaMaskEvaluationError} | the exit answers 5xx — never the unmasked body, never an empty-fields 200 |
- * | otherwise | `project` | fields ∉ readable are deleted whole, references included; a `_withheldFields` entry the caller may not read is dropped |
+ * | otherwise | `project` | fields ∉ readable are deleted whole, references included; a `_withheldFields` entry the caller may not read is dropped; a `_validationRuleProvenance` entry follows the `validations` served (#39738) |
  * | `canReadObject` → not `true` (ruling record 6787890900) | `hidden` | left out of every list; a read answers as for a name that names no object |
  * | `canReadObject` → not `true`, the field posture is determined, and the object's declared `schemaReadDelegate` answers `true` (decision 6840464379) | the field posture | served as to a reader of the object: listed, and projected by the caller's own field security |
  * | the declared `schemaReadDelegate` throws (or its lookup does) | throws {@link ObjectSchemaMaskEvaluationError} | the exit answers 5xx — never a false "no such object" |
@@ -92,6 +92,22 @@
  * (`object.field`) can collide with. A `passthrough` posture (D4-exempt
  * caller, D8, no security service) and an `undetermined` one (D6 tier 2,
  * served unmasked under `private, no-store`) keep the decoration as served.
+ *
+ * ## The validation-rule provenance decoration (#39738)
+ *
+ * A served object read that some package extends names, in its
+ * `_validationRuleProvenance` read decoration, each served validation rule
+ * with its package (`active`) and each `.custom` copy the fold holds (`held`).
+ * For a `project` posture that removes anything, the decoration follows the
+ * body it rides on: an `active` entry stays only while its rule is still in
+ * the projected `validations`, and a `held` entry goes whenever a field is
+ * denied (its body is never served, so which fields it reads cannot be
+ * judged; fail closed). It is never read by the reference scrub as an
+ * unclassified key, which would remove it whole for a denied field called
+ * `name` or `state`. Each dropped entry folds `provenance:NAME` (`active`) or
+ * `provenance-held:NAME` into the fingerprint. A caller from whom the mask
+ * removes nothing is served it unchanged, as is every `passthrough` and
+ * `undetermined` posture.
  */
 
 import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
@@ -803,6 +819,102 @@ function dropWithheldFields(projected: Record<string, unknown>, dropped: readonl
     else projected[WITHHELD_FIELDS_DECORATION] = kept;
 }
 
+/** [#39738] The read decoration naming each served validation rule's package, as `packages/spec` declares it. */
+const VALIDATION_RULE_PROVENANCE_DECORATION = '_validationRuleProvenance' satisfies MetadataReadDecoration;
+
+/**
+ * Qualify a dropped `_validationRuleProvenance` entry in the D3 fingerprint:
+ * an `active` entry as `provenance:NAME`, a `held` one as
+ * `provenance-held:NAME` (a held copy shares its name with the packaged rule
+ * that runs, so the two must not hash equal). `:` occurs in no field or
+ * object machine name, and both differ from `withheld:` and `@runtime:`.
+ */
+const PROVENANCE_FINGERPRINT_QUALIFIER = 'provenance:';
+const HELD_PROVENANCE_FINGERPRINT_QUALIFIER = 'provenance-held:';
+
+/** The `name` of each entry of a `validations` array, in order; nothing for any other shape. */
+function validationRuleNames(validations: unknown): Set<string> {
+    const names = new Set<string>();
+    if (!Array.isArray(validations)) return names;
+    for (const rule of validations) {
+        const name = rule && typeof rule === 'object' ? (rule as { name?: unknown }).name : undefined;
+        if (typeof name === 'string') names.add(name);
+    }
+    return names;
+}
+
+/**
+ * [#39738] The `_validationRuleProvenance` decoration of `source` reconciled
+ * with the `validations` a `project` caller is served (`projectedValidations`):
+ *
+ * - an `active` entry stays only while its rule is still in the projected
+ *   `validations` — a rule the mask dropped (it reads a denied field) is not
+ *   named beside the body that no longer carries it;
+ * - every `held` entry goes when the caller is denied any field: it names a
+ *   `.custom` copy whose body the served document never carried, so the mask
+ *   cannot judge which fields it reads (fail closed);
+ * - an entry of any other shape goes.
+ *
+ * The decoration is judged here, never by the reference scrub: read as an
+ * unclassified key there, a denied field called `name`, `state` or `active`
+ * would remove it whole, and its absence says "no package extends the object".
+ * `kept` is `undefined` when the source carries no decoration (nothing to
+ * serve) or when no entry is left — every rule this caller is served is then
+ * covered by no entry, which is what absence states. `dropped` is each removed
+ * entry, qualified for the fingerprint, sorted.
+ */
+function reconcileValidationRuleProvenance(
+    source: Record<string, unknown>,
+    projectedValidations: unknown,
+    deniesAnyField: boolean,
+): { present: boolean; kept: unknown[] | undefined; dropped: string[] } {
+    if (!Object.prototype.hasOwnProperty.call(source, VALIDATION_RULE_PROVENANCE_DECORATION)) {
+        return { present: false, kept: undefined, dropped: [] };
+    }
+    const entries = source[VALIDATION_RULE_PROVENANCE_DECORATION];
+    if (!Array.isArray(entries)) return { present: true, kept: undefined, dropped: [] };
+    const served = validationRuleNames(projectedValidations);
+    const kept: unknown[] = [];
+    const dropped: string[] = [];
+    for (const entry of entries) {
+        const e = entry && typeof entry === 'object' ? entry as { name?: unknown; state?: unknown } : undefined;
+        const name = typeof e?.name === 'string' ? e.name : undefined;
+        if (name !== undefined && e?.state === 'active' && served.has(name)) {
+            kept.push(entry);
+        } else if (name !== undefined && e?.state === 'held' && !deniesAnyField) {
+            kept.push(entry);
+        } else if (name !== undefined) {
+            dropped.push(`${e?.state === 'held' ? HELD_PROVENANCE_FINGERPRINT_QUALIFIER : PROVENANCE_FINGERPRINT_QUALIFIER}${name}`);
+        }
+    }
+    dropped.sort();
+    return { present: true, kept: kept.length === 0 ? undefined : kept, dropped };
+}
+
+/**
+ * `projected` with the `_validationRuleProvenance` decoration set to `kept`
+ * (removed when `undefined`), at the position the source document had it, so
+ * a masked body differs from the full one only where something was removed.
+ */
+function placeValidationRuleProvenance(
+    source: Record<string, unknown>,
+    projected: Record<string, unknown>,
+    kept: unknown[] | undefined,
+): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+        if (key === VALIDATION_RULE_PROVENANCE_DECORATION) {
+            if (kept !== undefined) out[key] = kept;
+        } else if (Object.prototype.hasOwnProperty.call(projected, key)) {
+            out[key] = projected[key];
+        }
+    }
+    for (const key of Object.keys(projected)) {
+        if (!Object.prototype.hasOwnProperty.call(out, key) && key !== VALIDATION_RULE_PROVENANCE_DECORATION) out[key] = projected[key];
+    }
+    return out;
+}
+
 /**
  * [#21884] Complete a `project` posture for the document it is about to mask:
  * resolve the caller's readable fields on every OTHER object the document's
@@ -971,9 +1083,10 @@ export interface ObjectSchemaMaskResult<T> {
     denied: readonly string[];
     /**
      * {@link objectFieldVisibilityFingerprint} over {@link denied}, the
-     * `objectOverride` reads withheld (as `object.field`, #21884) and the
-     * `_withheldFields` entries dropped (as `withheld:NAME`, #34901); `''` when
-     * nothing was removed.
+     * `objectOverride` reads withheld (as `object.field`, #21884), the
+     * `_withheldFields` entries dropped (as `withheld:NAME`, #34901) and the
+     * `_validationRuleProvenance` entries dropped (as `provenance:NAME` /
+     * `provenance-held:NAME`, #39738); `''` when nothing was removed.
      */
     fingerprint: string;
     /**
@@ -1054,14 +1167,20 @@ export function applyObjectSchemaMask<T>(document: T, posture: ObjectSchemaMaskP
     // D1's "whole" covers the field's references too: a validation rule over it,
     // a role pointer naming it, a readable field's formula reading it, … — see
     // `object-schema-fls-references.ts` for every position and its disposition.
-    const projected = denied.length === 0 && relatedDenied.length === 0
-        ? { ...rec }
+    // [#39738] The rule provenance decoration is left out of that scrub and
+    // reconciled with the `validations` it leaves (see
+    // `reconcileValidationRuleProvenance`).
+    const { [VALIDATION_RULE_PROVENANCE_DECORATION]: _provenance, ...scrubbable } = rec;
+    let projected: Record<string, unknown> = denied.length === 0 && relatedDenied.length === 0
+        ? { ...scrubbable }
         : maskDeniedFieldReferences(
-            { ...rec, fields: kept },
+            { ...scrubbable, fields: kept },
             new Set(denied),
             posture.related ?? new Map(),
         );
-    dropWithheldFields(projected as Record<string, unknown>, withheldDropped);
+    const provenance = reconcileValidationRuleProvenance(rec, projected.validations, denied.length > 0);
+    if (provenance.present) projected = placeValidationRuleProvenance(rec, projected, provenance.kept);
+    dropWithheldFields(projected, withheldDropped);
 
     return {
         document: projected as unknown as T,
@@ -1070,6 +1189,7 @@ export function applyObjectSchemaMask<T>(document: T, posture: ObjectSchemaMaskP
             ...denied,
             ...relatedDenied,
             ...withheldDropped.map((name) => `${WITHHELD_FINGERPRINT_QUALIFIER}${name}`),
+            ...provenance.dropped,
         ]),
         // A copy made only to drop `_withheldFields` entries removed no field,
         // so it cannot have emptied the schema, whatever `fields` holds.

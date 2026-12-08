@@ -55,8 +55,14 @@
  *    `.custom` copy the fold holds because a package ships a rule under its
  *    name (`{ name, packageId, state: 'held', heldBy }`, the copy does not
  *    run). Absent when no package extends the object: every served rule is
- *    then the owner's. Derived from the packages that fold the object at read
- *    time, so a copy saved into a body would outlive the fold it describes.
+ *    then the owner's. Never on a pending draft's body (`_draft: true`): a
+ *    draft is not folded, so the list would not describe its `validations`.
+ *    A field-restricted (`project`) caller is served the entries that match
+ *    the `validations` they are served: an `active` entry goes with the rule
+ *    the field mask drops, and every `held` entry goes once any field is
+ *    denied (`applyObjectSchemaMask`, `@objectstack/metadata-core`). Derived
+ *    from the packages that fold the object at read time, so a copy saved
+ *    into a body would outlive the fold it describes.
  *
  * Deliberately NOT members, though they share the underscore spelling: the
  * ADR-0010 protection envelope (`_lock`, `_lockReason`, `_lockSource`,
