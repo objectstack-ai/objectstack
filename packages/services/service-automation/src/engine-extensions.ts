@@ -67,6 +67,7 @@ import type {
 } from './engine-extension-contracts.js';
 import type { ConnectorDoorsModule } from './engine-connector-doors.js';
 import type { DispatchModule } from './engine-dispatch.js';
+import type { RunModule } from './engine-run.js';
 import {
     registerNodeExecutor,
     warnIfResumeAuthorityUndeclared,
@@ -213,12 +214,12 @@ export class ExtensionsModule {
         private readonly claimAdvance: AutomationEngine['claimAdvance'],
         private readonly evictConsumedSuspension: AutomationEngine['evictConsumedSuspension'],
         private readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'],
-        private readonly recordLog: AutomationEngine['recordLog'],
+        private readonly recordLog: RunModule['recordLog'],
         private readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'],
-        private readonly executeWithTimeout: AutomationEngine['executeWithTimeout'],
+        private readonly executeWithTimeout: RunModule['executeWithTimeout'],
         private readonly setNodeError: AutomationEngine['setNodeError'],
         private readonly refuseUndeclaredSuspension: AutomationEngine['refuseUndeclaredSuspension'],
-        private readonly traverseNext: AutomationEngine['traverseNext'],
+        private readonly traverseNext: RunModule['traverseNext'],
         private readonly hookSecretResolver: ConnectorDoorsModule['hookSecretResolver'],
         private readonly flowRefusals: () => ReadonlyMap<string, unknown>,
         private readonly flowShadowing: () => AutomationEngine['flowShadowing'],
@@ -234,7 +235,7 @@ export class ExtensionsModule {
         private readonly declineOntoBranchSuspendingCall: AutomationEngine['declineOntoBranchSuspendingCall'],
         private readonly declineOntoSubflowRetriedCallout: AutomationEngine['declineOntoSubflowRetriedCallout'],
         private readonly execute: AutomationEngine['execute'],
-        private readonly executeKey: AutomationEngine['executeKey'],
+        private readonly executeKey: RunModule['executeKey'],
         private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
         private readonly flowSlotName: AutomationEngine['flowSlotName'],
         private readonly flowSlotPackage: AutomationEngine['flowSlotPackage'],

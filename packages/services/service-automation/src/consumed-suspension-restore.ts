@@ -37,6 +37,7 @@ import {
     type SuspendedRun,
     type SuspensionRestoreResult,
 } from './engine.js';
+import type { RunModule } from './engine-run.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
@@ -65,7 +66,7 @@ export interface ConsumedSuspensionRestoreHost {
     readonly resuming: AutomationEngine['resuming'];
     readonly getRun: AutomationEngine['getRun'];
     readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
-    readonly recordLog: AutomationEngine['recordLog'];
+    readonly recordLog: RunModule['recordLog'];
 }
 
 /** The body of {@link AutomationEngine.rowSupersedesJournal}, moved unedited; that method's docblock is its contract. */

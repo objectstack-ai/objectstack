@@ -14,6 +14,7 @@ import { APPROVAL_REVISE_NODE_TYPE, templateSlotSource } from '@objectstack/spec
 import {
   ApprovalService, ApproverDirectoryUnreadableError, REMIND_COOLDOWN_MS, ESCALATION_ENABLED_FLIP_CUTOFF_MS, SLA_ACTOR_ID,
 } from './approval-service.js';
+import { ApprovalActors } from './approval-service/approval-actors.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
 import { filterApproversWhoCanRead } from './approver-org-scope.js';
 import { celEngine } from '@objectstack/formula';
@@ -5711,8 +5712,12 @@ describe('ApprovalService — authorizeSchemaRead delegate (ADR-0106, decision 6
     expect(probes).toHaveBeenCalledTimes(2);
     expect(probes.mock.calls[1][1]).toBe('t1');
     // The override holder's unrestricted view (the door's `null`) needs no probe.
-    const override = vi.spyOn(svc as any, 'isOverrideActor').mockReturnValueOnce(true);
+    // The gate lives on the service's one `ApprovalActors`; u5 is party to
+    // nothing, so the `true` below is the spy's answer and proves the door asks
+    // that instance (the positive control for this seam).
+    const override = vi.spyOn((svc as any).actors, 'isOverrideActor').mockReturnValueOnce(true);
     expect(await svc.authorizeSchemaRead('sys_approval_request', as('u5'))).toBe(true);
+    expect(override).toHaveBeenCalledTimes(1);
     expect(override).toHaveBeenCalledWith(expect.anything(), 't1');
     expect(probes).toHaveBeenCalledTimes(2);
   });
@@ -6081,7 +6086,7 @@ describe('ApprovalService — "My Pending" position addresses (#21350)', () => {
     let admittedCount = 0;
     for (const positions of POSITION_SETS) {
       for (const named of NAMED.concat(['position:7', 'role:7'])) {
-        const admitted = await (svc as any).resolveActor(named, holding('u_caller', positions)).then(
+        const admitted = await (svc as any).actors.resolveActor(named, holding('u_caller', positions)).then(
           (actor: string) => { expect(actor).toBe(named); return true; },
           (err: Error) => { expect(err.message).toMatch(/^FORBIDDEN: cannot act as /); return false; },
         );
@@ -6151,7 +6156,7 @@ describe('ApprovalService — every slot reader takes the acting addresses (#213
   /** `can_act` as `attachViewers` serves it to `ctx` — for a caller the participant gate hides it from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actingCaller(ctx));
+    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx));
     return copy.viewer.can_act as boolean;
   };
 
@@ -6403,7 +6408,7 @@ describe('ApprovalService — the `role:` arm retired; the override decides what
   /** `can_act` as `attachViewers` serves it — for a caller the participant gate hides the request from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actingCaller(ctx));
+    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx));
     return copy.viewer.can_act as boolean;
   };
 
@@ -7615,6 +7620,174 @@ describe('ApprovalService — pending_approver_origins names the queue or positi
       const row: any = await svc.getRequest(req.id, SYS);
       expect(row.pending_approver_origins).toEqual({ u_d: ['queue:support'] });
       expect(row.pending_approver_origin_labels).toBeUndefined();
+    });
+  });
+});
+
+// ── ApprovalActors: who the caller is, and when a request's SLA falls due ──
+//
+// `approval-service/approval-actors.ts`. The service builds one and asks it from
+// every door, so these pins drive the module through the service: the service
+// holds exactly one instance and its doors route through THAT instance —
+// breaking a method on it changes what the door answers (the positive controls
+// for every test that overrides or spies on the module); the
+// platform-administrator standing is asked once per request context and user;
+// the late-bound tenancy posture is read when the module asks, so a provider
+// attached after construction (`attachTenancyPosture`) is the one in force; and
+// the read of a caller's own account stays on the service (it reads as the
+// system), reached through the `accountEmail` callback.
+describe('ApprovalActors — the service\'s one actors module', () => {
+  const ALICE = { userId: 'alice', tenantId: 't1', positions: [], permissions: [] } as any;
+  const BOB = { userId: 'bob', tenantId: 't1', positions: [], permissions: [] } as any;
+  /** Authenticated, party to nothing. */
+  const STRANGER = { userId: 'u5', tenantId: 't1', positions: [], permissions: [] } as any;
+  /** A tenant administrator by posture (ADR-0095 D3). */
+  const TENANT_ADMIN = { userId: 'tadmin', tenantId: 't1', positions: [], permissions: [], posture: 'TENANT_ADMIN' } as any;
+
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    for (const row of engine._tables['sys_user']) row.email = `${row.id}@example.com`;
+    let n = 0;
+    const svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(Date.parse('2026-01-15T10:00:00Z') + (n++) * 1000) },
+      ...extra,
+    });
+    const reads = vi.spyOn(engine, 'find');
+    return { engine, svc, reads, actors: (svc as any).actors as ApprovalActors };
+  };
+  /** A request submitted by alice, pending on bob. */
+  const open = async (svc: ApprovalService, recordId = 'opp1') =>
+    (await svc.openNodeRequest(openInput(['bob'], { recordId, runId: `run_${recordId}`, record: { id: recordId } }), ALICE)) as { id: string };
+
+  it('the service holds exactly one instance for its lifetime', () => {
+    const { svc, actors } = build();
+    expect(actors).toBeInstanceOf(ApprovalActors);
+    expect((svc as any).actors).toBe(actors);
+  });
+
+  describe('platformAdminStanding — one read per request context and user', () => {
+    it('answers a repeated ask on the same context from the memo, with no second read', async () => {
+      const { reads, actors } = build();
+      const ctx = { ...BOB };
+      const before = reads.mock.calls.length;
+      expect(await actors.platformAdminStanding(ctx, 'bob')).toBe(false);
+      const cost = reads.mock.calls.length - before;
+      expect(cost, 'the standing is read from the stored rows').toBeGreaterThan(0);
+      expect(await actors.platformAdminStanding(ctx, 'bob')).toBe(false);
+      expect(reads.mock.calls.length - before).toBe(cost);
+    });
+
+    it('reads again for a new context, and for another user on the same context', async () => {
+      const { reads, actors } = build();
+      const ctx = { ...BOB };
+      await actors.platformAdminStanding(ctx, 'bob');
+      const afterFirst = reads.mock.calls.length;
+      await actors.platformAdminStanding({ ...BOB }, 'bob');
+      const afterNewContext = reads.mock.calls.length;
+      expect(afterNewContext).toBeGreaterThan(afterFirst);
+      await actors.platformAdminStanding(ctx, 'alice');
+      expect(reads.mock.calls.length).toBeGreaterThan(afterNewContext);
+    });
+
+    it('is shared by the module\'s readers: actingCaller, then resolveActor naming the platform slot, read it once', async () => {
+      const { reads, actors } = build();
+      const ctx = { ...BOB };
+      await actors.actingCaller(ctx);
+      const afterCaller = reads.mock.calls.length;
+      // `platform_admin:*` is admitted only through the standing, which the memo
+      // answers; a name without `@` reads no account either.
+      await expect(actors.resolveActor('platform_admin:*', ctx)).rejects.toThrow(/^FORBIDDEN: cannot act as /);
+      expect(reads.mock.calls.length).toBe(afterCaller);
+    });
+
+    it('answers false with no read for no user', async () => {
+      const { reads, actors } = build();
+      const before = reads.mock.calls.length;
+      expect(await actors.platformAdminStanding({ ...BOB }, '')).toBe(false);
+      expect(reads.mock.calls.length).toBe(before);
+    });
+  });
+
+  describe('the tenancy posture is read when the module asks', () => {
+    it('a posture attached after construction takes effect: a tenant admin loses an organization-less request behind a wall', () => {
+      const { svc, actors } = build();
+      // No posture: no wall, so the tenant admin administers it.
+      expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(true);
+      svc.attachTenancyPosture(() => 'isolated');
+      expect(actors.organizationWallStands()).toBe(true);
+      expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(false);
+      svc.attachTenancyPosture(() => 'single');
+      expect(actors.organizationWallStands()).toBe(false);
+      expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(true);
+    });
+
+    it('replaces a provider given at construction', () => {
+      const { svc, actors } = build({ tenancyPosture: () => 'group' });
+      expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(false);
+      svc.attachTenancyPosture(() => undefined);
+      expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(true);
+    });
+  });
+
+  describe('the caller\'s account is read on the service, through the accountEmail callback', () => {
+    it('admits an actor named by the caller\'s own account email, and refuses another person\'s', async () => {
+      const { actors } = build();
+      expect(await actors.resolveActor('bob@example.com', BOB)).toBe('bob@example.com');
+      await expect(actors.resolveActor('bob@example.com', STRANGER)).rejects.toThrow(/^FORBIDDEN: cannot act as /);
+    });
+
+    it('serves the submitter\'s slots from the account read, and none when the step does not exclude them', async () => {
+      const { actors } = build();
+      expect(await actors.submitterSlots('bob')).toEqual(['bob', 'bob@example.com']);
+      expect(await actors.excludedSubmitterSlots({ excludeSubmitter: true }, 'bob')).toEqual(['bob', 'bob@example.com']);
+      expect(await actors.excludedSubmitterSlots({}, 'bob')).toEqual([]);
+      expect(await actors.submitterSlots(null)).toEqual([]);
+    });
+
+    it('asks the service on every call (positive control: replacing the service\'s read changes the module\'s answer)', async () => {
+      const { svc, actors } = build();
+      (svc as any).callerAccountEmail = async () => 'planted@example.com';
+      expect(await actors.submitterSlots('bob')).toEqual(['bob', 'planted@example.com']);
+      expect((await actors.actingCaller(BOB))?.email).toBe('planted@example.com');
+    });
+  });
+
+  describe('the doors route through the one instance (positive controls)', () => {
+    it('isOverrideActor: overriding it on the module admits a stranger at decideNode; the real gate refuses them', async () => {
+      const { svc, actors } = build();
+      const refused = await open(svc, 'opp_refused');
+      // A party to nothing is not even shown the request.
+      await expect(svc.decideNode(refused.id, { decision: 'approve', actorId: 'u5' }, STRANGER)).rejects.toThrow(/^REQUEST_NOT_FOUND: /);
+      const admitted = await open(svc, 'opp_admitted');
+      (actors as any).isOverrideActor = () => true;
+      const out = await svc.decideNode(admitted.id, { decision: 'approve', actorId: 'u5' }, STRANGER);
+      expect(out.request.status).toBe('approved');
+    });
+
+    it('resolveActor: a refusal planted on the module is the door\'s answer', async () => {
+      const { svc, actors } = build();
+      const req = await open(svc);
+      (actors as any).resolveActor = async () => { throw new Error('FORBIDDEN: planted on the module'); };
+      await expect(svc.decideNode(req.id, { decision: 'approve', actorId: 'bob' }, BOB)).rejects.toThrow('FORBIDDEN: planted on the module');
+    });
+
+    it('takenSlot: a module that finds no slot refuses the pending approver at decideNode', async () => {
+      const { svc, actors } = build();
+      const req = await open(svc);
+      (actors as any).takenSlot = async () => undefined;
+      await expect(svc.decideNode(req.id, { decision: 'approve', actorId: 'bob' }, BOB)).rejects.toThrow(/^FORBIDDEN/);
+      expect((await svc.getRequest(req.id, ALICE))?.status).toBe('pending');
+    });
+
+    it('projectWorkingTimeDue and actingCaller: a request read asks the module', async () => {
+      const { svc, actors } = build();
+      const req = await open(svc);
+      const due = vi.spyOn(actors, 'projectWorkingTimeDue');
+      const callers = vi.spyOn(actors, 'actingCaller');
+      expect((await svc.getRequest(req.id, ALICE))?.id).toBe(req.id);
+      expect(due).toHaveBeenCalledTimes(1);
+      expect(callers).toHaveBeenCalled();
     });
   });
 });
