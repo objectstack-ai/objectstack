@@ -981,6 +981,14 @@ export const ESCAPABLE_LITERAL_LEDGER_ROWS = Object.freeze([
  *     published migrations subpath does NOT qualify as a repair of anything:
  *     that import is a syntactic reach, not a reading of the entries' prose
  *     (see `SPEC_MIGRATION_ENTRY_ROOTS`).
+ *   - spec-export-origins entry: when a workflow runs the spec package's
+ *     export-origins pin as a step of its own, under an invocation the
+ *     discovery reads, the row can name that family instead of standing in for
+ *     the Test Core job; and when the job stops running the package test task,
+ *     or the pin is moved or deleted, the binding goes STALE by itself. ⛔
+ *     Widening it to the whole `packages/spec/scripts` suite does NOT qualify
+ *     as a repair: that run does not fit a dev container's foreground cap (see
+ *     `SPEC_EXPORT_ORIGINS_PIN_ROOTS`).
  *   - the ten key-set entries (field-schema, object-reference, served-type,
  *     report-inspector, served-row, dashboard-widget-options, datasource-pool,
  *     chart-axis, chart-axis-presentation, index-console):
@@ -1367,6 +1375,19 @@ export const CHANGE_KIND_ROWS = [
         ciRunner: 'set -- pnpm turbo run test',
         ciSubset: 'packages/cli/test/migrate-meta-engine-guidance.test.ts',
         why: "it spawns `os migrate meta --all` once and holds the block the terminal prints for EVERY semantic entry in the registry (surface, why: from `reason`, verify: from `acceptanceCriteria`) to carry no tracker number, so an entry whose prose cites one, or a new entry in any family, moves it. It is a cli test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task, and a card editing entry text learned of a red one a CI round later, after a fully green local ledger. It reads the entries through the PUBLISHED migrations subpath, which the cli test config does not alias to source, so build the cli dependency closure first or a stale spec dist answers for your edit: pnpm --filter '@objectstack/cli^...' build . Repair the entry's prose to state the lesson in words; ADR ids stay",
+      },
+    ],
+  },
+  {
+    kind: "edits the spec package's exports map (packages/spec/package.json), its source (packages/spec/src/**) or its export-origins artifact: the inputs the spec package's own export-origins pin reads, read from the PATH",
+    matches: 'spec-export-origins-input',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/spec exec vitest run scripts/export-origins.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/spec/scripts/export-origins.test.ts',
+        why: "its entry-coverage case holds a hand-written entry table equal to the TypeScript entries the spec manifest's exports map publishes, and its runtime-parity case imports every entry module and holds its runtime export names to the committed export-origins artifact, so an entry added to or removed from the exports map, or an export added to or removed from an entry module, reds it until the table or the artifact moves with it. It is a spec package test, and no check family runs it: check:export-origins re-derives the artifact from source and never reads the hand-written table. CI runs it only inside the Test Core shards' package test task, and a card that added an entry to the exports map learned of the missing table row a CI round later, after a fully green local ledger. It needs NO build: the test imports the entry modules from source and reads the manifest and the artifact as files, about seven seconds. ⚠ The source tree imports the generated migration registry, which install writes; after editing a migration entry regenerate it first with pnpm --filter @objectstack/spec gen:migration-registry . One positional file, no bare `--`. Repair by moving the entry table in the test with the exports map, or by regenerating the artifact (pnpm --filter @objectstack/spec gen:export-origins) when an entry's exports moved",
       },
     ],
   },
@@ -2578,6 +2599,27 @@ export const UI_SCRIPTS_SUITE_ROOTS = Object.freeze([
 export const SPEC_MIGRATION_ENTRY_ROOTS = Object.freeze([
   'packages/spec/src/migrations/entries',
   'packages/spec/src/migrations/entries/**',
+]);
+
+/**
+ * The roots whose change the spec package's export-origins pin can see, in CI's own `paths:` language (matched by
+ * `triggerListCovers`, as `SPEC_MIGRATION_ENTRY_ROOTS` is). The pin reads three things: the exports map of the spec
+ * manifest (its entry-coverage case holds a hand-written entry table equal to the TypeScript entries the map
+ * publishes), the committed export-origins artifact, and the entry modules under `src` (its runtime-parity case
+ * imports each one and holds its runtime export names to the artifact's). So the manifest, the artifact tree and the
+ * whole source tree are its population; a narrower source glob is a second list of what an entry module re-exports,
+ * and the run is about seven seconds. The bare package directory is reached through these patterns' literal prefix.
+ *
+ * ONE named test, not the package's whole scripts suite: measured at 389b4f9c on a shared 4-vCPU container, the
+ * suite under `packages/spec/scripts` is 82 files and 630 s with two workers, past a dev container's foreground
+ * cap, so a row naming it would be recorded NOT MEASURED and left to CI, which is the miss it exists to close. The
+ * export-origins pin is the test measured missing on a green local ledger. A second scripts test earns its own row on
+ * its own measured miss.
+ */
+export const SPEC_EXPORT_ORIGINS_PIN_ROOTS = Object.freeze([
+  'packages/spec/package.json',
+  'packages/spec/src/**',
+  'packages/spec/export-origins/**',
 ]);
 
 /**
