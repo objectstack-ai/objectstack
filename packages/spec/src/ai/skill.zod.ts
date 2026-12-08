@@ -220,10 +220,13 @@ export type SkillTriggerCondition = z.input<typeof SkillTriggerConditionSchema>;
  * ask.
  */
 export function skillBindsRecordContextTool(tools: unknown): boolean {
-  if (!Array.isArray(tools)) return false;
-  return tools.some((entry) => typeof entry === 'string' && (
-    entry === GET_RECORD_CONTEXT_TOOL_NAME
-    || (entry.endsWith('*') && GET_RECORD_CONTEXT_TOOL_NAME.startsWith(entry.slice(0, -1)))
+  return skillBindsTool(tools, GET_RECORD_CONTEXT_TOOL_NAME);
+}
+
+/** Whether `tools` binds `name`, by the name itself or a trailing wildcard. */
+function skillBindsTool(tools: unknown, name: string): boolean {
+  return Array.isArray(tools) && tools.some((entry) => typeof entry === 'string' && (
+    entry === name || (entry.endsWith('*') && name.startsWith(entry.slice(0, -1)))
   ));
 }
 
@@ -295,12 +298,7 @@ function refuseUnboundAnswerSources(
   skill: { answersFrom?: unknown; tools?: unknown },
   ctx: z.RefinementCtx,
 ): void {
-  if (skill.answersFrom === undefined) return;
-  const bound = Array.isArray(skill.tools) && skill.tools.some((entry) => typeof entry === 'string' && (
-    entry === SEARCH_KNOWLEDGE_TOOL
-    || (entry.endsWith('*') && SEARCH_KNOWLEDGE_TOOL.startsWith(entry.slice(0, -1)))
-  ));
-  if (bound) return;
+  if (skill.answersFrom === undefined || skillBindsTool(skill.tools, SEARCH_KNOWLEDGE_TOOL)) return;
   ctx.addIssue({
     code: 'custom',
     path: ['tools'],
