@@ -182,7 +182,8 @@ describe('ForgotPasswordForm phone reset — the served password length rule', (
     return resetPasswordWithPhoneOtp;
   }
 
-  async function resetWith(password: string) {
+  /** Opens the phone branch, gets a code, types the password; answers the submit button. */
+  async function fillPhoneReset(password: string) {
     fireEvent.click(await screen.findByRole('button', { name: 'Reset via SMS code' }));
     fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '+15550000000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Get code' }));
@@ -190,7 +191,11 @@ describe('ForgotPasswordForm phone reset — the served password length rule', (
     await waitFor(() => expect(submit).not.toBeDisabled());
     fireEvent.change(screen.getByLabelText('Verification code'), { target: { value: '123456' } });
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: password } });
-    fireEvent.click(submit);
+    return submit;
+  }
+
+  async function resetWith(password: string) {
+    fireEvent.click(await fillPhoneReset(password));
   }
 
   it('states a served minimum of 12 and refuses 11 characters with no request', async () => {
@@ -221,9 +226,10 @@ describe('ForgotPasswordForm phone reset — the served password length rule', (
 
   it('a server that serves no rule states nothing and sends the password as today', async () => {
     const reset = renderPhoneReset({ enabled: true });
-    await resetWith('abc');
-    await waitFor(() => expect(reset).toHaveBeenCalledWith('+15550000000', '123456', 'abc'));
+    const submit = await fillPhoneReset('abc');
     expect(screen.getByLabelText('New password').hasAttribute('aria-describedby')).toBe(false);
     expect(screen.queryByText(/Use at least/)).toBeNull();
+    fireEvent.click(submit);
+    await waitFor(() => expect(reset).toHaveBeenCalledWith('+15550000000', '123456', 'abc'));
   });
 });
