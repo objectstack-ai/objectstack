@@ -205,4 +205,5 @@ export const deSourceHashes: Readonly<Record<string, string>> = {
   'pages.connect_agent.subtitle': 'f076e57e29cdaf36',
   'pages.sys_user_detail.label': '6c0d22a931e235bd',
   'pages.sys_organization_detail.label': '3e55836156e1c1de',
+  'pages.workbench_home.label': 'fec13b43ea3d9405',
 };

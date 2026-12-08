@@ -18,7 +18,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { passwordLengthProblem, useAuth, usePasswordLengthRule, TurnstileWidget } from '@object-ui/auth';
+import { servedPasswordLengthProblem, useAuth, usePasswordLengthRule, TurnstileWidget } from '@object-ui/auth';
 import { passwordDoorRefusalMessages, signUpCaptchaFailedMessage } from '@object-ui/app-shell';
 import { useObjectTranslation } from '@object-ui/i18n';
 import {
@@ -158,7 +158,7 @@ export function SetupPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const lengthProblem = passwordLengthProblem(password, rule);
+    const lengthProblem = servedPasswordLengthProblem(password, rule);
     const lengthRefusal =
       lengthProblem
       && passwordDoorRefusalMessages(t, rule)[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG'];

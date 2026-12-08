@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { passwordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
+import { servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { passwordDoorRefusalMessages } from '@object-ui/app-shell';
 import {
@@ -59,7 +59,7 @@ export function ResetPasswordPage() {
       );
       return;
     }
-    const lengthProblem = passwordLengthProblem(newPassword, rule);
+    const lengthProblem = servedPasswordLengthProblem(newPassword, rule);
     const lengthRefusal =
       lengthProblem && refusals[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG'];
     if (lengthRefusal) {

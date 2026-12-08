@@ -34,7 +34,7 @@ const fr = {
       confirm: "Accorder",
       confirming: "Attribution…",
       dismiss: "Ignorer",
-      confirmedToast: "« {{set}} » est désormais accordé à {{anchor}}.",
+      confirmedToast: "« {{set}} » est désormais accordé à tous les utilisateurs connectés (position Everyone).",
       dismissedToast: "Suggestion pour « {{set}} » ignorée.",
       guestUnsupported: "Impossible de l'accorder ici : les ensembles de la position Guest ne sont pas dérivés des suggestions acceptées.",
       acceptedState: "« {{set}} » a été accepté pour tous les utilisateurs connectés (position Everyone).",

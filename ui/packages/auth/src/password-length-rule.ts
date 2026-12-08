@@ -60,6 +60,20 @@ export function passwordLengthProblem(
 }
 
 /**
+ * Why a password breaks a bound the server SERVES, or `null`: the check a
+ * form adds on top of what it did before. An unserved minimum (the fallback
+ * of 8) is left to the form's existing check, so a server that serves no rule
+ * keeps the form's old behaviour.
+ */
+export function servedPasswordLengthProblem(
+  password: string,
+  rule: PasswordLengthRule,
+): 'too_short' | 'too_long' | null {
+  const problem = passwordLengthProblem(password, rule);
+  return problem === 'too_short' && !rule.served ? null : problem;
+}
+
+/**
  * Fill a label's `{min}` / `{max}` holes with the rule's numbers. Single
  * braces, like `RegisterForm`'s `{provider}`: i18next leaves them alone, so a
  * host passes its translated label as is and the form puts the served number

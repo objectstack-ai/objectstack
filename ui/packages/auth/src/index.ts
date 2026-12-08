@@ -42,6 +42,7 @@ export { RegisterForm, type RegisterFormProps, type RegisterFormLabels } from '.
 export {
   readPasswordLengthRule,
   passwordLengthProblem,
+  servedPasswordLengthProblem,
   fillPasswordLengthRule,
   usePasswordLengthRule,
   DEFAULT_MIN_PASSWORD_LENGTH,

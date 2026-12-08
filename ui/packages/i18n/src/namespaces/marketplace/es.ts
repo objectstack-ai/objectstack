@@ -34,7 +34,7 @@ const es = {
       confirm: "Conceder",
       confirming: "Concediendo…",
       dismiss: "Descartar",
-      confirmedToast: "«{{set}}» ya está concedido a {{anchor}}.",
+      confirmedToast: "«{{set}}» ya está concedido a todos los usuarios con sesión iniciada (la posición Everyone).",
       dismissedToast: "Sugerencia para «{{set}}» descartada.",
       guestUnsupported: "No se puede conceder aquí: los conjuntos de la posición Guest no se derivan de sugerencias aceptadas.",
       acceptedState: "«{{set}}» se aceptó para todos los usuarios con sesión iniciada (la posición Everyone).",

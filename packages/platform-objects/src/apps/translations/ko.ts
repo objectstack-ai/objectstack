@@ -286,5 +286,6 @@ export const ko: TranslationData = {
     // Platform record pages (#15743) -- see `en.ts` for the key set.
     sys_user_detail: { label: '사용자' },
     sys_organization_detail: { label: '조직' },
+    workbench_home: { label: '홈' },
   },
 };

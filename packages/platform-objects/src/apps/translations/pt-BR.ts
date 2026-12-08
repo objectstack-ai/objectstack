@@ -287,5 +287,6 @@ export const ptBR: TranslationData = {
     // Platform record pages (#15743) -- see `en.ts` for the key set.
     sys_user_detail: { label: 'Usuário' },
     sys_organization_detail: { label: 'Organização' },
+    workbench_home: { label: 'Início' },
   },
 };

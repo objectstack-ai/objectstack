@@ -9,7 +9,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   useAuth,
   usePasswordLengthRule,
-  passwordLengthProblem,
+  servedPasswordLengthProblem,
   getUserInitials,
   useWorkspaceAdminStatus,
   ORG_ROLE_ADMIN,
@@ -509,17 +509,14 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
     setError(null);
     setSuccess(null);
 
-    const lengthProblem = passwordLengthProblem(newPassword, rule);
+    const lengthProblem = servedPasswordLengthProblem(newPassword, rule);
     if (lengthProblem) {
-      const served = refusals[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG'];
-      if (served) {
-        setError(served);
-        return;
-      }
-      if (lengthProblem === 'too_short') {
-        setError(t('profile.password.tooShort', { defaultValue: 'Password must be at least 8 characters' }));
-        return;
-      }
+      setError(refusals[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG']);
+      return;
+    }
+    if (newPassword.length < rule.min) {
+      setError(t('profile.password.tooShort', { defaultValue: 'Password must be at least 8 characters' }));
+      return;
     }
     if (newPassword !== confirmPassword) {
       setError(t('profile.password.mismatch', { defaultValue: 'Passwords do not match' }));
