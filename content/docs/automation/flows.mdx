@@ -390,17 +390,21 @@ organization's flows notify its own.
 A channel is code: the messaging service registers `inbox`, and `email`, `sms`
 and `push` (each sends once its transport service is configured), and a plugin
 can register more. Every flow write door refuses a flow whose `notify` node, at
-any depth, names any other channel, naming the node and the channel at
-`nodes.N.config.channels`, with a did-you-mean, and listing the channels the
-deployment registers: the metadata door (`PUT /api/v1/meta/flow/:name`, publish)
+any depth, names any other channel, naming the node and the channel at its
+path (`nodes.N.config.channels`, `nodes.N.config.channels.M` for a member of a
+list, a longer path for a node inside a region body), with a did-you-mean, and
+listing the channels the deployment registers: the metadata door (`PUT /api/v1/meta/flow/:name`, publish)
 answers `422 INVALID_METADATA` (rule `flow-notify-channel-unregistered`), and the
 `/automation` doors (`PUT /:name` and the copy door `POST /:name/clone`) answer
 `400 VALIDATION_FAILED`. Nothing is registered or stored. A channel whose transport
 is not configured yet is listed and accepted, because it starts sending once
 the transport is configured, with no flow edit. With no messaging service
 installed, a `notify` node delivers nothing whatever it names, and its channels
-are not judged. The check is the save's, judged on the channels the deployment knows once its
-boot has settled: a flow a package ships, and a stored flow re-saved with a
+are not judged. Nor are they judged, and the flow saves as it did before this
+check, when the channel roster cannot be read: the messaging service's reader
+throws, answers no list, or answers a list with a member that is not a channel
+(an entry without a string `id`). The check is the save's, judged on the channels the deployment knows once its
+boot has settled (a save before `kernel:ready` is not judged): a flow a package ships, and a stored flow re-saved with a
 channel it already named, register as before, and a delivery on a
 channel nothing registers fails at run time with `channel 'NAME' not
 registered` and a step warning. **Positions and queues are not checked when a

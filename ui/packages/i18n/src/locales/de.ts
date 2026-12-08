@@ -3096,6 +3096,8 @@ const de = {
         presets: 'Voreinstellungen',
         presetOtherSource: 'Diese Ansicht liest eine andere Datenquelle.',
         presetFilterUnsupported: 'Der Filter dieser Ansicht kann hier nicht angewendet werden: {{message}}',
+        showInternalTrail: 'Interne Spur anzeigen',
+        showInternalTrailHint: 'Auch die Zeilen anzeigen, die die Plattform neben jeder Aktion schreibt: gespeicherte Einstellungswerte, Einstellungsverlauf, Metadatenspeicher und -versionen.',
         action: 'Aktion',
         allActions: 'Alle Aktionen',
         object: 'Objekt',

@@ -3411,6 +3411,8 @@ const ar = {
         presets: 'إعدادات مسبقة',
         presetOtherSource: 'يقرأ هذا العرض مصدر بيانات آخر.',
         presetFilterUnsupported: 'لا يمكن تطبيق عامل تصفية هذا العرض هنا: {{message}}',
+        showInternalTrail: 'إظهار السجل الداخلي',
+        showInternalTrailHint: 'اعرض أيضًا الصفوف التي تكتبها المنصة بجانب كل إجراء: قيم الإعدادات المخزنة وسجل الإعدادات وتخزين البيانات الوصفية وإصداراتها.',
         action: 'الإجراء',
         allActions: 'كل الإجراءات',
         object: 'الكائن',

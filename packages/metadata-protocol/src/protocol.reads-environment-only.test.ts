@@ -266,7 +266,7 @@ describe('§3 the boot report names the sealed overlays, per type, with their re
         return { result, warns, finds };
     }
 
-    it('one line: the sealed overlays (the two remedies)', async () => {
+    it('one line: the sealed overlays, with the remedy the delete door allows', async () => {
         const { warns } = await boot(
             {
                 sys_metadata: [
@@ -288,8 +288,26 @@ describe('§3 the boot report names the sealed overlays, per type, with their re
         expect(sealed[0]).toContain('action×1 (managed)');
         expect(sealed[0]).toContain('hook×1 (managed)');
         expect(sealed[0]).toContain('linkage-free clone');
-        expect(sealed[0]).toContain('delete the stored row');
+        // [#39652] Both types' package-less delete is refused 403 NOT_OVERRIDABLE
+        // (sealed against removal), so the line prescribes no delete for them.
+        expect(sealed[0]).toContain('A row of type action or hook is sealed against removal as well');
+        expect(sealed[0]).not.toContain('delete the stored row');
         expect(sealed[0]).not.toContain('env_grid');
+    });
+
+    it('[#39652] an environment kernel: a job row is sealed against removal, so no delete is prescribed', async () => {
+        const { protocol } = harness({}, [{ type: 'job', name: 'nightly', body: { name: 'nightly', _packageId: PKG } }]);
+        expect(protocol.environmentId).toBe('env_prod');
+        expect(protocol.packagedBaseRefusal({ type: 'job', name: 'nightly', operation: 'delete' })).toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+        const { warns } = await boot(
+            { sys_metadata: [metaRow('job', 'nightly', { label: 'env job' })] },
+            [{ type: 'job', name: 'nightly', body: { name: 'nightly', _packageId: PKG } }],
+        );
+        const sealed = warns.filter((w) => w.includes('[metadata_sealed_overlay_unserved]'));
+        expect(sealed).toHaveLength(1);
+        expect(sealed[0]).toContain('job×1 (nightly)');
+        expect(sealed[0]).toContain('A row of type job is sealed against removal as well');
+        expect(sealed[0]).not.toContain('delete the stored row');
     });
 
     it('[#37013] the platform\'s own record beside a shipped item is not named for deletion; a hatch-written row still is', async () => {
@@ -365,7 +383,9 @@ describe('§3 the boot report names the sealed overlays, per type, with their re
             expect(sealed[0]).toContain(`1 active environment sys_metadata row(s)`);
             expect(sealed[0]).toContain(`flow×1 (${FLOW})`);
             expect(sealed[0]).toContain('linkage-free clone');
-            expect(sealed[0]).toContain('delete the stored row');
+            // [#39652] A flow's package-less delete is refused 403 NOT_OVERRIDABLE: no delete prescribed.
+            expect(sealed[0]).toContain('stays at rest, served by no read');
+            expect(sealed[0]).not.toContain('delete the stored row');
         });
 
         it('control: a legacy row alone is reported as before', async () => {

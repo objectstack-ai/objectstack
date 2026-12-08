@@ -2117,7 +2117,21 @@ export const CEILINGS = new Map([
   // zero headroom before, ceiling +183 over 5163, the measured remainder, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21383 / 4)
-  ['skills/objectstack-data/rules/security.md', 5346],
+  // 5346 -> 5374 (objectstack#40258, the text follow-up to objectstack#40216): the Row-Level
+  // Security paragraph said a `modifyAllRecords` holder's `edit` share or queue "gives nothing"
+  // beside an authored update policy; that stopped being true when the share and the record's
+  // queue began to admit the holder as they admit any member. The parenthetical is REPLACED,
+  // nothing kept beside it: on `update` an `edit` share or the queue admits the holder as any
+  // member, with no stand-in; transferring a row only those give the holder needs `allowTransfer`;
+  // the holder's other updates still get the stand-in. Standing ruling, verbatim and untranslated:
+  // 「A:先削重复,余额按实测提高」 (record 6513306068). Nothing else was paid down: the replaced
+  // parenthetical (40 bytes, 41 with its leading space) is the only text removed, and no other
+  // sentence in the file restates this teaching (the word tightening this paragraph allowed is the
+  // row above's).
+  // 21383 -> 21496 bytes -> 5374 tokens, zero headroom before, ceiling +28 over 5346, the measured
+  // remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21496 / 4)
+  ['skills/objectstack-data/rules/security.md', 5374],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a

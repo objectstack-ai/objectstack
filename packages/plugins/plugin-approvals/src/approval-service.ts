@@ -35,7 +35,6 @@ import { declaredUserMessage, isObjectAbsentError, keysetWalk, strandedDecisionF
 // predicate's doc block.
 import {
   ADMIN_FULL_ACCESS,
-  ORGANIZATION_ADMIN_GRANTS,
 } from '@objectstack/spec/identity';
 import type {
   IApprovalService,
@@ -90,7 +89,6 @@ import type { EnableLike, EngineQueryOptions, ObjectCapabilitiesParsed } from '@
 // (`approval_recall_not_submitter`) into it ahead of this consumer half.
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
-  describePackageScopedHolder,
   hasPlatformAdminStanding,
   holdsPlatformPermissionSet,
   isGrantActive,
@@ -101,7 +99,6 @@ import {
   vetOrganizationClaim,
   withoutOperationPrivateKeys,
 } from '@objectstack/core';
-import type { HeldPermissionSets, PackageScopedHolder, PackageScopedRefusal } from '@objectstack/core';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { normalizeTenancyPosture, postureEnforcesWall } from '@objectstack/spec/security';
 import {
@@ -242,6 +239,28 @@ import {
   slotsName,
 } from './approval-service/actors.js';
 import {
+  ADMIN_RESCUE_GROUP,
+  APPROVER_EXPRESSION_ROOTS,
+  ApproverDirectoryUnreadableError,
+  type ApproverExpressionContext,
+  CHILD_UNIT_PAGE_ROWS,
+  crossOrgFilterReadFailure,
+  DIRECTORY_REFUSING_APPROVER_TYPES,
+  GRAPH_APPROVER_TYPES,
+  HOLDER_PAGE_ROWS,
+  holderReadRefusal,
+  holdsTenantAdminRung,
+  MEMBER_SCREEN_READ_LIMIT,
+  OOO_MAX_CHAIN,
+  type OooSubstitution,
+  PERSON_APPROVER_TYPES,
+} from './approval-service/approver-directory.js';
+import {
+  isWithdrawnRequestFlow,
+  type WithdrawnRequestFlow,
+  withdrawnRequestFlowRefusal,
+} from './approval-service/package-scoped-refusal.js';
+import {
   type ApprovalContinuationResult,
   classifyStrandedRunState,
   CONTINUATIONS_A_STATUS_CAN_ISSUE,
@@ -282,6 +301,8 @@ export type {
 } from './approval-service/options.js';
 export { ACTION_TOKEN_TTL_MS, actionRedemptionPage } from './approval-service/action-page.js';
 export type { ActionTokenOutcome } from './approval-service/action-page.js';
+export { ApproverDirectoryUnreadableError } from './approval-service/approver-directory.js';
+export type { ApproverExpressionContext } from './approval-service/approver-directory.js';
 
 /**
  * What an approval notification hands to the messaging service: the
@@ -414,327 +435,6 @@ const RECORD_DELETE_CANCEL_LIMIT = 200;
  * this walk can read.
  */
 const VOIDED_RUN_CHAIN_MAX_HOPS = 32;
-
-/**
- * Max hops when following an OOO delegation chain (#1322 M1): A out → B, B out
- * → C, … Bounds the walk so a mis-configured chain can't loop or resolve
- * unboundedly; a cycle or self-reference also stops it early.
- */
-const OOO_MAX_CHAIN = 8;
-
-/**
- * Row cap on the single `sys_member` read that screens an expanded team slate
- * (#10547, {@link ApprovalService.dropMembersProvablyOutsideOrg}).
- *
- * Sized above the 10000-member cap the `sys_team_member` expansion itself
- * carries, because the screen reads MEMBERSHIP rows and a person may hold
- * several. A result that comes back at the cap is treated as no evidence at
- * all — see the truncation note on that method; the cap is therefore a
- * fail-open threshold, never a silent trim of the slate.
- */
-const MEMBER_SCREEN_READ_LIMIT = 50000;
-
-/**
- * [#29362, #29503] Rows per page of the directory holder reads
- * ({@link ApprovalService.readHoldersToCompletion}: the membership tier, the
- * position assignments, the team members, the business-unit members) — the bound each read always
- * carried, so a group held by fewer people issues the one read it always did,
- * and one held by more is read in further pages rather than cut.
- */
-const HOLDER_PAGE_ROWS = 10000;
-
-/**
- * [#29655] Rows per page of the business-unit descent's child-unit read — the
- * bound that read always carried, so a parent with fewer children issues the
- * one read it always did, and one with more is read in further pages.
- */
-const CHILD_UNIT_PAGE_ROWS = 1000;
-
-/**
- * [#29362, #29655] Why a directory read refused: what could not be read, the
- * driver's reason, and why the answer is a refusal rather than nobody. The
- * driver's error rides along as `cause`.
- */
-function holderReadRefusal(scope: string, err: unknown): Error {
-  return Object.assign(new Error(
-    `[approvals] ${scope} could not be read: ${err instanceof Error ? err.message : String(err)}. `
-    + 'Routing to a shortened slate would leave holders unasked, so the expansion refuses instead.',
-  ), { cause: err });
-}
-
-/**
- * [ADR-0142 D6 as amended; ruling record 6599731698 on #29604, letter B] The
- * approver types whose failed directory read refuses the approval node. A
- * `queue`, `team` or `position` approver names a SET of people read from the
- * directory at node entry; when that read fails, the slate it would build is
- * missing people nobody can name, and every `onEmptyApprovers` policy would act
- * on that wrong slate — open on the rest of it, open on the administrators or on
- * a fallback, or approve. So the node opens on none of them.
- *
- * An `expression` approver's `resolveAs: 'team' | 'position'` values are read
- * through the same expanders, and refuse the same way ({@link
- * ApprovalService.resolveExpressionApprovers}). The other graph kinds
- * (`department` and its dialects, `org_membership_level`) are not named by the
- * ruling and keep their literal slot.
- */
-const DIRECTORY_REFUSING_APPROVER_TYPES: ReadonlySet<string> = new Set(['queue', 'team', 'position']);
-
-/**
- * [#29604] The read a failed ADR-0105 D9 cross-organization read filter names:
- * that filter's, not the directory's. One wording for the static resolver and
- * the `expression` one, so a refusal from either says the same thing.
- */
-function crossOrgFilterReadFailure(directoryOrg: unknown, organizationId: unknown, err: unknown): string {
-  return `the cross-organization read filter (who among the people of organization '${directoryOrg}' can read `
-    + `this request of organization '${organizationId}') could not be read: `
-    + `${err instanceof Error ? err.message : String(err)}.`;
-}
-
-/**
- * [ADR-0150 D3] The resolver's refusal a rejection carries, when the
- * rejection is a refused package-scoped name (the queue service's
- * `PackageScopedNameRefusedError`, read by its shape: this package does not
- * depend on the plugin that throws it).
- */
-function packageScopedRefusalOf(err: unknown): PackageScopedRefusal | undefined {
-  const refusal = (err as { refusal?: Partial<PackageScopedRefusal> } | null | undefined)?.refusal;
-  return refusal?.status === 'refused' && typeof refusal.message === 'string' && typeof refusal.reason === 'string'
-    ? refusal as PackageScopedRefusal
-    : undefined;
-}
-
-/**
- * [ADR-0150 D8 row R7, #32647] A request stamped with package
- * `withdrawnPackageId` whose package the engine holds no slot of the flow
- * for: uninstalled, or no longer shipping the flow. `holders` are the
- * packages whose slots DO hold the name (`null`: the package-less slot) —
- * each another package's flow, so none is the request's.
- */
-interface WithdrawnRequestFlow {
-  readonly withdrawnPackageId: string;
-  readonly holders: ReadonlyArray<string | null>;
-}
-
-function isWithdrawnRequestFlow(slot: unknown): slot is WithdrawnRequestFlow {
-  return typeof (slot as Partial<WithdrawnRequestFlow> | undefined)?.withdrawnPackageId === 'string';
-}
-
-/**
- * [ADR-0150 D5, D8 row R7, #32647] The refusal a read of a withdrawn request
- * flow answers: the stamp is the request's exact qualifier and its package
- * holds no item of the name (`not-held-by-qualifier`), and every holder is
- * named. The sentence is the request's own — "address it by its holder", the
- * qualifier read's remedy, is no move an approver has: the request was
- * opened on the stamped package's flow, and only that package can answer it.
- */
-function withdrawnRequestFlowRefusal(name: string, withdrawn: WithdrawnRequestFlow): PackageScopedRefusal {
-  const candidates: PackageScopedHolder[] = withdrawn.holders.map((packageId) =>
-    packageId === null ? { kind: 'environment' } : { kind: 'package', packageId });
-  const stamped = withdrawn.withdrawnPackageId;
-  const message = `The flow "${name}" this approval request was opened on is package "${stamped}"'s, and package `
-    + `"${stamped}" no longer holds it: it is held by ${candidates.map(describePackageScopedHolder).join('; ')}. `
-    + 'A request is answered only from the flow of the package it was opened on (ADR-0150 D8 row R7), never '
-    + `from another package's flow of the same name: install package "${stamped}" again to act on this request.`;
-  return {
-    status: 'refused', reason: 'not-held-by-qualifier', type: 'flow', name, callerPackageId: stamped, candidates, message,
-  };
-}
-
-/**
- * [ADR-0150 D3] What makes a refused queue name resolve, for the package the
- * step was read from — the refusal's own remedy, said for a step.
- */
-function refusalRemedy(refusal: PackageScopedRefusal): string {
-  const from = refusal.callerPackageId;
-  if (!from) {
-    return 'Running the flow again changes nothing until the name resolves: leave one holder of it in this '
-      + 'environment, or name the queue from a step in a package that declares a dependency on the package '
-      + 'whose queue it means.';
-  }
-  return `Running the flow again changes nothing until the name resolves from package '${from}': declare a `
-    + `dependency on the package whose queue it means, enable that package if it is disabled, or ship the queue `
-    + `in package '${from}'.`;
-}
-
-/**
- * [ADR-0142 D6 as amended; ruling record 6599731698 on #29604, letter B] The
- * approval node refuses to open because a directory read behind one of its
- * approvers failed ({@link DIRECTORY_REFUSING_APPROVER_TYPES}).
- *
- * Its own class, and never `NO_APPROVERS` or "expanded to nobody": the slate
- * was not found empty, it could not be read. The message names the approver
- * and the read that failed, and starts with `APPROVER_DIRECTORY_UNREADABLE:` in
- * the message-prefix family this service's refusals use. Retryable: nothing is
- * written before it is thrown, so the run can be started again once the
- * directory reads. No parked or auto-retry state is part of it.
- */
-export class ApproverDirectoryUnreadableError extends Error {
-  override readonly name = 'ApproverDirectoryUnreadableError';
-  /**
-   * The run can be re-triggered once the directory reads again. `false` when
-   * the cause is an ADR-0150 D3 refusal of the name: a re-run is refused the
-   * same way until the remedy the message names is applied.
-   */
-  readonly retryable: boolean;
-  /** The approver whose directory read failed: its type and value as authored. */
-  readonly approverType: string;
-  readonly approverValue: string;
-  /** What could not be read, as the read reported it. */
-  readonly failedRead: string;
-
-  constructor(input: {
-    type: string;
-    value: unknown;
-    organizationId: string | null | undefined;
-    failedRead: string;
-    /** The CEL source, when the approver is an `expression` resolved as `type`. */
-    expression?: string;
-    cause?: unknown;
-  }) {
-    const approver = input.expression === undefined
-      ? `approver '${input.type}:${input.value}'`
-      : `approver 'expression' (resolveAs '${input.type}', value '${input.value}')`;
-    const inOrg = input.organizationId ? ` in organization '${input.organizationId}'` : '';
-    const read = input.failedRead.trim();
-    const refusal = packageScopedRefusalOf(input.cause);
-    const notOpened = 'The approval node does not open: ';
-    const routedPast = ' would be routed past, so the request is not opened on the rest of the slate, on the '
-      + 'declared fallbackApprovers or on the organization\'s administrators, and is not auto-approved, whatever '
-      + 'the node\'s onEmptyApprovers says.';
-    super(
-      refusal
-        // [ADR-0150 D3] A refused name is not a failed read: running the flow
-        // again reads the same holders and is refused again. Its remedy is
-        // the refusal's own.
-        ? `APPROVER_DIRECTORY_UNREADABLE: ${approver} could not be expanded${inOrg}, because its name was refused `
-          + `(ADR-0150 D3, ${refusal.reason}): ${refusal.message} ${notOpened}the people of whichever queue was `
-          + `meant${routedPast} ${refusalRemedy(refusal)}`
-        : `APPROVER_DIRECTORY_UNREADABLE: ${approver} could not be expanded${inOrg}, because a read behind it failed: `
-          + `${read}${/[.!?]$/.test(read) ? '' : '.'} ${notOpened}the people who could not be read${routedPast} `
-          + `Run the flow again once the directory can be read.`,
-    );
-    this.retryable = refusal === undefined;
-    if (input.cause !== undefined) Object.assign(this, { cause: input.cause });
-    this.approverType = input.type;
-    this.approverValue = String(input.value);
-    this.failedRead = input.failedRead;
-  }
-}
-
-/**
- * Approver types resolved by QUERYING a graph rather than by taking `value`
- * literally (#3807). Each can legitimately come back empty — an unstaffed
- * position, an emptied team, a mis-pointed unit — and the caller then falls
- * back to a `type:value` literal that no user can act on. They are listed here
- * so that dead end gets one warning instead of passing in silence.
- *
- * `field` is deliberately absent: it resolves to the ids the record holds
- * without a lookup, so there is no "expanded to nobody" state to report.
- * `user` is absent from the SET but not from the warning (#27397): its id is
- * checked against the directory, and one that names no one takes this same
- * warning — then adds no slot, as a person type does.
- * `manager` is absent too: it names a PERSON, so an empty lookup adds no slot at
- * all ({@link PERSON_APPROVER_TYPES}) and has its own warning.
- * `business_unit` / `bu` are the accepted dialects of `department`.
- */
-const GRAPH_APPROVER_TYPES: ReadonlySet<string> = new Set([
-  'team', 'department', 'business_unit', 'bu', 'position', 'org_membership_level',
-]);
-
-/**
- * Approver types that name ONE PERSON (or the persons a record field holds),
- * resolved from the record — `manager` (the subject user's
- * `sys_user.manager_id`) and `field` (the user ids in `record[value]`). When
- * one resolves to nobody it contributes NO slot to the slate (#22558).
- *
- * The `type:value` literal the group types fall back to would be a slot nobody
- * can ever take for these two: the acting path admits a caller only under
- * their user id, their own account's email, or the `position:<p>` address of a
- * position they hold (`approver-address.ts`), so `manager:<value>` — printed
- * `manager:undefined` when the author omits `value`, as `manager` always does —
- * and `field:<name>` are held by no one, today or later. A slot that reads as
- * real and matches nobody is worse than no slot: the documented contract is
- * that an entry which resolves to nobody contributes nothing, and the node's
- * `onEmptyApprovers` policy decides a slate left with no approver
- * (`content/docs/automation/approvals.mdx`). In a multi-approver slate the
- * other entries carry the request — the "second entry that cannot resolve
- * empty" escape that page names for an unset manager.
- *
- * `user` needs no entry: its `value` IS the slot when it names an account,
- * and it never falls back to a literal — one that names no account adds no
- * slot and warns as the graph types do (#27397).
- * `position` keeps its literal because the literal is an acting address — a
- * holder staffed into the position later decides it, on a slate that also
- * names a person. A slate of literals alone names no one, and under the
- * default `admin_rescue` it opens on the organization's administrators
- * instead ({@link ApprovalService.openNodeRequest}).
- */
-const PERSON_APPROVER_TYPES: ReadonlySet<string> = new Set(['manager', 'field']);
-
-/**
- * [ADR-0095 D3] Does a resolved permission list hold the `TENANT_ADMIN` rung?
- *
- * The ONE spelling of "is an organization administrator" in this file. The
- * rung is derived from the {@link ORGANIZATION_ADMIN_GRANTS} capability grants
- * and from nothing else (`derivePosture` in `@objectstack/core`), so the two
- * readers here ask exactly this:
- *   - the tenant arm of {@link ApprovalService.isOverrideActor}, over the
- *     acting caller's resolved envelope;
- *   - the administrators' slate an empty `admin_rescue` request opens on
- *     ({@link ApprovalService.organizationAdministrators}), over each
- *     candidate's grants as `resolveUserAuthzGrants` resolves them in the
- *     request's organization.
- * One predicate, so the people a rescue request is routed to and the people
- * the override admits as tenant administrators cannot drift apart.
- */
-function holdsTenantAdminRung(engine: unknown, held: HeldPermissionSets): boolean {
-  // [ADR-0150 D3] The PLATFORM's organization-administrator set: another
-  // package's set of that name confers no rung (`holdsPlatformPermissionSet`).
-  return ORGANIZATION_ADMIN_GRANTS.some((n) => holdsPlatformPermissionSet(engine, held, n));
-}
-
-/**
- * The one synthetic group every administrator on a rescue slate shares, so a
- * `per_group` node reads "the organization's administrators" as ONE group
- * (any `minApprovals` of them, default one) rather than one group per person,
- * and the display drops the key as it drops every unnamed `#N` group.
- */
-const ADMIN_RESCUE_GROUP = '#0';
-
-/** One OOO delegation hop applied while resolving an approver (#1322 M1/M4). */
-interface OooSubstitution {
-  /** The approver who was skipped (out of office). */
-  from: string;
-  /** The delegate the slot was routed to. */
-  to: string;
-  /** The delegator's declared reason, if any. */
-  reason: string | null;
-}
-
-/**
- * The CLOSED set of namespace roots an `expression` approver may reference
- * (#3447 P2). Three explicit times/sources, no `record`, no bare field names:
- * `record` means "the record at event time" everywhere else on the platform
- * (flow conditions: trigger snapshot; hooks: the write payload), so binding it
- * here — to either time — would silently alias one meaning to the other. The
- * runtime CEL env treats unknown roots as `dyn` (→ `null` → an empty slate),
- * so out-of-contract roots MUST be rejected before evaluation; both this
- * pre-check and the lint rule read the roots via
- * {@link collectCelRootIdentifiers} so they can never drift.
- */
-const APPROVER_EXPRESSION_ROOTS = new Set(['current', 'trigger', 'vars']);
-
-/**
- * Evaluation context an approval node hands to `expression` approvers
- * (#3447 P2). `current` (the live record) is supplied by openNodeRequest's
- * re-read; these two carry the other roots.
- */
-export interface ApproverExpressionContext {
-  /** Submit-time snapshot (the flow's `$record`) — bound as `trigger.*`. */
-  trigger?: Record<string, unknown> | null;
-  /** Flow variables at node entry (nested by dotted key) — bound as `vars.*`. */
-  vars?: Record<string, unknown> | null;
-}
 
 /**
  * [ADR-0162 Execution item 7] The root run of a run, as the automation service
@@ -1917,6 +1617,26 @@ export function requestVisibilitySourceOf(service: ApprovalService): RequestVisi
     throw new Error('[approvals] no request visibility source is registered for this ApprovalService instance');
   }
   return source;
+}
+
+/**
+ * [#38837] What a request's run recorded, for naming its route and steps
+ * (`ApprovalService.runStepRecord`): its request rows, the label each stored
+ * for its node, and whether the run provably ran the body armed now.
+ */
+interface RunStepRecord {
+  rows: any[];
+  stored: Map<string, string>;
+  ranArmed: boolean;
+}
+
+/**
+ * [#38837] The label a request of the run stored for `nodeId`, served first
+ * only while the run is not known to have run the armed body; `undefined`
+ * otherwise, so a run that did is named by the armed node as before.
+ */
+function runStoredLabel(run: RunStepRecord | undefined, nodeId: string): string | undefined {
+  return run && !run.ranArmed ? run.stored.get(nodeId) : undefined;
 }
 
 export class ApprovalService implements IApprovalService, ObjectSchemaReadDelegate {
@@ -14025,6 +13745,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * reader's locale when `labels` picks its `flows.<flow>.approvals.<node_id>.label`,
    * else by the node's authored label. So the progress strip and the request's
    * `current_step_label` name the current step alike.
+   *
+   * [#38837] "The node's authored label" is the body armed NOW, and a run
+   * started before a publish relabelled its flow (a package flow's override,
+   * an edit) runs on, and its requests store, the body it started on. So
+   * unless the run provably ran the armed body ({@link runStepRecord}), a step
+   * one of the run's requests stored a label for is named by that stored
+   * label, the label the request's own `step_label` serves; a run that did is
+   * named as before. A step no request of the run reached has no stored label
+   * and keeps the armed node's: the body the run ran is not readable here.
    */
   private async attachFlowSteps(row: ApprovalRequestRow, labels: ReaderLabels | undefined, raw: any): Promise<void> {
     try {
@@ -14033,14 +13762,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const flow: any = await this.requestFlow(raw, flowName);
       if (!flow?.nodes?.length) return;
       const nodesById = new Map<string, any>(flow.nodes.map((n: any) => [n.id, n]));
-      await this.attachFlowRoute(row, flowName, flow, nodesById, labels, raw);
+      const run = await this.runStepRecord(row, flow);
+      await this.attachFlowRoute(row, flowName, flow, nodesById, labels, raw, run);
       const steps: Array<{ id: string; label: string }> = [];
       const seen = new Set<string>();
       let cur: any = flow.nodes.find((n: any) => n.type === 'start');
       while (cur && !seen.has(cur.id)) {
         seen.add(cur.id);
         if (cur.type === 'approval') {
-          steps.push({ id: cur.id, label: labels?.stepLabel(flowName, cur.id) ?? (cur.label || cur.id) });
+          steps.push({ id: cur.id, label: labels?.stepLabel(flowName, cur.id) ?? runStoredLabel(run, cur.id) ?? (cur.label || cur.id) });
         }
         const out = (flow.edges ?? []).filter((e: any) => e.source === cur.id);
         if (!out.length) break;
@@ -14072,7 +13802,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * A step is named as `flow_steps` names it ([#24863]): the reader's label,
    * else the node's authored label; a node no longer in the graph by the
-   * label its request stored. Display-only and best-effort.
+   * label its request stored. [#38837] And for a run not known to have run
+   * the armed body, by the label its request stored first, as `flow_steps`
+   * names it ({@link attachFlowSteps}). Display-only and best-effort.
    *
    * [#35863] A decided request's route carries `outcome`, where the record's
    * approval stands now, off the same system read. So that read now serves
@@ -14118,9 +13850,35 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     nodesById: Map<string, any>,
     labels: ReaderLabels | undefined,
     raw: any,
+    run: RunStepRecord | undefined,
   ): Promise<void> {
     try {
-      if (!row.flow_run_id || !row.flow_node_id) return;
+      if (!row.flow_run_id || !row.flow_node_id || !run) return;
+      const { rows, stored } = run;
+      const label = (nodeId: string): string =>
+        labels?.stepLabel(flowName, nodeId) ?? runStoredLabel(run, nodeId)
+          ?? (nodesById.get(nodeId)?.label || stored.get(nodeId) || nodeId);
+      const runRoot = parseJson<any>(raw?.node_config_json, undefined)?.__runRoot === true;
+      const ended = row.status !== 'pending' && runRoot && !flowHostsChildRuns(flow)
+        && await this.runHasEnded(row.flow_run_id, run.ranArmed);
+      const route = flowRoute(row, flow, rows, label, ended);
+      if (route) (row as any).flow_route = route;
+    } catch { /* display-only — never fail the read */ }
+  }
+
+  /**
+   * [#26668, #38837] What the run of request `row` recorded, read once for
+   * both its route and its steps: the run's request rows (read as the system,
+   * see {@link attachFlowRoute}), the label each stored for its node, and
+   * whether the run provably ran `flow`, the body armed now
+   * ({@link ranArmedBody}; a paused run is never witnessed, so it reads as
+   * not known). `undefined` for a request no run opened, or when the rows
+   * cannot be read: display-only, so the steps are then named by the armed
+   * body, as before, and no route is served.
+   */
+  private async runStepRecord(row: ApprovalRequestRow, flow: unknown): Promise<RunStepRecord | undefined> {
+    if (!row.flow_run_id) return undefined;
+    try {
       const runRows = await this.engine.find('sys_approval_request', {
         where: { flow_run_id: row.flow_run_id },
         fields: ['id', 'flow_node_id', 'status', 'created_at', 'current_step_label'],
@@ -14134,30 +13892,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           stored.set(r.flow_node_id, r.current_step_label);
         }
       }
-      const label = (nodeId: string): string =>
-        labels?.stepLabel(flowName, nodeId) ?? (nodesById.get(nodeId)?.label || stored.get(nodeId) || nodeId);
-      const runRoot = parseJson<any>(raw?.node_config_json, undefined)?.__runRoot === true;
-      const ended = row.status !== 'pending' && runRoot && !flowHostsChildRuns(flow)
-        && await this.runHasEnded(row.flow_run_id, flow);
-      const route = flowRoute(row, flow, rows, label, ended);
-      if (route) (row as any).flow_route = route;
-    } catch { /* display-only — never fail the read */ }
+      return { rows, stored, ranArmed: await this.ranArmedBody(row.flow_run_id, flow) };
+    } catch {
+      return undefined;
+    }
   }
 
   /**
    * [#35863] Whether the flow run `runId` has stopped for good, having run
-   * `flow`: its status is one of {@link TERMINAL_RUN_STATUSES} and the run's
-   * durable body checksum equals `flow`'s (`ranArmedBody`,
-   * `./run-body-witness.ts`). `false` when there is no `getRun`, no such run,
-   * or a read throws: display-only, so an unreadable run is only ever "not
-   * known to have ended", never a failed read.
+   * the body armed now: its status is one of {@link TERMINAL_RUN_STATUSES}
+   * and `ranArmed`, the run's durable body checksum equals the armed body's
+   * (`ranArmedBody`, `./run-body-witness.ts`, read by {@link runStepRecord}).
+   * `false` when there is no `getRun`, no such run, or a read throws:
+   * display-only, so an unreadable run is only ever "not known to have
+   * ended", never a failed read.
    */
-  private async runHasEnded(runId: string, flow: unknown): Promise<boolean> {
-    if (typeof this.automation?.getRun !== 'function') return false;
+  private async runHasEnded(runId: string, ranArmed: boolean): Promise<boolean> {
+    if (!ranArmed || typeof this.automation?.getRun !== 'function') return false;
     try {
       const run = await this.automation.getRun(runId);
       const status = run?.status;
-      return !!status && TERMINAL_RUN_STATUSES.has(status) && await this.ranArmedBody(runId, flow);
+      return !!status && TERMINAL_RUN_STATUSES.has(status);
     } catch {
       return false;
     }
