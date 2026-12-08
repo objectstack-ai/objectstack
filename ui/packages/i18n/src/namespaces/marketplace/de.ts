@@ -33,7 +33,7 @@ const de = {
       confirm: "Gewähren",
       confirming: "Wird gewährt…",
       dismiss: "Ausblenden",
-      confirmedToast: "„{{set}}“ ist jetzt {{anchor}} gewährt.",
+      confirmedToast: "„{{set}}“ ist jetzt allen angemeldeten Benutzern gewährt (Position „Everyone“).",
       dismissedToast: "Vorschlag für „{{set}}“ ausgeblendet.",
       guestUnsupported: "Hier nicht gewährbar: Die Sets der Position „Guest“ werden nicht aus angenommenen Vorschlägen abgeleitet.",
       acceptedState: "„{{set}}“ wurde für alle angemeldeten Benutzer angenommen (Position „Everyone“).",

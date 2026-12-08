@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Plugin, PluginContext, RequestAuthService, TenancyPostureSource } from '@objectstack/core';
 import { CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
+import { TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/platform-objects';
 import { installEgressGuard, type EgressGuard, type EgressPolicy } from '@objectstack/core/egress';
 import type { IDataEngine, IHttpServer } from '@objectstack/spec/contracts';
 import { PREFERENCE_OPTIONS_ROUTE, registerPreferenceOptionsRoutes } from './preference-options-routes.js';
@@ -408,13 +409,15 @@ export class MessagingServicePlugin implements Plugin {
         }
 
         ctx.registerService('messaging', service);
-        // [ruling 7409753977 on #39412] The topics this package sends, and core's
-        // Change Owner notice (core cannot reach this package), described for the
-        // preference options door (`notification-topic-registry.ts`).
+        // [ruling 7409753977 on #39412] The topics this package sends, core's
+        // Change Owner notice and platform-objects' task assignee notice
+        // (neither package can reach this one), described for the preference
+        // options door (`notification-topic-registry.ts`).
         service.registerNotificationTopics([
             SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR,
             IN_APP_MESSAGE_TOPIC_DESCRIPTOR,
             CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR,
+            TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR,
         ]);
 
         // [#34730 step 2] The Slack link store: the organization's install

@@ -55,7 +55,6 @@ import {
   resolveOidcProviderEnabled,
   readMcpServerEnabledEnv,
   isOAuthEligibleBaseUrl,
-  ipMatchesRange,
   unreadableIpRangeEntries,
   // [#16384] The one place `'/api/v1/auth'` is written — see its docblock in
   // auth-manager.ts. This file no longer carries an independent copy.
@@ -63,6 +62,7 @@ import {
   type AuthManagerOptions,
   type AuthRouteSurface,
 } from './auth-manager.js';
+import { isLoopbackIssuer } from './loopback-host.js';
 import { isDefaultOrganizationBootstrapTrigger } from './ensure-default-organization.js';
 import { ensureDefaultOrganizationExists } from './default-organization-invariant.js';
 import { recoverInternalFieldsForSystemRead } from './internal-field-readback.js';
@@ -521,32 +521,6 @@ export interface AuthPluginOptions extends Partial<AuthConfig> {
  */
 export interface DemoStaffingService {
   readonly armed: boolean;
-}
-
-/**
- * Is this plain-HTTP issuer on a LOOPBACK host (#22073)? Asked only of an issuer
- * the transport rule has already accepted (`isOAuthEligibleBaseUrl`), to pick
- * the plain-HTTP notice's level: loopback ⇒ `info`, private / link-local ⇒
- * `warn`.
- *
- * The loopback half of that rule's own allow-list, in its own terms: the
- * `localhost` / `*.localhost` names it accepts, its `127.0.0.0/8` block judged
- * by the same ADR-0069 D5 matcher (`ipMatchesRange`), and `::1`. The hostname
- * is WHATWG-canonical, as the rule reads it — `127.1`, `0x7f.1` and
- * `[0:0:0:0:0:0:0:1]` arrive here as `127.0.0.1` and `[::1]`. Every other
- * accepted host — RFC 1918, link-local, unique-local — is not loopback and
- * keeps the warning. `mcp-oauth-plaintext-notice.test.ts` pins both sides.
- */
-function isLoopbackIssuer(issuer: string): boolean {
-  let host: string;
-  try {
-    host = new URL(issuer).hostname.toLowerCase();
-  } catch {
-    return false;
-  }
-  if (host === 'localhost' || host.endsWith('.localhost')) return true;
-  if (host === '[::1]') return true;
-  return ipMatchesRange(host, '127.0.0.0/8');
 }
 
 /**

@@ -287,5 +287,6 @@ export const ru: TranslationData = {
     // Platform record pages (#15743) -- see `en.ts` for the key set.
     sys_user_detail: { label: 'Пользователь' },
     sys_organization_detail: { label: 'Организация' },
+    workbench_home: { label: 'Главная' },
   },
 };
