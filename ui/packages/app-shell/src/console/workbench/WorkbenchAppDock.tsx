@@ -266,7 +266,7 @@ export function WorkbenchAddApps() {
         <>
           <p className="mt-1 text-xs text-muted-foreground">
             {t('home.noAppsAddDescription', {
-              defaultValue: 'Build your first app, or start from a template or the app marketplace.',
+              defaultValue: 'Build your first app, or install one from the app marketplace.',
             })}
           </p>
           <AddAppButtons />
