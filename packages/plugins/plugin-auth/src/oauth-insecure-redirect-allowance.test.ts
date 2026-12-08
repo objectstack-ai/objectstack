@@ -28,6 +28,9 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// Paid at collection, not inside a clocked case: the sign-in chain reaches
+// `@objectstack/core/egress` lazily (check:test-source-alias).
+import '@objectstack/core/egress';
 
 import { AuthManager } from './auth-manager';
 import { buildJwtPluginSchema } from './auth-schema-config.js';
