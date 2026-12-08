@@ -158,6 +158,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'an author\'s save at run time naming an adapter the deployment does not mount',
   },
+  '19:meta-list-object-and-id-filter-ruled-per-type': {
+    class: 'deployment',
+    why: 'a query sent to a deployment\'s metadata list door, never stored in a stack',
+  },
   '19:non-pair-custom-arrangement-refused': {
     class: 'deployment',
     why: 'a `.custom` package\'s extension at the save, publish and install doors; `os validate` does not judge it',
@@ -173,7 +177,8 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
   '19:packages-adopt-orphans-door-retired': { class: 'code', why: 'a REST door and the client method that calls it' },
   '19:pair-validation-rule-suffix': {
     class: 'deployment',
-    why: 'a `.custom` package\'s stored extension rows, judged against the rules the installed packages ship',
+    why: 'a `.custom` package\'s stored extension rows, judged against the rules the installed packages ship and '
+      + 'renamed by `os migrate meta --stored --apply`',
   },
   '19:permission-view-all-modify-all-cast-no-field-vote': {
     class: 'deployment',
@@ -453,7 +458,11 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     ],
   },
   { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired'] },
-  { site: 'skills[]', stack: { skills: [{ name: 's', label: 'S', tools: [] }] }, entries: ['app-skill-text-over-cap-refused'] },
+  {
+    site: 'skills[]',
+    stack: { skills: [{ name: 's', label: 'S', tools: [] }] },
+    entries: ['app-skill-text-over-cap-refused', 'package-skill-tool-wildcard-refused'],
+  },
 ];
 
 const BY_KEY = new Map(COVERED.map(({ key, entry }) => [key, entry]));

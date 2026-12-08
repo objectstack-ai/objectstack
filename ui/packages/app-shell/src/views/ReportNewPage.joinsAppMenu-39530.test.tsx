@@ -12,6 +12,10 @@
  *  - a refused menu save (a draft pending on the app) keeps the report, lands
  *    on its page, and says the menu was left as it was.
  *
+ * objectstack#40373 — a report saved in the customization package of a
+ * code-defined app (its own package read-only) joins the menu of the app the
+ * builder was opened in, written as that app's override in the pair.
+ *
  * Real subjects: `ReportNewPage`, the menu join and the design mode's menu
  * save. The builder is a stub with a Save; the metadata client and the
  * package list are fakes.
@@ -50,11 +54,16 @@ const server = vi.hoisted(() => ({
   apps: [] as Array<Record<string, unknown>>,
   menu: [] as unknown[],
   appSaveRefusal: null as Error | null,
+  /** objectstack#40373 — the app's package is read-only (a code-defined app): customizations go to its pair. */
+  codeDefined: false,
 }));
 
 const client = vi.hoisted(() => ({
   get: vi.fn(async (): Promise<unknown> => null),
-  list: vi.fn(async (_type: string, _options: { packageId: string }): Promise<unknown> => server.apps),
+  // The pair holds no app of its own (objectstack#40373).
+  list: vi.fn(async (_type: string, options: { packageId: string }): Promise<unknown> =>
+    options.packageId.endsWith('.custom') ? [] : server.apps,
+  ),
   layered: vi.fn(async (_type: string, name: string): Promise<unknown> => ({
     effective: { name, label: 'CRM', navigation: server.menu },
     code: null,
@@ -76,9 +85,15 @@ vi.mock('../providers/MetadataProvider.js', () => ({
 vi.mock('./studio-design/packages-io.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   fetchListedPackageManifests: async () =>
-    new Map([['com.example.crm', { manifest: { id: 'com.example.crm', version: '0.1.0' }, writable: true }]]),
-  ensureCustomizationPackage: async () => {
-    throw new Error('not asked');
+    new Map([
+      ['com.example.crm', { manifest: { id: 'com.example.crm', version: '0.1.0' }, writable: !server.codeDefined }],
+      ...(server.codeDefined
+        ? [['com.example.crm.custom', { manifest: { id: 'com.example.crm.custom', version: '0.0.1' }, writable: true }] as const]
+        : []),
+    ]),
+  ensureCustomizationPackage: async (base: string) => {
+    if (!server.codeDefined) throw new Error('not asked');
+    return { basePackageId: base, packageId: `${base}.custom`, namespace: 'crm_custom', created: false, writable: true };
   },
 }));
 
@@ -143,6 +158,7 @@ beforeEach(() => {
   server.apps = [{ name: 'crm', label: 'CRM' }];
   server.menu = [{ id: 'nav_ticket', type: 'object', objectName: 'ticket' }];
   server.appSaveRefusal = null;
+  server.codeDefined = false;
   for (const fn of Object.values(client)) fn.mockClear();
   refresh.mockClear();
   toastError.mockReset();
@@ -203,5 +219,40 @@ describe('a new report joins its package’s one app menu (objectstack#39530)', 
     expect(warning).toContain('Payment analysis');
     expect(warning).toContain('CRM');
     expect(toastError).not.toHaveBeenCalled();
+  });
+});
+
+describe('a new report in a code-defined app’s customization package joins this app’s menu (objectstack#40373)', () => {
+  const PAIR = 'com.example.crm.custom';
+
+  it('the report is saved in the pair and joins the menu of the app the builder was opened in, as that app’s override there', async () => {
+    server.codeDefined = true;
+    // Several apps in the package: the routed one is the menu, never a guess.
+    server.apps = [{ name: 'crm_admin', label: 'CRM Admin' }, { name: 'crm', label: 'CRM' }];
+    await saveAndLand();
+    const reportSave = client.save.mock.calls.find(([type]) => type === 'report');
+    expect(reportSave?.[3]).toMatchObject({ packageId: PAIR });
+    // The base's apps are read, not the pair's.
+    expect(client.list).toHaveBeenCalledWith('app', { packageId: PKG });
+    expect(appSaves()).toHaveLength(1);
+    const [, name, body, options] = appSaves()[0];
+    expect(name).toBe('crm');
+    expect(options).toMatchObject({ mode: 'draft', packageId: PAIR, ifNoneMatch: '*' });
+    expect(body).toMatchObject({ overrides: { package: PKG, basedOn: '0.1.0' } });
+    expect((body as { navigation: unknown[] }).navigation).toEqual([
+      expect.objectContaining({ id: 'nav_ticket', type: 'object', objectName: 'ticket' }),
+      expect.objectContaining({ id: 'nav_payment_analysis', type: 'report', reportName: 'payment_analysis' }),
+    ]);
+    expect(appPublishes()).toHaveLength(1);
+    expect(appPublishes()[0][1]).toBe('crm');
+    expect(appPublishes()[0][2]).toMatchObject({ packageId: PAIR });
+    expect(toastWarning).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL — the same several apps in a writable package leave the menu, as before', async () => {
+    server.apps = [{ name: 'crm_admin', label: 'CRM Admin' }, { name: 'crm', label: 'CRM' }];
+    await saveAndLand();
+    expect(client.save.mock.calls.find(([type]) => type === 'report')?.[3]).toMatchObject({ packageId: PKG });
+    expect(appSaves()).toHaveLength(0);
   });
 });
