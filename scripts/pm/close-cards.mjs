@@ -1956,7 +1956,8 @@ export async function selfTest() {
   t('the label step builds options label-write`s own parser accepts', lw.ok && lw.options.remove, ['pm:queue']);
   t('…for the card the step is on', lw.options?.issue, 19325);
   const ownSource = readFileSync(SELF_PATH, 'utf8');
-  t('structural: the label write is handed THIS run\'s route and the in-process `closes`, so one decision serves the direct writes', ownSource.includes('runLabelWrite({ ...parsed.options, closes: true }, { log: (line) => record(`      ${line}`), route, send: deps.send, call: deps.call })'));
+  // The needle is joined, so this line never spells it whole: a literal that also matched its own assertion would pass with the call gone.
+  t('structural: the label write is handed THIS run\'s route and the in-process `closes`, so one decision serves the direct writes', ownSource.includes(['runLabelWrite({ ...parsed.options, closes: true }', ', { log: (line) => record(`      ${line}`), route, send: deps.send, call: deps.call })'].join('')));
   t('structural: the direct comment child is handed THIS run\'s transport, never left to pick its own', ownSource.includes("env: { ...process.env, [TRANSPORT_ENV]: 'direct' }"));
   t('the pack`s comment is post-stamped`s own relay action, and its strip is label-write`s own relayActions', ((packed) => [packed.actions[0], packed.actions[1]])(packCard({ repo: 'objectstack-ai/objectstack', session: SELF_TEST_SESSION, issue: 9, body: 'b', labels: computeLabelTarget({ current: ['pm:queue'], remove: ['pm:queue'] }), reason: 'completed' })), [relayAction({ mode: 'comment', number: 9 }, 'b'), ...relayActions({ issue: 9, labels: computeLabelTarget({ current: ['pm:queue'], remove: ['pm:queue'] }) })]);
 
