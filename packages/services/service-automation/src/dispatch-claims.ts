@@ -29,6 +29,7 @@ import type {
     SuspendedRun,
     SuspensionReleaseReason,
 } from './engine.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
@@ -46,8 +47,8 @@ import type { ExtensionsModule } from './engine-extensions.js';
  */
 export interface DispatchClaimsHost {
     readonly logger: AutomationEngine['logger'];
-    advanceClaimDegradationWarned: AutomationEngine['advanceClaimDegradationWarned'];
-    readonly resolveSuspendedNodeType: AutomationEngine['resolveSuspendedNodeType'];
+    advanceClaimDegradationWarned: SuspensionModule['advanceClaimDegradationWarned'];
+    readonly resolveSuspendedNodeType: SuspensionModule['resolveSuspendedNodeType'];
     readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
 }
 

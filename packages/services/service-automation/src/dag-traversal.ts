@@ -44,6 +44,7 @@ import {
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import { createEvalUser, type EvalUserParsed } from '@objectstack/spec/identity';
 import { DroppedFieldsEventSchema, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import { structuralConditionRefusal } from '@objectstack/spec/automation';
@@ -201,7 +202,7 @@ export interface DagTraversalHost {
     readonly executeWithTimeout: RunModule['executeWithTimeout'];
     readonly setNodeError: AutomationEngine['setNodeError'];
     readonly executeNode: ExtensionsModule['executeNode'];
-    readonly refuseUndeclaredSuspension: AutomationEngine['refuseUndeclaredSuspension'];
+    readonly refuseUndeclaredSuspension: SuspensionModule['refuseUndeclaredSuspension'];
     readonly traverseNext: RunModule['traverseNext'];
     readonly logger: AutomationEngine['logger'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
@@ -218,13 +219,13 @@ export interface DagTraversalHost {
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
     readonly recordLog: RunModule['recordLog'];
     readonly finishRefusedRun: RunModule['finishRefusedRun'];
-    readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
+    readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'];
     readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
     readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'];
-    readonly resolveSuspensionChainForCancel: AutomationEngine['resolveSuspensionChainForCancel'];
+    readonly resolveSuspensionChainForCancel: SuspensionModule['resolveSuspensionChainForCancel'];
     readonly cancelRun: AutomationEngine['cancelRun'];
     /** [#38876] Arm the late-branch watch on a pause just stored (`watchLateBranches`). */
-    readonly watchLateBranches: AutomationEngine['watchLateBranches'];
+    readonly watchLateBranches: SuspensionModule['watchLateBranches'];
 }
 
 /**

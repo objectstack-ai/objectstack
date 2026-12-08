@@ -55,6 +55,7 @@ import type {
 } from '@objectstack/spec/integration';
 import { scheduledWorkDisabledReason } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { NodeExecutor, SuspensionReleaseReason } from './engine-node-contract.js';
 import type { SuspendedRun } from './engine-resume.js';
 import type { StepLogEntry, UnknownNodeTypeAuditEntry } from './engine-run-log.js';
@@ -210,15 +211,15 @@ export class ExtensionsModule {
         private readonly flows: () => ReadonlyMap<string, FlowParsed>,
         private readonly isFlowEnabled: AutomationEngine['isFlowEnabled'],
         private readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'],
-        private readonly resolveSuspendedNodeType: AutomationEngine['resolveSuspendedNodeType'],
-        private readonly claimAdvance: AutomationEngine['claimAdvance'],
-        private readonly evictConsumedSuspension: AutomationEngine['evictConsumedSuspension'],
-        private readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'],
+        private readonly resolveSuspendedNodeType: SuspensionModule['resolveSuspendedNodeType'],
+        private readonly claimAdvance: SuspensionModule['claimAdvance'],
+        private readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'],
+        private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
         private readonly recordLog: RunModule['recordLog'],
         private readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'],
         private readonly executeWithTimeout: RunModule['executeWithTimeout'],
         private readonly setNodeError: AutomationEngine['setNodeError'],
-        private readonly refuseUndeclaredSuspension: AutomationEngine['refuseUndeclaredSuspension'],
+        private readonly refuseUndeclaredSuspension: SuspensionModule['refuseUndeclaredSuspension'],
         private readonly traverseNext: RunModule['traverseNext'],
         private readonly hookSecretResolver: ConnectorDoorsModule['hookSecretResolver'],
         private readonly flowRefusals: () => ReadonlyMap<string, unknown>,

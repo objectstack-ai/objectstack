@@ -37,6 +37,7 @@ import {
     type FlowContender,
     type FlowFunctionRegistration,
 } from './engine.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
@@ -92,7 +93,7 @@ export interface FlowDefinitionsHost {
     readonly refuseCustomerAuthoredToggle: AutomationEngine['refuseCustomerAuthoredToggle'];
     readonly packagedFlowOwner: AutomationEngine['packagedFlowOwner'];
     readonly refuseEnableOntoDisabledSubflow: AutomationEngine['refuseEnableOntoDisabledSubflow'];
-    readonly parkedRunsOf: AutomationEngine['parkedRunsOf'];
+    readonly parkedRunsOf: SuspensionModule['parkedRunsOf'];
     readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
     readonly flowSlotName: AutomationEngine['flowSlotName'];
     readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];

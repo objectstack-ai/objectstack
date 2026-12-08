@@ -38,6 +38,7 @@ import {
     type SuspensionRestoreResult,
 } from './engine.js';
 import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
@@ -52,20 +53,20 @@ import type { RunModule } from './engine-run.js';
  * `this`.
  */
 export interface ConsumedSuspensionRestoreHost {
-    readonly consumedSuspensions: AutomationEngine['consumedSuspensions'];
-    readonly rowSupersedesJournal: AutomationEngine['rowSupersedesJournal'];
-    readonly resolveRestoreChain: AutomationEngine['resolveRestoreChain'];
-    readonly restoreOneConsumedSuspension: AutomationEngine['restoreOneConsumedSuspension'];
-    readonly peekConsumedSuspension: AutomationEngine['peekConsumedSuspension'];
-    readonly loadSuspendedRunStrict: AutomationEngine['loadSuspendedRunStrict'];
-    readonly store: AutomationEngine['store'];
-    readonly resolveConsumedSuspensionWitnesses: AutomationEngine['resolveConsumedSuspensionWitnesses'];
+    readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
+    readonly rowSupersedesJournal: SuspensionModule['rowSupersedesJournal'];
+    readonly resolveRestoreChain: SuspensionModule['resolveRestoreChain'];
+    readonly restoreOneConsumedSuspension: SuspensionModule['restoreOneConsumedSuspension'];
+    readonly peekConsumedSuspension: SuspensionModule['peekConsumedSuspension'];
+    readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'];
+    readonly store: SuspensionModule['store'];
+    readonly resolveConsumedSuspensionWitnesses: SuspensionModule['resolveConsumedSuspensionWitnesses'];
     readonly logger: AutomationEngine['logger'];
-    readonly restoring: AutomationEngine['restoring'];
-    readonly refuseRestore: AutomationEngine['refuseRestore'];
-    readonly resuming: AutomationEngine['resuming'];
+    readonly restoring: SuspensionModule['restoring'];
+    readonly refuseRestore: SuspensionModule['refuseRestore'];
+    readonly resuming: SuspensionModule['resuming'];
     readonly getRun: AutomationEngine['getRun'];
-    readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
+    readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'];
     readonly recordLog: RunModule['recordLog'];
 }
 

@@ -245,7 +245,7 @@ describe('durable suspended-run wiring (#4420)', () => {
         expect(probe!.msg).not.toContain('\n');
         expect(probe!.msg).not.toMatch(/no such table: sys_automation_run/);
         expect(probe!.meta?.error).toBe('no such table: sys_automation_run');
-        expect((h.engine as any).store, 'store still attached').toBeTruthy();
+        expect((h.engine as any).suspension.store, 'store still attached').toBeTruthy();
     });
 
     it('registers nothing and attaches nothing in memory mode', async () => {
@@ -261,7 +261,7 @@ describe('durable suspended-run wiring (#4420)', () => {
         // [ADR-0153 D7] the pull's run record, whose read position needs its
         // table whatever the suspended-run store is.
         expect(h.registeredObjects()).toEqual(['sys_flow_credential', 'sys_connector_credential', 'sys_connector_connection', 'sys_sync_run']);
-        expect((h.engine as any).store).toBeUndefined();
+        expect((h.engine as any).suspension.store).toBeUndefined();
         expect(h.errors()).toBe('');
     });
 
@@ -270,7 +270,7 @@ describe('durable suspended-run wiring (#4420)', () => {
 
         // No ObjectQL is an ordinary deployment shape, not a fault: in-memory
         // pauses, no error.
-        expect((h.engine as any).store).toBeUndefined();
+        expect((h.engine as any).suspension.store).toBeUndefined();
         expect(h.errors()).toBe('');
         expect(await pauseARun(h.engine)).toBeTruthy();
     });

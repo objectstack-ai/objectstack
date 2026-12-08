@@ -32,6 +32,7 @@ import {
     type SuspendedRun,
 } from './engine.js';
 import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
 
 /**
  * The members the moved bodies read. Each is typed off the class that owns it,
@@ -52,17 +53,17 @@ import type { RunModule } from './engine-run.js';
 export interface RunHistoryHost {
     readonly listRunsPage: AutomationEngine['listRunsPage'];
     readonly executionLogs: RunModule['executionLogs'];
-    readonly store: AutomationEngine['store'];
+    readonly store: SuspensionModule['store'];
     readonly suspendedRunToLogEntry: RunModule['suspendedRunToLogEntry'];
     readonly logger: AutomationEngine['logger'];
     readonly runRecordToLogEntry: RunModule['runRecordToLogEntry'];
-    readonly suspendedRuns: AutomationEngine['suspendedRuns'];
-    readonly cacheOnlySuspensions: AutomationEngine['cacheOnlySuspensions'];
-    readonly evictConsumedSuspension: AutomationEngine['evictConsumedSuspension'];
+    readonly suspendedRuns: SuspensionModule['suspendedRuns'];
+    readonly cacheOnlySuspensions: SuspensionModule['cacheOnlySuspensions'];
+    readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'];
     readonly maxLogSize: RunModule['maxLogSize'];
     readonly runSummaryLog: RunModule['runSummaryLog'];
     readonly compactStepsForHistory: RunModule['compactStepsForHistory'];
-    readonly consumedSuspensions: AutomationEngine['consumedSuspensions'];
+    readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
     readonly recordLog: RunModule['recordLog'];
 }
 

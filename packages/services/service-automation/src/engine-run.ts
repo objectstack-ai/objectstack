@@ -85,6 +85,7 @@ import { isSuspendSignal, isRefusalSignal, InputSchemaViolationError } from './e
 import { type SuspendedRun, type RunRecord, activeMsAtPause, isTerminalRunStatus } from './engine-resume.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
 import type { AutomationEngine } from './engine.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 
@@ -137,8 +138,8 @@ export class RunModule {
         options: Pick<AutomationEngineOptions, 'maxLogSize' | 'runSummaryLog'> | undefined,
         private readonly readLogger: () => Logger,
         private readonly readFlows: () => AutomationEngine['flows'],
-        private readonly readStore: () => AutomationEngine['store'],
-        private readonly readConsumedSuspensions: () => AutomationEngine['consumedSuspensions'],
+        private readonly readStore: () => SuspensionModule['store'],
+        private readonly readConsumedSuspensions: () => SuspensionModule['consumedSuspensions'],
         private readonly readUserGrantsResolver: () => AutomationEngine['userGrantsResolver'],
         private readonly engineCancelRun: AutomationEngine['cancelRun'],
         private readonly engineListRunsPage: AutomationEngine['listRunsPage'],
@@ -154,11 +155,11 @@ export class RunModule {
         private readonly seedRunVariables: AutomationEngine['seedRunVariables'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
         private readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'],
-        private readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'],
-        private readonly watchLateBranches: AutomationEngine['watchLateBranches'],
-        private readonly resolveSuspensionChainForCancel: AutomationEngine['resolveSuspensionChainForCancel'],
-        private readonly loadSuspendedRunStrict: AutomationEngine['loadSuspendedRunStrict'],
-        private readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'],
+        private readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'],
+        private readonly watchLateBranches: SuspensionModule['watchLateBranches'],
+        private readonly resolveSuspensionChainForCancel: SuspensionModule['resolveSuspensionChainForCancel'],
+        private readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'],
+        private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
         private readonly noteRunStarted: DispatchModule['noteRunStarted'],
         private readonly executeNode: ExtensionsModule['executeNode'],
         private readonly warnIfNodeTypeVocabularyNeverSealed: ExtensionsModule['warnIfNodeTypeVocabularyNeverSealed'],
@@ -171,8 +172,8 @@ export class RunModule {
     // the moment the body reads it, as the bodies read them on the engine.
     private get logger(): Logger { return this.readLogger(); }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
-    private get store(): AutomationEngine['store'] { return this.readStore(); }
-    private get consumedSuspensions(): AutomationEngine['consumedSuspensions'] { return this.readConsumedSuspensions(); }
+    private get store(): SuspensionModule['store'] { return this.readStore(); }
+    private get consumedSuspensions(): SuspensionModule['consumedSuspensions'] { return this.readConsumedSuspensions(); }
 
     /** The bound of the in-memory run log: what the dispatch module reads as the missed-run bound when the store declares none. */
     readMaxLogSize(): number {
