@@ -502,7 +502,7 @@ export function timingModeNote(event) {
 // a change to what that generator can DECODE, which is why the map it replaced
 // is kept below.
 export const FILE_SHARDED_PACKAGES = Object.freeze({
-  '@objectstack/cli': 3,
+  '@objectstack/cli': 4,
 });
 
 // THE MAP AS IT STOOD BEFORE ITS LAST CHANGE, read only by the generator's
@@ -533,7 +533,7 @@ export const FILE_SHARDED_PACKAGES = Object.freeze({
 // carried no slice. #25870 raised the CLI from 3 slices to 4; #29777 lowered
 // it from 4 to 2; #25870 raised it again from 2 to 3, so this holds 2.
 export const PREVIOUS_FILE_SHARDED_PACKAGES = Object.freeze({
-  '@objectstack/cli': 2,
+  '@objectstack/cli': 3,
 });
 
 // ── THE SLICE THAT READS BUILT DECLARATIONS CARRIES THEIR CLOSURE (#25870) ──
