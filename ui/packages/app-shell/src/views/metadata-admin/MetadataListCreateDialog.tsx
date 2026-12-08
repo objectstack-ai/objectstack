@@ -11,7 +11,9 @@
  *    its namespace, come from that answer, never from a spelling here.
  *  - An object asks for its record sharing (the organization-wide default,
  *    `OWD_CREATE_MODELS`), and once live joins the menu of its package's one
- *    app (`addNewObjectToAppMenu`); not in a pair, whose package has no app.
+ *    app (`addNewObjectToAppMenu`); in a pair, whose package has no app, the
+ *    menu of the base's app Studio was opened from, else of the base's one
+ *    app (objectstack#40373).
  *  - A flow opens on the starting points (`flowPresets.ts`), with the Start
  *    node's whole trigger list under Advanced; it is born switched off.
  *
@@ -37,6 +39,7 @@ import { loadPackageSurfaces } from '../studio-design/packageSurfaces.js';
 import { studioItemPath } from '../studio-design/studioAddress.js';
 import { plainRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
 import { addNewObjectToAppMenu } from '../studio-design/newObjectJoinsAppMenu.js';
+import { readAppReturnPage } from '../../utils/appReturnPage.js';
 import { FLOW_PRESETS, flowPresetTrigger, type FlowPreset } from '../studio-design/flowPresets.js';
 import { newFlowTriggerFields, withStartTrigger, type NewFlowTrigger } from '../studio-design/AutomationsFlowRail.js';
 import { ObjectPicker } from './inspectors/ObjectPicker.js';
@@ -165,29 +168,29 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
       onCreated({ name, packageId: target.packageId });
       // objectstack#36748 — and it joins the menu of its package's one app; a
       // failure keeps the object and says the menu was left as it was.
-      if (!inPair) {
-        const join = await addNewObjectToAppMenu(
-          client as unknown as Parameters<typeof addNewObjectToAppMenu>[0],
-          { packageId: target.packageId, objectName: name },
-          {
-            notListed: t('engine.studio.data.appMenu.unreadable', locale),
-            pendingDraft: t('engine.studio.data.appMenu.pendingDraft', locale),
-            noVersion: t('engine.studio.data.appMenu.unreadable', locale),
-            notWritable: t('engine.studio.data.appMenu.unreadable', locale),
-          },
+      // objectstack#40373 — in a pair (a code-defined or installed base), the
+      // menu of the base's app Studio was opened from, else the base's one app.
+      const join = await addNewObjectToAppMenu(
+        client as unknown as Parameters<typeof addNewObjectToAppMenu>[0],
+        { packageId: target.packageId, objectName: name, openedIn: readAppReturnPage()?.app ?? null },
+        {
+          notListed: t('engine.studio.data.appMenu.unreadable', locale),
+          pendingDraft: t('engine.studio.data.appMenu.pendingDraft', locale),
+          noVersion: t('engine.studio.data.appMenu.unreadable', locale),
+          notWritable: t('engine.studio.data.appMenu.unreadable', locale),
+        },
+      );
+      if (join.kind === 'failed') {
+        const reason = plainRefusal(join.error).message;
+        toast.warning(
+          join.app
+            ? tFormat('engine.studio.data.appMenu.failed', locale, {
+                object: label,
+                app: navItemLabelText(join.app.label, locale) || join.app.name,
+                reason,
+              })
+            : tFormat('engine.studio.data.appMenu.failedNoApp', locale, { object: label, reason }),
         );
-        if (join.kind === 'failed') {
-          const reason = plainRefusal(join.error).message;
-          toast.warning(
-            join.app
-              ? tFormat('engine.studio.data.appMenu.failed', locale, {
-                  object: label,
-                  app: navItemLabelText(join.app.label, locale) || join.app.name,
-                  reason,
-                })
-              : tFormat('engine.studio.data.appMenu.failedNoApp', locale, { object: label, reason }),
-          );
-        }
       }
     } catch (e) {
       setError(plainRefusal(e));
