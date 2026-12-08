@@ -13,6 +13,9 @@
 - 每轮两仓 `check-owed-reviews.mjs --decisions` 的 `ruled` 卡记裁决 id 与龄;车道信箱缺该 id 的 `Notify: ruling` 才代敲;两轮仍在入当轮唯一推维护者;维护者于本席会话所裁自出箱。
 - UTC 3 倍数时轮次记录报 24h 流量:卡新建/关闭/净增,合并 PR 数,open p1,引 L2 审核新卡数;每周一报 `label:lean-close` 按 `Closed-as:` 类计关卡数与其中被重开数,两周重开逾一成 ⇒ 推维护者。
 - 精简复查每卡四判一:`close`(经 `close-cards.mjs`)、`fold`(并入具名卡)、`raise`(升级)、`keep`(留 `Kept open ·` 记录)。
+- 精简复查每周一次,在 child session 跑(⛔ 不在巡检会话):读 `node scripts/pm/backlog-review.mjs` 两仓单,至多提 30 张,每张一判(`close`/`fold`/`raise`)配一句中文,十张一组呈维护者、只备下一组;单上带机证类(交付、前提消失、暂停线)者分诊附证自关,报张数。
+- 首触读分诊座位贴 `Paused lines` 块(格式住 `backlog-review.mjs` 头注):列名线上的 `fleet` 源卡关,首行 `Closed-as: paused-line · Reopen-when: <线> resumes`;维护者源卡或 epic 子卡改 `pm:on-hold` 配 `Restart-when:`。
+- 维护者暂停或下线一线、或 epic 以 `not_planned` 关 ⇒ 分诊当轮清扫该线 open 卡、记张数;线恢复 ⇒ 按其标签与 `Reopen-when:` 行重开。
 - 析取 ①全裸(无 `pm:*`/`needs-user-decision`/`area:*`);② `pm:queue` 无 `area:*`(仅多车道仓);
 - ③ `area:*` 无 pm-state;④ `pm:queue`+`area:*` 无 `priority:*`;②③④ 只取 `updated_at` 早于 ~2min。
 - 排除 `tracking`、`status:parked`、全部 `pm:seat` 贴、`qa-run` 与 `eval-run` 记录。
