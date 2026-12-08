@@ -8,8 +8,14 @@
 // that package's doc, and the environment's own doc of the same name keeps its
 // own audience — `org` when no environment book claims it, its own book's gate
 // when one does. Pinned here on the plain read, on the runtime dispatcher and
-// on `RestServer`, for both forms of the environment's entry (a stamp-less
-// registration in the registry's bare slot, and a package-less stored row).
+// on `RestServer`, for the environment's own entry beside the one holder (a
+// stamp-less registration in the registry's bare slot). A package-less STORED
+// row beside exactly one holder is that holder's unserved leftover (ruling
+// 7380913307): once the environment's reads settle, the bare address answers
+// the holder's doc under the holder's audience, and never the row.
+// With two holders, a list scoped to one package lists exactly what the
+// by-name read at that package serves, with or without a package-less stored
+// row standing in for its slot.
 // CONTROL: the package's own doc, at its exact address, reads under the
 // audience its book gives it, and with no namesake the package's doc reads as
 // it did at the bare address, in the list, in the tree and from the app nav.
@@ -34,6 +40,7 @@ import { AppPlugin } from '../app-plugin.js';
 import { loadArtifactBundle } from '../load-artifact-bundle.js';
 
 const ALPHA = 'com.qa.alpha';
+const BETA = 'com.qa.beta';
 const NAME = 'shared_doc';
 const ALPHA_LABEL = 'alpha doc';
 const APP = 'probe_app';
@@ -42,8 +49,11 @@ type Ctx = { userId?: string; isSystem: boolean; systemPermissions: string[]; pe
 const ANONYMOUS: Ctx = { isSystem: false, systemPermissions: [] };
 const MEMBER: Ctx = { userId: 'u_member', isSystem: false, systemPermissions: [], permissions: [], positions: [] };
 
-/** The package ships the doc and one book of `audience` pinning it. */
-function artifactOf(audience: unknown) {
+/**
+ * The package ships the doc and one book of `audience` pinning it; with
+ * `twoHolders`, a second package ships a doc of the same name and no book.
+ */
+function artifactOf(audience: unknown, twoHolders = false) {
     return {
         manifest: { id: 'com.qa.host', name: 'host', version: '0.0.1', type: 'app' },
         objects: [], views: [], flows: [], requires: [],
@@ -57,19 +67,24 @@ function artifactOf(audience: unknown) {
                 docs: [{ name: NAME, label: ALPHA_LABEL, content: '# alpha' }],
                 books: [{ name: 'alpha_manual', label: 'Alpha manual', audience, groups: [{ key: 'start', label: 'Start', pages: [NAME] }] }],
             },
-        }],
+        }, ...(twoHolders ? [{
+            manifest: {
+                id: BETA, name: 'beta', namespace: 'beta', version: '1.0.0', type: 'app',
+                docs: [{ name: NAME, label: 'beta doc', content: '# beta' }],
+            },
+        }] : [])],
     };
 }
 
 interface Booted { kernel: ObjectKernel; engine: ObjectQL; root: string }
 
-async function bootArtifactKernel(audience: unknown): Promise<Booted> {
+async function bootArtifactKernel(audience: unknown, twoHolders = false): Promise<Booted> {
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     const root = mkdtempSync(join(tmpdir(), 'os-meta-doc-audience-identity-'));
     const engine = new ObjectQL();
     engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as any, true);
     const artifact = join(root, 'objectstack.json');
-    writeFileSync(artifact, JSON.stringify(artifactOf(audience)));
+    writeFileSync(artifact, JSON.stringify(artifactOf(audience, twoHolders)));
     await kernel.use(new MetadataPlugin({ watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: root } as any));
     await kernel.use(new ObjectQLPlugin({ ql: engine }));
     const bundle = await loadArtifactBundle(artifact, { tag: '[doc audience identity rig]', unwrapEnvelope: true });
@@ -137,10 +152,22 @@ async function docReads(booted: Booted, ctx: Ctx, query: Record<string, string> 
  * other has not touched.
  */
 async function docReadsEachFresh(booted: Booted, ctx: Ctx, lay: (b: Booted) => Promise<void>, query: Record<string, string> = {}): Promise<Answer[]> {
-    const doors = [
+    return eachFresh(booted, lay, [
         () => viaDispatcher(booted.kernel, ctx, `/meta/doc/${NAME}`, query),
         () => viaRest(booted, ctx, '/meta/:type/:name', `/meta/doc/${NAME}`, { type: 'doc', name: NAME }, query),
+    ]);
+}
+
+/** The `/meta/doc` list on both transports. */
+async function docLists(booted: Booted, ctx: Ctx, query: Record<string, string> = {}): Promise<Answer[]> {
+    return [
+        await viaDispatcher(booted.kernel, ctx, '/meta/doc', query),
+        await viaRest(booted, ctx, '/meta/:type', '/meta/doc', { type: 'doc' }, query),
     ];
+}
+
+/** Each door asked over an environment laid afresh for it (see {@link docReadsEachFresh}). */
+async function eachFresh(booted: Booted, lay: (b: Booted) => Promise<void>, doors: Array<() => Promise<Answer>>): Promise<Answer[]> {
     const answers: Answer[] = [];
     for (const door of doors) {
         await lay(booted);
@@ -151,14 +178,6 @@ async function docReadsEachFresh(booted: Booted, ctx: Ctx, lay: (b: Booted) => P
         }
     }
     return answers;
-}
-
-/** The `/meta/doc` list on both transports. */
-async function docLists(booted: Booted, ctx: Ctx): Promise<Answer[]> {
-    return [
-        await viaDispatcher(booted.kernel, ctx, '/meta/doc'),
-        await viaRest(booted, ctx, '/meta/:type', '/meta/doc', { type: 'doc' }),
-    ];
 }
 
 /** The book tree on both transports. */
@@ -184,7 +203,11 @@ const navDocsOf = (body: any): unknown[] => {
     return (app?.navigation ?? []).filter((e: any) => e?.type === 'doc').map((e: any) => e.doc);
 };
 
-/** The environment's own doc of the shared name, in each form it takes. */
+/**
+ * The environment's own doc of the shared name beside the one holder. A
+ * package-less stored row there is not one: it is the holder's leftover
+ * (ruling 7380913307), pinned on its own below.
+ */
 const ENTRY_FORMS = [
     {
         form: 'a stamp-less registration in the bare slot',
@@ -193,18 +216,18 @@ const ENTRY_FORMS = [
             booted.engine.registry.registerItem('doc', { name: NAME, label: 'bare entry', content: '# bare' } as never, 'name' as never);
         },
     },
-    {
-        form: 'a package-less stored row',
-        label: 'environment doc',
-        lay: async (booted: Booted) => {
-            await booted.engine.insert('sys_metadata', {
-                type: 'doc', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
-                metadata: JSON.stringify({ name: NAME, label: 'environment doc', content: '# env' }),
-            }, { context: { isSystem: true } } as any);
-            booted.engine.registry.registerItem('doc', { name: NAME, label: 'environment doc', content: '# env', _provenance: 'org' } as never, 'name' as never);
-        },
-    },
 ] as const;
+
+/** A package-less stored row of the shared name, as a bare-slot copy of it reached the registry. */
+async function layStoredRow(booted: Booted, register = true): Promise<void> {
+    await booted.engine.insert('sys_metadata', {
+        type: 'doc', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+        metadata: JSON.stringify({ name: NAME, label: 'environment doc', content: '# env' }),
+    }, { context: { isSystem: true } } as any);
+    if (register) {
+        booted.engine.registry.registerItem('doc', { name: NAME, label: 'environment doc', content: '# env', _provenance: 'org' } as never, 'name' as never);
+    }
+}
 
 async function clearEnvironment(booted: Booted): Promise<void> {
     const slots = (booted.engine.registry as unknown as { metadata: Map<string, Map<string, unknown>> }).metadata;
@@ -293,6 +316,72 @@ describe('an environment book\'s gate on its own doc is not opened by a package 
         for (const answer of await appReads(booted!, MEMBER)) {
             expect([answer.door, answer.status, navDocsOf(answer.body)], JSON.stringify(answer.body))
                 .toEqual([answer.door, 200, [NAME]]);
+        }
+    });
+});
+
+describe('a package-less stored row beside the one holder is the holder\'s leftover: the bare address answers the holder\'s doc', () => {
+    let booted: Booted | undefined;
+    beforeAll(async () => { booted = await bootArtifactKernel('public'); }, 120_000);
+    afterAll(async () => { await shutdown(booted); });
+
+    it('once the environment\'s reads settle, an anonymous caller is served the package\'s public doc and never the row', async () => {
+        await layStoredRow(booted!);
+        // The environment's doc list is read the way every docs door's gate reads it.
+        await viaDispatcher(booted!.kernel, MEMBER, '/meta/doc');
+        for (const answer of await docReads(booted!, ANONYMOUS)) {
+            expect([answer.door, answer.status, answer.body?.item?.label, answer.body?.item?._packageId], JSON.stringify(answer.body))
+                .toEqual([answer.door, 200, ALPHA_LABEL, ALPHA]);
+            expect(JSON.stringify(answer.body ?? null), answer.door).not.toContain('environment doc');
+        }
+    });
+});
+
+describe('two packages hold the name: a list scoped to one lists exactly what the by-name read at that package serves', () => {
+    let booted: Booted | undefined;
+    beforeAll(async () => { booted = await bootArtifactKernel('public', true); }, 120_000);
+    afterAll(async () => { await shutdown(booted); });
+
+    const FORMS = [
+        { form: 'no environment row', lay: async () => {} },
+        { form: 'a package-less stored row standing in for each holder\'s slot', lay: (b: Booted) => layStoredRow(b, false) },
+    ];
+
+    it.each(FORMS)('$form: the other holder\'s doc is refused an anonymous caller on the by-name read and left out of the scoped list', async ({ lay }) => {
+        const scoped = { package: BETA, include: 'content' };
+        const answers = await eachFresh(booted!, lay, [
+            () => viaDispatcher(booted!.kernel, ANONYMOUS, `/meta/doc/${NAME}`, { package: BETA }),
+            () => viaRest(booted!, ANONYMOUS, '/meta/:type/:name', `/meta/doc/${NAME}`, { type: 'doc', name: NAME }, { package: BETA }),
+        ]);
+        for (const answer of answers) {
+            expect([answer.door, answer.status, errorCodeOf(answer.body)], JSON.stringify(answer.body))
+                .toEqual([answer.door, 401, 'UNAUTHENTICATED']);
+        }
+        const lists = await eachFresh(booted!, lay, [
+            () => viaDispatcher(booted!.kernel, ANONYMOUS, '/meta/doc', scoped),
+            () => viaRest(booted!, ANONYMOUS, '/meta/:type', '/meta/doc', { type: 'doc' }, scoped),
+        ]);
+        for (const answer of lists) {
+            const listed = listItemsOf(answer.body).filter((d) => d?.name === NAME);
+            expect([answer.door, answer.status, listed.length], JSON.stringify(answer.body)).toEqual([answer.door, 200, 0]);
+        }
+    });
+
+    it.each(FORMS)('CONTROL ($form): the claiming package\'s doc is served at its exact address and in its scoped list', async ({ lay }) => {
+        const scoped = { package: ALPHA, include: 'content' };
+        const answers = await eachFresh(booted!, lay, [
+            () => viaDispatcher(booted!.kernel, ANONYMOUS, `/meta/doc/${NAME}`, { package: ALPHA }),
+            () => viaRest(booted!, ANONYMOUS, '/meta/:type/:name', `/meta/doc/${NAME}`, { type: 'doc', name: NAME }, { package: ALPHA }),
+            () => viaDispatcher(booted!.kernel, ANONYMOUS, '/meta/doc', scoped),
+            () => viaRest(booted!, ANONYMOUS, '/meta/:type', '/meta/doc', { type: 'doc' }, scoped),
+        ]);
+        const [byNameDispatcher, byNameRest, ...lists] = answers;
+        for (const answer of [byNameDispatcher!, byNameRest!]) {
+            expect([answer.door, answer.status, answer.body?.item?._packageId], JSON.stringify(answer.body)).toEqual([answer.door, 200, ALPHA]);
+        }
+        for (const answer of lists) {
+            const listed = listItemsOf(answer.body).filter((d) => d?.name === NAME).map((d) => d._packageId);
+            expect([answer.door, answer.status, listed], JSON.stringify(answer.body)).toEqual([answer.door, 200, [ALPHA]]);
         }
     });
 });
