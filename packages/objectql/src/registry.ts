@@ -2181,14 +2181,10 @@ export class SchemaRegistry {
   /** See {@link onPackageEnabled}. */
   private packageEnabledListeners = new Set<(packageId: string) => void>();
 
-  /** See {@link onPackageInstalled}. */
-  private packageInstalledListeners = new Set<(packageId: string) => void>();
-
   /**
    * [#30377] Be told that {@link enablePackage} has switched a DISABLED package
-   * back on, after its served folds are dropped: never for an enable of a
-   * package that was already enabled (`enableOnInstall: true` on a fresh
-   * install). Returns the unsubscribe.
+   * back on, after its served folds are dropped: never for one already enabled
+   * (a fresh install is {@link onPackageInstalled}'s). Returns the unsubscribe.
    *
    * For state derived from what a disable withholds, so it is brought current
    * on every enable door at once (`PATCH /packages/:id/enable`, an install's
@@ -2202,37 +2198,10 @@ export class SchemaRegistry {
     return StorageFacet.onPackageEnabled.call(storageHost.of(this), listener);
   }
 
+  /** [#40387] Be told that `ObjectQL.registerApp` (every install door: the artifact load, a reload, the `manifest` service, a marketplace install) has registered a package body (a first install, an upgrade or a re-install), at the end of its run (`StorageFacet.announcePackageInstalled`, whose docblock is the contract). Returns the unsubscribe. */ onPackageInstalled(listener: (packageId: string) => void): () => void { return StorageFacet.onPackageInstalled.call(this, listener); }
   private announcePackageEnabled(id: string): void {
     // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.announcePackageEnabled.call(storageHost.of(this), id);
-  }
-
-  /**
-   * [#40387] Be told that a package's body has registered through
-   * {@link replacingPackageBody} (the engine's `registerApp`, which every
-   * install door reaches: the artifact load, a reload, the `manifest` service,
-   * a marketplace install): a first install, an upgrade or a re-install, once
-   * the body's items are in their slots. Returns the unsubscribe.
-   *
-   * For state derived from which packages hold a name, so it is brought
-   * current at the install itself, on every install door at once, as
-   * {@link onPackageEnabled} does at an enable. The protocol is the one today:
-   * a package-less stored `doc` row it registered while no package held the
-   * name becomes the new holder's unserved leftover (ruling 7520215027 on
-   * #40387), and its entry is taken down inside the install.
-   *
-   * Announced inside the open {@link restoringOnRefusal} run: a refusal later
-   * in the run (a later member of the artifact, the run-end record-currency
-   * door) puts back what a listener recorded with {@link recordRestoreOnRefusal}.
-   * Never for a body whose own registration threw, and never for a body with
-   * no package id.
-   */
-  onPackageInstalled(listener: (packageId: string) => void): () => void {
-    return StorageFacet.onPackageInstalled.call(storageHost.of(this), listener);
-  }
-
-  private announcePackageInstalled(id: string): void {
-    return StorageFacet.announcePackageInstalled.call(storageHost.of(this), id);
   }
 
   /**
@@ -4646,11 +4615,7 @@ export class SchemaRegistry {
    */
   replacingPackageBody<T>(packageId: string | undefined, manifest: ObjectStackManifest, register: () => T): T {
     // [#33949 codemod] The body moved to `registry-items.ts` (see `ItemsHost`).
-    const result = (ItemsFacet.replacingPackageBody<T>).call(itemsHost.of(this), packageId, manifest, register);
-    // [#40387] …and once the body is in its slots, the install is announced
-    // ({@link onPackageInstalled}), inside the run.
-    if (packageId) this.announcePackageInstalled(packageId);
-    return result;
+    return (ItemsFacet.replacingPackageBody<T>).call(itemsHost.of(this), packageId, manifest, register);
   }
 
   private withdrawPackageBodyItemsNotShipped(packageId: string, previous: ReadonlySet<string>, written: ReadonlySet<string>): void {
@@ -6409,7 +6374,6 @@ export class SchemaRegistry {
       get objectContributors() { return registry.objectContributors; },
       get objectKeysByShortName() { return registry.objectKeysByShortName; },
       get packageEnabledListeners() { return registry.packageEnabledListeners; },
-      get packageInstalledListeners() { return registry.packageInstalledListeners; },
       get packageUninstalledListeners() { return registry.packageUninstalledListeners; },
     }));
   }

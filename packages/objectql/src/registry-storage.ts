@@ -49,9 +49,11 @@ export interface StorageHost {
   readonly objectContributors: SchemaRegistry['objectContributors'];
   readonly objectKeysByShortName: SchemaRegistry['objectKeysByShortName'];
   readonly packageEnabledListeners: SchemaRegistry['packageEnabledListeners'];
-  readonly packageInstalledListeners: SchemaRegistry['packageInstalledListeners'];
   readonly packageUninstalledListeners: SchemaRegistry['packageUninstalledListeners'];
 }
+
+/** [#40387] The {@link StorageFacet.onPackageInstalled} listeners of each registry, keyed by the registry. */
+const packageInstalledListeners = new WeakMap<object, Set<(packageId: string) => void>>();
 
 /** The bodies of the "Logging control, object storage and generic metadata storage" section of `SchemaRegistry`: a stateless facet, called by the class's stubs. */
 export class StorageFacet {
@@ -159,21 +161,39 @@ export class StorageFacet {
     }
   }
 
-  /** The body of `SchemaRegistry#onPackageInstalled`; the method's docblock there is its contract. */
-  static onPackageInstalled(this: Pick<StorageHost, 'packageInstalledListeners'>, listener: (packageId: string) => void): () => void {
-    this.packageInstalledListeners.add(listener);
-    return () => { this.packageInstalledListeners.delete(listener); };
+  /**
+   * The body of `SchemaRegistry#onPackageInstalled`, called on the registry
+   * itself: the listeners are kept beside it, not on it.
+   */
+  static onPackageInstalled(this: object, listener: (packageId: string) => void): () => void {
+    let listeners = packageInstalledListeners.get(this);
+    if (listeners === undefined) packageInstalledListeners.set(this, listeners = new Set());
+    const held = listeners;
+    held.add(listener);
+    return () => { held.delete(listener); };
   }
 
   /**
-   * [#40387] Tell every {@link onPackageInstalled} listener. Never throws: the
-   * body has registered, so a throwing listener must not read as a refused
-   * registration to the door that installed it. It is logged at `error`
-   * instead, because that listener's state now disagrees with the holders this
-   * registry serves while everything looks healthy.
+   * [#40387] Tell every {@link onPackageInstalled} listener that package `id`'s
+   * body has registered. Announced by `ObjectQL.registerApp` (the one caller of
+   * `SchemaRegistry#replacingPackageBody`) once its registration run has ended
+   * without a refusal: at the top level the body is in; inside another
+   * caller's run (an artifact's packages, a reload) that run is still open, so
+   * what a listener records with `SchemaRegistry#recordRestoreOnRefusal` is put
+   * back if a later member is refused. For state derived from which packages
+   * hold a name, brought current at the install on every install door at once,
+   * as {@link onPackageEnabled} does at an enable: the protocol takes down a
+   * package-less stored `doc` row's entry the new holder makes its unserved
+   * leftover (ruling 7520215027).
+   *
+   * Never throws: the body has registered, so a throwing listener must not
+   * read as a refused registration to the door that installed it. It is
+   * logged at `error` instead, because that listener's state now disagrees
+   * with the holders this registry serves while everything looks healthy.
    */
-  static announcePackageInstalled(this: Pick<StorageHost, 'packageInstalledListeners'>, id: string): void {
-    for (const listener of this.packageInstalledListeners) {
+  static announcePackageInstalled(this: object, id: string): void {
+    // `this` is the registry (`ObjectQL.registerApp` calls it on its own).
+    for (const listener of packageInstalledListeners.get(this) ?? []) {
       try {
         listener(id);
       } catch (err) {
