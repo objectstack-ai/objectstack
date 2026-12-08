@@ -320,6 +320,8 @@ export function WorkbenchAllAppsPanel({ children, variant = 'auto', ...content }
       <PopoverContent
         align="start"
         sideOffset={6}
+        // Kept clear of the window edge when the tile sits near it.
+        collisionPadding={16}
         aria-label={title}
         role="dialog"
         // The content focuses its own search field.
