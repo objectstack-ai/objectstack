@@ -57,7 +57,7 @@ import {
 } from '@objectstack/core';
 import { ENVIRONMENT_ADDRESS_SEGMENT, readNamespacePositionSegment } from '@objectstack/spec/kernel';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { disabledHoldersOnlyRefusal } from './protocol-enabled-holders.js';
+import { disabledHoldersOnlyRefusal, withEveryEnabledHolderNamed } from './protocol-enabled-holders.js';
 import { withEnvironmentRowAdmission } from './protocol-environment-row-beside-shippers.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { bundleMemberDiscriminator } from './protocol-bundle-members.js';
@@ -1046,9 +1046,13 @@ export function admitEnvironmentQualifier(
     // [#34348, ruling 6942981052 (b)] Two or more enabled holders: the read
     // naming no package judges `_env`, which it admits where that read serves
     // the environment's own package-unbound row ({@link withEnvironmentRowAdmission}).
-    if (served.length >= 2 && (registry as { readsByPackage?(type: string): boolean }).readsByPackage?.(request.type) === true) {
+    const readsByPackage = (registry as { readsByPackage?(type: string): boolean }).readsByPackage?.(request.type) === true;
+    if (served.length >= 2 && readsByPackage) {
         throw withEnvironmentRowAdmission(refusal, DISABLED_HOLDERS_ONLY_REFUSAL);
     }
+    // [#39654] One served holder: the read naming no package, which judges
+    // the stored rows the registry has not read, names every holder.
+    if (readsByPackage) throw withEveryEnabledHolderNamed(host, request, refusal, DISABLED_HOLDERS_ONLY_REFUSAL);
     throw refusal;
 }
 

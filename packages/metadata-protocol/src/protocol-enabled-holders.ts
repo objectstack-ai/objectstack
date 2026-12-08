@@ -130,6 +130,45 @@ export function environmentReadRefusalOf(
 }
 
 /**
+ * [#39654, ADR-0150 D5] `_env` beside ONE enabled package the registry
+ * serves, of a type the registry reads by package. After a reboot the
+ * hydrator lays one stored row into the bare slot of a name (the row stored
+ * last), so a name two enabled packages hold only as stored rows has one
+ * served holder in the registry, while the read naming no package judges the
+ * stored rows and refuses naming both. The admission reads the registry
+ * alone, so its refusal named that one package, as if it alone held the name.
+ *
+ * `refusal` (the admission's, naming the registry's holder) is marked with
+ * the admission's `marker` (its `DISABLED_HOLDERS_ONLY_REFUSAL` key: the
+ * `_env` doors read it as "ask the read naming no package") and carries the
+ * judgment under {@link ENVIRONMENT_READ_REFUSAL}: when that read refuses
+ * naming packages, `_env` is refused naming every enabled one among them, in
+ * the sorted order {@link environmentReadRefusalOf} names them; when it
+ * serves an item (the holder's, or one no package states) or fails with no
+ * refusal, `refusal` stands, as before. Where that read withholds the name
+ * (no item) the doors admit `_env`, which answers that read's 404, as for
+ * every refusal carrying the mark. Returns `refusal`.
+ *
+ * FROM (`main` c524352c, measured before the change, both registration
+ * orders, both save orders): after a reboot `_env` answered `409` naming only
+ * the package whose row was stored last, while the read naming no package
+ * named both.
+ */
+export function withEveryEnabledHolderNamed(
+    host: Pick<ProtocolHost, 'engine'>,
+    request: { type: string; name: string },
+    refusal: PackageScopedNameRefusedError,
+    marker: symbol,
+): PackageScopedNameRefusedError {
+    const restate = environmentReadRefusalOf(host, request, []);
+    const judge = (outcome: EnvironmentReadOutcome): PackageScopedNameRefusedError =>
+        (outcome.error !== undefined ? restate(outcome) : undefined) ?? refusal;
+    Object.defineProperty(refusal, marker, { value: true });
+    Object.defineProperty(refusal, ENVIRONMENT_READ_REFUSAL, { value: judge });
+    return refusal;
+}
+
+/**
  * [#38753 (folded #38769), ADR-0150 D3/D5, #32354] The one ENABLED package a
  * write naming no package acts at where the item's rows are bound to two or
  * more packages, a disabled one among them: the holders the read naming no
