@@ -374,7 +374,7 @@ export async function revokeSessionsAndApiKeys(
   let incomplete = false;
 
   // ── Sessions ────────────────────────────────────────────────────────────
-  const sessions = await endSessionsActingFor(engine, userId, { pageSize: maxScan, now });
+  const sessions = await endSessionsActingFor(engine as Parameters<typeof endSessionsActingFor>[0], userId, { pageSize: maxScan, now });
   outcome.sessions += sessions.ended;
   outcome.failed += sessions.failed;
   if (!sessions.read) incomplete = true;
