@@ -10,6 +10,9 @@
  * 「All apps」), that no right rail is drawn, and what an administrator and a
  * member read on an environment with no product app.
  *
+ * The arrangement is the served `workbench_home` page (a fixture below), which
+ * the home draws through its block registry (`workbenchHomeBlocks.tsx`).
+ *
  * `t` echoes the KEY, so an assertion on «workbench.dock.empty» fails if the
  * copy is ever hardcoded. The workbench app itself is a fixture here: the
  * platform declares it, this page only recognises it by package id.
@@ -67,8 +70,45 @@ vi.mock('@object-ui/plugin-chatbot/core', async (importOriginal) => ({
 let appsFixture: any[] = [];
 // Whether the metadata provider's first read is still out (the page's hold).
 let metadataLoading = false;
+/**
+ * The served `workbench_home`, as the workbench package registers it
+ * (`@objectstack/platform-objects/pages`, whose own suite pins the declared
+ * order): this page draws whatever arrangement is served, so a copy is a
+ * fixture here, not a second definition.
+ */
+const WORKBENCH_HOME_PAGE = {
+  name: 'workbench_home',
+  label: 'Home',
+  type: 'home',
+  kind: 'full',
+  _packageId: 'com.objectstack.workbench',
+  regions: [
+    {
+      name: 'header',
+      components: [
+        { type: 'workbench:greeting', properties: {} },
+        { type: 'workbench:ask', properties: {} },
+        { type: 'workbench:apps', properties: {} },
+      ],
+    },
+    {
+      name: 'main',
+      width: 'full',
+      components: [
+        { type: 'workbench:today', properties: {} },
+        { type: 'workbench:recent', properties: {} },
+        { type: 'workbench:start', properties: {} },
+        { type: 'workbench:drafts', properties: {} },
+        { type: 'workbench:activity', properties: {} },
+        { type: 'workbench:connect-assistant', properties: {} },
+      ],
+    },
+  ],
+};
+// The `page` list the provider serves (a hand-rolled context: always ready).
+let pagesFixture: any[] = [WORKBENCH_HOME_PAGE];
 vi.mock('../../../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ apps: appsFixture, loading: metadataLoading }),
+  useMetadata: () => ({ apps: appsFixture, loading: metadataLoading, pages: pagesFixture }),
 }));
 let recentFixture: any[] = [];
 vi.mock('../../../hooks/useRecentItems', () => ({ useRecentItems: () => ({ recentItems: recentFixture }) }));
@@ -129,6 +169,7 @@ vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => taskAda
 import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
 import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
+import { WORKBENCH_HOME_BLOCK_TYPES, workbenchHomeBlock, workbenchHomeLayout } from '../workbenchHomeBlocks';
 import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES, CHAT_COMPOSER_MAX_FILE_SIZE } from '@object-ui/plugin-chatbot/core';
 import { DOCK_GRID_MAX_APPS, DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
@@ -159,6 +200,7 @@ beforeEach(() => {
   viewer.notificationsReadable = true;
   appsFixture = [SETUP, WORKBENCH, CRM];
   metadataLoading = false;
+  pagesFixture = [WORKBENCH_HOME_PAGE];
   agentsFixture = [{ name: 'ask' }];
   buildCapable = false;
   approvalsWaiting = 2;
@@ -363,6 +405,80 @@ describe('WorkbenchHomePage', () => {
     render(<WorkbenchHomePage />);
     expect(screen.getByTestId('workbench-add-apps-authoring-gate')).toHaveTextContent('«home.build.noCapability»');
     expect(screen.queryByTestId('workbench-dock-empty')).not.toBeInTheDocument();
+  });
+});
+
+describe('WorkbenchHomePage: draws the served workbench_home page through its block registry (objectstack#39884)', () => {
+  /** The served page with its regions' block types replaced. */
+  const pageWith = (header: string[], main: string[]) => ({
+    ...WORKBENCH_HOME_PAGE,
+    regions: [
+      { name: 'header', components: header.map((type) => ({ type, properties: {} })) },
+      { name: 'main', width: 'full', components: main.map((type) => ({ type, properties: {} })) },
+    ],
+  });
+
+  it('registers a block for every type the default page names', () => {
+    const named = WORKBENCH_HOME_PAGE.regions.flatMap((r) => r.components.map((c) => c.type));
+    expect(named.filter((type) => !workbenchHomeBlock(type))).toEqual([]);
+    expect([...WORKBENCH_HOME_BLOCK_TYPES].sort()).toEqual([...named].sort());
+  });
+
+  it('draws the blocks in the order the served page writes them', () => {
+    pagesFixture = [
+      pageWith(['workbench:apps', 'workbench:greeting'], ['workbench:start', 'workbench:today', 'workbench:ask']),
+    ];
+    render(<WorkbenchHomePage />);
+    expect(sectionOrder()).toEqual([
+      'workbench-app-dock',
+      'home-work-summary',
+      'workbench-start-wizard',
+      'workbench-today',
+      'workbench-ask-slot',
+    ]);
+    // The `main` region is the full-width column.
+    expect(within(screen.getByTestId('workbench-main')).getByTestId('workbench-ask-slot')).toBeInTheDocument();
+  });
+
+  it('draws only the blocks the page names', () => {
+    pagesFixture = [pageWith(['workbench:greeting'], ['workbench:today'])];
+    render(<WorkbenchHomePage />);
+    expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-today']);
+  });
+
+  it('draws nothing for a block type it does not register, and the rest as written', () => {
+    pagesFixture = [pageWith(['workbench:greeting', 'acme:banner'], ['workbench:today'])];
+    render(<WorkbenchHomePage />);
+    expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-today']);
+  });
+
+  it('prefers the workbench package\'s page over a same-named page of another package', () => {
+    pagesFixture = [
+      { ...pageWith(['workbench:today'], []), _packageId: 'com.acme.crm' },
+      WORKBENCH_HOME_PAGE,
+    ];
+    render(<WorkbenchHomePage />);
+    expect(sectionOrder()[0]).toBe('home-work-summary');
+  });
+
+  it('an environment that serves no workbench_home draws the page-not-found state, no built-in arrangement', () => {
+    pagesFixture = [];
+    render(<WorkbenchHomePage />);
+    expect(screen.getByTestId('workbench-home-page-missing')).toHaveTextContent('«empty.pageNotFound»');
+    expect(sectionOrder()).toEqual([]);
+  });
+
+  it('workbenchHomeLayout: on a phone the apps block moves right under the greeting; from 768 px up the page order stands', () => {
+    expect(workbenchHomeLayout(WORKBENCH_HOME_PAGE, false)[0]).toEqual({
+      name: 'header',
+      blocks: ['workbench:greeting', 'workbench:ask', 'workbench:apps'],
+    });
+    expect(workbenchHomeLayout(WORKBENCH_HOME_PAGE, true)[0]).toEqual({
+      name: 'header',
+      blocks: ['workbench:greeting', 'workbench:apps', 'workbench:ask'],
+    });
+    // The main region is never rearranged.
+    expect(workbenchHomeLayout(WORKBENCH_HOME_PAGE, true)[1]).toEqual(workbenchHomeLayout(WORKBENCH_HOME_PAGE, false)[1]);
   });
 });
 

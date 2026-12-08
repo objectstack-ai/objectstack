@@ -39,6 +39,7 @@ import {
 import { CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/core';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { SETUP_APP } from '@objectstack/platform-objects/apps';
+import { TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/platform-objects';
 import { ManifestSchema } from '@objectstack/spec/kernel';
 import { PLATFORM_CAPABILITIES } from '@objectstack/spec/security';
 import { MessagingServicePlugin } from './messaging-service-plugin.js';
@@ -219,10 +220,10 @@ describe('Setup lists the Slack page only where connector-slack is composed', ()
 });
 
 describe('the plugin describes the topics it sends, and the door it mounts serves them', () => {
-    it('serves the Slack link removal, in-app message and Change Owner topics with label and description', async () => {
+    it('serves the Slack link removal, in-app message, Change Owner and task assigned topics with label and description', async () => {
         const c = await compose({ slack: false });
         expect(c.messaging.notificationTopics.ids()).toEqual(
-            ['messaging.slack_link_removed', 'org.announcement', 'record.owner_changed'],
+            ['messaging.slack_link_removed', 'org.announcement', 'record.owner_changed', 'task.assigned'],
         );
         const byValue = new Map((await c.optionTopics()).map((t) => [t.value, t]));
         expect(byValue.get('org.announcement')).toEqual({
@@ -232,7 +233,7 @@ describe('the plugin describes the topics it sends, and the door it mounts serve
             label: IN_APP_MESSAGE_TOPIC_DESCRIPTOR.label.fallback,
             description: IN_APP_MESSAGE_TOPIC_DESCRIPTOR.description.fallback,
         });
-        for (const d of [SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR]) {
+        for (const d of [SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR]) {
             expect(byValue.get(d.topic)).toMatchObject({ sources: ['platform'], label: d.label.fallback, description: d.description.fallback });
         }
         // CONTROL: a topic no feature of this composition registered is not offered at all;

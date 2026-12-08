@@ -27,6 +27,7 @@
  */
 
 import { WORKBENCH_APP } from '@objectstack/platform-objects/apps';
+import { WorkbenchHomePage } from '@objectstack/platform-objects/pages';
 
 export const WORKBENCH_APP_PACKAGE_ID = 'com.objectstack.workbench';
 export const WORKBENCH_APP_NAMESPACE = 'workbench';
@@ -64,7 +65,9 @@ export class WorkbenchAppPlugin {
   async start(ctx: any): Promise<void> {
     const manifest = ctx?.getService?.('manifest');
     if (!manifest || typeof manifest.register !== 'function') return;
-    manifest.register({ ...workbenchAppManifestHeader, apps: [WORKBENCH_APP] });
+    // The home's arrangement (`workbench_home`) is served from this package,
+    // beside the app whose 首页 entry draws it.
+    manifest.register({ ...workbenchAppManifestHeader, apps: [WORKBENCH_APP], pages: [WorkbenchHomePage] });
   }
 }
 
@@ -73,4 +76,4 @@ export function createWorkbenchAppPlugin(): WorkbenchAppPlugin {
   return new WorkbenchAppPlugin();
 }
 
-export { WORKBENCH_APP };
+export { WORKBENCH_APP, WorkbenchHomePage };

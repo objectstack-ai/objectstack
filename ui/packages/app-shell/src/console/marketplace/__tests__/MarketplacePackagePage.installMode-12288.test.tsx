@@ -615,7 +615,17 @@ describe('the hosted unmanaged install names its target namespace (objectstack#3
   const field = (dialog: HTMLElement) => within(dialog).getByTestId('install-target-namespace');
   const input = (dialog: HTMLElement) => within(dialog).getByRole('textbox', { name: '«marketplace.install.targetNamespace.label»' });
   const dialogInstall = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: '«marketplace.action.install»' });
-  const DEFAULT_ANSWER = { status: 200, body: { success: true, data: { namespace: 'crm_copy' } } };
+  // The control plane's real answer shape: the default is `data.target_namespace`.
+  const DEFAULT_ANSWER = {
+    status: 200,
+    body: {
+      success: true,
+      data: {
+        package_id: 'pkg_crm', environment_id: 'env_1', package_version_id: 'pv_1',
+        app_code: 'copy', customer_code: 'crm', customer_code_fixed: false, target_namespace: 'crm_copy',
+      },
+    },
+  };
 
   async function renderHosted(installModes: string[]) {
     serveManifest(flatBody({ installModes }));
@@ -672,11 +682,21 @@ describe('the hosted unmanaged install names its target namespace (objectstack#3
     expect(cloudPosts[0]).toMatchObject({ install_mode: 'unmanaged', target_namespace: 'crm_sales' });
   });
 
+  it('CONTROL: a default that is read shows no "no default" hint', async () => {
+    wire.namespace = DEFAULT_ANSWER;
+    await renderHosted(['unmanaged']);
+    const dialog = await openDialog();
+
+    expect(input(dialog)).toHaveValue('crm_copy');
+    expect(within(dialog).queryByText('«marketplace.install.targetNamespace.noDefault»')).not.toBeInTheDocument();
+  });
+
   it.each([
-    [503, 'CLOUD_UNCONFIGURED'],
-    [502, 'EXTERNAL_SERVICE_ERROR'],
-  ])('a %i %s read is "no default": the field is empty, says so, and a typed name still installs', async (status, code) => {
-    wire.namespace = { status, body: { success: false, error: { code, message: 'no default' } } };
+    ['a 503 CLOUD_UNCONFIGURED read', { status: 503, body: { success: false, error: { code: 'CLOUD_UNCONFIGURED', message: 'no default' } } }],
+    ['a 502 EXTERNAL_SERVICE_ERROR read', { status: 502, body: { success: false, error: { code: 'EXTERNAL_SERVICE_ERROR', message: 'no default' } } }],
+    ['a 200 answer omitting `target_namespace`', { status: 200, body: { success: true, data: { package_id: 'pkg_crm', app_code: 'copy' } } }],
+  ])('%s is "no default": the field is empty, says so, and a typed name still installs', async (_label, namespaceAnswer) => {
+    wire.namespace = namespaceAnswer;
     await renderHosted(['unmanaged']);
     const dialog = await openDialog();
 
@@ -789,10 +809,22 @@ describe('`installPackage()` and `getInstallNamespace()` on the hosted route (ob
   });
 
   it.each([
-    ['200 with `data.namespace`', 200, { success: true, data: { namespace: 'crm_copy' } }, 'crm_copy'],
+    [
+      'the control plane\'s answer, `data.target_namespace`', 200,
+      {
+        success: true,
+        data: {
+          package_id: 'pkg/1', environment_id: 'env_1', package_version_id: 'pv_1',
+          app_code: 'biz', customer_code: 'baihe', customer_code_fixed: false, target_namespace: 'baihebiz',
+        },
+      },
+      'baihebiz',
+    ],
     ['503 CLOUD_UNCONFIGURED', 503, { success: false, error: { code: 'CLOUD_UNCONFIGURED', message: 'x' } }, null],
     ['502 EXTERNAL_SERVICE_ERROR', 502, { success: false, error: { code: 'EXTERNAL_SERVICE_ERROR', message: 'x' } }, null],
-    ['200 with no string namespace', 200, { success: true, data: { namespace: 7 } }, null],
+    ['200 with no string `target_namespace`', 200, { success: true, data: { target_namespace: 7 } }, null],
+    ['200 with a blank `target_namespace`', 200, { success: true, data: { target_namespace: '  ' } }, null],
+    ['200 with only a `namespace` field (not the control plane\'s name)', 200, { success: true, data: { namespace: 'crm_copy' } }, null],
   ])('reads %s', async (_label, status, body, expected) => {
     await boot(false, HOSTED_CLOUD);
     const urls: string[] = [];

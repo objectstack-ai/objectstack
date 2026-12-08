@@ -194,7 +194,7 @@ export class EnablementFacet {
 
     /**
      * [#20725, ADR-0126 §7.3] The arming gate's subflow half, asked by
-     * {@link activateFlowTrigger} of an ENABLED flow it is about to arm: is it
+     * `ExtensionsModule#activateFlowTrigger` of an ENABLED flow it is about to arm: is it
      * a packaged caller of a packaged subflow that is disabled? Then it is
      * declined — recorded on {@link subflowDeclinedFlows} for `/_status` and
      * the binding audit, and said once as a `warn` naming each subflow and the
@@ -243,7 +243,7 @@ export class EnablementFacet {
 
     /**
      * [#28840] The arming gate's save-notice half, asked by
-     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does a
+     * `ExtensionsModule#activateFlowTrigger` of an enabled flow it is about to arm: does a
      * `save_notice` of it run after a `subflow` / `map` node whose child flow
      * can suspend ({@link subflowNoticeTrap}: a pausing node reachable from the
      * child's start, or a child of the child that can suspend, transitively)?
@@ -285,7 +285,7 @@ export class EnablementFacet {
 
     /**
      * [#28897] The arming gate's region half, asked by
-     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does a
+     * `ExtensionsModule#activateFlowTrigger` of an enabled flow it is about to arm: does a
      * `subflow` / `map` node inside one of its region bodies (a `loop` body, a
      * `parallel` branch, a `try_catch` slot, at any depth) call a child flow
      * that can suspend ({@link regionSuspendingCall}, which reads the calls
@@ -327,7 +327,7 @@ export class EnablementFacet {
 
     /**
      * [#38876] The arming gate's branch half, asked by
-     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does a
+     * `ExtensionsModule#activateFlowTrigger` of an enabled flow it is about to arm: does a
      * top-level `subflow` / `map` node whose child flow can suspend sit on a
      * branch that loses work when it parks ({@link branchSuspendingCall}: the
      * spec's fan-out and sequential pause readings, `flow-concurrent-pause.ts`,
@@ -369,7 +369,7 @@ export class EnablementFacet {
 
     /**
      * The arming gate's subflow-retry half, asked by
-     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does
+     * `ExtensionsModule#activateFlowTrigger` of an enabled flow it is about to arm: does
      * it run after a record change and reach, through a `subflow` / `map` node
      * (top-level or in a region body), an inline outbound call that something
      * on the call chain retries ({@link subflowRetriedCallout})? The save waits
