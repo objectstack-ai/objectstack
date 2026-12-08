@@ -4865,6 +4865,9 @@ const en = {
       relativeMinutesAgo: '{{count}}m ago',
       relativeHoursAgo: '{{count}}h ago',
       relativeDaysAgo: '{{count}}d ago',
+      // Between the changes of one row on the activity feeds. Per-locale because
+      // list punctuation is a locale property, as `bulkFailureJoiner` says.
+      changeJoiner: '; ',
     },
     metadata: {
       label: 'Metadata',

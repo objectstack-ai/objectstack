@@ -4254,6 +4254,7 @@ const zh = {
       relativeMinutesAgo: '{{count}} 分钟前',
       relativeHoursAgo: '{{count}} 小时前',
       relativeDaysAgo: '{{count}} 天前',
+      changeJoiner: '；',
     },
     metadata: {
       label: '元数据',

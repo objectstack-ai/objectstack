@@ -4116,6 +4116,7 @@ const ko = {
       relativeMinutesAgo: "{{count}}분 전",
       relativeHoursAgo: "{{count}}시간 전",
       relativeDaysAgo: "{{count}}일 전",
+      changeJoiner: "; ",
       viewAll: "모든 활동 보기",
     },
     metadata: {

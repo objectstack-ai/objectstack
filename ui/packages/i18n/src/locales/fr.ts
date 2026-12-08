@@ -4202,6 +4202,7 @@ const fr = {
       relativeMinutesAgo: "il y a {{count}}m",
       relativeHoursAgo: "il y a {{count}}h",
       relativeDaysAgo: "il y a {{count}}j",
+      changeJoiner: " ; ",
       viewAll: "Voir toute l'activité",
     },
     metadata: {
