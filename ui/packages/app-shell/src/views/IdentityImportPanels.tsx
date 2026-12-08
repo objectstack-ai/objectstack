@@ -10,7 +10,7 @@ import {
   Label,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@object-ui/components';
-import { Download, KeyRound, Mail, ShieldAlert } from 'lucide-react';
+import { Download, KeyRound, LogIn, ShieldAlert } from 'lucide-react';
 import type { ImportRecordsResult } from '@object-ui/types';
 import type { ImportWizardProps } from '@object-ui/plugin-grid';
 import { useSafeTranslate } from '@object-ui/i18n';
@@ -136,7 +136,7 @@ export function IdentityImportResultExtra({ serverResult }: { serverResult?: Imp
     <div className="flex w-full flex-col">
       <div className="mt-2 flex w-full flex-col gap-2 rounded-md border border-border p-3" data-testid="identity-import-deliveries">
         <div className="flex items-center gap-2">
-          <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <LogIn className="h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="text-xs font-medium">
             {t('console.identityImport.deliveryTitle', 'How each created user signs in')}
           </p>
