@@ -470,7 +470,7 @@ export const PUBLIC_AUTH_FEATURE_NAMES = Object.keys(PUBLIC_AUTH_FEATURES) as [
  * form reads it yet). `developerEditionCreate` is derived from it.
  *
  * `signUpOffer` says what an account created here gets (`SignUpOfferTextSchema`:
- * a title and one to six lines the host resolved in the request language).
+ * a title and one to three short items the host resolved in the request language).
  * Served only when the host sets `AuthManagerOptions.signUpOffer`; absent ⇒
  * the register page says nothing of the kind. Its reader is the console
  * register page, which draws it under its description for an ordinary

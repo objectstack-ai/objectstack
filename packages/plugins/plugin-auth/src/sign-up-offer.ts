@@ -38,7 +38,7 @@ const OPTION = 'AuthManagerOptions.signUpOffer';
 const FAILURE_MESSAGE =
   `[AuthManager] ${OPTION} answered an offer that is not a valid features.signUpOffer value, `
   + 'so /auth/config serves no sign-up offer and the register page draws none until the host '
-  + 'option is fixed: the offer needs a non-blank title and one to six non-blank lines, answered '
+  + 'option is fixed: the offer needs a non-blank title and one to three non-blank lines, each at most 40 characters, answered '
   + 'synchronously (or undefined for no offer). Each distinct failure is reported once per process.';
 
 /**

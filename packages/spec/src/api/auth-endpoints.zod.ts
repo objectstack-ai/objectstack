@@ -237,15 +237,25 @@ export const OrganizationEditionChoiceSchema = lazySchema(() => z.object({
  * Follows {@link OrganizationEditionChoiceSchema}: display text the server
  * has already resolved in the request language, drawn as given, and nothing
  * secret.
+ *
+ * Sized for ONE line of small text under the register card's description
+ * (maintainer ruling on objectstack#40020, option A): a title and at most
+ * three short items, each at most {@link SIGN_UP_OFFER_TEXT_MAX_LENGTH}
+ * characters, so the offer never pushes the form below the fold on a phone.
+ * What happens after sign-up (an environment made for the account, where it
+ * opens) is not an offer and belongs to the post-sign-up step.
  */
+const SIGN_UP_OFFER_TEXT_MAX_LENGTH = 40;
+const SIGN_UP_OFFER_MAX_ITEMS = 3;
+
 export const SignUpOfferTextSchema = lazySchema(() => z.object({
-  title: z.string().refine(NON_BLANK_STRING, { message: 'title must not be blank' }).describe(
-    'One short line naming what a new account gets, already resolved by the host in the request language; the register page shows it as given',
+  title: z.string().max(SIGN_UP_OFFER_TEXT_MAX_LENGTH).refine(NON_BLANK_STRING, { message: 'title must not be blank' }).describe(
+    'A few words naming what a new account gets (at most 40 characters), already resolved by the host in the request language; the register page shows it as given, first on its line',
   ),
   lines: z.array(
-    z.string().refine(NON_BLANK_STRING, { message: 'each line must not be blank' }),
-  ).min(1).max(6).describe(
-    'One to six short lines, each one thing the account gets, already resolved by the host in the request language; the register page lists them as given, in this order',
+    z.string().max(SIGN_UP_OFFER_TEXT_MAX_LENGTH).refine(NON_BLANK_STRING, { message: 'each line must not be blank' }),
+  ).min(1).max(SIGN_UP_OFFER_MAX_ITEMS).describe(
+    'One to three short items (each at most 40 characters), each one thing the account gets, already resolved by the host in the request language; the register page shows them as given, in this order, on the same line as the title',
   ),
 }));
 
@@ -373,8 +383,8 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
   // Served by plugin-auth from the host option
   // `AuthManagerOptions.signUpOffer`, only when the host sets it.
   signUpOffer: SignUpOfferTextSchema.optional().describe(
-    'What an account created here gets, as a title and one to six lines the host already resolved in the request language. '
-    + 'The register page draws it as given, under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account. '
+    'What an account created here gets, as a title and one to three short items the host already resolved in the request language. '
+    + 'The register page draws it as given, as one line of small text under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account. '
     + 'Display text only: it changes no server behaviour. Served only when the host sets it; absent means the register page says nothing of the kind',
   ),
   turnstileSiteKey: z.string().optional().describe(

@@ -91,14 +91,22 @@ afterEach(() => {
 });
 
 describe('RegisterPage — the host sign-up offer (objectstack#40020)', () => {
-  it('an ordinary sign-up: the title and every line, under the description, above the fields', async () => {
+  it('an ordinary sign-up: the title and every item on one line, under the description, above the fields', async () => {
     renderAt('/register', configWith(OFFER));
 
     const name = await screen.findByLabelText(en.register.nameLabel);
     const offer = screen.getByTestId('register-sign-up-offer');
     expect(within(offer).getByText(OFFER.title)).toBeInTheDocument();
     const list = within(offer).getByRole('list', { name: OFFER.title });
-    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(OFFER.lines);
+    const items = within(list).getAllByRole('listitem');
+    // One line of running text (ruling A): each item is the host's words after
+    // a middle dot that assistive tech skips; no icon, no words of the page's own.
+    expect(items.map((li) => li.textContent)).toEqual(OFFER.lines.map((line) => `·${line}`));
+    for (const li of items) {
+      expect(li.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+      expect(li.firstElementChild).toHaveTextContent('·');
+    }
+    expect(offer.querySelector('svg')).toBeNull();
 
     // Right under the header: its title, then the page's own description.
     const header = screen.getByTestId('register-intro').previousElementSibling as HTMLElement;

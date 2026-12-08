@@ -362,20 +362,26 @@ describe('OrganizationEditionChoice', () => {
 });
 
 // The host-resolved sign-up offer (objectui ADR-0060 contract door): a title
-// and one to six lines in the host's words, which the register page draws as
-// given.
+// and one to three short items in the host's words (each at most 40
+// characters, ruling A on #40020: one line of small text), which the register
+// page draws as given.
 describe('SignUpOfferText', () => {
   const offer = { title: 'Host title, «quoted»', lines: ['Host line one', 'Host line two — 3 members'] };
-  const six = ['1', '2', '3', '4', '5', '6'].map((n) => `Host line ${n}`);
+  const three = ['1', '2', '3'].map((n) => `Host line ${n}`);
+  const forty = 'x'.repeat(40);
 
   it('keeps a well-formed offer, words and order unchanged, through a parse', () => {
     expect(SignUpOfferTextSchema.parse(offer)).toEqual(offer);
     expect(AuthFeaturesConfigSchema.parse({ signUpOffer: offer }).signUpOffer).toEqual(offer);
   });
 
-  it('CONTROL: one line and six lines both pass', () => {
+  it('CONTROL: one line, three lines and 40-character texts all pass', () => {
     expect(SignUpOfferTextSchema.parse({ title: 'T', lines: ['one'] }).lines).toEqual(['one']);
-    expect(SignUpOfferTextSchema.parse({ title: 'T', lines: six }).lines).toEqual(six);
+    expect(SignUpOfferTextSchema.parse({ title: 'T', lines: three }).lines).toEqual(three);
+    expect(SignUpOfferTextSchema.parse({ title: forty, lines: [forty] })).toEqual({ title: forty, lines: [forty] });
+    // 40 CJK characters are 40, not 120 bytes.
+    const cjk = '免'.repeat(40);
+    expect(SignUpOfferTextSchema.parse({ title: cjk, lines: [cjk] }).lines).toEqual([cjk]);
   });
 
   it.each([
@@ -383,7 +389,9 @@ describe('SignUpOfferText', () => {
     ['an empty title', { ...offer, title: '' }, ['title'], 'custom'],
     ['a blank line', { ...offer, lines: ['Host line one', ' '] }, ['lines', 1], 'custom'],
     ['no lines', { ...offer, lines: [] }, ['lines'], 'too_small'],
-    ['more than six lines', { ...offer, lines: [...six, 'Host line 7'] }, ['lines'], 'too_big'],
+    ['more than three lines', { ...offer, lines: [...three, 'Host line 4'] }, ['lines'], 'too_big'],
+    ['a 41-character title', { ...offer, title: `${forty}x` }, ['title'], 'too_big'],
+    ['a 41-character line', { ...offer, lines: ['Host line one', `${forty}x`] }, ['lines', 1], 'too_big'],
     ['a non-string line', { ...offer, lines: [3] }, ['lines', 0], 'invalid_type'],
   ])('refuses %s', (_name, value, path, code) => {
     const result = SignUpOfferTextSchema.safeParse(value);

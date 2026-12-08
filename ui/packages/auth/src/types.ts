@@ -379,9 +379,10 @@ export interface AuthPublicConfig {
     organizationEditions?: readonly OrganizationEditionChoice[];
     /**
      * What an account created here gets (`AuthFeaturesConfigSchema.signUpOffer`
-     * in `@objectstack/spec`): a `title` and one to six `lines` the host
-     * already resolved in the request language. The console register page
-     * draws it as given under its description, for an ordinary sign-up only
+     * in `@objectstack/spec`): a `title` and one to three `lines` (each at
+     * most 40 characters) the host already resolved in the request language.
+     * The console register page draws it as given, as one line of small text
+     * under its description, for an ordinary sign-up only
      * (not an invitation sign-up, not the deployment's first account). Absent
      * ⇒ the register page says nothing of the kind.
      */

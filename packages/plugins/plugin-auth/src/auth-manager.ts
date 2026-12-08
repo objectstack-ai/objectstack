@@ -901,8 +901,8 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
    *
    * Display text only: nothing in this package reads it to change behaviour.
    * The answer is checked against the public contract
-   * (`features.signUpOffer`: a non-blank title and one to six non-blank
-   * lines) before it is served. An answer that fails it, an option that
+   * (`features.signUpOffer`: a non-blank title and one to three non-blank
+   * lines, each at most 40 characters) before it is served. An answer that fails it, an option that
    * throws, or one that answers a promise (the option is synchronous) serves
    * no offer and is reported once at `error` naming this option and the
    * first issue (a throw by its error class, its message in the log meta; at

@@ -51,7 +51,6 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Check } from 'lucide-react';
 import { useAuth, RegisterForm, AuthFormHeader, AUTH_LINK_CLASS } from '@object-ui/auth';
 import type { AuthPublicConfig } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -97,25 +96,29 @@ function RouterLink(props: { href: string; className?: string; children: React.R
 type HostSignUpOffer = NonNullable<NonNullable<AuthPublicConfig['features']>['signUpOffer']>;
 
 /**
- * objectstack#40020 — the host's sign-up offer, drawn as given under the
- * card's description: the title as one short bold line, the lines as a
- * compact check list. The host resolved both in the request language; the
- * page adds no words of its own (ADR-0060: the renderer stays product-neutral).
+ * objectstack#40020 — the host's sign-up offer, drawn as given as ONE line of
+ * small text under the card's description (maintainer ruling, option A: no
+ * panel, no check list, so the form keeps its place on a phone). The title
+ * comes first in medium weight; each item follows after a middle dot. The
+ * items are a real list (named by the title) laid out inline as running
+ * text, so a phone wraps it like a sentence. The host resolved every word in the
+ * request language; the page adds none of its own (ADR-0060: the renderer
+ * stays product-neutral), the dot being punctuation.
  */
 function SignUpOfferNote({ offer }: { offer: HostSignUpOffer }) {
   return (
     <div
       data-testid="register-sign-up-offer"
-      className="rounded-lg border border-border/60 bg-muted/40 px-4 py-3 text-left"
+      className="text-center text-[13px] leading-relaxed text-muted-foreground"
     >
-      <p id="register-sign-up-offer-title" className="text-sm font-semibold text-foreground">
+      <span id="register-sign-up-offer-title" className="font-medium text-foreground">
         {offer.title}
-      </p>
-      <ul aria-labelledby="register-sign-up-offer-title" className="mt-2 space-y-1.5">
+      </span>
+      <ul aria-labelledby="register-sign-up-offer-title" className="inline">
         {offer.lines.map((line, index) => (
-          <li key={index} className="flex items-start gap-2 text-[13px] leading-snug text-muted-foreground">
-            <Check aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-            <span>{line}</span>
+          <li key={index} className="inline">
+            <span aria-hidden="true" className="mx-1.5">·</span>
+            {line}
           </li>
         ))}
       </ul>
