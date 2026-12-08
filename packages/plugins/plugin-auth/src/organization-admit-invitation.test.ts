@@ -466,7 +466,7 @@ describe('runOrganizationAdmitInvitation — ordering, compensation and a missin
   };
   const fakeContext = (overrides: { hook?: any; invitation?: any } = {}) => {
     const calls: string[] = [];
-    const incrementOne = vi.fn(async (args: any) => {
+    const incrementOne = vi.fn(async (args: any): Promise<Record<string, unknown> | null> => {
       calls.push(`status:${args.set.status}`);
       return { ...pending, status: args.set.status };
     });
