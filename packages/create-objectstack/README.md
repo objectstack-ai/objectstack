@@ -44,6 +44,7 @@ you so rather than failing as an unknown template.
 | --- | --- |
 | `[name]` | Project name (defaults to current directory name) |
 | `-t, --template <name>` | Project template (default: `blank`) |
+| `--locale <tags>` | Languages to generate, comma-separated (`zh-Hans,en`); the first is the project's default. `all` generates every language the template ships. Without it a terminal run asks, suggesting your system language; a non-interactive run (a script, CI, a pipe) generates every language |
 | `--skip-install` | Skip dependency installation |
 | `--skip-skills` | Skip installing the ObjectStack AI skills bundle |
 | `-V, --version` | Show version |
@@ -57,6 +58,11 @@ you so rather than failing as an unknown template.
    **namespace** is derived from the project name (`my-app` → `my_app`) and
    every name in the template is re-prefixed to match, the references to
    them included (`blank_company` → `my_app_company`).
+   Then only the chosen languages are kept: the other translation files are
+   deleted, and `i18n.supportedLocales` / `i18n.defaultLocale` in
+   `objectstack.config.ts` and the README's "Languages" section name the
+   choice. When the default is not English, `i18n.sourceLocale: 'en'` records
+   that the objects' own labels are written in English.
 2. Installs dependencies (pnpm if available, otherwise npm). They include
    `@objectstack/skills`, the ObjectStack AI skills catalog, at the same
    version as `@objectstack/spec`.
