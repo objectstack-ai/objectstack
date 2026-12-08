@@ -11,7 +11,8 @@
 - 轮次记录按车道计欠 L2 逾一轮 head 数并点名车道(`check-owed-reviews.mjs`),只报 ⛔ 不接审。
 - 每日看板与轮次记录列「待维护者」:当前里程碑已清专题(注小结贴否),逐张 open `needs-user-decision` 与 `pm:awaiting-maintainer` 卡(注入态以来卡龄);读数非门禁。
 - 每轮两仓 `check-owed-reviews.mjs --decisions` 的 `ruled` 卡记裁决 id 与龄;车道信箱缺该 id 的 `Notify: ruling` 才代敲;两轮仍在入当轮唯一推维护者;维护者于本席会话所裁自出箱。
-- UTC 3 倍数时轮次记录报 24h 流量:卡新建/关闭/净增,合并 PR 数,open p1,引 L2 审核新卡数。
+- UTC 3 倍数时轮次记录报 24h 流量:卡新建/关闭/净增,合并 PR 数,open p1,引 L2 审核新卡数;每周一报 `label:lean-close` 按 `Closed-as:` 类计关卡数与其中被重开数,两周重开逾一成 ⇒ 推维护者。
+- 精简复查每卡四判一:`close`(经 `close-cards.mjs`)、`fold`(并入具名卡)、`raise`(升级)、`keep`(留 `Kept open ·` 记录)。
 - 析取 ①全裸(无 `pm:*`/`needs-user-decision`/`area:*`);② `pm:queue` 无 `area:*`(仅多车道仓);
 - ③ `area:*` 无 pm-state;④ `pm:queue`+`area:*` 无 `priority:*`;②③④ 只取 `updated_at` 早于 ~2min。
 - 排除 `tracking`、`status:parked`、全部 `pm:seat` 贴、`qa-run` 与 `eval-run` 记录。

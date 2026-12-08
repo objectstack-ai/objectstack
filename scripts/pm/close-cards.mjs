@@ -750,7 +750,6 @@ export function preflightComment(text, nowMs = Date.now()) {
 // backlog review, so the two speak one vocabulary.
 // ---------------------------------------------------------------------------
 
-
 /** Reopen conditions that name nothing a reader could observe. */
 const EMPTY_CONDITIONS = new Set(['', '-', 'none', 'n/a', 'na', 'never', 'tbd', 'todo']);
 
