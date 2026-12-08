@@ -1,11 +1,11 @@
 # ADR-0109: The AI tool authoring model — the default third-party path needs no tool records
 
-**Status**: **Accepted — implemented (Phase 1)** (2026-07-28; revised same day before acceptance — see Revision note) · **Amended** (2026-12-08, [#38951](https://github.com/objectstack-ai/objectstack/issues/38951) M1, ruling record `7506563293`, the maintainer's 「M1 照推荐」) — the tool record, carrying a `binding`, becomes the **recommended entry** and `ai.exposed` stays as its shorthand; Decision 1 and Decision 4 are superseded in the parts the amendment names, and each carries a pointer. The amendment is the contract for Phase 2 (#38951 M2 to M5) and implements nothing: every rule in it is enforced from the milestone that ships it. See **"Amendment (2026-12-08, #38951 M1)"** at the end.
-Evidence: `packages/spec/src/system/constants/platform-tool-names.ts` (registry + `platform-tool-names.test.ts`); `packages/lint/src/validate-ai-tool-references.ts` (+ `.test.ts`, wired into `REFERENCE_INTEGRITY_RULES`); conformance in `../cloud` `service-ai`/`service-ai-studio` (`platform-tool-names-conformance.test.ts`, cloud#908). First app on the model: `../hotcrm` skills — 22 tool references, 0 findings, down from 16 references with 10 dead (hotcrm#512). Phase 2 (the optional refinement layer) remains open and is gated on a real refinement need.
+**Status**: **Accepted — implemented (Phase 1)** (2026-07-28; revised same day before acceptance — see Revision note) · **Amended** (2026-12-08, [#38951](https://github.com/objectstack-ai/objectstack/issues/38951) M1, two ruling records of that day: `7506563293`, the maintainer's 「M1 照推荐」, and `7518395239`, 「其他我都同意，没问题就执行」 on the five points the first left open) — the tool record, carrying a `binding`, becomes the **recommended entry** and `ai.exposed` stays as its shorthand; a record in an app's `.custom` pair may bind the base app's actions and flows, under the guards the amendment lists; Decision 1 and Decision 4 are superseded in the parts the amendment names, and each carries a pointer. The amendment is the contract for Phase 2 (#38951 M2 to M5) and implements nothing: every rule in it is enforced from the card that ships it. See **"Amendment (2026-12-08, #38951 M1)"** at the end.
+Evidence: `packages/spec/src/system/constants/platform-tool-names.ts` (registry + `platform-tool-names.test.ts`); `packages/lint/src/validate-ai-tool-references.ts` (+ `.test.ts`, wired into `REFERENCE_INTEGRITY_RULES`); conformance in `../cloud` `service-ai`/`service-ai-studio` (`platform-tool-names-conformance.test.ts`, cloud#908). First app on the model: `../hotcrm` skills — 22 tool references, 0 findings, down from 16 references with 10 dead (hotcrm#512). Phase 2 (the optional refinement layer) remains open and is gated on a real refinement need. *(2026-12-08: superseded. Phase 2 is #38951, started by the maintainer, and the record is the recommended entry. See the Amendment at the end.)*
 **Deciders**: ObjectStack Protocol Architects
-**Builds on**: [ADR-0063](./0063-two-kernel-agents-skills-are-the-extension-primitive.md) (skills + tools are the third-party extension primitive), [ADR-0064](./0064-tool-scoping-to-agent.md) (an agent's tools are its skills' tools), [ADR-0078](./0078-no-silently-inert-metadata.md) (no silently inert metadata), [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove); the 2026-12-08 amendment also builds on [ADR-0011](./0011-actions-as-ai-tools.md) (the `ai.exposed` opt-in it keeps as the shorthand, and `ai.requiresConfirmation`)
+**Builds on**: [ADR-0063](./0063-two-kernel-agents-skills-are-the-extension-primitive.md) (skills + tools are the third-party extension primitive), [ADR-0064](./0064-tool-scoping-to-agent.md) (an agent's tools are its skills' tools), [ADR-0078](./0078-no-silently-inert-metadata.md) (no silently inert metadata), [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove); the 2026-12-08 amendment also builds on [ADR-0011](./0011-actions-as-ai-tools.md) (the `ai.exposed` opt-in it keeps as the shorthand, and `ai.requiresConfirmation`) and on [ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md) (an app's `<app id>.custom` pair, D3, whose records may bind the base app's targets)
 **Consumers**: `@objectstack/spec` (`system/constants/platform-tool-names.ts`, `ai/tool.zod.ts`, `stack.zod.ts`), `@objectstack/lint` (`validate-ai-tool-references`), `../cloud/service-ai` + `service-ai-studio` (registry conformance)
-**Cloud record**: cloud ADR-0118, "App-package skills load on `ask`; their tools are intersected with an allow-set" ([`cloud/docs/adr/0118-app-package-skills-on-ask-tool-allow-set`](https://github.com/objectstack-ai/cloud/blob/main/docs/adr/0118-app-package-skills-on-ask-tool-allow-set.md)), separates a package skill from a platform skill (D2) and names the active package (D1); the 2026-12-08 amendment's rulings 2 and 3 are built against it, and its D2 "trailing wildcards" clause is amended in that repository.
+**Cloud record**: cloud ADR-0118, "App-package skills load on `ask`; their tools are intersected with an allow-set" ([`cloud/docs/adr/0118-app-package-skills-on-ask-tool-allow-set`](https://github.com/objectstack-ai/cloud/blob/main/docs/adr/0118-app-package-skills-on-ask-tool-allow-set.md)), separates a package skill from a platform skill (D2) and names the active package (D1); the 2026-12-08 amendment's rulings 2 and 3 are built against it. Its D2 is amended in that repository, by two cards that are open as this is written: objectstack-ai/cloud#5595 (the "trailing wildcards" clause, for a package skill) and objectstack-ai/cloud#5594 (which action tools a turn is offered).
 
 > **Revision note.** The first draft framed third-party tools as *bindings to
 > actions/flows that authors declare as tool records*. Review surfaced the
@@ -18,12 +18,13 @@ Evidence: `packages/spec/src/system/constants/platform-tool-names.ts` (registry 
 > to what today's mechanisms already support.
 
 > **Amendment note (2026-12-08).** The record's standing changes once more.
-> By the maintainer's ruling on #38951 the tool record, now carrying a
+> By the maintainer's rulings on #38951 the tool record, now carrying a
 > `binding`, is the **recommended entry**, and the path this ADR calls the
 > default stays as its shorthand. Nothing below is deleted: the sentences the
-> ruling supersedes carry a dated pointer, and the amendment at the end says
+> rulings supersede carry a dated pointer, and the amendment at the end says
 > what each one gives way to. Until #38951's M2 ships, what runs is still
-> Phase 1 as written here.
+> Phase 1 as written here, less one thing that has landed on its own card: a
+> wildcard entry in a package skill is refused at authoring (A2).
 
 ---
 
@@ -73,7 +74,8 @@ lint could not see: no reference rule could be correct in either direction
    *(2026-12-08: superseded in part by the Amendment at the end. This path
    is no longer "the default": it is the shorthand, and the recommended entry
    is a tool record bound to the executable (A1). In (b), a package skill
-   names its tools one by one, never by wildcard (A2).)*
+   names its tools one by one, never by wildcard (A2), and an object-bound
+   action's tool by its qualified name (A11).)*
 
 2. **Platform tool names are facts, not guesses.**
    `PLATFORM_PROVIDED_TOOL_NAMES` in `@objectstack/spec`
@@ -95,10 +97,12 @@ lint could not see: no reference rule could be correct in either direction
    tolerates unresolved names. On the HotCRM corpus the rule yields exactly
    the 10 fictional references and 0 false positives.
 
-   *(2026-12-08: amended by A2 of the Amendment at the end. A wildcard entry
-   in a package skill is refused, not resolved; "wildcard-aware" stands for
-   platform skills. The warning-first ratchet for a name that resolves to
-   nothing is untouched.)*
+   *(2026-12-08: amended by A2 and A11 of the Amendment at the end. A
+   wildcard entry in a package skill is refused, not resolved; "wildcard-aware"
+   stands for platform skills. The legacy `action_<action>` spelling of an
+   object-bound action leaves the resolution universe of a package skill in
+   the stroke that ports hotcrm's claims (A11). The warning-first ratchet for
+   a name that resolves to nothing is untouched.)*
 
 4. **Tool records become the optional refinement layer (Phase 2).** A tool
    record earns its place only when the AI-facing surface must differ from
@@ -116,7 +120,8 @@ lint could not see: no reference rule could be correct in either direction
 
    *(2026-12-08: superseded in part by the Amendment at the end. The record
    is the recommended entry, not an optional layer (A1). The `binding` shape
-   gains `input` and a `connector` type ("The `binding` shape"). The trigger
+   gains `input` and a `connector` type, and an `action` binding names its
+   object (A8, "The `binding` shape"). The trigger
    "a real refinement need" is replaced: the maintainer started Phase 2 as
    #38951, and the binding requirement has a date (A4, A6). What stands:
    handlers never live on the tool, and `requiresConfirmation` returns only
@@ -179,20 +184,31 @@ lint could not see: no reference rule could be correct in either direction
 
 ## Amendment (2026-12-08, #38951 M1): the tool record with a `binding` is the recommended entry — the contract for Phase 2
 
-**Ruling.** objectstack-ai/objectstack#38951, ruling record `7506563293` (2026-12-08T05:01Z). The
-maintainer's words, said in the project thread and recorded on the card because that session is not
-on GitHub: 「M1 照推荐」 (M1: as recommended), answering a brief of six items that put its recommended
-option first on each. The record writes the six rulings out, with the points ruled in the same
-stroke, and each is quoted below exactly as it stands there. The sentences around a quotation are
+**Rulings.** Two records on objectstack-ai/objectstack#38951, both of 2026-12-08. Each writes down
+the maintainer's words, said in the project thread and recorded on the card because that session is
+not on GitHub.
+
+- Ruling record [`7506563293`](https://github.com/objectstack-ai/objectstack/issues/38951#issuecomment-7506563293)
+  (05:01Z): 「M1 照推荐」 (M1: as recommended), answering a brief of six items that put its
+  recommended option first on each. The record writes the six rulings out, with the points ruled in
+  the same stroke.
+- Ruling record [`7518395239`](https://github.com/objectstack-ai/objectstack/issues/38951#issuecomment-7518395239)
+  (13:25Z), on the five points an earlier draft of this amendment listed as not decided:
+  「其他我都同意，没问题就执行」 (I agree with all the rest; carry it out if nothing is wrong), said
+  at 13:19Z, after 「但这是基本的业务需求吧」 (but this is a basic business need) at 13:14Z on the
+  second of the five. The record writes the five rulings out.
+
+Each ruling is quoted below exactly as it stands in its record. The sentences around a quotation are
 this amendment's reading and placement; they are not part of the ruling, and where the two can be
 read apart the quotation governs.
 
 **What this amendment is.** The contract Phase 2 is built to, decided once, so that the cards of
 #38951's milestones M2 to M5 build to it instead of each reopening it. It changes no schema, no lint
-rule and no runtime. On `main` (objectstack-ai/objectstack at `45d1ec45`)
+rule and no runtime. On `main` (objectstack-ai/objectstack at `db0748f9`)
 `packages/spec/src/ai/tool.zod.ts#ToolSchema` has no `binding`, and an authored tool record still
-becomes no runtime tool. Each rule below is enforced from the milestone that ships it (ADR-0049),
-and until M2's runtime ships the published docs and the `objectstack-ai` skill keep teaching Phase 1
+becomes no runtime tool. Each rule below is enforced from the card that ships it (ADR-0049). One has
+landed, on its own card: A2's refusal at authoring. The rest ship with #38951's milestones, and
+until M2's runtime ships the published docs and the `objectstack-ai` skill keep teaching Phase 1
 (ruling 1).
 
 **Terms.** A *tool record* is a `tool` metadata record: an entry of `stack.tools`, a `*.tool.ts`
@@ -201,19 +217,24 @@ materialises one tool per action, named by `packages/spec/src/ai/action-tool-nam
 `action_<object>__<action>`, or `action_<action>` for a top-level action. A *package skill* and a
 *platform skill* are the two kinds cloud ADR-0118 D2 tells apart by the record's origin and never by
 its name: a skill that a package ships or that is authored in an environment into an app, against a
-definition the cloud runtime ships in its own code.
+definition the cloud runtime ships in its own code. An app's *pair* is its `<app id>.custom` package
+(ADR-0146 D3), which holds what an environment customizes of that app; the app is the pair's *base
+app*, and the second record also calls it the vendor's. The *tool-record door* is the framework
+entry A10 orders.
 
 ### What it supersedes
 
-Nothing in the record above is deleted. Each row's text carries a dated pointer to this section.
+Nothing in the record above is deleted. Each superseded passage carries a dated pointer to this
+section.
 
 | Where | The text as written | After this amendment |
 |:---|:---|:---|
 | Title, TL;DR | "the default third-party path needs no tool records"; "Third parties extend AI by authoring skills — and only skills." | True of the shorthand only. The recommended path is a skill that names tool records (A1). The title is left as it is: it names the path Phase 1 shipped. |
 | TL;DR | "`stack.tools` records are an **optional AI-presentation refinement layer** … They are never required, and never a place business logic lives." | "Optional refinement layer" gives way to "recommended entry" (A1). "Never required" stands: the shorthand stays, so no action needs a record. "Never a place business logic lives" stands unchanged. |
-| Decision 1 | "**The default path is skills-only.** … Zero tool records" | Superseded as the default; kept as the shorthand (A1). Its step (b), a skill naming "the materialised `action_<name>` tool or a platform tool", is narrowed for a package skill: one by one, never by wildcard (A2). |
-| Decision 3 | "wildcard-aware" | Superseded for a package skill, where a wildcard entry is refused (A2). Stands for a platform skill. The resolution universe and the warning-first severity for an unresolved name stand. |
-| Decision 4 | "Tool records become the optional refinement layer (Phase 2)"; "a `binding` (`{ type: 'action' \| 'flow', name }`)"; "the refinement needs above are the acceptance trigger" | The record is the recommended entry (A1). The shape gains `input` and a `connector` type ("The `binding` shape"). The trigger is replaced: the maintainer started Phase 2 on 2026-12-01 (「专题卡启动 p2」, recorded on #38951), and "MUST carry a `binding`" has a date (A4, A6). |
+| Evidence line | "Phase 2 (the optional refinement layer) remains open and is gated on a real refinement need." | Superseded, as the Decision 4 and Follow-up rows are: the record is the recommended entry, and Phase 2 is #38951. |
+| Decision 1 | "**The default path is skills-only.** … Zero tool records" | Superseded as the default; kept as the shorthand (A1). Its step (b), a skill naming "the materialised `action_<name>` tool or a platform tool", is narrowed for a package skill: one by one, never by wildcard (A2), and an object-bound action's tool by its qualified name, from the stroke that ports hotcrm's claims (A11). |
+| Decision 3 | "wildcard-aware"; "the materialised `action_<name>` family" | Superseded for a package skill, where a wildcard entry is refused (A2). "Wildcard-aware" stands for a platform skill. From the stroke that ports hotcrm's claims, the family is resolved for a package skill by the qualified name only (A11). The rest of the resolution universe and the warning-first severity for an unresolved name stand. |
+| Decision 4 | "Tool records become the optional refinement layer (Phase 2)"; "a `binding` (`{ type: 'action' \| 'flow', name }`)"; "the refinement needs above are the acceptance trigger" | The record is the recommended entry (A1). The shape gains `input` and a `connector` type, and an `action` binding names its object (A8, "The `binding` shape"). The trigger is replaced: the maintainer started the topic card that carries Phase 2, #38951, on 2026-12-01 (「专题卡启动 p2」, start the topic card, at priority p2; recorded on that card), and "MUST carry a `binding`" has a date (A4, A6). |
 | Decision 5 | "Phase 2 adds provenance to the boot-time metadata mirror" | Stands, and gets a deadline: the change that makes `binding` required (A4). |
 | Rejected alternatives | "Tools as first-class executables"; "A required tool record per exposed action" | Both stand. A binding is not a handler, and the shorthand means no exposed action needs a record. |
 | Consequences | "tools are its optional refinement" | Superseded in part, as the TL;DR row. |
@@ -221,8 +242,9 @@ Nothing in the record above is deleted. Each row's text carries a dated pointer 
 
 ### The decisions
 
-A1 to A6 are the record's rulings 1 to 6, in its order. A7 is the sentence the same record orders
-for availability.
+A1 to A6 are the first record's rulings 1 to 6, in its order, and A7 is the sentence the same record
+orders for availability. A8 to A12 are the second record's rulings 1 to 5, in its order. Each of
+those five completes something the first seven left open, and the passage it completes says so.
 
 **A1. The tool record is the recommended entry; `ai.exposed` stays as the shorthand.**
 
@@ -233,23 +255,26 @@ for availability.
   record in a skill. The shorthand stays whole: an action that declares `ai.exposed` and
   `ai.description` and has a headless type still becomes a tool with no record.
 - **The record is the opt-in.** A bound record is its author's declaration that the target may be
-  run for an AI caller, so the target needs no `ai.exposed` of its own. That opt-in is asked in this
-  repository: the action door asks it under its `ai` posture
-  (`packages/runtime/src/action-dispatch.ts#dispatchAction`), through one reader that answers from
-  `ai.exposed` alone (`packages/runtime/src/action-execution.ts#actionIsAiExposed`), and the cloud
-  runtime's action tools run through that door (read at cloud `4b7f441`). The clause therefore has
-  a framework half beside the cloud one, and M2 ships both halves with `binding`: a record that
-  parses while its target is still refused for want of `ai.exposed` would be the inert declaration
-  this ADR was written to end (ADR-0078).
-- **One tool per bound action.** Where a record binds an action that also declares `ai.exposed`, a
-  turn is offered the record's tool in place of that action's `action_<object>__<action>` tool,
-  never beside it.
-- **Own package only.** A binding names a target the record's own package declares. No package
-  exposes another package's executable, and no record reaches a platform action. Reach across
-  packages is M5's and is not decided here.
+  run for an AI caller, so the target needs no `ai.exposed` of its own. The record does not make
+  that declaration by changing what the existing doors read:
+  `packages/runtime/src/action-execution.ts#actionIsAiExposed` answers from `ai.exposed` alone and
+  goes on doing so (A9, G-c), for the action door's `ai` posture
+  (`packages/runtime/src/action-dispatch.ts#dispatchAction`) and for the MCP action tools (A12). A
+  record's opt-in is honoured at a door of its own, the tool-record door, which this repository
+  ships in M2 ahead of the cloud registration that calls it (A10).
+- **One tool per bound action.** Where a record binds an action of its own package that also
+  declares `ai.exposed`, a turn is offered the record's tool in place of that action's
+  `action_<object>__<action>` tool, never beside it. A record in an app's pair is the exception the
+  second record makes: it never replaces a tool of the base app, and is offered under a name of its
+  own (A9, G-e). At the MCP action tools nothing is replaced (A12).
+- **Own package only.** A binding names a target the record's own package declares, and no record
+  reaches a platform action. One relation widens "own package", by the second record: a record in
+  an app's pair may bind what the base app declares (A9). No other package exposes another
+  package's executable. Reach across packages is M5's and is not decided here.
 - **Docs follow the runtime.** `content/docs/**`, the `objectstack-ai` skill and the schema's own
   describe text keep saying what is true on `main`, that an authored record does not run, until M2's
-  runtime ships.
+  runtime ships. When they change, they say that a tool record serves the in-product assistant only
+  (A12).
 
 **A2. A package skill names its tools one by one.**
 
@@ -258,15 +283,19 @@ for availability.
 - **What is refused.** A `tools[]` entry that ends in a wildcard (`action_*`, or any other prefix)
   in a package skill. It is a refusal that names what to write instead, not the advisory warning
   Decision 3 starts an unresolved name at.
-- **Where.** At authoring, by `@objectstack/lint` in this repository, as its own card, landing now
-  (A6). At load, by the cloud runtime's package-skill loader, on the cloud card filed with the
-  ruling.
+- **Where.** At authoring, by `@objectstack/lint` in this repository. That half has landed on its
+  own card (#40321, PR #40363): rule `ai-skill-tool-wildcard`
+  (`packages/lint/src/validate-ai-tool-references.ts#AI_SKILL_TOOL_WILDCARD`), at `error`. At load,
+  by the cloud runtime's package-skill loader: objectstack-ai/cloud#5595, "Ask: refuse a trailing
+  wildcard in a package skill at load (M1 ruling 2, cloud half)", open as this is written. Its
+  acceptance is that the loader does not expand the entry, the skill keeps the tools it names, and a
+  diagnostic names the fix.
 - **The qualified spelling** is `actionToolName`'s answer. A top-level action has no object, so its
   one-by-one name is `action_<action>`.
-- **The legacy spelling.** `action_<action>` written for an object-bound action names every action
-  of that name, whatever object declares it, so it is not a one-by-one claim. The ruling has
-  hotcrm's claims in that spelling ported by M2's hotcrm card; what it refuses at once is the
-  wildcard (see "Not decided by this amendment").
+- **The legacy spelling.** `action_<action>` written for an object-bound action
+  (`packages/spec/src/ai/action-tool-name.ts#legacyActionToolName`) names every action of that name,
+  whatever object declares it, so it is not a one-by-one claim. It is refused in the stroke that
+  ports hotcrm's claims in that spelling (A11), and resolves until then.
 - **An exact platform tool name** in a package skill is not a wildcard and is not touched: the
   ruling amends one clause of cloud ADR-0118 D2, and what such a name yields on `ask` stays that
   record's intersection.
@@ -283,16 +312,19 @@ for availability.
 - **In scope for a turn.** The actions declared by the active app's package (the active package of
   cloud ADR-0118 D1); by the packages its manifest declares as dependencies
   (`manifest.dependencies`); by its `<app id>.custom` pair (ADR-0146); and by platform packages,
-  always.
+  always. The ruling gives no predicate for two of these, "declared dependencies" and "platform
+  packages"; both are listed under "Not decided by this amendment".
 - **It binds twice,** at the two points cloud ADR-0118 D2 binds its allow-set: the offer lists only
   the action tools in scope, and a call that names one outside it is refused at dispatch and not
   executed.
 - **One reading for the review to confirm.** "A turn with no active app keeps today's offer" is the
   seat's reading of a point the ruling left open, and the ruling says so. Merging this amendment
   adopts it; a different answer in review replaces this bullet.
-- **Where.** The cloud `ask` runtime, on the cloud card filed with the ruling. Nothing in this
-  repository offers `action_*` tools: the MCP door reaches actions through `list_actions` and
-  `run_action`, which this ruling does not narrow.
+- **Where.** The cloud `ask` runtime: objectstack-ai/cloud#5594, "Ask: scope action tools to the
+  active app package plus its declared dependencies (M1 ruling 3)", open as this is written, which
+  names this amendment's card (#40320) as what it waits for. Nothing in this repository offers
+  `action_*` tools: the MCP door reaches actions through `list_actions` and `run_action`, which this
+  ruling does not narrow and which A12 keeps on the action's own `ai.exposed`.
 
 **A4. A tool record without `binding` is refused.**
 
@@ -320,23 +352,155 @@ by A3 now and by M5 later.
 
 > 6. **Both narrowing rules (2 and 4) ride protocol 19.** The wildcard refusal lands now as its own card; the binding requirement lands in the same PR as `binding`, scheduled first in M2. If 19 goes GA first, the binding requirement waits for 20 and `binding` does not ship optional in between.
 
-Protocol 19 is in pre-release as this is written. `binding` and the refusal of a bindingless record
-are one change: if 19 reaches general availability before that change lands, the whole of it waits
-for 20, and no release in between carries an optional `binding`.
+Protocol 19 is in pre-release as this is written. The wildcard refusal has landed on `main`, with
+its protocol 19 entry
+`packages/spec/src/migrations/entries/semantic/19.package-skill-tool-wildcard-refused.ts`
+(PR #40363). `binding` and the refusal of a bindingless record are one change: if 19 reaches general
+availability before that change lands, the whole of it waits for 20, and no release in between
+carries an optional `binding`. The second record places one more narrowing rule on the same
+protocol, with the same fallback: the refusal of the legacy spelling (A11).
 
 **A7. Availability has one reading.** Whether a deployment can run an action at all is answered in
 one place, `packages/spec/src/kernel/action-availability.ts#resolveActionAvailability` (landed for
 #40235, PR #40257), which every AI door reads and which M4's unified list reads for its availability
-column, so that no door and no list keeps a second copy of that answer.
+column, so that no door and no list keeps a second copy of that answer. In this repository the doors
+ask it through one function, `packages/runtime/src/action-deployment-gate.ts#actionDeploymentGateRefusal`:
+the action door asks it under its `ai` posture, in
+`packages/runtime/src/action-dispatch.ts#admitResolvedAction`, and MCP `list_actions` marks an
+action the deployment withholds. The tool-record door (A10) is an AI door and reads it as they do.
+
+**A8. An `action` binding names its target by object and name.**
+
+> 1. **An `action` binding names its target by `objectName` + `name`** on the binding; absent `objectName` means a top-level action only; no inference by uniqueness.
+
+- **The shape.** `{ type: 'action', objectName?, name, input? }`. The two keys are the two members
+  `actionToolName` takes, so a binding addresses an action the way its shorthand tool name does:
+  `objectName` with `name` for an object-bound action (`action_<object>__<action>`), `name` alone
+  for a top-level one (`action_<action>`).
+- **Absent means top-level.** A binding with no `objectName` names a top-level action and nothing
+  else. Where only an object-bound action bears that name the binding names no target: it is never
+  resolved because one action happens to bear the name.
+- **On the binding.** The object is a key of the binding. `ToolSchema` carries a record-level
+  `objectName` of its own today, which this ruling does not make part of the target's name; what
+  becomes of that key is listed under "Not decided by this amendment".
+- **The other bindings** are as they were: the ruling is about the `action` binding.
+
+**A9. A record in an app's pair may bind what the base app declares.**
+
+> 2. **A record in an app's `.custom` pair may bind a target the base (vendor) app declares, including one the vendor did not expose.** The maintainer chose the opposite of the analysis's recommendation (B) on business grounds; the guards below are the seat's, checked by an independent analysis, and stand unless the maintainer says otherwise:
+>    - G-a. Non-exposure is a default, not a vendor rule. The override door's refusal of `ai.exposed: true` on a `.custom` override of a base action (`declared_action_widens_access`, `packages/metadata-protocol/src/protocol-packaged-base-refusal.ts`, a seat ruling under #30065) stays, and its prescription points at the pair's tool record as the one customer route. `requiredPermissions` and a declared `ai.requiresConfirmation` remain vendor rules that cannot be dropped.
+>    - G-b. A customer-opened tool (a pair record on a target the vendor did not expose) always requires the asking person's confirmation; AI service accounts cannot use it (the existing rule that an account never confirms for itself). On a vendor-exposed target the effective confirmation is inherited and may only be tightened.
+>    - G-c. A record never makes the opt-in predicate (`actionIsAiExposed`) true: the record door resolves the opener from the stored row's package and the pair relation, fails closed, and checks at dispatch on the live declaration. Package-less records open nothing.
+>    - G-d. A flow binding goes through the existing flow-start check with the vendor action declarations passed, so a vendor action's confirmation travels to its flow.
+>    - G-e. A pair record never replaces a vendor tool: it takes its own customer-suffixed name and is refused under a base tool's name; a later vendor upgrade exposing the same action yields an advisory upgrade finding.
+>    - G-f. The publish verdict lists the vendor actions and flows the publish opens to AI.
+>    - G-g. Platform actions, platform flows and any future platform pair open nothing through a record.
+>    - Deferred: a vendor "never open" veto (until a named vendor asks); server-side evaluation of the action's `visible`/`disabled` for customer-opened calls (needs its own ruling).
+
+- **Whose words these are.** The ruling is the first sentence, and it goes against the analysis's
+  recommendation; the maintainer's reason is 「但这是基本的业务需求吧」. The guards G-a to G-g and the
+  two deferrals are the seat's, as the record says: they "stand unless the maintainer says
+  otherwise", and this amendment writes them down as the conditions M2 builds the ruling under. The
+  record's summary for the maintainer puts them in one line:
+  「客户开放的工具一律先确认，AI 服务账号不能用；不顶替厂商工具；绑流程同样确认；发布时列出开放了什么；平台动作除外。」
+- **What it changes in A1.** "The record's own package" reads, for a record held in an app's pair,
+  as the pair together with its base app (the relation
+  `packages/metadata-core/src/customization-pair-lookup.ts#isPairOf` answers), which is how ruling 3
+  of the first record already reads the pair for the offer (A3). It is the only widening: a package
+  that depends on an app binds nothing of it, and no record is given a platform target (G-g).
+- **A customer-opened tool** is G-b's term for a pair record on a target the base app did not
+  expose to AI. Every call of one is confirmed by the person who asked, whatever the target
+  declares, and an AI service account cannot use one. On a target the base app did expose, the
+  confirmation is the inherited one, which a pair record may only tighten.
+- **What the guards stand on today** (objectstack-ai/objectstack at `db0748f9`), and what is M2's to
+  build:
+  - G-a. The refusal exists: rule `declared_action_widens_access`, judged by
+    `packages/metadata-protocol/src/protocol-packaged-base-refusal.ts#actionOverrideWidening`
+    (ADR-0146 D9, ADR-0066 D4). It refuses a declared action override that sets `ai.exposed: true`
+    where the base keeps the action off the AI surface, that drops an entry of the base's
+    `requiredPermissions`, or that drops the base's `ai.requiresConfirmation: true`. Its
+    prescription today is to keep the base's gates or to add an action of the pair's own under a
+    new name; pointing it at the pair's tool record is M2's change, made when that route runs.
+  - G-b. The account rule exists (ADR-0151 D3 rule 3), in
+    `packages/runtime/src/action-execution.ts#actionConfirmationRefusal`, which today refuses only
+    on an action that declares `ai.requiresConfirmation: true`. Confirming every customer-opened
+    call is M2's.
+  - G-c. `packages/runtime/src/action-execution.ts#actionIsAiExposed` answers from `ai.exposed`
+    alone today, and the guard keeps it so. The record door is A10's.
+  - G-d. The check exists: `packages/runtime/src/flow-start-admission.ts#flowStartRefusal`. Its rule
+    for a confirmation that an action declares reads the action declarations a door states
+    (`FlowStartDoor.actionDeclarations`) and, as it stands, judges an AI service account only.
+    Stating the base app's declarations from the record door is M2's.
+  - G-e, G-f and G-g: nothing enforces them today, when no record runs. They are M2's.
+- **What the guards do not cover.** They speak of actions and flows. A pair record on a base app's
+  connector is listed under "Not decided by this amendment", with the record's two deferrals.
+
+**A10. M2 has a framework half: the tool-record door.**
+
+> 3. **M2 gets a framework card: a tool-record door** that resolves the record, checks own package (pair included per 2), maps `input`, forwards by binding type, and derives "opened by record" itself (never caller-supplied). The cloud ask registration calls it; M5's MCP serving reuses it. #38951's M2 runtime row is split: framework door first, then cloud registration.
+
+- **What the door does,** in the ruling's order: it resolves the record; it checks that the target
+  is in the record's own package, the pair's reach included (A9); it maps `input` ("The `binding`
+  shape"); it forwards by binding type, to the target's own door; and it derives "opened by record"
+  itself, never from a value its caller passes.
+- **Why a door of its own.** The AI opt-in is asked in this repository: the action door asks it
+  under its `ai` posture (`packages/runtime/src/action-dispatch.ts#dispatchAction`), through the one
+  reading G-c keeps as it is, and the cloud runtime's action tools run through that door (read at
+  cloud `4b7f441`). So the cloud runtime cannot honour a record's opt-in alone, and the opt-in is
+  honoured neither by changing that reading nor by a flag a caller sets: it is the door's own
+  answer.
+- **Who calls it.** The cloud `ask` runtime's registration of a bound record as a tool (M2's cloud
+  half). M5's serving of tool records over MCP reuses it (A12).
+- **Order.** The framework door first, then the cloud registration. #38951's milestone table
+  carries one runtime row for M2, in the cloud lane; the ruling splits that row in two, and where
+  the table has not been redrawn the ruling governs. The ruling records no card number for either
+  half, and this amendment names none.
+
+**A11. The legacy spelling is refused with the hotcrm port.**
+
+> 4. **The legacy unqualified `action_<action>` spelling is refused** in the same stroke that ports hotcrm's nine claims, as part of ruling 2, riding 19 (or 20 if 19 goes GA first).
+
+- **What is refused.** In a package skill, `action_<action>` written for an object-bound action
+  (A2, "The legacy spelling"). That action's one-by-one name is its qualified
+  `action_<object>__<action>`. For a top-level action `action_<action>` is the qualified name, and
+  it is untouched.
+- **When.** In the stroke that ports hotcrm's claims in that spelling, which ruling 2 of the first
+  record gave to M2's hotcrm card. No release warns first.
+- **"Ruling 2"** is read here as the first record's (A2), whose rule this completes: a package skill
+  names its tools one by one. The second record's own ruling 2 is about the pair (A9).
+- **Where it stands today** (objectstack-ai/objectstack at `db0748f9`). The authoring rule admits the
+  spelling: `packages/lint/src/validate-ai-tool-references.ts` resolves a claim through
+  `legacyActionToolName`, offers the qualified name where it suggests one, and says in its header
+  that the legacy claim is not refused there. The same file's header records that the cloud runtime
+  still resolves such a claim.
+- **Protocol.** It rides protocol 19, or 20 if 19 reaches general availability first (A6). The
+  entry that landed for the wildcard covers the wildcard alone, so the ADR-0087 accounting of this
+  refusal is the port stroke's to state.
+
+**A12. The MCP action tools answer from `ai.exposed` alone.**
+
+> 5. **MCP `list_actions` / `run_action` answer from the action's own `ai.exposed` only, permanently.** A record-only action is not on MCP until M5 serves records as their own tools. M2 docs say records serve the in-product assistant only until then.
+
+- **As today, and kept.** Both tools ask one reading,
+  `packages/runtime/src/action-execution.ts#actionAiExposureError`, which answers from
+  `actionIsAiExposed`. No record changes that answer (A9, G-c), in M2 or after it.
+- **A record-only action,** one that a record opens and whose own declaration carries no
+  `ai.exposed`, is neither listed by `list_actions` nor run by `run_action`.
+- **A replaced shorthand.** An action that declares `ai.exposed` stays listed and runnable at MCP
+  under its own name when a record has replaced its shorthand tool in the in-product offer (A1).
+  That call runs the action itself, so the record's fixed `input` values and its policy keys do not
+  apply to it.
+- **Records over MCP** are M5's: served as tools of their own, through the tool-record door (A10).
+- **Docs.** M2's docs say that a tool record serves the in-product assistant only, until then.
 
 ### The `binding` shape
 
-One key on `ToolSchema`, in two forms: `{ type: 'action' | 'flow', name, input? }` and
-`{ type: 'connector', connector, action, input? }`.
+One key on `ToolSchema`, in three forms: `{ type: 'action', objectName?, name, input? }`,
+`{ type: 'flow', name, input? }` and `{ type: 'connector', connector, action, input? }`.
 
 | `binding.type` | Other keys | The target | Ships in |
 |:---|:---|:---|:---|
-| `'action'` | `name`, `input?` | an action the record's own package declares | M2 |
+| `'action'` | `objectName?`, `name`, `input?` | an action the record's own package declares: the object-bound action of that object and name, or with no `objectName` a top-level one (A8) | M2 |
 | `'flow'` | `name`, `input?` | a flow the record's own package declares | M2 |
 | `'connector'` | `connector`, `action`, `input?` | one action of a connector the record's own package declares | M3 |
 
@@ -344,7 +508,8 @@ One key on `ToolSchema`, in two forms: `{ type: 'action' | 'flow', name, input? 
   the target. This is the first draft's binding, which Decision 4 already required for Phase 2, and
   it is not the handler this ADR rejects.
 - **The own-package rule** is ruling 1's, written for "the binding target", and so covers all three
-  rows.
+  rows. For a record in an app's pair, an action or a flow of the base app is in reach as well
+  (A9).
 - **`input`** is optional. Its keys are inputs of the target, and each value says where that input
   comes from. A value is exactly one of three things:
   1. a constant, fixed by the author;
@@ -383,7 +548,8 @@ prescription that says why it was removed.
   inheritance is enforced where the action runs: the action door asks the action's own flag on
   every call under its `ai` posture, whatever a record says. A flow-bound write tool is confirmed on
   the confirmation seams that exist (#33689; their merge is #33806), not on a new queue, and the run
-  is the asker's.
+  is the asker's. A customer-opened tool is confirmed on every call, whether or not a key asks for
+  it (A9, G-b).
 - **`requiredPermissions`** is M3's because M3 cannot ship safely without it: a tool that reads
   another in-house system with a system credential carries a permission point on the platform's
   side. `tool.permissions` was removed in 17.0.0 for promising a gate that nothing enforced; this
@@ -393,65 +559,92 @@ prescription that says why it was removed.
 
 ### Who enforces what, by milestone
 
-#38951's body holds the milestone table and is the authority on cards, their order and their lanes.
-This table records one thing only: where each rule of this contract is enforced. The split follows
-from where the code lives. The in-product `ask` runtime, which registers, offers and dispatches
-tools, is the cloud repository's (cloud ADR-0025; the banners on ADR-0063 and ADR-0064). The schema,
-the authoring lint, the action door and the connector dispatch are this repository's.
+#38951's body holds the milestone table and is the authority on cards, their order and their lanes,
+with one correction the second record makes to it: M2's runtime row is two rows, the framework door
+and then the cloud registration (A10). This table records one thing only: where each rule of this
+contract is enforced. The split follows from where the code lives. The in-product `ask` runtime,
+which registers, offers and dispatches tools, is the cloud repository's (cloud ADR-0025; the banners
+on ADR-0063 and ADR-0064). The schema, the authoring lint, the action door, the tool-record door and
+the connector dispatch are this repository's.
 
 | When | Rule of this contract | Enforced by |
 |:---|:---|:---|
-| Now, as its own card (A6) | A2 at authoring: a wildcard entry in a package skill is refused | `@objectstack/lint` (this repository) |
-| M2's row "App skills name tools one by one; wildcard expansion scoped by package"; its cloud cards were filed with the ruling | A2 at load, and A3: action tools are offered by package | the package-skill loader, and the `ask` runtime at the offer and at dispatch (cloud) |
-| M2 | `binding` of type `action` and `flow`, `effect`, `requiresConfirmation`; A4's refusal in the same change | `@objectstack/spec`, at parse (this repository) |
-| M2 | A1: a bound record registers as a tool whose handler forwards by binding type; the record replaces its action's shorthand tool | the `ask` runtime registers and dispatches (cloud); the action door admits the call, reading the opt-in, `ai.requiresConfirmation` and A7 (`@objectstack/runtime`, this repository) |
-| M2 | A1: the binding target exists and is in the record's package; reserved names; the `input` rules; every required input has a source | `@objectstack/lint` (this repository) |
+| Landed, on its own card (#40321, PR #40363; A6) | A2 at authoring: a wildcard entry in a package skill is refused | `@objectstack/lint`, rule `ai-skill-tool-wildcard` (this repository) |
+| M2's row "App skills name tools one by one; wildcard expansion scoped by package" | A2 at load (cloud#5595), and A3: action tools are offered by package (cloud#5594) | the package-skill loader, and the `ask` runtime at the offer and at dispatch (cloud) |
+| M2, first | `binding` of type `action` (with its `objectName`, A8) and `flow`, `effect`, `requiresConfirmation`; A4's refusal in the same change | `@objectstack/spec`, at parse (this repository) |
+| M2, the framework half of the runtime row (A10) | the tool-record door: it resolves the record, checks its package (the pair's reach included, A9), maps `input`, forwards by binding type and derives "opened by record"; A9's guards | this repository: the tool-record door, and the doors the guards name (the override write gate, G-a; the flow start check, G-d; the publish verdict, G-f). The action door a call is forwarded to still asks the target's own gates, `ai.requiresConfirmation` and A7 (`@objectstack/runtime`) |
+| M2, the cloud half of the runtime row (A10), after the door | A1: a bound record registers as a tool whose handler calls the door; a record of the action's own package replaces that action's shorthand tool in the offer | the `ask` runtime (cloud) |
+| M2 | A1, A8, A9: the binding target exists and is in the record's reach; reserved names; the `input` rules; every required input has a source | `@objectstack/lint` (this repository) |
 | M2 | confirmation of a flow-bound write tool | the `ask` runtime, on the existing confirmation seams (cloud) |
-| M2 | the docs, the `objectstack-ai` skill and the QA checklist teach the record; HotCRM is the first app and ports its legacy-spelling claims (A2) | this repository's `content/docs/**` and `skills/**`; hotcrm |
+| M2 | the docs, the `objectstack-ai` skill and the QA checklist teach the record, and say that it serves the in-product assistant only (A12); HotCRM is the first app and ports its legacy-spelling claims, and that stroke refuses the spelling (A11) | this repository's `content/docs/**`, `skills/**` and `@objectstack/lint`; hotcrm |
 | M3 | one connector-action invocation entry, shared by the `connector_action` flow node and the tool layer, so authorization, input judging and effect metrics stay in one place | `@objectstack/service-automation` (this repository) |
 | M3 | the `connector` binding, read-only first; `requiredPermissions`; derived `effect`, then write tools behind confirmation; per-user outside credentials last | as #38951's M3 rows place them |
 | M4 | the unified tool list, reading A7 for availability; `maxCallsPerTurn`; one cap on tool result size; audit by tool | as #38951's M4 rows place them |
-| M5 | lazy loading when tools are many; cross-package tool sharing; tool records served to outside agents over MCP; a knowledge source as a binding type | named in #38951, not part of this contract |
+| M5 | lazy loading when tools are many; cross-package tool sharing; tool records served to outside agents over MCP, through the tool-record door (A10, A12); a knowledge source as a binding type | named in #38951, not part of this contract |
 
 ### What is unchanged
 
-- **What runs today.** Phase 1 as this ADR shipped it. No tool record runs, no key is added and no
+- **What runs today.** Phase 1 as this ADR shipped it, and the one rule that has landed since on its
+  own card, the wildcard refusal at authoring (A2). No tool record runs, no key is added and no
   refusal starts by this amendment's merge.
 - **Decision 2.** Platform tool names are facts; the registry and its conformance tests stand.
-- **Decision 3,** apart from A2: the resolution universe, and the warning-first severity for a name
-  that resolves to nothing.
+- **Decision 3,** apart from A2 and A11: the rest of the resolution universe, and the warning-first
+  severity for a name that resolves to nothing.
 - **Both rejected alternatives.** No handler on a tool, and no record required per exposed action.
 - **"AI capability ≡ application capability"** (Consequences) for an action or flow binding: the
   tool runs its target through the target's own door, as the caller, under the target's own
-  permissions and audit. A connector binding is the case this amendment adds: in its first form it
-  reaches an outside system on one shared credential and not as the caller, which is why
-  `requiredPermissions` sits in M3.
+  permissions and audit. A9 changes who may make the AI opt-in for a base app's action or flow, the
+  customer's pair behind a person's confirmation, and not the door the target runs through or the
+  permissions it is judged under (G-a). A connector binding is the case this amendment adds: in its
+  first form it reaches an outside system on one shared credential and not as the caller, which is
+  why `requiredPermissions` sits in M3.
 
 ### Not decided by this amendment
 
 Named here so that a milestone card does not read silence as a decision. Each is answered by a
-ruling or by the contract-tier card that ships the row it belongs to.
+ruling or by the contract-tier card that ships the row it belongs to. The five points the second
+record ruled are no longer here: they are A8 to A12.
 
-1. **How a binding names an object-bound action.** An action is addressed by its object and its
-   name (ADR-0110 D1; `actionToolName` qualifies by object), and the ruled shape carries one `name`.
-2. **The `.custom` pair as a record's package.** Ruling 1 says "the record's own package"; ruling 3
-   counts the pair as the app, and says so of the offer scope. Whether a record in
-   `<app id>.custom` may bind a target the base app declares is open.
-3. **The spelling of the current-user value** in `input`.
-4. **When the legacy `action_<action>` spelling of an object-bound action stops resolving** in a
-   package skill. The ruling ports hotcrm's claims in M2 and names no refusal for the spelling.
-5. **A claim on a replaced shorthand name.** What a skill's `action_<object>__<action>` entry
-   answers, at authoring and at load, once a record has replaced that tool.
-6. **The MCP door.** Whether a record's opt-in opens its target to `list_actions` and `run_action`,
-   and whether an action whose shorthand tool a record replaced is still listed there under its own
-   name. That door asks the same reader as the action door (A1), so M2's runtime card states the
-   answer before the reader changes. Serving tool records over MCP is M5's.
-7. **What a flow-bound tool returns.** A flow's output variables reach a tool result whole, inside
+1. **The record's own `objectName` key.** `ToolSchema` carries an optional record-level `objectName`
+   today. A8 puts the target's object on the binding and says nothing of the older key: whether it
+   stays, is retired or must agree with the binding is the schema card's.
+2. **The spelling of the current-user value** in `input`.
+3. **A claim on a replaced shorthand name.** What a skill's `action_<object>__<action>` entry
+   answers, at authoring and at load, once a record of the action's own package has replaced that
+   tool (A1).
+4. **What a flow-bound tool returns.** A flow's output variables reach a tool result whole, inside
    the run envelope, and no return contract is declared (the reading on #38955). M2's flow binding
    defines one.
-8. **A record's own `requiresConfirmation` on an action binding.** The action's flag is inherited
-   and cannot be lowered. Whether a record may raise it for an action that declares none is the
-   schema card's.
-9. **How a fixed `path` of a `rest` binding carries a value** in one of its segments, if it may at
+5. **A record's own `requiresConfirmation` on an action binding.** The action's flag is inherited
+   and cannot be lowered, and G-b says of a pair record that the confirmation "may only be
+   tightened". Whether a record of the action's own package may raise it for an action that declares
+   none is the schema card's.
+6. **How a fixed `path` of a `rest` binding carries a value** in one of its segments, if it may at
    all.
-10. **M5 as a whole.**
+7. **The name a pair record takes.** G-e says "its own customer-suffixed name" and names no suffix.
+   ADR-0146 has two customer spellings, the `__c` suffix it reserves to the pair for an extension
+   field (D10) and the pair's own namespace, `<app namespace>_custom` (D3). Which one a pair's tool
+   record takes, and at which door a base tool's name is refused, is the framework card's.
+8. **A pair record on a base app's connector.** A9's ruling says "a target"; its guards name
+   actions and flows, and the connector binding ships in M3. Whether the pair may bind a base app's
+   connector, and under which guards, is M3's.
+9. **The load-time half of A11.** The ruling refuses the legacy spelling "as part of ruling 2", and
+   A2's refusal has two doors. The authoring door is this repository's lint. The record names no
+   cloud card for the loader, and what it does with a legacy claim after the port is the cloud
+   lane's to state.
+10. **"Declared dependencies" in A3.** The ruling does not say whether the scope takes the packages
+    a manifest lists or their closure. The framework computes the transitive closure of
+    `manifest.dependencies` in one place
+    (`packages/metadata-core/src/package-closure.ts#packageDependencyClosure`, ADR-0141), and the
+    resolution closure of ADR-0150 D3 adds every `sys` package to it
+    (`packages/metadata-core/src/package-closure.ts#packageResolutionClosure`). The cloud card
+    (cloud#5594) states which one it builds.
+11. **"Platform packages" in A3, and "platform" in G-g.** The rulings name the class and give no
+    test for it. One reading exists in this registry: ADR-0146 D3's kernel packages, a manifest
+    `scope` of `system` or `cloud`
+    (`packages/metadata-protocol/src/package-writability.ts#READ_ONLY_PACKAGE_SCOPES`). Whether that
+    is the test for an action tool's scope and for a record's reach is the card's that ships each.
+12. **Two things the second record defers,** in its words: "a vendor "never open" veto (until a
+    named vendor asks); server-side evaluation of the action's `visible`/`disabled` for
+    customer-opened calls (needs its own ruling)".
+13. **M5 as a whole.**
