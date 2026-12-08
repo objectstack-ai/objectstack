@@ -608,11 +608,14 @@ function selfTest() {
     // Run as a child with HOME pointed at a scratch directory, so a flag the parser skipped
     // shows up as a write to the user-scope default instead of to the named target.
     battery('the entrypoint — argv names the file written, or nothing is');
-    const fakeHome = join(scratch, 'entrypoint-home');
-    mkdirSync(fakeHome);
-    const homeSettings = defaultSettingsPath(fakeHome);
-    const run = (...args) =>
-      spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { env: { ...process.env, HOME: fakeHome }, encoding: 'utf8' }).status;
+    // Every child gets a HOME of its own, so no case reads a write an earlier one left.
+    let fakeHome = null;
+    let homeSettings = null;
+    const run = (...args) => {
+      fakeHome = mkdtempSync(join(scratch, 'entrypoint-home-'));
+      homeSettings = defaultSettingsPath(fakeHome);
+      return spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { env: { ...process.env, HOME: fakeHome }, encoding: 'utf8' }).status;
+    };
     const eqTarget = join(scratch, 'eq.json');
     assert(
       '--settings=PATH writes PATH and leaves the user scope alone (exit 0)',
@@ -631,7 +634,7 @@ function selfTest() {
       [run('--settings', unknownTarget, '--checkout', co, '--bogus'), existsSync(unknownTarget), existsSync(homeSettings)],
       [EXIT_REFUSED, false, false],
     );
-    assert('an unknown flag alone is refused (exit 2), the user scope untouched', [run(`--checkout=${co}`, '--setings=x.json'), existsSync(homeSettings)], [EXIT_REFUSED, false]);
+    assert('an unknown flag alone is refused (exit 2), the user scope untouched', [run('--checkout', co, '--setings=x.json'), existsSync(homeSettings)], [EXIT_REFUSED, false]);
 
     // ── The shipped roster, end to end ──────────────────────────────────────
     battery('the shipped roster — resolves, and refuses through the projection');

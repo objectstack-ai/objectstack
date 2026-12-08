@@ -370,11 +370,14 @@ function selfTest() {
     // parser skipped shows up as a write to the user-scope default instead of
     // to the named target.
     battery('the entrypoint — argv names the file written, or nothing is');
-    const fakeHome = join(scratch, 'entrypoint-home');
-    mkdirSync(fakeHome);
-    const homeSettings = defaultSettingsPath(fakeHome);
-    const run = (...args) =>
-      spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { env: { ...process.env, HOME: fakeHome }, encoding: 'utf8' }).status;
+    // Every child gets a HOME of its own, so no case reads a write an earlier one left.
+    let fakeHome = null;
+    let homeSettings = null;
+    const run = (...args) => {
+      fakeHome = mkdtempSync(join(scratch, 'entrypoint-home-'));
+      homeSettings = defaultSettingsPath(fakeHome);
+      return spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { env: { ...process.env, HOME: fakeHome }, encoding: 'utf8' }).status;
+    };
     const eqTarget = join(scratch, 'eq.json');
     assert('--settings=PATH writes PATH and leaves the user scope alone (exit 0)', [run(`--settings=${eqTarget}`), existsSync(eqTarget), existsSync(homeSettings)], [
       EXIT_OK,
