@@ -50,6 +50,9 @@ export const en: TranslationData = {
     },
   },
   apps: {
-    blank_main_app: { label: 'Main' },
+    blank_starter_app: {
+      label: 'Starter',
+      description: 'Companies, contacts and help articles, with tasks and notes',
+    },
   },
 };

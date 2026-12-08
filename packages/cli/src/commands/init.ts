@@ -1128,7 +1128,7 @@ export default ${toCamelCase(namespace)}Item;
 ${starterObjectImport(namespace)}
 
 /**
- * Main App
+ * Starter App
  */
 // This project's app: what the Console lists beside the platform's own apps,
 // and what puts an object in the Console's navigation. An object no app lists
@@ -1142,7 +1142,7 @@ ${starterObjectImport(namespace)}
 // renaming it moves this entry with it. When you delete the starter object,
 // delete its entry below too.
 const mainApp: UI.App = {
-  name: '${namespace}_main_app',
+  name: '${namespace}_starter_app',
   label: '${toTitleCase(name)}',
   navigation: [
     {
