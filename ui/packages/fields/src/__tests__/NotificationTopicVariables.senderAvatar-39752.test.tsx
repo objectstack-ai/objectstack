@@ -22,8 +22,8 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
-import { NotificationTopicVariables } from '../NotificationTopicVariables';
-import type { PreferenceOptionItem } from '../preferenceOptions';
+import { NotificationTopicVariables } from '../widgets/NotificationTopicVariables';
+import type { PreferenceOptionItem } from '../widgets/preferenceOptions';
 
 afterEach(cleanup);
 
