@@ -547,8 +547,10 @@ export const COMPOUND_ANCHOR_LEDGER = [
  * `--pending-post` seat post, the `--retry-pending` retry each round and the
  * pending-alert hours — the fifth row's population claim, on a governed file a
  * card can edit. Its self-test literal is relative to the module and sits in a
- * masked body, so no hint covers it; it is DECLARED (`self-test-reads`), so a
- * card touching that file derives `check:pm-close-cards`.
+ * masked body, so it is MATCHED instead through `TRIAGE_DUTIES_PATH`, the same
+ * path spelled in its module body — the first rows' shape, so `declared` is
+ * false: a `self-test-reads` line would be a thirteenth row on the marker
+ * census the self-test names, a gate this fix was not dispatched to.
  */
 export const GOVERNED_READ_FLOOR = Object.freeze([
   Object.freeze({ script: 'scripts/check-commit-card-trailers.mjs', file: '.claude/agents/os-dev.md', declared: false }),
@@ -590,7 +592,7 @@ export const GOVERNED_READ_FLOOR = Object.freeze([
   Object.freeze({
     script: 'scripts/pm/close-cards.mjs',
     file: '.claude/skills/pm-dispatch/references/triage-duties.md',
-    declared: true,
+    declared: false,
   }),
 ]);
 

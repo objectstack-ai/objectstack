@@ -320,13 +320,6 @@
  *   `node scripts/pm/close-cards.mjs … > /tmp/cc.log 2>&1; EXIT=$?; tail -40 /tmp/cc.log`
  */
 
-// The self-test's read of a GOVERNED file, declared so a card editing it derives
-// this family (`dispatch-gates.mjs` `declaredSelfTestReads`; the row is
-// `GOVERNED_READ_FLOOR` in `dispatch-gates.data.mjs`). The derivation grades it
-// against the read the self-test really performs, so it cannot be satisfied by
-// deleting either half.
-// dispatch-gates: self-test-reads .claude/skills/pm-dispatch/references/triage-duties.md -- the pending-retry battery pins the rule line in triage-duties.md (the `--pending-post` seat post, the `close-cards.mjs --retry-pending` retry each round, the push past the pending-alert hours), so a change to that line is judged here
-
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -464,6 +457,11 @@ export const PENDING_ROW_KEY = 'Pending-close:';
 export const PENDING_RESOLVED_KEY = 'Pending-resolved:';
 /** A row pending longer than this is pushed to the maintainer with its skip reason (`triage-duties.md`). */
 export const PENDING_ALERT_HOURS = 48;
+/**
+ * The rule file the pending-retry battery pins, spelled in the MODULE BODY so a card editing it derives
+ * `check:pm-close-cards` (`GOVERNED_READ_FLOOR` in `dispatch-gates.data.mjs`; the self-test read is masked).
+ */
+export const TRIAGE_DUTIES_PATH = '.claude/skills/pm-dispatch/references/triage-duties.md';
 const PENDING_TEXT_CHARS = 200;
 
 export const CLOSED_AS_SHAPE = `${CLOSED_AS_KEY} CLASS · ${REOPEN_WHEN_KEY} OBSERVABLE CONDITION`;
@@ -3016,6 +3014,7 @@ export async function selfTest() {
     } catch {
       duties = '';
     }
+    t('TRIAGE_DUTIES_PATH names the file this battery reads', new URL(TRIAGE_DUTIES_PATH, new URL('../../', import.meta.url)).href, new URL('../../.claude/skills/pm-dispatch/references/triage-duties.md', import.meta.url).href);
     t('the rule line is in triage-duties.md: the seat post named, the retry each round, the 48h push', ['`--pending-post`', '`close-cards.mjs --retry-pending`', `逾 ${PENDING_ALERT_HOURS}h`].filter((ph) => !duties.includes(ph)), []);
   }
 
