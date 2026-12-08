@@ -83,7 +83,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 // An authoring-capable AI agent IS deployed in every case, so no case here
 // is shaped by the unrelated cloud#816 agent-availability gate. With it served,
 // Home draws neither "Build with AI" nor "Build an app" (objectstack#37227):
-// the builder chip the gate withholds is "Start with a template".
+// the builder chip the gate withholds is "Install from Marketplace".
 vi.mock('@object-ui/plugin-chatbot/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-chatbot/core')>()),
   useAgents: () => ({ agents: [{ name: 'build' }] }),
@@ -279,7 +279,7 @@ describe('HomePage authoring-CTA capability gate (objectstack#8270)', () => {
       renderHome(eePayload(OWNER_CAPS));
 
       expect(screen.queryByTestId('home-build-app')).toBeNull();
-      expect(screen.getByTestId('home-start-template')).toBeDisabled();
+      expect(screen.getByTestId('home-install-marketplace')).toBeDisabled();
       // The reason is reachable from each withheld chip — its tooltip wrapper
       // and an `aria-describedby` on the button (objectui#12601, the
       // objectui#12303 pattern) — and is not English text baked into the
@@ -287,14 +287,14 @@ describe('HomePage authoring-CTA capability gate (objectstack#8270)', () => {
       // `HomePage.greetingAndApps-12601.test.tsx`.
       const reason = screen.getByTestId('home-authoring-gate-reason');
       expect(reason).toHaveTextContent('«home.build.noCapability»');
-      expect(screen.getByTestId('home-start-template')).toHaveAttribute('aria-describedby', reason.id);
+      expect(screen.getByTestId('home-install-marketplace')).toHaveAttribute('aria-describedby', reason.id);
     });
 
     it('does not navigate into the dead end when the withheld CTA is clicked', async () => {
       const user = userEvent.setup();
       renderHome(eePayload(OWNER_CAPS));
 
-      await user.click(screen.getByTestId('home-start-template'));
+      await user.click(screen.getByTestId('home-install-marketplace'));
 
       // The marketplace is where a template is installed; reaching it was the
       // whole defect. A disabled button must not merely look inert.
@@ -302,7 +302,7 @@ describe('HomePage authoring-CTA capability gate (objectstack#8270)', () => {
     });
 
     it('withholds the marketplace shortcut too — it targets the same route', () => {
-      // Gating "Start with a template" while leaving this live would make the
+      // Gating "Install from Marketplace" while leaving this live would make the
       // gate cosmetic: both navigate to /apps/setup/system/marketplace.
       renderHome(eePayload(OWNER_CAPS));
       expect(screen.queryByTestId('browse-marketplace-btn')).toBeNull();
@@ -319,7 +319,7 @@ describe('HomePage authoring-CTA capability gate (objectstack#8270)', () => {
       const user = userEvent.setup();
       renderHome(eePayload([...OWNER_CAPS, 'manage_metadata']));
 
-      const template = screen.getByTestId('home-start-template');
+      const template = screen.getByTestId('home-install-marketplace');
       expect(template).toBeEnabled();
       expect(screen.getByTestId('browse-marketplace-btn')).toBeInTheDocument();
       // The build agent is served and the session may author: before
@@ -346,7 +346,7 @@ describe('HomePage authoring-CTA capability gate (objectstack#8270)', () => {
       // doctrine `useCapabilityGate` states for ADR-0066 gates).
       renderHome(eePayload(undefined));
 
-      expect(screen.getByTestId('home-start-template')).toBeEnabled();
+      expect(screen.getByTestId('home-install-marketplace')).toBeEnabled();
       expect(screen.queryByTestId('home-authoring-gate-reason')).toBeNull();
     });
   });
@@ -361,7 +361,7 @@ describe('HomePage authoring-CTA capability gate (objectstack#8270)', () => {
       // gate exactly like any other reported set that lacks the capability.
       renderHome(eePayload([]));
 
-      expect(screen.getByTestId('home-start-template')).toBeDisabled();
+      expect(screen.getByTestId('home-install-marketplace')).toBeDisabled();
       expect(screen.getByTestId('home-authoring-gate-reason')).toHaveTextContent(
         '«home.build.noCapability»',
       );

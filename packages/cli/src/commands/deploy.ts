@@ -139,7 +139,7 @@ import { fetchEnvironmentOrigin, waitUntilServed, wakeEnvironment, type ServedVe
 import { activeRuntimeTarget } from '../utils/runtime-target.js';
 import type { RuntimeTarget } from '../utils/cloud-config.js';
 import PackagePublish, { type PublishOutcome } from './package/publish.js';
-import { retryCommandOf, type PublishRefusal, type RetryFlagSpec } from '../utils/publish-confirm-upgrade.js';
+import { retryCommandOf, withFlagsBeforeTail, type PublishRefusal, type RetryFlagSpec } from '../utils/publish-confirm-upgrade.js';
 import PackageInstall, { type PackageInstallOutcome } from './package/install.js';
 
 /** The artifact the build writes and the publish reads — `os build`'s default output. */
@@ -450,7 +450,7 @@ export default class Deploy extends Command {
       return {
         result: 'refused',
         refusal: { status: refusal.status, code: refusal.code, message: refusal.message, details: refusal.details },
-        confirm: refusal.schemaUpgrade ? `${retry} --confirm-upgrade ${refusal.schemaUpgrade.findingSet}` : null,
+        confirm: refusal.schemaUpgrade ? withFlagsBeforeTail(retry, ['--confirm-upgrade', refusal.schemaUpgrade.findingSet]) : null,
         wouldStop: refusal.schemaUpgrade ? refusal.schemaUpgrade.findings : null,
         package: typeof details.manifest_id === 'string'
           ? {

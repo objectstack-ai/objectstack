@@ -21,15 +21,29 @@ import { splitRefusal } from '../utils/refusalLead.js';
  * A refusal that names several reasons (objectstack#36877) is the exception:
  * every reason is shown, as one list, with no "More" — see
  * {@link refusalListItems} for where each line comes from.
+ *
+ * A text the producer MARKED for the person (`userMessage`, the ADR-0112
+ * envelope's user-facing channel) is the other exception (objectstack#40210):
+ * it is shown whole, as written, with no "More". The mark says every sentence
+ * was written for whoever reads the screen, so the sentence after the first is
+ * not debugging prose to fold away: it is the refusal's next step (upgrade a
+ * plan, the address to write to), the one thing the refusal exists to offer.
+ * Folding it hid exactly that step behind a click.
  */
 export function RefusalMessage({
   text,
   lines,
+  marked = false,
   className,
 }: {
   text: string;
   /** The refusal's reasons as the server listed them (`error.details.refusals`). */
   lines?: readonly ActionRefusalLine[];
+  /**
+   * `text` is the producer-marked `userMessage`, verbatim: shown whole, line
+   * breaks kept, never folded behind "More".
+   */
+  marked?: boolean;
   className?: string;
 }) {
   const { t } = useObjectTranslation();
@@ -52,6 +66,11 @@ export function RefusalMessage({
         ))}
       </ul>
     );
+  }
+
+  // Written for the person, every sentence of it: nothing to disclose.
+  if (marked) {
+    return <span data-testid="refusal-marked" className={cn('min-w-0 whitespace-pre-line', className)}>{text.trim()}</span>;
   }
 
   // Nothing to disclose: the text alone, with no wrapper, so the caller's box

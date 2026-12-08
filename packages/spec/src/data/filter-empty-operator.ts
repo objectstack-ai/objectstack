@@ -22,7 +22,7 @@
  * ## Why this is its own module
  *
  * It reads the value contract's sets (`STRING_VALUE_TYPES`,
- * `isMultiValueField` in `./field-value.zod.ts`) rather than keeping a list of
+ * `isMultiValueField` in `./field-value-types.ts`) rather than keeping a list of
  * its own, so it must import them — and `filter.zod.ts` is deliberately not
  * the module that does: the two meet in the `field.zod` import cycle, where a
  * module-scope read of a set is not safe under `OS_EAGER_SCHEMAS=1`, and

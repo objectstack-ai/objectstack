@@ -295,6 +295,7 @@ export function ToolPhaseSummary({
   streaming,
   phaseTools,
   summaryTools,
+  narration,
   translateToolTitle,
   labels,
 }: {
@@ -304,6 +305,8 @@ export function ToolPhaseSummary({
   phaseTools: ChatbotEnhancedToolInvocation[];
   /** The tools the summary strip shows — the expanded rows. */
   summaryTools: ChatbotEnhancedToolInvocation[];
+  /** What the agent said before its tool calls, above the expanded rows. */
+  narration?: string[];
   translateToolTitle?: ToolTitleTranslator;
   labels: ToolActivitySummaryLabels;
 }) {
@@ -379,6 +382,15 @@ export function ToolPhaseSummary({
       </div>
       {expanded && groups.length > 0 ? (
         <div className="mt-1" data-testid="tool-phase-steps-expanded">
+          {narration?.map((note, i) => (
+            <p
+              key={i}
+              className="mb-1 whitespace-pre-wrap break-words border-l border-border/70 pl-3 text-xs text-muted-foreground"
+              data-testid="tool-phase-narration"
+            >
+              {note}
+            </p>
+          ))}
           <ToolActivitySummary groups={groups} labels={labels} />
         </div>
       ) : null}
