@@ -352,5 +352,14 @@ describe('a new flow is born switched off, as the bar promises (objectui#11779)'
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     expect(toggle).toHaveTextContent(en('engine.studio.auto.disabled'));
     expect(screen.getByText(en('engine.studio.auto.defaultOff'))).toBeInTheDocument();
+    expect(toggle.getAttribute('title')).toContain(en('engine.studio.auto.defaultOff'));
+
+    // objectstack#40036 — switched on, the header no longer says "Off by default".
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true'), { timeout: 8000 });
+    const on = screen.getByRole('switch');
+    expect(on).toHaveTextContent(en('engine.studio.auto.enabled'));
+    expect(screen.queryByText(en('engine.studio.auto.defaultOff'))).toBeNull();
+    expect(on.getAttribute('title')).toBe(en('engine.studio.auto.disableTitle'));
   });
 });
