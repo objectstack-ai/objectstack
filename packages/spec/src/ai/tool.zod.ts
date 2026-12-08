@@ -11,6 +11,12 @@ import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
+import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
+import {
+  MCP_DOOR_TOOL_NAMES,
+  PLATFORM_PROVIDED_TOOL_NAMES,
+  PLATFORM_TOOL_FAMILY_PREFIXES,
+} from '../system/constants/platform-tool-names';
 
 /*
  * REMOVED — `ToolCategorySchema` / `ToolCategory` (#3896 audit close-out).
@@ -58,6 +64,15 @@ const TOOL_RETIRED_KEY_GUIDANCE: Record<string, string> = {
     '`tool.builtIn` was removed in @objectstack/spec 17.0.0 (audit close-out) — no ' +
     'runtime branches on it; it never affected registration, selection or execution. Delete ' +
     'the key.',
+  // [ADR-0109 amendment, "Policy fields"; ADR-0049] Not a removed key but one
+  // that has not joined yet: `effect` joins `ToolSchema` with the tool-record
+  // door that reads it, never before, so until then the strict parse refuses
+  // it here with the reason rather than with the generic retired-key line.
+  effect:
+    '`tool.effect` is not part of the tool record yet: a policy key joins the schema together ' +
+    'with the code that enforces it, and no tool record runs in this release, so nothing would ' +
+    'read it. Delete the key. To have an action\'s AI calls confirmed by a person, set that ' +
+    'action\'s own `ai.requiresConfirmation: true`.',
   // TENSE FOLLOWS ENFORCEMENT — and it is promoted here (#17487), because the
   // trigger the old note named has arrived. The door that performs the refusal
   // landed with #15942: `actionConfirmationRefusal`, called pre-dispatch by
@@ -160,6 +175,191 @@ const TOOL_STRICT_HISTORY =
   + 'still registered and still reached the LLM tool set, minus whatever the key was meant '
   + 'to do (the silent-strip class).';
 
+// ==========================================
+// Binding (ADR-0109 amendment, "The `binding` shape")
+// ==========================================
+
+/**
+ * The one value of the current-user reference, `{ context: 'current_user' }`
+ * (ADR-0109 amendment, "Not decided by this amendment" point 2, which gives
+ * the key to the schema card): the caller the turn runs as, ADR-0068's
+ * `current_user`. An object and never a string, so no string constant can be
+ * read as it.
+ */
+export const TOOL_BINDING_CONTEXT_VALUES = ['current_user'] as const;
+
+const SCALAR_CONSTANT_RULE =
+  'a value of `binding.input` is a scalar constant (a string, number, boolean or null), '
+  + "`{ param: 'NAME' }` naming one of the record's own `parameters`, or `{ context: 'current_user' }` "
+  + 'for the caller the turn runs as. An object or array constant has no spelling: write the fixed '
+  + 'structure inside a flow and bind the flow.';
+
+/**
+ * A value of `binding.input`: exactly one of three things (ADR-0109 amendment,
+ * "The `binding` shape"). A constant is a scalar; an object or array is one of
+ * the two reference forms or it is refused (point 16), so no constant can be
+ * read as a reference.
+ */
+export const ToolBindingInputValueSchema = lazySchema(() => z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+  z.object({
+    param: z.string().min(1).describe('The name of one of the record\'s own `parameters`: the value the model supplied for it'),
+  }).strict(),
+  z.object({
+    context: z.enum(TOOL_BINDING_CONTEXT_VALUES).describe('`current_user`: the caller the turn runs as (ADR-0068 `current_user`)'),
+  }).strict(),
+], { error: () => `Invalid binding input value: ${SCALAR_CONSTANT_RULE}` })
+  .describe('Where one input of the target comes from: a scalar constant, { param: NAME }, or { context: "current_user" }'));
+
+const ToolBindingInputSchema = lazySchema(() => z
+  .record(z.string().min(1), ToolBindingInputValueSchema)
+  .describe('Inputs of the target, each mapped to its source. Holds no expression, template or condition: a mapping that needs one binds a flow'));
+
+/**
+ * `{ type: 'action', objectName?, name, input? }` — an action the record's own
+ * package declares (A8): `objectName` with `name` for an object-bound action
+ * (the action whose shorthand tool is `action_OBJECT__ACTION`), `name` alone
+ * for a top-level one. Absent `objectName` means a top-level action and
+ * nothing else; a binding is never resolved because one action happens to bear
+ * the name.
+ */
+export const ToolActionBindingSchema = lazySchema(() => z.object({
+  type: z.literal('action'),
+  objectName: z.string().regex(/^[a-z_][a-z0-9_]*$/).optional()
+    .describe('The object the action belongs to; omit for a top-level action only (never inferred from a unique name)'),
+  name: SnakeCaseIdentifierSchema.describe('The action\'s machine name'),
+  input: ToolBindingInputSchema.optional(),
+}).strict().describe('Bind to an action of the record\'s own package'));
+
+/** `{ type: 'flow', name, input? }` — a flow the record's own package declares. */
+export const ToolFlowBindingSchema = lazySchema(() => z.object({
+  type: z.literal('flow'),
+  name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE })
+    .describe('The flow\'s machine name'),
+  input: ToolBindingInputSchema.optional(),
+}).strict().describe('Bind to a flow of the record\'s own package'));
+
+const BINDING_FORMS =
+  "`binding: { type: 'action', objectName: 'OBJECT', name: 'ACTION' }` (omit `objectName` for a "
+  + "top-level action) or `binding: { type: 'flow', name: 'FLOW' }`";
+
+/**
+ * The executable a tool record runs (ADR-0109 amendment A4, A8). A binding
+ * points; it does not run: the target keeps its own door, authorization and
+ * audit. The `connector` form is not part of this release.
+ */
+export const ToolBindingSchema = lazySchema(() => z.discriminatedUnion('type', [
+  ToolActionBindingSchema,
+  ToolFlowBindingSchema,
+], {
+  error: (issue) => (issue.code === 'invalid_union'
+    ? `A tool record's \`binding.type\` is 'action' or 'flow': write ${BINDING_FORMS}.`
+    : undefined),
+}).describe('[PLANNED — no tool record runs yet] The action or flow this tool runs: { type: "action", objectName?, name, input? } or { type: "flow", name, input? }. Required on every authored tool record.'));
+
+export type ToolBinding = z.input<typeof ToolBindingSchema>;
+
+/**
+ * A4's ruled prescription for a record with no binding, "delete it or add
+ * `binding`". The ids stay out of the string (`check:doc-authoring`).
+ */
+const BINDINGLESS_TOOL_PRESCRIPTION =
+  'A tool record needs a `binding`: the action or flow it runs. Add '
+  + `${BINDING_FORMS}, naming an action or flow of the record's own package — or delete the record. `
+  + 'A record without a binding never ran: no executor loads a tool record that names no target.';
+
+/**
+ * Whether a record is the platform's own: a record the metadata service's
+ * platform registration stamped (`_provenance: 'platform'`, set only by
+ * `register(…, { origin: 'platform' })` and refused or stripped at every
+ * other door). The boot mirror of the platform's own tools is such a record,
+ * so it stands outside the authored-record rules below by provenance (A4).
+ */
+function isPlatformToolRecord(record: { _provenance?: unknown }): boolean {
+  return record._provenance === 'platform';
+}
+
+/** The reserved-name reason for `name`, or `undefined` when the name is the author's to take. */
+function reservedToolNameReason(name: string): string | undefined {
+  if (PLATFORM_PROVIDED_TOOL_NAMES.has(name)) return 'is the name of a tool the platform registers';
+  if (MCP_DOOR_TOOL_NAMES.includes(name)) return 'is the name of a tool the MCP door registers';
+  const prefix = PLATFORM_TOOL_FAMILY_PREFIXES.find((p) => name.startsWith(p));
+  if (prefix !== undefined) return `starts with \`${prefix}\`, the prefix of the tools the platform materialises from actions`;
+  return undefined;
+}
+
+/**
+ * The cross-key rules of an authored tool record (ADR-0109 amendment A4, A8,
+ * "The `binding` shape", "Not decided by this amendment" point 1).
+ */
+function refineToolRecord(
+  record: {
+    name: string;
+    objectName?: string;
+    parameters: Record<string, unknown>;
+    binding?: ToolBinding;
+    _provenance?: unknown;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const platform = isPlatformToolRecord(record);
+  const binding = record.binding;
+
+  if (binding === undefined) {
+    if (!platform) ctx.addIssue({ code: 'custom', path: ['binding'], message: BINDINGLESS_TOOL_PRESCRIPTION });
+  }
+
+  if (!platform) {
+    const reason = reservedToolNameReason(record.name);
+    if (reason !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['name'],
+        message:
+          `Tool record name '${record.name}' ${reason}: a record under it would answer in that tool's place. `
+          + 'Choose a name of your own.',
+      });
+    }
+  }
+
+  // Point 1: the record-level `objectName` is never a second place to write the
+  // target's object. On an `action` binding it must say what the binding says.
+  if (record.objectName !== undefined && binding?.type === 'action' && binding.objectName !== record.objectName) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['objectName'],
+      message:
+        `\`objectName\` is '${record.objectName}' but \`binding.objectName\` is `
+        + `${binding.objectName === undefined ? 'absent, which binds a top-level action' : `'${binding.objectName}'`}: `
+        + 'the binding names the target, and the record-level key only labels the tool. Write '
+        + `\`binding.objectName: '${record.objectName}'\`, or remove the record-level \`objectName\`.`,
+    });
+  }
+
+  // `{ param: NAME }` names one of the record's own parameters.
+  if (binding?.input !== undefined) {
+    const properties = record.parameters.properties;
+    const declared = properties !== null && typeof properties === 'object' && !Array.isArray(properties)
+      ? Object.keys(properties)
+      : [];
+    for (const [key, value] of Object.entries(binding.input)) {
+      if (value === null || typeof value !== 'object' || !('param' in value)) continue;
+      if (declared.includes(value.param)) continue;
+      ctx.addIssue({
+        code: 'custom',
+        path: ['binding', 'input', key, 'param'],
+        message:
+          `\`binding.input.${key}\` maps the parameter '${value.param}', which \`parameters.properties\` does not declare `
+          + `(${declared.length === 0 ? 'it declares none' : `it declares ${declared.map((p) => `'${p}'`).join(', ')}`}). `
+          + 'Declare the parameter, or map a declared one.',
+      });
+    }
+  }
+}
+
 /**
  * Tool Schema
  *
@@ -185,9 +385,29 @@ const TOOL_STRICT_HISTORY =
  *     },
  *     required: ['subject'],
  *   },
- *   objectName: 'support_case',
+ *   binding: {
+ *     type: 'action',
+ *     objectName: 'support_case',
+ *     name: 'open_case',
+ *     input: { subject: { param: 'subject' }, origin: 'ai' },
+ *   },
  * });
  * ```
+ *
+ * ## `binding` is required on an authored record (ADR-0109 amendment A4)
+ *
+ * A record names the action or flow it runs, and a record without one is
+ * refused at parse with the ruled prescription. The platform's own records —
+ * the boot mirror of the tools the platform registers, stamped
+ * `_provenance: 'platform'` by the metadata service's platform registration —
+ * stand outside that rule and the reserved-name rule by provenance. No tool
+ * record runs yet: the tool-record door that resolves a binding is the next
+ * card of ADR-0109's M2, and until it ships the describe text below keeps
+ * saying so (A1, "Docs follow the runtime").
+ *
+ * `effect` and `requiresConfirmation` are absent (ADR-0049: a policy key ships
+ * with the code that reads it, "Policy fields" in the amendment, point 12):
+ * the strict parse refuses each until the door that enforces it lands.
  */
 export const ToolSchema = lazySchema(() => strictObject({
   surface: 'the tool definition',
@@ -222,10 +442,22 @@ export const ToolSchema = lazySchema(() => strictObject({
   outputSchema: z.record(z.string(), z.unknown()).optional().describe('[EXPERIMENTAL — not enforced] JSON Schema for tool output; nothing reads it on a tool record — declare it as `ai.outputSchema` on the action, where the cloud AI runtime validates the action result against it.'),
 
   /**
-   * Associated object name (when the tool operates on a specific data object).
+   * Associated object name, shown with the tool (Studio's tool preview renders
+   * it). Display only: the target's object is `binding.objectName` (A8), and
+   * on an `action` binding the two must agree, so this key is never a second
+   * place to write the object ("Not decided by this amendment" point 1).
    * @example 'support_case'
    */
-  objectName: z.string().regex(/^[a-z_][a-z0-9_]*$/).optional().describe('Target object name (snake_case)'),
+  objectName: z.string().regex(/^[a-z_][a-z0-9_]*$/).optional().describe('Object this tool is shown against (snake_case; display only). On an action binding it must equal binding.objectName, which is what names the target.'),
+
+  /**
+   * The action or flow the tool runs (ADR-0109 amendment A4, A8). Required on
+   * an authored record: the parse refuses a record without one
+   * ({@link refineToolRecord}). Optional in the shape only because the
+   * platform's own boot-mirror records carry none and stand outside the rule
+   * by provenance.
+   */
+  binding: ToolBindingSchema.optional(),
 
   // `category`, `permissions`, `active` and `builtIn` were REMOVED by the
   // 2026-07 #3896 security-audit close-out — all four were authorable and
@@ -253,7 +485,7 @@ export const ToolSchema = lazySchema(() => strictObject({
   // ADR-0010 — runtime protection envelope (internal — set by loader).
   ...MetadataProtectionFields,
 
-}).describe('AI tool definition. [READ-ONLY PROJECTION — not an execution entry point] Authoring a tool as metadata does NOT make it runnable: this schema has no `implementation`/`handler` field and no framework executor loads a metadata-authored tool. The runtime executes a separately-registered `AIToolDefinition` (cloud `@objectstack/service-ai`); tool metadata is a one-way projection for App Studio/discovery. Do not expect a hand-authored tool to run in the open edition.'));
+}).superRefine(refineToolRecord).describe('AI tool definition. [READ-ONLY PROJECTION — not an execution entry point] Authoring a tool as metadata does NOT make it runnable: this schema has no `implementation`/`handler` field and no framework executor loads a metadata-authored tool. The runtime executes a separately-registered `AIToolDefinition` (cloud `@objectstack/service-ai`); tool metadata is a one-way projection for App Studio/discovery. Do not expect a hand-authored tool to run in the open edition. Every authored record names the action or flow it will run in `binding` (required); nothing resolves a binding yet.'));
 
 export type Tool = z.input<typeof ToolSchema>;
 
