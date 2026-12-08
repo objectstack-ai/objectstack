@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from './useAuth.js';
 import type { AuthPublicConfig } from './types.js';
 
@@ -72,13 +72,19 @@ export function fillPasswordLengthRule(label: string, rule: PasswordLengthRule):
 }
 
 /**
- * The rule the server serves, read once through `getAuthConfig()` (the
- * client caches the config). `settled` is false until the read answers or
+ * The rule the server serves, read once per mount through `getAuthConfig()`
+ * (the client caches the config). `settled` is false until the read answers or
  * fails; until then, and after a failed read, `rule` is the fallback, so a
- * form can check a password at any moment and draws its hint once `settled`.
+ * form can check a password at any moment.
+ *
+ * The read keys on the mount, never on `getAuthConfig`'s identity: outside an
+ * `AuthProvider` `useAuth()` answers a fresh object on every render, and a
+ * callback's identity is no promise either (ui/AGENTS.md #10).
  */
 export function usePasswordLengthRule(): { rule: PasswordLengthRule; settled: boolean } {
   const { getAuthConfig } = useAuth();
+  const readConfig = useRef(getAuthConfig);
+  readConfig.current = getAuthConfig;
   const [state, setState] = useState<{ rule: PasswordLengthRule; settled: boolean }>({
     rule: readPasswordLengthRule(null),
     settled: false,
@@ -86,7 +92,7 @@ export function usePasswordLengthRule(): { rule: PasswordLengthRule; settled: bo
   useEffect(() => {
     let cancelled = false;
     Promise.resolve()
-      .then(() => getAuthConfig())
+      .then(() => readConfig.current())
       .then((config) => {
         if (!cancelled) setState({ rule: readPasswordLengthRule(config), settled: true });
       })
@@ -96,6 +102,6 @@ export function usePasswordLengthRule(): { rule: PasswordLengthRule; settled: bo
     return () => {
       cancelled = true;
     };
-  }, [getAuthConfig]);
+  }, []);
   return state;
 }
