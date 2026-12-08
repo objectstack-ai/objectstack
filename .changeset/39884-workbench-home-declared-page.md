@@ -6,7 +6,7 @@
 
 feat(workbench): the workbench home is a served page of registered blocks
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 - `@objectstack/platform-objects/pages` exports `WorkbenchHomePage` (`workbench_home`, `type: 'home'`, `kind: 'full'`): a `header` region with the greeting, ask-AI and apps blocks, and a `main` region with today, recent, start, drafts, activity and connect-assistant, in the default order. Its `label` carries a `pages.workbench_home` entry in every shipped locale.
