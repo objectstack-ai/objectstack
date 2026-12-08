@@ -3389,8 +3389,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "المدخلات التي تقبلها الأداة وشكل مخرجاتها."
       },
       binding: {
-        label: "Binding",
-        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
+        label: "الربط",
+        description: "الإجراء أو التدفق من هذه الحزمة الذي تشغّله الأداة (مطلوب). لا شيء يحلّ الربط بعد، لذا لا يعمل أي سجل أداة."
       }
     },
     fields: {
@@ -3419,8 +3419,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "مخطط المخرجات للتحقق (اختياري)"
       },
       binding: {
-        label: "Binding",
-        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
+        label: "الربط",
+        helpText: "إجراء: {type: \"action\", objectName: \"...\", name: \"...\"} (احذف objectName للإجراء على المستوى الأعلى). تدفق: {type: \"flow\", name: \"...\"}. يربط input الاختياري مدخلًا للهدف بقيمة ثابتة أو {param: \"...\"} أو {context: \"current_user\"}."
       }
     }
   },

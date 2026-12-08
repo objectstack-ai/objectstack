@@ -3389,8 +3389,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "As entradas que a ferramenta aceita e o formato da saída dela."
       },
       binding: {
-        label: "Binding",
-        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
+        label: "Vinculação",
+        description: "A ação ou o fluxo deste pacote que a ferramenta executa (obrigatório). Nada resolve uma vinculação ainda, então nenhum registro de ferramenta é executado."
       }
     },
     fields: {
@@ -3419,8 +3419,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Esquema de saída para validação (opcional)"
       },
       binding: {
-        label: "Binding",
-        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
+        label: "Vinculação",
+        helpText: "Uma ação: {type: \"action\", objectName: \"...\", name: \"...\"} (omita objectName para uma ação de nível superior). Um fluxo: {type: \"flow\", name: \"...\"}. O input opcional mapeia uma entrada do destino para uma constante, {param: \"...\"} ou {context: \"current_user\"}."
       }
     }
   },

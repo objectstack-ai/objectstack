@@ -3389,8 +3389,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Entrées acceptées par l’outil et forme de sa sortie."
       },
       binding: {
-        label: "Binding",
-        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
+        label: "Liaison",
+        description: "L’action ou le flux de ce package que l’outil exécute (obligatoire). Rien ne résout encore une liaison, donc aucun enregistrement d’outil ne s’exécute."
       }
     },
     fields: {
@@ -3419,8 +3419,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Schéma de sortie pour la validation (facultatif)"
       },
       binding: {
-        label: "Binding",
-        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
+        label: "Liaison",
+        helpText: "Une action : {type: \"action\", objectName: \"...\", name: \"...\"} (omettez objectName pour une action de premier niveau). Un flux : {type: \"flow\", name: \"...\"}. L’input facultatif associe une entrée de la cible à une constante, {param: \"...\"} ou {context: \"current_user\"}."
       }
     }
   },

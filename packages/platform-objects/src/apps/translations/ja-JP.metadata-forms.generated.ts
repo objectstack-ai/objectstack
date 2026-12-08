@@ -3389,8 +3389,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "ツールが受け取る入力と出力の形状。"
       },
       binding: {
-        label: "Binding",
-        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
+        label: "バインド",
+        description: "ツールが実行する、このパッケージのアクションまたはフロー（必須）。現時点ではバインドを解決する仕組みがないため、ツールレコードは実行されません。"
       }
     },
     fields: {
@@ -3419,8 +3419,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "検証用出力スキーマ（任意）"
       },
       binding: {
-        label: "Binding",
-        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
+        label: "バインド",
+        helpText: "アクション: {type: \"action\", objectName: \"...\", name: \"...\"}（トップレベルのアクションでは objectName を省略）。フロー: {type: \"flow\", name: \"...\"}。任意の input は、対象の入力を定数、{param: \"...\"} または {context: \"current_user\"} に対応付けます。"
       }
     }
   },

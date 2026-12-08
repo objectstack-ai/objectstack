@@ -3389,8 +3389,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         description: "工具接收的輸入與輸出形態"
       },
       binding: {
-        label: "Binding",
-        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
+        label: "綁定",
+        description: "工具執行的本套件操作或流程（必填）。目前還沒有任何機制解析綁定，因此工具記錄不會執行。"
       }
     },
     fields: {
@@ -3419,8 +3419,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "用於驗證的輸出結構（可選）"
       },
       binding: {
-        label: "Binding",
-        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
+        label: "綁定",
+        helpText: "操作：{type: \"action\", objectName: \"...\", name: \"...\"}（頂層操作省略 objectName）。流程：{type: \"flow\", name: \"...\"}。選填的 input 將目標輸入對應為常數、{param: \"...\"} 或 {context: \"current_user\"}。"
       }
     }
   },

@@ -3389,8 +3389,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Входные данные, которые принимает инструмент, и форма его вывода."
       },
       binding: {
-        label: "Binding",
-        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
+        label: "Привязка",
+        description: "Действие или поток этого пакета, который выполняет инструмент (обязательно). Пока привязки ничем не разрешаются, поэтому ни одна запись инструмента не выполняется."
       }
     },
     fields: {
@@ -3419,8 +3419,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Схема вывода для проверки (необязательно)"
       },
       binding: {
-        label: "Binding",
-        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
+        label: "Привязка",
+        helpText: "Действие: {type: \"action\", objectName: \"...\", name: \"...\"} (для действия верхнего уровня objectName не указывайте). Поток: {type: \"flow\", name: \"...\"}. Необязательный input сопоставляет вход цели с константой, {param: \"...\"} или {context: \"current_user\"}."
       }
     }
   },

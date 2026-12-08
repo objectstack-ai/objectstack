@@ -18,10 +18,6 @@
  */
 
 export const zhCNGeneratedSourceHashes: Readonly<Record<string, string>> = {
-  "metadataForms.tool.fields.binding.helpText": "d3ab636be4e77a8d",
-  "metadataForms.tool.fields.binding.label": "281a9885b8b8d344",
-  "metadataForms.tool.sections.binding.description": "2df53c8779450957",
-  "metadataForms.tool.sections.binding.label": "281a9885b8b8d344",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_email_template.fields.id.label": "00b0385c9c152888",
   "objects.sys_exchange_rate.fields.id.label": "00b0385c9c152888",
