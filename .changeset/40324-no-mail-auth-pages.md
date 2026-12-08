@@ -1,12 +1,12 @@
 ---
-'@object-ui/auth': minor
-'@object-ui/i18n': minor
+'@object-ui/auth': patch
+'@object-ui/i18n': patch
 '@object-ui/console': patch
 ---
 
 fix(console): on a deployment that sends no mail, the verify-email page no longer says a mail was sent, and the forgot-password page tells the administrator how to reset their own password
 
-Clause-②: yes
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Who sees it: anyone signing up, signing in or resetting a password on a deployment with no mail transport (the server reports `features.emailDelivery: false` on `/auth/config`).
