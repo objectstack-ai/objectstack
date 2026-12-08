@@ -2125,8 +2125,9 @@ export const CEILINGS = new Map([
   // member, with no stand-in; transferring a row only those give the holder needs `allowTransfer`;
   // the holder's other updates still get the stand-in. Standing ruling, verbatim and untranslated:
   // 「A:先削重复,余额按实测提高」 (record 6513306068). Nothing else was paid down: the replaced
-  // parenthetical (41 bytes) is the only text removed, and no other sentence in the file
-  // restates this teaching (the word tightening this paragraph allowed is the row above's).
+  // parenthetical (40 bytes, 41 with its leading space) is the only text removed, and no other
+  // sentence in the file restates this teaching (the word tightening this paragraph allowed is the
+  // row above's).
   // 21383 -> 21496 bytes -> 5374 tokens, zero headroom before, ceiling +28 over 5346, the measured
   // remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21496 / 4)

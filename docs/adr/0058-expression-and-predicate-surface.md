@@ -664,10 +664,10 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 >   as the first bullet above says of a row record access admitted. A declared `check` still bounds every
 >   row written.
 > - **The holder's other rows keep the stand-in that carries the owner term.** Any other update by that
->   holder (a row they own, or one only the policy admits) is checked as the second bullet above says:
->   with no declared `check`, the stored image must match a policy's `using` or remain a row the holder
->   owns or created. A row the holder owns keeps the rule it had, so the boundary that bullet names for a
->   transfer of such a row, and the open question on it
+>   holder (a row they own or created, or one only the policy admits) is checked as the second bullet
+>   above says: with no declared `check`, the stored image must match a policy's `using` or remain a row
+>   the holder owns or created. A row the holder owns keeps the rule it had, so the boundary that bullet
+>   names for a transfer of such a row, and the open question on it
 >   ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)), stay as written.
 > - **An owner or queue change.** On a row only the share or the queue gives the holder, changing its
 >   owner or its queue takes an explicit transfer grant (`allowTransfer`), as for the member. On a row
