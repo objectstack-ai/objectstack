@@ -60,9 +60,25 @@ async function readBack(request: APIRequestContext, object: string, id: string) 
   return (await res.json()).record;
 }
 
+/**
+ * The heading appears only once the whole cold Console boot has finished, so
+ * this wait absorbs a transient CI-runner stall as well as the page's own load.
+ * Its budget is therefore sized to the runner's stall tail (a stall of several
+ * seconds plus a normal boot), never to the page's typical load, and it is the
+ * same 15 s this file's batch wait uses. A slower boot is not what this budget
+ * is for: that shows as a moved median of the first test's duration, not here.
+ *
+ * Historical reading, taken once on 2026-12-08 and re-derived by nothing (the
+ * method and the table are on objectstack#40075): across 1,722 Live E2E UI jobs
+ * of 2026-12-01..08 the old 5 s default missed twice, both in the two jobs with
+ * the largest runner stall of the window (a neighbouring test +8.6 s and +6.4 s
+ * over its median); the first test's median was 2.8 s, unchanged since November.
+ */
+const HEADING_AFTER_GOTO_MS = 15_000;
+
 test.beforeEach(async ({ page }) => {
   await page.goto(PAGE);
-  await expect(page.getByRole('heading', { name: 'New Project + Tasks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New Project + Tasks' })).toBeVisible({ timeout: HEADING_AFTER_GOTO_MS });
 });
 
 test('the status select offers only the state the server admits on create', async ({ page }) => {
