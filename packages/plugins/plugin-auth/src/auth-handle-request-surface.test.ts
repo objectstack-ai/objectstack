@@ -301,7 +301,7 @@ describe('auth.handleRequest — the transport peer reaches the mount-layer chec
   });
 
   it('with trustProxy, refuses a forwarded address outside the ranges and exempts /config', async () => {
-    const { manager } = await compose({ allowedIpRanges: [RANGE], trustProxy: true });
+    const { manager } = await compose({ allowedIpRanges: [RANGE], trustProxy: { networks: [`${PROXY_HOP}/32`] } });
     const forwardedFrom = (address: string, path = '/get-session') =>
       manager.handleRequest(at(path, { headers: { 'x-forwarded-for': address } }), { remoteAddress: PROXY_HOP });
     expect(await verdict(await forwardedFrom(OUTSIDE))).toEqual(REFUSED);

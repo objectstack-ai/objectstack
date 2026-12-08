@@ -253,7 +253,9 @@ describe('trustProxy decides whether a forged header can mint fresh buckets', ()
     }, 30_000);
 
     it('honours X-Forwarded-For once trustProxy IS declared', async () => {
-        const { kernel, baseUrl } = await boot({ rateLimit: { budget: BUDGET, trustProxy: true } });
+        // The test client connects from loopback, so loopback is the declared proxy.
+        const trustProxy = { networks: ['127.0.0.0/8', '::1'] };
+        const { kernel, baseUrl } = await boot({ rateLimit: { budget: BUDGET, trustProxy } });
         try {
             // Declared, each distinct forwarded address is a distinct caller and
             // gets its own budget — the behaviour an operator behind a real
@@ -314,5 +316,11 @@ describe('trustProxy decides whether a forged header can mint fresh buckets', ()
         expect(() => createDispatcherPlugin({
             rateLimit: { budget: BUDGET, trustProxy: { networks: [] } as never },
         })).toThrow(/`networks`/);
+    });
+
+    it('refuses `true` when the plugin is created: `server.trustProxy` names the trusted proxy networks', () => {
+        expect(() => createDispatcherPlugin({
+            rateLimit: { budget: BUDGET, trustProxy: true as never },
+        })).toThrow(/\[server\.trustProxy\].*`networks`/);
     });
 });

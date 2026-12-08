@@ -53,6 +53,8 @@ import type { OrganizationAddressReaderContext } from './client-address-read.js'
 import { readMountDoor } from './request-client-address.js';
 
 const OFFICE = '203.0.113.0/24';
+/** The deployment's declared reverse proxies: the transport peers below (`10.0.0.1`) are inside them. */
+const TRUSTED_PROXIES = { networks: ['10.0.0.0/8'] };
 const ADMIN_CTX = { enforced: true, permissions: ['manage_platform_settings'], userId: 'usr_admin' };
 const authManifest = builtinSettingsManifests.find((m) => m.namespace === 'auth')!;
 
@@ -270,7 +272,7 @@ describe('#30203 a console save that excludes the saving address is refused', ()
   it('judges the address the gate judges: the forwarded one under trustProxy, the peer otherwise', async () => {
     const forwarded = { headers: { 'x-forwarded-for': '198.51.100.7' }, remoteAddress: '10.0.0.1' };
 
-    const trusting = await boot({ plugin: { trustProxy: true } });
+    const trusting = await boot({ plugin: { trustProxy: TRUSTED_PROXIES } });
     const refused = await trusting.save({ allowed_ip_ranges: '10.0.0.0/8' }, forwarded);
     expect(refused.status).toBe(400);
     expect(refused.body.error.details.fields[0].constraint).toEqual({ clientAddress: '198.51.100.7' });
@@ -373,7 +375,7 @@ describe('#30398 the address read serves the address the save check judges', () 
 
   it('trustProxy declared: the read shows the forwarded address the save judges', async () => {
     const forwarded = { headers: { 'x-forwarded-for': '198.51.100.7, 10.0.0.2' }, remoteAddress: '10.0.0.1' };
-    const { shown, judged } = await bothDoors(await boot({ plugin: { trustProxy: true } }), forwarded);
+    const { shown, judged } = await bothDoors(await boot({ plugin: { trustProxy: TRUSTED_PROXIES } }), forwarded);
     expect(shown).toEqual({ clientAddress: '198.51.100.7', trustProxy: true });
     expect(judged).toBe(shown.clientAddress);
   });
@@ -453,7 +455,7 @@ describe("a mount's in-process session read carries the address the D5 gate judg
   it("the peer address, or the forwarded one under trustProxy, the read's own answer", async () => {
     expect(await doorAtTheRead(await boot(), { remoteAddress: '203.0.113.9' })).toEqual({ address: '203.0.113.9' });
     const forwarded = { headers: { 'x-forwarded-for': '198.51.100.7, 10.0.0.2' }, remoteAddress: '10.0.0.1' };
-    expect(await doorAtTheRead(await boot({ plugin: { trustProxy: true } }), forwarded)).toEqual({ address: '198.51.100.7' });
+    expect(await doorAtTheRead(await boot({ plugin: { trustProxy: TRUSTED_PROXIES } }), forwarded)).toEqual({ address: '198.51.100.7' });
   });
 
   it('a forged forwarded header is not believed without trustProxy', async () => {
@@ -476,7 +478,7 @@ describe('the organization administrator reads the address their access-policy s
   it('an organization administrator reads the address the save check judges, the platform route\'s answer', async () => {
     for (const [plugin, transport] of [
       [{}, { remoteAddress: '203.0.113.9' }],
-      [{ trustProxy: true }, { headers: { 'x-forwarded-for': '198.51.100.7, 10.0.0.2' }, remoteAddress: '10.0.0.1' }],
+      [{ trustProxy: TRUSTED_PROXIES }, { headers: { 'x-forwarded-for': '198.51.100.7, 10.0.0.2' }, remoteAddress: '10.0.0.1' }],
       [{}, {}],
     ] as const) {
       const rig = await boot({ plugin });

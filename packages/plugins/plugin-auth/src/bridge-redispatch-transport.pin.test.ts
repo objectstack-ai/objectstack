@@ -26,8 +26,8 @@
 // `AuthPlugin.registerAuthRoutes` mounted on a real Hono app in front of a real
 // `AuthManager` on the installed better-auth, with the transport peer supplied
 // the way `@hono/node-server` supplies it, as the Node request on
-// `c.env.incoming`. Two deployments: one declaring no trusted proxy, one
-// declaring `trustProxy`. Every request also carries the platform-owned header
+// `c.env.incoming`. Three deployments: one declaring no trusted proxy, and one
+// per header the trusted-network form of `trustProxy` can name. Every request also carries the platform-owned header
 // naming another address, set by the caller, and it may decide nothing on either
 // branch. Nothing reaches the network: every re-dispatch below is answered by
 // the vendor's own refusal before any discovery or DNS work, and the IdP app
@@ -42,6 +42,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { Hono } from 'hono';
 import { AuthManager } from './auth-manager';
 import { AuthPlugin } from './auth-plugin';
+import type { TrustedProxyNetworks } from './client-address';
 import { VENDOR_CLIENT_ADDRESS_HEADER } from './client-address-vendor';
 import { SYS_SESSION_REVOKE_ID_PARAM } from './sys-session-revoke';
 import { createMemoryEngine } from './impersonation-bearer-rotation.test';
@@ -96,7 +97,7 @@ interface Stage {
   handed: Handed[];
 }
 
-async function stage(deployment: { trustProxy?: boolean }): Promise<Stage> {
+async function stage(deployment: { trustProxy?: TrustedProxyNetworks }): Promise<Stage> {
   const engine = createMemoryEngine();
   const manager = new AuthManager({
     secret: SECRET,
@@ -270,12 +271,30 @@ const BRIDGES: Bridge[] = [
   },
 ];
 
+/**
+ * A declared trusted proxy, once per header the trusted-network form can name,
+ * with what that proxy forwards.
+ */
+const TRUSTED_DEPLOYMENTS: Array<{ trustProxy: TrustedProxyNetworks; forwarding: Record<string, string> }> = [
+  {
+    trustProxy: { networks: [`${PROXY_HOP}/32`] },
+    forwarding: { 'x-forwarded-for': `${FORWARDED_CLIENT}, ${PROXY_HOP}` },
+  },
+  {
+    trustProxy: { networks: [`${PROXY_HOP}/32`], header: 'x-real-ip' },
+    forwarding: { 'x-real-ip': FORWARDED_CLIENT },
+  },
+];
+
 let untrusted: Stage;
-let trusted: Stage;
+let trusted: Array<{ stage: Stage; forwarding: Record<string, string> }>;
 
 beforeAll(async () => {
   untrusted = await stage({});
-  trusted = await stage({ trustProxy: true });
+  trusted = [];
+  for (const { trustProxy, forwarding } of TRUSTED_DEPLOYMENTS) {
+    trusted.push({ stage: await stage({ trustProxy }), forwarding });
+  }
 });
 
 beforeEach(() => {
@@ -321,11 +340,6 @@ async function through(
 
 /** What a caller sends with no trusted proxy declared: forwarding headers naming another address. */
 const CLAIMED_FORWARDING: Record<string, string> = { 'x-forwarded-for': CLAIMED, 'x-real-ip': CLAIMED };
-/** What a declared trusted proxy forwards, in each of the two spellings the rule reads. */
-const PROXY_FORWARDING: Record<string, string>[] = [
-  { 'x-forwarded-for': `${FORWARDED_CLIENT}, ${PROXY_HOP}` },
-  { 'x-real-ip': FORWARDED_CLIENT },
-];
 
 describe('[#24877] every in-process bridge judges what it re-dispatches on the connection peer when no trusted proxy is declared', () => {
   it('control — a request through the catch-all is judged on its connection peer', async () => {
@@ -349,9 +363,9 @@ describe('[#24877] every in-process bridge judges what it re-dispatches on the c
 
 describe('[#24877] every in-process bridge judges what it re-dispatches on the forwarded client address when a trusted proxy is declared', () => {
   it('control — a request through the catch-all is judged on the forwarded client address', async () => {
-    for (const forwarding of PROXY_FORWARDING) {
-      const handed = await through(trusted, 'GET /get-session', PROXY_HOP, forwarding, {
-        bearer: trusted.memberBearer,
+    for (const { stage: s, forwarding } of trusted) {
+      const handed = await through(s, 'GET /get-session', PROXY_HOP, forwarding, {
+        bearer: s.memberBearer,
       });
       expect(handed.map((h) => h.path), JSON.stringify(forwarding)).toEqual([`${BASE}/get-session`]);
       expect(handed.map((h) => h.address), JSON.stringify(forwarding)).toEqual([FORWARDED_CLIENT]);
@@ -360,8 +374,8 @@ describe('[#24877] every in-process bridge judges what it re-dispatches on the f
 
   for (const bridge of BRIDGES) {
     it(`a request through ${bridge.route} is judged on the forwarded client address when a trusted proxy is declared`, async () => {
-      for (const forwarding of PROXY_FORWARDING) {
-        const handed = await through(trusted, bridge.route, PROXY_HOP, forwarding, await bridge.request(trusted));
+      for (const { stage: s, forwarding } of trusted) {
+        const handed = await through(s, bridge.route, PROXY_HOP, forwarding, await bridge.request(s));
         expect(handed.map((h) => h.path), `the bridge re-dispatched to its vendor route (${JSON.stringify(forwarding)})`).toContain(
           `${BASE}${bridge.inner}`,
         );

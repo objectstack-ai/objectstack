@@ -1,11 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // ADR-0069 D5/D7 — `objectstack serve` hands the stack's `server.trustProxy`,
-// as authored and in either form (`true` or the trusted-network form), to both
-// consumers of the client-address rule it composes: `AuthPlugin` (the IP
-// allow-list, the login audit, the vendored library's limiter) and the
-// dispatcher's inbound rate limiter. Each reads the value with the rule's own
-// `readTrustProxy` (`@objectstack/plugin-auth/client-address`). A reader here
+// as authored, to both consumers of the client-address rule it composes:
+// `AuthPlugin` (the IP allow-list, the login audit, the vendored library's
+// limiter) and the dispatcher's inbound rate limiter. Each reads the value with
+// the rule's own `readTrustProxy` (`@objectstack/plugin-auth/client-address`),
+// which refuses the bare `true` and a malformed form at boot. A reader here
 // that narrows the value to a boolean drops the trusted-network form on the
 // floor, and the consumer then trusts no proxy at all.
 //

@@ -73,7 +73,7 @@ describe('resolveRateLimitKey — Q3=C, principal first, IP only as a fallback',
             principalId: 'usr_1',
             remoteAddress: '10.0.0.5',
             headers: { 'x-forwarded-for': '9.9.9.9' },
-            trustProxy: true,
+            trustProxy: { networks: ['10.0.0.0/8'] },
         })).toEqual({ key: 'principal:usr_1', kind: 'principal' });
     });
 
@@ -104,15 +104,8 @@ describe('resolveRateLimitKey — Q3=C, principal first, IP only as a fallback',
         expect(resolveRateLimitKey({
             remoteAddress: '10.0.0.5',
             headers: { 'x-forwarded-for': '203.0.113.9' },
-            trustProxy: true,
+            trustProxy: { networks: ['10.0.0.0/8'] },
         })).toEqual({ key: 'ip:203.0.113.9', kind: 'ip' });
-    });
-
-    it('takes the LEFTMOST forwarded entry — the original client, not the last hop', () => {
-        expect(resolveRateLimitKey({
-            headers: { 'x-forwarded-for': '203.0.113.9, 70.41.3.18, 150.172.238.178' },
-            trustProxy: true,
-        }).key).toBe('ip:203.0.113.9');
     });
 
     it('under the trusted-network form, keys by the first entry from the right outside the declared proxies', () => {
@@ -130,9 +123,12 @@ describe('resolveRateLimitKey — Q3=C, principal first, IP only as a fallback',
         }).key).toBe('ip:203.0.113.20');
     });
 
-    it('accepts X-Real-IP as the fallback forwarded header', () => {
-        expect(resolveRateLimitKey({ headers: { 'x-real-ip': '198.51.100.7' }, trustProxy: true }).key)
-            .toBe('ip:198.51.100.7');
+    it('reads X-Real-IP when the trusted-network form names it', () => {
+        expect(resolveRateLimitKey({
+            remoteAddress: '10.0.0.5',
+            headers: { 'x-real-ip': '198.51.100.7' },
+            trustProxy: { networks: ['10.0.0.0/8'], header: 'x-real-ip' },
+        }).key).toBe('ip:198.51.100.7');
     });
 
     it('over-throttles rather than failing open when nothing identifies the caller', () => {
@@ -393,9 +389,8 @@ describe('degradation is announced once, with consequence and remedy (ADR-0069 D
     });
 });
 
-describe('createInboundRateLimitMiddleware reads server.trustProxy in either form', () => {
+describe('createInboundRateLimitMiddleware reads server.trustProxy as the trusted proxy networks', () => {
     const budget = { enabled: true, maxRequests: 10, windowMs: 10_000 };
-    const WARNED = Symbol.for('@objectstack/plugin-auth/client-address:legacy-trust-proxy-warned');
 
     it('keys by the entry the declared proxy appended under the trusted-network form', async () => {
         const { store } = memoryStore();
@@ -441,25 +436,11 @@ describe('createInboundRateLimitMiddleware reads server.trustProxy in either for
         })).toThrow(/"proxy\.internal"/);
     });
 
-    it('under `true`, warns once through its logger when a multi-entry X-Forwarded-For arrives', async () => {
-        delete (globalThis as unknown as Record<symbol, unknown>)[WARNED];
-        const { store } = memoryStore();
-        const warn = vi.fn();
-        const middleware = createInboundRateLimitMiddleware({
+    it('refuses `true` when it is built: `server.trustProxy` names the trusted proxy networks', () => {
+        expect(() => createInboundRateLimitMiddleware({
             budget,
             trustProxy: true,
-            resolveCache: async () => store,
-            logger: { warn, info: vi.fn() },
-        })!;
-        for (let i = 0; i < 3; i++) {
-            const exchange = fakeExchange({
-                remoteAddress: '10.0.0.5',
-                headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.7' },
-            });
-            await middleware(exchange.req, exchange.res, exchange.next);
-        }
-        const legacy = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('[server.trustProxy]'));
-        expect(legacy).toHaveLength(1);
-        delete (globalThis as unknown as Record<symbol, unknown>)[WARNED];
+            resolveCache: async () => undefined,
+        })).toThrow(/\[server\.trustProxy\].*`networks`/);
     });
 });

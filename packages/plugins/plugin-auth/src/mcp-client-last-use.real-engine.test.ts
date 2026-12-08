@@ -120,7 +120,8 @@ async function rig(opts: { getAuditSink?: () => unknown; trustProxy?: boolean } 
       dataEngine: engine as never,
       logger,
       ...(opts.getAuditSink ? { getAuditSink: opts.getAuditSink } : {}),
-      ...(opts.trustProxy ? { trustProxy: true } : {}),
+      // Declared, the trusted proxy is the transport peer the cases below connect from.
+      ...(opts.trustProxy ? { trustProxy: { networks: ['203.0.113.7/32'] } } : {}),
     } as never);
   const manager = makeManager();
   const api: any = await manager.getApi();

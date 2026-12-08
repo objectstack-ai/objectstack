@@ -55,7 +55,7 @@ interface Observed {
   lastLoginIp: unknown;
 }
 
-async function serve(deployment: { trustProxy?: boolean }) {
+async function serve(deployment: { trustProxy?: { networks: string[] } }) {
   const engine = createMemoryEngine();
   const events: Array<{ action: string; ipAddress?: string }> = [];
   const manager = new AuthManager({
@@ -149,7 +149,7 @@ describe('a sign-in stores its client address in RFC 5952 text, the same on ever
   });
 
   it('a forwarded full-form IPv6 client address is stored compressed, on the session, both audit rows and last_login_ip', async () => {
-    const d = await serve({ trustProxy: true });
+    const d = await serve({ trustProxy: { networks: ['10.0.0.0/8'] } });
 
     const seen = await d.observe('10.0.0.2', {
       'x-forwarded-for': '2001:0DB8:0000:0000:0000:0000:0000:0001, 10.0.0.2',

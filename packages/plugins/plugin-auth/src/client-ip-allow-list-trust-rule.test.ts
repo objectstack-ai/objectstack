@@ -77,7 +77,7 @@ async function verdict(res: Response): Promise<{ status: number; code?: string }
 
 interface Deployment {
   allowedIpRanges?: string[];
-  trustProxy?: boolean | { networks: string[]; header?: 'x-forwarded-for' | 'x-real-ip' };
+  trustProxy?: { networks: string[]; header?: 'x-forwarded-for' | 'x-real-ip' };
 }
 
 /** The trusted-network form, naming the proxy network {@link PROXY_HOP} sits in. */
@@ -157,7 +157,7 @@ afterEach(() => {
 
 describe('ADR-0069 D5 — the allow-list judges the client address the server established', () => {
   it('behind a declared trusted proxy, the allow-list judges the forwarded client address', async () => {
-    const { probe } = await serve({ allowedIpRanges: [RANGE], trustProxy: true });
+    const { probe } = await serve({ allowedIpRanges: [RANGE], trustProxy: PROXY_NETWORKS });
 
     // The proxy hop is outside the ranges; the forwarded client is inside.
     expect(await verdict(await probe(PROXY_HOP, { 'x-forwarded-for': `${INSIDE}, ${PROXY_HOP}` })))
@@ -190,7 +190,7 @@ describe('ADR-0069 D5 — the allow-list judges the client address the server es
     expect(undetermined, 'one operator line, naming the setting and server.trustProxy').toHaveLength(1);
 
     // A trusted proxy that forwarded nothing, on a transport with no peer.
-    const trusted = await serve({ allowedIpRanges: [RANGE], trustProxy: true });
+    const trusted = await serve({ allowedIpRanges: [RANGE], trustProxy: PROXY_NETWORKS });
     expect(await verdict(await trusted.probe(undefined)))
       .toEqual(REFUSED);
   });
@@ -227,7 +227,7 @@ describe('ADR-0069 D7 — the login audit records the address the allow-list jud
   });
 
   it('records the forwarded client address the gate admitted when the proxy is declared trusted', async () => {
-    const d = await serve({ allowedIpRanges: [RANGE], trustProxy: true });
+    const d = await serve({ allowedIpRanges: [RANGE], trustProxy: PROXY_NETWORKS });
     await d.signUp();
 
     const res = await d.signIn(PROXY_HOP, { 'x-forwarded-for': `${INSIDE}, ${PROXY_HOP}` });
@@ -283,26 +283,11 @@ describe('ADR-0069 D5/D7 — under the trusted-network form the client is read f
     })).toBe(OUTSIDE);
   });
 
-  it('an auth manager without a logger does not spend the once-per-process warning', () => {
-    const latch = globalThis as unknown as Record<symbol, unknown>;
-    const WARNED = Symbol.for('@objectstack/plugin-auth/client-address:legacy-trust-proxy-warned');
-    delete latch[WARNED];
-    const quiet = new AuthManager({ secret: SECRET, baseUrl: ORIGIN, trustProxy: true });
-    const multi = { headers: { 'x-forwarded-for': `${INSIDE}, ${PROXY_HOP}` }, remoteAddress: PROXY_HOP };
-    quiet.resolveClientAddress(multi);
-    expect(latch[WARNED]).toBeUndefined();
-    const warn = vi.fn();
-    const logged = new AuthManager({ secret: SECRET, baseUrl: ORIGIN, trustProxy: true, logger: { warn } });
-    logged.resolveClientAddress(multi);
-    expect(warn).toHaveBeenCalledTimes(1);
-    delete latch[WARNED];
-  });
-
   it('the auth manager reads the form as a declared trust and refuses a malformed one at construction', () => {
     const managerWith = (trustProxy: unknown) =>
       new AuthManager({ secret: SECRET, baseUrl: ORIGIN, trustProxy } as any);
     expect(managerWith(PROXY_NETWORKS).trustsForwardedHeaders()).toBe(true);
-    expect(managerWith(true).trustsForwardedHeaders()).toBe(true);
+    expect(managerWith(false).trustsForwardedHeaders()).toBe(false);
     expect(managerWith(undefined).trustsForwardedHeaders()).toBe(false);
     expect(() => managerWith({ networks: ['proxy.internal'] })).toThrow(/"proxy\.internal"/);
   });

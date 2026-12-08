@@ -5511,7 +5511,7 @@ describe('AuthManager', () => {
     it('resolveClientAddress believes forwarded headers only under trustProxy', () => {
       const headers = { 'x-forwarded-for': '203.0.113.9, 10.0.0.2' };
       expect(mgr({}).resolveClientAddress({ headers, remoteAddress: '10.0.0.2' })).toBe('10.0.0.2');
-      expect(mgr({ trustProxy: true }).resolveClientAddress({ headers, remoteAddress: '10.0.0.2' }))
+      expect(mgr({ trustProxy: { networks: ['10.0.0.0/8'] } }).resolveClientAddress({ headers, remoteAddress: '10.0.0.2' }))
         .toBe('203.0.113.9');
       expect(mgr({}).resolveClientAddress({ headers })).toBeUndefined();
     });
