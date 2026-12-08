@@ -477,8 +477,8 @@ export const ToolSchema = lazySchema(() => strictObject({
    * The action or flow the tool runs (ADR-0109 amendment A4, A8). Required on
    * an authored record: the parse refuses a record without one
    * ({@link refineToolRecord}). Optional in the shape only because the
-   * platform's own boot-mirror records carry none and stand outside the rule
-   * by provenance.
+   * platform's own records (stamped by the metadata service's platform
+   * registration) carry none and stand outside the rule by provenance.
    */
   binding: ToolBindingSchema.optional(),
 
