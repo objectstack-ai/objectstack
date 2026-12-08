@@ -15,6 +15,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
+// Paid at collection: the reach below loads it lazily inside a clocked case otherwise.
+import '@objectstack/lint';
 import { PackageScopedNameRefusedError, packageScopedRefusalMessage, type PackageScopedResolvableType } from '@objectstack/core';
 import { admitEnvironmentQualifier } from './protocol-exact-qualifier.js';
 import { ENVIRONMENT_READ_REFUSAL, type EnvironmentReadOutcome } from './protocol-enabled-holders.js';
