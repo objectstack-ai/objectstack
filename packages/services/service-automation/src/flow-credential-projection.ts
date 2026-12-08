@@ -10,7 +10,7 @@
  *  - **the inbound hook's secret** — the start node's `config.secret`. ADR-0041's
  *    `trigger-api` acceptance criteria give an inbound hook exactly one
  *    credential: "a per-flow secret; HMAC signature verification". It is the
- *    object `AutomationEngine.deriveTriggerBinding` hands `trigger-api`'s
+ *    object `ExtensionsModule#deriveTriggerBinding` hands `trigger-api`'s
  *    `start()` as `binding.config`, and the key the engine's
  *    `validateApiTriggerSecret` refuses a flow without. Whoever holds it can
  *    sign posts to the hook, and the documented inbound pattern runs
