@@ -20,7 +20,7 @@
  * | key | consumed by |
  * |---|---|
  * | `security.rateLimit` | `createDispatcherPlugin` → the inbound token bucket (`@objectstack/runtime` `security/inbound-rate-limit.ts`) — an over-budget caller gets `429` + `Retry-After` |
- * | `trustProxy` | the same limiter's IP resolution — see below; `true` or the trusted-network form {@link TrustedProxyNetworksSchema} |
+ * | `trustProxy` | the same limiter's IP resolution — see below; the trusted-network form {@link TrustedProxyNetworksSchema} |
  *
  * The other seven `HttpServerConfigSchema` keys were RETIRED with the shape
  * that carried them (#4938, ADR-0049 enforce-or-remove): unreachable *and*
@@ -181,8 +181,8 @@ const TRUSTED_NETWORK_ENTRY = new RegExp(
  * runs, and the one header they set. A forwarded header is believed only from
  * a transport peer inside `networks`; `X-Forwarded-For` is then read from the
  * RIGHT, past every hop inside `networks`, and the first entry outside them is
- * the client. Unlike `true`, it stays sound behind a proxy that appends to
- * `X-Forwarded-For` rather than overwriting it.
+ * the client. It stays sound behind a proxy that appends to `X-Forwarded-For`
+ * rather than overwriting it.
  */
 export const TrustedProxyNetworksSchema = lazySchema(() => strictObject(
   {
@@ -201,8 +201,7 @@ export const TrustedProxyNetworksSchema = lazySchema(() => strictObject(
         message:
           'is not an IP address or a CIDR range. Each entry is an address, or an address, "/" and a prefix length: '
           + '1 to 32 for IPv4, 1 to 128 for IPv6 (e.g. "10.20.0.0/28", "192.0.2.7", "2001:db8::10"). A prefix '
-          + 'length of 0 would trust every connection as a proxy: name the proxies. (`true` believes the leftmost entry '
-          + 'from any connection, so it is sound only behind a proxy that overwrites the header.)',
+          + 'length of 0 would trust every connection as a proxy: name the proxies.',
       }),
     ).min(1, { message: 'lists at least one proxy address or range' }).describe(
       'The addresses or CIDR ranges (IPv4 or IPv6) of the reverse proxies this deployment runs, and nothing else. A '
@@ -220,6 +219,26 @@ export const TrustedProxyNetworksSchema = lazySchema(() => strictObject(
 export type TrustedProxyNetworks = z.input<typeof TrustedProxyNetworksSchema>;
 /** Post-parse shape of {@link TrustedProxyNetworks} — defaults applied, transforms run (ADR-0122). */
 export type TrustedProxyNetworksParsed = z.infer<typeof TrustedProxyNetworksSchema>;
+
+/**
+ * The prescription `server.trustProxy: true` meets (protocol 19: the bare form
+ * is refused from this major, with the migration entry
+ * `trust-proxy-true-refused`).
+ *
+ * `server.trustProxy` names the trusted proxy networks. The boolean `true`
+ * named none, so it leaves the vocabulary; `false` (believe no forwarded
+ * header, the default) stays. There is no mechanical rewrite: which addresses
+ * the deployment's proxies have is the operator's to state, and no range
+ * written on their behalf could be right.
+ *
+ * ⛔ Runtime text — no tracker numbers (`check:doc-authoring`).
+ */
+const TRUST_PROXY_TRUE_REFUSED =
+  '`server.trustProxy: true` was removed in @objectstack/spec 19.0.0: `server.trustProxy` names the trusted proxy '
+  + 'networks. Write `{ networks: [\'10.20.0.0/28\'] }` listing the addresses or CIDR ranges of the reverse proxies '
+  + 'this deployment runs (with `header: \'x-real-ip\'` when they set that header instead of X-Forwarded-For), or '
+  + 'leave the key out to identify every caller by the connection\'s own peer address. '
+  + 'Run `os migrate meta --from 18` to list the edits for existing sources.';
 
 /**
  * The `server:` block of a stack definition.
@@ -262,18 +281,17 @@ export const StackServerConfigSchema = lazySchema(() => strictObject(
 
     /**
      * Whether, and from whom, an `X-Forwarded-For` / `X-Real-IP` header may be
-     * believed: `false` (never), `true` (from any peer), or the trusted-network
-     * form {@link TrustedProxyNetworksSchema} (only from the proxies it names).
+     * believed: `false` (never), or the trusted-network form
+     * {@link TrustedProxyNetworksSchema} (only from the proxies it names). The
+     * bare `true` is refused with {@link TRUST_PROXY_TRUE_REFUSED}.
      *
      * This is a SECURITY declaration, not a convenience toggle. Anything a
      * client can send, a client can forge: an attacker who can pick their own
      * `X-Forwarded-For` gets an unlimited supply of fresh rate-limit buckets
      * (limit bypassed) AND can spend another caller's budget by claiming their
      * address (limit weaponised). Trusting the header therefore has to be an act
-     * of authorship — the operator asserting "a proxy I control rewrites this
-     * header on every request" (`true`), or naming the proxies it comes from
-     * (the trusted-network form) — and never a default. `true` is sound only
-     * behind a proxy that overwrites the header, never one that appends to it.
+     * of authorship — the operator naming the proxies it comes from (the
+     * trusted-network form) — and never a default.
      *
      * Three consumers apply one rule, `resolveClientAddress` from
      * `@objectstack/plugin-auth/client-address`: the runtime's inbound rate
@@ -285,13 +303,14 @@ export const StackServerConfigSchema = lazySchema(() => strictObject(
      * believed without such a proxy is an allow-list bypass as well as a
      * rate-limit one.
      */
-    trustProxy: z.union([z.boolean(), TrustedProxyNetworksSchema]).default(false).describe(
-      'Believe `X-Forwarded-For` / `X-Real-IP` when identifying a caller. Prefer the trusted-network form, '
+    trustProxy: z.union([z.literal(false), TrustedProxyNetworksSchema], {
+      error: (issue) => (typeof issue.input === 'boolean' ? TRUST_PROXY_TRUE_REFUSED : undefined),
+    }).default(false).describe(
+      'Believe `X-Forwarded-For` / `X-Real-IP` when identifying a caller, in the trusted-network form '
       + "`{ networks: ['10.20.0.0/28'], header: 'x-forwarded-for' }`: the header is believed only from a connection "
-      + 'inside `networks` — your proxies\' own addresses, never a range clients connect from, since every address '
-      + 'inside it is taken for a proxy — and `X-Forwarded-For` is read from the right, past them, so it stays sound '
-      + 'behind a proxy that appends to the header. `true` believes the header from any connection and is sound ONLY '
-      + 'when a reverse proxy you control OVERWRITES those headers on every inbound request, never appends to them. '
+      + 'inside `networks`, which lists the address of each reverse proxy you control and never a range clients '
+      + 'connect from, since every address inside it is taken for a proxy; `X-Forwarded-For` is read from the right, '
+      + 'past them, so it stays sound behind a proxy that appends to the header. `true` is refused: name the proxies. '
       + "Left `false` (the default) the caller IP is the transport's own peer address, which a client cannot forge. "
       + 'One client-address rule, three consumers: the '
       + 'inbound rate limiter when `server.security.rateLimit.enabled` is set; the per-endpoint rate limiter of every '

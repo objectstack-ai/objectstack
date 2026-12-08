@@ -374,7 +374,6 @@ export async function applyEndpointPolicies(input: EndpointPolicyInput): Promise
             headers: input.headers ?? {},
             ...(input.remoteAddress ? { remoteAddress: input.remoteAddress } : {}),
             trustProxy: input.trustProxy ?? false,
-            ...(logger?.warn ? { warn: (message: string) => logger.warn?.(message) } : {}),
         });
 
         let decision;

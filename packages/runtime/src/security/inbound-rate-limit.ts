@@ -124,8 +124,6 @@ export interface RateLimitKeyInput {
     remoteAddress?: string;
     /** `server.trustProxy`, as `readTrustProxy` reads it — whose forwarded headers to believe. */
     trustProxy: ClientAddressTrust;
-    /** Where the client-address rule's one operator warning goes (`resolveClientAddress`). */
-    warn?: (message: string) => void;
 }
 
 /**
@@ -160,7 +158,6 @@ export function resolveRateLimitKey(input: RateLimitKeyInput): { key: string; ki
         ...(input.headers ? { headers: input.headers } : {}),
         ...(input.remoteAddress ? { remoteAddress: input.remoteAddress } : {}),
         trustProxy: input.trustProxy,
-        ...(input.warn ? { warn: input.warn } : {}),
     });
 
     if (address) return { key: `ip:${address}`, kind: 'ip' };
@@ -249,9 +246,9 @@ export interface InboundRateLimitOptions {
     /** The authored `server.security.rateLimit` budget. */
     budget?: InboundRateLimitBudget;
     /**
-     * The authored `server.trustProxy`, either form. Read by `readTrustProxy`
-     * when the middleware is built, so a malformed trusted-network form fails
-     * the boot instead of trusting nobody.
+     * The authored `server.trustProxy`, as written. Read by `readTrustProxy`
+     * when the middleware is built, so `true` or a malformed trusted-network
+     * form fails the boot instead of trusting nobody.
      */
     trustProxy?: unknown;
     /**
@@ -290,7 +287,6 @@ export function createInboundRateLimitMiddleware(opts: InboundRateLimitOptions):
     if (!config) return null;
 
     const trustProxy = readTrustProxy(opts.trustProxy);
-    const warn = opts.logger?.warn ? (message: string) => opts.logger?.warn?.(message) : undefined;
     const resolveStore = createLazyCounterStore({
         resolveCache: opts.resolveCache,
         ...(opts.logger ? { logger: opts.logger as { info?(m: string): void; warn?(m: string): void } } : {}),
@@ -327,7 +323,6 @@ export function createInboundRateLimitMiddleware(opts: InboundRateLimitOptions):
             headers: req.headers ?? {},
             ...(req.remoteAddress ? { remoteAddress: req.remoteAddress } : {}),
             trustProxy,
-            ...(warn ? { warn } : {}),
         });
 
         if (kind === 'unknown' && !unknownKeyWarned) {
@@ -338,9 +333,8 @@ export function createInboundRateLimitMiddleware(opts: InboundRateLimitOptions):
                 '[dispatcher] inbound rate limit cannot identify anonymous callers: this transport exposes no peer '
                 + 'address and no trusted forwarded header, so ALL anonymous traffic shares ONE bucket and will '
                 + 'throttle each other. Fix by terminating on a proxy you control and declaring it in '
-                + '`server.trustProxy` (`{ networks: [...] }` naming the proxy, or `true` only when it OVERWRITES '
-                + 'X-Forwarded-For on every request, never appends to it), or by serving through an adapter that '
-                + 'reports the socket address.',
+                + '`server.trustProxy` (`{ networks: [...] }` naming the proxy), or by serving through an adapter '
+                + 'that reports the socket address.',
             );
         }
 
