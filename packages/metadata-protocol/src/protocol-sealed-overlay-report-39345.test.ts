@@ -83,7 +83,7 @@ function hostOf(shippers: string[], opts: { disabled?: string[]; writable?: stri
         engine,
         shippedArtifactsOf: () => shippers.map((id) => ({ name: 'guide', _packageId: id })),
         // A name only a writable package ships is not sealed managed content.
-        ...deleteDoor(shippers.some((id) => !(opts.writable ?? []).includes(id)), 'environmentId' in opts ? opts.environmentId : 'env_prod'),
+        ...deleteDoor(shippers.some((id) => !(opts.writable ?? []).includes(id)), 'environmentId' in opts ? { environmentId: opts.environmentId } : undefined),
     } as any;
 }
 
@@ -115,11 +115,11 @@ describe('[#39345] sealedOverlayRowOf: the holder is found only beside one enabl
  * route, and the kernel's topology (`environmentId`; `undefined` is a
  * host-config kernel). `shipped` says whether a code package ships the name.
  */
-function deleteDoor(shipped: boolean, environmentId: string | undefined = 'env_prod') {
+function deleteDoor(shipped: boolean, kernel: { environmentId: string | undefined } = { environmentId: 'env_prod' }) {
     const tables: any = ProtocolWriteGatesTables;
     const registryAllowsOverlay = (type: string) => ProtocolWriteGatesFacet.registryAllowsOverlay.call(tables, type);
     const host: any = {
-        environmentId,
+        environmentId: kernel.environmentId,
         isArtifactBacked: () => shipped,
         registryAllowsOverlay,
         isOverlayAllowed: (type: string) => ProtocolWriteGatesFacet.isOverlayAllowed.call({ registryAllowsOverlay, envWritableTypes: () => new Set<string>() } as any, type),
