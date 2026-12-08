@@ -342,11 +342,14 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
     // (the registry's package-less bare-slot item) beside one or more enabled
     // holders of its name, on the effective list that names no package: the
     // bare by-name read serves that entry first ({@link
-    // refuseAmbiguousBareDocRead}), so the list lists it too, under no
-    // holder's envelope (the artifact lookup below). Judged by the by-name
-    // read's own verdict, so the two doors cannot disagree on which entry is
-    // the environment's; every other type and name keeps the decline, and a
-    // list scoped to a package never lists the entry.
+    // refuseAmbiguousBareDocRead}), so the list lists it too. Judged by the
+    // by-name read's own verdict, so the two doors cannot disagree on which
+    // entry is the environment's; every other type and name keeps the
+    // decline, and a list scoped to a package never lists the entry. The
+    // entry is held out of every merge below and listed after them: in a
+    // merge, a package-less item STANDS IN for each package's item of its
+    // name (ADR-0048), which would serve the entry's body in every holder's
+    // slot, under that holder's `_packageId`, in place of the holder's doc.
     const environmentOwnDocNames = new Set<string>();
     if (!packageId && layer === 'effective' && (PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'doc') {
         for (const it of items) {
@@ -362,7 +365,8 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         return typeof name === 'string' && environmentOwnDocNames.has(name)
             && it !== null && typeof it === 'object' && storedItemPackageId(it) === undefined;
     };
-    items = items.filter((it) => !host.isStoredEntryOfDeclinedName(request.type, it) || servesEnvironmentOwnDoc(it));
+    const environmentOwnDocs = environmentOwnDocNames.size > 0 ? items.filter(servesEnvironmentOwnDoc) : [];
+    items = items.filter((it) => !host.isStoredEntryOfDeclinedName(request.type, it));
 
     // Always consult the DB so metadata persisted by the seeder /
     // bulkRegister shows up even when the registry already has unrelated
@@ -1182,6 +1186,13 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             const id = typeof manifestId === 'string' ? manifestId : (typeof pkg?.id === 'string' ? pkg.id : undefined);
             return { ...pkg, writable: host.isWritablePackage(id) };
         });
+    }
+
+    // [#38977] The environment's own doc entries held out of the merges
+    // above, listed beside the holders' docs, in place of any package-less
+    // copy of their names a merge served.
+    if (environmentOwnDocs.length > 0) {
+        items = [...(items as unknown[]).filter((it) => !servesEnvironmentOwnDoc(it)), ...environmentOwnDocs];
     }
 
     // [#21761] Each listed item's lock is selected from ITS address, by the

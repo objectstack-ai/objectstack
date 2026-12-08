@@ -284,10 +284,13 @@ describe.each([
 // doc keeps its own envelope in the same list (#22024), and a list scoped to a
 // holder (`?package=X`) is unchanged. Pinned on the runtime dispatcher, on
 // `RestServer`'s registered handler and in process (`protocol.getMetaItems`),
-// for both forms of the entry. CONTROL: another sealed type (`book`) keeps
-// declining the same arrangement, as it does today.
+// for both forms of the entry, except the stored row beside ONE holder: under
+// ruling 7380913307 (B) that row is the holder's unserved leftover, not the
+// environment's entry, and the list read's own hydration still stamps it as
+// the holder's (#38952), so that cell is #38952's. CONTROL: another sealed
+// type (`book`) keeps declining the same arrangement, as it does today.
 //
-// FROM (origin/main c524352c, this rig, every cell, both forms, measured):
+// FROM (origin/main c524352c, this rig, every cell pinned here, measured):
 // each transport's list left the environment's entry out — only the holders'
 // docs, each under its own envelope — while the bare by-name read served it.
 
@@ -359,7 +362,10 @@ describe.each([
 
     const holderEntries = () => ships.map((holder) => ({ label: labelOf(holder), packageId: holder, packageVersion: '1.0.0', provenance: 'package' }));
 
-    it.each(ENTRY_FORMS)('$form: every transport lists the entry under the environment\'s envelope, beside each holder\'s own', async ({ label, provenance, lay }) => {
+    // The stored-row form beside one holder is #38952's cell (header).
+    const forms = ENTRY_FORMS.filter((form) => !form.storedRow || ships.length > 1);
+
+    it.each(forms)('$form: every transport lists the entry under the environment\'s envelope, beside each holder\'s own', async ({ label, provenance, lay }) => {
         await lay(booted!);
         try {
             const entry = { label, packageId: undefined, packageVersion: undefined, provenance };
