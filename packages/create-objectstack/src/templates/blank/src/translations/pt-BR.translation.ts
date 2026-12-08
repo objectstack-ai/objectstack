@@ -117,8 +117,8 @@ export const ptBR: TranslationData = {
     },
   },
   apps: {
-    blank_getting_started_app: {
-      label: 'Primeiros passos',
+    blank_starter_app: {
+      label: 'Começo',
       description: 'Empresas, contatos e artigos de ajuda, com as tarefas e notas da plataforma no menu.',
     },
   },

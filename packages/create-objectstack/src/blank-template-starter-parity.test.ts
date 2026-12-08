@@ -334,7 +334,7 @@ describe('blank template — the Starter app\'s companies, contacts and articles
 // The template's app IS the Starter's app, so a person sees one name for it
 // whether it came from `npm create objectstack` or from a hosted environment
 // that installed the Starter. The machine names differ (the template's app is
-// `<namespace>_getting_started_app`, the Starter's keeps the key environments
+// `<namespace>_starter_app`, the Starter's keeps the key environments
 // have installed), so the comparison is per entry: the source label in the
 // app file, then each language's `apps` entry — label and description — with
 // the key set aside.
@@ -386,9 +386,9 @@ const STARTER_APP = path.join(STARTER_SRC, 'apps', 'starter.app.ts');
 
 describe('blank template — the app reads the Starter app\'s name', () => {
   it('declares the Starter\'s source label, under a name that says so', () => {
-    expect(appProperty(STARTER_APP, 'label')).toBe('Getting Started');
+    expect(appProperty(STARTER_APP, 'label')).toBe('Starter');
     expect(appProperty(TEMPLATE_APP, 'label')).toBe(appProperty(STARTER_APP, 'label'));
-    expect(appProperty(TEMPLATE_APP, 'name')).toBe(`${BLANK_NAMESPACE}_getting_started_app`);
+    expect(appProperty(TEMPLATE_APP, 'name')).toBe(`${BLANK_NAMESPACE}_starter_app`);
   });
 
   it.each(languageFiles(STARTER_SRC))('%s: the app\'s label and description are the Starter\'s', (file) => {

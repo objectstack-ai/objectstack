@@ -117,8 +117,8 @@ export const ru: TranslationData = {
     },
   },
   apps: {
-    blank_getting_started_app: {
-      label: 'Начало работы',
+    blank_starter_app: {
+      label: 'Старт',
       description: 'Компании, контакты и справочные статьи, а также задачи и заметки платформы в меню.',
     },
   },

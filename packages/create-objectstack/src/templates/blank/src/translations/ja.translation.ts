@@ -106,7 +106,7 @@ export const ja: TranslationData = {
     },
   },
   apps: {
-    blank_getting_started_app: {
+    blank_starter_app: {
       label: '入門アプリ',
       description: '会社、連絡先、ヘルプ記事。メニューにはプラットフォームのタスクとメモもあります。',
     },

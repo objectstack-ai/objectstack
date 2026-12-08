@@ -389,7 +389,7 @@ describe('[#32212] a scaffolded project lists its objects in an app, each with a
   it('`app`: the starter app navigates to every object the template scaffolds', async () => {
     const stack = await loadedStack(emitTemplate('app'));
     expect(stack.apps).toHaveLength(1);
-    expect(stack.apps[0].name).toBe(`${NS}_getting_started_app`);
+    expect(stack.apps[0].name).toBe(`${NS}_starter_app`);
     expect(navigatedObjects(stack.apps[0]).sort()).toEqual(stack.objects.map((o) => String(o.name)).sort());
   });
 

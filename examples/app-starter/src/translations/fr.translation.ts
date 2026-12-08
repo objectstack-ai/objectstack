@@ -115,7 +115,7 @@ export const fr: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'Premiers pas',
+      label: 'Démarrage',
       description: 'Entreprises, contacts et articles d\'aide, avec les tâches et notes de la plateforme dans le menu.',
     },
   },

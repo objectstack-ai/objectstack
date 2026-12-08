@@ -13,7 +13,7 @@ import { App } from '@objectstack/spec/ui';
  */
 export const StarterApp = App.create({
   name: 'biz_app',
-  label: 'Getting Started',
+  label: 'Starter',
   icon: 'rocket',
   branding: {
     primaryColor: '#2563EB',

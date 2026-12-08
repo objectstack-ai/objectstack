@@ -101,7 +101,7 @@ and the other fields are not. To send another field, list it in the source's
 
 `pnpm dev` also serves the admin Console at `http://localhost:3000/_console/`,
 and prints the link on boot. Open it and you will see this project's app,
-**Getting Started**, beside the platform's own apps (Setup, Account), with Companies,
+**Starter**, beside the platform's own apps (Setup, Account), with Companies,
 Contacts, Articles, Tasks and Notes in its menu.
 
 **An object appears in Console navigation only when an app lists it.**

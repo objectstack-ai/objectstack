@@ -106,7 +106,7 @@ export const zhHans: TranslationData = {
     },
   },
   apps: {
-    blank_getting_started_app: {
+    blank_starter_app: {
       label: '入门应用',
       description: '公司、联系人与知识文章，菜单中附带平台的任务和备注。',
     },

@@ -52,7 +52,7 @@ export const en: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'Getting Started',
+      label: 'Starter',
       description: 'Companies, contacts and help articles, with tasks and notes',
     },
   },

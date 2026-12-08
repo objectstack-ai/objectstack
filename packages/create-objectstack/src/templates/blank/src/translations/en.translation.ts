@@ -50,8 +50,8 @@ export const en: TranslationData = {
     },
   },
   apps: {
-    blank_getting_started_app: {
-      label: 'Getting Started',
+    blank_starter_app: {
+      label: 'Starter',
       description: 'Companies, contacts and help articles, with tasks and notes',
     },
   },

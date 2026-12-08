@@ -106,8 +106,8 @@ export const ar: TranslationData = {
     },
   },
   apps: {
-    blank_getting_started_app: {
-      label: 'البدء',
+    blank_starter_app: {
+      label: 'البداية',
       description: 'الشركات وجهات الاتصال ومقالات المساعدة، مع مهام المنصة وملاحظاتها في القائمة.',
     },
   },

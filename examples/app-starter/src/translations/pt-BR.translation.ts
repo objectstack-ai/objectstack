@@ -120,7 +120,7 @@ export const ptBR: TranslationData = {
   },
   apps: {
     biz_app: {
-      label: 'Primeiros passos',
+      label: 'Começo',
       description: 'Empresas, contatos e artigos de ajuda, com as tarefas e notas da plataforma no menu.',
     },
   },
