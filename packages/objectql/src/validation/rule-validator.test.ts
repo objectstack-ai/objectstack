@@ -2797,7 +2797,9 @@ describe('a readonlyWhen lock holds when its predicate is true before the write'
   });
 
   it('control: a lock true only after the write still holds', () => {
-    expect(stripReadonlyWhenFields(finalLockFields, { stage: 'final', amount: 999 }, draftRow)).toEqual({});
+    const lockOnly = { fields: { stage: { type: 'text' }, amount: finalLockFields.fields.amount } };
+    expect(stripReadonlyWhenFields(lockOnly, { stage: 'final', amount: 999 }, draftRow)).toEqual({ stage: 'final' });
+    expect(stripReadonlyWhenFieldsMulti(lockOnly, { stage: 'final', amount: 999 }, [draftRow])).toEqual({ stage: 'final' });
   });
 
   it('control: with no stored row in hand there is no before to judge', () => {
