@@ -20,13 +20,20 @@
  * waits {@link RESEND_COOLDOWN_SECONDS} after every send, the sign-up's own
  * included, with the seconds left on it.
  *
+ * On a deployment that sends no mail (`features.emailDelivery: false` on
+ * `/auth/config`, read as `ForgotPasswordForm` reads it) no link and no code
+ * can arrive, so the page says so, offers no send and no code field, and
+ * names the way in: an administrator creates or admits the account. Only an
+ * explicit `false` does this; an absent key or a failed config read keeps the
+ * page as it is.
+ *
  * Ported from `framework/apps/account/src/routes/verify-email-prompt.tsx`.
  * Calls `useAuth().sendVerificationEmail(email, callbackURL)` on resend.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { MailCheck, RefreshCw } from 'lucide-react';
+import { MailCheck, MailX, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -77,7 +84,30 @@ export function VerifyEmailPromptPage() {
   const redirect = params.get('redirect') ?? '';
   // Did this arrival's server call already send the mail? Only the sign-up's.
   const sentOnArrival = params.get(VERIFICATION_SENT_PARAM) === '1';
-  const { sendVerificationEmail } = useAuth();
+  const { sendVerificationEmail, getAuthConfig } = useAuth();
+
+  // Whether mail leaves this deployment; unknown (absent key, failed read) is not "off".
+  const [emailDeliveryOff, setEmailDeliveryOff] = useState(false);
+  // Until the config read settles the page claims no send and offers none:
+  // the read may yet say no mail leaves this deployment.
+  const [deliveryKnown, setDeliveryKnown] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => getAuthConfig())
+      .then((config) => {
+        if (!cancelled) setEmailDeliveryOff(config?.features?.emailDelivery === false);
+      })
+      .catch(() => {
+        // Delivery unknown: keep the page as it is.
+      })
+      .finally(() => {
+        if (!cancelled) setDeliveryKnown(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [getAuthConfig]);
 
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
@@ -229,6 +259,36 @@ export function VerifyEmailPromptPage() {
     navigate(`/login${search}`);
   };
 
+  if (emailDeliveryOff) {
+    return (
+      <AuthLayout>
+        <Card className="border-border/60 shadow-sm shadow-primary/5 backdrop-blur supports-[backdrop-filter]:bg-card/95">
+          <CardHeader className="text-center">
+            <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-amber-500/10">
+              <MailX className="size-8 text-amber-600 dark:text-amber-400" />
+            </div>
+            <CardTitle className="text-xl tracking-tight">
+              {t('auth.verifyEmail.noDeliveryTitle', {
+                defaultValue: "A verification email can't be sent here",
+              })}
+            </CardTitle>
+            <CardDescription>
+              {t('auth.verifyEmail.noDeliveryDescription', {
+                defaultValue:
+                  "This deployment doesn't send email, so no verification link can reach you. Ask an administrator: they have to create your account or admit it for you.",
+              })}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button onClick={handleBackToLogin} variant="ghost" className="w-full">
+              {t('auth.verifyEmail.backToLogin', { defaultValue: 'Back to login' })}
+            </Button>
+          </CardContent>
+        </Card>
+      </AuthLayout>
+    );
+  }
+
   return (
     <AuthLayout>
       <Card className="border-border/60 shadow-sm shadow-primary/5 backdrop-blur supports-[backdrop-filter]:bg-card/95">
@@ -240,7 +300,9 @@ export function VerifyEmailPromptPage() {
             {t('auth.verifyEmail.title', { defaultValue: 'Verify your email address' })}
           </CardTitle>
           <CardDescription>
-            {sentOnArrival
+            {sentOnArrival && !deliveryKnown
+              ? null
+              : sentOnArrival
               ? t('auth.verifyEmail.description', {
                   defaultValue:
                     'We sent a verification link and a 6-digit code to your email address. Click the link, or enter the code below.',
@@ -256,7 +318,7 @@ export function VerifyEmailPromptPage() {
         </CardHeader>
         <CardContent>
           <div className="flex flex-col gap-4">
-            {email && (sentOnArrival || resent) ? (
+            {email && ((sentOnArrival && deliveryKnown) || resent) ? (
               <p className="text-center text-sm text-muted-foreground">
                 {t('auth.verifyEmail.sentTo', { defaultValue: 'Sent to:' })}{' '}
                 <span className="font-medium text-foreground">{email}</span>
@@ -306,7 +368,7 @@ export function VerifyEmailPromptPage() {
 
             <Button
               onClick={handleResend}
-              disabled={resending || cooldown > 0}
+              disabled={!deliveryKnown || resending || cooldown > 0}
               className="w-full"
               variant={resent ? 'outline' : 'default'}
             >
@@ -349,7 +411,7 @@ export function VerifyEmailPromptPage() {
               {t('auth.verifyEmail.backToLogin', { defaultValue: 'Back to login' })}
             </Button>
 
-            {sentOnArrival || resent ? (
+            {(sentOnArrival && deliveryKnown) || resent ? (
               <p className="text-center text-xs text-muted-foreground">
                 {t('auth.verifyEmail.checkSpam', {
                   defaultValue:

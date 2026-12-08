@@ -170,8 +170,9 @@ describe('DefaultLoginPage — with no mail service, a wrong password points to 
 // identity provider deactivated through SCIM with better-auth's `403
 // BANNED_USER` and `details: { cause: 'scim_deactivated' }`; an
 // administrator's ban answers the same status, code and message with no
-// `details`. The page tells them apart by `code` and `details.cause`, never by
-// the message: the whole read path runs here, from the fetch answer through
+// `details`, and reads its own disabled-account sentence (objectstack#40296).
+// The page tells them apart by `code` and `details.cause`, never by the
+// message: the whole read path runs here, from the fetch answer through
 // `createAuthClient` and `LoginForm` to this package's map and the zh pack.
 describe('DefaultLoginPage — a SCIM-deactivated sign-in is not shown as a ban (objectstack#32432)', () => {
   const BAN_MESSAGE =
@@ -190,9 +191,33 @@ describe('DefaultLoginPage — a SCIM-deactivated sign-in is not shown as a ban 
     expect(screen.queryByText(BAN_MESSAGE)).toBeNull();
   });
 
-  it('CONTROL: an administrator\'s ban (no details) keeps the ban wording', async () => {
+  it('an administrator\'s ban (no details) shows the disabled-account sentence, not the vendor text (objectstack#40296)', async () => {
     const text = await submitRefused(403, 'BANNED_USER', BAN_MESSAGE);
-    expect(text).toBe(BAN_MESSAGE);
+    expect(text).toBe(zhErrors.accountDisabled);
+    expect(text).not.toBe(zhErrors.accountDeactivated);
+    expect(screen.queryByText(BAN_MESSAGE)).toBeNull();
+  });
+});
+
+// objectstack#40296 — better-auth's origin check refuses a sign-in posted from
+// an address the server does not trust (a second host name or port for the
+// same server) with `403 INVALID_ORIGIN` and the bare English "Invalid origin".
+// The page reads the served `features.publicBaseUrl` and names it.
+describe('DefaultLoginPage — a refused origin names the served address (objectstack#40296)', () => {
+  const BASE_URL = 'http://localhost:3782';
+
+  it('403 INVALID_ORIGIN shows the localized sentence naming features.publicBaseUrl', async () => {
+    const text = await submitRefused(403, 'INVALID_ORIGIN', 'Invalid origin', {
+      success: true,
+      data: { features: { publicBaseUrl: BASE_URL } },
+    });
+    expect(text).toBe(zhErrors.invalidOrigin.replace('{{url}}', BASE_URL));
+    expect(screen.queryByText('Invalid origin')).toBeNull();
+  });
+
+  it('CONTROL: a server that serves no address gets the sentence without one', async () => {
+    const text = await submitRefused(403, 'INVALID_ORIGIN', 'Invalid origin');
+    expect(text).toBe(zhErrors.invalidOriginNoUrl);
   });
 });
 
