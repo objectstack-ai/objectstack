@@ -17,6 +17,8 @@
 import * as React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// The table loads the walk with a dynamic import; pay that load during collection, not inside a case's clock.
+import '@objectstack/lint';
 
 const DECLARED: Record<string, Array<Record<string, unknown>>> = {
   object: [
@@ -154,8 +156,7 @@ describe("StudioTranslationTable · the package's own name and description", () 
   it('lists them under the packages group, named by the package, and a typed value lands in that group', async () => {
     const seen = vi.fn();
     render(<Harness initial={{ name: 'crm_vi', locale: 'vi-VN' }} onSeen={seen} />);
-    // The first mount pays the walk's dynamic import; give it room past the 1 s default.
-    await screen.findByTestId('studio-translation-count', {}, { timeout: 10_000 });
+    await screen.findByTestId('studio-translation-count');
     const group = document.querySelector('[data-testid="studio-translation-group"][data-group="packages.com.example.crm"]') as HTMLElement;
     expect(group).toBeTruthy();
     const header = group.querySelector('header') as HTMLElement;
@@ -176,8 +177,7 @@ describe("StudioTranslationTable · the package's own name and description", () 
   it('draws the rest of the table when the package list cannot be read', async () => {
     listedManifests.mockRejectedValueOnce(new Error('offline'));
     render(<Harness initial={{ name: 'crm_vi', locale: 'vi-VN' }} />);
-    // The first mount pays the walk's dynamic import; give it room past the 1 s default.
-    await screen.findByTestId('studio-translation-count', {}, { timeout: 10_000 });
+    await screen.findByTestId('studio-translation-count');
     expect(rowFor('objects.crm_account.label')).toBeTruthy();
     expect(rowFor('packages.com.example.crm.name')).toBeNull();
   });
