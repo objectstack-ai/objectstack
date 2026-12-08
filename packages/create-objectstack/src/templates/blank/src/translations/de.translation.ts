@@ -117,4 +117,14 @@ export const de: TranslationData = {
       description: 'Unternehmen, Kontakte und Hilfeartikel, mit den Aufgaben und Notizen der Plattform im Menü.',
     },
   },
+  permissions: {
+    blank_member: {
+      label: 'Starter-App-Mitglieder',
+      description: 'Liest, erstellt und bearbeitet Unternehmen, Kontakte und Hilfeartikel.',
+    },
+    blank_staff: {
+      label: 'Starter-App-Mitarbeitende',
+      description: 'Liest und exportiert Unternehmen, Kontakte und Hilfeartikel.',
+    },
+  },
 };

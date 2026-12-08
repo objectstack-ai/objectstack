@@ -1,0 +1,209 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The workbench home's blocks: the registry the home (`workbench:home`) draws
+ * its served page (`workbench_home`, `@objectstack/platform-objects/pages`)
+ * through. Each block is one section of the home, registered here under the
+ * component type the page names (`workbench:greeting`, `workbench:today`, …),
+ * and drawn from ONE data context the home reads once
+ * ({@link WorkbenchHomeData}): the tasks, the inbox and the launcher apps are
+ * each asked once however many blocks read them.
+ *
+ * The registry is the workbench's own, not the SDUI component registry: a
+ * block reads the home's shared reading rather than fetching for itself, so it
+ * is drawn only inside the home. A type the registry does not know draws
+ * nothing ({@link workbenchHomeBlock}).
+ *
+ * The arrangement is the page's ({@link workbenchHomeLayout}): its regions in
+ * the order written, each region's blocks in the order written. One narrow-
+ * screen rearrangement is the console's, the same blocks reordered: on a phone
+ * (below 768 px) the apps block moves right under the greeting and draws as a
+ * grid (objectstack#39886).
+ *
+ * @module
+ */
+
+import type { ReactNode } from 'react';
+import { cn } from '@object-ui/components';
+import { approvalQueueState } from '../../views/approval-decision/approvalQueueAdvance.js';
+import { inboxPagePath } from '../../views/inbox/inboxPageModel.js';
+import { openInboxNotification } from '../../layout/openInboxNotification.js';
+import { isApprovalsInboxLink } from '../../utils/appRoute.js';
+import type { useHomeInbox } from '../../hooks/useHomeInbox.js';
+import { ConnectAssistantCard } from '../home/ConnectAssistantCard.js';
+import { HomeGreeting } from '../home/HomeGreeting.js';
+import type { HomeRecentRows } from '../home/useHomeRecentRows.js';
+import {
+  HomeActivity,
+  HomeApprovalsColumn,
+  HomeContinue,
+  HomeNotificationsColumn,
+} from '../home/HomeRail.js';
+import { WorkbenchAskSlot } from './WorkbenchAskSlot.js';
+import { WorkbenchTaskColumn, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
+import { WorkbenchAppDock } from './WorkbenchAppDock.js';
+import { WorkbenchStartWizard } from './WorkbenchStartWizard.js';
+
+type TFn = (key: string, opts?: any) => string;
+type HomeInbox = ReturnType<typeof useHomeInbox>;
+
+/** The home's one reading, handed to every block. */
+export interface WorkbenchHomeData {
+  t: TFn;
+  navigate: (to: string, options?: { state?: unknown }) => void;
+  /** Below 768 px. */
+  phone: boolean;
+  /** The greeting's summary line (`homeWorkSummary`), undefined while unread. */
+  summary: string | undefined;
+  /** The page's one `sys_task` read (objectstack#39873). */
+  tasks: WorkbenchTasksReading;
+  /** The launcher's apps (`useLauncherApps`) and the routed app list. */
+  launcherApps: readonly any[];
+  routeApps: readonly any[];
+  inbox: HomeInbox;
+  /** Whether the 待审批 column is drawn (objectstack#40264). */
+  approvalsShown: boolean;
+  markNotificationRead: (id: string) => void | Promise<void>;
+  hostAppSegment: string;
+  approvalsHostSegment: string;
+  approvalsInboxPath: string;
+  recents: HomeRecentRows;
+  draftsRow: ReactNode;
+  noProductApp: boolean;
+  setupPath: string;
+}
+
+/** A block: one section of the home, drawn from the home's reading. */
+export type WorkbenchHomeBlock = (data: WorkbenchHomeData) => ReactNode;
+
+function TodayBlock(data: WorkbenchHomeData): ReactNode {
+  const { t, navigate, inbox, approvalsShown, hostAppSegment, approvalsHostSegment, approvalsInboxPath } = data;
+  const todayColumns = 1 + (approvalsShown ? 1 : 0) + (inbox.notificationsReadable ? 1 : 0);
+  return (
+    <section data-testid="workbench-today" aria-labelledby="workbench-today-title">
+      <h2 id="workbench-today-title" className="mb-2 text-sm font-medium tracking-tight">
+        {t('workbench.today.title', { defaultValue: 'Today' })}
+      </h2>
+      <div
+        className={cn(
+          // Side by side, the columns stretch to one height, at least a header
+          // and three rows (MY_WORK_ROWS), so the row keeps its size whether a
+          // column is empty or full.
+          'grid grid-cols-1 gap-3',
+          todayColumns >= 2 && '@xl:grid-cols-2 @xl:auto-rows-[minmax(10.125rem,auto)]',
+          todayColumns === 3 && '@[40rem]:grid-cols-3',
+        )}
+      >
+        {/* Approvals first, matching the workbench menu order (#39896). */}
+        {approvalsShown && (
+          <HomeApprovalsColumn
+            pendingApprovals={inbox.pendingApprovals}
+            pendingApprovalsCount={inbox.pendingApprovalsCount}
+            pendingApprovalsStatus={inbox.pendingApprovalsStatus}
+            onOpenApprovals={() => navigate(approvalsInboxPath)}
+            onOpenApproval={(r) =>
+              navigate(`${approvalsInboxPath}?request=${encodeURIComponent(r.id)}`, {
+                state: approvalQueueState(
+                  {
+                    pathname: approvalsInboxPath,
+                    label: t('approvalsInbox.title', { defaultValue: 'Approvals Inbox' }),
+                  },
+                  inbox.pendingApprovals.map((p) => p.id),
+                ),
+              })
+            }
+            t={t}
+          />
+        )}
+        <WorkbenchTaskColumn appSegment={hostAppSegment} tasks={data.tasks} />
+        {inbox.notificationsReadable && (
+          <HomeNotificationsColumn
+            notifications={inbox.notifications}
+            unreadTopicCount={inbox.unreadTopicCount}
+            notificationsStatus={inbox.notificationsStatus}
+            onOpenInbox={() => navigate(inboxPagePath(hostAppSegment))}
+            // `action_url` is app-relative (ADR-0030 L5): the bell's own open
+            // action marks it read, then hosts it in an app.
+            onOpenNotification={(n) =>
+              openInboxNotification(n, isApprovalsInboxLink(n.actionUrl) ? approvalsHostSegment : hostAppSegment, {
+                markRead: data.markNotificationRead,
+                goTo: (path) => navigate(path),
+                openInbox: () => navigate(inboxPagePath(hostAppSegment)),
+              })
+            }
+            t={t}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+const BLOCKS: Readonly<Record<string, WorkbenchHomeBlock>> = {
+  'workbench:greeting': ({ summary, t }) => <HomeGreeting summary={summary} t={t} />,
+  'workbench:ask': ({ tasks }) => <WorkbenchAskSlot tasks={tasks} />,
+  'workbench:apps': ({ launcherApps, routeApps, phone }) => (
+    <WorkbenchAppDock launcherApps={launcherApps} routeApps={routeApps} layout={phone ? 'grid' : 'row'} />
+  ),
+  'workbench:today': TodayBlock,
+  // No empty strip on a first run: the section appears with its first recent
+  // item. A phone only: from 768 px up the sidebar's Recent lists these rows
+  // (objectstack#39948).
+  'workbench:recent': ({ phone, recents, navigate, t }) =>
+    phone && recents.items.length > 0 ? (
+      <HomeContinue
+        items={recents.items}
+        onOpen={(href) => navigate(href)}
+        t={t}
+        labelOf={recents.labelOf}
+        describe={recents.describe}
+      />
+    ) : null,
+  'workbench:start': ({ noProductApp, setupPath }) => (
+    <WorkbenchStartWizard noProductApp={noProductApp} setupPath={setupPath} />
+  ),
+  'workbench:drafts': ({ draftsRow }) => draftsRow,
+  'workbench:activity': ({ inbox, navigate, hostAppSegment, t }) => (
+    <HomeActivity activity={inbox.activity} onViewAll={() => navigate(`/apps/${hostAppSegment}/sys_activity`)} t={t} />
+  ),
+  'workbench:connect-assistant': () => <ConnectAssistantCard className="rounded-lg sm:px-3" />,
+};
+
+/** The block registered under `type`, or undefined for a type the home does not know. */
+export function workbenchHomeBlock(type: unknown): WorkbenchHomeBlock | undefined {
+  return typeof type === 'string' && Object.prototype.hasOwnProperty.call(BLOCKS, type) ? BLOCKS[type] : undefined;
+}
+
+/** The block types the home draws. */
+export const WORKBENCH_HOME_BLOCK_TYPES: readonly string[] = Object.freeze(Object.keys(BLOCKS));
+
+/** One region of the served page, as the home draws it. */
+export interface WorkbenchHomeRegion {
+  name: string;
+  /** The block types, in drawing order. */
+  blocks: string[];
+}
+
+const GREETING = 'workbench:greeting';
+const APPS = 'workbench:apps';
+
+/**
+ * The served page's regions and their block types, in drawing order: the
+ * page's own order, with the phone's one rearrangement (the apps block right
+ * under the greeting, when one region holds both).
+ */
+export function workbenchHomeLayout(page: unknown, phone: boolean): WorkbenchHomeRegion[] {
+  const regions = (page as { regions?: unknown } | null | undefined)?.regions;
+  if (!Array.isArray(regions)) return [];
+  return regions.map((region: any) => {
+    const blocks: string[] = (Array.isArray(region?.components) ? region.components : [])
+      .map((c: any) => c?.type)
+      .filter((type: unknown): type is string => typeof type === 'string');
+    if (phone && blocks.includes(GREETING) && blocks.includes(APPS)) {
+      const rest = blocks.filter((type) => type !== APPS);
+      rest.splice(rest.indexOf(GREETING) + 1, 0, APPS);
+      return { name: String(region?.name ?? ''), blocks: rest };
+    }
+    return { name: String(region?.name ?? ''), blocks };
+  });
+}

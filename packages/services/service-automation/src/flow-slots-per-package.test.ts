@@ -1210,6 +1210,31 @@ describe('[#33748] a trigger binding does not dispatch a slot whose package is d
         expect(await fireAll()).toEqual([]);
         expect(skipSaid()).toHaveLength(2);
     });
+
+    it('[#38905 item 3b] the skipped dispatch is said once per ENGINE: a second engine over the same registry says it for its own binding', async () => {
+        const other = newEngine();
+        const otherLogger = (other as unknown as { logger: ReturnType<typeof silentLogger> }).logger;
+        const otherArmed = new Map<string, (c: unknown) => Promise<void>>();
+        other.registerTrigger({
+            type: 'record_change',
+            start: (b: { flowName: string }, callback: (c: unknown) => Promise<void>) => { otherArmed.set(b.flowName, callback); },
+            stop: (key: string) => { otherArmed.delete(key); },
+        } as unknown as FlowTrigger);
+        ship(P1, triggered('solo', 'alpha'));
+        other.registerFlow('solo', triggered('solo', 'alpha'), { source: 'package', packageId: P1, holder: P1 });
+        const otherSaid = () => otherLogger.info.mock.calls.filter(([message]: [string]) => /which is disabled — the flow was not run/.test(message));
+
+        registry.disablePackage(P1);
+        expect(await fireAll()).toEqual([]);
+        expect(skipSaid()).toHaveLength(1);
+        expect(otherSaid(), 'the first engine having said it does not silence the second').toEqual([]);
+        for (const callback of otherArmed.values()) await callback({ params: { flowName: 'solo' } });
+        for (const callback of otherArmed.values()) await callback({ params: { flowName: 'solo' } });
+        expect(ran).toEqual([]);
+        expect(otherSaid()).toHaveLength(1);
+        expect(otherSaid()[0][1]).toMatchObject({ flow: 'solo', package: P1, slot: 'solo' });
+        expect(skipSaid()).toHaveLength(1);
+    });
 });
 
 /**

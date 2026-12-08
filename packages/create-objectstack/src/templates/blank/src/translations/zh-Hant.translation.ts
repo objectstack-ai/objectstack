@@ -111,4 +111,14 @@ export const zhHant: TranslationData = {
       description: '公司、聯絡人與知識文章，選單中附帶平台的任務和備註。',
     },
   },
+  permissions: {
+    blank_member: {
+      label: '入門範例成員',
+      description: '查看、新建並編輯公司、聯絡人與知識文章。',
+    },
+    blank_staff: {
+      label: '入門範例員工',
+      description: '查看並匯出公司、聯絡人與知識文章。',
+    },
+  },
 };

@@ -5,7 +5,9 @@
  * that names no one, and the remedy the decision door names to a submitter it
  * refuses on a slate that names no one else. Stored as a code and rendered in
  * the READER's language, the shape `submitter-exclusion-note.ts` gives its
- * note.
+ * note. The remind door's cool-down refusal, the other refusal a submitter
+ * reads in their own language, is composed here the same way
+ * (`remindThrottledUserMessage`).
  *
  * ## Why the request says so
  *
@@ -298,6 +300,39 @@ export function submitterRefusalUserMessage(
     (id, params) => interpolate(enMessages[id], params),
     () => noApproverNoteText({ who: noApproverWho(noOneElseOn ?? [], positionLabel) }),
   )!;
+}
+
+/**
+ * The end user's half of the remind door's refusal inside the reminder
+ * cool-down: the text the thrown `THROTTLED` error carries as its
+ * `userMessage`, beside a `message` that keeps its English for the developer
+ * and the log. It says a reminder was already sent and how long until the
+ * next one is accepted.
+ *
+ * `waitMs` is the time left until then, which the caller computes from the
+ * same cool-down and last reminder the throttle tested. It is worded in whole
+ * minutes, rounded up so the wait it names is never too short: hours and
+ * minutes from an hour on, minutes alone under one. With `render`, the reader's
+ * language; a pack that lacks the sentence or the wait answers the whole text
+ * in English, never a sentence of each.
+ */
+export function remindThrottledUserMessage(waitMs: number, render?: ApprovalSentenceRender): string {
+  const total = Math.max(1, Math.ceil(waitMs / 60_000));
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  const wait: { id: ApprovalMessageId; params: Readonly<Record<string, string>> } = hours === 0
+    ? { id: 'approvalRemindWaitMinutes', params: { minutes: String(minutes) } }
+    : minutes === 0
+      ? { id: 'approvalRemindWaitHours', params: { hours: String(hours) } }
+      : { id: 'approvalRemindWaitHoursMinutes', params: { hours: String(hours), minutes: String(minutes) } };
+  const compose = (
+    sentence: (id: ApprovalMessageId, params: Readonly<Record<string, string>>) => string | undefined,
+  ): string | undefined => {
+    const worded = sentence(wait.id, wait.params);
+    return worded === undefined ? undefined : sentence('approvalRemindThrottled', { wait: worded });
+  };
+  const inReader = render ? compose((id, params) => render(approvalMessageKey(id), params)) : undefined;
+  return inReader ?? compose((id, params) => interpolate(enMessages[id], params))!;
 }
 
 /**
