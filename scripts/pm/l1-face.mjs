@@ -33,6 +33,13 @@
  *      (`ui/AGENTS.md`), so the flag names the entry and says to move it to the root `.changeset/`;
  *   5. `/git/blobs/SHA` for every `+0/-0` file: NUL bytes and lines, the blob's own answer.
  *
+ * Under a bare `Clause-②: no` the declarations item also reads the diff, from the file listing's `patch` text alone (no
+ * build, no extra read): a key line added to an `@object-ui/i18n` locale module, or a name newly exported by an entry
+ * source of a published package (nearest manifest not `private: true`; `exports`/`main` `./dist/X.js` read as
+ * `src/X.ts`), is a published widening, which the rule reads as `yes (widening)` — flagged with the first key or
+ * name. Added names are net of removed ones, so a reworded value or a moved line is none. A file with no `patch`
+ * (too large for the API) leaves it `not measured`; a widening the patch cannot show is in `UNREAD_ITEMS`.
+ *
  * The `Clause-②:` and `Metadata-protocol:` lines are read by `clause2-line.mjs`, the dogfood markers by
  * `label-write.mjs`' `landDogfoodMarkers`, and the lane's check run and the lane's workflow in the file list by
  * `land-dogfood-lane.mjs`' two verdicts — the readers the gates use. A marked PR is JUDGED on what the landing door
@@ -71,6 +78,7 @@ import { entriesIn } from '../check-changeset-no-major.mjs';
 import { REQUIRED_CONTEXTS } from '../check-required-contexts.mjs';
 import { closingKeywordTargets, DECISION_INBOX_LABEL, DEFAULT_SWEEP_REPO, h7PartOfWithClosingKeyword, partOfDeclarationTargets, partOfTargets, refsTargets, SEAT_SIGNATURE_LINE, stripMarkdownCode } from './check-half-states.mjs';
 import { readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
+import { addedExports, addedPackKeys, dirsUp, entrySourceMatchers, publishedWidenings, widenSentence } from './l1-face-widening.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 import { landDogfoodMarkers } from './label-write.mjs';
 import { DOGFOOD_LANE_CHECK, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict } from './land-dogfood-lane.mjs';
@@ -132,6 +140,7 @@ export const UNREAD_ITEMS = Object.freeze([
   'a `Part of` card keeps `pm:dispatched` until removed by hand (landing rule B), recorded at ACCEPT',
   'files outside the card or past its `Scope-review:` line',
   'whether the `Skills-docs:` value is true',
+  'a published widening the patch text cannot show: a name reached through `export *` from a non-entry module, a union or optional member added to a published type, an entry a build maps other than `dist/X.js` from `src/X.ts`',
   "whether a published package's touched files ship (`files[]`), and published defects this round made false or touched",
   'who hung `skip-changeset`: a dev label the classifier refused goes to the maintainer through the seat, never hung by the seat itself; both premises in the comment, the refused command in `deviations`',
   'a PR that moves a send or a write after the response: grep `packages/qa/dogfood/test` for a case that reads the side effect right after the response, made a bounded wait in the same PR',
@@ -188,14 +197,6 @@ const ext = (path) => (/\.([a-z0-9]+)$/i.exec(path)?.[1] ?? '').toLowerCase();
 const decode = (v) => (v && v.encoding === 'base64' && typeof v.content === 'string' ? Buffer.from(v.content, 'base64') : null);
 const is404 = (error) => /\b404\b/.test(String(error));
 const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
-
-/** The directories from a path's own up to the root (`''`), deepest first. */
-export function dirsUp(path) {
-  const parts = String(path).split('/').slice(0, -1);
-  const out = [];
-  for (let k = parts.length; k >= 0; k--) out.push(parts.slice(0, k).join('/'));
-  return out;
-}
 
 /** The diff paths the checklist owes a sentence-by-sentence read (changeset/CHANGELOG, `content/docs/**`, `apps/docs/**`). */
 export function owedSentenceReads(files) {
@@ -293,13 +294,14 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   if (!listed.ok) filesGap = `the file listing did not read (${listed.error})`;
   else if (typeof pr.changed_files === 'number' && listed.value.length !== pr.changed_files) filesGap = `the file listing returned ${listed.value.length} and the row counts ${pr.changed_files} changed files`;
   else files = listed.value;
+  const manifestAt = manifestReader({ repo, head, get });
 
   if (!files) {
     for (const id of ['releases-path', 'changeset', 'empty-changeset', 'nul-suspects']) item(id, NOT_MEASURED, filesGap);
   } else {
     const rel = files.filter((f) => f.filename.startsWith(RELEASES_PREFIX) || String(f.previous_filename ?? '').startsWith(RELEASES_PREFIX)).map((f) => f.filename);
     item('releases-path', rel.length ? FLAG : OK, rel.length ? `the diff touches \`${RELEASES_PREFIX}\`: ${rel.join(', ')}` : `no \`${RELEASES_PREFIX}\` path in ${files.length} file(s)`);
-    changesetItems({ repo, head, files, labels, get, item });
+    changesetItems({ repo, head, files, labels, get, item, manifestAt });
     nulItem({ repo, files, get, item });
   }
 
@@ -308,7 +310,23 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   const mp = readMetadataProtocolLine(body);
   const say = (key, r) => (r === null ? `no \`${key}:\` line` : r.kind === 'declared' ? `\`${key}: ${r.value}${r.arm ? ` (${r.arm})` : ''}\`` : `\`${key}:\` ${r.kind}${r.reason ? ` (${r.reason})` : ''}: ${r.line}`);
   const bothRead = c2?.kind === 'declared' && mp?.kind === 'declared';
-  item('declarations', bothRead ? OK : FLAG, `${say('Clause-②', c2)} · ${say('Metadata-protocol', mp)}`);
+  {
+    // The line against the diff: under `Clause-②: no`, a new key in a published `@object-ui/i18n` pack or a new name a
+    // published entry exports is a published widening, which the rule reads as `yes (widening)`. Only what the patch
+    // text shows is judged; a widening it cannot show is the reviewer's (`UNREAD_ITEMS`).
+    const lines = `${say('Clause-②', c2)} · ${say('Metadata-protocol', mp)}`;
+    // A bare `no` only: `no (narrowing)` already names the breaking direction, which owes more than a widening, and
+    // the remedy this flag names (`yes (widening)`) would drop that arm.
+    const compare = c2?.kind === 'declared' && c2.value === 'no' && c2.arm === null;
+    const w = compare && files ? publishedWidenings(files, manifestAt) : null;
+    const unreadNote = w?.unread.length ? ` · unread: ${w.unread.join('; ')}` : '';
+    if (!bothRead) item('declarations', FLAG, w?.found.length ? `${lines} · and the diff widens a published surface: ${widenSentence(w.found)}` : lines);
+    else if (!compare) item('declarations', OK, `${lines} · the diff is not compared (${c2.value === 'no' ? 'the `(narrowing)` arm already owes more than a widening' : 'only a bare `no` can contradict it'})`);
+    else if (!w) item('declarations', NOT_MEASURED, `${lines} · whether the diff widens a published surface is unread: ${filesGap}`);
+    else if (w.found.length) item('declarations', FLAG, `${lines} — but the diff widens a published surface: ${widenSentence(w.found)} — a published widening is \`Clause-②: yes (widening)\`, owing its declaration L2${unreadNote}`);
+    else if (w.unread.length) item('declarations', NOT_MEASURED, `${lines} · whether the diff widens a published surface is unread${unreadNote}`);
+    else item('declarations', OK, `${lines} · the diff adds no \`@object-ui/i18n\` pack key and no published entry export`);
+  }
   if (!bothRead) item('skills-docs', NOT_MEASURED, 'the declaration lines did not both read, so whether a `Skills-docs:` line is owed is unread');
   else {
     const owed = mp.value !== 'none' || c2.arm === 'narrowing';
@@ -380,8 +398,8 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
 /** A changeset-shaped file in `ui/.changeset/`, the directory the root changesets config does not read. */
 export const UI_CHANGESET_DIR_ENTRY = /^ui\/\.changeset\/[^/]+\.md$/;
 
-/** The published-package changeset item and the empty-changeset item. */
-function changesetItems({ repo, head, files, labels, get, item }) {
+/** The memoised, capped `package.json` reader at the head — one per run, shared by the changeset walk and the declarations comparison. */
+function manifestReader({ repo, head, get }) {
   const memo = new Map();
   let reads = 0;
   const manifestAt = (dir) => {
@@ -401,6 +419,11 @@ function changesetItems({ repo, head, files, labels, get, item }) {
     memo.set(dir, out);
     return out;
   };
+  return manifestAt;
+}
+
+/** The published-package changeset item and the empty-changeset item. */
+function changesetItems({ files, labels, get, item, manifestAt, repo, head }) {
   // Every manifest between a path and the root is read, not only the nearest: a private manifest nested inside a
   // published package (a scaffold template its build ships in the parent's `dist`) does not make the path
   // unpublished. The nearest manifest that is not `private: true` owns the path; with none, the nearest one is
@@ -634,7 +657,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the rule text: every phrase this file is built from is in the file that writes it': 3,
   'PR shape and the card relation: the first line, the shared parser, other open cards': 12,
   'scope and changeset: the release path, published packages, empty changesets': 12,
-  'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 6,
+  // Raised 6 → 17 with the diff comparison: a pack key or a published entry export under `Clause-②: no` flags.
+  'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 17,
   // Raised 7 → 13 with the lane: a marked PR is judged on the lane's check run at the head and on its own file list.
   'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 14,
   '+0/-0: the blob decides': 5,
@@ -770,6 +794,25 @@ export function selfTest() {
     t('a present value is ok and its truth left to the reviewer', at(read(fixture({ row: { body: bodyOf('Part of #500', 'Clause-②: yes', 'Metadata-protocol: added', 'Skills-docs: follow-up #9') } })), 'skills-docs').evidence, '`Skills-docs: follow-up #9` — its truth is the reviewer\'s');
     t('a `Skills-docs:` line inside a fence is not the line', readSkillsDocsLine('```\nSkills-docs: none — x\n```'), null);
     t('⭐ an empty `Skills-docs:` value is no line: owed and absent flags', [readSkillsDocsLine('Skills-docs:   '), v(read(fixture({ row: { body: bodyOf('Part of #500', 'Clause-②: yes', 'Metadata-protocol: added', 'Skills-docs:') } })), 'skills-docs')], [null, FLAG]);
+    const hunk = (...lines) => `@@ -1,3 +1,4 @@\n${lines.join('\n')}`;
+    const KEY_PATCH = hunk('   group: {', "     old: 'Old',", "+    logoUpload: 'Upload image',", "+    'logo-hint': 'PNG: up to 1 MB',", '   },');
+    const LOCALES = 'ui/packages/i18n/src/locales';
+    const UI = { 'package.json': JSON.stringify({ name: 'root', private: true }), 'ui/packages/i18n/package.json': JSON.stringify({ name: '@object-ui/i18n', exports: { '.': { import: './dist/index.js' }, './locales/*': { types: './dist/locales/*.d.ts', import: './dist/locales/*.js' } } }), 'ui/packages/app-shell/package.json': JSON.stringify({ name: '@object-ui/app-shell', private: true, exports: { '.': { import: './dist/index.js' } } }), 'packages/apps/workbench/package.json': JSON.stringify({ name: '@objectstack/workbench', exports: { '.': { import: { types: './dist/index.d.mts', default: './dist/index.mjs' } } } }) };
+    const widen = (c2, files) => read(fixture({ row: { body: bodyOf('Part of #500', c2, 'Metadata-protocol: none'), changed_files: files.length }, files: { 7: files }, contents: UI }));
+    const packNo = widen('Clause-②: no', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH }), file(`${LOCALES}/de.ts`, { patch: KEY_PATCH })]);
+    t('⭐ a new `@object-ui/i18n` pack key under `Clause-②: no` flags, naming the first added key and counting the rest', [v(packNo, 'declarations'), at(packNo, 'declarations').evidence.includes('new pack key `logoUpload` in @object-ui/i18n (ui/packages/i18n/src/locales/en.ts; 3 more in 2 file(s))'), at(packNo, 'declarations').evidence.includes('`Clause-②: yes (widening)`')], [FLAG, true, true]);
+    t('⭐ the same pack key under `Clause-②: yes (widening)` is ok, and the diff is not compared', [v(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations'), at(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations').evidence.includes('not compared')], [OK, true]);
+    t('`no (narrowing)` is not compared: its arm owes more than a widening, and `yes (widening)` would drop it', [v(widen('Clause-②: no (narrowing)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations'), at(widen('Clause-②: no (narrowing)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations').evidence.includes('`(narrowing)` arm already owes more')], [OK, true]);
+    t('a reworded pack value and a moved key are no new key: ok under `no`', [addedPackKeys(hunk("-    title: 'A',", "+    title: 'B',", "+    // comment: x", "+      'continued: text',")), v(widen('Clause-②: no', [file(`${LOCALES}/fr.ts`, { patch: hunk("-    title: 'A',", "+    title: 'B',") })]), 'declarations')], [[], OK]);
+    const WB = hunk(' export const A = 1;', '-export { WORKBENCH_APP };', '+export { WORKBENCH_APP, WorkbenchHomePage };', '+import { x } from "y";');
+    const wbNo = widen('Clause-②: no', [file('packages/apps/workbench/src/index.ts', { patch: WB })]);
+    t('⭐ a new name a published entry exports (`dist/index.mjs` read as `src/index.ts`) flags under `no`, naming it', [v(wbNo, 'declarations'), at(wbNo, 'declarations').evidence.includes('new export `WorkbenchHomePage` in @objectstack/workbench (packages/apps/workbench/src/index.ts)')], [FLAG, true]);
+    t('⭐ a private app-shell export is ok under `no` — an unpublished package never counts', v(widen('Clause-②: no', [file('ui/packages/app-shell/src/index.ts', { patch: hunk('+export function Shell() {}') })]), 'declarations'), OK);
+    t("an export in a published package's non-entry module is not read as its surface: ok", v(widen('Clause-②: no', [file('packages/apps/workbench/src/home.ts', { patch: hunk('+export const B = 2;') })]), 'declarations'), OK);
+    t('⭐ a published entry or pack with no `patch` in the listing is not measured under `no`, never ok', [v(widen('Clause-②: no', [file(`${LOCALES}/en.ts`)]), 'declarations'), v(widen('Clause-②: yes', [file(`${LOCALES}/en.ts`)]), 'declarations')], [NOT_MEASURED, OK]);
+    t('export forms: one-line declarations, `as` renames, `export *`, a multi-line block opened in the hunk; a reworded declaration cancels', [addedExports(hunk('+export const enum E {}', '+export async function f() {}', '+export { a as b, type C } from "./c.js";', '+export * as ns from "./n.js";', '+export * from "./m.js";', '+export default x;', '-export function g() {}', '+export const g = () => 1;')), addedExports(hunk('+export {', '+  p,', '+  q as r,', '+} from "./p.js";'))], [['E', 'f', 'b', 'C', 'ns', '* from "./m.js"', 'default'], ['p', 'r']]);
+    t('a locale module is a `./locales/*` entry too: a new export there is read beside its keys', at(widen('Clause-②: no', [file(`${LOCALES}/rtl.ts`, { patch: hunk("+export const RTL_EXTRA = ['ps'];") })]), 'declarations').evidence.includes('new export `RTL_EXTRA` in @object-ui/i18n'), true);
+    t('entry matchers: a `*` subpath maps its segment, a `.d.ts` target and a non-dist target match nothing', [entrySourceMatchers(JSON.parse(UI['ui/packages/i18n/package.json'])).some((re) => re.test('src/locales/registry.ts')), entrySourceMatchers({ exports: { types: './dist/a.d.ts', x: './plugin.js' } }).length], [true, 0]);
   }
 
   battery('gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed');

@@ -16,7 +16,7 @@ export function uid(prefix: string): string {
  * absent or blank. The normalization `grantOrganizationOf`
  * (`@objectstack/core`, `resolve-authz-context.ts`) gives a stored grant row's
  * organization; `null` names no organization and matches none, its own
- * included. Read by {@link ApprovalService.lookupActiveDelegation} on both
+ * included. Read by `ApprovalService.lookupActiveDelegation` on both
  * sides of its comparison: the delegation row's and the request's.
  */
 export function organizationNamed(value: unknown): string | null {

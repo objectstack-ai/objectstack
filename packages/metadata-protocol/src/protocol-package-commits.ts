@@ -97,6 +97,7 @@ import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
 import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
+import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -1022,95 +1023,111 @@ export class ProtocolPackageCommitsFacet {
             ), { code: 'RESOURCE_CONFLICT', status: 409, details: { collisions } });
         }
 
-        // The base. Not best-effort: a refusal here is the import's, and
-        // `installPackage` leaves nothing behind when it refuses.
-        // [#31530] The base row as its own write answered it, door-only beside
-        // the published request: the answer's `baseInstance`, so a caller that
-        // ties a record to the row instance never reads the row back.
-        let baseInstance: StoredPackageRow | undefined;
-        const onStoredRow = (row: StoredPackageRow): void => { baseInstance = row; };
-        await host.installPackage({ manifest: plan.baseManifest, onStoredRow } as InstallPackageRequest & InstallPackageStoredRowHook);
+        // [#40347] The base, claimed for this copy alone: the id is judged
+        // again at the write, in the same turn as the claim, because the checks
+        // above awaited — a concurrent copy of the same package may have
+        // written it meanwhile, or be writing it now. The loser is refused
+        // `409 RESOURCE_CONFLICT` with nothing written; the claim is held until
+        // this copy has settled, its rollback included, and the rollback
+        // removes the base only while it is still the row this copy wrote
+        // (`unmanaged-import-base-claim.ts`).
+        const claim = claimUnmanagedImportBase(registry, { sourcePackageId, targetPackageId });
+        try {
+            // The base. Not best-effort: a refusal here is the import's, and
+            // `installPackage` leaves nothing behind when it refuses.
+            // [#31530] The base row as its own write answered it, door-only beside
+            // the published request: the answer's `baseInstance`, so a caller that
+            // ties a record to the row instance never reads the row back.
+            let baseInstance: StoredPackageRow | undefined;
+            const onStoredRow = (row: StoredPackageRow): void => { baseInstance = row; };
+            const installed = await host.installPackage({ manifest: plan.baseManifest, onStoredRow } as InstallPackageRequest & InstallPackageStoredRowHook);
+            claim.recordBase(installed?.package);
 
-        const copied: Array<{ type: string; name: string }> = [];
-        // [#35143] Every flow this install writes: the items go in one at a
-        // time, in the package's order, so a flow whose `subflow` / `map` step
-        // calls a sibling declared after it would meet a publish gate that
-        // holds no such flow yet. Stated on each flow write
-        // (`copyPlanFlowNames`), the sibling resolves, as a flow of a
-        // `publishPackageDrafts` batch does.
-        const copyPlanFlowNames = prepared
-            .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'flow')
-            .map((p) => p.name);
-        for (const item of prepared) {
-            try {
-                await host.saveMetaItem({
-                    type: item.type,
-                    name: item.name,
-                    item: item.item,
-                    mode: 'publish',
-                    packageId: targetPackageId,
-                    // Server-stated, as on every face: no body reaches this field.
-                    writeFace: 'package-unmanaged-import',
-                    // [#30319] No `inheritedGrantObjects`, deliberately: the
-                    // package is the request's body, not a stored row, so its
-                    // permission sets are new writes and every grant is judged.
-                    ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
-                    ...(actor ? { actor } : {}),
-                });
-                copied.push({ type: item.type, name: item.name });
-            } catch (e: any) {
-                throw await host.rollBackUnmanagedImport(e, {
-                    sourcePackageId, targetPackageId, failed: item, copiedCount: copied.length, actor,
+            const copied: Array<{ type: string; name: string }> = [];
+            // [#35143] Every flow this install writes: the items go in one at a
+            // time, in the package's order, so a flow whose `subflow` / `map` step
+            // calls a sibling declared after it would meet a publish gate that
+            // holds no such flow yet. Stated on each flow write
+            // (`copyPlanFlowNames`), the sibling resolves, as a flow of a
+            // `publishPackageDrafts` batch does.
+            const copyPlanFlowNames = prepared
+                .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'flow')
+                .map((p) => p.name);
+            for (const item of prepared) {
+                try {
+                    await host.saveMetaItem({
+                        type: item.type,
+                        name: item.name,
+                        item: item.item,
+                        mode: 'publish',
+                        packageId: targetPackageId,
+                        // Server-stated, as on every face: no body reaches this field.
+                        writeFace: 'package-unmanaged-import',
+                        // [#30319] No `inheritedGrantObjects`, deliberately: the
+                        // package is the request's body, not a stored row, so its
+                        // permission sets are new writes and every grant is judged.
+                        ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
+                        ...(actor ? { actor } : {}),
+                    });
+                    copied.push({ type: item.type, name: item.name });
+                } catch (e: any) {
+                    throw await host.rollBackUnmanagedImport(e, {
+                        sourcePackageId, targetPackageId, failed: item, copiedCount: copied.length, actor,
+                        ownsBase: claim.ownsBase,
+                    });
+                }
+            }
+
+            // [#32369, ADR-0144 D2 and D6] The copied objects as ONE unit, once all
+            // of them are in: a row whose pair the registry refuses — at its
+            // registration (D6's roll-up door, only logged at the write-through) or
+            // once the whole copy is in (the follow door, which no registration
+            // asks) — fails the import as a write refusal of that row does, and the
+            // same rollback removes the base, so nothing of the package remains
+            // stored unregistered. Judged after the loop, so a row whose pair a
+            // later item of the package completes installs (#29673). The rows that
+            // pass are registered again in package order, so a row the write-through
+            // refused only because its sibling was not in yet is served.
+            const objectRows: BatchObjectRow[] = [];
+            for (const item of canJudgeBatchObjects(host) ? prepared : []) {
+                const type = PLURAL_TO_SINGULAR[item.type] ?? item.type;
+                if (!isBatchObjectType(type)) continue;
+                const stored = await readActiveBatchRow(host, { type, name: item.name, packageId: targetPackageId });
+                objectRows.push({ type, name: item.name, body: stored?.body ?? item.item, packageId: targetPackageId });
+            }
+            const verdict = judgeBatchObjectRegistrations(host, objectRows);
+            const [refusedAt, refusal] = [...verdict.refused][0] ?? [];
+            if (refusedAt !== undefined && refusal !== undefined) {
+                const failedRow = objectRows[refusedAt]!;
+                throw await host.rollBackUnmanagedImport(refusal, {
+                    sourcePackageId,
+                    targetPackageId,
+                    failed: prepared.find((p) => p.name === failedRow.name && (PLURAL_TO_SINGULAR[p.type] ?? p.type) === failedRow.type) ?? failedRow,
+                    copiedCount: copied.length,
+                    actor,
+                    ownsBase: claim.ownsBase,
                 });
             }
-        }
+            await registerAdmittedBatchRows(host, objectRows, verdict.order);
+            await syncAdmittedBatchStorage(host, objectRows, verdict.order);
 
-        // [#32369, ADR-0144 D2 and D6] The copied objects as ONE unit, once all
-        // of them are in: a row whose pair the registry refuses — at its
-        // registration (D6's roll-up door, only logged at the write-through) or
-        // once the whole copy is in (the follow door, which no registration
-        // asks) — fails the import as a write refusal of that row does, and the
-        // same rollback removes the base, so nothing of the package remains
-        // stored unregistered. Judged after the loop, so a row whose pair a
-        // later item of the package completes installs (#29673). The rows that
-        // pass are registered again in package order, so a row the write-through
-        // refused only because its sibling was not in yet is served.
-        const objectRows: BatchObjectRow[] = [];
-        for (const item of canJudgeBatchObjects(host) ? prepared : []) {
-            const type = PLURAL_TO_SINGULAR[item.type] ?? item.type;
-            if (!isBatchObjectType(type)) continue;
-            const stored = await readActiveBatchRow(host, { type, name: item.name, packageId: targetPackageId });
-            objectRows.push({ type, name: item.name, body: stored?.body ?? item.item, packageId: targetPackageId });
-        }
-        const verdict = judgeBatchObjectRegistrations(host, objectRows);
-        const [refusedAt, refusal] = [...verdict.refused][0] ?? [];
-        if (refusedAt !== undefined && refusal !== undefined) {
-            const failedRow = objectRows[refusedAt]!;
-            throw await host.rollBackUnmanagedImport(refusal, {
+            return {
                 sourcePackageId,
+                ...(plan.sourceVersion !== undefined ? { sourceVersion: plan.sourceVersion } : {}),
                 targetPackageId,
-                failed: prepared.find((p) => p.name === failedRow.name && (PLURAL_TO_SINGULAR[p.type] ?? p.type) === failedRow.type) ?? failedRow,
+                namespace,
+                // [#30794] The provenance of every renamed name.
+                ...(rename !== undefined ? { sourceNamespace: plan.sourceNamespace } : {}),
                 copiedCount: copied.length,
-                actor,
-            });
+                copied,
+                // Planned before the base existed; every item was written, so every
+                // lock listed was dropped from a copy that now exists.
+                strippedLocks: plan.strippedLocks,
+                ...(baseInstance !== undefined ? { baseInstance } : {}),
+            };
+        } finally {
+            claim.release();
         }
-        await registerAdmittedBatchRows(host, objectRows, verdict.order);
-        await syncAdmittedBatchStorage(host, objectRows, verdict.order);
-
-        return {
-            sourcePackageId,
-            ...(plan.sourceVersion !== undefined ? { sourceVersion: plan.sourceVersion } : {}),
-            targetPackageId,
-            namespace,
-            // [#30794] The provenance of every renamed name.
-            ...(rename !== undefined ? { sourceNamespace: plan.sourceNamespace } : {}),
-            copiedCount: copied.length,
-            copied,
-            // Planned before the base existed; every item was written, so every
-            // lock listed was dropped from a copy that now exists.
-            strippedLocks: plan.strippedLocks,
-            ...(baseInstance !== undefined ? { baseInstance } : {}),
-        };
     }
 
     /** The body of `ObjectStackProtocolImplementation#listCommits`; the method's docblock there is its contract. */
