@@ -56,7 +56,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { META_LIST_QUERY_PARAMS, RestServer } from '@objectstack/rest';
+import { META_LIST_OBJECT_BINDINGS, META_LIST_OBJECT_FILTER_UNRULED, META_LIST_QUERY_PARAMS, RestServer } from '@objectstack/rest';
 import { TRANSLATABLE_METADATA_TYPES } from '@objectstack/spec/system';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { HttpDispatcher } from '../http-dispatcher.js';
@@ -183,6 +183,20 @@ const STORE: Record<string, any[]> = {
     report: [{ name: 'opps_by_stage', label: 'Opportunities by Stage', type: 'summary', dataset: 'pipeline', values: ['amount'] }],
     // [#37086] Translated by the `forms` family (ADR-0159) — a cell of the translatable-type axis.
     form: [{ name: 'lead.web_intake', label: 'Web intake', object: 'lead', type: 'simple', sections: [{ fields: [{ field: 'company' }] }] }],
+    // [#39708] A type whose items bind one object narrows `?object=` by its
+    // binding key; one with no object refuses it; an unruled one answers as before.
+    ai_context: [{ name: 'lead_brief', label: 'Lead brief', object: 'lead' }, { name: 'case_brief', label: 'Case brief', object: 'case' }],
+    assignment_rule: [{ name: 'route_leads', label: 'Route leads', object: 'lead' }],
+    data: [{ name: 'lead_rows', object: 'lead', records: [] }, { name: 'case_rows', object: 'case', records: [] }],
+    knowledge_source: [{ name: 'lead_notes', label: 'Lead notes', source: { kind: 'object', object: 'lead', content: ['notes'] } }],
+    object_extension: [{ name: 'lead_ext', extend: 'lead', fields: {} }, { name: 'case_ext', extend: 'case', fields: {} }],
+    seed: [{ name: 'lead_seed', object: 'lead' }, { name: 'case_seed', object: 'case' }],
+    sharing_rule: [{ name: 'share_leads', label: 'Share leads', object: 'lead' }, { name: 'share_cases', label: 'Share cases', object: 'case' }],
+    tool: [{ name: 'lead_lookup', label: 'Lead lookup', objectName: 'lead' }, { name: 'calculator', label: 'Calculator' }],
+    webhook: [{ name: 'lead_changed', label: 'Lead changed', object: 'lead' }, { name: 'case_changed', label: 'Case changed', object: 'case' }],
+    hook: [{ name: 'on_lead', object: 'lead' }, { name: 'on_all', object: '*' }],
+    agent: [{ name: 'helper', label: 'Helper' }],
+    translation: [{ name: 'crm_zh', locale: 'zh-CN', objects: { lead: { label: '线索' } } }],
 };
 
 /**
@@ -579,6 +593,10 @@ const TYPE_CELLS: readonly string[] = [
     'object', 'objects', 'dashboard', 'dashboards', 'page', 'action', 'dataset', 'picklist', 'flow',
     'position', 'positions', 'permission', 'permissions', 'report', 'reports', 'mapping', 'mappings',
     'form', 'forms',
+    // [#39708] Every type the `?object=` filter is ruled for: bound to one
+    // object (`META_LIST_OBJECT_BINDINGS`), unruled, or binding none (`agent`).
+    'ai_context', 'assignment_rule', 'data', 'knowledge_source', 'object_extension', 'seed', 'sharing_rule',
+    'tool', 'webhook', 'hook', 'agent', 'translation',
     // [#20408] A segment that names no metadata type: `RestServer` refuses it
     // (`refuseUnknownMetaListType`) rather than listing an empty collection.
     'totally_invented_type',
@@ -682,7 +700,11 @@ describe('[#20320] the census axes cover every read of RestServer\'s list handle
     });
 
     it('every type a projection keys on, and every translatable type, is a census cell', () => {
-        const wanted = new Set([...derived.types, ...TRANSLATABLE_METADATA_TYPES]);
+        // [#39708] …and every type whose `?object=` filter is ruled by table, not by a literal.
+        const wanted = new Set([
+            ...derived.types, ...TRANSLATABLE_METADATA_TYPES,
+            ...Object.keys(META_LIST_OBJECT_BINDINGS), ...META_LIST_OBJECT_FILTER_UNRULED,
+        ]);
         const missing = [...wanted].filter((t) => !TYPE_AXIS.has(t)).sort();
         expect(missing, 'a type the list chain treats specially that this census never lists: add a type cell (and fixtures)').toEqual([]);
     });
@@ -782,6 +804,19 @@ describe('[#20320] row A: the reference moves — each probe changes RestServer\
         // [#37086] So is a form (ADR-0159).
         const zhForms = await read('/meta/forms', {}, { 'accept-language': 'zh-CN' });
         expect(zhForms.items?.find((f: any) => f.name === 'lead.web_intake')?.label).toBe('网页登记');
+        // [#39708] `?object=` narrows every type whose items bind one object,
+        // by its own key; it is refused where items bind none, and `?id=` on
+        // every type but `app`; an unruled type answers as before.
+        expect(names((await read('/meta/sharing_rule', { object: 'lead' })).items)).toEqual(['share_leads']);
+        expect(names((await read('/meta/tool', { object: 'lead' })).items)).toEqual(['lead_lookup']);
+        expect(names((await read('/meta/object_extension', { object: 'case' })).items)).toEqual(['case_ext']);
+        expect(names((await read('/meta/mappings', { object: 'lead' })).items)).toEqual(['lead_feed']);
+        expect((await read('/meta/action', { object: 'lead' })).items).toEqual([]);
+        for (const [path, query] of [['/meta/agent', { object: 'lead' }], ['/meta/objects', { object: 'invoice' }], ['/meta/view', { id: 'lead_all' }]] as const) {
+            const refused = await read(path, query);
+            expect({ status: refused.status, code: refused.code, items: refused.items }, path).toEqual({ status: 400, code: 'VALIDATION_ERROR', items: undefined });
+        }
+        expect(names((await read('/meta/hook', { object: 'lead' })).items)).toEqual(['on_lead', 'on_all']);
     });
 });
 
