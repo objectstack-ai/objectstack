@@ -249,6 +249,22 @@
 #   os-regen: all deferred artifacts are current - marker cleared
 # So step 3 needs no bypass, and step 4 is what clears the marker.
 #
+# ⚠️ What that refusal costs: the TWO-COMMIT separation. While any pending
+# artifact is stale, the hook admits no commit of main's side on its own —
+# `refuse-stale` on the plain path above, and `refuse-undischarged` on the RERUN
+# path, where the operator finished the merge commit BY HAND (`MERGE_HEAD`
+# present), so that commit took the deferral and the next commit owes the
+# discharge (`decide()` in `scripts/check-regen-pending.mjs`). Either way the
+# only commit the hook accepts is one whose artifacts are current: main's side
+# and the regeneration land as ONE commit. The step-3 refusal below therefore
+# records main's side as a TREE (`git write-tree` of the staged index, printed
+# with the refusal) before anything is regenerated: after step 4, the
+# regeneration alone reads `git diff --cached <tree>`, and once committed
+# `git diff <tree> HEAD`. Name the tree in that commit's message, so a reviewer
+# can read "what main brought" apart from "what my change produces" — the job
+# the second commit would have done. ⛔ Never `--no-verify` to force the split:
+# it skips every pre-commit check, not this one.
+#
 # ## ⛔ A local `merge-tree` says NOTHING about GitHub's mergeability (#15815)
 #
 # The corollary AGENTS.md §11 leaves unstated, and it costs a round trip:
@@ -1335,12 +1351,23 @@ mode_run() {
       # containment, re-entered `rerun` and took main's side back over whatever that hand-off
       # committed. The conflict set rides along, so a DROPPED index still keeps resolutions.
       rr_write_record handoff "$merge_base" "$branch_tip" "$main_side" "$rr_rec_conflicted"
+      # Main's side, as the index holds it now: the one record of step 2 that
+      # survives a combined commit (header: "What that refusal costs").
+      staged_tree="$(git write-tree 2>/dev/null)" || staged_tree="(unreadable: run \`git write-tree\` yourself)"
       echo "✗ step 3's commit was refused — the merge is staged but NOT committed." >&2
-      echo "  ⛔ Do not regenerate yet: with a staged index a bare \`git commit\` after" >&2
-      echo "     regeneration lands the STAGED side, not the tree you inspected." >&2
-      echo "  Clear what the hook reported, then \`git add -A && git commit\` before step 4." >&2
+      echo "  Main's side is staged as tree $staged_tree (\`git write-tree\`)." >&2
+      echo "  Which check refused it decides the next move:" >&2
+      echo "  • any check but os-regen's: ⛔ Do not regenerate yet: with a staged index a bare" >&2
+      echo "    \`git commit\` after regeneration lands the STAGED side, not the tree you inspected." >&2
+      echo "    Clear what the hook reported, then \`git add -A && git commit\` before step 4." >&2
+      echo "  • os-regen's own (an artifact '- stale', or an UNDISCHARGED deferral after a merge" >&2
+      echo "    commit finished by hand — the rerun path): main's side cannot be committed alone," >&2
+      echo "    so it and the regeneration land as ONE commit. Run step 4's regeneration and gates," >&2
+      echo "    \`git add -A\`, read the regeneration alone with \`git diff --cached $staged_tree\`," >&2
+      echo "    and commit once, naming tree $staged_tree in the message as main's side." >&2
       echo "  Step 2 IS discharged in that index and the record says so (phase=handoff), so the" >&2
       echo "  sequence resumes at STEP 4 once that commit exists: $rr_record" >&2
+      echo "  (After os-regen's refusal that one commit IS step 4's: finish step 4.3 and push.)" >&2
       echo "  ⛔ Do NOT rerun this script to finish it — that redoes step 2 against the pre-merge" >&2
       echo "     base and takes main's side back over what you just committed." >&2
       exit 1
@@ -1944,6 +1971,14 @@ mode_self_test() {
   st_case 'a refused step-3 commit fails the run' "$rc" 1
   st_case 'and warns against regenerating over a staged index' \
     "$(printf '%s' "$out" | grep -c 'Do not regenerate yet' || true)" 1
+  # os-regen's own refusal admits no commit of main's side alone, so main's side
+  # and the regeneration land as one commit. The refusal records main's side as
+  # the staged index's tree, the reference that commit is read against.
+  st_tree="$(git write-tree)"
+  st_case "and records main's side as the staged index's tree" \
+    "$(printf '%s' "$out" | grep -c "Main's side is staged as tree $st_tree " || true)" 1
+  st_case 'and names that tree as the reference for one combined commit' \
+    "$(printf '%s' "$out" | grep -c "git diff --cached $st_tree" || true)" 1
   cd "$here"
 
   # --- 5. the pre-existing refusals still hold
