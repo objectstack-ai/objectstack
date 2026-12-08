@@ -17,10 +17,18 @@
  * an agent asks for ({@link continuationDelegationOf}), and an approver's
  * send-back an agent asks for is refused ({@link refuseDelegatedSendBack}).
  *
+ * Rule: an agent never moves another person's run. A decision or a recall an
+ * agent asks for on a request inside a nested run (a `subflow` child or a
+ * `map` item) any of whose parents belongs to another person than the one
+ * the agent acts for is refused ({@link refuseDelegatedMoveOfAnotherPersonsRun});
+ * a delete an agent makes wakes such a parent as its own person on an empty
+ * ceiling ({@link deletionWakeForRunOwner}).
+ *
  * Read only off the session-resolved context, never off a caller's input.
  */
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { ApprovalResumeSurface } from './options.js';
 
 /** The `ResumeSignal` members that name a decider's delegation. */
 export interface ApprovalDecisionDelegation {
@@ -114,7 +122,10 @@ export function continuationDelegationOf(
  * parked: a batch a delegated delete wakes is woken only bounded as that
  * delegation.
  */
-export type DeletionWake = ReturnType<typeof continuationDelegationOf> | { unbindable: true };
+export type DeletionWake =
+  | ReturnType<typeof continuationDelegationOf>
+  | ({ resumedBy: string; impersonatedBy?: string } & ApprovalDecisionDelegation)
+  | { unbindable: true };
 
 export function deletionDelegationOf(context: ExecutionContext | undefined): DeletionWake {
   try {
@@ -156,4 +167,137 @@ export function delegatedContinuationRefusal(what: string): Error & { code: 'PER
 export function refuseDelegatedSendBack(context: ExecutionContext | undefined): void {
   const what = 'send an approval request back for revision';
   if (requestDelegationOf(context, what)) throw delegatedContinuationRefusal(what);
+}
+
+/** The request row members that say which run an act moves. */
+type RunOfRequest = { flow_run_id?: unknown; root_run_id?: unknown };
+
+/** What the engine answers for one parked run ({@link ApprovalResumeSurface.suspensionOf}). */
+type ParkedRun = NonNullable<Awaited<ReturnType<NonNullable<ApprovalResumeSurface['suspensionOf']>>>>;
+
+/**
+ * How many parents up a nested run's chain the decide and recall doors read
+ * before they stop: the engine's own bound on a suspension chain walk, far
+ * above any real nesting. A chain the walk cannot finish within it, or one
+ * that loops back on itself, is refused.
+ */
+export const MAX_PARENT_CHAIN_HOPS = 32;
+
+/**
+ * The parked runs above the nested run `runId`, nearest first, as the engine
+ * reads them (`suspensionOf`, one keyed read per run): each a run that ends
+ * of the one below it wakes. At most `limit` parents are read; `complete` is
+ * false when the walk stopped on that bound, on a parent it had already
+ * read, or on a named parent that is not parked, before reaching a run that
+ * wakes no parent. `'unknown'` when the engine cannot be asked. Rejects when
+ * the store cannot be read.
+ */
+async function parentChainOf(
+  automation: ApprovalResumeSurface | undefined,
+  runId: string,
+  limit: number,
+): Promise<{ parents: ParkedRun[]; complete: boolean } | 'unknown'> {
+  if (typeof automation?.suspensionOf !== 'function') return 'unknown';
+  const parents: ParkedRun[] = [];
+  const seen = new Set<string>([runId]);
+  let run = await automation.suspensionOf(runId);
+  while (run) {
+    const parentRunId = run.parentRunId;
+    if (typeof parentRunId !== 'string' || parentRunId === '') return { parents, complete: true };
+    if (seen.has(parentRunId) || parents.length >= limit) return { parents, complete: false };
+    seen.add(parentRunId);
+    run = await automation.suspensionOf(parentRunId);
+    // A named parent that is not parked (still starting, stranded, ended or
+    // cancelled) cannot be read to its person: the walk does not finish.
+    if (!run) return { parents, complete: false };
+    parents.push(run);
+  }
+  return { parents, complete: true };
+}
+
+/** The person a parked run belongs to, or `undefined` when it names none. */
+function personOf(run: ParkedRun): string | undefined {
+  return typeof run.person === 'string' && run.person !== '' ? run.person : undefined;
+}
+
+/**
+ * Rule: an agent never moves another person's run. Refuse a decision or a
+ * recall (`what`) an OAuth-delegated agent asks for on request `row` when
+ * the request's run is a nested run (a `subflow` child or a `map` item) and
+ * any run above it in its parent chain belongs to another person than the
+ * one the agent acts for: ending the child wakes its parent, and each parent
+ * that ends wakes the one above it. The whole chain is read, up to
+ * {@link MAX_PARENT_CHAIN_HOPS} parents; a chain the walk cannot finish
+ * (past that bound, looping back on a run already read, or naming a parent
+ * that is not parked) is refused. A person's own identity is their delegator, else their user, so
+ * the person's own agent on a chain they started themselves passes. A
+ * parent that names no person is not judged. The send-back's 403 envelope
+ * ({@link delegatedContinuationRefusal}), thrown before anything is written.
+ * A request made in person, and one whose run is no nested run, is not
+ * judged here. Without the engine's read, a request whose row names a root
+ * run other than its own run is refused.
+ */
+export async function refuseDelegatedMoveOfAnotherPersonsRun(
+  context: ExecutionContext | undefined,
+  row: RunOfRequest,
+  automation: ApprovalResumeSurface | undefined,
+  what: string,
+): Promise<void> {
+  const delegation = requestDelegationOf(context, what);
+  const runId = row?.flow_run_id == null ? '' : String(row.flow_run_id);
+  if (!delegation || !runId) return;
+  const refusal = delegatedContinuationRefusal(`${what} in a run that belongs to another person`);
+  const chain = await parentChainOf(automation, runId, MAX_PARENT_CHAIN_HOPS);
+  if (chain === 'unknown') {
+    const root = row?.root_run_id == null ? '' : String(row.root_run_id);
+    if (root !== '' && root !== runId) throw refusal;
+    return;
+  }
+  if (!chain.complete) throw refusal;
+  const person = delegation.onBehalfOf.userId;
+  if (chain.parents.some((parent) => { const owner = personOf(parent); return owner !== undefined && owner !== person; })) {
+    throw refusal;
+  }
+}
+
+/**
+ * What a record delete an OAuth-delegated agent made wakes the batch above
+ * the voided item (`itemRunId`) as ({@link deletionDelegationOf}). The delete
+ * has already landed, so it cannot be refused: when the batch belongs to
+ * another person than the one the agent acts for, the batch continues as
+ * its own person on an empty ceiling, never as the agent. A batch that runs
+ * as its person's delegation keeps its own agent client, as the engine's
+ * wake of such a parent does, and the batch's own impersonation stamp, as
+ * that wake does too. Read before the item is cancelled, while its
+ * suspension still names its parent. Only the batch is read here: each run
+ * above it is judged by the engine when the batch ends. A wake made in
+ * person, or for the batch's own person, is returned unchanged; one whose
+ * batch's person cannot be read leaves the batch parked
+ * (`{ unbindable: true }`). Never throws.
+ */
+export async function deletionWakeForRunOwner(
+  wake: DeletionWake,
+  automation: ApprovalResumeSurface | undefined,
+  itemRunId: string,
+): Promise<DeletionWake> {
+  if (!('onBehalfOf' in wake)) return wake;
+  let chain: Awaited<ReturnType<typeof parentChainOf>>;
+  try {
+    chain = await parentChainOf(automation, itemRunId, 1);
+  } catch {
+    return { unbindable: true };
+  }
+  if (chain === 'unknown') return { unbindable: true };
+  const batch = chain.parents[0];
+  if (!batch) return wake;
+  const owner = personOf(batch);
+  if (owner === undefined || owner === wake.onBehalfOf.userId) return wake;
+  const clientId = typeof batch.clientId === 'string' && batch.clientId !== '' ? batch.clientId : undefined;
+  const impersonatedBy = typeof batch.impersonatedBy === 'string' && batch.impersonatedBy !== '' ? batch.impersonatedBy : undefined;
+  return {
+    resumedBy: owner, onBehalfOf: { userId: owner },
+    ...(clientId ? { performedBy: { clientId } } : {}),
+    permissions: [],
+    ...(impersonatedBy ? { impersonatedBy } : {}),
+  };
 }

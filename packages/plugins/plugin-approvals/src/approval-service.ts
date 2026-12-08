@@ -68,6 +68,8 @@ import {
   decisionDelegationOf,
   delegatedContinuationRefusal,
   deletionDelegationOf,
+  deletionWakeForRunOwner,
+  refuseDelegatedMoveOfAnotherPersonsRun,
   refuseDelegatedSendBack,
   requestDelegationOf,
   type ApprovalDecisionDelegation,
@@ -7750,6 +7752,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // resume is just as stuck, and catching it here keeps the tally honest.
     await this.assertRunResumable(runId, requestId);
 
+    // Rule: an agent never moves another person's run — refused before any write.
+    await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, decisionWhat);
+
     // [Ruling record 7344644972, option A] The service that owns this step's
     // flow judges the decision before any of it is written: a refusal answers
     // 403 with its userMessage and leaves the request pending, its approver
@@ -8667,6 +8672,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // resume. Read before anything is written, so a delegation that cannot be
     // bound refuses the recall whole. `{}` for a recall made in person.
     const delegated = continuationDelegationOf(context, 'recall an approval request');
+    // Rule: an agent never moves another person's run — refused before any write.
+    await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
 
     const config = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [], behavior: 'first_response' } as any);
     const org = raw.organization_id ?? null;
@@ -9197,6 +9204,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Read the batch above the top while its suspension still carries the
     // linkage: `cancelRun` removes it (#28230).
     const batch = await this.batchAboveItem(chain[0]);
+    // Rule: an agent never moves another person's run — read with the batch, before the cancel.
+    const wakeAs = await deletionWakeForRunOwner(wake, this.automation, chain[0]);
     const reason = `approval request ${requestId} was cancelled because the record it is about was deleted`;
     const cancelled: string[] = [];
     const deepestFirst = [...chain].reverse();
@@ -9220,7 +9229,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     // Its answer is not read: a failed wake is logged there, and a strand
     // above the batch by the engine. Nothing THIS door cancels stays parked.
-    if (topCancelled) await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, 'record-delete', wake);
+    if (topCancelled) await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, 'record-delete', wakeAs);
     return { cancelled, left: [] };
   }
 

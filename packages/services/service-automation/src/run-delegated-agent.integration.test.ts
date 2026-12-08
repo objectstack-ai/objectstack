@@ -682,6 +682,82 @@ describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent
       });
     }
   });
+
+  describe('rule: an agent never moves another person\'s run', () => {
+    /** The owning service's decision, made by Dan through his agent with `ceiling`. */
+    const throughDansAgent = (ceiling: string[]) => ({
+      [RESUME_AUTHORITY_SERVICE]: true, resumedBy: 'usr_dan',
+      onBehalfOf: { userId: 'usr_dan' }, performedBy: { clientId: 'client_dan' }, permissions: ceiling,
+    });
+    /** The context the parent's step after its child ran on. */
+    let woke: Record<string, unknown> | undefined;
+    beforeAll(() => {
+      automation.registerNodeExecutor({
+        type: 'dlg_whoami',
+        async execute(_node: unknown, _vars: unknown, context: any) {
+          woke = { userId: context?.userId, onBehalfOf: context?.onBehalfOf, performedBy: context?.performedBy, permissions: context?.permissions };
+          return { success: true };
+        },
+      } as never);
+      const whoami: Node = { id: 'after', type: 'dlg_whoami', label: 'After' };
+      automation.registerFlow('dlg_whoami_sub', line('dlg_whoami_sub', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_wait_child' } }, whoami]) as never);
+      automation.registerFlow('dlg_whoami_map', line('dlg_whoami_map', [{ id: 'each', type: 'map', label: 'Each', config: { flowName: 'dlg_wait_child', collection: [1], iteratorVariable: 'item' } }, whoami]) as never);
+    });
+
+    for (const [kind, flow] of [['subflow', 'dlg_whoami_sub'], ['map', 'dlg_whoami_map']] as const) {
+      it(`a ${kind} parent Mia started: Dan's agent's act ending the child wakes it as Mia on an empty ceiling`, async () => {
+        woke = undefined;
+        const { childId } = await parkedChild(flow);
+        await automation.resume(childId, throughDansAgent(WRITE) as never);
+        expect(woke).toMatchObject({ userId: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, permissions: [] });
+        expect((woke as Record<string, unknown> | undefined)?.performedBy).toBeUndefined();
+      });
+
+      it(`CONTROL: a ${kind} parent Mia started: her own agent's act ending the child wakes it bounded as that agent, as before`, async () => {
+        woke = undefined;
+        const { childId } = await parkedChild(flow);
+        await automation.resume(childId, throughAgent(WRITE) as never);
+        expect(woke).toMatchObject({
+          userId: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, performedBy: { clientId: 'client_mia' }, permissions: WRITE,
+        });
+      });
+    }
+
+    it('a parent Mia\'s agent started: Dan\'s agent\'s act ending the child keeps Mia\'s own delegation on an empty ceiling', async () => {
+      woke = undefined;
+      const res = await automation.execute('dlg_whoami_sub', {
+        userId: 'usr_mia', tenantId: orgA, accessible_org_ids: [orgA],
+        principalKind: 'agent', onBehalfOf: { userId: 'usr_mia', principalKind: 'human' },
+        performedBy: { clientId: 'client_mia' }, positions: [], permissions: WRITE,
+      } as never);
+      expect(res.status, JSON.stringify(res)).toBe('paused');
+      const child = automation.listSuspendedRuns().filter((r) => r.flowName === 'dlg_wait_child').pop()!;
+      const parked = await automation.suspensionOf(child.runId);
+      expect(await automation.suspensionOf(parked!.parentRunId!), 'a parent run as a delegation names its agent client')
+        .toMatchObject({ person: 'usr_mia', clientId: 'client_mia' });
+      await automation.resume(child.runId, throughDansAgent(WRITE) as never);
+      expect(woke).toMatchObject({
+        userId: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, performedBy: { clientId: 'client_mia' }, permissions: [],
+      });
+    });
+
+    it('a parked run names the parent it wakes and its person for the approvals doors; a top-level run names no parent', async () => {
+      const { parentId, childId } = await parkedChild('dlg_bubble_sub');
+      expect(await automation.suspensionOf(childId)).toMatchObject({ parentRunId: parentId, person: 'usr_mia' });
+      const top = await automation.suspensionOf(parentId);
+      expect(top).toMatchObject({ person: 'usr_mia' });
+      expect(top?.parentRunId).toBeUndefined();
+      expect(top?.clientId, 'a run made in person names no agent client').toBeUndefined();
+      expect(top?.impersonatedBy, 'a run no administrator started names no impersonation stamp').toBeUndefined();
+      expect(await automation.suspensionOf('run_unknown')).toBeUndefined();
+    });
+
+    it('a parked run started under an impersonating administrator names that administrator', async () => {
+      const res = await automation.execute('dlg_bubble_sub', { ...person(), impersonatedBy: 'usr_admin' } as never);
+      expect(res.status, JSON.stringify(res)).toBe('paused');
+      expect(await automation.suspensionOf(res.runId!)).toMatchObject({ person: 'usr_mia', impersonatedBy: 'usr_admin' });
+    });
+  });
 });
 
 describe('[ADR-0090 D10] a child\'s ending act whose acting user cannot be read', () => {
@@ -701,5 +777,40 @@ describe('[ADR-0090 D10] a child result resumed through its parent\'s id that ha
     const signal = carryResumedChildEnding({} as never, { success: true } as never, { userId: 'usr_mia', permissions: ['dlg_note_editor'] } as never);
     const decided = decidingSignalOf(signal, { userId: 'usr_mia', permissions: ['dlg_note_editor'] } as never);
     expect(decided).toMatchObject({ resumedBy: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, permissions: [] });
+  });
+});
+
+describe('rule: an agent never moves another person\'s run — the person a parent belongs to is its delegator, else its user', () => {
+  const act = (person: string, clientId = `client_${person}`) => carryChildEndingDelegation({} as never, {
+    userId: person, principalKind: 'agent', onBehalfOf: { userId: person }, performedBy: { clientId },
+    permissions: [MCP_AGENT_PERMISSION_SET_WRITE],
+  } as never);
+
+  it('a parent its person started in person, ended by that person\'s agent: the parent runs as the agent\'s act', () => {
+    const decided = decidingSignalOf(act('usr_mia'), { userId: 'usr_mia', permissions: ['dlg_note_editor'] } as never);
+    expect(decided).toMatchObject({
+      resumedBy: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, performedBy: { clientId: 'client_usr_mia' },
+      permissions: [MCP_AGENT_PERMISSION_SET_WRITE],
+    });
+  });
+
+  it('a parent its person started in person, ended by another person\'s agent: the parent runs as its person on an empty ceiling', () => {
+    const decided = decidingSignalOf(act('usr_dan'), { userId: 'usr_mia', permissions: ['dlg_note_editor'] } as never);
+    expect(decided).toEqual({ resumedBy: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, permissions: [] });
+  });
+
+  it('a parent running as its person\'s delegation, ended by another person\'s agent: its own delegation on an empty ceiling', () => {
+    const parent = {
+      userId: 'usr_mia', principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' },
+      performedBy: { clientId: 'client_mia' }, permissions: [MCP_AGENT_PERMISSION_SET_WRITE],
+    };
+    expect(decidingSignalOf(act('usr_dan'), parent as never)).toEqual({
+      resumedBy: 'usr_mia', onBehalfOf: { userId: 'usr_mia' }, performedBy: { clientId: 'client_mia' }, permissions: [],
+    });
+  });
+
+  it('CONTROL: a parent that names no person keeps the act, as before', () => {
+    const decided = decidingSignalOf(act('usr_dan'), { isSystem: true } as never);
+    expect(decided).toMatchObject({ resumedBy: 'usr_dan', onBehalfOf: { userId: 'usr_dan' } });
   });
 });
