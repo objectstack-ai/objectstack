@@ -282,7 +282,9 @@ those five completes something the first seven left open, and the passage it com
   source of a package skill's allow-set, and the platform skill's `action_*` claim matches no
   record's name. That is open ("Not decided by this amendment", point 15, which also carries
   the rule this amendment adds for the meantime: a record does not remove a shorthand tool it
-  does not stand in for).
+  does not stand in for). Nor does the ruling say under which name the record's tool is offered:
+  ADR-0150 D6 derives a tool's name on the AI face, and how that applies to a record is open too
+  (point 18).
 - **Own package only.** A binding names a target the record's own package declares, and no record
   reaches a platform action. One relation widens "own package", by the second record: a record in
   an app's pair may bind what the base app declares (A9). No other package exposes another
@@ -336,9 +338,8 @@ those five completes something the first seven left open, and the passage it com
 - **One reading for the maintainer to confirm.** "A turn with no active app keeps today's offer" is
   the seat's reading of a point the ruling left open, and the ruling says so. Its effect is the
   "Before" above: such a turn is offered the action tools of every app in the environment, the
-  widest offer where the turn carries the least context. The contract review of this amendment
-  found no ruling against the reading and named it the maintainer's to confirm, not the review's.
-  Merging this amendment adopts it; his word otherwise replaces this bullet.
+  widest offer where the turn carries the least context. Merging this amendment adopts it; his
+  word otherwise replaces this bullet.
 - **Where.** The cloud `ask` runtime: objectstack-ai/cloud#5594, "Ask: scope action tools to the
   active app package plus its declared dependencies (M1 ruling 3)", open as this is written, which
   names this amendment's card (#40320) as what it waits for. Nothing in this repository offers
@@ -592,19 +593,32 @@ One key on `ToolSchema`, in three forms: `{ type: 'action', objectName?, name, i
 - **What `input` does not name.** *Amendment's own.* A target input with no entry in `input` takes
   the record's parameter of the same name when the record declares one, and no value otherwise;
   an argument the record's `parameters` do not declare is refused by the door, never forwarded.
+  The `method` and `path` of a `rest` binding are the one exception, two bullets below.
 - **Nothing conditional.** `input` holds no expression, template or condition. A mapping that needs
   one binds a flow, and the flow does it.
 - **A `rest` connector** exposes one generic action, `request`. A record bound to it fixes `method`
   and `path` in the binding, so the model never receives a free-form request capability.
+  *Amendment's own,* for how the two are fixed: on a `rest` binding `method` and `path` each have a
+  constant entry in `input`; a record without both is refused, and neither is taken from a
+  parameter, by name or by `{ param }`. Both are inputs of `request`
+  (`packages/connectors/connector-rest/src/rest-connector.ts#RestRequestInput`), so the
+  pass-through above would otherwise hand the model whichever of the two a record left out of
+  `input` and declared as a parameter. A segment of `path` varies only as point 6 under "Not
+  decided by this amendment" comes to allow, if it does.
 - **Reserved names.** *Amendment's own.* A tool record's name is not a name in
   `PLATFORM_PROVIDED_TOOL_NAMES` or in `MCP_DOOR_TOOL_NAMES`, and does not start with a prefix in
   `PLATFORM_TOOL_FAMILY_PREFIXES` (`action_`), the three lists of
   `packages/spec/src/system/constants/platform-tool-names.ts`; such a record is refused at
-  authoring and opens nothing at the door. A tool's name is one namespace (the schema's own
-  comment calls it globally unique), so a record under one of those names would shadow a tool a
-  skill already claims. The records the boot mirror writes for the platform's own tools are not
-  authored records and stand outside this rule, by the provenance A4 asks for. G-e's refusal of a
-  base tool's name for a pair record stands beside it.
+  authoring and opens nothing at the door. By ADR-0150 a tool is addressed by (package, name)
+  (D1), a bare name is resolved from the referring item's own package first (D3), and its name on
+  the AI face is derived, `NS-NAME` for a package's record and the bare name for an environment's
+  (D6, `packages/spec/src/ai/face-name.ts#deriveAiFaceName`); the "globally unique" of the
+  schema's own comment on `name` predates that. So a package's record under one of those names
+  would answer that package's own skill before the platform's tool does, and an environment's
+  record would bear the name on the face itself. What else ADR-0150 means for a record's tool is
+  listed under "Not decided by this amendment" (point 18). The records the boot mirror writes for
+  the platform's own tools are not authored records and stand outside this rule, by the
+  provenance A4 asks for. G-e's refusal of a base tool's name for a pair record stands beside it.
 
 Once this amendment is merged, the key names above are the contract. Their Zod spelling, and the
 points listed under "Not decided by this amendment", belong to the schema card of the milestone
@@ -682,19 +696,20 @@ tool-record door and the connector dispatch are this repository's.
 | M2, first | `binding` of type `action` (with its `objectName`, A8) and `flow`, and A4's refusal in the same change (ruling 6). #38951's row for this card also names `effect` and `requiresConfirmation`; each is held to "Policy fields" | `@objectstack/spec`, at parse (this repository) |
 | M2, the framework half of the runtime row (A10) | the tool-record door: it resolves the record, checks its package (the pair's reach included, A9), maps `input` and refuses an argument the record does not declare, forwards by binding type and derives "opened by record"; it refuses a call that lacks a person's confirmation (G-b, a record's own `requiresConfirmation`, a flow-bound `write`; "Policy fields"); a record under a reserved name opens nothing; A9's guards, with the report of a record bound to no package | this repository: the tool-record door, and the doors the guards name (the override write gate, G-a; the flow start check, G-d; the publish verdict, G-f). The action door a call is forwarded to still asks the target's own gates, `ai.requiresConfirmation` and A7 among them (`@objectstack/runtime`) |
 | M2, the cloud half of the runtime row (A10), after the door | A1: a bound record registers as a tool whose handler calls the door; a record of the action's own package replaces that action's shorthand tool in the offer, once how a record's tool reaches a turn is answered ("Not decided by this amendment", point 15); where the door refuses a call for want of a person's confirmation, the person is asked and the call resumed, on the existing confirmation seams | the `ask` runtime (cloud) |
-| M2 | A1, A8, A9: the binding target exists and is in the record's reach; an `action` target has a headless invocation path; reserved names; the `input` rules; every required input has a source; and an advisory where a record that fixes an `input` value or declares a policy key binds an action that also declares `ai.exposed`: the action still runs un-narrowed over MCP; remove `ai.exposed` to make the record the only AI route | `@objectstack/lint` for a project's files, and the same checks in the publish verdict for a record saved in an environment (this repository; see the paragraph under this table) |
+| M2 | A1, A8, A9: the binding target exists and is in the record's reach; an `action` target has a headless invocation path; reserved names; the `input` rules; every required input has a source; and an advisory where a record that fixes an `input` value or declares a policy key binds an action that also declares `ai.exposed`: the action still runs un-narrowed over MCP; remove `ai.exposed` to make the record the only AI route; and an advisory where a record declares `effect: 'read'` on a flow that holds a node the lint already walks as a record write (`packages/lint/src/validate-flow-node-writes.ts#FLOW_WRITE_NODE_TYPES`) | `@objectstack/lint` for a project's files, and the same checks in the publish verdict for a record saved in an environment (this repository; see the paragraph under this table) |
 | M2 | confirmation of a flow-bound write tool | the tool-record door refuses the call that carries no confirmation (this repository); the `ask` runtime asks the person and resumes it, on the existing confirmation seams (cloud) |
 | M2 | the docs, the `objectstack-ai` skill and the QA checklist teach the record, and say that it serves the in-product assistant only (A12); HotCRM is the first app and ports its legacy-spelling claims, and that stroke refuses the spelling at authoring (A11) | this repository's `content/docs/**`, `skills/**` and `@objectstack/lint`; hotcrm |
 | M2, with the hotcrm port | A11 at load: a legacy-spelling claim in a package skill is not resolved, and a diagnostic names the qualified name | the package-skill loader (cloud); the record names no card for it, and this amendment names none |
 | M3 | one connector-action invocation entry, shared by the `connector_action` flow node and the tool layer, so authorization, input judging and effect metrics stay in one place | `@objectstack/service-automation` (this repository) |
-| M3 | the `connector` binding, read-only first; `requiredPermissions`; derived `effect`, then write tools behind confirmation; per-user outside credentials last | as #38951's M3 rows place them |
+| M3 | the `connector` binding, read-only first, and a `rest` binding's constant `method` and `path`; `requiredPermissions`; derived `effect`, then write tools behind confirmation; per-user outside credentials last | as #38951's M3 rows place them |
 | M4 | the unified tool list, reading A7 for availability; `maxCallsPerTurn`; one cap on tool result size; audit by tool | as #38951's M4 rows place them |
 | M5 | lazy loading when tools are many; cross-package tool sharing; tool records served to outside agents over MCP, through the tool-record door (A10, A12); a knowledge source as a binding type | named in #38951, not part of this contract |
 
 **The authoring checks have two doors,** because a record has two origins. *Amendment's own,* as are
-two checks of that row that #38951's lint row does not list: the headless path of an `action`
-target, and the advisory about MCP. `os validate`, `os lint` and `os build` run `@objectstack/lint`
-over a project's files. A record in an app's pair is saved in an environment, through Studio, REST
+three checks of that row that #38951's lint row does not list: the headless path of an `action`
+target, the advisory about MCP, and the advisory about a flow declared `read`. `os validate`,
+`os lint` and `os build` run `@objectstack/lint` over a project's files. A record in an app's pair
+is saved in an environment, through Studio, REST
 or the MCP draft door, where those commands never run; left to lint alone, the checks would never
 reach the records A9 is about. There the same checks are owed at publish, by this repository's
 publish gate (`packages/metadata-protocol/src/runtime-authoring-gate.ts`), whose answer the publish
@@ -736,8 +751,9 @@ record ruled are no longer here: they are A8 to A12. Where a point carries a sen
 for him. Two are the seat's text, which his merge adopts as written unless he says otherwise: the
 reading that a turn with no active app keeps today's offer (A3), and the guards G-a to G-g, with
 their reach to every flow of a base app (A9). Two are open and wait for his answer: the name a
-pair record takes (point 7), which the schema card needs first in M2, and whether a record that no
-skill names is offered at all (point 15).
+pair record takes (point 7), which the schema card needs first in M2 and which may come down to
+whether the name ADR-0150 D6 already derives from the pair's namespace is the one G-e means; and
+whether a record that no skill names is offered at all (point 15).
 
 1. **The record's own `objectName` key.** `ToolSchema` carries an optional record-level `objectName`
    today. A8 puts the target's object on the binding and says nothing of the older key: whether it
@@ -748,8 +764,14 @@ skill names is offered at all (point 15).
    (`ui/packages/app-shell/src/views/metadata-admin/previews/ToolPreview.tsx#ToolPreview`). Left as
    it is beside `binding.objectName`, an author who writes it and omits the binding's key binds a
    top-level action of the same name, without a word. The schema card retires it or refuses a
-   record where the two disagree.
-2. **The spelling of the current-user value** in `input`.
+   record where the two disagree. The same ledger row warns against retiring the key as a dead one
+   under ADR-0049: the preview renders it on purpose and its test pins the render
+   (`ui/packages/app-shell/src/views/metadata-admin/previews/ToolPreview.test.tsx`), so a
+   retirement has the preview and that test to change with it.
+2. **The spelling of the current-user value** in `input`. *Amendment's own:* it is an object, as
+   `{ param }` is, and never a string: a string sentinel could not be told from a string constant
+   ("The `binding` shape", "A constant is a scalar"). Which key the object carries is the schema
+   card's.
 3. **A claim on a replaced shorthand name.** What a skill's `action_<object>__<action>` entry
    answers, at authoring and at load, once a record of the action's own package has replaced that
    tool (A1). *Amendment's own:* the answer is a refusal or a resolution that names the record; the
@@ -764,13 +786,16 @@ skill names is offered at all (point 15).
    none is the schema card's. *Amendment's own:* the key is not parsed and ignored on an `action`
    binding: it tightens, or it is refused there.
 6. **How a fixed `path` of a `rest` binding carries a value** in one of its segments, if it may at
-   all.
+   all. Until it is answered `path` is one constant, whole ("The `binding` shape").
 7. **The name a pair record takes.** G-e says "its own customer-suffixed name" and names no suffix.
    ADR-0146 has two customer spellings, the `__c` suffix it reserves to the pair for an extension
-   field (D10) and the pair's own namespace, `<app namespace>_custom` (D3). Which one a pair's tool
-   record takes is the maintainer's to say: it is a name the customer sees, and the schema card,
-   which ships first in M2, needs it before the door card does. At which door a base tool's name is
-   refused is the framework card's.
+   field (D10) and the pair's own namespace, `<app namespace>_custom` (D3). ADR-0150 D6 already
+   derives a tool's name on the AI face from its package's namespace (`NS-NAME`), and a pair's
+   namespace is the second of those spellings; the question may come down to whether that derived
+   name is the "customer-suffixed name" G-e means. Which one a pair's tool record takes is the
+   maintainer's to say: it is a name the customer sees, and the schema card, which ships first in
+   M2, needs it before the door card does. At which door a base tool's name is refused is the
+   framework card's.
 8. **A pair record on a base app's connector.** A9's ruling says "a target"; its guards name
    actions and flows, and the connector binding ships in M3. Whether the pair may bind a base app's
    connector, and under which guards, is M3's. *Amendment's own:* until it is ruled, a pair record
@@ -830,3 +855,14 @@ skill names is offered at all (point 15).
     which is how an object-bound action is told its record. Whether `input` may name that key,
     fixed or mapped, and whether a record's parameter of that name passes through as it, is the
     schema card's.
+18. **How ADR-0150 applies to a record's tool.** ADR-0150 addresses a `tool` by (package, name)
+    (D1), resolves a bare name from the referring item's own package first, then from its declared
+    dependency closure (D3), and derives the name on the AI face (D6). Three things follow that
+    this amendment does not state: which name a turn is offered for a record's tool; what a
+    skill's claim of "a tool record's name" (A2) resolves by; and the precondition on the first
+    reader of a package's tool record, which the liveness ledger sets on the first change that
+    makes such a record live (`packages/spec/liveness/tool.json`, at `db0748f9`, its `_note`): a
+    red-line read of its own, a name resolved from the referring item's own package as a
+    (package, name) key, and a name with two holders refused with `409`, naming every candidate.
+    This amendment changes none of the three; the door card, which ships the first reader of a
+    record (A10), states them.
