@@ -75,7 +75,7 @@ export function logoTypeOfName(name: string): LogoImageType | null {
  * declaration, comments and a doctype, then the `svg` root element.
  */
 const SVG_ROOT =
-  /^﻿?\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>/]/i;
+  /^\uFEFF?\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>/]/i;
 
 /** How many leading bytes the content judgement reads. */
 const SNIFF_BYTES = 4096;

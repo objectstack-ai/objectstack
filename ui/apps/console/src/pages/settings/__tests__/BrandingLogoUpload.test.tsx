@@ -156,7 +156,7 @@ describe('the logo pick is judged by extension, content and size before any uplo
     expect(sniffLogoType(new Uint8Array(PNG))).toBe('image/png');
     expect(sniffLogoType(new Uint8Array(JPEG))).toBe('image/jpeg');
     expect(sniffLogoType(new Uint8Array(WEBP))).toBe('image/webp');
-    expect(sniffLogoType(new TextEncoder().encode('﻿' + SVG))).toBe('image/svg+xml');
+    expect(sniffLogoType(new TextEncoder().encode('\uFEFF' + SVG))).toBe('image/svg+xml');
     expect(sniffLogoType(new TextEncoder().encode(HTML))).toBeNull();
     expect(sniffLogoType(new TextEncoder().encode('GIF89a'))).toBeNull();
   });
