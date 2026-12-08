@@ -4670,7 +4670,7 @@ const zhHant = {
       // objectstack#39887 — where a sign-in starts.
       landingTitle: '登入後進入',
       landingDescription: '登入這個組織後從哪裡開始。管理員指定的預設應用優先。',
-      landingWorkbench: '工作台',
+      landingWorkbench: '工作臺',
       landingLastApp: '上次使用的應用',
     },
   },

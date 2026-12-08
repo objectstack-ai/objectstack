@@ -6,8 +6,8 @@
  *
  *  1. **The two choices write the person's `ui.landing` row** through
  *     `useLandingPreference().setLanding`, the one the landing reads.
- *  2. **No stored choice checks "the app I used last"**, which is where such a
- *     person lands, so the page states what is true.
+ *  2. **No stored choice checks where the person lands**: "the app I used
+ *     last" while they have a last app, else the workbench.
  *  3. **A person not served the workbench is not offered the choice**: it
  *     could not change where they land.
  */
@@ -15,7 +15,8 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-const { landing, setLanding, served } = vi.hoisted(() => ({
+const { landing, setLanding, served, lastApp } = vi.hoisted(() => ({
+  lastApp: { value: 'crm' as string | null },
   landing: { value: null as 'workbench' | 'last_app' | null },
   setLanding: vi.fn(),
   served: { value: [] as Array<{ name: string; _packageId?: string }> },
@@ -43,6 +44,7 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => ({
   useMetadata: () => ({ apps: served.value }),
   useLauncherApps: () => ({ apps: served.value, pending: false }),
   useLandingPreference: () => ({ landing: landing.value, settled: true, setLanding }),
+  useLastApp: () => ({ lastApp: lastApp.value, settled: true, rememberApp: () => {} }),
 }));
 
 const { PreferencesPage } = await import('../PreferencesPage');
@@ -55,6 +57,7 @@ const checked = () =>
 
 beforeEach(() => {
   landing.value = null;
+  lastApp.value = 'crm';
   setLanding.mockClear();
   served.value = [{ name: 'crm' }, WORKBENCH];
 });
@@ -69,9 +72,15 @@ describe('Preferences — where a sign-in starts (objectstack#39887)', () => {
     expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual(['The workbench', 'The app I used last']);
   });
 
-  it('with no stored choice, "the app I used last" is checked', () => {
+  it('with no stored choice and a last app, "the app I used last" is checked', () => {
     render(<PreferencesPage />);
     expect(checked()).toEqual(['last_app']);
+  });
+
+  it('with no stored choice and no last app, the workbench is checked: that is where they land', () => {
+    lastApp.value = null;
+    render(<PreferencesPage />);
+    expect(checked()).toEqual(['workbench']);
   });
 
   it('a stored choice is the one checked', () => {

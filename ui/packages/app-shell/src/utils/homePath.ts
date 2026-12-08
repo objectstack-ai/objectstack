@@ -121,10 +121,10 @@ export type MergedTabPermissions = Readonly<Record<string, string>>;
 /**
  * The person's landing choice (`ui.landing`, objectstack#39887): `workbench`
  * starts at the workbench ahead of the last app; `last_app` keeps the last
- * app first. Spelled here as well as on `LandingPreferenceProvider` so this
- * module stays free of React.
+ * app first. The one spelling: `LandingPreferenceProvider` re-exports it, and
+ * this module stays free of React.
  */
-export type LandingChoice = 'workbench' | 'last_app';
+export type LandingPreference = 'workbench' | 'last_app';
 
 /**
  * Where "home" is, at every width — the landing order (objectstack#39872,
@@ -166,7 +166,7 @@ export function resolveHomePath(
   apps: readonly DeclaredHomeApp[] | null | undefined,
   lastApp: string | null | undefined,
   tabPermissions?: MergedTabPermissions | null,
-  landing?: LandingChoice | null,
+  landing?: LandingPreference | null,
 ): string {
   const list = (apps ?? []).filter((a): a is DeclaredHomeApp & { name: string } => Boolean(a?.name));
   const declared = resolveDeclaredHomePath(apps);

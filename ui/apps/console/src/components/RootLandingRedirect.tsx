@@ -36,7 +36,7 @@ import {
   useServedApps,
   usePhoneViewport,
 } from '@object-ui/app-shell';
-import type { MetadataTypeStatus } from '@object-ui/app-shell';
+import type { LandingPreference, MetadataTypeStatus } from '@object-ui/app-shell';
 import { usePermissions } from '@object-ui/permissions';
 
 /** Minimal shape this resolver needs off each App metadata record. */
@@ -155,7 +155,7 @@ export function resolveLandingPath(
   apps: readonly LandingApp[] | null | undefined,
   lastApp?: string | null,
   tabPermissions?: Readonly<Record<string, string>> | null,
-  landing?: 'workbench' | 'last_app' | null,
+  landing?: LandingPreference | null,
 ): string {
   const all = apps ?? [];
   const list = all.filter((a): a is LandingApp & { name: string } => Boolean(a?.name));

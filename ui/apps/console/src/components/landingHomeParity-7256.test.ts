@@ -114,7 +114,9 @@ describe('objectstack#39872 — the landing and the Home are one answer', () => 
 
   // objectstack#39887 — the person's landing choice is part of the order both
   // readers apply: no choice, either value, and a value neither writes.
-  const CHOICES = [undefined, null, 'workbench', 'last_app'] as const;
+  // A stored word neither writes reaches the readers only through a broken
+  // row, and both must treat it as "no choice".
+  const CHOICES = [undefined, null, 'workbench', 'last_app', 'home' as unknown as 'workbench'];
 
   it.each(ALL_LISTS)('$label: every record, tab map and landing choice lands both on the same path', ({ apps }) => {
     for (const lastApp of RECORDS) {

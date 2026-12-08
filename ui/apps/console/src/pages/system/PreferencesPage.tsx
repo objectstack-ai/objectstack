@@ -37,7 +37,9 @@ import {
   LanguageOptions,
   NotificationPreferencesMenu,
   confirmUnsavedLeave,
+  WORKBENCH_APP_PACKAGE_ID,
   useLandingPreference,
+  useLastApp,
   useLanguageOptions,
   useLauncherApps,
   useMetadata,
@@ -188,9 +190,6 @@ function AccountLanguageCard() {
   );
 }
 
-/** The workbench's package id, its address (ADR-0048), as the landing resolvers match it. */
-const WORKBENCH_PACKAGE_ID = 'com.objectstack.workbench';
-
 const LANDINGS = [
   { value: 'workbench', icon: LayoutGrid, key: 'user.preferencesPage.landingWorkbench', fallback: 'The workbench' },
   { value: 'last_app', icon: History, key: 'user.preferencesPage.landingLastApp', fallback: 'The app I used last' },
@@ -198,16 +197,19 @@ const LANDINGS = [
 
 /**
  * objectstack#39887 — 「登录后进入：工作台 / 上次使用的应用」. No stored
- * choice reads as "the app I used last": that is where such a person lands
- * (the last app, then the workbench), so the page shows what is true.
+ * choice checks where such a person lands: "the app I used last" while they
+ * have a last app, else the workbench, so the page shows what is true.
  */
 function LandingPreferenceCard() {
   const { t } = useObjectTranslation();
   const { apps } = useMetadata();
   const { apps: offered } = useLauncherApps(apps as Array<{ name?: string; _packageId?: string }> | undefined);
   const { landing, setLanding } = useLandingPreference();
-  if (!offered.some((app) => app?._packageId === WORKBENCH_PACKAGE_ID)) return null;
-  const current: LandingPreference = landing ?? 'last_app';
+  const { lastApp } = useLastApp();
+  if (!offered.some((app) => app?._packageId === WORKBENCH_APP_PACKAGE_ID)) return null;
+  // No stored choice: show where this person actually lands — their last
+  // app while they have one, else the workbench.
+  const current: LandingPreference = landing ?? (lastApp ? 'last_app' : 'workbench');
   return (
     <Card data-testid="preferences-landing">
       <CardHeader>

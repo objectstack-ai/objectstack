@@ -41,15 +41,17 @@ import {
   useStorageSync,
   useUserStateAdapter,
 } from './UserStateAdapters.js';
+import type { LandingPreference } from '../utils/homePath.js';
 
 /** The preference row's key, and the browser copy's base key. */
 export const LANDING_PREFERENCE_KEY = 'ui.landing';
 
 /**
  * Where a sign-in starts: `workbench` — the workbench, ahead of the last app;
- * `last_app` — the app used last, as before.
+ * `last_app` — the app used last, as before. Spelled once, beside the resolver
+ * (`utils/homePath.ts`).
  */
-export type LandingPreference = 'workbench' | 'last_app';
+export type { LandingPreference };
 
 const LANDING_PREFERENCES: ReadonlySet<string> = new Set<LandingPreference>(['workbench', 'last_app']);
 
