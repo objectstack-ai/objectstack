@@ -6,7 +6,7 @@
 
 fix(console): sign-in, sign-up and password forms show a sentence in the reader's language for a refused origin, a disabled account and a password outside the length bounds
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Who sees it: anyone signing in, registering or changing a password in the console, in every language the console ships.
