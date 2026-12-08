@@ -754,7 +754,7 @@ const program = new Command()
 
       const createdFiles = new Set(loadBundled(template.source.dir, targetDir));
       if (template.starterApp) {
-        for (const file of composeStarter(BUNDLED_TEMPLATES_DIR, targetDir)) createdFiles.add(file);
+        for (const file of composeStarter(BUNDLED_TEMPLATES_DIR, targetDir, [...createdFiles])) createdFiles.add(file);
         // The Blank's files in a directory the Starter replaced are gone.
         for (const file of createdFiles) if (!fs.existsSync(path.join(targetDir, file))) createdFiles.delete(file);
       }

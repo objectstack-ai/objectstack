@@ -624,13 +624,13 @@ describe('exportGallery — the trial package: listing text, facet and sample da
 
   it("a fresh scaffold's config, read from the template: its `data:` list is kept and the card's seed rows are spread in", async () => {
     const scaffold = readFileSync(BLANK_TEMPLATE_CONFIG, 'utf8');
-    expect(stackShape(scaffold).data).toBe('[...Object.values(data)]');
+    expect(stackShape(scaffold).data).toBe('[...exportsOf(data)]');
     const card = loadCrm().card;
     const files = new Map([['objectstack.config.ts', Buffer.from(scaffold)]]);
     const ok = await trialPackageSource(files, card, new Set(['democrm_account', 'democrm_contact']));
     const config = ok.files.get('objectstack.config.ts')!.toString('utf8');
     const shape = stackShape(config);
-    expect(shape.data).toBe(`[...Object.values(data), ...${SAMPLE_DATA_BINDING}]`);
+    expect(shape.data).toBe(`[...exportsOf(data), ...${SAMPLE_DATA_BINDING}]`);
     expect(shape.keys.filter((k) => k === 'data')).toHaveLength(1);
     expect(shape.imports).toEqual([...stackShape(scaffold).imports, `./${SAMPLE_DATA_FILE}`]);
     expect(declaredInstallModes(ts, config)).toEqual({ modes: ['unmanaged'], declared: true });
@@ -648,7 +648,7 @@ describe('exportGallery — the trial package: listing text, facet and sample da
     const s = await exportGallery(opts());
     expect(s.refused).toEqual([]);
     const source = join(out, 'apps', CARD_ID, 'source');
-    expect(stackShape(readFileSync(join(source, 'objectstack.config.ts'), 'utf8')).data).toBe(`[...Object.values(data), ...${SAMPLE_DATA_BINDING}]`);
+    expect(stackShape(readFileSync(join(source, 'objectstack.config.ts'), 'utf8')).data).toBe(`[...exportsOf(data), ...${SAMPLE_DATA_BINDING}]`);
     const data = JSON.parse(readFileSync(join(source, SAMPLE_DATA_FILE), 'utf8')) as Array<{ object: string }>;
     expect(data.map((d) => d.object)).toEqual(['democrm_account', 'democrm_contact']);
   });

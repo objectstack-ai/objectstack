@@ -94,13 +94,18 @@ export function findStarterCollisions(templatesDir: string, targetDir: string): 
 
 /**
  * Turn a freshly copied Blank project in `targetDir` into a Starter project.
- * Returns the project-relative paths it wrote.
+ * `blankFiles` are the project-relative paths the Blank copy just wrote: in
+ * each `src/` directory the example replaces, only those are removed, so a
+ * file the person already had there stays. Returns the paths it wrote.
  */
-export function composeStarter(templatesDir: string, targetDir: string): string[] {
+export function composeStarter(templatesDir: string, targetDir: string, blankFiles: Iterable<string>): string[] {
   const app = starterAppDir(templatesDir);
   const written: string[] = [];
+  const blank = [...blankFiles].map((rel) => rel.split(path.sep).join('/'));
   for (const { src, dest } of starterLayers(templatesDir)) {
-    if (dest) fs.rmSync(path.join(targetDir, dest), { recursive: true, force: true });
+    if (dest) {
+      for (const rel of blank) if (rel.startsWith(`${dest}/`)) fs.rmSync(path.join(targetDir, rel), { force: true });
+    }
     copyDir(src, path.join(targetDir, dest), written, dest);
   }
 

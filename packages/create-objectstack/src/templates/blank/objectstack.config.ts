@@ -92,7 +92,7 @@ export default defineStack({
   // Sample rows (src/data/): each boot inserts a row that is missing and
   // leaves one that exists as it is. A list written in place, so a seed kept
   // outside src/data/ can be listed beside them.
-  data: [...Object.values(data)],
+  data: [...exportsOf(data)],
 
   // Knowledge sources (src/knowledge/). One needs no entry in `requires`: the
   // source itself brings the knowledge service, which serves it only once an

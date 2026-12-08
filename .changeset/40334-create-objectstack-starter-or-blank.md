@@ -1,11 +1,15 @@
 ---
-'create-objectstack': minor
+'create-objectstack': patch
 ---
 
 feat(create-objectstack): a new project starts from the Starter app or blank, and `-t blank` is now empty
 
 Clause-②: no
 Metadata-protocol: none
+
+<!-- adr-0087: not-required (no-migration-prescription) only the scaffolder's `--template blank` answer changes which files a new project starts with; no authorable metadata key, accepted value, stored row, export or type changes, and an existing project is not touched -->
+
+**BREAKING** for a script that runs `npm create objectstack -- -t blank` (or `--template blank`) and expects the companies, contacts and help articles: it now gets an empty app.
 
 Who sees it: someone running `npm create objectstack`, and any script that passes `-t blank`.
 

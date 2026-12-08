@@ -155,9 +155,24 @@ describe('a Starter into a directory that has its files', () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'create-objectstack-starter-'));
     const written: string[] = [];
     copyDir(path.join(TEMPLATES, 'blank'), tmp, written);
-    const composed = composeStarter(TEMPLATES, tmp);
+    const composed = composeStarter(TEMPLATES, tmp, written);
     expect(composed).toContain('src/objects/company.object.ts');
     expect(composed).toContain('app.test.ts');
     for (const rel of composed) expect(fs.existsSync(path.join(tmp, rel)), rel).toBe(true);
+  });
+
+  it("keeps the person's own files in a directory the Starter replaces", () => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'create-objectstack-starter-'));
+    fs.mkdirSync(path.join(tmp, 'src', 'objects'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'src', 'translations'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'src', 'objects', 'mine.object.ts'), 'mine');
+    fs.writeFileSync(path.join(tmp, 'src', 'translations', 'notes.txt'), 'mine');
+    expect(findStarterCollisions(TEMPLATES, tmp)).toEqual([]);
+    const written: string[] = [];
+    copyDir(path.join(TEMPLATES, 'blank'), tmp, written);
+    composeStarter(TEMPLATES, tmp, written);
+    expect(fs.readFileSync(path.join(tmp, 'src', 'objects', 'mine.object.ts'), 'utf8')).toBe('mine');
+    expect(fs.readFileSync(path.join(tmp, 'src', 'translations', 'notes.txt'), 'utf8')).toBe('mine');
+    expect(fs.existsSync(path.join(tmp, 'src', 'objects', 'company.object.ts'))).toBe(true);
   });
 });
