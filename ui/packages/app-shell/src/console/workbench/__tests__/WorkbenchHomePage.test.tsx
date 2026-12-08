@@ -272,19 +272,23 @@ describe('WorkbenchHomePage', () => {
     { id: 'nav_workbench_home', type: 'component', componentRef: 'workbench:home' },
     { id: 'nav_workbench_approvals', type: 'component', componentRef: 'approvals:inbox', requiresService: 'approvals' },
   ];
-  it('draws the approvals column where the served workbench menu carries 审批', () => {
+  it('draws the approvals column where the served workbench menu carries 审批', async () => {
     appsFixture = [SETUP, { ...WORKBENCH, navigation: SERVED_MENU }, CRM];
     render(<WorkbenchHomePage />);
     expect(screen.getByTestId('home-my-work-approvals')).toBeInTheDocument();
-    expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.approvals»');
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.approvals»'),
+    );
   });
 
-  it('draws no approvals column and no approvals count where the menu has no 审批 (no approvals service)', () => {
+  it('draws no approvals column and no approvals count where the menu has no 审批 (no approvals service)', async () => {
     appsFixture = [SETUP, { ...WORKBENCH, navigation: SERVED_MENU.slice(0, 1) }, CRM];
     render(<WorkbenchHomePage />);
     expect(screen.queryByTestId('home-my-work-approvals')).not.toBeInTheDocument();
     expect(screen.getByTestId('workbench-tasks')).toBeInTheDocument();
     expect(screen.getByTestId('home-my-work-notifications')).toBeInTheDocument();
+    // Two approvals wait in the feed, yet the greeting states only the rest.
+    await vi.waitFor(() => expect(screen.getByTestId('home-work-summary')).toHaveTextContent('«home.summary.none»'));
     expect(screen.getByTestId('home-work-summary')).not.toHaveTextContent('«home.summary.approvals»');
   });
 
