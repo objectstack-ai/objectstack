@@ -64,6 +64,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import * as actionExec from './action-execution.js';
 import type { ActionExecutionDeps } from './action-execution.js';
 import { apiActionAttachmentResponse, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
+import { actionDeploymentGateRefusal } from './action-deployment-gate.js';
 import {
     actionInvocationBranch,
     actionInvocationBulkReading,
@@ -543,6 +544,15 @@ async function admitResolvedAction(
         // trusted, so only actions the author exposed to AI may run for an agent.
         const exposureError = actionExec.actionAiExposureError(deps, actionDef, objectName);
         if (exposureError) return refuse({ message: exposureError, status: 400 });
+        // [#40235] The deployment feature gate the action declares (the
+        // `PUBLIC_AUTH_FEATURES` registry, read by spec's `isActionAvailable`):
+        // an action this deployment withholds is refused with the sentence
+        // MCP `list_actions` marks it with, before any confirmation is asked
+        // or handed off, so nobody approves a call the server always refuses.
+        const deploymentGate = actionDeploymentGateRefusal(actionDef, objectName);
+        if (deploymentGate) {
+            return refuse({ message: deploymentGate.message, status: deploymentGate.status, details: { code: deploymentGate.code } });
+        }
     }
 
     // [ADR-0066 D4] The capability gate — the server is the source of truth.
