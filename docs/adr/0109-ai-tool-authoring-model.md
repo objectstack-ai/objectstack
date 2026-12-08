@@ -1,6 +1,6 @@
 # ADR-0109: The AI tool authoring model — the default third-party path needs no tool records
 
-**Status**: **Accepted — implemented (Phase 1)** (2026-07-28; revised same day before acceptance — see Revision note) · **Amended** (2026-12-08, [#38951](https://github.com/objectstack-ai/objectstack/issues/38951) M1, two ruling records of that day: `7506563293`, the maintainer's 「M1 照推荐」, and `7518395239`, 「其他我都同意，没问题就执行」 on the five points the first left open) — the tool record, carrying a `binding`, becomes the **recommended entry** and `ai.exposed` stays as its shorthand; a record in an app's `.custom` pair may bind the base app's actions and flows, under the guards the amendment lists; Decision 1 and Decision 4 are superseded in the parts the amendment names, and each carries a pointer. The amendment is the contract for Phase 2 (#38951 M2 to M5) and implements nothing: every rule in it is enforced from the card that ships it. See **"Amendment (2026-12-08, #38951 M1)"** at the end.
+**Status**: **Accepted — implemented (Phase 1)** (2026-07-28; revised same day before acceptance — see Revision note) · **Amended** (2026-12-08, [#38951](https://github.com/objectstack-ai/objectstack/issues/38951) M1, two ruling records of that day: `7506563293`, the maintainer's 「M1 照推荐」, and `7518395239`, 「其他我都同意，没问题就执行」 on the five points the first left open) — the tool record, carrying a `binding`, becomes the **recommended entry** and `ai.exposed` stays as its shorthand; a record in an app's `.custom` pair may bind the base app's actions and flows, under the guards the amendment lists; Decision 1 and Decision 4 are superseded, and Decision 3 amended, in the parts the amendment names, and each carries a pointer. The amendment is the contract for Phase 2 (#38951 M2 to M5) and implements nothing: every rule in it is enforced from the card that ships it. See **"Amendment (2026-12-08, #38951 M1)"** at the end.
 Evidence: `packages/spec/src/system/constants/platform-tool-names.ts` (registry + `platform-tool-names.test.ts`); `packages/lint/src/validate-ai-tool-references.ts` (+ `.test.ts`, wired into `REFERENCE_INTEGRITY_RULES`); conformance in `../cloud` `service-ai`/`service-ai-studio` (`platform-tool-names-conformance.test.ts`, cloud#908). First app on the model: `../hotcrm` skills — 22 tool references, 0 findings, down from 16 references with 10 dead (hotcrm#512). Phase 2 (the optional refinement layer) remains open and is gated on a real refinement need. *(2026-12-08: superseded. Phase 2 is #38951, started by the maintainer, and the record is the recommended entry. See the Amendment at the end.)*
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0063](./0063-two-kernel-agents-skills-are-the-extension-primitive.md) (skills + tools are the third-party extension primitive), [ADR-0064](./0064-tool-scoping-to-agent.md) (an agent's tools are its skills' tools), [ADR-0078](./0078-no-silently-inert-metadata.md) (no silently inert metadata), [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove); the 2026-12-08 amendment also builds on [ADR-0011](./0011-actions-as-ai-tools.md) (the `ai.exposed` opt-in it keeps as the shorthand, and `ai.requiresConfirmation`) and on [ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md) (an app's `<app id>.custom` pair, D3, whose records may bind the base app's targets)
@@ -233,7 +233,7 @@ section.
 | TL;DR | "`stack.tools` records are an **optional AI-presentation refinement layer** … They are never required, and never a place business logic lives." | "Optional refinement layer" gives way to "recommended entry" (A1). "Never required" stands: the shorthand stays, so no action needs a record. "Never a place business logic lives" stands unchanged. |
 | Evidence line | "Phase 2 (the optional refinement layer) remains open and is gated on a real refinement need." | Superseded, as the Decision 4 and Follow-up rows are: the record is the recommended entry, and Phase 2 is #38951. |
 | Decision 1 | "**The default path is skills-only.** … Zero tool records" | Superseded as the default; kept as the shorthand (A1). Its step (b), a skill naming "the materialised `action_<name>` tool or a platform tool", is narrowed for a package skill: one by one, never by wildcard (A2), and an object-bound action's tool by its qualified name, from the stroke that ports hotcrm's claims (A11). |
-| Decision 3 | "wildcard-aware"; "the materialised `action_<name>` family" | Superseded for a package skill, where a wildcard entry is refused (A2). "Wildcard-aware" stands for a platform skill. From the stroke that ports hotcrm's claims, the family is resolved for a package skill by the qualified name only (A11). The rest of the resolution universe and the warning-first severity for an unresolved name stand. |
+| Decision 3 | "wildcard-aware"; "the materialised `action_<name>` family" | Amended for a package skill, where a wildcard entry is refused (A2). "Wildcard-aware" stands for a platform skill. From the stroke that ports hotcrm's claims, the family is resolved for a package skill by the qualified name only (A11). The rest of the resolution universe and the warning-first severity for an unresolved name stand. |
 | Decision 4 | "Tool records become the optional refinement layer (Phase 2)"; "a `binding` (`{ type: 'action' \| 'flow', name }`)"; "the refinement needs above are the acceptance trigger" | The record is the recommended entry (A1). The shape gains `input` and a `connector` type, and an `action` binding names its object (A8, "The `binding` shape"). The trigger is replaced: the maintainer started the topic card that carries Phase 2, #38951, on 2026-12-01 (「专题卡启动 p2」, start the topic card, at priority p2; recorded on that card), and "MUST carry a `binding`" has a date (A4, A6). |
 | Decision 5 | "Phase 2 adds provenance to the boot-time metadata mirror" | Stands, and gets a deadline: the change that makes `binding` required (A4). |
 | Rejected alternatives | "Tools as first-class executables"; "A required tool record per exposed action" | Both stand. A binding is not a handler, and the shorthand means no exposed action needs a record. |
@@ -263,10 +263,10 @@ those five completes something the first seven left open, and the passage it com
   record's opt-in is honoured at a door of its own, the tool-record door, which this repository
   ships in M2 ahead of the cloud registration that calls it (A10).
 - **One tool per bound action.** Where a record binds an action of its own package that also
-  declares `ai.exposed`, a turn is offered the record's tool in place of that action's
-  `action_<object>__<action>` tool, never beside it. A record in an app's pair is the exception the
-  second record makes: it never replaces a tool of the base app, and is offered under a name of its
-  own (A9, G-e). At the MCP action tools nothing is replaced (A12).
+  declares `ai.exposed`, a turn is offered the record's tool in place of that action's shorthand
+  tool, never beside it. A record in an app's pair is the exception the second record makes: it
+  never replaces a tool of the base app, and is offered under a name of its own (A9, G-e). At the
+  MCP action tools nothing is replaced (A12).
 - **Own package only.** A binding names a target the record's own package declares, and no record
   reaches a platform action. One relation widens "own package", by the second record: a record in
   an app's pair may bind what the base app declares (A9). No other package exposes another
@@ -465,9 +465,10 @@ action the deployment withholds. The tool-record door (A10) is an AI door and re
   `action_<object>__<action>`. For a top-level action `action_<action>` is the qualified name, and
   it is untouched.
 - **When.** In the stroke that ports hotcrm's claims in that spelling, which ruling 2 of the first
-  record gave to M2's hotcrm card. No release warns first.
+  record gave to M2's hotcrm card.
 - **"Ruling 2"** is read here as the first record's (A2), whose rule this completes: a package skill
-  names its tools one by one. The second record's own ruling 2 is about the pair (A9).
+  names its tools one by one, and an entry that does not is "refused at once". On that reading no
+  release warns first. The second record's own ruling 2 is about the pair (A9).
 - **Where it stands today** (objectstack-ai/objectstack at `db0748f9`). The authoring rule admits the
   spelling: `packages/lint/src/validate-ai-tool-references.ts` resolves a claim through
   `legacyActionToolName`, offers the qualified name where it suggests one, and says in its header
@@ -526,10 +527,13 @@ by this amendment", belong to the schema card of the milestone that ships each r
 
 ### Policy fields, and the day each is enforced
 
-ADR-0049 decides the order: a policy key joins `ToolSchema` in the same change as the code that
-enforces it, and not before. Until that change the key is absent and the strict parse refuses it.
-`requiresConfirmation` and `permissions` are refused that way on `main` today, each with a
-prescription that says why it was removed.
+ADR-0049 decides the order: a policy key ships with the code that enforces it, and not before. What
+it prohibits is a key that is parsed, unmarked and unenforced. A key that has not joined
+`ToolSchema` is absent, and the strict parse refuses it: `requiresConfirmation` and `permissions`
+are refused that way on `main` today, each with a prescription that says why it was removed. The
+table gives the milestone each key is enforced from. By #38951's lanes the code that enforces these
+keys is the cloud repository's, which no change to this schema can carry; how a key and its
+enforcement land together is listed under "Not decided by this amendment".
 
 | Key | What it declares | Enforced from |
 |:---|:---|:---|
@@ -538,11 +542,11 @@ prescription that says why it was removed.
 | `requiredPermissions` | the permission points the caller must hold | M3 |
 | `maxCallsPerTurn` | a ceiling on calls to this tool within one turn | M4 |
 
-- **`effect`** arrives with `binding`. M2's confirmation of flow-bound write tools reads it. M3
-  admits connector bindings read-only first, and connector-backed write tools only behind
-  confirmation, once `effect` is derived for MCP and OpenAPI connector actions (a connector action
-  already carries an optional `effect` of its own:
-  `packages/spec/src/integration/connector.zod.ts#ConnectorActionEffectSchema`).
+- **`effect`** is named for the schema card, beside `binding`, by #38951's row and by the first
+  record's list of cards. M2's confirmation of flow-bound write tools reads it. M3 admits connector
+  bindings read-only first, and connector-backed write tools only behind confirmation, once `effect`
+  is derived for MCP and OpenAPI connector actions (a connector action already carries an optional
+  `effect` of its own: `packages/spec/src/integration/connector.zod.ts#ConnectorActionEffectSchema`).
 - **`requiresConfirmation`** returns to the tool record with its enforcement, as Decision 4 said it
   would. A record bound to an action inherits the action's own `ai.requiresConfirmation`. That
   inheritance is enforced where the action runs: the action door asks the action's own flag on
@@ -571,7 +575,7 @@ the connector dispatch are this repository's.
 |:---|:---|:---|
 | Landed, on its own card (#40321, PR #40363; A6) | A2 at authoring: a wildcard entry in a package skill is refused | `@objectstack/lint`, rule `ai-skill-tool-wildcard` (this repository) |
 | M2's row "App skills name tools one by one; wildcard expansion scoped by package" | A2 at load (cloud#5595), and A3: action tools are offered by package (cloud#5594) | the package-skill loader, and the `ask` runtime at the offer and at dispatch (cloud) |
-| M2, first | `binding` of type `action` (with its `objectName`, A8) and `flow`, `effect`, `requiresConfirmation`; A4's refusal in the same change | `@objectstack/spec`, at parse (this repository) |
+| M2, first | `binding` of type `action` (with its `objectName`, A8) and `flow`, and A4's refusal in the same change (ruling 6). #38951's row for this card also names `effect` and `requiresConfirmation`; each is held to "Policy fields" | `@objectstack/spec`, at parse (this repository) |
 | M2, the framework half of the runtime row (A10) | the tool-record door: it resolves the record, checks its package (the pair's reach included, A9), maps `input`, forwards by binding type and derives "opened by record"; A9's guards | this repository: the tool-record door, and the doors the guards name (the override write gate, G-a; the flow start check, G-d; the publish verdict, G-f). The action door a call is forwarded to still asks the target's own gates, `ai.requiresConfirmation` and A7 (`@objectstack/runtime`) |
 | M2, the cloud half of the runtime row (A10), after the door | A1: a bound record registers as a tool whose handler calls the door; a record of the action's own package replaces that action's shorthand tool in the offer | the `ask` runtime (cloud) |
 | M2 | A1, A8, A9: the binding target exists and is in the record's reach; reserved names; the `input` rules; every required input has a source | `@objectstack/lint` (this repository) |
@@ -644,7 +648,16 @@ record ruled are no longer here: they are A8 to A12.
     `scope` of `system` or `cloud`
     (`packages/metadata-protocol/src/package-writability.ts#READ_ONLY_PACKAGE_SCOPES`). Whether that
     is the test for an action tool's scope and for a record's reach is the card's that ships each.
-12. **Two things the second record defers,** in its words: "a vendor "never open" veto (until a
+12. **How a policy key lands with its enforcement.** #38951 places the code that enforces these
+    keys in the cloud lane (the confirmation of a flow-bound write tool, `requiredPermissions`,
+    `maxCallsPerTurn`), on cards later than the schema's, so a key and its reader cannot be one
+    change. The first case is M2's: #38951's schema row names `effect` and `requiresConfirmation`
+    for the card scheduled first, and the first record's own list of cards gives that card
+    `binding`, `effect` and the bindingless refusal. Decision 4 has `requiresConfirmation` return
+    "only together with its enforcement", and for a key that is not yet enforced ADR-0049 leaves
+    two states, absent or marked as not enforced. What "together" comes to across two cards in two
+    repositories, and which state a key is in between them, is the schema card's to state.
+13. **Two things the second record defers,** in its words: "a vendor "never open" veto (until a
     named vendor asks); server-side evaluation of the action's `visible`/`disabled` for
     customer-opened calls (needs its own ruling)".
-13. **M5 as a whole.**
+14. **M5 as a whole.**
