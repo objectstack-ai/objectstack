@@ -25,7 +25,10 @@
  * viewer lists (`decisionBranches`, `ui/packages/components`) and therefore
  * which folded steps the walk asks a label for (`decisionBranchTechnicalTargets`).
  *
- * Display only: nothing here changes how a flow runs.
+ * Display only, with one exception: the automation engine reads
+ * {@link FLOW_DECISION_DEFAULT_BRANCH_LABEL} as the fall-through branch of a
+ * run, the branch a decision reports when no condition matched and the label
+ * `traverseNext` matches out-edges on.
  */
 
 /** The node types `detail: business` hides. Every other node type is a business step. */
@@ -77,8 +80,9 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 /**
  * Which branch of a decision the out-edge `edge` is, given the decision's
  * `config.conditions` as authored; `undefined` for an edge no declared branch
- * claims (a labelled edge of a `conditions` decision whose label neither a
- * condition nor the default claims), which a drawing leaves out.
+ * claims (an out-edge of a `conditions` decision that is not `isDefault` and
+ * carries either no string label or a label neither a condition nor the
+ * default claims), which a drawing leaves out.
  *
  * `undefined` is the drawing's answer, not a promise that a run never takes
  * the edge. The engine's `traverseNext` narrows to the out-edges that claim
@@ -87,7 +91,9 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  * evaluates every out-edge, these unclaimed ones included. It also drops
  * `type: 'fault'` out-edges before branch selection, which this function does
  * not filter. A flow whose every computed branch is claimed by an out-edge
- * runs exactly the edges a drawing shows.
+ * runs only edges a drawing shows; the converse does not hold, since a drawn
+ * fault edge is not traversed and an `isDefault` edge beside an edge labelled
+ * {@link FLOW_DECISION_DEFAULT_BRANCH_LABEL} is drawn but never claimed.
  *
  * The one rule both readers apply: the docs viewer's branch list
  * (`decisionBranches`) and the i18n walk's folded branch targets
