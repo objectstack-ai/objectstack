@@ -29,6 +29,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { validateExpression } from '@objectstack/formula';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -203,6 +204,63 @@ describe('[#34946] the flow publish door refuses date arithmetic on a date field
         const err = await rig.publish(flowOn('loan_due_ordering', 'record.due_date < today()'));
         expect(err?.issues ?? err, 'record.due_date < today(): the door refused').toBeUndefined();
         expect(await rig.state('loan_due_ordering')).toEqual(['active']);
+    }, 60_000);
+});
+
+/**
+ * [#39107] The flow publish door refuses a date-text fault in an `assignment`
+ * value that sits beside a macro over a date read (ruling 7340768551, option
+ * B: refuse at publish, log at registration). The business case: an
+ * administrator publishes a record-triggered flow on a loan whose assignment
+ * stamps the pick-up day only for loans due this year
+ * (`[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'`).
+ * The run holds the date field as its `YYYY-MM-DD` text, so the value faults
+ * on every row where the macro answers true; the door published it because
+ * the macro's variable showed a type mismatch the run never meets and the
+ * date-text check stood down on it. Now the door types the variable as an
+ * element of its list and refuses the value under the formula code; the same
+ * value with the field parsed by `date()` first still publishes. That a flow
+ * stored with such a value still registers, and logs, is pinned in
+ * `@objectstack/service-automation`'s `flow-registration-checks.test.ts`.
+ */
+describe('[#39107] the flow publish door refuses a date-text fault beside a macro over a date read in an assignment value', () => {
+    const FIELD_TYPES = { title: 'text', borrow_date: 'date', due_date: 'date', picked_up_at: 'datetime' };
+    const MACRO = "[record.due_date].exists(d, d > '2026-01-01')";
+    /** A record-triggered flow on the loan whose `assignment` node writes `source` to `stamp`. */
+    const assigning = (name: string, source: string) => ({
+        name,
+        label: 'Stamp loan',
+        type: 'autolaunched',
+        variables: [{ name: 'stamp', type: 'text' }],
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start', config: { objectName: TARGET, triggerType: 'record-after-update' } },
+            { id: 'stamp_it', type: 'assignment', label: 'Stamp', config: { assignments: { stamp: { dialect: 'cel', source } } } },
+            { id: 'done', type: 'end', label: 'Done' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'stamp_it' }, { id: 'e2', source: 'stamp_it', target: 'done' }],
+    });
+
+    it.each([
+        ['loan_stamp_call', `${MACRO} ? isoDate(record.picked_up_at) : 'x'`, 'date-text-call-value-run-may-fail'],
+        ['loan_stamp_arithmetic', `${MACRO} && record.due_date - record.borrow_date > duration('1h')`, 'date-text-arithmetic-value-run-may-fail'],
+    ] as const)('⭐ LIT — %s: refused with INVALID_METADATA / 422 under %s, leaving the draft', async (name, source, code) => {
+        // The formula judge at the write door: the code the door's finding is served under.
+        const judged = validateExpression('value', { dialect: 'cel', source }, { fieldTypes: FIELD_TYPES, flowValueEnvelope: true, flowValueEnvelopeWriteDoor: true });
+        expect(judged.errors.map((e) => e.code), source).toEqual([code]);
+        const rig = await boot();
+        const err: any = await rig.publish(assigning(name, source));
+        expect(err, `${source}: the publish was admitted`).toBeInstanceOf(Error);
+        expect({ code: err.code, status: err.status }, source).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        const issues = (err.issues ?? []).filter((i: any) => String(i.message).includes(judged.errors[0].message));
+        expect(issues.map((i: any) => i.rule), `${source}: ${JSON.stringify(err.issues)}`).toEqual(['expression-invalid']);
+        expect(await rig.state(name), source).toEqual(['draft']);
+    }, 60_000);
+
+    it('⭐ CONTROL — the same value with the date field parsed by date() first publishes and goes active', async () => {
+        const rig = await boot();
+        const err = await rig.publish(assigning('loan_stamp_parsed', `${MACRO} ? isoDate(date(record.picked_up_at)) : 'x'`));
+        expect(err?.issues ?? err, 'the door refused').toBeUndefined();
+        expect(await rig.state('loan_stamp_parsed')).toEqual(['active']);
     }, 60_000);
 });
 
