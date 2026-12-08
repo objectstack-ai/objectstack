@@ -1056,6 +1056,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      admit_invitation: {
+        label: "直接加入组织",
+        confirmText: "适用于已用该邮箱（{{ record.email }}）注册了账号的人。请先确认注册这个账号的就是您邀请的人。确认后，对方按邀请中的角色直接加入本组织，这份邀请标记为已接受。对方的邮箱仍为未验证；重新登录后即可进入组织。如果这个邮箱还没有注册账号，请改用“创建用户”。",
+        successMessage: "已将 {{ result.email }} 加入组织。对方重新登录后即可进入。"
+      },
       accept_invitation: {
         label: "接受邀请",
         successMessage: "已接受邀请"

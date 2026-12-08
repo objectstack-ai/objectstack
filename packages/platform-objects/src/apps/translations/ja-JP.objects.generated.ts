@@ -1056,6 +1056,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      admit_invitation: {
+        label: "組織に直接追加",
+        confirmText: "このアドレス（{{ record.email }}）ですでにアカウントを登録した人が対象です。まず、このアカウントを登録したのが招待した本人であることを確認してください。確認すると、相手は招待のロールでこの組織に参加し、招待は承認済みになります。相手のアドレスは未確認のままで、再度サインインすると組織に入れます。このアドレスのアカウントがまだない場合は、「ユーザーを作成」を使ってください。",
+        successMessage: "{{ result.email }} を組織に追加しました。再度サインインすると組織に入れます。"
+      },
       accept_invitation: {
         label: "招待を受諾",
         successMessage: "招待を受諾しました"
