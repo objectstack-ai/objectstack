@@ -523,7 +523,7 @@ describe('query_records / aggregate_records — option labels and the source lin
 
   it('a localized read that throws never fails the answer: the served labels stand', async () => {
     const bridge = httpCompanyDoor(['zh-CN']);
-    (bridge as { localizedObjectDefinitionOf: () => Promise<never> }).localizedObjectDefinitionOf = async () => { throw new Error('i18n down'); };
+    bridge.localizedObjectDefinitionOf = async () => { throw new Error('i18n down'); };
     const { isError, payload } = await callTool(bridge, 'query_records', { objectName: CO });
     expect(isError).toBe(false);
     expect(payload.records.find((r: Record<string, unknown>) => r.id === 'c1')).toMatchObject({ type__label: 'Customer' });
