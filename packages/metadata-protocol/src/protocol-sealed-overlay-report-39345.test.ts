@@ -24,6 +24,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reportSealedOverlayRows, sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
 import { ProtocolWriteGatesFacet } from './protocol-write-gates.js';
 import { ProtocolWriteGatesTables } from './protocol-write-gates-tables.js';
+import { originGatedRemovalRefusal } from './protocol-packaged-base-refusal.js';
 
 const OLD_REMEDY = 'To keep the change, re-express it as a new item under a new name (a linkage-free clone of the '
     + 'managed item), then delete the stored row; otherwise delete the stored row.';
@@ -68,7 +69,7 @@ describe('[#39345] the census remedy for a row beside one enabled holder', () =>
 });
 
 /** A host whose registry ships `name` from each of `shippers`, `disabled` among them disabled, `writable` editable in place. */
-function hostOf(shippers: string[], opts: { disabled?: string[]; writable?: string[] } = {}) {
+function hostOf(shippers: string[], opts: { disabled?: string[]; writable?: string[]; environmentId?: string } = {}) {
     const manifests = new Map(shippers.map((id) => [id, { id, version: '1.0.0', namespace: id.split('.').pop() }]));
     const engine = {
         // Booted code packages are read-only artifact sources (`isWritablePackage`).
@@ -82,7 +83,7 @@ function hostOf(shippers: string[], opts: { disabled?: string[]; writable?: stri
         engine,
         shippedArtifactsOf: () => shippers.map((id) => ({ name: 'guide', _packageId: id })),
         // A name only a writable package ships is not sealed managed content.
-        packagedBaseRefusal: deleteDoor(shippers.some((id) => !(opts.writable ?? []).includes(id))),
+        ...deleteDoor(shippers.some((id) => !(opts.writable ?? []).includes(id)), 'environmentId' in opts ? opts.environmentId : 'env_prod'),
     } as any;
 }
 
@@ -108,25 +109,36 @@ describe('[#39345] sealedOverlayRowOf: the holder is found only beside one enabl
 });
 
 /**
- * The delete door's own verdict (`packagedBaseRefusal`, whose delete limb is
- * `refusePackagedBaseRemoval`), over the real overlay-capable table, for a
- * name a code package ships (`sealed`) or none does.
+ * The predicates `deleteMetaItem` decides a package-less removal by, over the
+ * real type tables: the delete door's verdict (`packagedBaseRefusal`, whose
+ * delete limb is `refusePackagedBaseRemoval`), the origin-gated lift, the
+ * route, and the kernel's topology (`environmentId`; `undefined` is a
+ * host-config kernel). `shipped` says whether a code package ships the name.
  */
-function deleteDoor(sealed: boolean) {
+function deleteDoor(shipped: boolean, environmentId: string | undefined = 'env_prod') {
+    const tables: any = ProtocolWriteGatesTables;
+    const registryAllowsOverlay = (type: string) => ProtocolWriteGatesFacet.registryAllowsOverlay.call(tables, type);
     const host: any = {
-        isSealedManagedItem: () => sealed,
-        mergesOverlayAtRead: (type: string) => ProtocolWriteGatesFacet.mergesOverlayAtRead.call(ProtocolWriteGatesTables as any, type),
+        environmentId,
+        isArtifactBacked: () => shipped,
+        registryAllowsOverlay,
+        isOverlayAllowed: (type: string) => ProtocolWriteGatesFacet.isOverlayAllowed.call({ registryAllowsOverlay, envWritableTypes: () => new Set<string>() } as any, type),
+        isRuntimeCreateAllowed: (type: string) => ProtocolWriteGatesFacet.isRuntimeCreateAllowed.call(tables, type),
+        mergesOverlayAtRead: (type: string) => ProtocolWriteGatesFacet.mergesOverlayAtRead.call(tables, type),
         isPackagedBaseRefusal: (err: unknown) => ProtocolWriteGatesFacet.isPackagedBaseRefusal(err),
     };
+    host.isSealedManagedItem = (type: string, name: string) => ProtocolWriteGatesFacet.isSealedManagedItem(host, type, name);
     host.refusePackagedBaseRemoval = (request: { type: string; name: string }) => ProtocolWriteGatesFacet.refusePackagedBaseRemoval(host, request);
-    return (request: { type: string; name: string; operation: 'save' | 'delete' }) => ProtocolWriteGatesFacet.packagedBaseRefusal(host, request);
+    host.packagedBaseRefusal = (request: { type: string; name: string; operation: 'save' | 'delete' }) => ProtocolWriteGatesFacet.packagedBaseRefusal(host, request);
+    host.originGatedRemovalRefusal = (type: string, name: string) => originGatedRemovalRefusal.call(host, type, name);
+    return host;
 }
 
 describe('[#39652] a sealed row the delete door refuses: the census prescribes no delete', () => {
     it('a hook row beside one holder: the door refuses its delete, and the line says the row stays at rest', () => {
         const row = sealedOverlayRowOf(hostOf(['com.acme.crm']), 'hook', 'guide');
         expect(row).toEqual({ type: 'hook', name: 'guide', removalRefused: true });
-        expect(deleteDoor(true)({ type: 'hook', name: 'guide', operation: 'delete' })).toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+        expect(deleteDoor(true).packagedBaseRefusal({ type: 'hook', name: 'guide', operation: 'delete' })).toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
         const [line, ...rest] = censusLine([row]);
         expect(rest).toEqual([]);
         expect(line).toContain('hook×1 (guide)');
@@ -138,7 +150,7 @@ describe('[#39652] a sealed row the delete door refuses: the census prescribes n
     it('a merge-at-read row (skill) the door removes keeps the old remedy', () => {
         const row = sealedOverlayRowOf(hostOf(['com.acme.crm']), 'skill', 'guide');
         expect(row).toEqual({ type: 'skill', name: 'guide' });
-        expect(deleteDoor(true)({ type: 'skill', name: 'guide', operation: 'delete' })).toBeNull();
+        expect(deleteDoor(true).packagedBaseRefusal({ type: 'skill', name: 'guide', operation: 'delete' })).toBeNull();
         const [line] = censusLine([row]);
         expect(line!.endsWith(`stay as they are). ${OLD_REMEDY}`)).toBe(true);
     });
@@ -151,6 +163,44 @@ describe('[#39652] a sealed row the delete door refuses: the census prescribes n
         ]);
         expect(line).toContain("doc guide in com.acme.crm.custom (overrides: { package: 'com.acme.crm' })");
         expect(line).toContain('A row of type hook is sealed against removal as well');
+        expect(line!.endsWith(`For every other row: ${OLD_REMEDY}`)).toBe(true);
+    });
+});
+
+describe('[#39652] the census asks the verdict deleteMetaItem applies on the kernel it runs on', () => {
+    const HOST_CONFIG = { environmentId: undefined };
+
+    it.each(['job', 'queue', 'sharing_rule', 'assignment_rule', 'agent', 'api'])(
+        'host-config %s: the delete takes the raw-engine path and removes the row, so the old remedy stands',
+        (type) => {
+            expect(sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), type, 'guide')).toEqual({ type, name: 'guide' });
+        },
+    );
+
+    it.each(['hook', 'flow', 'action', 'doc', 'mapping'])(
+        'host-config %s with no single pair: refused on both kernels',
+        (type) => {
+            const shippers = ['com.acme.crm', 'com.acme.ops'];
+            expect(sealedOverlayRowOf(hostOf(shippers, HOST_CONFIG), type, 'guide')).toEqual({ type, name: 'guide', removalRefused: true });
+            expect(sealedOverlayRowOf(hostOf(shippers), type, 'guide')).toEqual({ type, name: 'guide', removalRefused: true });
+        },
+    );
+
+    it.each(['job', 'queue', 'sharing_rule', 'assignment_rule', 'agent', 'api'])(
+        'environment %s: the packaged-base removal door refuses it, so the refused remedy',
+        (type) => {
+            expect(sealedOverlayRowOf(hostOf(['com.acme.crm']), type, 'guide')).toEqual({ type, name: 'guide', removalRefused: true });
+        },
+    );
+
+    it('the census line on a host-config kernel: the hook is refused, the job keeps the delete', () => {
+        const rows = [
+            sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), 'hook', 'managed'),
+            sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), 'job', 'nightly'),
+        ];
+        const [line] = censusLine(rows);
+        expect(line).toContain('A row of type hook is sealed against removal as well');
+        expect(line).not.toContain('type job');
         expect(line!.endsWith(`For every other row: ${OLD_REMEDY}`)).toBe(true);
     });
 });

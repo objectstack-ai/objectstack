@@ -73,6 +73,7 @@ import { disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeld
 import { countedRowHolders, shippedByCountedPackage, soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { isPlatformRecordRow } from '@objectstack/metadata';
 import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
+import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
 /**
@@ -516,7 +517,8 @@ export class ProtocolDiffDeleteLoadFacet {
         //    and decides no read. [#6960, delete-only; see below.]
         //  • DB-only item → hard delete of a user-created row,
         //    requires `allowRuntimeCreate` (or `allowEnvironmentOverlay`).
-        if (host.environmentId !== undefined) {
+        // [#39652] See {@link runsPackagedBaseRemovalDoor}; the boot census asks it too.
+        if (runsPackagedBaseRemovalDoor(host)) {
             const overlayAllowed = host.isOverlayAllowed(request.type);
             const runtimeCreateAllowed = host.isRuntimeCreateAllowed(request.type);
             const artifactBacked = host.isArtifactBacked(request.type, request.name);
@@ -648,18 +650,9 @@ export class ProtocolDiffDeleteLoadFacet {
         // folded `request.type` to singular at the top of this method, which
         // makes `singularTypeForRepo` a no-op re-fold — see #4432.)
         const artifactBacked = host.isArtifactBacked(singularTypeForRepo, request.name);
-        // [ADR-0131 D6] For an item a managed package ships the hatch decides
-        // nothing, the route included: the item takes the route it takes with
-        // `OS_METADATA_WRITABLE` shut. Read through the hatch, a code-only
-        // managed item's stored residue was routed onto the repository, which
-        // refuses it as sealed, away from the raw-engine repair below that
-        // removes it with the hatch shut — so setting the hatch would have
-        // blocked a repair the deployment otherwise has.
-        const overlayAllowedForRepoDel = artifactBacked
-            ? host.registryAllowsOverlay(singularTypeForRepo)
-            : host.isOverlayAllowed(singularTypeForRepo);
-        const runtimeCreateAllowedForRepoDel = host.isRuntimeCreateAllowed(singularTypeForRepo);
-        const useRepoPath = overlayAllowedForRepoDel || runtimeCreateAllowedForRepoDel;
+        // [ADR-0131 D6, #39652] The route: see {@link deleteTakesRepositoryPath},
+        // which the boot census asks too ({@link refusesPackagelessRemoval}).
+        const useRepoPath = deleteTakesRepositoryPath(host, singularTypeForRepo, artifactBacked);
 
         // ADR-0008 — overlay-allowed types route through SysMetadataRepository
         // so the delete (a) is wrapped in engine.transaction(), (b) appends a
@@ -1365,7 +1358,7 @@ export class ProtocolDiffDeleteLoadFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#loadMetaFromDb`; the method's docblock there is its contract. */
-    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isHostCodeDatasource' | 'isUnservedSealedOverlay' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean }> {
+    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean }> {
         let loaded = 0;
         let errors = 0;
         let invalid = 0;

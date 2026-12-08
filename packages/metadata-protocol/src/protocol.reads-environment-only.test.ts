@@ -295,6 +295,21 @@ describe('§3 the boot report names the sealed overlays, per type, with their re
         expect(sealed[0]).not.toContain('env_grid');
     });
 
+    it('[#39652] an environment kernel: a job row is sealed against removal, so no delete is prescribed', async () => {
+        const { protocol } = harness({}, [{ type: 'job', name: 'nightly', body: { name: 'nightly', _packageId: PKG } }]);
+        expect(protocol.environmentId).toBe('env_prod');
+        expect(protocol.packagedBaseRefusal({ type: 'job', name: 'nightly', operation: 'delete' })).toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+        const { warns } = await boot(
+            { sys_metadata: [metaRow('job', 'nightly', { label: 'env job' })] },
+            [{ type: 'job', name: 'nightly', body: { name: 'nightly', _packageId: PKG } }],
+        );
+        const sealed = warns.filter((w) => w.includes('[metadata_sealed_overlay_unserved]'));
+        expect(sealed).toHaveLength(1);
+        expect(sealed[0]).toContain('job×1 (nightly)');
+        expect(sealed[0]).toContain('A row of type job is sealed against removal as well');
+        expect(sealed[0]).not.toContain('delete the stored row');
+    });
+
     it('[#37013] the platform\'s own record beside a shipped item is not named for deletion; a hatch-written row still is', async () => {
         const { warns } = await boot(
             {
