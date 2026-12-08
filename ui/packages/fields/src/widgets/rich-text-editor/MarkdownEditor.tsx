@@ -110,53 +110,52 @@ function MarkdownToolbar({ editor, state }: { editor: Editor; state: ToolbarStat
   const run = (command: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => () => {
     command(editor.chain().focus()).run();
   };
-  const label = (key: string, defaultValue: string) => t(`fields.richText.editor.${key}`, { defaultValue });
   return (
     <div
       role="toolbar"
-      aria-label={label('toolbar', 'Formatting')}
+      aria-label={t('fields.richText.editor.toolbar', { defaultValue: 'Formatting' })}
       // One row that scrolls sideways on a narrow screen, never wraps.
       className="flex h-8 items-center gap-0.5 overflow-x-auto border-b border-input px-1 [&>*]:shrink-0"
       data-testid="richtext-toolbar"
     >
-      <ToolbarButton label={label('bold', 'Bold')} pressed={state.bold} disabled={off} testId="richtext-toolbar-bold" onRun={run((c) => c.toggleBold())}>
+      <ToolbarButton label={t('fields.richText.editor.bold', { defaultValue: 'Bold' })} pressed={state.bold} disabled={off} testId="richtext-toolbar-bold" onRun={run((c) => c.toggleBold())}>
         <Bold />
       </ToolbarButton>
-      <ToolbarButton label={label('italic', 'Italic')} pressed={state.italic} disabled={off} testId="richtext-toolbar-italic" onRun={run((c) => c.toggleItalic())}>
+      <ToolbarButton label={t('fields.richText.editor.italic', { defaultValue: 'Italic' })} pressed={state.italic} disabled={off} testId="richtext-toolbar-italic" onRun={run((c) => c.toggleItalic())}>
         <Italic />
       </ToolbarButton>
-      <ToolbarButton label={label('strike', 'Strikethrough')} pressed={state.strike} disabled={off} testId="richtext-toolbar-strike" onRun={run((c) => c.toggleStrike())}>
+      <ToolbarButton label={t('fields.richText.editor.strike', { defaultValue: 'Strikethrough' })} pressed={state.strike} disabled={off} testId="richtext-toolbar-strike" onRun={run((c) => c.toggleStrike())}>
         <Strikethrough />
       </ToolbarButton>
-      <ToolbarButton label={label('sectionHeading', 'Section heading')} pressed={state.h2} disabled={off} testId="richtext-toolbar-h2" onRun={run((c) => c.toggleHeading({ level: 2 }))}>
+      <ToolbarButton label={t('fields.richText.editor.sectionHeading', { defaultValue: 'Section heading' })} pressed={state.h2} disabled={off} testId="richtext-toolbar-h2" onRun={run((c) => c.toggleHeading({ level: 2 }))}>
         <Heading2 />
       </ToolbarButton>
-      <ToolbarButton label={label('subsectionHeading', 'Subsection heading')} pressed={state.h3} disabled={off} testId="richtext-toolbar-h3" onRun={run((c) => c.toggleHeading({ level: 3 }))}>
+      <ToolbarButton label={t('fields.richText.editor.subsectionHeading', { defaultValue: 'Subsection heading' })} pressed={state.h3} disabled={off} testId="richtext-toolbar-h3" onRun={run((c) => c.toggleHeading({ level: 3 }))}>
         <Heading3 />
       </ToolbarButton>
-      <ToolbarButton label={label('bulletList', 'Bulleted list')} pressed={state.bulletList} disabled={off} testId="richtext-toolbar-bullet-list" onRun={run((c) => c.toggleBulletList())}>
+      <ToolbarButton label={t('fields.richText.editor.bulletList', { defaultValue: 'Bulleted list' })} pressed={state.bulletList} disabled={off} testId="richtext-toolbar-bullet-list" onRun={run((c) => c.toggleBulletList())}>
         <List />
       </ToolbarButton>
-      <ToolbarButton label={label('orderedList', 'Numbered list')} pressed={state.orderedList} disabled={off} testId="richtext-toolbar-ordered-list" onRun={run((c) => c.toggleOrderedList())}>
+      <ToolbarButton label={t('fields.richText.editor.orderedList', { defaultValue: 'Numbered list' })} pressed={state.orderedList} disabled={off} testId="richtext-toolbar-ordered-list" onRun={run((c) => c.toggleOrderedList())}>
         <ListOrdered />
       </ToolbarButton>
-      <ToolbarButton label={label('quote', 'Quote')} pressed={state.blockquote} disabled={off} testId="richtext-toolbar-quote" onRun={run((c) => c.toggleBlockquote())}>
+      <ToolbarButton label={t('fields.richText.editor.quote', { defaultValue: 'Quote' })} pressed={state.blockquote} disabled={off} testId="richtext-toolbar-quote" onRun={run((c) => c.toggleBlockquote())}>
         <TextQuote />
       </ToolbarButton>
-      <ToolbarButton label={label('code', 'Inline code')} pressed={state.code} disabled={off} testId="richtext-toolbar-code" onRun={run((c) => c.toggleCode())}>
+      <ToolbarButton label={t('fields.richText.editor.code', { defaultValue: 'Inline code' })} pressed={state.code} disabled={off} testId="richtext-toolbar-code" onRun={run((c) => c.toggleCode())}>
         <Code />
       </ToolbarButton>
-      <ToolbarButton label={label('codeBlock', 'Code block')} pressed={state.codeBlock} disabled={off} testId="richtext-toolbar-code-block" onRun={run((c) => c.toggleCodeBlock())}>
+      <ToolbarButton label={t('fields.richText.editor.codeBlock', { defaultValue: 'Code block' })} pressed={state.codeBlock} disabled={off} testId="richtext-toolbar-code-block" onRun={run((c) => c.toggleCodeBlock())}>
         <SquareCode />
       </ToolbarButton>
       <LinkButton editor={editor} active={state.link} disabled={off} />
-      <ToolbarButton label={label('table', 'Insert table')} disabled={off} testId="richtext-toolbar-table" onRun={run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))}>
+      <ToolbarButton label={t('fields.richText.editor.table', { defaultValue: 'Insert table' })} disabled={off} testId="richtext-toolbar-table" onRun={run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))}>
         <Table />
       </ToolbarButton>
-      <ToolbarButton label={label('horizontalRule', 'Divider')} disabled={off} testId="richtext-toolbar-hr" onRun={run((c) => c.setHorizontalRule())}>
+      <ToolbarButton label={t('fields.richText.editor.horizontalRule', { defaultValue: 'Divider' })} disabled={off} testId="richtext-toolbar-hr" onRun={run((c) => c.setHorizontalRule())}>
         <Minus />
       </ToolbarButton>
-      <ToolbarButton label={label('clearFormatting', 'Clear formatting')} disabled={off} testId="richtext-toolbar-clear" onRun={run((c) => c.unsetAllMarks().clearNodes())}>
+      <ToolbarButton label={t('fields.richText.editor.clearFormatting', { defaultValue: 'Clear formatting' })} disabled={off} testId="richtext-toolbar-clear" onRun={run((c) => c.unsetAllMarks().clearNodes())}>
         <RemoveFormatting />
       </ToolbarButton>
     </div>
