@@ -28,6 +28,7 @@ vi.mock('../../providers/MetadataProvider', async (importOriginal) => ({
 
 import {
   HostOrganizationsGate,
+  hostOrganizationsHref,
   hostOrganizationsTargetFrom,
   hostServesOrganizations,
   isAtHostOrganizations,
@@ -132,6 +133,18 @@ describe('hostOrganizationsTargetFrom — the target is what the host declares',
   });
 });
 
+describe('hostOrganizationsHref — a legacy create request (objectstack#40228)', () => {
+  it('adds the create action address only for create=1, keeping the query and hash', () => {
+    expect(hostOrganizationsHref(CONTROL_PLANE_PAGE, '?create=1')).toBe(`${CONTROL_PLANE_PAGE}?runAction=create_organization`);
+    expect(hostOrganizationsHref('/apps/x/page/y?tab=a#top', '?create=1&manage=1')).toBe(
+      '/apps/x/page/y?tab=a&runAction=create_organization#top',
+    );
+    expect(hostOrganizationsHref(CONTROL_PLANE_PAGE, '')).toBe(CONTROL_PLANE_PAGE);
+    expect(hostOrganizationsHref(CONTROL_PLANE_PAGE, '?create=0')).toBe(CONTROL_PLANE_PAGE);
+    expect(hostOrganizationsHref(CONTROL_PLANE_PAGE, '?manage=1')).toBe(CONTROL_PLANE_PAGE);
+  });
+});
+
 describe('hostServesOrganizations — the reading the built-in rows yield on', () => {
   it('is on for cloudManaged or hostOrganizationMenu only', () => {
     expect(hostServesOrganizations({ cloudManaged: true })).toBe(true);
@@ -202,7 +215,7 @@ describe('HostOrganizationsGate', () => {
     expect(await screen.findByTestId('legacy')).toBeTruthy();
   });
 
-  it.each(['/organizations', '/organizations/acme/members', '/organizations/acme/invitations', '/organizations/acme/settings', '/organizations?create=1'])(
+  it.each(['/organizations', '/organizations/acme/members', '/organizations/acme/invitations', '/organizations/acme/settings'])(
     'cloud-managed: %s leaves for the host page and never draws the legacy layout',
     async (path) => {
       auth = withFeatures({ cloudManaged: true });
@@ -211,6 +224,24 @@ describe('HostOrganizationsGate', () => {
       expect(screen.queryByTestId('legacy')).toBeNull();
     },
   );
+
+  // objectstack#40228 — the legacy create request travels as the page address
+  // of the host's create action, so the host's page opens its create dialog.
+  it('cloud-managed: /organizations?create=1 leaves with the create action addressed', async () => {
+    auth = withFeatures({ cloudManaged: true });
+    renderAt('/organizations?create=1');
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(`${CLOUD_PAGE}?runAction=create_organization`));
+    expect(screen.queryByTestId('legacy')).toBeNull();
+  });
+
+  it('control plane: /organizations?create=1 hops to its own page with the create action addressed', async () => {
+    auth = withFeatures({ hostOrganizationMenu: true });
+    metadata = { ...metadata, apps: [accountApp([hostRow(CONTROL_PLANE_PAGE, 'nav_cloud_my_organizations')])] };
+    renderAt('/organizations?create=1');
+    expect((await screen.findByTestId('location')).textContent).toBe(
+      `${CONTROL_PLANE_PAGE}?runAction=create_organization`,
+    );
+  });
 
   it('control plane (hostOrganizationMenu): a router hop to its own page', async () => {
     auth = withFeatures({ hostOrganizationMenu: true });

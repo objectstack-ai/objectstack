@@ -542,6 +542,31 @@ The `type` field is a union of the standard `PageComponentType` enum and any cus
 
 Components may also carry `dataSource` (a per-element data binding — see below), `responsiveStyles` (per-breakpoint scoped CSS, ADR-0065), and `aria` configuration. Custom string types are also accepted for project-specific widgets. (The former `responsive` layout block was retired in v17.x — no renderer ever applied it; see the upgrade guide.)
 
+### Opening a page button from the address [#page-action-address]
+
+A page address can open one of the page's own buttons: give the `element:button`'s inline
+action a `name`, and `/apps/APP/page/PAGE?runAction=NAME` draws the page and then runs that
+action once, exactly as a press would, so its parameter dialog or its confirmation opens. The
+`runAction` key then leaves the address (the history entry is replaced), so Back and a reload
+do not open it again.
+
+```ts
+{
+  type: 'element:button',
+  properties: {
+    label: 'Create project',
+    action: { type: 'api', name: 'create_project', target: '/api/v1/projects', method: 'POST',
+      params: [{ name: 'name', label: 'Name', type: 'text', required: true }] },
+  },
+}
+// /apps/my_app/page/projects?runAction=create_project opens the Name dialog
+```
+
+A name no drawn button carries opens nothing and the page shows nothing more. That includes a
+button the page hides with its `visibleWhen` (which is how a page keeps a button from someone
+not allowed to use it) and a `disabled` one. Only the page's own buttons are reachable; an
+object list's declared actions have their own deep link, the nav entry's `runAction`.
+
 ### Element data sources
 
 A component's `dataSource` takes one of two shapes. The **object** binding queries an object, overriding the page's own `object`, so one page can show several objects. The **API** binding reads one endpoint on the deployment's own origin and binds its answer, so a page can compose from a summary that is not an object:

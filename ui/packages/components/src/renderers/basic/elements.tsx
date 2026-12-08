@@ -56,6 +56,7 @@ import { renderInlineMarkdown } from '../../lib/inline-markdown';
 import { Button, Separator, Skeleton } from '../../ui';
 import { readProps } from './readProps';
 import { readActionEntryParamValues } from '../action/static-params';
+import { useAddressedPageAction } from './page-action-address';
 
 // ---------------------------------------------------------------------------
 // The `aria` bag (objectui#11051)
@@ -428,6 +429,14 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
       setRunning(false);
     }
   }, [declaredAction, execute, localizeActionTexts, running]);
+
+  // A page address naming this button's action opens it once, as a press
+  // would (objectstack#40228, `page-action-address.ts`).
+  useAddressedPageAction(
+    typeof declaredAction?.name === 'string' ? declaredAction.name : undefined,
+    !!declaredAction && !props.disabled,
+    handleClick,
+  );
 
   return (
     <Button
