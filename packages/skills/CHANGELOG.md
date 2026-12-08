@@ -1,5 +1,127 @@
 # @objectstack/skills
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- a102e82: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  docs(skills): the data skill checks every position's writes after writing permission sets
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An app built from a business description often left out one write the description gave a position: the person who was promised it got `PERMISSION_DENIED` on save. `skills/objectstack-data/rules/security.md` now has a short ordered self-check, run after writing the sets: list each position's writes from the description, find each in a set it names (or the `isDefault` set), and once published confirm each with `GET /api/v1/security/explain?object=&operation=&userId=`. The explain paragraph under "Grant looks inert?" moved into that step. `objectstack-mcp-build` points at the check before the hand-over, and a new eval case covers it.
+- e373580: docs(skills): five skills teach what the platform already refuses or resolves: a field rule compares a select with its option value, one app's ask skills share 8,000 characters, a page or report menu entry may omit its label, and a publish refuses a subflow step whose flow the deployment does not hold
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  No runtime or contract change: each skill now says what the platform already does.
+  
+  - **`objectstack-data`** (`SKILL.md` § Conditional Field Rules) and **`objectstack-formula`** (`SKILL.md`, the `label()` trap): a predicate that compares a `select` uses the option's `value`, never its label. Each gives one wrong/right pair (`record.status == 'paid'`, not `== 'Paid'`) and names the finding that refuses the label form, `field-rule-option-label`.
+  - **`objectstack-ai`** (`SKILL.md` § Skills): one app's skills on the `ask` surface share 8,000 characters (`PACKAGE_SKILL_TEXT_CAP`, `@objectstack/spec/ai`). An active skill whose `surface` is `'ask'` (the default) or `'both'` counts its heading, `description`, `instructions` and `tools` line; a `'build'` skill counts nothing. `os validate`, `os build` and the metadata save refuse an app over it, and a save that trims it always lands.
+  - **`objectstack-automation`** (`references/examples-flows.md`, the `subflow` row): at publish, a `subflow` name no part of the deployment holds is refused (`422 INVALID_METADATA`, `flow-subflow-unknown`); save the called flow first, a draft counts. `os validate` still only warns.
+  - **`objectui`** (`guides/app-composition.md`): an unlabelled page or report menu entry shows its target's current label, as a view, object or dashboard entry does, so the guide no longer lists page and report among the targets that need an authored `label`.
+  
+  Every touched file stays at its token ceiling: each addition is paid for in the same file by deleting text the catalog says elsewhere. In `objectstack-data/SKILL.md`, three routing-table phrases the sections below them repeat with their own links, and two sentences that said one fact twice. In `objectstack-formula/SKILL.md`, a third copy of the null guard and a source path the routing table holds. In `objectstack-ai/SKILL.md`, the sentence its MCP heading repeats, the `confirmText` bullet (`objectstack-ui` `rules/actions.md` holds it), and two sentences of the lock pitfall that `objectstack-data` `rules/validation.md` holds (a declarative action's write is dropped under the lock; `[]` marks a terminal state); the `surface` values are now listed once, in the new bullet. In `objectstack-automation/references/examples-flows.md`, phrases its `SKILL.md` rows already say: that `url` and `headers` are served as written, that a connector's input is judged against the action's `inputSchema` at dispatch, that `connector_action` dispatches a declared connector's action, and that an upload field is `type: 'file'`.
+  
+  One eval case per skill, in `objectstack-data/evals/objects-fields-relationships.json`, `objectstack-ai/evals/skills-tools-knowledge.json`, `objectstack-automation/evals/flows-triggers-approvals.json` and `objectui/evals/app-composition.json`.
+- 7562db4: docs(skills): the automation flow examples teach that a subflow or map step checks the child flow's requiredPermissions
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-automation/references/examples-flows.md` said a `subflow` node is not an entrance for `requiredPermissions`, which stopped being true when a child flow's start began to admit the acting user. The note now states the rule: a `subflow` or `map` step asks the child's `requiredPermissions` of the user the run acts for, whatever the parent's `runAs`; a miss fails the step, which a `fault` edge can route, and the child never starts; a run that names no user holds no capability unless the server started it as the system, which a record-change run never is. The file stays inside its token budget: the added lines are paid for by shorter wording elsewhere in the same file, with no rule removed.
+- b9be251: fix(i18n): a `zh-CN` reader gets a package's `zh-Hans` translations — one bundle per language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every Chinese (or Japanese, Spanish …) workspace running a package whose translations are written under the platform locale table's tag (`zh-Hans`, `ja`, `es`), which is what the rule asks for: `zh-Hans` is the write tag, `zh-CN` a read alias. The Starter is one.
+  
+  - **Before:** the i18n providers held each code as its own bundle. The platform plugins push `zh-CN`, a package ships `zh-Hans`, and the console asks `GET /api/v1/i18n/translations/zh-CN`, so it got the platform's strings and none of the package's: the Starter showed Companies / Company Name in a 简体中文 workspace. A package copy installed unmanaged (its translations stored as `translation` rows) was hit the same way. `GET /api/v1/i18n/locales` listed one language under two codes (`zh-CN` beside `zh-Hans`, `ja-JP` beside `ja`).
+  - **Now:** `FileI18nAdapter` and the kernel's in-memory provider hold a bundle under the table tag of its code (`platformLocaleTagOf`), static and authored layers alike, and read every request the same way. `zh-CN`, `zh`, `zh-Hans` and `zh-Hans-CN` read one merged bundle; `t()` answers the same. The fold is the table's, so it also joins `en-US` to `en` and `pt` to `pt-BR`. When two spellings carry the same key, the later load wins in the static layer, and in the authored layer the spelling listed later wins; authored text still beats static text. A code the table does not know (`fr-CA`, `th`) keeps its own bundle.
+  - `GET /api/v1/i18n/locales` (`toLocaleDescriptors`) lists one entry per language, by its table tag; `isDefault` marks the default's language. The descriptor shape is unchanged; a code a client sends is still accepted in any spelling the table reads.
+  - `II18nService.getLocales()` on the in-repo providers reports loaded locales by table tag (`zh-Hans`, `ja`, `es`); a declared `i18n.supportedLocales` is still reported as written.
+  - The authored-language rule (#15711: a request for the language the inline labels are written in walks no fallback chain) compares languages, not spellings. A stack declaring `defaultLocale: 'zh-CN'` (or `sourceLocale`) now negotiates a `zh-CN` request to the held `zh-Hans`, and that request still answers the authored label rather than the declared `fallbackLocale`'s row. Likewise an `en-US` request on a stack whose `sourceLocale` is `en` reads the inline English even when no `en` pack is held; a tag the table does not map (`en-GB`) still walks the chain. The console's flow-label chain (`loadLanguage`) applies the same comparison against `sourceLocale`, which `GET /api/v1/i18n/locales` still reports as declared.
+  - The `objectstack-i18n` skill teaches the table tag as the write tag.
+- c524352: docs(skills): the data skill says an `update` or `delete` row policy only adds rows, and what a Modify All holder keeps beside it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No runtime or contract change: the skill now says what the platform already does.
+  
+  `skills/objectstack-data/rules/security.md` (§ Row-Level Security) said that among the policies that apply, a row none admits is denied, and stopped there. For a write that is not the whole rule, so an author could reach for an `update` policy to stop owners or sharers from editing, which it does not do. The paragraph now says:
+  
+  - An `update` or `delete` policy only adds rows to those the caller could write without it. On `update` those are the owner, `writeScope` depth, an `edit` share, the record's queue and, on a `public_read_write` object, every internal member; such an update gets no `using` stand-in for a missing `check`.
+  - On `delete`, and on `update` of a `private` or `public_read` object, `modifyAllRecords` adds no row beside the policy: its holder keeps the rows they own or created, and on `update` an `edit` share or the record's queue admits that holder as it admits any member, with no `using` stand-in (transferring a row only those give them needs `allowTransfer`).
+  - Such a holder's other updates still get the `using` stand-in: with no declared `check`, the stored row must match a policy's `using` or remain a row the holder owns or created. So a holder who transfers away a row they own and did not create needs a policy whose `using` the new row matches; an owner without `modifyAllRecords` is not held to that check.
+  - On a `controlled_by_parent` detail the policy bounds every row.
+  - To restrict edit, choose a tighter `sharingModel` or declare a `check`.
+- 45d1ec4: docs(skills): the data skill says an `edit` share or the record's queue admits a Modify All holder on `update` beside a row policy
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No runtime or contract change: the skill now says what #40230 shipped for #40216.
+  
+  `skills/objectstack-data/rules/security.md` (§ Row-Level Security) still said that beside an `update` row policy an `edit` share or the queue gives a `modifyAllRecords` holder nothing. The paragraph now says:
+  
+  - On `update` of a `private` or `public_read` object, an `edit` share or the record's queue admits a `modifyAllRecords` holder as it admits any member; such an update gets no `using` stand-in for a missing `check`.
+  - Transferring a row only the share or the queue gives the holder needs `allowTransfer`, as for the member.
+  - The holder's other updates still get the stand-in: the stored row must match a policy's `using` or remain a row the holder owns or created.
+  - Unchanged: on `delete`, and on `update` of those objects, `modifyAllRecords` itself adds no row beside the policy, and the holder keeps the rows they own or created.
+- 98eacf6: docs(skills): the automation flow examples teach when a `runAs: 'system'` child started from a subflow or map step is refused
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-automation/references/examples-flows.md` recommends the `subflow` route to elevate one write, and did not say when that route is refused. Its `requiredPermissions` note now states the rule: a `runAs: 'system'` child that a `subflow` or `map` step starts is refused `PERMISSION_DENIED`, whatever its `requiredPermissions`, for a run begun for a guest, a run naming no user that the server did not start as the system (a record-change run never is), and an AI service account. The note's list of runs the server starts as the system also names a door the system principal calls. The file stays inside its token budget: the added words are paid for by shorter wording elsewhere in the same file, with no rule, key, refusal code or example removed. One eval case covers the refusal.
+- 85eb3a8: docs(skills): the actions page of objectstack-ui says a record id in an action's own params is input the body checks, and its examples check it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-ui/rules/actions.md`, in the section on the body's `ctx`, now says which ids the platform reads as the caller for an action body or a registered handler: the call's `recordId` and its `_selectedIds`, and no other. A record id that arrives in the action's own params (a lookup param, or a custom key a handler action passes through) is the body's input, and the body, which runs trusted, reads that row and refuses unless the app's rule for that object lets `ctx.user` use it (its owner; an active catalogue row).
+  
+  The page's examples now follow that rule. The add-to-campaign example reads the campaign and refuses one the caller does not own, with a declared `NOT_OWNER` refusal. The add-invoice-line example refuses a product that is missing or inactive before copying its price. The convert-lead example keeps its `record.is_converted == false` guard and its `successMessage`.
+  
+  The skill's evals change to match: `skills/objectstack-ui/evals/views-apps-actions-pages.json` eval 3 expects the campaign body to check the campaign against `ctx.user` (and asserts `ctx.user`), and eval 18 expects the product check and no longer says the trusted body may read the price without one (and asserts `refusals`).
+  
+  `content/docs/ui/actions.mdx` says the same under "Authorization inside an action", beside the text on the selection read and the param pass-through, and points at the flow start door, which does load an input a flow reads as a record id in the caller's own scope.
+  
+  Nothing in the platform changes; this is how the action door already behaves. A caller-scoped read for action bodies is a separate card (#40212).
+  
+  The file's token ceiling moves from 4071 to 4172 (`scripts/check-skills-token-ratchet.mjs`), after paying down first in the same file: the `ctx` sentence's words "server-side", "target" and "scoped"; the `errorMessage` line of the reassign example (the `successMessage` / `errorMessage` bullet above it still teaches the key); the `timeoutMs` line and the `status` value of the add-to-campaign example (a body's `timeoutMs` is taught in objectstack-data, `references/data-hooks.md`); and a few connecting words in the new-tab warning and the closing note on lines written past the action.
+- c71328e: fix(plugin-security)!: a kernel that composes SecurityPlugin boots only with an enforcing record-sharing service
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only packages/plugins/plugin-security/src/sharing-floor.ts#SecurityWithoutSharingError) No authorable key, accepted value or metadata type changes, and every metadata document that parsed before parses the same. What narrows is which plugin compositions boot: no stored row or authored value has to be rewritten. -->
+  
+  **BREAKING — upgrade note.** A kernel that composes `SecurityPlugin` must also mount `SharingServicePlugin` (`@objectstack/plugin-sharing`); it now refuses to boot otherwise. `SecurityPlugin` decides which objects and operations a principal may use, and the sharing service decides which rows, so the two are mounted together on every kernel, whatever objects it registers.
+  
+  - `bootstrap()` is refused with `SecurityWithoutSharingError` (exported by `@objectstack/plugin-security`), whose message names the fix. The check runs per kernel at `kernel:bootstrapped`, before any socket opens.
+  - Only a sharing service whose enforcement middleware is installed counts. There is no switch that turns the check off, and `SecurityPlugin` does not mount the sharing service itself: the packages stay independent.
+  
+  Who moves, and the fix:
+  
+  - `os serve` with the default preset: nothing. `sharing` is on the always-on slate.
+  - `os serve --preset minimal` with `auth`: list `sharing` in `requires` (`requires: ['auth', 'sharing']`).
+  - A hand-composed kernel: mount `SharingServicePlugin` from `@objectstack/plugin-sharing` on every kernel that composes `SecurityPlugin`, beside it. On a host that runs one kernel per environment, that is every environment kernel, and the host's own kernel when it composes `SecurityPlugin`.
+  
+  What a kernel that mounts the sharing service for the first time now does, for API clients and tests alike:
+  
+  - Rows are scoped by each object's sharing model: a private object's rows are read by their owner and by the principals they are shared with, and an external member of an organization reads only the rows it owns on an org-readable object.
+  - A by-id write to a row the caller cannot read answers `RECORD_NOT_FOUND` (404), as on every kernel that mounts the sharing service. It is still a refusal.
+  - The sharing service registers its own objects, so the first boot creates their tables.
+  
+  `DevPlugin` (`@objectstack/plugin-dev`) composes `SharingServicePlugin` beside `SecurityPlugin`, so a dev stack boots as before and record sharing is enforced in it. The identity-objects kit example in `@objectstack/plugin-auth` mounts it beside `SecurityPlugin`, and the `objectstack-platform` skill states the rule.
+
 ## 19.0.0-next.5
 
 ### Patch Changes

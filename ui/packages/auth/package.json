@@ -1,6 +1,6 @@
 {
   "name": "@object-ui/auth",
-  "version": "19.0.0-next.5",
+  "version": "19.0.0-next.6",
   "type": "module",
   "license": "MIT",
   "description": "Authentication system for ObjectUI with AuthProvider, useAuth hook, AuthGuard, and form components.",

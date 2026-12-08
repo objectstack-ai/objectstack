@@ -1,6 +1,6 @@
 {
   "name": "@objectstack/runtime",
-  "version": "19.0.0-next.5",
+  "version": "19.0.0-next.6",
   "license": "Apache-2.0",
   "description": "ObjectStack Core Runtime & Query Engine",
   "type": "module",

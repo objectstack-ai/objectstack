@@ -1,5 +1,195 @@
 # @objectstack/plugin-security
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- 54e71e9: fix(security): an authored `update` policy only adds rows: record access, and on a `public_read_write` object the model's own edit grant, still admit beside it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  Who sees it: an app whose object declares an RLS policy for `update` (or `all`), for users who could edit a record without that policy.
+  
+  - **Before:** once an `update` policy applied, a row it did not match was refused to everyone outside the platform's creator floor. The record's owner, a manager or an org-wide editor above the owner, a user holding an `edit` share, and a member of the record's queue got `403` on a row they could edit on the same object without the policy, and "can I edit this record" answered no for them. On an object whose sharing model is `public_read_write`, the policy was the whole scope: every member, the record's owner and creator included, was refused a row it did not match.
+  - **Now:** an authored `update` policy is one more way in, beside what record access already gives. The owner, write depth over the owner, an `edit` share and the record's queue admit the row, and on a `public_read_write` object every internal member is admitted, as the sharing model says. A user holding Modify All who owns the row is admitted too: holding Modify All takes nothing away from owning it. A single-record update and an update by filter admit the same rows and hold each saved row to the same check, and "can I edit this record" gives the same answer.
+  - **Unchanged:** `delete`; the tenant wall; a user the sharing model does not let edit the row (a read-only share, a stranger on a private object, the creator of a row someone else now owns) is still bounded by the policy alone; Modify All itself still does not lift the policy, so its holder gains no row they do not own and are not given by an `edit` share or the record's queue; an external (portal) user on a `public_read_write` object is still bounded by the policy; a `controlled_by_parent` detail is still judged by its master gate; a row the caller cannot read is still refused.
+  - **A declared `check` still bounds.** Without one, the policy's `using` no longer judges the saved values of a row record access admitted, so the owner may move such a row out of the policy's predicate, by id or by filter alike. For a Modify All holder it still does on a row they own or created, or one only the policy admits; a row an `edit` share or the record's queue gives them is treated as for any member, except an owner or queue change made under the transfer Modify All implies on a row the policy also admits.
+  - **`@objectstack/spec`:** the `RowLevelSecurityPolicy` documentation states this rule (its "Default Deny, among the policies that apply" note); no schema changes.
+  - **Who moves, and the fix:** an app that used an `update` policy to stop owners, sharers or `public_read_write` members from editing rows. Choose a tighter sharing model for the object (`public_read` or `private`), or declare a `check` on the policy to bound what an edit may save.
+- 40b59f0: fix(security): beside an authored `update` policy, an `edit` share or the record's queue admits a Modify All holder as it admits any member
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  Who sees it: an app whose object (`private` or `public_read`, with an owner) declares an RLS policy for `update` (or `all`), for a user holding Modify All on that object.
+  
+  - **Before:** beside the policy, a Modify All holder could update the rows they own and the rows the policy admits. A row shared with them for edit, or sitting in a queue they belong to, was refused (`403` on a single-record update, left out of an update by filter, and "can I edit this record" answered no), while a member without Modify All holding the same share or queue membership was admitted.
+  - **Now:** the holder is admitted on that row exactly as the member is, by id, by filter and in "can I edit this record". The saved row is not held to the policy's `using` (a declared `check` still bounds it), as for the member.
+  - **Owner and queue:** on a row only the share or the queue gives them, the holder changes the owner or the queue as the member does, with an explicit transfer grant (`allowTransfer`). Without one, a single-record update is refused (`403`) for both, and an update by filter leaves the row as it was for both (the member is refused `403`, the holder's update answers as one that matched no row). On a row the policy admits anyway, an owner or queue change made under the transfer Modify All implies is judged as before, the policy's `using` included.
+  - **Details:** the `controlled_by_parent` details of a master the holder may edit through an `edit` share or its queue are written as for a member with that share: insert, update and delete, by id and by filter, and "can I edit this record".
+  - **Unchanged:** Modify All itself still does not lift the policy, so its holder gains no other row: not a row no `edit` share or queue gives them (a row with no owner included), not one reached through write depth. A delegated write made for a holder gains nothing from the share or the queue. A row the holder owns keeps the rule it had, including the check on its saved values. `delete` (a share or a queue never admits a delete on the shared record itself, for anyone); `public_read_write` objects; the tenant wall.
+  - **`@objectstack/spec`:** the `RowLevelSecurityPolicy` documentation no longer names this case as an exception; no schema changes.
+  - **Who moves:** an app that relied on the policy to keep Modify All holders off rows shared with them for edit or queued to them. Take the share or the queue membership away, or declare a `check` on the policy.
+
+### Patch Changes
+
+- acc6ca8: feat(plugin-security): every internal member of an organization reads its business units (`sys_business_unit`) by default, read only
+  
+  Clause-②: yes (widening only, per ruling 7252551540)
+  Metadata-protocol: none
+  
+  The shipped member baseline (`member_default`) now grants read on `sys_business_unit`, the organization's org chart, to every internal member, whichever application is installed (#38515). Who reads this table is the platform's default: an application no longer needs a grant on it, and should not carry one, because a permission set binds its holder across the whole organization.
+  
+  - Read only. Members create, edit and delete no unit; organization administrators manage units exactly as before.
+  - No row policy: the tenant wall is the only bound, so a member reads every unit the wall admits, retired units included, every field served. What the wall admits depends on the tenancy posture:
+    - `isolated`: the active organization's units only, never another organization's.
+    - `group`: the units of every organization the person holds a membership in, an external membership included. Someone who is an internal member of one organization and an external member of another, working in the first, reads both organizations' units.
+    - `single`: no wall (one organization); every unit in the database.
+  - A person working in an organization where they are an external member (`external_default`) gets no such read.
+  - Each unit's activity timeline (who changed its head, parent, name or dates, when, and the old and new values) becomes readable with the unit, as for every record a member reads.
+  - Existing application grants on the table keep working and are now redundant; nothing narrows.
+- 3b9c6ed: feat(plugin-security): the upgrade reports' notification topics carry their texts as catalog keys in eleven languages and list the variables a template can use
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator writing a notification template, or a notification preference, for the two topics the upgrade reports raise (`security.access_upgrade`, `system.upgrade_impact`).
+  
+  - **Before:** both topics were offered with an English name and description only, and with no variables, so the template form showed the generic ones.
+  - **Now:** the name and description of each topic, and the description of each variable, come from this package's own translation bundle in all eleven languages, with the English text as the fallback. Each topic lists the payload members its report sends as text: `title`, `body`, and each finding count under `counts` (for example `{{ counts.reEnablements }}`).
+  - The texts are shown in the administrator's language only once the preference-options door passes the caller's locale (#39969); until then that door serves the English fallback.
+  - Nothing changes in what the reports send or to whom.
+- c20f591: Clause-②: no
+  Metadata-protocol: none
+  
+  The refusals that send an administrator to copy a packaged permission set (or any item an override cannot reach) now name the action by its common name, "Save as new", instead of "New similar". The `NOT_OVERRIDABLE` lock refusal's guidance (`userMessage`) names it in the caller's language: "另存为新权限集" in Chinese (Traditional in Traditional characters), and the usual "Save As" wording elsewhere (「名前を付けて保存」, "다른 이름으로 저장", «Guardar como», « Enregistrer sous », „Speichern unter“, "Salvar como", «Сохранить как», "حفظ باسم"), where it used to leave the English label untranslated. The diagnostic `message`, the permission-set row of the packaged-base remedies and the declared-override remedy for a type the metadata door creates read "Save as new" too. Wording only: no code, status, route or key changes.
+- ef68c6e: fix(plugin-security)!: an app-authored elevation on behalf of a delegator is bounded by the delegator's organization reach as well as the caller's
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No key of any schema is added, removed, renamed or re-shaped, and no export changes shape. What moves is the answer a data operation gets under an action body's or a system hook's elevation whose envelope acts on behalf of a delegator: no stored row, registry key or authored value changes, so there is nothing for a migration to rewrite and no tombstone. -->
+  
+  The rule: app-authored elevation (an action body, a hook that runs as system, `ctx.api.sudo()`) under an on-behalf-of envelope is bounded by the delegator's organization reach as well as the caller's (ADR-0090 D10), on every verb, as the same operation through the plain door is.
+  
+  **BREAKING** for an action body or a system hook whose caller's envelope acts on behalf of a delegator (`onBehalfOf.userId`) and holds organizations the delegator does not, or that names a delegator and carries no principal of its own.
+  
+  - FROM: such an elevation was judged by the caller's organization wall alone, and one that named a delegator with no user of its own was not judged.
+  - TO:
+    - its reads, predicate writes, by-id writes and inserts are judged by the intersection of the caller's and the delegator's organization walls: a read answers only rows both admit, a predicate write matches only those rows, a by-id write of a row outside them answers `404 RECORD_NOT_FOUND`, and an insert, or a write whose data or tenant options name an organization outside them, is refused with `403 PERMISSION_DENIED`, naming the delegator where the delegator's wall is the one that refuses;
+    - an insert's tenant keys are judged every one, the keys a before-hook sets included;
+    - the recycle bin's `purge(entryId)` and `empty(object)` remove entries in the organizations both walls admit, and its `restore` is refused with `403 PERMISSION_DENIED` where the delegator's wall narrows the caller's;
+    - a delegator who does not exist, or who is not a member of the caller's active organization, refuses the operation with `403 PERMISSION_DENIED`, every verb, with the refusals the plain door gives;
+    - an envelope that names a delegator and carries no principal of its own (no user, no position, no permission set) is refused with `403 PERMISSION_DENIED`, as the plain door refuses that context.
+  - Unchanged: an elevation whose caller acts for nobody, system work that runs for no caller, and the plain door. An agent acting for its own user (`userId` equal to `onBehalfOf.userId`) keeps its reach, the recycle bin's verbs included; under elevation it now meets the delegator refusals above (a delegator who does not exist, or who is not a member of the active organization) as it does at the plain door.
+  - Cost: the delegator is resolved once per operation, beside the caller's own wall, through the grants resolver's cache, without the explanation-only reads.
+  - The fix, if an elevation is refused: run it for a caller whose organizations the delegator's memberships back, in an active organization the delegator is a member of, and with the caller's own execution context.
+- c71328e: fix(plugin-security)!: a kernel that composes SecurityPlugin boots only with an enforcing record-sharing service
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only packages/plugins/plugin-security/src/sharing-floor.ts#SecurityWithoutSharingError) No authorable key, accepted value or metadata type changes, and every metadata document that parsed before parses the same. What narrows is which plugin compositions boot: no stored row or authored value has to be rewritten. -->
+  
+  **BREAKING — upgrade note.** A kernel that composes `SecurityPlugin` must also mount `SharingServicePlugin` (`@objectstack/plugin-sharing`); it now refuses to boot otherwise. `SecurityPlugin` decides which objects and operations a principal may use, and the sharing service decides which rows, so the two are mounted together on every kernel, whatever objects it registers.
+  
+  - `bootstrap()` is refused with `SecurityWithoutSharingError` (exported by `@objectstack/plugin-security`), whose message names the fix. The check runs per kernel at `kernel:bootstrapped`, before any socket opens.
+  - Only a sharing service whose enforcement middleware is installed counts. There is no switch that turns the check off, and `SecurityPlugin` does not mount the sharing service itself: the packages stay independent.
+  
+  Who moves, and the fix:
+  
+  - `os serve` with the default preset: nothing. `sharing` is on the always-on slate.
+  - `os serve --preset minimal` with `auth`: list `sharing` in `requires` (`requires: ['auth', 'sharing']`).
+  - A hand-composed kernel: mount `SharingServicePlugin` from `@objectstack/plugin-sharing` on every kernel that composes `SecurityPlugin`, beside it. On a host that runs one kernel per environment, that is every environment kernel, and the host's own kernel when it composes `SecurityPlugin`.
+  
+  What a kernel that mounts the sharing service for the first time now does, for API clients and tests alike:
+  
+  - Rows are scoped by each object's sharing model: a private object's rows are read by their owner and by the principals they are shared with, and an external member of an organization reads only the rows it owns on an org-readable object.
+  - A by-id write to a row the caller cannot read answers `RECORD_NOT_FOUND` (404), as on every kernel that mounts the sharing service. It is still a refusal.
+  - The sharing service registers its own objects, so the first boot creates their tables.
+  
+  `DevPlugin` (`@objectstack/plugin-dev`) composes `SharingServicePlugin` beside `SecurityPlugin`, so a dev stack boots as before and record sharing is enforced in it. The identity-objects kit example in `@objectstack/plugin-auth` mounts it beside `SecurityPlugin`, and the `objectstack-platform` skill states the rule.
+- 9e8a3b9: fix(plugin-security): a write's tenant options never reach past the caller's organization wall
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no metadata an author writes changes; a write is refused only where its option bag asks for an organization outside the caller's own wall, so there is nothing stored for an upgrader to migrate -->
+  
+  Who sees it: a non-system write (insert, update, delete, purge) on a tenant-scoped object under a walled tenancy posture (`isolated`, `group`), whose option bag carries `tenantId` or `tenantIds`, whether the caller passed them or a before-hook set them.
+  
+  - The option bag, as the write's before-hooks leave it, is held to the caller's organization wall (ADR-0095 D1) where the engine builds the driver's options: the caller's own Layer 0 for the operation, intersected with the delegator's for an on-behalf-of write. Keys inside the wall pass as before.
+  - On an insert, every key the bag carries is held to that wall, the active organization and, under `group`, the caller's memberships included: an on-behalf-of insert lands only in an organization the delegator's membership also backs. On an update, a delete or a purge, a key is held to it where it asks beyond the scope the engine projects for that write: on a predicate write, the wall's recorded verdict for the predicate, intersected with the delegator's for an on-behalf-of write; on a by-id write, the caller's active organization (under `group`, its memberships).
+  - A key that names an organization outside the wall, or clears the scope (`null`, `''`, a value that is not an organization id), refuses the whole write with `403 PERMISSION_DENIED` before the driver is handed the bag. It is refused, never narrowed.
+  - Not reached: system contexts, a platform operator acting for nobody on a posture-permitting object, objects outside the tenancy machinery, and the `single` posture. A write that sets no tenant option is unchanged. A caller the wall denies is answered as before, except that a predicate delete naming a tenant key is refused with `403 PERMISSION_DENIED`, where without one it matches nothing.
+  - `@objectstack/objectql`: a check on `OperationContext.driverTenantScopeCheck` may opt in (`judgesEveryExplicitKey: true`) to be asked about every explicit tenant key on an insert's landing; every other build, and every check that does not opt in, is asked as before.
+  
+  **BREAKING** for a non-system caller whose write's option bag names an organization outside its organization wall, or clears the scope: it answers `403 PERMISSION_DENIED` and writes nothing. For an on-behalf-of insert, predicate update or predicate delete, the wall is the delegator's as well as the caller's.
+  The fix for a caller: keep a write's `tenantId` / `tenantIds` inside the caller's organizations, or leave them unset so the write lands in the active organization.
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [27d92b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [d99b3da]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

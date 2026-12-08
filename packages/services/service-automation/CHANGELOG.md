@@ -1,5 +1,279 @@
 # @objectstack/service-automation
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- 80ff391: fix(automation)!: a child flow started from a subflow or map step admits the acting user against the child's requiredPermissions
+  
+  Clause-②: yes (narrowing) — widened: the public `AutomationEngine.childFlowStartRefusal(flowName, context)` method
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key of any schema is added, removed or re-shaped and no stored row is converted: what moves is who a subflow or map step may start a gated child flow for, and the fix (grant the capability, or restructure the flows) is an author's choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an app whose flow starts a child flow that declares `requiredPermissions` from a `subflow` step or a `map` step, for a user who does not hold every capability the child names. No switch restores the old behaviour.
+  
+  - **The rule.** A flow's `requiredPermissions` says who may start it, and a wrapper is no way around it: a child flow started from a parent's `subflow` step, or from a `map` step for one of its items, admits the acting user against the child's `requiredPermissions` with the same capability check every door that starts a flow by name asks of it. The user the run acts for (the trigger's user, or after a human decision the decider) must hold every capability the child names, whatever the parent's `runAs`: a parent that runs as the system lifts its data operations past that user's grants, not the child's admission.
+  - **The answer.** The step fails and the child never starts, so it has no run. The run's `innerRefusal` carries the door's own refusal, `PERMISSION_DENIED` with the message that names the declared and the missing capabilities, so a door that answers the parent's failure (`400 FLOW_FAILED`) names it in `details.innerRefusal`. The failure is a runtime one: a `fault` edge routes it like any other failed step. A `map` asks once per entry, before the entry starts its first item.
+  - **A run that names no user.** It starts a gated child as the system principal only when it carries the server-set system mark, as stated in the note "a flow run counts as a system start at a sub-flow step only with the system mark" of this release (a schedule, a time-relative sweep, a door the system principal itself calls; never a record-change run). Every other run that names no user, one that carries the positions or permission sets a door forwarded for its caller included, holds no capability here: a child that names any capability fails the step with the same refusal.
+  - **Unchanged.** A child that declares no `requiredPermissions` (or an empty list) starts for every user as before, with nothing read. A run's capabilities are read through the grants resolver run setup already uses; grants that cannot be read admit no declared capability.
+  - **Who moves, and the fix.** For each flow that a `subflow` or `map` step starts and that declares `requiredPermissions`: grant every capability it names, through a permission set's `systemPermissions`, to each user who runs the parent; or restructure, by declaring the same `requiredPermissions` on the parent so the start door refuses the user before the parent runs, or by moving the gated work out of the child the parent calls.
+  - **A run with no user and no system mark.** Granting a capability does not move this run: it names no user whose grants the step could read, so a gated child refuses it whatever its caller holds. The fix is to move the gate to the entry: the parent declares the `requiredPermissions` list, so the start door judges the caller before the parent runs, and the child declares none.
+- 1e0063f: fix(formula): a macro over a date read no longer hides a date-text fault in a flow value envelope at validate and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered flow-value-envelope-macro-date-read-date-text-fault-refused -->
+  
+  A flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) on a record-triggered flow is checked for the date-text faults: a date field handed to a call that does not take its text, or arithmetic on that text. The check stood down where the type check found a mismatch, and a macro over a date read (`[record.due_date].exists(d, d > '2026-01-01')`) showed a mismatch the run never meets. So these values validated clean and failed the run on every row where the macro answered true:
+  
+  - `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'`
+  - `[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')`
+  
+  - **Now:** `os validate`, `os build` and the metadata publish door type the macro variable as an element of its list, and refuse each value as `date-text-call-value-run-may-fail` or `date-text-arithmetic-value-run-may-fail`, naming the field and the `date(...)` rewrite. New in `@objectstack/formula`: the `ExprSchemaHint.flowValueEnvelopeWriteDoor` key, which the write doors set.
+  - **Stored flows:** a flow stored with such a value still loads. `registerFlow` registers it as before and logs the verdict as a warning, naming the flow, the node and the value. The value keeps failing at that step until the flow is rewritten and published.
+  - **Not refused:** the macro alone, the same value with the date field parsed first, and every value the check already refused or passed.
+  
+  Fix: parse the date field before the call or the arithmetic: `isoDate(record.picked_up_at)` → `isoDate(date(record.picked_up_at))`; for a span in whole days, `record.due_date - record.borrow_date` → `daysBetween(record.borrow_date, record.due_date)`.
+- 793e077: fix(automation)!: a decision a delegated agent makes moves the run to a segment bounded as that delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; three published runtime interfaces gain optional members, and what moves is what `runAs: 'user'` bounds after a decision a delegated agent makes, so the fix (grant the write to the decider and the scope to the agent, or decide in person) is a choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an approval decided by an OAuth-delegated agent: the flow nodes after that decision are bounded by the agent's consented scope and by the decider's own grants. To admit a write the segment is refused, grant it to the decider and have the agent consent to the scope, or have the decider decide in person.
+  
+  - **The rule.** A decision a delegated agent makes moves the run to a segment bounded as that delegation (ADR-0090 D10): the agent principal, on its scope ceiling, intersected with the decider's own grants, exactly as the same agent's own request is. It holds for `runAs: 'user'` flows and for the hooks a `runAs: 'system'` segment's writes fire, and for a stranded decision's replay.
+  - **The contract.** `ResumeSignal` (`@objectstack/spec/contracts`) gains three optional members a service that owns the suspension sets beside `resumedBy`: `onBehalfOf`, `performedBy` and `permissions`; `@objectstack/plugin-approvals`' exported `ApprovalResumeSurface` and `StrandedContinuationSignal` gain the same three. Honoured only with the in-process service marker and only for the delegator the signal names as its decider (any other delegation runs the decider's segment on an empty ceiling); they only narrow.
+  - **Unchanged.** A decision the decider makes in person and an AI service account's decision.
+  - **Outside this rule.** A send-back, a resubmit, a recall and an SLA auto-decision name no decider, so this rule does not bound them; what a recall, resubmit or send-back an OAuth-delegated agent asks for runs as is the continuation rule's.
+- d5be690: fix(automation)!: a flow run counts as a system start at a sub-flow step only with the system mark
+  
+  Clause-②: yes (narrowing) — widened: the optional `AutomationContext.startedBySystem` key
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key of any metadata schema is added, removed or re-shaped and no stored row is converted: the new key lives on the server-set run context, and what moves is who a subflow or map step starts a gated or elevated child for; each fix is an author's choice made by hand -->
+  
+  **BREAKING** for an app whose flow starts, from a `subflow` or `map` step, a child flow that declares `requiredPermissions` or `runAs: 'system'`, when the parent run names no user. No switch restores the old behaviour.
+  
+  - **The rule: a user is judged as that user.** A run that names a user is judged at the step as that user, whatever else its context carries: an elevated write or an action body on that user's behalf does not stand in for the user's grants.
+  - **The rule: the system only with the system mark.** A run that names no user starts a gated child as the system principal only when it carries the system mark, the new optional `AutomationContext.startedBySystem` key, and did not begin for a guest. Only the server sets it, and it is never read from a request body, query, params or flow input. It is set by a schedule, a time-relative sweep, and the trigger, action and declared-endpoint doors when the system principal itself calls them (no user, no principal kind, no guest position, no flow run and no app-automation elevation). A record-change run never carries it, whatever wrote the record. It is carried to child runs and through a pause and resume. Every other run that names no user holds no capability at the step: a child that names any capability fails the step with `PERMISSION_DENIED`.
+  - **The rule: an elevated child.** A child declared `runAs: 'system'` started from a `subflow` or `map` step is refused with `PERMISSION_DENIED` for a run that began for a guest, for a run that names no user and carries no system mark, and for a run acting for an AI service account. Where the run names a user whose principal kind cannot be read (no grants resolver wired, a resolver that throws, or one that answers nothing), the step refuses too. A run for a signed-in person, or one carrying the system mark, starts it.
+  - **The public form door.** A public form submission's write context now names the guest principal kind (`principalKind: 'guest'`). The submission's own write carries no hook session; the kind reaches every context an app-authored hook or action body elevates from it. So an elevated hook or action body run under a public form submission is now judged by the organization wall as the guest entry: on a walled tenancy posture it reads nothing from walled objects and its other writes are refused. The fix: keep that body non-elevated, or do the elevated work in a record-change flow declared `runAs: 'system'`.
+  - **The flow form.** The flow form's `requiredPermissions` help text states the rule, in every locale bundle.
+  - **Who moves, and the fix.**
+    - A record-change flow whose run names no user no longer starts a gated or elevated child, whatever wrote the record. Put the elevated steps in the record-change flow itself, declared `runAs: 'system'`, or start the work from a schedule; for a gated child, drop `requiredPermissions` from the child and gate the entry.
+    - A flow behind a signed inbound hook (`type: 'api'`) that starts a gated child: move the gate to the entry, by declaring the `requiredPermissions` list on the parent and none on the child. One that starts an elevated child: do the elevated work in the hook's own flow, declared `runAs: 'system'`.
+    - Server code that starts a flow in process for the system principal: set `startedBySystem: true` on the context it hands the engine.
+    - A run that names a user who lacks a capability: grant the capability through a permission set's `systemPermissions`.
+    - A run paused before this release that names no user and resumes at such a step is refused there: start it again from its trigger.
+
+### Patch Changes
+
+- 37c9ccb: fix(automation): a connector pull warns on its first run when the action does not declare the watermark parameter
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author of a connector-backed `mapping` with a `watermark`, reading the server log of the first pull.
+  
+  - A first incremental pull sends no starting point, so it passed even when the read action does not declare `watermark.param`, and every later pull was refused. The first pull now logs one warning that names the parameter and says to declare it as an `in: query` parameter of the operation. Nothing new is refused.
+  - The connector input check refuses a key the action does not declare at every door that dispatches a connector action; its internal opt-in switch is gone, so a new door cannot leave it off. Both doors already turned it on, so no answer changes.
+- 37c9ccb: refactor(automation): the flow engine reads the spec's default-branch word, and `flowDecisionEdgeBranch` documents what a run does with an edge no branch claims
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: no one at run time; a developer reading `@objectstack/spec/automation`'s `flowDecisionEdgeBranch` docs.
+  
+  - The engine's `DEFAULT_BRANCH_LABEL` is now the spec's `FLOW_DECISION_DEFAULT_BRANCH_LABEL`, imported, instead of a second spelling of `'default'`.
+  - `flowDecisionEdgeBranch` answers `undefined` for an edge a drawing leaves out; its docs now say that a run still evaluates such an edge when no out-edge claims the branch the decision computed (the engine logs a warning and evaluates every out-edge), and that the engine drops `type: 'fault'` out-edges before branch selection. No behaviour changes.
+- 37c9ccb: fix(automation): the run-history overflow prune no longer warns "Record run_… not found in sys_automation_run" after a bulk import
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator or developer reading the server log while a record-triggered flow runs for many records at once (a bulk import).
+  
+  - Terminal runs of one flow that finish together each pruned the same overflow list of the flow's run history, so a row one prune deleted was deleted again by the next, which logged `run-history overflow prune failed for 'FLOW': Record run_… not found in sys_automation_run` once per run. A row a sibling prune already removed is now skipped, and the rest of that prune's overflow is still deleted. Any other delete failure is still logged as before.
+- 36e2766: refactor(automation): the engine's connector doors own their state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor, no behaviour change. The flow credential channel, the connector sync executor, the connector credential and connection doors and the resolver an `api` flow's named hook secret is read through now live in one module that owns their state; every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- cb9b2be: refactor(automation): the engine's dispatch claims own their state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor, no behaviour change. The persisted dispatch ledger and its in-process fallback, the two once-per-engine warnings about a weakened ledger, the record of which run each caller's context started, and the per-kernel scheduled-work policy now live in one module that owns their state; every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 37c9ccb: fix(automation): the reason a flow is not armed for a call that parks on an early branch names the fix for that node
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a flow author whose triggered flow is registered but not armed (`unboundCause: suspending_subflow_on_branch`) because a branch that calls a child flow which can suspend is taken before later edges.
+  
+  - The reason's last sentence used to always suggest routing the branches through a `decision`. It now ends the way the flow parse's own sequential refusal does: on an inclusive `decision` it says to delete `mode: 'inclusive'`; on a first-match `decision` it says to mark the otherwise-branch `isDefault: true`; on any other node it still says to route the branches through a `decision`.
+- 274182e: Clause-②: no
+  Metadata-protocol: none
+  
+  The Connector Credentials and Connector Connections Setup entries now name the Integrations & Developer group by its live id, `group_integrations_dev`, instead of the retired `group_integrations`. The entries render in the same place as before; a boot no longer logs a `nav_contribution_group_renamed` warning against the platform's own navigation.
+- f5ea436: fix(service-automation): the audit trail names the agent on the writes of a flow run an OAuth-connected agent started for a person
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: administrators reading the audit trail of a deployment where people connect AI agents over OAuth (MCP) and those agents start flows for them.
+  
+  - **Before:** a write the agent made directly recorded the person as `user_id` and `on_behalf_of` and the agent's OAuth client as `performed_by` in the row's `metadata`. A write made by a flow the agent started for the same person recorded only the person. That row looked the same as one the person wrote herself.
+  - **Now:** every write such a run makes records the same pair as the agent's direct write: the person, and the agent's client as `performed_by`. This holds on `runAs: 'user'` and `runAs: 'system'` runs, through a pause the agent resumes, and in the segment after a decision the agent makes (which names the deciding agent's client). A pause the person resumes herself keeps the same pair: a resumed segment runs on the context the run stored, so its writes still name the agent's client beside her, as the delegation that started the run persists.
+  - **Unchanged:** a run a person starts herself, and a run an AI service account starts, record no performer. No new audit field or value: `performed_by` / `on_behalf_of` are the keys the agent's direct write already uses. This is attribution only and changes no permission check.
+  - For hosts building custom data nodes: the exported `RunIdentityContext` type (and so `resolveRunDataContext`'s result) gains the optional `performedBy?: { clientId: string }`, set only on a delegated run.
+- 97244dd: fix(approvals)!: an agent never moves another person's run
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches delegated-agent approval or parent-run identity; content/docs/automation/flows.mdx and approvals.mdx teach the rule
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; the exported AutomationEngine.suspensionOf and ApprovalResumeSurface.suspensionOf answers gain four optional members, and what moves is which agent act on a nested run is admitted and what a parent continues as, so the fix (the person acts in person) is a choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an OAuth-delegated agent acting on an approval inside a `subflow` child or a `map` item whose parent chain belongs to another person than the one the agent acts for: its decision or recall answers `403 PERMISSION_DENIED`, and a parent such an agent's act still ends continues as its own person on an empty ceiling. To move that run, the person it belongs to acts in person.
+  
+  - **The rule.** An agent never moves another person's run. A run belongs to the person it acts for when it runs as an agent's delegation, else to its own user.
+  - **Decide and recall.** When an OAuth-delegated agent decides (a vote that does not end the request included) or recalls an approval request inside a `subflow` child or a `map` item, and any parent run above the child belongs to another person than the one the agent acts for, the request answers `403 PERMISSION_DENIED`. Nothing is written: the request stays pending, its run stays parked and no parent is woken. The whole parent chain is read, up to 32 parents; a chain that cannot be read to its end (more than 32 parents, one that loops back on a run already read, or one that names a parent that is not parked) is refused, so a person's own agent is refused on a nested run whose parent is not parked, and the person acts in person.
+  - **Record delete.** A delete has already landed when it voids a pending `map` item, so it is not refused. When another person's agent made it, the batch above the item continues as its own person on an empty ceiling, keeping its own agent client when it runs as its person's delegation and its own impersonating administrator when it names one. When the engine cannot say who the batch belongs to, a delete an agent made leaves the batch parked.
+  - **Engine.** When a child's ending act is for another person than the one its parent belongs to, the parent continues as its own person on an empty ceiling, at every hop up the chain; a re-sent continuation after a repair included. `AutomationEngine.suspensionOf(runId)` now also returns `parentRunId` (the parent a parked nested run wakes), `person` (the person the run belongs to), `clientId` (the agent client a run that runs as its person's delegation acts through) and `impersonatedBy` (the administrator the run's own context names as impersonating its user). That is the widening half of this change.
+  - **Unchanged.** An approver who decides or recalls in person; a person's own agent on a chain that person started; a parent that names no person.
+- c8bb9a5: fix(automation)!: a flow run an OAuth-delegated agent starts at a launch door runs as that delegation
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no metadata key, value, type or export changes: the rule is enforced on the run an agent starts, and nothing an author writes is read differently -->
+  
+  **BREAKING** for a `runAs: 'user'` flow an OAuth-delegated agent starts at a launch door: each data operation of the run is bounded by the agent's consented scope and by the person's own grants. To admit a write the run is refused, grant it to the person, have the agent consent to the scope, or declare the flow `runAs: 'system'` (its own operations are then elevated by that declaration, as below).
+  
+  - **The rule.** A flow an OAuth-delegated agent starts on a person's behalf at a launch door runs as that delegation (ADR-0090 D10), through a pause and its resume and in its `subflow` and `map` child runs:
+    - `runAs: 'user'`: every data operation inside the run is bounded by the agent's scope ceiling AND by the delegating person's own grants, exactly as the same agent's direct request is.
+    - `runAs: 'system'`: the run's own operations are elevated by the author's declaration; its writes carry the delegation, the organization wall intersects with the delegator's, and a `runAs: 'user'` hook those writes fire is bounded by the ceiling and the delegator, as the agent is.
+  - **Reach: the launch doors.** The trigger door (`POST /api/v1/automation/:flow/trigger`, also reached by an `api` action forwarding to it) and the flow action door (REST `/actions` and MCP `run_action`) hand the run the agent kind, the delegator and the agent's ceiling, with no positions. Run setup never resolves the person's own grants in the ceiling's place; a delegated run that carries no ceiling runs on an empty one. A run a record change starts is outside this rule.
+  - **A decision.** A human decision that moves a run to its decider drops the delegation with the rest of the trigger's facts: the decider acts for themselves.
+  - **Runs paused before this release.** Such a run stored no delegation and resumes on its stored context as before.
+  - **Unchanged.** A person starting a flow, and an AI service account starting one, run as before.
+- ce93cf9: fix(automation)!: a child run ended through a delegation wakes its parent bounded as that delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains a member; the exported ApprovalService's cancelForDeletedRecord gains one optional context parameter, and the parent run a delegated act wakes is bounded as that delegation -->
+  
+  **BREAKING** for a flow whose approval sits in a `subflow` child or a `map` item and is decided, recalled or resubmitted through an OAuth-delegated agent, or whose record that agent deletes: when that act ends the child, the parent run's next steps are bounded by the agent's consented scope and by the person's own grants, up the chain. To admit a step that is now refused, grant it to the person and have the agent consent to the scope, or have the person act in person.
+  
+  - **The rule.** A child run ended through a delegation wakes its parent bounded as that delegation (ADR-0090 D10), as the child's own segment is: the engine-built parent resume carries the same decider and delegation, so the parent's next segment runs as the agent principal on its ceiling, intersected with the person's grants, and so does every ancestor above it. It holds whether the child is resumed by its own id or through an ancestor's, at any depth, and for a recall that cancels a returned `map` item and wakes its batch. The parent is bounded when the child's ending segment runs as a delegation, whoever resumed that segment; an ending delegation that names no acting user bounds the parent on an empty ceiling. A parent woken bounded whose next steps fail and that is restored stays bounded when its continuation is re-sent. A record delete an OAuth-delegated agent makes that voids a pending `map` item wakes its batch bounded as that delegation too; a delete whose delegation names no person leaves the batch parked. That delete is the widening half of this change: the exported `ApprovalService.cancelForDeletedRecord` accepts an optional execution context, which carries the deleting writer's delegation.
+  - **Another person's run.** An agent never moves another person's run: a parent that belongs to another person than the one the ending delegation acts for continues as its own person on an empty ceiling, not as that delegation.
+  - **Unchanged.** A child whose ending segment runs for its own user, however it was ended; a parent already running as a delegation for the same person, which keeps its own delegation.
+  - **Never wider.** A parent already running as a delegation for the same person keeps its own delegation on the narrower of its own ceiling and the ending act's, whichever agent client ended the child.
+- 793e077: fix(runtime)!: a delegated agent resumes only a run that carries its own delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes; the published AutomationEngine gains one read member (suspendedRunDelegation), and nothing an author writes is read differently -->
+  
+  **BREAKING** for an OAuth-delegated agent resuming a paused run: it is admitted only for a run that the same agent started for the same person. Any other paused run (one the person started herself, a system run, a run another agent client started) answers `403 PERMISSION_DENIED` and stays paused for the person to continue. To continue such a run, the person resumes it herself.
+  
+  - **The rule.** A resume by an OAuth-delegated agent is admitted only when the paused run's stored context carries a matching delegation: the same delegator and the same agent client. It is asked before the engine is reached, so a refused resume consumes nothing.
+  - **The two doors that resume a paused run on a caller's request.** MCP `resume_run` and `POST /api/v1/automation/:name/runs/:runId/resume` (also reached by an `api` action forwarding to it).
+  - **What a run carries.** A run an OAuth-delegated agent starts now records that agent's OAuth client beside its delegation, read by the resume doors through the automation engine's `suspendedRunDelegation(runId)`. That read is the widening half of this change: the exported `AutomationEngine` gains a public `suspendedRunDelegation` member that reports what a paused run carries. A delegated run paused before this release records no client, so only its person can continue it.
+  - **Unchanged.** A person resuming her own run, an AI service account resuming its own run, a system context, and a person approving a handed-off resume.
+- Updated dependencies [f8da76b]
+- Updated dependencies [80ff391]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [43ae80e]
+- Updated dependencies [d769237]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [726956e]
+- Updated dependencies [d6508b1]
+- Updated dependencies [27d92b1]
+- Updated dependencies [54e71e9]
+- Updated dependencies [4b7826d]
+- Updated dependencies [3c2f3ba]
+- Updated dependencies [d99b3da]
+- Updated dependencies [e112ad1]
+- Updated dependencies [9ae4bae]
+- Updated dependencies [9499c29]
+- Updated dependencies [bb1eb21]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [389b4f9]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [8e8b136]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [04bd17a]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [e1c84d2]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [c20f591]
+- Updated dependencies [c1b635a]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [b82e007]
+- Updated dependencies [a071255]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [57357ab]
+- Updated dependencies [6588aec]
+- Updated dependencies [bb365d2]
+- Updated dependencies [c71328e]
+- Updated dependencies [6b61265]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
+- Updated dependencies [9e8a3b9]
+  - @objectstack/plugin-auth@19.0.0-next.6
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/metadata-protocol@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

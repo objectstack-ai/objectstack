@@ -4,6 +4,8 @@
 '@object-ui/i18n': patch
 ---
 
+**Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(console): a cited passage opens where the answer quotes it, in a body reader beside the conversation
 
 Clause-②: yes (widening)
