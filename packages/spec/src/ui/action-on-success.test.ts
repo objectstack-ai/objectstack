@@ -199,16 +199,16 @@ describe('ActionSchema.onSuccess — one closed post-success navigation key for 
   });
 
   describe('strictness posture unchanged elsewhere', () => {
-    it('InlineActionSchema does not pick onSuccess — unknown key inline', () => {
+    it('InlineActionSchema picks onSuccess — the same block inline (objectstack#40210)', () => {
       // The inline surface widens when a renderer widens (the file's own rule);
-      // element:button's forward list has no onSuccess hop, so the key is
-      // registered-actions-only until the objectui half lands.
+      // element:button's forward list now carries onSuccess to the runner,
+      // which performs the hop for an inline action as for a registered one.
       const r = InlineActionSchema.safeParse({
         type: 'api',
         target: '/t',
         onSuccess: { navigate: '/x' },
       });
-      expect(r.success).toBe(false);
+      expect(r.success).toBe(true);
     });
 
     it('an action WITHOUT onSuccess still parses exactly as before', () => {

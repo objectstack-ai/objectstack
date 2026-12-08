@@ -4,7 +4,8 @@
  * Which executor an action's post-success hop, `onSuccess`, may sit beside:
  * ONE set and ONE refusal text, read by `ActionSchema` (`action.zod.ts`) and
  * by the page action rows (`component.zod.ts`: `action:button`, `action:icon`
- * and each `action:group` / `action:menu` member).
+ * and each `action:group` / `action:menu` member), and by `InlineActionSchema`
+ * (`action.zod.ts`, the `action` an `element:button` carries, objectstack#40210).
  *
  * The console's action runner performs the hop after EVERY executor that
  * succeeds, unless the success is marked as a hand-off (`flow`, below). Each

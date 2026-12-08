@@ -312,7 +312,26 @@ export interface ApprovalResumeSurface {
    * sits at the bottom of (each parent's correlation names its child). Absent,
    * that door cancels the request's own run alone.
    */
-  suspensionOf?(runId: string): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string } | undefined>;
+  suspensionOf?(runId: string): Promise<{
+    runId: string; flowName: string; nodeId: string; correlation?: string;
+    /**
+     * The run a nested run (a `subflow` child or a `map` item) wakes when it
+     * ends, and the person the run belongs to (the person it acts for when it
+     * runs as a delegation, else its own user). Read by the decide and recall
+     * doors and the record-delete wake: rule, an agent never moves another
+     * person's run (`decision-delegation.ts`). An engine that does not answer
+     * them leaves a delegated agent's act refused where the request's row
+     * names a root run other than its own run, and a delegated delete leaves
+     * the batch parked. `clientId` is the agent client a run that runs as its
+     * person's delegation acts through, and `impersonatedBy` the administrator
+     * a run's own context names as impersonating its user; a batch another
+     * person's agent's delete wakes keeps both.
+     */
+    parentRunId?: string;
+    person?: string;
+    clientId?: string;
+    impersonatedBy?: string;
+  } | undefined>;
   /**
    * [#28230] The run parked at a `map` node on the item run `itemRunId`, or
    * `undefined` when there is none. Read by

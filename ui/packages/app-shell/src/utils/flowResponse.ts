@@ -542,10 +542,15 @@ export function apiActionRefusalResult(
     locale: string | undefined,
 ): ActionResult {
     const fieldErrors = refusalFieldErrors(json);
+    // objectstack#40210 — the producer-marked text rides beside `error`, so the
+    // param dialog can tell a sentence written for the person from a
+    // diagnostic and show it whole (`RefusalMessage`'s `marked`).
+    const userMessage = refusalBodyUserMessage(json);
     return {
         success: false,
         error: apiActionFailureMessage(res, json, fallback, locale),
         ...(fieldErrors ? { fieldErrors } : {}),
+        ...(userMessage ? { userMessage } : {}),
     };
 }
 
