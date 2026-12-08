@@ -37,7 +37,6 @@ import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 // provider factory's text), so it renders it as structured `meta` rather than
 // interpolating it into the log message. See ./thrown-cause-diagnostics.ts.
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
-import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 // [#22450] The one bundle-locale negotiation rule (`resolveLocaleAmong`'s five
 // steps: exact → case-insensitive → platform locale table language, so `zh-TW`
 // reaches `zh-Hant` → base language → variant expansion), asked about the
@@ -163,7 +162,6 @@ import {
     getFlowRuntimeStates,
     describeUnboundReason,
     getTriggerBindingAudit,
-    hookSecretResolver,
     rollbackFlow,
     withdrawFlow,
     hydrateFlowActivations,
@@ -402,16 +400,16 @@ import { DispatchFacet } from './engine-dispatch-facet.js';
 import { ExtensionsFacet } from './engine-extensions-facet.js';
 import { FlowSlotsFacet } from './engine-flow-slots-facet.js';
 import { RegistrationFacet } from './engine-registration-facet.js';
-import { ConnectorDoorsFacet } from './engine-connector-doors-facet.js';
 import { EnablementFacet } from './engine-enablement-facet.js';
 import { RunFacet } from './engine-run-facet.js';
 import { ResumeFacet } from './engine-resume-facet.js';
+// [#38905 item 1] The connector doors own their state; the engine delegates to them.
+import { ConnectorDoorsModule } from './engine-connector-doors.js';
 import {
     dispatchHost,
     extensionsHost,
     flowSlotsHost,
     registrationHost,
-    connectorDoorsHost,
     enablementHost,
     runHost,
     resumeHost,
@@ -658,14 +656,12 @@ export class AutomationEngine implements IAutomationService {
      * bare name means for a caller — see {@link setConnectorNameResolver}.
      */
     private connectorNameResolver?: ConnectorNameResolver;
-    /** [#20790] The write-only flow credential channel — see {@link setFlowCredentialSource}. */
-    private flowCredentialSource?: FlowCredentialSource;
-    /** [#20281 stage ③] The connector sync executor — see {@link setConnectorPullSource}. */
-    private connectorPullSource?: (request: ConnectorSourcePullRequest) => Promise<ConnectorSourcePullResult>;
-    /** [#27237] The connector credential door — see {@link setConnectorCredentialDoor}. */
-    private connectorCredentialDoor?: ConnectorCredentialDoor;
-    /** ADR-0143 D5 — the connector connection door — see {@link setConnectorConnectionDoor}. */
-    private connectorConnectionDoor?: ConnectorConnectionDoor;
+    /**
+     * [#38905 item 1] The flow credential channel, the connector sync executor,
+     * the connector credential and connection doors and the hook-secret
+     * resolver, owned by the module the doors below delegate to.
+     */
+    private readonly connectorDoors: ConnectorDoorsModule;
     /** [#22450] The lazy `i18n` service reader — see {@link setI18nServiceSource}. */
     private i18nServiceSource?: () => RefusalI18nService | undefined;
     /**
@@ -867,8 +863,6 @@ export class AutomationEngine implements IAutomationService {
     private readonly runSummaryLog: RunSummaryLogLevel;
     /** [#19834] Per-kernel policy override; see {@link AutomationEngineOptions.scheduledWorkPolicy}. */
     private readonly scheduledWorkPolicy: AutomationEngineOptions['scheduledWorkPolicy'];
-    /** Reads an `api` flow's `config.secretRef` per post — {@link AutomationEngineOptions.credentialResolver}. */
-    private readonly credentialResolver: CredentialResolver;
     private logger: Logger;
     /**
      * Runs paused at a node, keyed by runId (ADR-0019). Process-local copy of
@@ -995,7 +989,12 @@ export class AutomationEngine implements IAutomationService {
         this.maxLogSize = options?.maxLogSize ?? DEFAULT_MAX_EXECUTION_LOG_SIZE;
         this.runSummaryLog = options?.runSummaryLog ?? 'info';
         this.scheduledWorkPolicy = options?.scheduledWorkPolicy;
-        this.credentialResolver = options?.credentialResolver ?? defaultEnvCredentialResolver;
+        this.connectorDoors = new ConnectorDoorsModule(
+            options,
+            () => this.flowSlots,
+            () => this.flows,
+            (name, callerPackageId) => this.sharedFlowNameRefusal(name, callerPackageId),
+        );
     }
 
     /**
@@ -1689,7 +1688,7 @@ export class AutomationEngine implements IAutomationService {
     ): { triggerType: string; binding: FlowTriggerBinding } | undefined {
         // The body lives in ./plugin-extension-api.ts (#25222).
         const host: ThisParameterType<typeof deriveTriggerBinding> = {
-            hookSecretResolver: (...a) => this.hookSecretResolver(...a),
+            hookSecretResolver: (...a) => this.connectorDoors.hookSecretResolver(...a),
         };
         return deriveTriggerBinding.call(host, flowName, flow);
     }
@@ -3354,17 +3353,9 @@ export class AutomationEngine implements IAutomationService {
      * carries, as before.
      */
     setFlowCredentialSource(source: FlowCredentialSource | undefined): void {
-        return ConnectorDoorsFacet.setFlowCredentialSource.call(connectorDoorsHost.of(this), source);
+        return this.connectorDoors.setFlowCredentialSource(source);
     }
 
-    /**
-     * [#20281 stage ③] Attach the connector sync executor this engine serves as
-     * {@link pullConnectorSource}. The automation plugin calls this at
-     * `init()`, before it registers the engine as the `automation` service:
-     * the executor resolves connectors against the instances the PLUGIN
-     * materialized, which the engine does not hold, so the plugin hands the
-     * engine the call rather than the map.
-     */
     /**
      * [#22450] Attach a reader of the `i18n` service, through which a refusing
      * `end` node picks its translated message
@@ -3380,10 +3371,18 @@ export class AutomationEngine implements IAutomationService {
         this.i18nServiceSource = source;
     }
 
+    /**
+     * [#20281 stage ③] Attach the connector sync executor this engine serves as
+     * {@link pullConnectorSource}. The automation plugin calls this at
+     * `init()`, before it registers the engine as the `automation` service:
+     * the executor resolves connectors against the instances the PLUGIN
+     * materialized, which the engine does not hold, so the plugin hands the
+     * engine the call rather than the map.
+     */
     setConnectorPullSource(
         source: ((request: ConnectorSourcePullRequest) => Promise<ConnectorSourcePullResult>) | undefined,
     ): void {
-        this.connectorPullSource = source;
+        return this.connectorDoors.setConnectorPullSource(source);
     }
 
     /**
@@ -3396,7 +3395,7 @@ export class AutomationEngine implements IAutomationService {
      * to rule out.
      */
     pullConnectorSource(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult> {
-        return ConnectorDoorsFacet.pullConnectorSource.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.pullConnectorSource(request);
     }
 
     /**
@@ -3405,12 +3404,7 @@ export class AutomationEngine implements IAutomationService {
      * are the plugin's, while the registered service is this engine.
      */
     setConnectorCredentialDoor(door: ConnectorCredentialDoor | undefined): void {
-        this.connectorCredentialDoor = door;
-    }
-
-    /** [#27237] The door, or the refusal a bare engine answers: nothing here can store a credential. */
-    private requireConnectorCredentialDoor(verb: string): ConnectorCredentialDoor {
-        return ConnectorDoorsFacet.requireConnectorCredentialDoor.call(connectorDoorsHost.of(this), verb);
+        return this.connectorDoors.setConnectorCredentialDoor(door);
     }
 
     /**
@@ -3425,7 +3419,7 @@ export class AutomationEngine implements IAutomationService {
      * @returns a disposer that detaches the transport.
      */
     attachConnectorCredentialPubSub(pubsub: IPubSub, nodeId: string): () => void {
-        return ConnectorDoorsFacet.attachConnectorCredentialPubSub.call(connectorDoorsHost.of(this), pubsub, nodeId);
+        return this.connectorDoors.attachConnectorCredentialPubSub(pubsub, nodeId);
     }
 
     /**
@@ -3438,57 +3432,52 @@ export class AutomationEngine implements IAutomationService {
      * the outage re-materializes. A no-op until a transport is attached.
      */
     resyncConnectorCredentialPubSub(): Promise<void> {
-        return ConnectorDoorsFacet.resyncConnectorCredentialPubSub.call(connectorDoorsHost.of(this));
+        return this.connectorDoors.resyncConnectorCredentialPubSub();
     }
 
     /** [#27237] `IAutomationService.listConnectorCredentialRefs` — references and states, never a value. */
     listConnectorCredentialRefs(): Promise<ConnectorCredentialRef[]> {
-        return ConnectorDoorsFacet.listConnectorCredentialRefs.call(connectorDoorsHost.of(this));
+        return this.connectorDoors.listConnectorCredentialRefs();
     }
 
     /** [#27237] `IAutomationService.setConnectorCredential` — store one value, re-materialize its instances. */
     setConnectorCredential(request: ConnectorCredentialSetRequest): Promise<ConnectorCredentialRef> {
-        return ConnectorDoorsFacet.setConnectorCredential.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.setConnectorCredential(request);
     }
 
     /** [#27237] `IAutomationService.clearConnectorCredential` — remove one value, degrade its instances. */
     clearConnectorCredential(request: ConnectorCredentialClearRequest): Promise<ConnectorCredentialRef> {
-        return ConnectorDoorsFacet.clearConnectorCredential.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.clearConnectorCredential(request);
     }
 
     /** ADR-0143 D5 — attach (or detach) the connector connection door; the automation plugin does it at `init()`. */
     setConnectorConnectionDoor(door: ConnectorConnectionDoor | undefined): void {
-        this.connectorConnectionDoor = door;
-    }
-
-    /** ADR-0143 D5 — the door, or the refusal a bare engine answers: nothing here can connect an instance. */
-    private requireConnectorConnectionDoor(verb: string): ConnectorConnectionDoor {
-        return ConnectorDoorsFacet.requireConnectorConnectionDoor.call(connectorDoorsHost.of(this), verb);
+        return this.connectorDoors.setConnectorConnectionDoor(door);
     }
 
     /** ADR-0143 D3 — `IAutomationService.getConnectorConnection`: a status, never a token. */
     getConnectorConnection(request: ConnectorConnectionRequest): Promise<ConnectorConnectionState> {
-        return ConnectorDoorsFacet.getConnectorConnection.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.getConnectorConnection(request);
     }
 
     /** ADR-0143 D5 — `IAutomationService.beginConnectorConnection`: the authorization URL to send the browser to. */
     beginConnectorConnection(request: ConnectorConnectionRequest): Promise<ConnectorConnectionBegin> {
-        return ConnectorDoorsFacet.beginConnectorConnection.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.beginConnectorConnection(request);
     }
 
     /** ADR-0143 D5 — `IAutomationService.completeConnectorConnection`: the redirect's code exchanged and stored. */
     completeConnectorConnection(request: ConnectorConnectionCallbackRequest): Promise<ConnectorConnectionState> {
-        return ConnectorDoorsFacet.completeConnectorConnection.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.completeConnectorConnection(request);
     }
 
     /** ADR-0143 D5 — `IAutomationService.revokeConnectorConnection`: the organization's connection removed. */
     revokeConnectorConnection(request: ConnectorConnectionRequest): Promise<ConnectorConnectionState> {
-        return ConnectorDoorsFacet.revokeConnectorConnection.call(connectorDoorsHost.of(this), request);
+        return this.connectorDoors.revokeConnectorConnection(request);
     }
 
     /** [#20790] Does the credential channel hold the LIVE credential at this position? */
     holdsFlowCredential(flowName: string, nodeId: string, key: string): boolean {
-        return ConnectorDoorsFacet.holdsFlowCredential.call(connectorDoorsHost.of(this), flowName, nodeId, key);
+        return this.connectorDoors.holdsFlowCredential(flowName, nodeId, key);
     }
 
     /**
@@ -3497,7 +3486,7 @@ export class AutomationEngine implements IAutomationService {
      * come back (see {@link FlowCredentialSource.resolve}).
      */
     resolveFlowCredential(flowName: string, nodeId: string, key: string): Promise<string | undefined> {
-        return ConnectorDoorsFacet.resolveFlowCredential.call(connectorDoorsHost.of(this), flowName, nodeId, key);
+        return this.connectorDoors.resolveFlowCredential(flowName, nodeId, key);
     }
 
     /**
@@ -3508,50 +3497,7 @@ export class AutomationEngine implements IAutomationService {
      * copy would share it.
      */
     flowCredentialHoldings(name: string): FlowCredentialHolding[] {
-        return ConnectorDoorsFacet.flowCredentialHoldings.call(connectorDoorsHost.of(this), name);
-    }
-
-    /**
-     * [#20790] The verification-time reader for an `api` flow's hook secret, or
-     * `undefined` when the flow has none to verify with — the binding then
-     * carries no resolver and both registration doors refuse it, exactly as
-     * before.
-     *
-     * Q3 A, as ruled: a packaged flow's literal stays its author's source of
-     * truth, and at verification the channel's row wins where one exists. So
-     * a LITERAL start-node secret yields a reader that asks the channel only
-     * when the channel's index says it holds that position (the `http` node's
-     * shape — both doors read one rule), and otherwise answers the literal
-     * without touching the channel; a WITHHELD one (the key absent — every
-     * flow stored through the metadata save door) yields one only when the
-     * channel holds it; a cleared or unusable one yields none.
-     *
-     * A HELD secret that does not come back still rejects — it is never
-     * verified against the literal. The index is per process: a row written
-     * after its last refresh (boot, `kernel:ready`, `metadata:reloaded`, every
-     * channel write in this process) loses to the literal until the next
-     * refresh, exactly as at the `http` node.
-     *
-     * A secret NAMED by `config.secretRef` (the form an app package ships, so
-     * no credential is published with it) yields a reader that asks
-     * {@link credentialResolver} for that name at every post, and never the
-     * channel. A name that resolves to nothing rejects with
-     * `FlowCredentialUnresolvableError`, which the trigger answers `503` and
-     * logs naming the flow and the reference; a reference the spec refuses
-     * yields no reader, so the flow is refused at registration.
-     */
-    private hookSecretResolver(
-        flowName: string,
-        startNodeId: string | undefined,
-        config: Record<string, unknown>,
-    ): (() => Promise<string | undefined>) | undefined {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const readFlowCredentialSource = () => this.flowCredentialSource;
-        const host: ThisParameterType<typeof hookSecretResolver> = {
-            get flowCredentialSource() { return readFlowCredentialSource(); },
-            credentialResolver: this.credentialResolver,
-        };
-        return hookSecretResolver.call(host, flowName, startNodeId, config);
+        return this.connectorDoors.flowCredentialHoldings(name);
     }
 
     /**
@@ -7734,18 +7680,6 @@ export class AutomationEngine implements IAutomationService {
             valueEnvelopeRefusals: (...a) => engine.valueEnvelopeRefusals(...a),
             warnUnknownNodeTypes: (...a) => engine.warnUnknownNodeTypes(...a),
             withdrawFlowKey: (...a) => engine.withdrawFlowKey(...a),
-        }));
-        connectorDoorsHost.install((engine) => ({
-            get connectorConnectionDoor() { return engine.connectorConnectionDoor; },
-            get connectorCredentialDoor() { return engine.connectorCredentialDoor; },
-            get connectorPullSource() { return engine.connectorPullSource; },
-            get flowCredentialSource() { return engine.flowCredentialSource; },
-            set flowCredentialSource(v) { engine.flowCredentialSource = v; },
-            get flowSlots() { return engine.flowSlots; },
-            get flows() { return engine.flows; },
-            requireConnectorConnectionDoor: (...a) => engine.requireConnectorConnectionDoor(...a),
-            requireConnectorCredentialDoor: (...a) => engine.requireConnectorCredentialDoor(...a),
-            sharedFlowNameRefusal: (...a) => engine.sharedFlowNameRefusal(...a),
         }));
         enablementHost.install((engine) => ({
             bareFlowKey: (...a) => engine.bareFlowKey(...a),

@@ -1466,7 +1466,9 @@ describe('[#22161] one-line verdicts — object-field-ref-unknown', () => {
       '`lookupColumns` and `lookupFilters[].field` against the REFERENCED object',
       '`lookupFilters[].value.$record`',
       'at most one relationship hop',
-      'a path through or to a multi-valued field',
+      // [#38141] the refused set names both cases the rule refuses at `$record`.
+      'is a multi-valued field',
+      'or a structured one (`json`, `address`',
       '`lookup`, `master_detail` and `user`',
       'reported once, there',
       'read verbatim',

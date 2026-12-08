@@ -4464,19 +4464,24 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // off — ENABLED the flow and answered 200 `{enabled: true}`;
                 // `{"enabled": "false"}` (a string) toggled on too. The caller
                 // trying to switch a flow OFF is exactly the caller this must
-                // not silently invert. Contract: `{ enabled?: boolean }`, empty
-                // body = enable (the SDK always sends the key; bodyless enable
-                // is the documented legacy shape).
+                // not silently invert. Contract: `{ enabled: boolean }`, the
+                // key required — `ToggleFlowRequestSchema` (spec
+                // `api/automation-api.zod.ts`) declares no `.optional()`, and
+                // the SDK and Console always send it. An empty or absent body
+                // used to read as "enable", so a malformed call switched a
+                // flow an admin had turned off back ON and wrote its ledger
+                // row; it is refused like the wrong-type arm, with the
+                // catalog member `required` on `enabled`.
                 const toggleBody = body ?? {};
                 if (typeof toggleBody !== 'object' || Array.isArray(toggleBody)) {
-                    throw validationFailure('Invalid toggle body — expected { enabled?: boolean }', [
+                    throw validationFailure('Invalid toggle body — expected { enabled: boolean }', [
                         { field: '(body)', code: 'invalid_type', message: 'expected an object' },
                     ]);
                 }
                 const unknownKeys = Object.keys(toggleBody).filter((k) => k !== 'enabled');
                 if (unknownKeys.length > 0) {
                     throw validationFailure(
-                        `Unknown key${unknownKeys.length > 1 ? 's' : ''} ${unknownKeys.map((k) => `\`${k}\``).join(', ')} — the toggle body is { enabled?: boolean }`,
+                        `Unknown key${unknownKeys.length > 1 ? 's' : ''} ${unknownKeys.map((k) => `\`${k}\``).join(', ')} — the toggle body is { enabled: boolean }`,
                         // `unknown_field` — the ADR-0114 catalog member for "a
                         // key the target does not declare"; this entry used to
                         // hand-spell Zod's `unrecognized_keys`, a code outside
@@ -4484,12 +4489,17 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                         unknownKeys.map((k) => ({ field: k, code: 'unknown_field', message: 'not a toggle field — did you mean `enabled`?' })),
                     );
                 }
-                if ('enabled' in toggleBody && typeof (toggleBody as Record<string, unknown>).enabled !== 'boolean') {
+                if (!('enabled' in toggleBody) || (toggleBody as Record<string, unknown>).enabled === undefined) {
+                    throw validationFailure('`enabled` is required — send { "enabled": true } to switch the flow on, { "enabled": false } to switch it off', [
+                        { field: 'enabled', code: 'required', message: 'expected a boolean' },
+                    ]);
+                }
+                if (typeof (toggleBody as Record<string, unknown>).enabled !== 'boolean') {
                     throw validationFailure('`enabled` must be a boolean (JSON true/false, not a string)', [
                         { field: 'enabled', code: 'invalid_type', message: 'expected a boolean' },
                     ]);
                 }
-                const enabled = (toggleBody as { enabled?: boolean }).enabled ?? true;
+                const enabled = (toggleBody as { enabled: boolean }).enabled;
                 // [#7535] The unknown-FLOW arm, brought up to the standard the
                 // body arm above already meets. `toggleFlow` on a name the
                 // registry does not hold throws a plain `Error` ("Flow '<name>'

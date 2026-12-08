@@ -416,6 +416,7 @@ import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SC
 import { customizationPairManifestRefusal } from '@objectstack/metadata-protocol';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
+import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -3359,6 +3360,45 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             let registry: ArrangementInstallRegistry | undefined;
             try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry as ArrangementInstallRegistry | undefined; } catch { /* no data engine — only delivered owners are known */ }
             const refusals = installArrangementRefusals(bodies, registry);
+            if (refusals.length > 0) {
+                const n = refusals.length;
+                return c.json({
+                    success: false,
+                    error: {
+                        code: UNRUNNABLE_REFUSAL_CODE,
+                        message: `Package '${manifestId}' cannot be installed: ${refusals[0].message}`
+                            + (n > 1 ? ` (${n - 1} more in \`details.refusals\`.)` : '')
+                            + ' Nothing was installed or written.',
+                        details: { refusals },
+                    },
+                }, UNRUNNABLE_REFUSAL_STATUS);
+            }
+        }
+
+        // 1c-pair-rules. [ruling 7411414171 (B)] ⭐ A CUSTOMER'S VALIDATION RULE
+        //     on another package's object carries no package rule's name and
+        //     ends in `__c`, judged where the two steps above are and for the
+        //     same reason: before the manifest service or the pair's ensure
+        //     door sees the artifact, so a refused install writes nothing (the
+        //     save door asked it only item by item, after earlier items of an
+        //     existing pair were written). The save door's judge
+        //     (`judgePairValidationRuleNames`), with the package rules read as
+        //     that door reads them (`installPairValidationRuleNameRefusals`).
+        //     The answer is this door's own body refusal, `VALIDATION_ERROR` /
+        //     422, one row per rule in `details.refusals`. No code is minted.
+        {
+            const bodies: DeliveredPackageBody[] = Array.isArray(manifest.packages)
+                ? manifest.packages
+                    .filter((entry: unknown) => isPlainObject(entry) && isPlainObject((entry as any).manifest))
+                    .map((entry: any) => ({
+                        id: manifestIdOf(entry.manifest),
+                        body: flattenPackageBody(entry.manifest),
+                        declared: declaredPackageManifest(entry.manifest),
+                    }))
+                : [{ id: manifestId, body: flattenPackageBody(manifest), declared: declaredPackageManifest(manifest) }];
+            let registry: PairRuleInstallRegistry | undefined;
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry as PairRuleInstallRegistry | undefined; } catch { /* no data engine — only delivered rules are known */ }
+            const refusals = installPairValidationRuleNameRefusals(bodies, registry);
             if (refusals.length > 0) {
                 const n = refusals.length;
                 return c.json({

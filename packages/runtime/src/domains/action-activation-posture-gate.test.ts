@@ -358,7 +358,7 @@ describe('the activation door\'s own contract', () => {
         expect(h.setActionActive).not.toHaveBeenCalled();
     });
 
-    it('an empty body ENABLES — the documented legacy shape, same as the flow toggle', async () => {
+    it('an empty body ENABLES — the documented legacy shape of this door', async () => {
         const h = boot('single');
 
         const res = await h.dispatcher.handleActions(`/_activation/${OBJECT}/${ACTION}`, 'POST', {}, TENANT_ADMIN());
