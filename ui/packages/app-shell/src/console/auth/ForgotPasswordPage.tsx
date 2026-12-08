@@ -32,6 +32,8 @@ export function ForgotPasswordPage() {
           successDescription: t('auth.forgotPassword.successDescription'),
           noDeliveryTitle: t('auth.forgotPassword.noDeliveryTitle'),
           noDeliveryDescription: t('auth.forgotPassword.noDeliveryDescription'),
+          noDeliveryAdminHint: t('auth.forgotPassword.noDeliveryAdminHint'),
+          noDeliveryAdminCommand: t('auth.forgotPassword.noDeliveryAdminCommand'),
           backToSignInText: t('auth.forgotPassword.backToSignInText'),
           rememberPasswordText: t('auth.forgotPassword.rememberPasswordText'),
           signInText: t('auth.forgotPassword.signInText'),

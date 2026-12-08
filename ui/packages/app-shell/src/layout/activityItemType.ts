@@ -249,12 +249,59 @@ export function activityRowTimestamp(row: {
 }
 
 /**
+ * The `sys_user` columns that are a person's own preferences, not who they are
+ * to the organization: their picture and their language.
+ */
+const OWN_PREFERENCE_FIELDS: ReadonlySet<string> = new Set(['image', 'locale']);
+
+/** The keys a row's recorded change names: `metadata.old` and `metadata.new`, as plugin-audit stamps `changed_fields`. */
+function recordedChangeKeys(metadata: unknown): string[] {
+  let parsed: unknown = metadata;
+  if (typeof metadata === 'string') {
+    try {
+      parsed = JSON.parse(metadata);
+    } catch {
+      return [];
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
+  const { old: before, new: after } = parsed as { old?: unknown; new?: unknown };
+  const keysOf = (side: unknown) => (side && typeof side === 'object' && !Array.isArray(side) ? Object.keys(side) : []);
+  return [...new Set([...keysOf(before), ...keysOf(after)])];
+}
+
+/**
+ * Whether a `sys_activity` row is a person's edit of their OWN preferences: an
+ * `updated` row on `sys_user` whose actor is the record (`actor_id` ===
+ * `record_id`) and whose every changed key is a preference
+ * ({@link OWN_PREFERENCE_FIELDS}). What a person sets for themselves (their
+ * picture, their language) is theirs, not the organization's, so the surfaces
+ * this module reads rows for (the bell's Activity tab, Home's activity card,
+ * the `ActivityFeed` panel: the organization's feed) decline it. The row
+ * itself stays at rest and is still read where a person's record is read: the
+ * record page and Setup's audit surfaces do not come through here.
+ *
+ * Precise on purpose: a person renaming themselves (any change beside the
+ * preferences), an administrator's edit of another person's record, a
+ * person's edit of any other record, a create, a row with no actor (a system
+ * write) and a row whose change cannot be read are all kept.
+ */
+export function isOwnPreferenceEditRow(row: Record<string, unknown>): boolean {
+  if (row.object_name !== 'sys_user' || row.type !== 'updated') return false;
+  const actor = row.actor_id;
+  if (typeof actor !== 'string' || actor === '' || String(row.record_id ?? '') !== actor) return false;
+  const changed = recordedChangeKeys(row.metadata);
+  return changed.length > 0 && changed.every((key) => OWN_PREFERENCE_FIELDS.has(key));
+}
+
+/**
  * One raw `sys_activity` row -> one {@link ActivityItem}, or `null` when the
  * row is not something these surfaces can show.
  *
  * `null` covers exactly what `mapActivityRows` used to drop with a `.filter()`
  * ahead of its `.map()`: a row that names no action (`type` is not a string) or
- * says nothing (`summary` blank). Raw rows carry plugin-audit's column names
+ * says nothing (`summary` blank); and a person's edit of their own preferences,
+ * which is not organization activity ({@link isOwnPreferenceEditRow}). Raw rows carry plugin-audit's column names
  * (`summary` / `actor_name` / `object_name` / `timestamp`); casting one straight
  * through leaves every field `undefined`, which is what once rendered the
  * Activity tab as blank rows showing only a relative time.
@@ -268,6 +315,7 @@ export function activityRowToActivityItem(row: unknown): ActivityItem | null {
   if (!row || typeof row !== 'object') return null;
   const r = row as Record<string, unknown>;
   if (typeof r.type !== 'string') return null;
+  if (isOwnPreferenceEditRow(r)) return null;
   const description = String(r.summary ?? '').trim();
   if (description.length === 0) return null;
   const fieldChanges = activityFieldChangesOf(r);

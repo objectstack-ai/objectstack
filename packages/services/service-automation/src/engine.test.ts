@@ -56,29 +56,73 @@ describe('AutomationEngine', () => {
     });
 
     describe('Execution-log ring buffer (P1-2)', () => {
+        // [#38905 item 4] The ring is the run module's private state, so each
+        // case reads it through the engine's public run reads and never
+        // through a field.
+        const trivial = (name: string) => ({
+            name,
+            label: name,
+            type: 'autolaunched',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'e1', source: 'start', target: 'end' }],
+        });
+        const ledgerWithRead = () => ({
+            claim: async () => true,
+            read: async () => null,
+        });
+
         it('defaults the cap to DEFAULT_MAX_EXECUTION_LOG_SIZE', () => {
             const e = new AutomationEngine(createTestLogger());
             expect(DEFAULT_MAX_EXECUTION_LOG_SIZE).toBeGreaterThan(0);
-            expect((e as unknown as { maxLogSize: number }).maxLogSize).toBe(
-                DEFAULT_MAX_EXECUTION_LOG_SIZE,
-            );
+            // With a ledger that reads and no store cap, the missed-run bound
+            // IS the ring's bound — the one public read of it.
+            e.setFlowDispatchStore(ledgerWithRead() as never);
+            expect(e.missedRunLimit()).toBe(DEFAULT_MAX_EXECUTION_LOG_SIZE);
         });
 
         it('honours a configured maxLogSize and evicts oldest beyond it', async () => {
             const e = new AutomationEngine(createTestLogger(), undefined, { maxLogSize: 3 });
-            expect((e as unknown as { maxLogSize: number }).maxLogSize).toBe(3);
+            e.setFlowDispatchStore(ledgerWithRead() as never);
+            expect(e.missedRunLimit()).toBe(3);
 
-            // Drive the private ring buffer directly: push 5, keep newest 3.
-            // `steps` is required on the entry (recordLog folds it into the run
-            // summary, #4354) — an empty log is the honest value for a synthetic
-            // entry that never ran a node.
-            const rec = (e as any).recordLog.bind(e);
-            for (let i = 0; i < 5; i++) {
-                rec({ id: `run_${i}`, flowName: 'f', status: 'success', steps: [] });
+            e.registerFlow('f', trivial('f'));
+            for (let i = 0; i < 5; i++) expect((await e.execute('f')).success).toBe(true);
+            // No store: the ring is the only source, so five runs read back as three.
+            expect(await e.listRuns('f', { limit: 100 })).toHaveLength(3);
+        });
+
+        it('the oldest entry is the one evicted: its run no longer reads back without a store', async () => {
+            const e = new AutomationEngine(createTestLogger(), undefined, { maxLogSize: 2 });
+            e.registerFlow('f', trivial('f'));
+            const ids: string[] = [];
+            for (let i = 0; i < 3; i++) {
+                await e.execute('f');
+                const runs = await e.listRuns('f', { limit: 100 });
+                const fresh = runs.map((r) => r.id).find((id) => !ids.includes(id));
+                ids.push(fresh!);
             }
-            const buf = (e as unknown as { executionLogs: Array<{ id: string }> }).executionLogs;
-            expect(buf).toHaveLength(3);
-            expect(buf.map((l) => l.id)).toEqual(['run_2', 'run_3', 'run_4']);
+            expect(await e.getRun(ids[0])).toBeNull();
+            expect((await e.getRun(ids[1]))?.id).toBe(ids[1]);
+            expect((await e.getRun(ids[2]))?.id).toBe(ids[2]);
+        });
+
+        it('two engines keep two rings: a run of one is never read back from the other', async () => {
+            const a = new AutomationEngine(createTestLogger(), undefined, { maxLogSize: 1 });
+            const b = new AutomationEngine(createTestLogger());
+            a.registerFlow('f', trivial('f'));
+            b.registerFlow('f', trivial('f'));
+            await a.execute('f');
+            const [aRun] = await a.listRuns('f');
+            expect(await b.getRun(aRun.id)).toBeNull();
+            expect(await b.listRuns('f')).toEqual([]);
+            await b.execute('f');
+            await b.execute('f');
+            // b's two runs do not evict a's one: each ring has its own bound.
+            expect((await a.getRun(aRun.id))?.id).toBe(aRun.id);
+            expect(await b.listRuns('f', { limit: 100 })).toHaveLength(2);
         });
     });
 
@@ -3880,5 +3924,186 @@ describe('#38905 item 3 — each engine owns its node-type registry', () => {
 
         expect(() => a.registerFlow('iso_keys', probeFlow('iso_keys', PROBE, { count: 1, bogus: 2 }))).toThrow(/bogus/);
         expect(() => b.registerFlow('iso_keys', probeFlow('iso_keys', PROBE, { count: 1, bogus: 2 })), 'no configSchema declares nothing').not.toThrow();
+    });
+});
+
+// [#38905 item 3b] The trigger registry, the flow-to-trigger bindings, the
+// connector instances and the connector provider factories moved off the
+// engine's own fields into the module each engine builds for itself. Two
+// engines in one process are two hosts, so nothing one of them registers,
+// binds or unregisters is the other's.
+describe('#38905 item 3b — each engine owns its trigger bindings and connector registries', () => {
+    /** A record-change trigger that records what it was handed and keeps each armed callback. */
+    function recordingTrigger() {
+        const armed = new Map<string, (ctx: unknown) => Promise<unknown>>();
+        const started: string[] = [];
+        const stopped: string[] = [];
+        const trigger = {
+            type: 'record_change',
+            start(binding: { flowName: string }, callback: (ctx: unknown) => Promise<unknown>) {
+                started.push(binding.flowName);
+                armed.set(binding.flowName, callback);
+            },
+            stop(flowName: string) {
+                stopped.push(flowName);
+                armed.delete(flowName);
+            },
+        };
+        return { trigger: trigger as never, armed, started, stopped };
+    }
+
+    /** start (record-after-update on `task`, optionally with a start condition) → end. */
+    const updateFlow = (name: string, condition?: string) => ({
+        name,
+        label: `Label ${name}`,
+        type: 'autolaunched' as const,
+        nodes: [
+            {
+                id: 'start', type: 'start' as const, label: 'Start',
+                config: { objectName: 'task', triggerType: 'record-after-update', ...(condition ? { condition } : {}) },
+            },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+    });
+
+    const connectorDef = (name: string) => ({
+        name,
+        label: name,
+        type: 'api' as const,
+        authentication: { type: 'none' as const },
+        actions: [{ key: 'ping', label: 'Ping', effect: 'read' as const, inputSchema: { type: 'object' } }],
+    });
+
+    it('a trigger registered on one engine binds only that engine\'s flows, and unregistering it unbinds only them', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const ra = recordingTrigger();
+        a.registerFlow('iso_bound', updateFlow('iso_bound'));
+        b.registerFlow('iso_bound', updateFlow('iso_bound'));
+        // Registered after the flow: the trigger arms the flow already there.
+        a.registerTrigger(ra.trigger);
+
+        expect(a.getRegisteredTriggerTypes()).toEqual(['record_change']);
+        expect(b.getRegisteredTriggerTypes()).toEqual([]);
+        expect(a.getActiveTriggerBindings()).toEqual([{ flowName: 'iso_bound', triggerType: 'record_change' }]);
+        expect(b.getActiveTriggerBindings()).toEqual([]);
+        expect(ra.started).toEqual(['iso_bound']);
+
+        a.unregisterTrigger('record_change');
+        expect(ra.stopped).toEqual(['iso_bound']);
+        expect(a.getActiveTriggerBindings()).toEqual([]);
+        expect(a.getRegisteredTriggerTypes()).toEqual([]);
+    });
+
+    it('unregistering a flow unbinds it from its engine\'s trigger and leaves the other engine\'s binding', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const ra = recordingTrigger();
+        const rb = recordingTrigger();
+        a.registerTrigger(ra.trigger);
+        b.registerTrigger(rb.trigger);
+        a.registerFlow('iso_unbind', updateFlow('iso_unbind'));
+        b.registerFlow('iso_unbind', updateFlow('iso_unbind'));
+
+        a.unregisterFlow('iso_unbind');
+        expect(ra.stopped).toEqual(['iso_unbind']);
+        expect(rb.stopped).toEqual([]);
+        expect(a.getActiveTriggerBindings()).toEqual([]);
+        expect(b.getActiveTriggerBindings()).toEqual([{ flowName: 'iso_unbind', triggerType: 'record_change' }]);
+    });
+
+    it('the runtime-state rows read the engine\'s own bindings: bound where its trigger armed the flow, unbound with the reason elsewhere', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerTrigger(recordingTrigger().trigger);
+        a.registerFlow('iso_state', updateFlow('iso_state'));
+        b.registerFlow('iso_state', updateFlow('iso_state'));
+
+        const [rowA] = a.getFlowRuntimeStates();
+        const [rowB] = b.getFlowRuntimeStates();
+        expect(rowA).toMatchObject({ name: 'iso_state', enabled: true, bound: true, triggerType: 'record_change', object: 'task' });
+        expect(rowA).not.toHaveProperty('reason');
+        expect(rowB).toMatchObject({ name: 'iso_state', enabled: true, bound: false, triggerType: 'record_change', object: 'task' });
+        expect(rowB.reason).toMatch(/no 'record_change' trigger is registered/);
+        expect(b.getTriggerBindingAudit().map((entry) => entry.flowName)).toEqual(['iso_state']);
+        expect(a.getTriggerBindingAudit()).toEqual([]);
+    });
+
+    it('the record-update preview names a flow only on the engine whose trigger armed it, and only when its start condition holds', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerTrigger(recordingTrigger().trigger);
+        a.registerFlow('iso_preview', updateFlow('iso_preview', "record.status == 'done'"));
+        b.registerFlow('iso_preview', updateFlow('iso_preview', "record.status == 'done'"));
+
+        const done = { object: 'task', previous: { id: 't1', status: 'open' }, record: { id: 't1', status: 'done' } };
+        expect(a.listRecordUpdateStarts(done)).toEqual([{ name: 'iso_preview', label: 'Label iso_preview', startsApproval: false }]);
+        expect(a.listRecordUpdateStarts({ ...done, record: { id: 't1', status: 'open' } })).toEqual([]);
+        expect(b.listRecordUpdateStarts(done)).toEqual([]);
+    });
+
+    it('a trigger-fired run runs the flow on the engine whose trigger armed it', async () => {
+        const a = new AutomationEngine(createTestLogger());
+        const ra = recordingTrigger();
+        a.registerTrigger(ra.trigger);
+        a.registerFlow('iso_fire', updateFlow('iso_fire'));
+
+        const fired = ra.armed.get('iso_fire');
+        expect(fired).toBeDefined();
+        await fired!({ record: { id: 't1' }, object: 'task', event: 'afterUpdate' });
+        const runs = await a.listRuns('iso_fire');
+        expect(runs.map((run) => run.status)).toEqual(['completed']);
+    });
+
+    it('a connector registered on one engine is not on another; degraded, replaced and unregistered there alone', async () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const ping = async () => ({ pong: true });
+        a.registerConnector(connectorDef('iso_conn'), { ping });
+
+        expect(a.getRegisteredConnectors()).toEqual(['iso_conn']);
+        expect(b.getRegisteredConnectors()).toEqual([]);
+        expect(a.resolveConnectorAction('iso_conn', 'ping')).toBe(ping);
+        expect(b.resolveConnectorAction('iso_conn', 'ping')).toBeUndefined();
+        expect(a.resolveConnectorActionEffect('iso_conn', 'ping')).toBe('read');
+        expect(a.resolveConnectorActionInputSchema('iso_conn', 'ping')).toEqual({ type: 'object' });
+        expect(a.getConnectorOrigin('iso_conn')).toBe('plugin');
+        expect(b.getConnectorOrigin('iso_conn')).toBeUndefined();
+        expect(a.getConnectorDescriptors().map((d) => [d.name, d.state])).toEqual([['iso_conn', 'ready']]);
+        expect(b.getConnectorDescriptors()).toEqual([]);
+
+        // A degraded husk of a declarative instance on the other engine: no
+        // cross-origin collision with the plugin's instance on the first.
+        b.registerDegradedConnector(connectorDef('iso_conn'), 'upstream unreachable', 'declarative');
+        expect(b.getConnectorDegradedReason('iso_conn')).toBe('upstream unreachable');
+        expect(a.getConnectorDegradedReason('iso_conn')).toBeUndefined();
+        expect(b.getConnectorDescriptors().map((d) => [d.name, d.state, d.origin])).toEqual([['iso_conn', 'degraded', 'declarative']]);
+
+        a.unregisterConnector('iso_conn');
+        expect(a.getRegisteredConnectors()).toEqual([]);
+        expect(b.getRegisteredConnectors()).toEqual(['iso_conn']);
+    });
+
+    it('a connector provider and its credential-handle flag are registered and withdrawn on one engine only', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const factory = (async () => ({ def: connectorDef('x'), handlers: {} })) as never;
+        a.registerConnectorProvider('iso_provider', factory, { credentialHandle: true });
+
+        expect(a.getRegisteredConnectorProviders()).toEqual(['iso_provider']);
+        expect(b.getRegisteredConnectorProviders()).toEqual([]);
+        expect(a.getConnectorProvider('iso_provider')).toBe(factory);
+        expect(b.getConnectorProvider('iso_provider')).toBeUndefined();
+        expect(a.providerAppliesCredentialHandle('iso_provider')).toBe(true);
+        expect(b.providerAppliesCredentialHandle('iso_provider')).toBe(false);
+
+        // Re-registering without the flag withdraws it (ADR-0143 D4).
+        a.registerConnectorProvider('iso_provider', factory);
+        expect(a.providerAppliesCredentialHandle('iso_provider')).toBe(false);
+        a.registerConnectorProvider('iso_provider', factory, { credentialHandle: true });
+        a.unregisterConnectorProvider('iso_provider');
+        expect(a.getRegisteredConnectorProviders()).toEqual([]);
+        expect(a.providerAppliesCredentialHandle('iso_provider')).toBe(false);
     });
 });

@@ -8,6 +8,8 @@
 // names. A leaf module: it imports nothing from `../approval-service.ts`, which
 // re-exports every name here it exported before.
 
+import type { RunsRead, stoodState } from './runs-read.js';
+
 /** The run statuses a run reports while it is being advanced, or is about to be. */
 export const ADVANCING_RUN_STATUSES: ReadonlySet<string> = new Set(['pending', 'running', 'retrying']);
 

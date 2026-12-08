@@ -613,6 +613,7 @@ const en = {
       genericBody: "The notification's own text",
       genericTopic: 'The topic it was sent under',
       genericPayload: 'Any other value its topic sends, by its key',
+      senderAvatar: 'In an HTML email, the picture of the person who acted. Empty anywhere else, when no one acted or their picture does not fit, and for a recipient who may not see it.',
     },
     quietHours: {
       timeZone: 'Time zone',
@@ -1951,6 +1952,9 @@ const en = {
     viewAll: 'View All',
     new: 'New',
     add: 'Add',
+    // A related tab's Add refused because the object's API does not serve the
+    // link's write (OBJECT_API_METHOD_NOT_ALLOWED), said in the reader's language.
+    addRefusedApiMethod: 'Existing {{object}} records cannot be linked here: the app does not allow this kind of change to {{object}}. Ask your administrator if you need it.',
     activity: 'Activity',
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the
@@ -3003,6 +3007,19 @@ const en = {
       invalidFormat: '{{setting}} is not in a valid format.',
       invalidFormatHelp: '{{setting}} is not in a valid format. {{help}}',
       invalidFormatPick: 'Choose a value for {{setting}} from the list.',
+      // The Branding logo row's Upload image control (objectstack#39547). The
+      // three `logoRefused*` refuse a pick before upload: not a PNG, JPG, WebP or
+      // SVG by name, over 1 MB, or content that is not the type the name says.
+      // `{{error}}` in `logoUploadFailed` is the upload transport's own message.
+      logoUpload: 'Upload image',
+      logoUploading: 'Uploading…',
+      logoUploadHint: 'PNG, JPG, WebP or SVG, up to 1 MB.',
+      logoUploaded: 'Uploaded. Save to use it as the logo.',
+      logoRefusedType: 'Choose a PNG, JPG, WebP or SVG image.',
+      logoRefusedSize: 'The logo must be at most 1 MB.',
+      logoRefusedContent: 'This file\'s content is not the image type its name says. Choose a PNG, JPG, WebP or SVG image.',
+      logoUploadFailed: 'The image could not be uploaded: {{error}}',
+      logoUploadIncomplete: 'The upload did not finish, so the logo was not changed. Try again.',
     },
     // The first-run checklist at the top of Home (objectstack#30206): what an
     // administrator sets up first, each row's line read from the real setting.
@@ -3902,7 +3919,7 @@ const en = {
         invalidCredentialsNoMail: 'Invalid email or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Ask your administrator to reset it.',
         emailNotVerified: 'Please verify your email address before signing in.',
         // objectstack#32432 — `BANNED_USER` with `details.cause: 'scim_deactivated'`:
-        // the identity provider deactivated the account. An administrator's ban keeps the server's wording.
+        // the identity provider deactivated the account. An administrator's ban (no cause) reads `accountDisabled` below.
         accountDeactivated: "Your account has been deactivated by your organization. Contact your administrator.",
         oauthCallbackFailed: 'Single sign-on could not be completed — the sign-in link expired or was already used. Please try again.',
         // objectstack#32087 — a refused single sign-on, by the code it lands
@@ -3946,7 +3963,24 @@ const en = {
         // password doors (`signInRefusalMessages`, `passwordDoorRefusalMessages`).
         managedPasswordSignIn: "This deployment signs you in through its identity provider, so a password can't be used here. Use the identity provider's button above to sign in.",
         managedPasswordReset: "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
+        // objectstack#40296 — the origin check's `INVALID_ORIGIN` (`{{url}}` is the served
+        // `features.publicBaseUrl`), an administrator's bare `BANNED_USER`, and the server's
+        // password-length bounds when the server serves none (a served bound reads
+        // `auth.passwordRule.*`, which names it — objectstack#40443), so no number is named.
+        invalidOrigin: "This system does not accept sign-in from the address this page was opened at. Open this page at {{url}} and try again.",
+        invalidOriginNoUrl: "This system does not accept sign-in from the address this page was opened at. Open it at the address your administrator gave you and try again.",
+        accountDisabled: "Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.",
+        passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
+        passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
       },
+    },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: 'Use at least {{min}} characters.',
+      tooShort: 'This password is too short. Use at least {{min}} characters.',
+      tooLong: 'This password is too long. Use at most {{max}} characters.',
     },
     register: {
       title: 'Create an account',
@@ -3959,11 +3993,12 @@ const en = {
       emailLabel: 'Email',
       emailPlaceholder: 'name@example.com',
       passwordLabel: 'Password',
-      passwordPlaceholder: 'Create a password (min. 8 characters)',
+      // `{min}` is filled by RegisterForm with the served minimum (objectstack#40443).
+      passwordPlaceholder: 'Create a password (min. {min} characters)',
       confirmPasswordLabel: 'Confirm Password',
       confirmPasswordPlaceholder: 'Confirm your password',
       passwordMismatchError: 'Passwords do not match',
-      passwordTooShortError: 'Password must be at least 8 characters',
+      passwordTooShortError: 'Password must be at least {min} characters',
       // #32021 — each field's own line under it; the form is `noValidate`.
       nameRequiredError: 'Enter your name',
       emailRequiredError: 'Enter your email address',
@@ -3998,6 +4033,9 @@ const en = {
         // link; `{{email}}` is the MASKED address the preview returns.
         invitationSentTo: 'This invitation was sent to {{email}}. Register with that address to accept it.',
         invitationAddressOnly: 'This invitation can only be accepted with the address it was sent to. Register with that address.',
+        // objectstack#40296 — the origin check's `INVALID_ORIGIN` on sign-up; `{{url}}` is the served `features.publicBaseUrl`.
+        invalidOrigin: "This system does not accept registration from the address this page was opened at. Open this page at {{url}} and try again.",
+        invalidOriginNoUrl: "This system does not accept registration from the address this page was opened at. Open it at the address your administrator gave you and try again.",
       },
       verifyInbox: {
         title: 'Check your inbox',
@@ -4038,6 +4076,8 @@ const en = {
       phoneSuccessDescription: 'Your password has been reset. You can now sign in with your new password.',
       noDeliveryTitle: "A reset link can't be emailed here",
       noDeliveryDescription: "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
+      noDeliveryAdminHint: "Are you the administrator? On the computer that runs the system, run:",
+      noDeliveryAdminCommand: "objectstack user set-password <your email>",
     },
     resetPassword: {
       title: 'Set a new password',
@@ -4083,6 +4123,8 @@ const en = {
       resendFailed: 'Cannot resend verification email',
       resendUnavailable:
         'Email delivery may not be configured for this system. Contact support if this persists.',
+      noDeliveryTitle: "A verification email can't be sent here",
+      noDeliveryDescription: "This deployment doesn't send email, so no verification link can reach you. Ask an administrator: they have to create your account or admit it for you.",
       signInLink: 'Go to sign in',
       backToSignIn: 'Back to sign in',
       backToLogin: 'Back to login',
@@ -4863,6 +4905,9 @@ const en = {
       relativeMinutesAgo: '{{count}}m ago',
       relativeHoursAgo: '{{count}}h ago',
       relativeDaysAgo: '{{count}}d ago',
+      // Between the changes of one row on the activity feeds. Per-locale because
+      // list punctuation is a locale property, as `bulkFailureJoiner` says.
+      changeJoiner: '; ',
     },
     metadata: {
       label: 'Metadata',

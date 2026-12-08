@@ -54,6 +54,8 @@ import { registerGrantPermissionSetNameHooks } from './grant-permission-set-name
 import { registerPermissionSetPackageStamp } from './stored-permission-set-package-stamp.js';
 import { registerAgentCeilingGrantRefusal, registerPositionAgentCeilingGate } from './agent-ceiling-grant-refusal.js';
 import { registerAgentAccountGrantRefusal } from './agent-account-grant-refusal.js';
+import { registerBusinessUnitPendingInvitationDeleteRefusal } from './business-unit-pending-invitation-delete-refusal.js';
+import { denialLabels, denialTranslator } from './security-plugin-authz-middleware.js';
 import { reportCatalogReferences } from './catalog-reference-report.js';
 import { backfillStoredPermissionSetPackagesAtBoot } from './stored-permission-set-package-backfill.js';
 import { createPositionRenameCarryRuns } from './position-renamed-holder-carry.js';
@@ -159,6 +161,16 @@ export function registerStartHooks(
   // `invalid_value`). The clamp at evaluation is the guarantee; this is the
   // early answer. Engine hooks; see `agent-account-grant-refusal.ts`.
   registerAgentAccountGrantRefusal(ql, ctx.logger);
+  // [ADR-0105 D8] A business unit that a pending invitation places its
+  // invitee in is not deleted (`409 DELETE_RESTRICTED`, naming
+  // `sys_invitation` and the count): the delete would null the placement, so
+  // the invitee would join with none of the issuer's positions. The engine's
+  // `restrict` cannot be conditioned on the invitation's status, so this is a
+  // hook; see `business-unit-pending-invitation-delete-refusal.ts`.
+  registerBusinessUnitPendingInvitationDeleteRefusal(ql as never, ctx.logger, {
+    translate: denialTranslator(ctx),
+    labelsIn: (doc, locale) => denialLabels(ctx, doc, locale),
+  });
 
   // [ADR-0131 D3, C3 stage 8] No data-door write-through and no walled
   // catalog data-door refusal is registered: the catalog objects are

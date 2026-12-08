@@ -20,16 +20,17 @@
  * them, and sorts what it answers into three cases:
  *
  * - **moves** — the entry rewrites the view row and nothing else (every action
- *   it names already carries `selection`, and no `actionLayout.selection` is
- *   needed): the row is the whole write, so the pass converts it like any other
+ *   it names already carries `selection`, and an `actionLayout.selection` is
+ *   either not needed or already declared in an arm that keeps the list's
+ *   order): the row is the whole write, so the pass converts it like any other
  *   (`pending`, and `--apply` re-saves it);
  * - **declared** — the entry would also write the actions or the object, which
  *   are the package's and no stored row: the row stays as stored, and its TODO
  *   says the actions ARE declared and what the two ways out are;
  * - **left** — the entry, now able to see the actions, still leaves the list
- *   (an action really undeclared, two lists ordering it differently, an arm the
- *   object already declares): the entry's own reason replaces the one it gave
- *   blind.
+ *   (an action really undeclared, two lists ordering it differently, a declared
+ *   arm that does not keep the list's order): the entry's own reason replaces
+ *   the one it gave blind.
  *
  * ## 2. Whether the runtime serves the row invalid
  *

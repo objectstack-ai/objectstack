@@ -10,6 +10,8 @@ import {
   audienceAllows,
   resolveBookClaimedDocs,
   resolveDocAudiences,
+  resolveDocAudienceReader,
+  resolveBookPlacement,
   docAudienceAllows,
   ResolvedEntrySchema,
   ResolvedGroupSchema,
@@ -614,6 +616,173 @@ describe('resolveDocAudiences — union over claiming books (§6.7)', () => {
   it('an unknown doc (absent from the corpus map) gets the org default', () => {
     expect(docAudienceAllows(undefined, { authenticated: true })).toBe(true);
     expect(docAudienceAllows(undefined, { authenticated: false })).toBe(false);
+  });
+});
+
+describe('resolveDocAudienceReader — a book\'s audience claim reaches only the doc it resolves to (§6.7)', () => {
+  const PKG = 'com.qa.alpha';
+  const NAME = 'shared_doc';
+  const own: ResolverDoc = { name: NAME, label: 'alpha doc', packageId: PKG };
+  const environments: ResolverDoc = { name: NAME, label: 'environment doc' };
+  const pinning = (audience: Book['audience'], packageId?: string, name = 'alpha_manual'): Book & { packageId?: string } => ({
+    name, audience, groups: [{ key: 'start', label: 'Start', pages: [NAME] }], ...(packageId ? { packageId } : {}),
+  });
+  const anonymous = { authenticated: false };
+  const member = { authenticated: true, permissionSets: [], systemPermissions: [] };
+  const orders: Array<[string, ResolverDoc[]]> = [
+    ['package doc listed first', [own, environments]],
+    ['environment doc listed first', [environments, own]],
+  ];
+
+  it.each(orders)('a package book\'s public claim reaches only its own package\'s doc (%s)', (_, corpus) => {
+    const reader = resolveDocAudienceReader([pinning('public', PKG)], corpus, anonymous);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(true);
+    expect(reader.doc({ name: NAME })).toBe(false);
+    expect(reader.doc({ name: NAME, packageId: null })).toBe(false);
+    // The bare address serves the environment's own doc.
+    expect(reader.address(NAME)).toBe(false);
+    // The book's tree lists its own package's doc, never the namesake.
+    expect(resolveBookTree(pinning('public', PKG), corpus, PKG).groups[0]!.entries).toEqual([
+      { doc: NAME, label: 'alpha doc', description: undefined },
+    ]);
+  });
+
+  it.each(orders)('a package book\'s rule claims its own package\'s doc of a shared name, not the namesake (%s)', (_, corpus) => {
+    const book = { name: 'alpha_manual', audience: 'public' as const, packageId: PKG, groups: [{ key: 'all', label: 'All', include: 'shared_*' }] };
+    const reader = resolveDocAudienceReader([book], corpus, anonymous);
+    expect([reader.doc({ name: NAME, packageId: PKG }), reader.doc({ name: NAME })]).toEqual([true, false]);
+    expect(resolveBookTree(book, corpus, PKG).groups[0]!.entries.map((e) => e.label)).toEqual(['alpha doc']);
+  });
+
+  it('the environment\'s own doc, absent from the corpus, is judged as its own: unclaimed, so org', () => {
+    const reader = resolveDocAudienceReader([pinning('public', PKG)], [own], anonymous);
+    expect(reader.doc({ name: NAME })).toBe(false);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(true);
+  });
+
+  it.each(orders)('an environment book\'s gate on its own doc is not opened by a package book claiming the name (%s)', (_, corpus) => {
+    const books = [pinning('org', PKG), pinning({ permissionSet: 'env_ops' }, undefined, 'env_manual')];
+    const reader = resolveDocAudienceReader(books, corpus, member);
+    expect(reader.doc({ name: NAME })).toBe(false);
+    expect(reader.address(NAME)).toBe(false);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(true);
+    // The name's union is the union over both docs, as before.
+    expect(resolveDocAudiences(books, corpus).get(NAME)).toEqual(['org', { permissionSet: 'env_ops' }]);
+    expect(reader.name(NAME)).toBe(true);
+  });
+
+  it('a verdict never admits what the name\'s union refuses', () => {
+    // A package-gated doc served without its stamp is not opened by being unclaimed.
+    const reader = resolveDocAudienceReader([pinning({ permissionSet: 'alpha_ops' }, PKG)], [own], member);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(false);
+    expect(reader.doc({ name: NAME })).toBe(false);
+  });
+
+  it('CONTROL: with no namesake, a package book\'s claim and the bare address read the package\'s doc', () => {
+    const reader = resolveDocAudienceReader([pinning('public', PKG)], [own], anonymous);
+    expect([reader.doc({ name: NAME, packageId: PKG }), reader.address(NAME), reader.name(NAME)]).toEqual([true, true, true]);
+    // A name the corpus does not hold reads org.
+    expect(reader.address('missing_doc')).toBe(false);
+    expect(resolveDocAudienceReader([], [], member).address('missing_doc')).toBe(true);
+  });
+
+  it.each([
+    ['pinned page', { key: 'uncategorized', label: 'Misc', pages: [NAME] }],
+    ['include rule', { key: 'uncategorized', label: 'Misc', include: NAME }],
+  ])('a group keyed `uncategorized` (%s) claims nothing, on every reading of the claim', (_, group) => {
+    const book = { name: 'alpha_manual', audience: 'public' as const, packageId: PKG, groups: [group] };
+    const corpus = [own];
+    // The tree still places the doc; the claim and the audience do not move.
+    expect(resolveBookTree(book, corpus, PKG).groups.map((g) => g.entries.map((e) => e.doc))).toEqual([[NAME]]);
+    expect([...resolveBookClaimedDocs(book, corpus, PKG)]).toEqual([]);
+    expect(resolveDocAudiences([book], corpus).get(NAME)).toEqual(['org']);
+    const reader = resolveDocAudienceReader([book], corpus, anonymous);
+    expect([reader.doc({ name: NAME, packageId: PKG }), reader.address(NAME), reader.name(NAME)]).toEqual([false, false, false]);
+  });
+});
+
+describe('a book\'s claim is the docs its tree places, for every book BookSchema accepts (§6.7)', () => {
+  const PKG = 'com.qa.alpha';
+  const corpus: ResolverDoc[] = [
+    { name: 'a_one', label: 'a one', packageId: PKG },
+    { name: 'b_one', label: 'b one', packageId: PKG },
+  ];
+  const anonymous = { authenticated: false };
+  const SHAPES: Array<[string, Book['groups']]> = [
+    ['two rule groups sharing a key', [
+      { key: 'k', label: 'First', include: 'a_*' },
+      { key: 'k', label: 'Second', include: 'b_*' },
+    ]],
+    ['two rule groups sharing a key, the second matching nothing', [
+      { key: 'k', label: 'First', include: 'a_*' },
+      { key: 'k', label: 'Second', include: 'z_*' },
+    ]],
+    ['two pinned groups sharing a key', [
+      { key: 'k', label: 'First', pages: ['a_one'] },
+      { key: 'k', label: 'Second', pages: ['b_one'] },
+    ]],
+    ['a rule group and a pinned group sharing a key', [
+      { key: 'k', label: 'First', include: 'a_*' },
+      { key: 'k', label: 'Second', pages: ['b_one', '...'] },
+    ]],
+    ['a pinned group and a rule group sharing a key', [
+      { key: 'k', label: 'First', pages: ['b_one'] },
+      { key: 'k', label: 'Second', include: 'a_*' },
+    ]],
+    ['a rule group keyed `uncategorized` beside a rule group', [
+      { key: 'uncategorized', label: 'Shelf', include: 'a_*' },
+      { key: 'k', label: 'Second', include: 'b_*' },
+    ]],
+  ];
+
+  /** The names the tree places outside every group keyed `uncategorized` — read off the tree alone. */
+  const treeClaims = (book: Book): string[] =>
+    resolveBookTree(book, corpus, PKG).groups
+      .filter((g) => g.key !== 'uncategorized')
+      .flatMap((g) => g.entries.flatMap((e) => (e.doc ? [e.doc] : [])));
+
+  it.each(SHAPES)('%s: the claimed names, the claimed docs and the audiences are the tree\'s', (_, groups) => {
+    const authored = { name: 'manual', audience: 'public' as const, groups };
+    // The authored book is schema-valid; the resolver reads it with its stamped package.
+    expect(BookSchema.safeParse(authored).success).toBe(true);
+    const book = { ...authored, packageId: PKG };
+    const placed = treeClaims(book);
+    expect([...resolveBookClaimedDocs(book, corpus, PKG)].sort()).toEqual([...new Set(placed)].sort());
+    // The claimed docs are the docs the tree's claimed entries stand for.
+    const placement = resolveBookPlacement(book, corpus, PKG);
+    const standFor = placement.tree.groups
+      .filter((g) => g.key !== 'uncategorized')
+      .flatMap((g) => g.entries.map((e) => placement.docOf(e)))
+      .filter((d): d is ResolverDoc => d !== undefined);
+    expect(new Set([...placement.pages.values()].flat())).toEqual(new Set(standFor));
+    // Each doc's audience: `public` exactly where the tree places it as claimed, else `org`.
+    const audiences = resolveDocAudiences([book], corpus);
+    const reader = resolveDocAudienceReader([book], corpus, anonymous);
+    for (const d of corpus) {
+      const claimed = placed.includes(d.name);
+      expect([d.name, audiences.get(d.name)]).toEqual([d.name, [claimed ? 'public' : 'org']]);
+      expect([d.name, reader.doc(d), reader.name(d.name)]).toEqual([d.name, claimed, claimed]);
+    }
+  });
+
+  it('the doc a shadowed rule group selected stays `org`; the one the tree shows turns `public`', () => {
+    const book = { name: 'manual', audience: 'public' as const, packageId: PKG, groups: SHAPES[0]![1] };
+    expect(treeClaims(book)).not.toContain('a_one');
+    expect(resolveDocAudiences([book], corpus).get('a_one')).toEqual(['org']);
+    expect(resolveDocAudiences([book], corpus).get('b_one')).toEqual(['public']);
+  });
+
+  it('an entry stands for the doc its book resolved, also where the book places it without claiming', () => {
+    const namesake: ResolverDoc = { name: 'a_one', label: 'other a one', packageId: 'com.qa.beta' };
+    const docsWithNamesake = [namesake, ...corpus];
+    for (const book of [
+      deriveImplicitPackageBook(PKG),
+      { name: 'shelf', packageId: PKG, groups: [{ key: 'uncategorized', label: 'Shelf', pages: ['a_one'] }] },
+    ]) {
+      const placement = resolveBookPlacement(book, docsWithNamesake, PKG);
+      const entry = placement.tree.groups.flatMap((g) => g.entries).find((e) => e.doc === 'a_one')!;
+      expect([book.name, placement.docOf(entry)]).toEqual([book.name, corpus[0]]);
+    }
   });
 });
 

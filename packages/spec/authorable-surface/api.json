@@ -682,6 +682,8 @@
     "api/EditOperation:version",
     "api/EmailPasswordConfigPublic:disableSignUp",
     "api/EmailPasswordConfigPublic:enabled",
+    "api/EmailPasswordConfigPublic:maxPasswordLength",
+    "api/EmailPasswordConfigPublic:minPasswordLength",
     "api/EmailPasswordConfigPublic:requireEmailVerification",
     "api/EnablePackageRequest:id",
     "api/EnablePackageResponse:message",

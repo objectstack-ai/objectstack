@@ -1165,7 +1165,10 @@ export function AutomationsPillar({
         null
       : current && flowLoaded
       ? (() => {
-          const defaultOff = t('engine.studio.auto.defaultOff', locale);
+          // objectstack#40036 — "Off by default · review before enabling" is
+          // a sentence about a flow that is off: once it is switched on, the
+          // title and the reader's line drop it, or the header says both.
+          const defaultOff = flowEnabled ? null : t('engine.studio.auto.defaultOff', locale);
           // objectstack#27356 — a read-only package's switch cannot be flipped,
           // so it is not drawn like a live control: no green track and no
           // hover, and a lock beside the word. The thumb and the word still
@@ -1202,7 +1205,9 @@ export function AutomationsPillar({
               title={
                 readOnly
                   ? undefined
-                  : `${defaultOff}\n${flowEnabled ? t('engine.studio.auto.disableTitle', locale) : t('engine.studio.auto.enableTitle', locale)}`
+                  : flowEnabled
+                    ? t('engine.studio.auto.disableTitle', locale)
+                    : `${defaultOff}\n${t('engine.studio.auto.enableTitle', locale)}`
               }
               className={
                 'inline-flex h-7 items-center gap-2 rounded-md px-1 text-[12px] ' +
@@ -1221,7 +1226,7 @@ export function AutomationsPillar({
               </span>
             </button>
           );
-          const defaultOffLine = <span className="sr-only">{defaultOff}</span>;
+          const defaultOffLine = defaultOff ? <span className="sr-only">{defaultOff}</span> : null;
           if (!readOnly)
             return (
               <>

@@ -441,6 +441,7 @@ const zhHant = {
       genericBody: '通知自身的正文',
       genericTopic: '傳送時所用的主題',
       genericPayload: '該主題傳送的其他任意值，按其鍵名引用',
+      senderAvatar: '僅在 HTML 郵件中顯示觸發通知者的頭像。其他場合、無人觸發或頭像不合要求、收件人無權檢視時為空。',
     },
     quietHours: {
       timeZone: '時區',
@@ -1643,6 +1644,8 @@ const zhHant = {
     viewAll: '檢視全部',
     new: '新建',
     add: '新增',
+    // 相關列表「新增」被拒:物件的 API 不提供關聯所用的寫入(OBJECT_API_METHOD_NOT_ALLOWED)。
+    addRefusedApiMethod: '這裡不能直接關聯已有的{{object}}記錄：應用不允許對{{object}}做這類修改。如確需關聯，請聯絡管理員。',
     activity: '動態',
     // objectstack#27524 — 動態 (was 時間線), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the
@@ -2551,6 +2554,15 @@ const zhHant = {
       invalidFormat: '{{setting}}的格式不正確。',
       invalidFormatHelp: '{{setting}}的格式不正確。{{help}}',
       invalidFormatPick: '請從列表中選擇{{setting}}。',
+      logoUpload: '上傳圖片',
+      logoUploading: '正在上傳…',
+      logoUploadHint: 'PNG、JPG、WebP 或 SVG，不超過 1 MB。',
+      logoUploaded: '已上傳。儲存後即用作 Logo。',
+      logoRefusedType: '請選擇 PNG、JPG、WebP 或 SVG 圖片。',
+      logoRefusedSize: 'Logo 不能超過 1 MB。',
+      logoRefusedContent: '此檔案的內容與檔名所示的圖片型別不符。請選擇 PNG、JPG、WebP 或 SVG 圖片。',
+      logoUploadFailed: '圖片上傳失敗：{{error}}',
+      logoUploadIncomplete: '上傳未完成，Logo 未更改。請重試。',
     },
     firstRunChecklist: {
       title: '完成初始設定',
@@ -3345,6 +3357,11 @@ const zhHant = {
         twoFactorLocked: '失敗次數過多，您的賬戶已被暫時鎖定，請稍後再試。',
         managedPasswordSignIn: "此部署通過其身份提供方登入，這裡不能使用密碼。請點選上方的身份提供方按鈕登入。",
         managedPasswordReset: "此部署通過其身份提供方登入，這裡不設定也不重置密碼。請在登入頁點選身份提供方按鈕登入。",
+        invalidOrigin: "本系統不接受從當前頁面地址發起的登入。請改用 {{url}} 開啟此頁面後重試。",
+        invalidOriginNoUrl: "本系統不接受從當前頁面地址發起的登入。請使用管理員提供的地址開啟本系統後重試。",
+        accountDisabled: "你的賬號已被停用，無法登入。請聯絡管理員重新啟用。",
+        passwordTooShort: "該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。",
+        passwordTooLong: "該密碼超過了本系統允許的長度。請設定更短的密碼。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
@@ -3404,6 +3421,14 @@ const zhHant = {
         terms: '條款',
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: '至少使用 {{min}} 個字元。',
+      tooShort: '密碼太短，請至少使用 {{min}} 個字元。',
+      tooLong: '密碼太長，最多可使用 {{max}} 個字元。',
+    },
     register: {
       title: '建立賬戶',
       description: '建立賬號，開始搭建。',
@@ -3415,11 +3440,11 @@ const zhHant = {
       emailLabel: '郵箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密碼',
-      passwordPlaceholder: '建立密碼（至少8個字元）',
+      passwordPlaceholder: '建立密碼（至少{min}個字元）',
       confirmPasswordLabel: '確認密碼',
       confirmPasswordPlaceholder: '確認您的密碼',
       passwordMismatchError: '兩次輸入的密碼不一致',
-      passwordTooShortError: '密碼至少需要8個字元',
+      passwordTooShortError: '密碼至少需要{min}個字元',
       nameRequiredError: '請輸入姓名',
       emailRequiredError: '請輸入郵箱地址',
       emailInvalidError: '請輸入有效的郵箱地址，例如 name@example.com',
@@ -3450,6 +3475,8 @@ const zhHant = {
         emailDomainNotAllowed: '該郵箱的域名不允許在此註冊，請使用組織郵箱，或聯絡管理員獲取邀請。',
         invitationSentTo: '此邀請傳送至 {{email}}，請使用該郵箱註冊以接受邀請。',
         invitationAddressOnly: '此邀請只能由收到邀請的郵箱接受，請使用該郵箱註冊。',
+        invalidOrigin: "本系統不接受從當前頁面地址發起的註冊。請改用 {{url}} 開啟此頁面後重試。",
+        invalidOriginNoUrl: "本系統不接受從當前頁面地址發起的註冊。請使用管理員提供的地址開啟本系統後重試。",
       },
       verifyInbox: {
         title: '請檢查您的郵箱',
@@ -3488,6 +3515,8 @@ const zhHant = {
       phoneSuccessDescription: '您的密碼已重置，現在可以使用新密碼登入了。',
       noDeliveryTitle: '此處無法通過郵件傳送重置連結',
       noDeliveryDescription: '此部署不傳送郵件，因此密碼重置連結無法送達。請聯絡管理員：管理員可以在“系統設定 → 使用者與組織 → 使用者”中為你設定新密碼。',
+      noDeliveryAdminHint: '你就是管理員？請在執行本系統的電腦上執行：',
+      noDeliveryAdminCommand: 'objectstack user set-password <你的郵箱>',
     },
     setPassword: {
       title: '設定一個備用密碼',
@@ -3552,6 +3581,8 @@ const zhHant = {
       or: '或',
       // objectui#3546 slice three.
       resendUnavailable: '本系統可能未配置郵件傳送服務。如果問題持續存在，請聯絡支援。',
+      noDeliveryTitle: '此處無法傳送驗證郵件',
+      noDeliveryDescription: '此部署不傳送郵件，因此驗證連結無法送達。請聯絡管理員：需要由管理員為你建立賬號，或准許你的賬號加入。',
     },
     setup: {
       welcomeTitle: '歡迎使用 ObjectStack',
@@ -4252,6 +4283,7 @@ const zhHant = {
       relativeMinutesAgo: '{{count}} 分鐘前',
       relativeHoursAgo: '{{count}} 小時前',
       relativeDaysAgo: '{{count}} 天前',
+      changeJoiner: '；',
     },
     metadata: {
       label: '中繼資料',

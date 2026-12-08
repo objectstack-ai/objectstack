@@ -970,6 +970,24 @@ describe('AuthPlugin', () => {
         enabled: false,
         disableSignUp: true,
         requireEmailVerification: true,
+        // The served password length range: better-auth's defaults here.
+        minPasswordLength: 8,
+        maxPasswordLength: 128,
+      });
+    });
+
+    // The password length settings reach the public config the console forms
+    // read: a deployment that raises the minimum to 12 serves 12, so the
+    // sign-up and reset forms state and enforce 12 (public-password-length.ts).
+    it('serves the auth.password_min_length / password_max_length settings as the public password length range', async () => {
+      const { manager } = await bootWithAuthSettings({
+        password_min_length: { value: 12, source: 'global' },
+        password_max_length: { value: 64, source: 'global' },
+      });
+
+      expect(manager.getPublicConfig().emailPassword).toMatchObject({
+        minPasswordLength: 12,
+        maxPasswordLength: 64,
       });
     });
 
@@ -1311,6 +1329,9 @@ describe('AuthPlugin', () => {
         enabled: true,
         disableSignUp: true,
         requireEmailVerification: true,
+        // The served password length range: better-auth's defaults here.
+        minPasswordLength: 8,
+        maxPasswordLength: 128,
       });
       expect(manager.getPublicConfig().features.twoFactor).toBe(false);
       expect(manager.getPublicConfig().socialProviders).toEqual([

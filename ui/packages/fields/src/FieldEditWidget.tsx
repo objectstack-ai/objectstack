@@ -216,7 +216,7 @@ export const INLINE_EXCLUDED_FIELD_TYPES = new Set<string>([
   // sibling fields / a loaded object catalog), not inline in a grid cell.
   'object-ref', 'shareable-object-ref', 'filter-condition', 'recipient-picker',
   'queue-ref', 'position-ref', 'permission-ref',
-  'notification-topic', 'notification-channel', 'quiet-hours',
+  'notification-topic', 'notification-channel', 'quiet-hours', 'locale-tag',
 ]);
 
 /**

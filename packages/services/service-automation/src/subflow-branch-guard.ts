@@ -23,7 +23,7 @@
  * the child, so it asks the SAME two readings here with a wider population —
  * those types, or a `subflow` / `map` whose child can suspend
  * ({@link suspendingNode}, the #28840 reading the region half reads too) —
- * and {@link AutomationEngine.activateFlowTrigger} declines to arm a flow the
+ * and `ExtensionsModule#activateFlowTrigger` declines to arm a flow the
  * readings refuse because of such a call (maintainer ruling 「38876 选 A」,
  * record 7336647907: one traversal model, no engine copy). A shape the
  * readings refuse with no call on it is the parse's, which never lets it

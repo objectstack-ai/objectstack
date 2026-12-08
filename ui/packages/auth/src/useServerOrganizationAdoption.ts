@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { useEffect, useRef, type MutableRefObject } from 'react';
+import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { organizationChangeEvents } from './organization-change-events.js';
 import { ActiveOrganizationStorage } from './ActiveOrganizationStorage.js';
 import type { AuthClient, AuthClientSession, AuthOrganization, AuthUser } from './types.js';
@@ -46,7 +46,13 @@ export interface ServerOrganizationAdoptionOptions {
   sessionLoadGeneration: MutableRefObject<number>;
   /** Called before the active organization moves (the provider drops its boot member answer). */
   onActiveOrganizationMoving: () => void;
-  setUser: (user: AuthUser) => void;
+  /**
+   * The provider's own `user` setter. objectstack#40352 — called with an
+   * updater that keeps the held object when the reading names the same person
+   * with the same fields, so the provider's effects keyed on `user` (the
+   * organization-list load among them) do not run again for that person.
+   */
+  setUser: Dispatch<SetStateAction<AuthUser | null>>;
   setSession: (session: AuthClientSession) => void;
   setOrganizations: (organizations: AuthOrganization[]) => void;
   setActiveOrganization: (organization: AuthOrganization) => void;
@@ -119,7 +125,13 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
         try {
           const reading = await readServerOrganizations(client);
           if (cancelled || !reading || o.sessionLoadGeneration.current !== generation) return;
-          o.setUser(reading.user);
+          // objectstack#40352 — the wire hands back a fresh object on every
+          // read. Keep the held one when it says the same thing: a new object
+          // for the same person re-runs the provider's organization-list load,
+          // whose loading flag blanks the console's organization gate and
+          // remounts the page. A different person, or a changed field, is set.
+          const nextUser = reading.user;
+          o.setUser((held) => (held && sameValue(held, nextUser) ? held : nextUser));
           o.setSession(reading.session);
           o.setOrganizations(reading.organizations);
           const next = reading.active;
@@ -148,6 +160,29 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
       unsubscribe();
     };
   }, [active, client, latest]);
+}
+
+/**
+ * Structural equality over what a session answer carries: primitives, `Date`s,
+ * arrays and plain objects (key order ignored). Anything else compares by
+ * identity, so an unfamiliar value reads as changed and is set.
+ */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  }
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameValue(a[k], b[k]));
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== 'object' || v === null) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
 }
 
 /** A ref that always holds the latest value (stable identity). */

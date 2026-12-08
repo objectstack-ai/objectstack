@@ -15,6 +15,13 @@
  *   - only when the package has exactly ONE published app: with none there is
  *     no menu (Create app seeds one later); with several, which menu is the
  *     author's call, made in design mode;
+ *   - an item stored in a customization package (`<base>.custom`, ADR-0146
+ *     D3: a code-defined or installed app's, whose own package is read-only)
+ *     joins a menu of its BASE, whose apps the pair does not hold
+ *     (objectstack#40373, the zone owner's 「要,加进当前应用菜单」): the menu
+ *     of the app the designer was opened from (`openedIn`) when it is one of
+ *     the base's apps, else the base's one app by the rule above. The menu is
+ *     saved as the base app's override, in that same pair (`saveAppMenu`);
  *   - only when no entry of that menu already opens the item;
  *   - through the design mode's menu save (`saveAppMenu`, objectstack#36363):
  *     the stored menu, the entry appended at the top level, written as a draft
@@ -37,6 +44,7 @@ import {
   type AppMenuSaveTexts,
 } from '../../layout/designModeMenuSave.js';
 import { withEntryIds, type Menu, type MenuEntry } from '../../layout/designModeMenuModel.js';
+import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import type { I18nLabel } from '@objectstack/spec/ui';
 
 /** What adding the new item to its package's app menu came to. */
@@ -85,17 +93,29 @@ export function objectMenuEntry(objectName: string, menu: Menu): MenuEntry {
   return appMenuEntry({ type: 'object', objectName }, menu);
 }
 
-/** Add the new `item` to the menu of its package's one app, by the rules above. */
+/**
+ * Add the new `item` to an app menu, by the rules above.
+ *
+ * `packageId` is the package the item is stored in. `openedIn` is the route
+ * key (the app's name, or its package id, ADR-0048) of the app the designer
+ * was opened from: the routed app of the report builder, the app page Studio
+ * was entered from for Studio's 新建对象 (`readAppReturnPage`). It picks the
+ * menu only for an item stored in a customization package (objectstack#40373).
+ */
 export async function addNewItemToAppMenu(
   client: AppMenuJoinClient,
-  input: { packageId: string; item: AppMenuItem },
+  input: { packageId: string; item: AppMenuItem; openedIn?: string | null },
   texts: AppMenuSaveTexts,
   doors?: AppMenuSaveDoors,
 ): Promise<AppMenuJoin> {
-  const { packageId, item } = input;
+  const { packageId, item, openedIn } = input;
+  // objectstack#40373 — an item in a pair joins a menu of the pair's base: the
+  // pair holds no app of its own, its base's app is the one it customizes.
+  const base = customizationBasePackageId(packageId);
+  const menuPackage = base ?? packageId;
   let listed: Array<Record<string, unknown>> | null;
   try {
-    listed = (await client.list('app', { packageId })) as Array<Record<string, unknown>> | null;
+    listed = (await client.list('app', { packageId: menuPackage })) as Array<Record<string, unknown>> | null;
   } catch (error) {
     // Which app's menu is unknown: answered, never thrown over the live item.
     return { kind: 'failed', app: null, error };
@@ -104,10 +124,15 @@ export async function addNewItemToAppMenu(
     .filter((a) => typeof a?.name === 'string' && a.name)
     .map((a) => ({ name: String(a.name), label: (a.label ?? a.name) as I18nLabel }));
   if (apps.length === 0) return { kind: 'skipped', why: 'no-app' };
-  if (apps.length > 1) return { kind: 'skipped', why: 'several-apps' };
-  const [app] = apps;
+  // The app the designer was opened from, when it is one of the base's apps:
+  // matched as Studio's 「‹ Back to app」 matches it (`rememberedPackageApp`),
+  // by name, else by the package id that routes the base's first app.
+  const opened =
+    base !== null && openedIn ? (apps.find((a) => a.name === openedIn) ?? (openedIn === base ? apps[0] : undefined)) : undefined;
+  if (!opened && apps.length > 1) return { kind: 'skipped', why: 'several-apps' };
+  const app = opened ?? apps[0];
   try {
-    const stored = await readStoredMenu(app.name, packageId, client);
+    const stored = await readStoredMenu(app.name, menuPackage, client);
     if (stored === null) throw new Error(texts.notListed);
     if (entriesOf(stored).some((e) => opens(e, item))) {
       return { kind: 'skipped', why: 'already-there' };
@@ -118,29 +143,37 @@ export async function addNewItemToAppMenu(
     const navigation = [...served, appMenuEntry(item, served)];
     // The doors are made here, inside the try: one that throws is a failed
     // join, never a throw over the saved item and the navigation after it.
-    await saveAppMenu({ appName: app.name, packageId, served, navigation }, texts, doors ?? consoleAppMenuDoors(client));
+    // A base that is read-only has its menu written to its pair, as an
+    // override of the base's app (`prepareAppMenuSave`).
+    await saveAppMenu(
+      { appName: app.name, packageId: menuPackage, served, navigation },
+      texts,
+      doors ?? consoleAppMenuDoors(client),
+    );
     return { kind: 'added', app };
   } catch (error) {
     return { kind: 'failed', app, error };
   }
 }
 
-/** A new object joins its package's one app menu (objectstack#36748). */
+/** A new object joins its package's one app menu (objectstack#36748), or, in a pair, its base's (objectstack#40373). */
 export function addNewObjectToAppMenu(
   client: AppMenuJoinClient,
-  input: { packageId: string; objectName: string },
+  input: { packageId: string; objectName: string; openedIn?: string | null },
   texts: AppMenuSaveTexts,
   doors?: AppMenuSaveDoors,
 ): Promise<AppMenuJoin> {
-  return addNewItemToAppMenu(client, { packageId: input.packageId, item: { type: 'object', objectName: input.objectName } }, texts, doors);
+  const { packageId, objectName, openedIn } = input;
+  return addNewItemToAppMenu(client, { packageId, item: { type: 'object', objectName }, openedIn }, texts, doors);
 }
 
-/** A new report joins its package's one app menu (objectstack#39530). */
+/** A new report joins its package's one app menu (objectstack#39530), or, in a pair, its base's (objectstack#40373). */
 export function addNewReportToAppMenu(
   client: AppMenuJoinClient,
-  input: { packageId: string; reportName: string },
+  input: { packageId: string; reportName: string; openedIn?: string | null },
   texts: AppMenuSaveTexts,
   doors?: AppMenuSaveDoors,
 ): Promise<AppMenuJoin> {
-  return addNewItemToAppMenu(client, { packageId: input.packageId, item: { type: 'report', reportName: input.reportName } }, texts, doors);
+  const { packageId, reportName, openedIn } = input;
+  return addNewItemToAppMenu(client, { packageId, item: { type: 'report', reportName }, openedIn }, texts, doors);
 }

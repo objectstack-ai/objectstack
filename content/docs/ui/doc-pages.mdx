@@ -371,6 +371,16 @@ the resolved groups and entries. Two behaviours follow from that:
   entry that would fail on fetch. Orphans in the *Uncategorized* group are deliberately
   excluded from what a book "claims", so an unclaimed doc can never ride a public book out
   of the tenant.
+- **A claim reaches the doc it resolves to.** A doc is its owning package and its name.
+  Where two docs share a name — a package's doc and the environment's own, or two
+  packages' — a group resolves the name to the doc of its package scope, else the doc bound
+  to no package, else the last one listed; and each doc keeps its own effective audience: the
+  environment's own doc stays `'org'` unless a book claims *it*, and no doc's verdict admits a
+  caller that the union over every doc of its name refuses. A tree entry is filtered by the
+  doc the book resolved it to — also where the book places a doc without claiming it (a
+  group keyed `uncategorized`, the implicit per-package book) — and a book claims exactly the
+  docs its tree places outside every group keyed `uncategorized`. A list narrowed by
+  `?package=` or `?names=` lists exactly the docs its by-name reads serve.
 
 ## Next Steps
 

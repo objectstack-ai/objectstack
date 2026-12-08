@@ -340,41 +340,8 @@ function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${escaped}$`);
 }
 
-/** Doc name → the packages that stamp a doc of that name (`packageId`). */
-type NameHolders = ReadonlyMap<string, ReadonlySet<string>>;
-
-function holdersByName(docs: readonly ResolverDoc[]): NameHolders {
-  const holders = new Map<string, Set<string>>();
-  for (const d of docs) {
-    if (!d.packageId) continue;
-    const set = holders.get(d.name) ?? new Set<string>();
-    set.add(d.packageId);
-    holders.set(d.name, set);
-  }
-  return holders;
-}
-
-/**
- * Whether a package-less doc (the environment's own entry) yields, inside
- * `scopePackage`, to that package's own doc of the same name. Under ADR-0048
- * §3.3 (prefer-local) a package-scoped book is a package-addressed surface:
- * it shows its own package's doc of a name, and the environment's entry of
- * that name only where the package ships none (ruling 7511624561, ADR-0046
- * §6.2.1). The bare by-name read, where the environment's entry answers
- * first, is a different door and keeps its own rule.
- */
-function yieldsToOwnDoc(doc: ResolverDoc, scopePackage: string | undefined, holders: NameHolders): boolean {
-  return !!scopePackage && !doc.packageId && !!holders.get(doc.name)?.has(scopePackage);
-}
-
-function matchesInclude(
-  doc: ResolverDoc,
-  include: BookInclude,
-  scopePackage: string | undefined,
-  holders: NameHolders,
-): boolean {
+function matchesInclude(doc: ResolverDoc, include: BookInclude, scopePackage?: string): boolean {
   if (scopePackage && doc.packageId && doc.packageId !== scopePackage) return false;
-  if (yieldsToOwnDoc(doc, scopePackage, holders)) return false;
   if (typeof include === 'string') return globToRegExp(include).test(doc.name);
   return Array.isArray(doc.tags) && doc.tags.includes(include.tag);
 }
@@ -385,6 +352,51 @@ function byOrderThenLabel(a: ResolverDoc, b: ResolverDoc): number {
 
 function entryFromDoc(doc: ResolverDoc): ResolvedEntry {
   return { doc: doc.name, label: doc.label, description: doc.description };
+}
+
+/**
+ * Of the docs that share one name, the one a book scoped to `scope` means
+ * (ADR-0046 §6.7: a doc is the envelope a read serves, its owning package and
+ * its name). The scope's own doc first; else the doc bound to no package,
+ * which is in every scope (the reading `matchesInclude` gives); else the last
+ * listed, as a name-keyed lookup resolved it before.
+ */
+function docInScope(candidates: readonly ResolverDoc[], scope?: string): ResolverDoc | undefined {
+  if (candidates.length === 0) return undefined;
+  if (scope) {
+    const own = candidates.find((d) => d.packageId === scope);
+    if (own) return own;
+  }
+  return candidates.find((d) => !d.packageId) ?? candidates[candidates.length - 1];
+}
+
+/** The docs grouped by name, in corpus order within each name. */
+function docsByName(docs: readonly ResolverDoc[]): Map<string, ResolverDoc[]> {
+  const byName = new Map<string, ResolverDoc[]>();
+  for (const d of docs) {
+    const list = byName.get(d.name);
+    if (list) list.push(d);
+    else byName.set(d.name, [d]);
+  }
+  return byName;
+}
+
+/** One doc per name — the one {@link docInScope} picks — in first-seen order. */
+function oneDocPerName(matched: readonly ResolverDoc[], scope?: string): ResolverDoc[] {
+  return [...docsByName(matched).values()].map((candidates) => docInScope(candidates, scope) as ResolverDoc);
+}
+
+/**
+ * The doc names some package in `packages` stamps (`packageId`) — the names a
+ * book of those packages holds its own doc of (ADR-0048 §3.3, prefer-local).
+ */
+function namesStampedBy(docs: readonly ResolverDoc[], packages: readonly string[]): Set<string> {
+  const names = new Set<string>();
+  if (packages.length === 0) return names;
+  for (const d of docs) {
+    if (d.packageId && packages.includes(d.packageId)) names.add(d.name);
+  }
+  return names;
 }
 
 /**
@@ -407,23 +419,32 @@ function entryFromDoc(doc: ResolverDoc): ResolvedEntry {
  *    no package at all, every unclaimed doc is an orphan, as before.
  *    Explicit placement is NOT scoped: a doc of another package whose
  *    `group` names one of this book's groups still joins that group.
- *  - Inside a package scope a name means that package's doc (ADR-0048 §3.3,
- *    prefer-local; ruling 7511624561): a package-less doc — the
- *    environment's own entry — of a name the scope's package also stamps
- *    joins no group of that scope, is no orphan of a book whose packages
- *    stamp it, and a pinned name (string or `{ doc }`) resolves to the
- *    scope's own doc, then the package-less one, then any holder. A book
- *    with no package scope resolves exactly as before.
+ *  - A name stands for ONE doc of the book (ADR-0046 §6.7, the doc is the
+ *    envelope a read serves): where several docs share a name — a package's
+ *    doc and the environment's own, or two packages' — a pinned page, a rule
+ *    and a `...` rest each resolve it to the doc of the group's scope, else
+ *    the doc bound to no package, else the last listed. So a book's claim
+ *    reaches the doc it resolves to, never a namesake.
+ *  - A book of a package is a package-addressed surface (ADR-0048 §3.3,
+ *    prefer-local; ruling 7511624561): a doc bound to no package — the
+ *    environment's own entry — of a name one of the book's packages stamps
+ *    joins none of the book's groups by rule, by explicit placement or by a
+ *    `...` rest, and is none of its orphans. The book's packages are judged
+ *    as ONE set, so the entry never stands in for the book's own doc,
+ *    whatever order the groups come in; it appears in a book only where no
+ *    package of the book ships a doc of that name. A pinned name keeps the
+ *    per-scope order above. A book with no package scope resolves as before.
  *  - "Claimed" is judged against `books`, every registered book (#27091):
  *    a doc a SIBLING book places is placed, not "left unplaced" (§6.4), so
  *    it is not this book's orphan — two books splitting one package's docs
  *    (by audience, §6.7) no longer list each other's pages under
- *    *Uncategorized*. The judge is `resolveBookClaimedDocs` over each book,
- *    the very claim set `resolveDocAudiences` unions audiences over, so the
- *    catch-all only ever SHRINKS: a sibling's docs leave it and appear
- *    nowhere new. That claim set excludes the *Uncategorized* group, so the
- *    §6.7 audience union cannot move. Without `books` only this book's own
- *    groups judge, as before.
+ *    *Uncategorized*. The judge is the one claim pass over each book
+ *    ({@link claimsPerBook}), the very claim set `resolveDocAudiences` and
+ *    {@link resolveDocAudienceReader} union audiences over, so the catch-all
+ *    only ever SHRINKS: a sibling's docs leave it and appear nowhere new.
+ *    That claim set excludes every group keyed `uncategorized`, so the §6.7
+ *    audience union cannot move. Without `books` only this book's own groups
+ *    judge, as before.
  */
 export function resolveBookTree(
   book: Book,
@@ -431,31 +452,77 @@ export function resolveBookTree(
   bookPackage?: string,
   books?: readonly AudienceBook[],
 ): ResolvedBook {
+  return resolveBookPlacement(book, docs, bookPackage, books).tree;
+}
+
+/**
+ * A book resolved over a doc corpus, with the doc each tree entry stands for
+ * (ADR-0046 §6.7: a doc is the envelope a read serves, its owning package and
+ * its name — an entry carries only the name).
+ */
+export interface BookPlacement {
+  /** The rendered tree — {@link resolveBookTree}'s answer. */
+  tree: ResolvedBook;
+  /**
+   * The doc of the corpus an entry of `tree` stands for; `undefined` for a
+   * link, a separator, a page the corpus does not hold, or an object that is
+   * not one of `tree`'s entries.
+   */
+  docOf(entry: ResolvedEntry): ResolverDoc | undefined;
+  /**
+   * The pages the book CLAIMS: each name {@link resolveBookClaimedDocs}
+   * answers, in its order, with the docs of the corpus the tree's entries of
+   * that name stand for (none for a page the corpus does not hold). Read off
+   * `tree` itself — every entry outside each group keyed `uncategorized` —
+   * so the claim and the tree are one set for every book.
+   */
+  pages: ReadonlyMap<string, readonly ResolverDoc[]>;
+}
+
+/**
+ * {@link resolveBookTree}'s one pass, with the doc each entry stands for and
+ * the pages the book claims ({@link BookPlacement}). The claim is read off
+ * the finished tree — the entries outside every group keyed `uncategorized`,
+ * the synthetic one and an authored one alike — never recorded beside it, so
+ * the docs a book claims are exactly the docs its tree places as claimed, for
+ * every book `BookSchema` accepts (two groups sharing a key included).
+ */
+export function resolveBookPlacement(
+  book: Book,
+  docs: ResolverDoc[],
+  bookPackage?: string,
+  books?: readonly AudienceBook[],
+): BookPlacement {
   const groupsSorted = [...book.groups]
     .map((g, i) => ({ g, i }))
     .sort((a, b) => (a.g.order ?? 0) - (b.g.order ?? 0) || a.i - b.i)
     .map((x) => x.g);
 
   const claimed = new Set<string>();
-  const byName = new Map(docs.map((d) => [d.name, d] as const));
-  const holders = holdersByName(docs);
-  // A pinned name inside a package scope (ADR-0048 §3.3, prefer-local): the
-  // scope's own doc of the name, then the environment's package-less entry,
-  // then any holder (last listed, as an unscoped pin), so a cross-package pin
-  // still resolves. No scope ⇒ the unscoped lookup, unchanged.
-  const pinnedDoc = (name: string, scope: string | undefined): ResolverDoc | undefined => {
-    if (scope) {
-      const own = docs.find((d) => d.name === name && d.packageId === scope);
-      if (own) return own;
-      const bare = docs.find((d) => d.name === name && !d.packageId);
-      if (bare) return bare;
-    }
-    return byName.get(name);
+  // Each entry the tree holds, with the doc it stands for.
+  const placed = new Map<ResolvedEntry, ResolverDoc>();
+  const place = (d: ResolverDoc, entry: ResolvedEntry = entryFromDoc(d)): ResolvedEntry => {
+    placed.set(entry, d);
+    return entry;
   };
-  // Explicit `doc.group` placement is not scoped, but a package-less doc that
-  // yields to the scope's own doc of its name joins no group of that scope.
-  const placedIn = (d: ResolverDoc, group: BookGroup, scope: string | undefined): boolean =>
-    d.group != null && d.group === group.key && !yieldsToOwnDoc(d, scope, holders);
+  const byName = docsByName(docs);
+  const pinnedDoc = (name: string, scope?: string): ResolverDoc | undefined =>
+    docInScope(byName.get(name) ?? [], scope);
+
+  // The book's packages: `bookPackage` plus every group's `package`.
+  const ownPackages = [bookPackage, ...book.groups.map((g) => g.package)].filter(
+    (p): p is string => typeof p === 'string' && p.length > 0,
+  );
+  // A doc bound to no package yields, everywhere in this book, to the book's
+  // own doc of its name (ADR-0048 §3.3; ruling 7511624561): the book's
+  // packages are judged as one set, never one group's scope at a time.
+  const stampedByBook = namesStampedBy(docs, ownPackages);
+  const yieldsToBookDoc = (d: ResolverDoc): boolean => !d.packageId && stampedByBook.has(d.name);
+  // A group's members by rule or explicit placement, before one doc per name.
+  const memberOf = (d: ResolverDoc, group: BookGroup, scope: string | undefined): boolean =>
+    !yieldsToBookDoc(d) &&
+    ((group.include != null && matchesInclude(d, group.include, scope)) ||
+      (d.group != null && d.group === group.key));
 
   // First pass: rule/explicit membership for groups WITHOUT an explicit `pages`
   // override, so a `...` in an override group can later draw from its own rest.
@@ -463,13 +530,10 @@ export function resolveBookTree(
   for (const group of groupsSorted) {
     if (group.pages) continue;
     const scope = group.package ?? bookPackage;
-    const members = docs.filter((d) => {
-      if (claimed.has(d.name)) return false;
-      return (
-        (group.include != null && matchesInclude(d, group.include, scope, holders)) ||
-        placedIn(d, group, scope)
-      );
-    });
+    const members = oneDocPerName(
+      docs.filter((d) => !claimed.has(d.name) && memberOf(d, group, scope)),
+      scope,
+    );
     members.sort(byOrderThenLabel);
     members.forEach((d) => claimed.add(d.name));
     derivedMembers.set(group.key, members);
@@ -488,37 +552,35 @@ export function resolveBookTree(
         if (node === '---') {
           entries.push({ separator: true });
         } else if (node === '...') {
-          const rest = docs.filter(
-            (d) =>
-              !claimed.has(d.name) &&
-              !pinned.has(d.name) &&
-              ((group.include != null && matchesInclude(d, group.include, scope, holders)) ||
-                placedIn(d, group, scope)),
+          const rest = oneDocPerName(
+            docs.filter((d) => !claimed.has(d.name) && !pinned.has(d.name) && memberOf(d, group, scope)),
+            scope,
           );
           rest.sort(byOrderThenLabel);
           rest.forEach((d) => {
             claimed.add(d.name);
-            entries.push(entryFromDoc(d));
+            entries.push(place(d));
           });
         } else if (typeof node === 'string') {
           const d = pinnedDoc(node, scope);
           claimed.add(node);
-          entries.push(d ? entryFromDoc(d) : { doc: node }); // missing doc → renderer shows "not found"
+          entries.push(d ? place(d) : { doc: node }); // missing doc → renderer shows "not found"
         } else if (node.doc) {
           const d = pinnedDoc(node.doc, scope);
           claimed.add(node.doc);
-          entries.push({
+          const entry: ResolvedEntry = {
             ...(d ? entryFromDoc(d) : { doc: node.doc }),
             label: node.label ?? d?.label,
             badge: node.badge,
             icon: node.icon,
-          });
+          };
+          entries.push(d ? place(d, entry) : entry);
         } else if (node.href) {
           entries.push({ href: node.href, label: node.label, badge: node.badge, icon: node.icon });
         }
       }
     } else {
-      entries = (derivedMembers.get(group.key) ?? []).map(entryFromDoc);
+      entries = (derivedMembers.get(group.key) ?? []).map((d) => place(d));
     }
     resolvedGroups.push({ key: group.key, label: group.label, entries });
   }
@@ -529,32 +591,42 @@ export function resolveBookTree(
   // (`deriveImplicitPackageBook`) — so the orphan pass and `include` share
   // ONE reading of a doc's package: its stamped `packageId`, and a doc with
   // none is in every scope. No package declared ⇒ no scope, every
-  // unclaimed doc is an orphan. A package-less doc whose name one of the
-  // book's packages stamps is not an orphan of this book (ruling 7511624561):
-  // the orphan pass asks about the book's packages as one set, so the name is
-  // listed once, as that package's doc.
-  const ownPackages = [bookPackage, ...book.groups.map((g) => g.package)].filter(
-    (p): p is string => typeof p === 'string' && p.length > 0,
-  );
+  // unclaimed doc is an orphan. A doc bound to no package whose name one of
+  // the book's packages stamps is none of its orphans (`yieldsToBookDoc`),
+  // so the name is listed once, as the book's own doc.
   const claimedByAnyBook = books ? claimedByBooks(books, docs) : undefined;
   const orphans = docs
-    .filter((d) => !claimed.has(d.name) && !claimedByAnyBook?.has(d.name))
-    .filter(
-      (d) =>
-        ownPackages.length === 0 ||
-        (ownPackages.some((p) => matchesInclude(d, '*', p, holders)) &&
-          !ownPackages.some((p) => yieldsToOwnDoc(d, p, holders))),
-    )
+    .filter((d) => !claimed.has(d.name) && !claimedByAnyBook?.has(d.name) && !yieldsToBookDoc(d))
+    .filter((d) => ownPackages.length === 0 || ownPackages.some((p) => matchesInclude(d, '*', p)))
     .sort(byOrderThenLabel);
   if (orphans.length) {
     resolvedGroups.push({
       key: UNCATEGORIZED_KEY,
       label: 'Uncategorized',
-      entries: orphans.map(entryFromDoc),
+      entries: orphans.map((d) => place(d)),
     });
   }
 
-  return { name: book.name, label: book.label, groups: resolvedGroups };
+  // The claim, read off the tree: every entry outside each group keyed
+  // `uncategorized`, authored or synthetic — the set
+  // {@link resolveBookClaimedDocs} answers.
+  const pages = new Map<string, ResolverDoc[]>();
+  for (const group of resolvedGroups) {
+    if (group.key === UNCATEGORIZED_KEY) continue;
+    for (const entry of group.entries) {
+      if (!entry.doc) continue;
+      const list = pages.get(entry.doc) ?? [];
+      pages.set(entry.doc, list);
+      const d = placed.get(entry);
+      if (d && !list.includes(d)) list.push(d);
+    }
+  }
+
+  return {
+    tree: { name: book.name, label: book.label, groups: resolvedGroups },
+    docOf: (entry) => placed.get(entry),
+    pages,
+  };
 }
 
 /**
@@ -630,21 +702,18 @@ export function audienceAllows(audience: BookAudience | undefined, caller: Audie
 
 /**
  * Doc names a book CLAIMS — members placed by a group rule (`include`),
- * an explicit `doc.group`, or a pinned `pages` override. Deliberately
- * EXCLUDES the synthetic *Uncategorized* orphan group: orphans are a
+ * an explicit `doc.group`, or a pinned `pages` override: the names of its
+ * tree's entries outside every group keyed `uncategorized`
+ * ({@link BookPlacement.pages}). Deliberately EXCLUDES the synthetic
+ * *Uncategorized* orphan group, and an authored group of that key: orphans are a
  * rendering convenience ("nothing is ever dropped" in the tree view), not
  * an authored membership claim, and letting them ride along would leak
  * every unclaimed doc of a package through any `public` book it ships.
  */
 export function resolveBookClaimedDocs(book: Book, docs: ResolverDoc[], bookPackage?: string): Set<string> {
-  const claimed = new Set<string>();
-  for (const group of resolveBookTree(book, docs, bookPackage).groups) {
-    if (group.key === UNCATEGORIZED_KEY) continue;
-    for (const entry of group.entries) {
-      if (entry.doc) claimed.add(entry.doc);
-    }
-  }
-  return claimed;
+  // The names of the tree's entries outside every group keyed `uncategorized`
+  // ({@link BookPlacement.pages}).
+  return new Set(resolveBookPlacement(book, docs, bookPackage).pages.keys());
 }
 
 /** A book plus the provenance the audience resolver needs. */
@@ -654,49 +723,149 @@ export interface AudienceBook extends Book {
 }
 
 /**
- * THE cross-book claim pass: each book with the docs it claims
- * (`resolveBookClaimedDocs` over its own `packageId`). `resolveDocAudiences`
- * unions audiences over it and `resolveBookTree`'s orphan pass reads its
- * union ({@link claimedByBooks}), so the two never judge "claimed" apart.
+ * THE cross-book claim pass: each book with the docs it claims — the docs of
+ * `docs` its tree's claimed entries stand for, over its own `packageId`
+ * ({@link BookPlacement.pages}). `resolveDocAudiences` and
+ * {@link resolveDocAudienceReader} union audiences over it and
+ * `resolveBookTree`'s orphan pass reads its union ({@link claimedByBooks}),
+ * so none of them judges "claimed" apart; its names are the names
+ * {@link resolveBookClaimedDocs} answers for the docs `docs` holds, the same
+ * pages read the same way.
  */
 function* claimsPerBook(
   books: readonly AudienceBook[],
   docs: ResolverDoc[],
-): Generator<[AudienceBook, Set<string>]> {
-  for (const book of books) yield [book, resolveBookClaimedDocs(book, docs, book.packageId)];
+): Generator<[AudienceBook, Set<ResolverDoc>]> {
+  for (const book of books) {
+    yield [book, new Set([...resolveBookPlacement(book, docs, book.packageId).pages.values()].flat())];
+  }
 }
 
-/** Every doc some book in `books` claims: the union of {@link claimsPerBook}. */
+/** Every doc NAME some book in `books` claims: the union of {@link claimsPerBook}. */
 function claimedByBooks(books: readonly AudienceBook[], docs: ResolverDoc[]): Set<string> {
   const all = new Set<string>();
-  for (const [, claimed] of claimsPerBook(books, docs)) for (const name of claimed) all.add(name);
+  for (const [, claimed] of claimsPerBook(books, docs)) for (const doc of claimed) all.add(doc.name);
   return all;
 }
 
 /**
- * Effective audience of every doc = the union over the books that claim it
- * (ADR-0046 §6.7). A doc claimed by no authored book falls back to `'org'` —
- * the §3.6 package-grant default (equivalently: the implicit per-package
- * book, §6.4, whose audience is `'org'`). Exposure is therefore always an
- * authored decision: nothing becomes `public` or permission-set-gated except
- * through a book that explicitly claims it.
+ * Effective audience of every doc NAME = the union over the books that claim
+ * a doc of that name (ADR-0046 §6.7). A name claimed by no authored book
+ * falls back to `'org'` — the §3.6 package-grant default (equivalently: the
+ * implicit per-package book, §6.4, whose audience is `'org'`). Exposure is
+ * therefore always an authored decision: nothing becomes `public` or
+ * permission-set-gated except through a book that explicitly claims it.
+ *
+ * Keyed by name, so where several docs share a name it is the union over all
+ * of them — the cap on every per-doc verdict. A door that serves or lists one
+ * doc — a read, a tree entry, a book's page — judges that doc by its identity
+ * ({@link resolveDocAudienceReader}).
  */
 export function resolveDocAudiences(
   books: readonly AudienceBook[],
   docs: ResolverDoc[],
 ): Map<string, BookAudience[]> {
-  const audiences = new Map<string, BookAudience[]>();
-  for (const doc of docs) audiences.set(doc.name, []);
+  return audiencesOf(books, docs).byName;
+}
+
+/**
+ * One claim pass ({@link claimsPerBook}) read two ways: each doc's effective
+ * audience by the doc itself, and by its name (the union over the docs of
+ * the name). Both §6.7 unions; unclaimed → `'org'`.
+ */
+function audiencesOf(
+  books: readonly AudienceBook[],
+  docs: ResolverDoc[],
+): { byName: Map<string, BookAudience[]>; byDoc: Map<ResolverDoc, BookAudience[]> } {
+  const byName = new Map<string, BookAudience[]>(docs.map((d) => [d.name, []]));
+  const byDoc = new Map<ResolverDoc, BookAudience[]>(docs.map((d) => [d, []]));
   for (const [book, claimed] of claimsPerBook(books, docs)) {
     const audience: BookAudience = book.audience ?? 'org';
-    for (const name of claimed) {
-      audiences.get(name)?.push(audience);
+    for (const doc of claimed) byDoc.get(doc)?.push(audience);
+    for (const name of new Set([...claimed].map((d) => d.name))) byName.get(name)?.push(audience);
+  }
+  for (const map of [byName, byDoc] as Map<unknown, BookAudience[]>[]) {
+    for (const [key, list] of map) if (list.length === 0) map.set(key, ['org']);
+  }
+  return { byName, byDoc };
+}
+
+/** A doc's identity: its owning package (absent: bound to none) and its name. */
+export interface DocIdentity {
+  name: string;
+  packageId?: string | null;
+}
+
+/**
+ * THE per-doc audience verdicts of one caller over one doc corpus
+ * (ADR-0046 §6.7). Every verdict is the union over the books that claim the
+ * doc, unclaimed → `'org'`, and none ever admits a caller the name's union
+ * ({@link resolveDocAudiences}) refuses.
+ */
+export interface DocAudienceReader {
+  /**
+   * A name, by the union over the docs of that name ({@link resolveDocAudiences})
+   * — the cap on every other verdict. A name the corpus does not hold reads
+   * `'org'`: what a page a book pins but the corpus lacks is asked. A doc
+   * the book placed is asked by {@link DocAudienceReader.doc}.
+   */
+  name(name: string): boolean;
+  /**
+   * A doc a read serves, by its identity — its owning package and its name, the
+   * envelope it is served under. A package book's claim reaches its own
+   * package's doc, never a namesake: the environment's own doc of the name
+   * keeps `'org'` unless a book claims IT, and no verdict admits a caller the
+   * name's union refuses. A tree entry and a book's page are asked here, by
+   * the doc the book resolved them to ({@link BookPlacement.docOf}). A doc absent from the corpus: a
+   * name the corpus does not hold reads `'org'`; otherwise the doc is judged
+   * as a doc of that package and name carrying no placement keys, listed
+   * after the corpus — never wider than the name's union.
+   */
+  doc(doc: DocIdentity): boolean;
+  /**
+   * A name with no package — what a bare address serves: the environment's own
+   * doc of the name where the corpus holds one, else the doc of the name the
+   * corpus holds, else every one of them (fail closed); a name the corpus
+   * does not hold reads `'org'`.
+   */
+  address(name: string): boolean;
+}
+
+/**
+ * Build THE {@link DocAudienceReader} for `caller` over `books` and the doc
+ * corpus `docs`. Every audience-gated docs answer asks it, so a doc's audience
+ * is judged one way on every door.
+ */
+export function resolveDocAudienceReader(
+  books: readonly AudienceBook[],
+  docs: ResolverDoc[],
+  caller: AudienceCaller,
+): DocAudienceReader {
+  const { byName: byNameAudiences, byDoc: identities } = audiencesOf(books, docs);
+  const byName = docsByName(docs);
+  const absent = new Map<string, boolean>();
+  const name = (n: string): boolean => docAudienceAllows(byNameAudiences.get(n), caller);
+  const doc = (target: DocIdentity): boolean => {
+    const packageId = target.packageId || undefined;
+    if (!name(target.name)) return false;
+    const found = (byName.get(target.name) ?? []).find((d) => (d.packageId || undefined) === packageId);
+    if (found) return docAudienceAllows(identities.get(found), caller);
+    const key = JSON.stringify([packageId ?? null, target.name]);
+    let verdict = absent.get(key);
+    if (verdict === undefined) {
+      const added: ResolverDoc = { name: target.name, ...(packageId ? { packageId } : {}) };
+      verdict = docAudienceAllows(audiencesOf(books, [...docs, added]).byDoc.get(added), caller);
+      absent.set(key, verdict);
     }
-  }
-  for (const [name, list] of audiences) {
-    if (list.length === 0) audiences.set(name, ['org']);
-  }
-  return audiences;
+    return verdict;
+  };
+  const address = (n: string): boolean => {
+    const candidates = byName.get(n) ?? [];
+    if (candidates.length === 0) return name(n);
+    const own = candidates.find((d) => !d.packageId);
+    return own ? doc(own) : candidates.every((d) => doc(d));
+  };
+  return { name, doc, address };
 }
 
 /** Whether a caller may read a doc given its effective audiences (§6.7 union). */

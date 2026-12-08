@@ -511,6 +511,8 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
     const err: any = new Error(payload?.error || `HTTP ${res.status}`);
     err.code = payload?.code ?? `HTTP_${res.status}`;
     err.status = res.status;
+    // The refusal's end-user text in the caller's language, when the server marked one.
+    if (typeof payload?.userMessage === 'string' && payload.userMessage.trim()) err.userMessage = payload.userMessage;
     throw err;
   }
   return payload as T;

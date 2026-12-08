@@ -62,6 +62,15 @@ import { StandardErrorCode, type ErrorCode } from '@objectstack/spec/api';
 import { pickSentenceLocale, recordNotFoundError } from '@objectstack/core';
 import type { ObjectQuerySource } from '@objectstack/spec/ai';
 import { composeObjectQuerySource, servedLabelsOf, type ExecutedObjectRead } from './object-query-source.js';
+import {
+  declaredFieldNamesOf,
+  groupKeyColumnsOf,
+  localizedDefinitionOf,
+  optionLabelsOf,
+  pageWithOptionValueLabels,
+  VALUE_LABEL_SUFFIX,
+  withOptionValueLabels,
+} from './option-value-labels.js';
 import { SystemFieldName } from '@objectstack/spec/system';
 // [#23701] The one key every door that translates the engine's unique-violation
 // envelope asks (the registered code AND the class name, never message text),
@@ -262,6 +271,21 @@ export interface McpDataBridge {
    * shared validator's verdict alone, exactly as before.
    */
   servedObjectDefinitionOf?(name: string): Promise<Record<string, unknown> | null>;
+  /**
+   * The object definition of `name` as {@link servedObjectDefinitionOf}
+   * serves it, in the caller's locale: the `/meta` object door's translation
+   * (`translateMetaList`, the one `describe_object` and the console read),
+   * over the locale {@link userTextLocales} leads with on that door. `null`
+   * when no such object is served. `query_records` and `aggregate_records`
+   * read their labels off it alone: an option value's label beside the value
+   * (`<key>__label`) and the object and field labels the `source` line names
+   * (`option-value-labels.ts`). Every fact those tools read (an option
+   * order, a fixed currency) stays read off {@link servedObjectDefinitionOf}.
+   *
+   * OPTIONAL: a bridge that omits it, or whose answer throws, labels from
+   * {@link servedObjectDefinitionOf}, exactly as before.
+   */
+  localizedObjectDefinitionOf?(name: string): Promise<Record<string, unknown> | null>;
   query(
     object: string,
     opts: {
@@ -1251,7 +1275,7 @@ function inDeclaredOptionOrder(
 const LOOKUP_GROUP_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);
 
 /** [#35138] The member beside a lookup group key that names its record: `<key>__label`. */
-const LOOKUP_LABEL_SUFFIX = '__label';
+const LOOKUP_LABEL_SUFFIX = VALUE_LABEL_SUFFIX;
 
 /**
  * [#35138] `aggregate_records`' groups with each lookup key's record named
@@ -2902,11 +2926,11 @@ async function sentenceLocalesOf(bridge: McpDataBridge): Promise<readonly string
 
 /**
  * [#35138] The `source` block for a read the tool executed, composed from
- * that read, the caller's served definition (labels only) and the caller's
- * locale ladder; `undefined` when the composer cannot state it
- * ({@link composeObjectQuerySource}). ⛔ Its reads never fail the answer it
- * annotates: a definition or ladder the bridge cannot give leaves machine
- * names and `en`.
+ * that read, the caller's served definition in their locale (labels only,
+ * {@link localizedDefinitionOf}) and the caller's locale ladder; `undefined`
+ * when the composer cannot state it ({@link composeObjectQuerySource}).
+ * ⛔ Its reads never fail the answer it annotates: a definition or ladder the
+ * bridge cannot give leaves machine names and `en`.
  */
 async function objectQuerySourceOf(
   bridge: McpDataBridge,
@@ -4464,13 +4488,13 @@ export function registerObjectTools(
           'caller\'s permissions. The answer is one page of at most limit rows; "truncated": true means more ' +
           'matched, so do not sum, count or rank the rows as if whole: read on with offset, or use aggregate_records ' +
           'where offered. ' +
+          'Name an option value by its <field>__label. ' +
           OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
           NOT_RECORDED_DESCRIPTION + ' ' +
           'A filter value "{current_user_id}" stands for you, e.g. approvals waiting on you: objectName ' +
           '"sys_approval_request", where {"status":"pending","pending_approvers":{"$contains":"{current_user_id}"}}. ' +
           // [ruling B] A person field holds a user id; names repeat, so email.
           'A person field takes a user id: find it on objectName "sys_user", where {"email":"..."}. ' +
-          'latestPer answers one record per group (the first in its orderBy; limit then counts groups). ' +
           `expand returns up to ${QUERY_EXPAND_MAX_FIELDS} lookup fields as the records they name, one level, under ` +
           'your permissions; one you may not read keeps its id. ' +
           WITHHELD_FIELDS_DESCRIPTION,
@@ -4587,9 +4611,15 @@ export function registerObjectTools(
           const diagnosed = typeof bridge.diagnoseDelegation === 'function'
             ? await bridge.diagnoseDelegation(objectName).catch(() => undefined)
             : undefined;
+          // Each option value labelled beside it in the caller's language
+          // (`<field>__label`, read off the object in their locale), the
+          // value itself left where it was for a filter to match.
+          const servedDef = await servedDefinitionOf(bridge, objectName);
+          const labelDef = await localizedDefinitionOf(bridge, objectName, servedDef);
+          const labelled = pageWithOptionValueLabels(result, optionLabelsOf(labelDef), declaredFieldNamesOf(servedDef));
           // [#35137] …and the fields field-level security withheld from these
           // rows named beside them, so a left-out field is not read as blank.
-          const withheld = withWithheldFields(result, await withheldFieldsFor(bridge, objectName, fields));
+          const withheld = withWithheldFields(labelled, await withheldFieldsFor(bridge, objectName, fields));
           // [#35138] …and the source of the page, composed from the read
           // that ran: object, filter, order, cut, expanded lookups, the
           // one-per-group reading, and the door's counted total.
@@ -4601,7 +4631,7 @@ export function registerObjectTools(
             ...(expanded !== undefined ? { related: expanded } : {}),
             ...(latestPer !== undefined ? { latestPer: { by: latestPer.by, orderBy: latestPer.orderBy } } : {}),
             records: countedTotalOf(result),
-          }, await servedDefinitionOf(bridge, objectName)));
+          }, labelDef));
           if (!diagnosed?.narrowed || !diagnosed.statement) return textResult(answer);
           return textResult(withDelegationNotice(answer, diagnosed.statement));
         } catch (err) {
@@ -4620,7 +4650,7 @@ export function registerObjectTools(
             'Aggregate records with GROUP BY: count/sum/avg/min/max/count_distinct over an object, optionally grouped ' +
             'by fields (dates bucketed by day/week/month/quarter/year). Use it instead of paging query_records for ' +
             'totals and breakdowns. An amount whose records each carry their own currency is answered only grouped by ' +
-            'its currency code field. Name a lookup group by its <key>__label, never by the id. ' +
+            'its currency code field. Name a lookup or option group by its <key>__label, never by the id or stored value. ' +
             OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
             NOT_RECORDED_DESCRIPTION + ' ' +
             // [aggregate order and cut] A ranking question ("the top five
@@ -4731,8 +4761,13 @@ export function registerObjectTools(
             const readsFacts = (groupBy?.length ?? 0) > 0
               || aggregations.some((a) => AMOUNT_AGGREGATE_FUNCTIONS.has(a.function) && typeof a.field === 'string');
             let servedDef: Record<string, unknown> | undefined;
+            // The same object in the caller's locale, read for labels alone:
+            // the `source` line's object and field labels and each option
+            // group's label ({@link localizedDefinitionOf}).
+            let labelDef: Record<string, unknown> | undefined;
             const readServedFields = async () => {
               servedDef = await servedDefinitionOf(bridge, objectName);
+              labelDef = await localizedDefinitionOf(bridge, objectName, servedDef);
               return readsFacts ? fieldMapOf(servedDef) : undefined;
             };
             // [#35138] The source of the figures, composed from the aggregate
@@ -4744,13 +4779,20 @@ export function registerObjectTools(
               groupBy,
               aggregations,
               ...read,
-            }, servedDef);
+            }, labelDef);
             // [#35138] Each lookup key's record named beside it, read as the
             // caller, for the groups served only: one rule for both paths,
             // applied after the cap or the cut.
-            const labelServed = async (served: unknown[], fields: Record<string, unknown> | undefined) => fields
-              ? withLookupGroupLabels(bridge, served, groupBy, fields, async (name) => (await readGuard(name)) === undefined)
-              : served;
+            // Each option key's value labelled beside it the same way, in the
+            // caller's language, the stored value left for a filter to match.
+            const labelServed = async (served: unknown[], fields: Record<string, unknown> | undefined) => withOptionValueLabels(
+              fields
+                ? await withLookupGroupLabels(bridge, served, groupBy, fields, async (name) => (await readGuard(name)) === undefined)
+                : served,
+              groupKeyColumnsOf(groupBy),
+              optionLabelsOf(labelDef),
+              declaredFieldNamesOf(servedDef),
+            );
             if (orderBy !== undefined || limit !== undefined) {
               // [aggregate order and cut] Ordered, cut and counted by the
               // driver's own statement, through the bridge's member for it;

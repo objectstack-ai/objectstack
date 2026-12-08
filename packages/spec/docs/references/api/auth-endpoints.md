@@ -176,6 +176,8 @@ This schema accepts one of the following structures:
 | **enabled** | `boolean` | ✅ | Whether email/password auth is enabled |
 | **disableSignUp** | `boolean` | optional | Whether new user registration is disabled |
 | **requireEmailVerification** | `boolean` | optional | Whether email verification is required |
+| **minPasswordLength** | `integer` | optional | The shortest password the server accepts, in characters: the length rule the sign-up, reset, set-password and change-password doors enforce (the auth.password_min_length setting, otherwise the library default of 8). The console password forms state it before submit and refuse a shorter password; absent from a host that does not serve it, in which case a reader assumes 8 |
+| **maxPasswordLength** | `integer` | optional | The longest password the server accepts, in characters, enforced by the same doors as minPasswordLength (the auth.password_max_length setting, otherwise the library default of 128). The console password forms refuse a longer password before submit; absent from a host that does not serve it, in which case a reader checks no maximum and the server still refuses |
 
 
 ---
@@ -186,7 +188,7 @@ This schema accepts one of the following structures:
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **emailPassword** | `{ enabled: boolean; disableSignUp?: boolean; requireEmailVerification?: boolean }` | ✅ | Email/password authentication config |
+| **emailPassword** | `{ enabled: boolean; disableSignUp?: boolean; requireEmailVerification?: boolean; minPasswordLength?: integer; … }` | ✅ | Email/password authentication config |
 | **socialProviders** | `{ id: string; name: string; enabled: boolean; type?: Enum<'social' \| 'oidc'> }[]` | ✅ | Available social/OAuth providers |
 | **features** | `{ twoFactor?: boolean; organization?: boolean; sso?: boolean; ssoEnforced?: boolean; … }` | ✅ | Enabled authentication features |
 
@@ -197,6 +199,8 @@ This schema accepts one of the following structures:
 | **enabled** | `boolean` | ✅ | Whether email/password auth is enabled |
 | **disableSignUp** | `boolean` | optional | Whether new user registration is disabled |
 | **requireEmailVerification** | `boolean` | optional | Whether email verification is required |
+| **minPasswordLength** | `integer` | optional | The shortest password the server accepts, in characters: the length rule the sign-up, reset, set-password and change-password doors enforce (the auth.password_min_length setting, otherwise the library default of 8). The console password forms state it before submit and refuse a shorter password; absent from a host that does not serve it, in which case a reader assumes 8 |
+| **maxPasswordLength** | `integer` | optional | The longest password the server accepts, in characters, enforced by the same doors as minPasswordLength (the auth.password_max_length setting, otherwise the library default of 128). The console password forms refuse a longer password before submit; absent from a host that does not serve it, in which case a reader checks no maximum and the server still refuses |
 
 ### Nested Shape: `GetAuthConfigResponse.socialProviders[number]`
 

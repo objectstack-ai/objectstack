@@ -453,6 +453,7 @@ const ar = {
       genericBody: "نص الإشعار نفسه",
       genericTopic: "الموضوع الذي أُرسل تحته",
       genericPayload: "أي قيمة أخرى يرسلها موضوعه، بمفتاحها",
+      senderAvatar: "في رسالة بريد HTML، صورة الشخص الذي قام بالإجراء. تكون فارغة في أي مكان آخر، وعندما لا يقوم أحد بإجراء أو لا تكون صورته مناسبة، وللمستلم الذي لا يُسمح له برؤيتها.",
     },
     quietHours: {
       timeZone: "المنطقة الزمنية",
@@ -1692,6 +1693,7 @@ const ar = {
     viewAll: "عرض الكل",
     new: "جديد",
     add: "إضافة",
+    addRefusedApiMethod: "لا يمكن ربط سجلات {{object}} الموجودة هنا: لا يسمح التطبيق بهذا النوع من التغيير على {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
     comments: "التعليقات",
     searchComments: "البحث في التعليقات…",
     addCommentPlaceholder: "أضف تعليقاً… (Ctrl+Enter للإرسال)",
@@ -2939,6 +2941,15 @@ const ar = {
       invalidFormat: "تنسيق {{setting}} غير صالح.",
       invalidFormatHelp: "تنسيق {{setting}} غير صالح. {{help}}",
       invalidFormatPick: "اختر قيمة {{setting}} من القائمة.",
+      logoUpload: 'رفع صورة',
+      logoUploading: 'جارٍ الرفع…',
+      logoUploadHint: 'PNG أو JPG أو WebP أو SVG، بحد أقصى 1 ميغابايت.',
+      logoUploaded: 'تم الرفع. احفظ لاستخدامها شعارًا.',
+      logoRefusedType: 'اختر صورة PNG أو JPG أو WebP أو SVG.',
+      logoRefusedSize: 'يجب ألا يتجاوز حجم الشعار 1 ميغابايت.',
+      logoRefusedContent: 'محتوى هذا الملف ليس نوع الصورة الذي يدل عليه اسمه. اختر صورة PNG أو JPG أو WebP أو SVG.',
+      logoUploadFailed: 'تعذّر رفع الصورة: {{error}}',
+      logoUploadIncomplete: 'لم يكتمل الرفع، لذلك لم يتغير الشعار. حاول مرة أخرى.',
     },
     firstRunChecklist: {
       title: "جهّز نظامك",
@@ -3533,6 +3544,11 @@ const ar = {
         twoFactorLocked: "محاولات فاشلة كثيرة جدًا. حسابك مقفل مؤقتًا. حاول مرة أخرى لاحقًا.",
         managedPasswordSignIn: "يتم تسجيل الدخول في هذا النشر عبر موفر الهوية الخاص به، لذا لا يمكن استخدام كلمة مرور هنا. استخدم زر موفر الهوية أعلاه لتسجيل الدخول.",
         managedPasswordReset: "يتم تسجيل الدخول في هذا النشر عبر موفر الهوية الخاص به، لذا لا يتم تعيين كلمة مرور أو إعادة تعيينها هنا. سجّل الدخول باستخدام زر موفر الهوية في صفحة تسجيل الدخول.",
+        invalidOrigin: "لا يقبل هذا النظام تسجيل الدخول من العنوان الذي فُتحت به هذه الصفحة. افتح هذه الصفحة على {{url}} ثم حاول مرة أخرى.",
+        invalidOriginNoUrl: "لا يقبل هذا النظام تسجيل الدخول من العنوان الذي فُتحت به هذه الصفحة. افتحه على العنوان الذي زوّدك به المسؤول ثم حاول مرة أخرى.",
+        accountDisabled: "تم تعطيل حسابك، لذا لا يمكنك تسجيل الدخول. اطلب من المسؤول إعادة تفعيله.",
+        passwordTooShort: "كلمة المرور هذه أقصر من الحد الأدنى للطول في هذا النظام. اختر كلمة مرور أطول، أو اسأل المسؤول عن الحد الأدنى.",
+        passwordTooLong: "كلمة المرور هذه أطول مما يسمح به هذا النظام. اختر كلمة مرور أقصر.",
         invalidCredentials: "بريد إلكتروني أو كلمة مرور غير صحيحة. بعد عدة محاولات فاشلة، يتوقف تسجيل الدخول مؤقتًا لبعض الوقت. نسيت كلمة المرور؟ أعد تعيينها لتسجيل الدخول على الفور.",
         invalidCredentialsNoMail: 'بريد إلكتروني أو كلمة مرور غير صحيحة. بعد عدة محاولات فاشلة، يتوقف تسجيل الدخول مؤقتًا لبعض الوقت. نسيت كلمة المرور؟ اطلب من المسؤول إعادة تعيينها.',
         emailNotVerified: "يرجى التحقق من بريدك الإلكتروني قبل تسجيل الدخول.",
@@ -3596,6 +3612,14 @@ const ar = {
         terms: "الشروط",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "استخدم {{min}} أحرف على الأقل.",
+      tooShort: "كلمة المرور هذه قصيرة جدًا. استخدم {{min}} أحرف على الأقل.",
+      tooLong: "كلمة المرور هذه طويلة جدًا. استخدم {{max}} حرفًا كحد أقصى.",
+    },
     register: {
       title: "إنشاء حساب",
       description: "أدخل معلوماتك للبدء",
@@ -3607,11 +3631,11 @@ const ar = {
       emailLabel: "البريد الإلكتروني",
       emailPlaceholder: "name@example.com",
       passwordLabel: "كلمة المرور",
-      passwordPlaceholder: "إنشاء كلمة مرور (8 أحرف على الأقل)",
+      passwordPlaceholder: "إنشاء كلمة مرور ({min} أحرف على الأقل)",
       confirmPasswordLabel: "تأكيد كلمة المرور",
       confirmPasswordPlaceholder: "أكّد كلمة المرور",
       passwordMismatchError: "كلمتا المرور غير متطابقتين",
-      passwordTooShortError: "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل",
+      passwordTooShortError: "يجب أن تتكون كلمة المرور من {min} أحرف على الأقل",
       nameRequiredError: 'أدخل اسمك',
       emailRequiredError: 'أدخل بريدك الإلكتروني',
       emailInvalidError: 'أدخل بريدًا إلكترونيًا مثل name@example.com',
@@ -3642,6 +3666,8 @@ const ar = {
         emailDomainNotAllowed: "نطاق هذا البريد الإلكتروني غير مسموح له بالتسجيل هنا. استخدم البريد الإلكتروني لمؤسستك أو اطلب دعوة من المسؤول.",
         invitationSentTo: "أُرسلت هذه الدعوة إلى {{email}}. سجّل بهذا العنوان لقبولها.",
         invitationAddressOnly: "لا يمكن قبول هذه الدعوة إلا بالعنوان الذي أُرسلت إليه. سجّل بهذا العنوان.",
+        invalidOrigin: "لا يقبل هذا النظام إنشاء الحسابات من العنوان الذي فُتحت به هذه الصفحة. افتح هذه الصفحة على {{url}} ثم حاول مرة أخرى.",
+        invalidOriginNoUrl: "لا يقبل هذا النظام إنشاء الحسابات من العنوان الذي فُتحت به هذه الصفحة. افتحه على العنوان الذي زوّدك به المسؤول ثم حاول مرة أخرى.",
       },
       verifyInbox: {
         title: "تحقق من صندوق الوارد",
@@ -3680,6 +3706,8 @@ const ar = {
       phoneSuccessDescription: "تمت إعادة تعيين كلمة المرور. يمكنك الآن تسجيل الدخول بكلمة المرور الجديدة.",
       noDeliveryTitle: "لا يمكن إرسال رابط إعادة التعيين بالبريد الإلكتروني هنا",
       noDeliveryDescription: "هذا النشر لا يرسل رسائل بريد إلكتروني، لذلك لن يصلك أي رابط لإعادة تعيين كلمة المرور. اطلب من المسؤول: يمكنه تعيين كلمة مرور جديدة لك من الإعداد ← المستخدمون والمؤسسة ← المستخدمون.",
+      noDeliveryAdminHint: "هل أنت المسؤول؟ على الكمبيوتر الذي يشغّل النظام، نفّذ:",
+      noDeliveryAdminCommand: "objectstack user set-password <بريدك الإلكتروني>",
     },
     resetPassword: {
       title: "تعيين كلمة مرور جديدة",
@@ -3730,6 +3758,8 @@ const ar = {
       or: "أو",
       // objectui#3546 slice three.
       resendUnavailable: "قد يكون إرسال البريد الإلكتروني غير مُهيأ في هذا النظام. تواصل مع الدعم إذا استمرت المشكلة.",
+      noDeliveryTitle: "لا يمكن إرسال رسالة تحقق من هنا",
+      noDeliveryDescription: "هذا النشر لا يرسل رسائل بريد إلكتروني، لذلك لن يصلك أي رابط تحقق. اطلب من المسؤول: عليه إنشاء حسابك أو قبوله.",
     },
     setup: {
       welcomeTitle: "مرحباً بك في ObjectStack",
@@ -4466,6 +4496,7 @@ const ar = {
       relativeMinutesAgo: "منذ {{count}} د",
       relativeHoursAgo: "منذ {{count}} س",
       relativeDaysAgo: "منذ {{count}} ي",
+      changeJoiner: "؛ ",
       viewAll: "عرض كل النشاط",
     },
     metadata: {

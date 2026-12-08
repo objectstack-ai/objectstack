@@ -440,6 +440,7 @@ const es = {
       genericBody: "El texto propio de la notificación",
       genericTopic: "El tema con el que se envió",
       genericPayload: "Cualquier otro valor que envíe su tema, por su clave",
+      senderAvatar: "En un correo HTML, la foto de la persona que actuó. Vacío en cualquier otro lugar, si nadie actuó o su foto no es apta, y para un destinatario que no puede verla.",
     },
     quietHours: {
       timeZone: "Zona horaria",
@@ -1574,6 +1575,7 @@ const es = {
     viewAll: "Ver todo",
     new: "Nuevo",
     add: "Agregar",
+    addRefusedApiMethod: "Aquí no se pueden vincular registros existentes de {{object}}: la aplicación no permite este tipo de cambio en {{object}}. Pida ayuda a su administrador si lo necesita.",
     comments: "Comentarios",
     searchComments: "Buscar comentarios…",
     addCommentPlaceholder: "Añadir comentario… (Ctrl+Enter para enviar)",
@@ -2725,6 +2727,15 @@ const es = {
       invalidFormat: "{{setting}} no tiene un formato válido.",
       invalidFormatHelp: "{{setting}} no tiene un formato válido. {{help}}",
       invalidFormatPick: "Elija un valor de la lista para {{setting}}.",
+      logoUpload: 'Subir imagen',
+      logoUploading: 'Subiendo…',
+      logoUploadHint: 'PNG, JPG, WebP o SVG, de 1 MB como máximo.',
+      logoUploaded: 'Subida. Guarde para usarla como logotipo.',
+      logoRefusedType: 'Elija una imagen PNG, JPG, WebP o SVG.',
+      logoRefusedSize: 'El logotipo debe ocupar 1 MB como máximo.',
+      logoRefusedContent: 'El contenido de este archivo no es el tipo de imagen que indica su nombre. Elija una imagen PNG, JPG, WebP o SVG.',
+      logoUploadFailed: 'No se pudo subir la imagen: {{error}}',
+      logoUploadIncomplete: 'La subida no terminó, así que el logotipo no cambió. Inténtelo de nuevo.',
     },
     firstRunChecklist: {
       title: "Prepare su sistema",
@@ -3298,6 +3309,11 @@ const es = {
         twoFactorLocked: "Demasiados intentos fallidos. Su cuenta está bloqueada temporalmente. Inténtelo más tarde.",
         managedPasswordSignIn: "Esta implementación inicia sesión a través de su proveedor de identidad, así que aquí no se puede usar una contraseña. Usa el botón del proveedor de identidad de arriba para iniciar sesión.",
         managedPasswordReset: "Esta implementación inicia sesión a través de su proveedor de identidad, así que aquí no se establece ni se restablece ninguna contraseña. Inicia sesión con el botón del proveedor de identidad en la página de inicio de sesión.",
+        invalidOrigin: "Este sistema no acepta inicios de sesión desde la dirección en la que se abrió esta página. Abre esta página en {{url}} e inténtalo de nuevo.",
+        invalidOriginNoUrl: "Este sistema no acepta inicios de sesión desde la dirección en la que se abrió esta página. Ábrelo en la dirección que te dio tu administrador e inténtalo de nuevo.",
+        accountDisabled: "Tu cuenta se ha desactivado, por lo que no puedes iniciar sesión. Pide a tu administrador que la vuelva a activar.",
+        passwordTooShort: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
+        passwordTooLong: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
         invalidCredentials: "Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Restablécela para iniciar sesión de inmediato.",
         invalidCredentialsNoMail: 'Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Pide a tu administrador que la restablezca.',
         emailNotVerified: "Verifique su correo electrónico antes de iniciar sesión.",
@@ -3361,6 +3377,14 @@ const es = {
         terms: "Términos",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "Usa al menos {{min}} caracteres.",
+      tooShort: "Esta contraseña es demasiado corta. Usa al menos {{min}} caracteres.",
+      tooLong: "Esta contraseña es demasiado larga. Usa como máximo {{max}} caracteres.",
+    },
     register: {
       title: "Crear una cuenta",
       description: "Ingresa tu información para comenzar",
@@ -3372,11 +3396,11 @@ const es = {
       emailLabel: "Correo electrónico",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Contraseña",
-      passwordPlaceholder: "Crear una contraseña (mín. 8 caracteres)",
+      passwordPlaceholder: "Crear una contraseña (mín. {min} caracteres)",
       confirmPasswordLabel: "Confirmar contraseña",
       confirmPasswordPlaceholder: "Confirma tu contraseña",
       passwordMismatchError: "Las contraseñas no coinciden",
-      passwordTooShortError: "La contraseña debe tener al menos 8 caracteres",
+      passwordTooShortError: "La contraseña debe tener al menos {min} caracteres",
       nameRequiredError: 'Introduce tu nombre',
       emailRequiredError: 'Introduce tu correo electrónico',
       emailInvalidError: 'Introduce un correo como nombre@ejemplo.com',
@@ -3407,6 +3431,8 @@ const es = {
         emailDomainNotAllowed: "El dominio de este correo no está autorizado para registrarse aquí. Use el correo de su organización o solicite una invitación a un administrador.",
         invitationSentTo: "Esta invitación se envió a {{email}}. Regístrate con esa dirección para aceptarla.",
         invitationAddressOnly: "Esta invitación solo puede aceptarse con la dirección a la que se envió. Regístrate con esa dirección.",
+        invalidOrigin: "Este sistema no acepta registros desde la dirección en la que se abrió esta página. Abre esta página en {{url}} e inténtalo de nuevo.",
+        invalidOriginNoUrl: "Este sistema no acepta registros desde la dirección en la que se abrió esta página. Ábrelo en la dirección que te dio tu administrador e inténtalo de nuevo.",
       },
       verifyInbox: {
         title: "Revise su bandeja de entrada",
@@ -3445,6 +3471,8 @@ const es = {
       phoneSuccessDescription: "Tu contraseña ha sido restablecida. Ahora puedes iniciar sesión con tu nueva contraseña.",
       noDeliveryTitle: "Aquí no se puede enviar un enlace de restablecimiento por correo",
       noDeliveryDescription: "Esta implementación no envía correos, así que ningún enlace para restablecer la contraseña puede llegarle. Pida ayuda a un administrador: puede establecerle una nueva contraseña en Configuración → Usuarios y organización → Usuarios.",
+      noDeliveryAdminHint: "¿Es usted el administrador? En el equipo donde se ejecuta el sistema, ejecute:",
+      noDeliveryAdminCommand: "objectstack user set-password <su correo>",
     },
     resetPassword: {
       title: "Establecer nueva contraseña",
@@ -3495,6 +3523,8 @@ const es = {
       or: "O",
       // objectui#3546 slice three.
       resendUnavailable: "Puede que el envío de correos no esté configurado en este sistema. Contacte soporte si el problema persiste.",
+      noDeliveryTitle: "Aquí no se puede enviar un correo de verificación",
+      noDeliveryDescription: "Esta implementación no envía correos, así que ningún enlace de verificación puede llegarle. Pida ayuda a un administrador: debe crear su cuenta o admitirla.",
     },
     setup: {
       welcomeTitle: "Bienvenido a ObjectStack",
@@ -4204,6 +4234,7 @@ const es = {
       relativeMinutesAgo: "hace {{count}}m",
       relativeHoursAgo: "hace {{count}}h",
       relativeDaysAgo: "hace {{count}}d",
+      changeJoiner: "; ",
       viewAll: "Ver toda la actividad",
     },
     metadata: {

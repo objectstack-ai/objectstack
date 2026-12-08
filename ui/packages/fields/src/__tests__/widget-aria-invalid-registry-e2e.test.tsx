@@ -145,6 +145,7 @@ import {
   NotificationChannelField,
 } from '../widgets/RegistryRefField';
 import { QuietHoursField } from '../widgets/QuietHoursField';
+import { LocaleTagField } from '../widgets/LocaleTagField';
 
 /** Same widget map as the #3291 sweep, so the parity check covers the registry. */
 const WIDGETS: Record<string, ComponentType<any>> = {
@@ -203,6 +204,7 @@ const WIDGETS: Record<string, ComponentType<any>> = {
   'notification-topic': NotificationTopicField,
   'notification-channel': NotificationChannelField,
   'quiet-hours': QuietHoursField,
+  'locale-tag': LocaleTagField,
 };
 
 /**
