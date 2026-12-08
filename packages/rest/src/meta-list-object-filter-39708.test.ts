@@ -140,7 +140,7 @@ describe('[#39708] a type whose items bind one object narrows ?object= to that o
         });
 
         it(`GET /meta/${type}?object= (empty) and ?object[]=lead are refused as the view list refuses them`, async () => {
-            for (const query of [{ object: '' }, { 'object[]': 'lead' }, { 'object[0]': 'lead' }]) {
+            for (const query of [{ object: '' }, { 'object[]': 'lead' }, { 'object[0]': 'lead' }] as Record<string, string>[]) {
                 const answer = await list(type, query);
                 expect({ status: answer.status, code: answer.code, names: answer.names }, JSON.stringify(query))
                     .toEqual({ status: 400, code: 'VALIDATION_ERROR', names: undefined });
