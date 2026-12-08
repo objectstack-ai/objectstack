@@ -133,16 +133,14 @@ function didYouMean(names: readonly string[]): string {
 
 function suggest(target: string, known: Set<string>, actions: MaterialisedActionTools): string {
   // The high-frequency near-miss first: naming the raw ACTION where the
-  // materialised TOOL is meant. Edit distance cannot catch it (the prefix
-  // alone is 7 edits), and it is exactly the mistake the ADR-0109 default
-  // path invites from authors who know their action names. The tool offered is
-  // spec's `actionToolName`: `action_<object>__<action>` for an object-bound
-  // action, never the legacy `action_<action>` alias (#38951 comment
-  // 7372696741, N5).
-  const byAction = actions.byActionName.get(target);
-  if (byAction) return didYouMean(byAction);
+  // materialised TOOL (`action_<name>`) is meant. Edit distance cannot catch
+  // it (the prefix alone is 7 edits), and it is exactly the mistake the
+  // ADR-0109 default path invites from authors who know their action names.
   // Rule-local knowledge (the tool-family prefixes), not the shared helper's
   // business — it stays here and wraps `nearestName` for everything else.
+  // Either way the name OFFERED is spec's `actionToolName`: a legacy
+  // `action_<action>` hit is offered as the qualified `action_<object>__<action>`
+  // of each object-bound action it aliases (#38951 comment 7372696741, N5).
   for (const prefix of PLATFORM_TOOL_FAMILY_PREFIXES) {
     if (known.has(`${prefix}${target}`)) return didYouMean(actions.qualifiedOf(`${prefix}${target}`));
   }
@@ -276,8 +274,6 @@ function collectToolUniverse(stack: AnyRec): Set<string> {
  * and is never offered.
  */
 interface MaterialisedActionTools {
-  /** A raw action name → the tool name of each materialising action of that name. */
-  byActionName: ReadonlyMap<string, readonly string[]>;
   /**
    * The names to offer for a resolvable name: the qualified names it is the
    * legacy alias of, else the name itself.
@@ -288,14 +284,12 @@ interface MaterialisedActionTools {
 }
 
 function collectMaterialisedActionTools(stack: AnyRec, declaredNames: ReadonlySet<string>): MaterialisedActionTools {
-  const byActionName = new Map<string, string[]>();
+  const qualifiedNames = new Set<string>();
   const byLegacy = new Map<string, string[]>();
   eachDeclaredAction(stack, (action, name, objectName) => {
     if (!materialisesAsTool(action)) return;
     const tool = actionToolName({ name, objectName });
-    const tools = byActionName.get(name) ?? [];
-    if (!tools.includes(tool)) tools.push(tool);
-    byActionName.set(name, tools);
+    qualifiedNames.add(tool);
     const legacy = legacyActionToolName({ name });
     // A legacy spelling that is also a top-level action's own name, a tool
     // record or a platform tool is a name in its own right, not an alias.
@@ -304,12 +298,8 @@ function collectMaterialisedActionTools(stack: AnyRec, declaredNames: ReadonlySe
     if (!qualified.includes(tool)) qualified.push(tool);
     byLegacy.set(legacy, qualified);
   });
-  for (const tools of byActionName.values()) {
-    for (const tool of tools) byLegacy.delete(tool);
-  }
-  for (const name of declaredNames) byLegacy.delete(name);
+  for (const name of [...qualifiedNames, ...declaredNames]) byLegacy.delete(name);
   return {
-    byActionName,
     qualifiedOf: (name) => byLegacy.get(name) ?? [name],
     legacyAliases: new Set(byLegacy.keys()),
   };
