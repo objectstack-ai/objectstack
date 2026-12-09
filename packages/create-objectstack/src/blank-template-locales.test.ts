@@ -127,7 +127,7 @@ describe('blank template — every platform language', () => {
 
   it('puts every language into the bundle the config lists, in the table\'s order', () => {
     expect(bundleKeys()).toEqual([...PLATFORM_LOCALE_TAGS]);
-    expect(fs.readFileSync(CONFIG, 'utf8')).toMatch(/^ {2}translations: \[translationBundle\],$/m);
+    expect(fs.readFileSync(CONFIG, 'utf8')).toMatch(/^ {2}translations: Object\.values\(translations\),$/m);
   });
 
   it('never writes zh-CN, which is only read as an alias of zh-Hans', () => {
@@ -138,9 +138,8 @@ describe('blank template — every platform language', () => {
 
   it('gives every translated language the same keys as zh-Hans', () => {
     const reference = languageKeys('zh-Hans');
-    // Vacuity guard: the reference carries the objects, the app and the package.
-    expect(reference).toEqual(expect.arrayContaining(['apps.blank_starter_app.label', "packages.com.example.blank.name"]));
-    expect(reference.some((k) => k.startsWith('objects.blank_company._views.'))).toBe(true);
+    // Vacuity guard: the reference carries the app and the package.
+    expect(reference).toEqual(expect.arrayContaining(['apps.blank_app.label', 'packages.com.example.blank.name']));
     for (const tag of PLATFORM_LOCALE_TAGS.filter((t) => t !== 'en' && t !== 'zh-Hans')) {
       expect({ tag, keys: languageKeys(tag) }).toEqual({ tag, keys: reference });
     }

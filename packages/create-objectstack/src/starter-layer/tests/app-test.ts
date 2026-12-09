@@ -2,9 +2,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import config from './objectstack.config';
 import { Article, Company, Contact } from './src/objects';
+import { OverviewDashboard } from './src/dashboards';
 import * as apps from './src/apps';
 import { articles } from './src/data';
-import { staff } from './src/security';
+import { StarterStaffPermissionSet } from './src/security';
 
 // Boots THIS app (its objects, its plugins, the services it requires) on the
 // real ObjectStack engine, in this process, with an in-memory database and no
@@ -81,7 +82,7 @@ describe('the starter: companies, contacts and help articles, with tasks and not
     expect(rows.filter((r) => r.status === 'draft')).toHaveLength(1);
   });
 
-  it('the menu lists companies, contacts, articles, tasks and notes', async () => {
+  it('the menu lists companies, contacts, articles, tasks and notes, then the overview', async () => {
     // Read the app the way the Console does, from the booted stack. Tasks and
     // notes are the platform's own objects, not this project's.
     const app = Object.values(apps)[0];
@@ -91,13 +92,15 @@ describe('the starter: companies, contacts and help articles, with tasks and not
     const body = await res.json();
     const envelope = body?.data ?? body;
     const served = envelope?.item ?? envelope;
-    const entries = (served?.navigation ?? []).map((n: { objectName?: string }) => n.objectName);
-    expect(entries).toEqual([Company.name, Contact.name, Article.name, 'sys_task', 'sys_note']);
+    const entries = (served?.navigation ?? []).map(
+      (n: { objectName?: string; dashboardName?: string }) => n.objectName ?? n.dashboardName,
+    );
+    expect(entries).toEqual([Company.name, Contact.name, Article.name, 'sys_task', 'sys_note', OverviewDashboard.name]);
   });
 });
 
 // Who may do what (src/security/member.permission.ts and
-// src/security/staff.permission.ts). A colleague the owner invites is a plain
+// src/security/permission-sets.ts). A colleague the owner invites is a plain
 // member with no grant of their own: the member set, bound to every member at
 // boot, is what lets them work with the companies, contacts and articles.
 // Exporting is the staff set's, which nobody holds until an administrator
@@ -164,7 +167,7 @@ describe('who may do what: a member works with the records, a holder of the staf
     const session = await (await stack.apiAs(admin, 'GET', '/auth/get-session')).json();
     const granted = await stack.apiAs(admin, 'POST', '/data/sys_user_permission_set', {
       user_id: session.user.id,
-      permission_set: staff.name,
+      permission_set: StarterStaffPermissionSet.name,
     });
     expect(granted.status).toBe(201);
 

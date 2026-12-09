@@ -799,6 +799,13 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // roster, which is why the glob carries a witness below.
       'packages/create-objectstack/src/templates/blank/objectstack.config.ts',
       'packages/create-objectstack/src/templates/blank/src/**',
+      // The platform's Starter app, the one source of the scaffold's Starter
+      // template (#40334): test/starter-field-consumers*.test.ts read its
+      // objects and translations as the objects `npm create objectstack`
+      // ships, and src/commands/migrate/meta.relevance-count.test.ts loads its
+      // config as a stack with a knowledge source and no plugins.
+      'examples/app-starter/objectstack.config.ts',
+      'examples/app-starter/src/**',
       // The two faces test/lowered-body-face-enumeration.test.ts derives and
       // compares (#22837, the closing card of the "passes in-process, fails
       // once lowered" family): the members `HookContextSchema` declares for an
@@ -1146,6 +1153,11 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'packages/lint/src/page-envelope-audit.test.ts',
       'packages/cloud-connection/src/cloud-connection-ui.ts',
     ],
+    heldBy: {
+      // The sweep walks `packages/` from a joined root and imports each object
+      // file it finds, so no literal names one; the witness is the walk.
+      'packages/**/*.object.ts': ['packages/platform-objects/src/managed-api-method-affordance-sweep.test.ts'],
+    },
   },
   '@objectstack/mcp': {
     // src/canonical-expression-envelopes.test.ts (#12269) imports `maskComments`
@@ -1846,15 +1858,13 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'packages/cli/src/commands/serve.ts',
       'scripts/publish-smoke.sh',
       'packages/cli/src/commands/init.ts',
-      // The platform's Starter app, READ by src/blank-template-starter-parity.test.ts
-      // (#36945). The blank template ships the Starter's companies, contacts,
-      // their views and its menu entries as source, and that test holds each
-      // template file equal to the Starter's, modulo the namespace. A
-      // Starter-only diff is exactly the drift it exists to catch, and without
-      // this declaration `create-objectstack#test` would hash the same across
-      // it and replay a cached green over the divergence (#7802's Layer B).
-      // `src/**`, not the whole example: the test reads its objects, views and
-      // app, and nothing outside `src/` but the config's namespace line.
+      // The platform's Starter app: the one source of the Starter template
+      // (#40334). The scaffold copies its `src/` over the blank shell and
+      // reads its config's namespace and package id (src/starter-compose.ts),
+      // so src/starter-compose.test.ts and every test that scaffolds the
+      // Starter read it. A Starter-only diff changes what they write, and
+      // without this declaration `create-objectstack#test` would hash the
+      // same across it and replay a cached green (#7802's Layer B).
       'examples/app-starter/src/**',
       'examples/app-starter/objectstack.config.ts',
     ],
@@ -1870,10 +1880,13 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // flat literal collector can see" while a change to it really does break
       // that test (measured there).
       'scripts/invoked-as.mjs': ['packages/create-objectstack/src/template-version-stamps.test.ts'],
-      // A walked root: the parity test resolves `examples/app-starter/src` once
-      // and joins each object, view and app file onto it, so the paths it reads
-      // are built from a variable this scan cannot fold — the witness names it.
-      'examples/app-starter/src/**': ['packages/create-objectstack/src/blank-template-starter-parity.test.ts'],
+      // A walked root: the compose test resolves `examples/app-starter` once
+      // and walks its `src/`, so the paths it reads are built from a variable
+      // this scan cannot fold — the witness names it.
+      'examples/app-starter/src/**': ['packages/create-objectstack/src/starter-compose.test.ts'],
+      // Its config's namespace, read by `readTemplateNamespace` from a joined
+      // directory, as the scaffold reads it.
+      'examples/app-starter/objectstack.config.ts': ['packages/create-objectstack/src/scaffold-namespace-extends-template.test.ts'],
     },
   },
 };
