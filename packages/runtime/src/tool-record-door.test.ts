@@ -133,7 +133,7 @@ function harness(opts: { tools?: ToolRow[]; registryHolders?: boolean } = {}) {
         }),
         getMetaItemForExecution: vi.fn(async ({ name, packageId }: { name: string; packageId: string }) => {
             const row = tools.find((t) => t.record.name === name && t.pkg === packageId);
-            return row ? { item: { ...row.record, _packageId: row.pkg } } : {};
+            return row ? { item: { _packageId: row.pkg, ...row.record } } : {};
         }),
         getMetaItems: vi.fn(async ({ type }: { type: string }) => ({
             items: type === 'object' ? OBJECTS : type === 'action' ? STANDALONE : type === 'flow' ? FLOWS : [],
@@ -309,6 +309,37 @@ describe('A9 reach: own package, and for a pair record its base app — nothing 
         const res = await h.call('close_from_billing', OTHER);
         expect(res.status).toBe(403);
         expect(ran(h)).toBe(0);
+    });
+});
+
+describe('the reviewer\'s n1 cases: top-level only, a foreign stamp, a confirmation that is not `true`', () => {
+    it('A8: a binding without `objectName` names a top-level action only, never an object\'s action of the same name', async () => {
+        const h = harness({ tools: [{ pkg: BASE, record: tool('close_top', { type: 'action', name: 'close_case' }) }] });
+        const res = await h.call('close_top', BASE);
+        expect(res.status).toBe(403);
+        expect(res.body.error.message).toContain("top-level 'close_case'");
+        expect(ran(h)).toBe(0);
+    });
+
+    it('G-c: a record read at one package but stamped with another opens nothing', async () => {
+        const reopen = { type: 'action', objectName: 'crm_case', name: 'reopen_case' };
+        const h = harness({ tools: [{ pkg: BASE, record: tool('foreign_stamp', reopen, { _packageId: OTHER }) }] });
+        const res = await h.call('foreign_stamp', BASE);
+        expect(res.status).toBe(403);
+        expect(res.body.error.message).toContain('stamped with another package');
+        expect(ran(h)).toBe(0);
+    });
+
+    it('a `confirm` that is not the boolean `true` confirms nothing, on the action path and the flow path', async () => {
+        const h = harness();
+        const onAction = await h.call('close_it_c', PAIR, { arguments: { note: 'n' }, confirm: 'true' as any });
+        expect(onAction.status).toBe(428);
+        expect(onAction.body.error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+        const onFlow = await h.call('followup_c', PAIR, { arguments: { note: 'n' }, confirm: 1 as any });
+        expect(onFlow.status).toBe(428);
+        expect(onFlow.body.error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+        expect(ran(h)).toBe(0);
+        expect(h.execute).not.toHaveBeenCalled();
     });
 });
 

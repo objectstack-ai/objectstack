@@ -5,7 +5,7 @@
 
 feat(runtime): the tool-record door runs a bound tool record through its target's own door (ADR-0109 A10)
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 `dispatchToolRecord(kernel, request)` is new in `@objectstack/runtime`. It resolves a tool record by the calling package and its name (ADR-0150: a name two packages hold is refused `409` naming both, never guessed), checks that the record's binding is in reach (the record's own package, and for a record in an app's `.custom` package that app too), maps the record's `input` (a constant, a `{ param }` from the call, or the current user; a declared parameter not named in `input` passes through by name, an undeclared argument is refused `400`), and forwards the call to the target's own door: an action through the action door's admission under the `ai` posture, a flow through the flow-start check and its trigger route. Every gate of those doors runs as before except one: the action's own `ai.exposed` is answered by the door, because the record is the exposure (A1).
