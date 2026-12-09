@@ -47,17 +47,12 @@
  *                     one. The leg asserts the refusal names both apps and the
  *                     decision and that nothing was written; its gate legs then
  *                     hold the project the refusal left to zero findings.
- *   os g permission   writes the stack's FIRST permission set, and a stack
- *                     that declares one has its navigation judged by
- *                     `nav-object-ungranted` (a stack with none is not): the
- *                     starter's entry lists an object the new set does not
- *                     grant. That finding is true, and it is the author's to
- *                     answer — the same generator grants the object when asked
- *                     to — so it is neither the scaffold's nor the template's,
- *                     and ⛔ not a ledger line. The leg pins that it fires on
- *                     the starter app's entries and nowhere else, then grants
- *                     each listed object with `os g permission`, as an author
- *                     would, before the three gates run.
+ *   os g permission   writes a set beside the starter's own. Since #40413 the
+ *                     starter ships permission sets (the Starter's member and
+ *                     staff sets) that grant every object its app lists, so
+ *                     `nav-object-ungranted` already judges the bare starter
+ *                     and finds nothing; the leg pins that the new set wakes
+ *                     it on none of the starter app's entries (#40549).
  *
  * Both expectations are read off the bare starter's own build, and each must
  * still hold there — so the PR that changes the starter turns this file red.
@@ -69,11 +64,14 @@
  * list view — `objectstack generate view OBJECT` writes one". `os g` edits no
  * app (#32153), so an object a leg generates is one no navigation entry opens,
  * and `object-unreachable-from-navigation` says so. That finding is true and
- * the author's to answer, exactly as `nav-object-ungranted` is above, so it is
- * ⛔ not a ledger line: every leg pins that it fires on objects the leg
- * generated and on none the starter declares, then answers it as the header
- * says — the entry the hint names goes into the app, and `os g view` for an
- * object that then reports `object-without-view` — before the three gates run.
+ * the author's to answer, so it is ⛔ not a ledger line: every leg pins that it
+ * fires on objects the leg generated and on none the starter declares, then
+ * answers it as the header says — the entry the hint names goes into the app,
+ * and `os g view` for an object that then reports `object-without-view` —
+ * before the three gates run. [#40549] The starter's permission sets make
+ * that new entry one no set grants, and `nav-object-ungranted` says so; it is
+ * the author's to answer too (`os g object` prints the grant to add), so the
+ * answer grants the object with `os g permission`, pinned the same way.
  *
  * One finding is the scaffold's own, and is carried, not answered:
  * `os g dashboard` writes `widgets: []` under a comment that says the
@@ -152,16 +150,27 @@ const STARTER_LATENT_FINDINGS: Record<string, string> = {};
  * [#35143] The advisory a generator's own output raises, by generator, with
  * the reason it is carried rather than answered. Each must fire in its leg at
  * every gate and nowhere else, or this file is red.
+ *
+ * [#40549] Located on the item the generator wrote: the barrel lists it after
+ * the starter's own items of that collection (the Starter ships its Overview
+ * dashboard), so its index is the bare starter's count, read off its build.
  */
-const SCAFFOLD_ADVISORIES: Record<string, { finding: string; reason: string }> = {
+const SCAFFOLD_ADVISORIES: Record<string, { rule: string; collection: string; key: string; reason: string }> = {
   dashboard: {
-    finding: 'dashboard-without-widgets@dashboards[0].widgets',
+    rule: 'dashboard-without-widgets',
+    collection: 'dashboards',
+    key: 'widgets',
     reason:
       'the scaffold writes an empty canvas under a comment naming the widget shape; a widget needs a dataset ' +
       'and measures only the author can choose, so the generator cannot fill it',
   },
 };
-const scaffoldAdvisory = (kind: string, finding: string) => SCAFFOLD_ADVISORIES[kind]?.finding === finding;
+/** `rule@path` of a generator's advisory, on the item it wrote after the bare starter's. */
+const advisoryFinding = (kind: string): string => {
+  const { rule, collection, key } = SCAFFOLD_ADVISORIES[kind];
+  return `${rule}@${collection}[${itemsOf(builtStack(legs[BARE].dir)[collection]).length}].${key}`;
+};
+const scaffoldAdvisory = (kind: string, finding: string) => kind in SCAFFOLD_ADVISORIES && advisoryFinding(kind) === finding;
 
 /**
  * [#32393] The generator the bare starter refuses: the starter ships the one
@@ -171,8 +180,10 @@ const REFUSED_ON_STARTER = 'app';
 
 /**
  * [#32393] The stack collection `nav-object-ungranted` judges an app's
- * navigation against. A leg whose generator writes into it gives the starter
- * its first permission set, and the rule wakes on the starter app's entries.
+ * navigation against. [#40549] The starter ships its own sets there (since
+ * #40413), granting every object its app lists; a leg whose generator writes
+ * into it adds a set beside them, and the rule wakes on none of the starter
+ * app's entries.
  */
 const NAV_ACCESS_COLLECTION = 'permissions';
 
@@ -294,7 +305,7 @@ interface Leg {
    */
   wake?: { run: Run; findings: string[] | null };
   /** [#35143] The objects the app-shell answer covered, by rule. */
-  shell: { unreachable: string[]; withoutView: string[]; steps: { args: string[]; run: Run }[] };
+  shell: { unreachable: string[]; withoutView: string[]; ungranted: string[]; steps: { args: string[]; run: Run }[] };
   gates: Record<Gate, { run: Run; findings: string[] | null }>;
 }
 
@@ -320,8 +331,8 @@ const LEG_NAMES = [BARE, ...GENERATOR_SCAFFOLD_TARGETS.map((t) => t.type)];
 let starterListed: { objectName: string; path: string }[] = [];
 
 /**
- * [#32393] The `os g permission` that grants an object the starter's app
- * lists, as an author answering `nav-object-ungranted` would run it.
+ * [#32393] The `os g permission` that grants an object an app lists, as an
+ * author answering `nav-object-ungranted` would run it.
  */
 const grantFor = (objectName: string) => [
   'g', 'permission', `${objectName.startsWith(`${NS}_`) ? objectName.slice(NS.length + 1) : objectName}_access`,
@@ -331,14 +342,22 @@ const grantFor = (objectName: string) => [
 /** The object a `object "NAME"` finding locates, from its `where`. */
 const objectOfWhere = (where: unknown) => /^object "([^"]+)"$/.exec(String(where))?.[1];
 
+/** The object a `nav-object-ungranted` finding names, from its message. */
+const objectOfNavMessage = (message: unknown) => /navigation exposes object "([^"]+)"/.exec(String(message))?.[1];
+
 /**
  * [#35143] Answer the app shell as the starter app's header tells the author
  * to: an entry in the app for every object no entry opens, then `os g view`
- * for every object that entry opened with no list view. Returns the objects
- * answered under each rule, read off `os validate --json`.
+ * for every object that entry opened with no list view. [#40549] Then, in a
+ * starter that ships permission sets (the Starter's member and staff sets,
+ * since #40413), an entry for a new object is one no set grants, and
+ * `nav-object-ungranted` says so: `os g object` prints the grant the author
+ * adds, and the author's answer here is the one {@link grantFor} runs, as for
+ * the starter's own entries. Returns the objects answered under each rule,
+ * read off `os validate --json`.
  */
-async function answerAppShell(dir: string, ns: string): Promise<{ unreachable: string[]; withoutView: string[]; steps: { args: string[]; run: Run }[] }> {
-  const read = async (rule: string) => {
+async function answerAppShell(dir: string, ns: string): Promise<{ unreachable: string[]; withoutView: string[]; ungranted: string[]; steps: { args: string[]; run: Run }[] }> {
+  const read = async (rule: string, objectOf: (f: AnyRec) => string | undefined = (f) => objectOfWhere(f.where)) => {
     const r = await os(['validate', '--json'], dir);
     let body: AnyRec = {};
     try {
@@ -349,7 +368,7 @@ async function answerAppShell(dir: string, ns: string): Promise<{ unreachable: s
     return [body.errors, body.warnings]
       .flatMap((l) => (Array.isArray(l) ? (l as AnyRec[]) : []))
       .filter((f) => f.rule === rule)
-      .map((f) => objectOfWhere(f.where))
+      .map(objectOf)
       .filter((n): n is string => !!n);
   };
   const unreachable = await read('object-unreachable-from-navigation');
@@ -368,7 +387,12 @@ async function answerAppShell(dir: string, ns: string): Promise<{ unreachable: s
     const args = ['g', 'view', n.startsWith(`${ns}_`) ? n.slice(ns.length + 1) : n];
     steps.push({ args, run: await os(args, dir) });
   }
-  return { unreachable, withoutView, steps };
+  const ungranted = await read('nav-object-ungranted', (f) => objectOfNavMessage(f.message));
+  for (const n of ungranted) {
+    const args = grantFor(n);
+    steps.push({ args, run: await os(args, dir) });
+  }
+  return { unreachable, withoutView, ungranted, steps };
 }
 
 beforeAll(async () => {
@@ -387,10 +411,6 @@ beforeAll(async () => {
     if (leg !== BARE && target(leg).stackKey === NAV_ACCESS_COLLECTION) {
       const r = await os(['validate', '--json'], dir);
       wake = { run: r, findings: findingsOf('validate', r.stdout) };
-      for (const { objectName } of starterListed) {
-        const args = grantFor(objectName);
-        steps.push({ args, run: await os(args, dir) });
-      }
     }
     const answered = await answerAppShell(dir, NS);
     const gates = {} as Leg['gates'];
@@ -400,7 +420,7 @@ beforeAll(async () => {
     }
     legs[leg] = {
       dir, steps, ...(wake ? { wake } : {}),
-      shell: { unreachable: answered.unreachable, withoutView: answered.withoutView, steps: answered.steps }, gates,
+      shell: { unreachable: answered.unreachable, withoutView: answered.withoutView, ungranted: answered.ungranted, steps: answered.steps }, gates,
     };
     if (leg === BARE) starterListed = navListedObjects(builtStack(dir));
   }
@@ -453,19 +473,29 @@ describe('[#32393] the starter\'s app, which `os g app` and `os g permission` me
       .toBe(readFileSync(join(legs[BARE].dir, 'src', 'apps', 'index.ts'), 'utf-8'));
   });
 
+  it('[#40549] the bare starter ships permission sets, and they grant read on every object its app lists', () => {
+    const stack = builtStack(legs[BARE].dir);
+    const sets = itemsOf(stack[NAV_ACCESS_COLLECTION]);
+    expect(sets.length, 'the starter ships no permission set: `nav-object-ungranted` is not judged on it').toBeGreaterThan(0);
+    const readable = new Set(
+      sets.flatMap((set) => Object.entries((set.objects ?? {}) as Record<string, AnyRec>)
+        .filter(([, grant]) => grant?.allowRead === true)
+        .map(([name]) => name)),
+    );
+    for (const { objectName } of starterListed) expect(readable, objectName).toContain(objectName);
+  });
+
   it.each(navAccessKinds)(
-    '`os g %s` gives the starter its first permission set: `nav-object-ungranted` wakes on the starter app\'s entries, nowhere else',
+    '`os g %s` adds a set beside the starter\'s own: `nav-object-ungranted` wakes on none of the starter app\'s entries',
     (kind) => {
       const { wake } = legs[kind];
-      expect(wake, `leg ${kind} ran no \`os validate\` before granting`).toBeDefined();
+      expect(wake, `leg ${kind} ran no \`os validate\` after its chain`).toBeDefined();
       expect(wake!.run.code, out(wake!.run)).toBe(0);
       expect(wake!.findings, `os validate --json printed no JSON:\n${out(wake!.run)}`).not.toBeNull();
       // [#35143] The object the leg generated is one no entry opens; it is
-      // answered after the grants, and pinned in the app-shell block below.
+      // answered in the app shell, and pinned in the block below.
       const woken = wake!.findings!.filter((f) => !f.startsWith('object-unreachable-from-navigation@'));
-      expect([...woken].sort()).toEqual(
-        starterListed.map(({ path }) => `nav-object-ungranted@${path}`).sort(),
-      );
+      expect(woken).toEqual([]);
     },
   );
 });
@@ -500,7 +530,7 @@ describe('[#35143] the app shell a scaffold leaves to its author, and the one ad
   const starterObjects = () => itemsOf(builtStack(legs[BARE].dir).objects).map((o) => String(o.name));
 
   it('the bare starter needs no answer: every object it declares is opened from navigation, with a view', () => {
-    expect(legs[BARE].shell).toMatchObject({ unreachable: [], withoutView: [], steps: [] });
+    expect(legs[BARE].shell).toMatchObject({ unreachable: [], withoutView: [], ungranted: [], steps: [] });
   });
 
   it('every `os g view` the answer ran exits 0', () => {
@@ -510,14 +540,17 @@ describe('[#35143] the app shell a scaffold leaves to its author, and the one ad
   });
 
   it('an object a leg generates is reported unreachable, and no object of the starter ever is', () => {
-    const answered = Object.entries(legs).flatMap(([, l]) => [...l.shell.unreachable, ...l.shell.withoutView]);
+    const answered = Object.entries(legs).flatMap(([, l]) => [...l.shell.unreachable, ...l.shell.withoutView, ...l.shell.ungranted]);
     expect(answered.length, 'no leg generated an object: the answer step is dead').toBeGreaterThan(0);
     for (const name of answered) expect(starterObjects()).not.toContain(name);
     expect(legs.object.shell.unreachable).toEqual([target('object').itemName(ITEM, NS)]);
+    // [#40549] The Starter ships permission sets, so the entry for the object
+    // is one no set grants until the author grants it.
+    expect(legs.object.shell.ungranted).toEqual([target('object').itemName(ITEM, NS)]);
   });
 
   it.each(Object.keys(SCAFFOLD_ADVISORIES))('`os g %s` carries its own advisory at every gate, and no other leg does', (kind) => {
-    const { finding } = SCAFFOLD_ADVISORIES[kind];
+    const finding = advisoryFinding(kind);
     for (const gate of GATES) expect(legs[kind].gates[gate].findings, gate).toContain(finding);
     for (const [leg, l] of Object.entries(legs)) {
       if (leg === kind) continue;
@@ -627,7 +660,9 @@ describe('[#32153] a fresh `os init` project: the new generator variants pass ev
     const { run: r, findings } = gates[gate];
     expect(r.code, out(r)).toBe(0);
     expect(findings, `os ${gate} --json printed no JSON:\n${out(r)}`).not.toBeNull();
-    expect(findings).toEqual([SCAFFOLD_ADVISORIES.dashboard.finding]);
+    // The `os init` app template ships no dashboard, so the scaffold's is the first.
+    const { rule, collection, key } = SCAFFOLD_ADVISORIES.dashboard;
+    expect(findings).toEqual([`${rule}@${collection}[0].${key}`]);
   });
 
   it('the object is written in the starter style, and its barrel line re-exports it by name', () => {
