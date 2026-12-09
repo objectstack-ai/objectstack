@@ -882,6 +882,7 @@ import {
   dependabotListCall,
   dependabotListPagePath,
 } from './dependabot.mjs';
+import { VERSION_PR_RUNS_EXECUTE_BATTERY, versionPrRunsAction, versionPrRunsExecuteBattery } from './version-pr-runs.mjs';
 import { EVENT_PATH_ENV, readEventPayload, refusalText, tokenRepositoriesOf, validatePayload } from './validate.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -2634,6 +2635,7 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
   const si = { sleep: ub.sleep, now: ub.now, ...(deps.subIssue ?? {}) };
   const ef = { sleep: ub.sleep, now: ub.now, ...(deps.enqueueFront ?? {}) };
   const dq = { sleep: ub.sleep, now: ub.now, ...(deps.dequeue ?? {}) };
+  const vr = { sleep: ub.sleep, now: ub.now, ...(deps.versionPrRuns ?? {}) };
 
   const judged = validatePayload(raw);
   if (!judged.ok) {
@@ -2711,6 +2713,19 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
       // The dequeue (header): its fences, its ONE audit comment, the mutation and the queue read back — one action.
       if (req.dequeue) {
         const out = await dequeueAction(req, { payload, api, t, ...dq });
+        rows.push({ action: i + 1, op: action.op, call: out.call, status: out.status, result: out.ok ? scrub(out.result, [token]) : `FAILED: ${scrub(out.why, [token])}` });
+        if (!out.ok) {
+          stoppedAt = { action: i + 1, op: action.op, why: scrub(out.why, [token]) };
+          log(`  ✗ action ${i + 1} ${action.op}: ${out.call} -> ${stoppedAt.why}`);
+          break;
+        }
+        log(`  ✓ action ${i + 1} ${action.op}: ${out.call} -> HTTP ${out.status} · ${rows[rows.length - 1].result}`);
+        continue;
+      }
+      // The Version Packages runs approval (header): `version-pr-runs.mjs`'s fences on the pull and each run, one POST
+      // per fenced run and the read-back — one action, on this file's paced transport.
+      if (req.versionPrRuns) {
+        const out = await versionPrRunsAction(req, { payload, call: (path, opts) => rest(api, path, opts, t), ...vr });
         rows.push({ action: i + 1, op: action.op, call: out.call, status: out.status, result: out.ok ? scrub(out.result, [token]) : `FAILED: ${scrub(out.why, [token])}` });
         if (!out.ok) {
           stoppedAt = { action: i + 1, op: action.op, why: scrub(out.why, [token]) };
@@ -2994,14 +3009,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "advisory_note: the relay's key judged against the committed half before any request; the advisory's GET and its fences, the open, the section judged again and the mask (sparing the note's own notice), a second GET immediately before ONE PATCH of { description } — the text read, byte for byte, the separator and the section — then that PATCH's answer and a GET after it read back byte for byte; a key, fence, open, section, race, cap, refusal or read-back failure each FAILED with no write or no second one, and no byte of the note, the description or the key on any line, row, summary, annotation, pace line or real process's output": 25,
   "advisory_rewrite: the note's key judged first; the advisory's GET and the rewrite's fences — a published or withdrawn advisory refused, triage, draft and closed landing; the open under the rewrite's own associated data, so a note's seal never opens as one; the text judged again and masked; a second GET immediately before ONE PATCH of exactly the fields sealed, byte for byte; the read-back of each field sent and of the one not sent; ONE notice whose keyed digest is of the text the advisory stores, read back by the seat's parser; and no byte of the new text or the old on any line, row, summary, annotation or pace line": 16,
   "advisory_severity: the advisory read first and its fences judged — a published or withdrawn advisory, another advisory, an unread one and one carrying a CVSS vector refused with nothing sent; triage, draft and closed landing on ONE PATCH of exactly { severity }; the read-back landing only on an answer storing the severity sent, still unpublished, and FAILED otherwise, never re-sent; a refusal naming its cause; the validator's gate before any request; and the marker on no channel and the severity word on no row, summary or annotation": 7,
+  [VERSION_PR_RUNS_EXECUTE_BATTERY.name]: VERSION_PR_RUNS_EXECUTE_BATTERY.cases,
 });
 // Raised 17 → 18 with the governed-review follow-up battery, 18 → 19 with the run_rerun_failed battery, 19 → 20 with the
 // hierarchy link battery, 20 → 21 with the advisory rows' battery, 21 → 22 with advisory_read's, 22 → 23 with the mailbox
 // branch delete's, 23 → 24 with the private-repository issue body's, 24 → 25 with advisory_list's, 25 → 26 with
 // pr_enqueue_front's, 26 → 27 with the cloud staging deploy's, 27 → 28 with advisory_note's: one battery, one row;
 // 28 → 30 with the jump's SIZE lift and pr_dequeue's; 30 → 31 with advisory_rewrite's; 31 → 32 with advisory_severity's;
-// 32 → 33 with dependabot_list's.
-const SELF_TEST_BATTERY_FLOOR = 33;
+// 32 → 33 with dependabot_list's; 33 → 34 with version_pr_runs_approve's (`version-pr-runs.mjs`).
+const SELF_TEST_BATTERY_FLOOR = 34;
 const SEVERITY_BATTERY = "advisory_severity: the advisory read first and its fences judged — a published or withdrawn advisory, another advisory, an unread one and one carrying a CVSS vector refused with nothing sent; triage, draft and closed landing on ONE PATCH of exactly { severity }; the read-back landing only on an answer storing the severity sent, still unpublished, and FAILED otherwise, never re-sent; a refusal naming its cause; the validator's gate before any request; and the marker on no channel and the severity word on no row, summary or annotation";
 const REWRITE_BATTERY = "advisory_rewrite: the note's key judged first; the advisory's GET and the rewrite's fences — a published or withdrawn advisory refused, triage, draft and closed landing; the open under the rewrite's own associated data, so a note's seal never opens as one; the text judged again and masked; a second GET immediately before ONE PATCH of exactly the fields sealed, byte for byte; the read-back of each field sent and of the one not sent; ONE notice whose keyed digest is of the text the advisory stores, read back by the seat's parser; and no byte of the new text or the old on any line, row, summary, annotation or pace line";
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -3889,6 +3905,9 @@ export async function selfTest() {
       const stringId = await run(base([{ op: 'run_rerun_failed', run_id: String(RUN) }]), happy);
       t('⛔ the validator is the executor\'s gate too: beside another action, or with run_id a string, refused with ZERO requests, exit 2', [[beside.exit, beside.seen.length], [stringId.exit, stringId.seen.length]], [[EXIT_REFUSED, 0], [EXIT_REFUSED, 0]]);
     }
+
+    // ── the Version Packages runs approval — `version-pr-runs.mjs`'s battery, on this file's harness ──────────
+    await versionPrRunsExecuteBattery({ t, battery, run, writes, base, allowed, EXIT_OK, EXIT_REFUSED, EXIT_ACTION_FAILED });
 
     // ── the front-of-queue enqueue ──────────────────────────────────────────
     battery("the pr_enqueue_front: the pull's own GET, its whole file list and its base's queue read immediately before ONE enqueuePullRequest mutation with jump true and the expected head — open, ready, its head, not Version Packages, no governed path, at most the human-merge line count, a queue read whole with no jumped entry; each fence refused with the mutation not sent; GraphQL errors FAILED naming the missing grant; the 200 confirmed only by reading the queue back with the pull jumped and nothing ahead; queued without the jump or behind another is FAILED, never re-sent; the queue read unpaced; no annotation");
