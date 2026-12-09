@@ -2,8 +2,8 @@
   "number": 40473,
   "kind": "issue",
   "title": "Default record page: each long-text field (markdown / richtext / html) gets its own right-side tab, first and open by default, instead of sitting in the narrow left column",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,20 +12,21 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-08T19:48:19Z",
-  "updated_at": "2026-12-09T02:20:28Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-09T07:08:00Z",
+  "closed_at": "2026-12-09T07:06:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 15,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40473",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer direct order** · Source: maintainer — the maintainer, 2026-12-09, in the desktop session of the owner walkthrough, after a mockup of the knowledge-article record page; choosing the platform-rule option, verbatim: 「A 平台规则（我倾向这个）」, then on the rule details below, verbatim: 「A 方案的规则细节，同意。」\nDedupe: `record page long text field tab` 12 open hits, `markdown field tab record page` 2, `record page body tab richtext` 2 — none on where a long-text field sits on the default record page.\n\nGrading: `area:ux` · Feature · evidence: measured on the walkthrough project (objectstack `3a894812e9` / 19.0.0-next.6) + code read at `origin/main`.\n\n## Problem\nOn the default (synthesized) record page every field sits in the left column's field groups. A knowledge article's `body` (`Field.markdown`, `packages/create-objectstack/src/templates/blank/src/objects/article.object.ts:47`) is therefore read in a ~240px column between 分类 and 状态, while the wide right-hand area holds only an empty 「动态」 tab. Mainstream knowledge products (Salesforce Knowledge, ServiceNow, Zendesk Guide) give the article body the main area and keep attributes at the side.\n\n## Asked — the rule (agreed as written)\n1. **Which fields**: fields of type `markdown`, `richtext` and `html` on the object. `textarea` is not one of them and stays in the left column.\n2. **Tabs**: each such field becomes its own right-side tab, labelled with the field's label, placed before the existing tabs (动态, related lists, approvals) in field-definition order; the first one is the tab open by default.\n3. **Field groups**: the field is drawn in its tab, not in the left column, even when the object lists it in a `fieldGroups` group (the article's `body` is in its `basic` group; the group keeps its other fields). *Correction to the wording first shown to the maintainer, which said a field placed in another group would not move — that would exclude the very case the rule was agreed for; flagged to the maintainer when filing.*\n4. **Empty value**: the tab is still shown, with an empty state and an 「添加{字段名}」 action that opens editing.\n5. **Editing**: the tab's 编辑 edits that one field in place; the full record form and the create form are unchanged.\n6. **Not affected**: a record page an author composed (an assigned page) is drawn as authored.\n7. **Design mode**: the new tabs take part in the record page's tab arrangement (`ui/packages/app-shell/src/views/RecordTabsConfig.tsx`, `relatedLists` with `RECORD_PAGE_BUILTIN_TABS` in `packages/spec/src/data/related-list-entry`) like the built-in tabs — an administrator can reorder them; how such an entry is named in `relatedLists` is the implementer's proposal.\n8. **Phone**: the same order — the long-text tab is first.\n9. Mockup owed in the PR: the knowledge-article record page at 1280 and 390 wide, empty and filled body.\n\n## Business reason\nLong content is what a person opens these records to read; a cramped column next to an empty wide tab is the first impression of every article, note or description-heavy object. Related, filed separately: the Markdown editor itself (visual / source editing) — that card is still being designed with the maintainer."

@@ -1,0 +1,31 @@
+{
+  "number": 40552,
+  "kind": "issue",
+  "title": "[Decision] Judge a saved tool record's binding at publish (ADR-0109 M2, publish half of #40471)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:spec",
+    "needs-user-decision",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-09T06:33:04Z",
+  "updated_at": "2026-12-09T07:13:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40552",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01TsNV8DuNPYng6Z3ngyswxk\n\n## 维护者速读\n\n- **要你定的**：环境里保存的工具记录（MCP / `/meta` 保存、以及 A9 定制层记录），发布时要不要判绑定是否指向真实目标。\n- **推荐 A′**：只在「写工具记录」这道门多读本包（定制包加基础应用）的动作和流程，复用 #40547 的同一条规则判发布；单开实现卡，排在文档改教工具记录和云端注册之前，作为 M2 收尾条件。工作量 M。\n- **场景**：客户在 `hotcrm.custom` 让 AI 建工具，把流程 `crm_case_escalation` 写成 `crm_case_escalate`。A′：保存当场拒绝并提示正确名字。B / C：回答可发布，AI 说「做完了」，几天后销售用助手时才 403。\n- **#40547 不等这张卡**：它照现状（只管 `os validate`）走完修复与合并。\n\n## The question\n\nPR #40547 refuses a tool record whose `binding` names an undeclared, out-of-reach, non-headless target, or leaves a required input unsourced, at `os validate` / build. A record saved in an environment (MCP `save_metadata_draft`, REST `/meta`, and every A9 pair record, which exists only there) is not judged: the MCP verdict answers `publishable: true` for a dead binding, and the shipped `objectstack-mcp-build` skill tells the agent that means the item is done.\n\nGoverning text: ADR-0109, the paragraph under the enforcement table (\"the same checks are owed at publish\"); AGENTS.md rule 12 (reject wrong metadata at authoring/publish); the recorded ruling on `validateAiToolReferences` in `packages/lint/src/reference-integrity-suite.ts`.\n\n## Options\n\n| | What | Cost | Work |\n|:--|:--|:--|:--|\n| **A′ (recommended)** | Tool writes only: read the written package's actions and flows (plus the base app's for a pair) as a side input, like `servedApps` on a translation write; register `validateAiToolRecords` for the `tool` write type; include pending `action` drafts in the batch closure; share the read with #40551's G-f listing. The earlier ruling is not reversed (it keeps governing `skill` writes). | Two more indexed `sys_metadata` reads, in the existing parallel batch, on tool writes only. | M |\n| B | Judge only object-bound action bindings at publish; stay silent on top-level action and flow bindings. | A verdict whose silence reads as clean exactly where records are necessary (flows have no `ai.exposed` shorthand). | S |\n| C | No publish half; the door's call-time refusal is the only judge; amend the ADR. | The first signal of a dead binding is an end user's failed request. | XS |\n\n## Four facets\n\n- **Real business need:** nobody is harmed today (no saved record runs until #40551 and cloud registration land; Studio cannot create tools, #40519; the skill says write no tool record). From the day M2 turns on, a pair record is saved in an environment by definition and `os validate` never sees it, so publish is the only author-time judge for the A9 case the maintainer ruled a basic need.\n- **Long-term soundness:** A′ keeps the merged ADR promise with one rule and two doors. B is a second dialect of the rule with a known hole. C retracts a promise merged one day earlier.\n- **Preventing AI mistakes:** the MCP contract is save → read verdict → repair. Under B/C the platform tells the agent a hallucinated target is done; under A′ the agent gets rule id, path and hint in the same turn.\n- **Startup focus:** not a new gate; it is the second door of a rule #40547 already ships. Two precedents for the scoped read exist (#32666 flows on object writes, #38649 served apps on translation writes), and #40551 already reads actions/flows on tool writes.\n\n## If A′: what the implementation card says\n\n1. Host read on tool writes only (registry-plus-stored fold), own package plus a pair's base app.\n2. Pending `action` drafts join the batch closure (flows are already there).\n3. Side input to the gate; `RuntimeStackContext` untouched.\n4. G-f's `toolRecordPublishOpenings` fed from the same input.\n5. Host cannot list ⇒ judge nothing and say so; pair base unreadable ⇒ warning, as the lint rule.\n6. Measure false positives on showcase and HotCRM bundles before it gates.\n7. Acceptance: the scenario record saved over MCP is refused with the prescription; the corrected record is clean and carries the G-f advisory; `os validate` gives the same two verdicts.\n\nBlocked-by for the implementation card: #40551 (the door and the G-f listing).\n\nAnalysed-by: independent Fable analysis, full text in the seat's project files (2026-12-09-publish-verdict-fable.md); code readings, nothing run.\nServed-tier: CONTRACT_REVIEW_TIER\nTier-evidence: declared — not transcript-verified\n\nParent: #38951"
+}

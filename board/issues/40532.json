@@ -1,0 +1,33 @@
+{
+  "number": 40532,
+  "kind": "pull_request",
+  "title": "fix(metadata): the platform's withdrawal leaves a row bound to a package by its column",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T02:22:54Z",
+  "updated_at": "2026-12-09T03:26:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40532",
+  "body": "Fixes #40450\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — no authorable key, value or type changes; the fix changes which stored rows a platform withdrawal deletes, which no skill teaches\n\n## 维护者速读\n\n- 用户能看到什么变化：平台撤回自带元数据时，不再误删已经归属某个软件包的配置行；管理员看到的软件包配置在平台升级或撤回后仍在。\n- 为什么做：平台自有记录的判定只认一个读法（软件包列为空且正文带平台标记），撤回删除此前只看正文，与恢复拒绝用的判定不一致。\n- 出错会怎样：受影响的是早期迁移留下的、列已绑定软件包但正文仍带平台标记的行；本改动只让这类行留下，不删任何东西，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`DatabaseLoader.delete(type, name, { platformOnly: true })` (the platform's withdrawal, `unregister(..., { origin: 'platform' })`) decided whether a stored row was the platform's own record by reading the mark off the stored body only. On a type outside the by-package set (a `view`, for example) a `sys_metadata` row whose `package_id` column names a package while its body still carries `_provenance: 'platform'` was therefore deleted, although it is that package's row. ADR-0150's 2026-11-24 note defines the platform's record as a package-less row whose body carries the mark; `isPlatformRecordRow` is the one reader of that fact and the restore refusal already asks it.\n\nThree reads now go through `isPlatformRecordRow`:\n\n- the non-slotted withdrawal branch: the behaviour change, pinned and ablated;\n- `taken`, the slotted withdrawal's per-row judgment, and\n- `platformRow`, the save's judgment whether a package's first row takes over the platform's row.\n\nThe last two are equivalent to the old read today. Both judge rows in a package-less slot only, the slot key is built from the column first (`storedRowPackageId`), and `platformOnly` never arrives with a `packageId` (`metadata-manager.ts`, the removal-scope parser). They move to the one reader so a later change to it cannot leave them on a second spelling. The ablation below shows that no test separates them.\n\nBrought over from `claude/issue-39769-wip@8c2b7cff94` (cherry-pick applied clean on `abe90c8174`). Comments and the `isPlatformRecordRow` docblock now name the two new askers.\n\nWho moves: nobody. No app, package or administrator changes anything. An environment that holds such a row keeps it after the platform's next withdrawal of that name, where before it lost it. A platform-written package-less row is withdrawn exactly as before (the CONTROL pin).\n\nRead first, by risk:\n\n1. `packages/metadata/src/loaders/database-loader.ts`, the non-slotted `delete` branch (`if (options?.platformOnly === true && !isPlatformRecordRow(existing)) return;`): the only behaviour change.\n2. Same file, `slottedSaveTarget`'s `platformRow`: reads the column now as well; see the equivalence argument above.\n3. `packages/metadata/src/loaders/database-loader.test.ts`, the new `[#40450, #37656 N2]` describe at the end of the file.\n\n## Tests\n\nEvery reading below was taken at `2bf6c53396`.\n\n<details><summary>Red on main, then green</summary>\n\n- Pin alone on `abe90c8174` (fix absent): `AssertionError: expected [] to deeply equal [ 'com.acme.crm' ]`, `Tests  1 failed | 1 passed | 520 skipped (522)`.\n- With the fix: `pnpm --filter @objectstack/metadata exec vitest run --maxWorkers=2 src/loaders/database-loader.test.ts src/package-slotted-store.test.ts src/metadata-manager-cluster.test.ts`: `Test Files  3 passed (3)`, `Tests  638 passed (638)`.\n- `pnpm --filter @objectstack/metadata test`: exit 0, `Test Files  88 passed (88)`, `Tests  3008 passed (3008)`.\n- `pnpm --filter @objectstack/metadata typecheck`: exit 0 (its tsconfig includes `src/**/*`, so the test file is compiled).\n\n</details>\n\n<details><summary>Ablation (scripts/ablation-replace.mjs; the suites import src, so no rebuild)</summary>\n\n- Non-slotted branch reverted to the body-only read (anchor x1 to x0, blob `4d2053bad4fb` to `cd0c984e6d5b`): `Tests  1 failed | 637 passed (638)`, the new pin, `expected [] to deeply equal [ 'com.acme.crm' ]`. Restored blob equals HEAD, `git diff HEAD` empty.\n- Slotted `taken` reverted to the body-only read (blob to `fbe5162e9e69`): `Tests  638 passed (638)`. This is the expected result: the read is equivalent there, as argued above. Restored blob equals HEAD.\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, 72 families)</summary>\n\n- `dispatch-gates --ran`: `72 derived famil(ies) accounted for — 71 run, 1 NOT-MEASURED (1 DERIVED from a recorded exit 3)`.\n- NOT MEASURED: `check:dual-build-cjs-loads`, reason: exit 3, its prerequisite (a full `pnpm build` of 90+ packages) is not met locally. CI runs it.\n- `check:query-options-erasure` and `check:type-check-debt` hit a 240 s per-command cap on the first pass. Rerun alone, both exit 0 (349 s and 89 s).\n- `check:lean-entry-closure` exited 3 until `@objectstack/objectql` was built, then exit 0.\n\n</details>\n\n## Acceptance notes\n\n- Whether rows of this shape exist in a live environment is not measured (as the card states). The shape is the one an adoption before #37604 left.\n- The memory loader's withdrawal still reads `isPlatformOrigin` off the item. That store has no package column, so there is no second fact to read there.\n\n## Verification\n\n`pnpm --filter @objectstack/metadata exec vitest run --maxWorkers=2 src/loaders/database-loader.test.ts -t '40450'`: expect 2 passed. Revert the one line named in Read-first item 1 and the first case fails with `expected [] to deeply equal [ 'com.acme.crm' ]`.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYnYaJbGisnUGwkNbBf\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYnYaJbGisnUGwkNbBf -->\n"
+}

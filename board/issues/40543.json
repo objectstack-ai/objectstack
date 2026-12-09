@@ -1,0 +1,35 @@
+{
+  "number": 40543,
+  "kind": "pull_request",
+  "title": "refactor(service-automation): move suspension state into SuspensionModule (#38905 item 5)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T05:22:56Z",
+  "updated_at": "2026-12-09T06:49:52Z",
+  "closed_at": "2026-12-09T06:44:13Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-09T06:44:13Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40543",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-justin\"} -->\n_Requested by **Justin** · [project thread](https://claude.ai/code/project/chan_01XbJKNqXnfaWXKXjRwr6PxY?thread=cmsg_01XbJKNqXnfaWXKXjRwr6PxY2u1NFMwoaCprxvknAPfcvh)_\n\nRefs #38905 (item 5)\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：自动化引擎内部，挂起与恢复流程运行所需的状态从引擎外壳搬进独立的挂起模块，对外行为前后一致。\n- 属于自动化引擎拆分工作的第五项，引擎外壳行数从 6559 降到 5192，只做转发。\n- 若有差错，碰到的是审批、等待事件等会暂停再恢复的流程；本改动可直接撤回，不涉及数据迁移。\n- 因改到 ADR-0162 的两处锚点，按规则属 Tier H：L1 后需 L2（规则面）和 os-zhuang 批准。\n\n## What changes\n\nThe engine's suspension and resume state now lives in one owner, `SuspensionModule` (`engine-suspension.ts`, renamed with `git mv` from `engine-resume-facet.ts`), per state map r3 cluster R2. The resume facet is retired.\n\n- **State moved off the engine**: `store` (and `slotKeyedRunStore`, moved from the dispatch side), `suspendedRuns`, `cacheOnlySuspensions`, `resuming`, `pendingAncestorFailures`, `consumedSuspensions`, `subflowParentStrands`, `restoring`, `advanceClaimDegradationWarned`. Each engine builds its own module.\n- **Bodies moved with it**: the 35 R2 methods of the map (setSuspendedRunStore … recordRunOf), including `resume`, `resolveResumeAuthority`, `walkSuspensionChain`, `bubbleToParent`, the consumed-suspension restore path and the listing calls.\n- **Statics**: `RESUME_AUTHORITY_WHEN_UNDECLARED`, `MAX_SUSPENSION_CHAIN_DEPTH` and `LINKED_RUN_PREFIXES` are module constants of R2.\n- **Owner method `SuspensionModule#rekeyFlow`**: the flow-slots move now calls it instead of writing `suspendedRuns` through the host.\n- **Engine is a facade**: public members are one-line delegations with unchanged signatures. Not-yet-extracted clusters (K, F1, F2, F3) are reached through getter thunks.\n- **Hosts retyped**: `RunResumeHost`, `LateBranchHost`, `ConsumedSuspensionRestoreHost` now type their R2 members off `SuspensionModule[...]`; the per-function splits of the map (warnAdvanceClaimDegraded, listSuspendedRuns, parkedRunsOf) follow.\n- **Ledgers**:\n  - `scripts/facade-delegation-registry.json`: the exception rows for `resolveResumeAuthority`, `walkSuspensionChain` and the constructor are retired; the `engine.ts` ceiling is re-measured to 5192 (from 6559).\n  - `docs/adr/0162-…closed-to-change.md` lines 205 and 749: `engine.ts#bubbleToParent` → `engine-suspension.ts#bubbleToParent`.\n  - `docs/qa/platform-checklist/areas/approvals.json` lines 853 and 907: `engine.ts#recordLog` → `engine-run.ts#recordLog` (moved in item 4; it had resolved only through a host-literal token this item deletes).\n  - Those four anchor repoints are the whole of surface amendment 7534811311.\n- **#40482 folded where this item touches**: the `consumed-suspension-restore.ts` host docblock, the `engine-extensions.ts` `@param` lines, and the dangling \"Each\" wraps in `subflow-guards.ts` and `flow-definitions.ts`.\n\n## Tests\n\n- New describe in `src/engine.test.ts`, \"#38905 item 5 — each engine owns its suspensions\" (3 tests): per-engine parked runs; per-engine store, constructed and attached; the advance-claim degradation warned once per engine.\n- `resume-authority-declaration.test.ts` binds the resolver off the module (13/13).\n- Ablations (`scripts/ablation-replace.mjs`, auto-restored):\n  - A1 delete the `rekeyFlow` set line → the flow-slots-per-package R3 test goes red (1 failed / 96 passed).\n  - A2 delete the constructor store wiring → the store and advance-claim tests go red.\n  - A3 neutralise the warned-flag setter → the advance-claim test goes red.\n  - A4 share `suspendedRuns` via `globalThis` → the isolation test goes red.\n- Package suite at the merge head `57601e5e8`: 310 files / 4754 tests pass; typecheck (src + test) passes.\n\n## Acceptance notes\n\n- **Base and merge state**: built on `809c0d5a6`; `origin/main` merged in with a merge commit after #40499 (the #40462 checksum fix, which also edits `engine-run.ts`) landed. overlap-check is clean.\n- **Tier H**: the ADR-0162 line edit and the >3000-line reading (rename detection does not pair the facet with the new file; real diff 40 files, +2385/−2417) make this Tier H: L1, then L2 on the rules face at the final head, then os-zhuang.\n- **Disclosed deviation: `engine-suspension.ts` is 1936 lines.** Splitting it by concern (resume path / consumed-suspension restore / listing) is card #40550.\n- **Disclosed deviation: constructor exception row retired now**, not in the last item: `check:facade-delegation-only` prescribed deleting it once the constructor became wiring only.\n- **Disclosed deviation: private `resumeInternal` stub stays on the engine**; the module reaches back through it because tests in service-automation and `plugin-approvals` (`subflow-hosted-approval-strand.test.ts`) monkey-patch `engine.resumeInternal`.\n- **Disclosed deviation: first commit subject** carries `[wip]`; the tree is green from the next commit on.\n- **Left on #40482**: `packages/spec` `flow.zod.ts`, `examples/app-todo`, dogfood prose, `initial-completion-history-throw.test.ts`, and the `dry-run.ts` / `engine-registration-facet.ts` docblocks.\n- **Noted, not filed**: prose in `plugin-approvals` (`approval-service.ts`, `run-liveness.ts`) and package CHANGELOGs still names `AutomationEngine.X` for members moved here (code spans, no gate).\n- Dev report: https://github.com/objectstack-ai/objectstack/issues/38905#issuecomment-7534528944\n\n## Verification\n\nRead first, by risk:\n1. `engine.ts` constructor: `new SuspensionModule(...)` argument list, the getter thunks and the `resumeInternal` reach-back.\n2. `engine-suspension.ts`: `resume` / `resumeInternal` path, `bubbleToParent`, `rekeyFlow`.\n3. `engine-flow-slots-facet.ts`: `moveFlowRecords` now calls `rekeyFlow` on R2.\n\nGates at `f47e89835`: 96 derived families, all exit 0 after the anchor repoints (`check:adr-symbol-anchors` re-run at `f0bd0ee52` and the merge head: all 4776 anchors resolve; `check-platform-checklist --changed-from origin/main`: 0 lost). At the merge head: `check-facade-delegation-only` 5192/5192 ✓.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYkrrqe7qMoRw7fjk92\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYkrrqe7qMoRw7fjk92 -->\n\n"
+}

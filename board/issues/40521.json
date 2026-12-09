@@ -2,8 +2,8 @@
   "number": 40521,
   "kind": "issue",
   "title": "Invite user: when the invitation mail fails to send, the toast still says it was sent and the invitation shows nothing wrong",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,21 @@
   },
   "labels": [
     "area:data",
-    "pm:queue",
     "priority:p1"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T01:14:40Z",
-  "updated_at": "2026-12-09T02:13:15Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-09T07:53:03Z",
+  "closed_at": "2026-12-09T07:51:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40521",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner walkthrough of new-customer onboarding, maintainer's order of 2026-12-09 「加载最新的前后端代码，重新测试云端的客户初始化注册使用流程」; hosted-shape local stack, objectstack `5c80f89120` = origin/main inside a cloud environment runtime, zh-CN).\nDedupe: `invitation email failed toast` 68 hits, `invitation mail delivery failure shown` 40 hits. Closest: #27797 (closed — with **no** mail transport the toast said \"sent\"; fixed by routing to Copy invite link), #40325 (closed — admit an already-registered invitee on a no-mail deployment), #40439 (open — user import on a no-mail deployment). This card is the other half: a transport **is** configured, the send is queued, and the asynchronous send then **fails**.\n\nGrading: area left for triage (identity · mail) · Bug · p2 candidate (left for triage) · reach: Console, every deployment where mail is configured but a send can fail (hosted platform relay down / over cap / suspended, a wrong SMTP password) · evidence: measured.\n\n## What happens\n\n1. Setup → 用户 → 「邀请用户」, email `wu.sales@songshan.test`, role 成员, confirm.\n2. Toast: 「已向 wu.sales@songshan.test 发送邀请」.\n3. `sys_email` newest row: subject 「顾松山 邀请您加入 松山五金机电商行」, `status: failed`, error `SERVICE_UNAVAILABLE: Internal server error`. (Here the cause was the control plane's platform-mail relay answering 503 \"the platform mail provider key is not set\" — a local-stack condition; the point is what the admin sees when any send fails.)\n4. Setup → 邀请: the invitation is 「待处理」. Its record page shows 邀请 ID, 邮箱, 角色, 状态, 邀请人, 过期时间 — nothing about delivery. 「复制邀请链接」 and 「直接加入组织」 are there, but nothing tells the admin they are now needed.\n\nThe inviter believes the mail went out; the invitee never gets it; the invitation silently expires two days later.\n\n## Expected\n\n- The invitation shows its mail's delivery state (sending / sent / failed, with the reason in plain words), and a failed send offers 「重新发送」 and 「复制邀请链接」 right there.\n- The toast does not claim delivery it has not seen: e.g. 「邀请已创建，邮件发送中」, or the failure surfaced where the admin looks next (invitation list badge, notification).\n\n## Acceptance\n\n- With a transport that fails the send, the invitation record and the 待处理 list both show the failure, and the record offers resend + copy link.\n- The success toast wording no longer asserts delivery before the send result is known.\n- A test covers the failed-send path (`sys_email.status = failed` → visible on the invitation)."

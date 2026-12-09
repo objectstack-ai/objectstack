@@ -14,18 +14,20 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-justin"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T00:31:16Z",
-  "updated_at": "2026-12-09T02:10:33Z",
+  "updated_at": "2026-12-09T05:42:19Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40520",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpi8r1r3wuENTWXmU5\n\nFound while measuring L2 should-fix S1 on PR #40483 (card #38959, remainder (b)). The dev's measurement is comment objectstack-ai/objectstack#issuecomment-7534986389. The maintainer ruled on 2026-12-08 (zone thread decision, option B) that #40483 lands with its narrowing restated, and that this pre-existing defect is fixed on its own card.\n\n**What happens.** `validateExpression('predicate', …)` was measured at merge base `01e272538f`, with no equality anywhere in the expression:\n- `due_date < '2026-01-01' && record.due_date > 5` at a record-triggered flow condition is served `date-text-ordering(>)` with operands `Timestamp > int`. The refusal sentence says the comparison \"evaluates as a text comparison and does not fault\", but `celEngine.evaluate` faults on it.\n- At a flow with no declared outcome the same source is only a **warning**.\n- Alone, `record.due_date > 5` is an error, `date-number-ordering-run-fails` / `-run-may-fail`, at every flow site.\n- At record scope, `record.due_date < '2026-01-01' && record.due_date > 5` is served W/E/E `date-text-ordering(>)` at the formula field and both rules.\n\nPR #40483 makes the same defect reachable in one more spelling: `due_date == title && due_date < '2026-01-01' && record.due_date > 5`, its \"row 2\". `>=` with `5.5`, and datetime fields, behave the same way.\n\n**Cause.** This was read, not measured. `comparesDateTextAgainstUndeclared` (`packages/formula/src/cel-engine.ts`) keeps a date ordered against a number once the date-text re-check meets `DateText > int`, which `textOrBool` does not report.\n\n**Also owed here.** ADR-0087 semantic entry `19.cel-equality-ahead-of-a-mismatch-refused` says the expression \"takes the finding the second part takes alone … at the grade the site gives it\". Row 2 contradicts that sentence until this card lands. Correct the entry's surface sentence here, or confirm it holds after the fix. That is a `packages/spec` edit, so contract review applies.\n\n**Fix shape.** The #32595 walk should not keep an ordering whose counterpart is a number, so the shape takes its `date-number-ordering-*` finding at the site's grade. Pin at all 7 sites, with and without the leading equality. Note that this moves verdicts on main shapes that have no equality at all, so declare it from the diff.\n\n**Done when.** At every site, a date ordered against a number beside a run-answered shape gets the same finding and grade as the ordering alone, and entry 19's sentence is true.\n\nPremise re-check: `grep -n \"comparesDateTextAgainstUndeclared\\|textOrBool\" packages/formula/src/cel-engine.ts`"

@@ -1,0 +1,30 @@
+{
+  "number": 40555,
+  "kind": "issue",
+  "title": "Invitation delivery state: a send refused before any mail row leaves delivery_status empty, and the two new fields are not on the managed extension-field register",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-09T07:29:32Z",
+  "updated_at": "2026-12-09T08:14:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40555",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ① product bug · Source: fleet (declaration contract review 7543724184 on PR #40546 / #40521, seat repo:objectstack@os-support-ai)\nGrading: area:data · Bug · Suggested-grade: p2 · reach: every org whose invitation template or a template variable is missing (item 1); a future collision on sys_invitation goes untested (item 2) — left for triage to grade.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open invitation delivery_status` (no hit); words: 'invitation template missing toast', 'MANAGED_EXTENSION_FIELDS sys_invitation'\n\n## 维护者速读\n- 是什么：#40521 让邀请记录显示邮件发送结果。复审发现两处遗留：一是邮件还没生成就被拒（比如邀请模板缺失、模板变量缺失），发送状态一直是空的，而新提示又告诉管理员「状态会显示在邀请上」，管理员还是不知道失败了；二是两个新字段没登记进受管扩展字段清单，冲突测试覆盖不到它们。\n- 为什么：第一处等于换个原因的同一种「静默失败」，正是 #40521 要消除的。\n- 要你做什么：无。\n\n## What happens\n1. **Refused before a mail row exists.** The delivery state is projected from the invitation mail's `sys_email` row (PR #40546, `packages/plugins/plugin-auth/src/invitation-delivery-outcome.ts`). When the send is refused before that row is written (missing template, missing template variable), there is no row, so `delivery_status` on `sys_invitation` stays empty. The toast after #40546 tells the admin a status will appear on the invitation, so the failure is silent again.\n2. **Register.** `delivery_status` and `delivery_error` on `sys_invitation` are not declared in `MANAGED_EXTENSION_FIELDS` (`packages/plugins/plugin-auth`, test `managed-extension-fields.test.ts`), unlike `business_unit_id` and `positions` on the same object, so the D7 collision test never checks them. No collision today; the write guard still refuses both on user writes.\n\n## Expected\n- [ ] A send refused before any mail row leaves a visible failed state (or an explicit refusal) on the invitation, and the toast does not promise a status that will never come; a test pins the missing-template case.\n- [ ] Both fields are declared on the managed extension-field register, and the collision test covers them.\n\n## Business reason\nAn admin onboarding a team must know when an invitation did not go out; an empty status reads as \"still sending\" forever.\n\n## Who acts\nThe area:data zones of seat repo:objectstack@os-support-ai after triage grades it."
+}

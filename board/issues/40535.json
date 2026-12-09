@@ -1,0 +1,36 @@
+{
+  "number": 40535,
+  "kind": "pull_request",
+  "title": "chore(changeset): move the zh-CN admin copy entry from ui/.changeset to the root .changeset",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T03:25:00Z",
+  "updated_at": "2026-12-09T04:19:55Z",
+  "closed_at": "2026-12-09T04:19:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-09T04:19:53Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40535",
+  "body": "Fixes #40414\n\n## 维护者速读\n- 用户无感:这是发版说明的位置修正,不改任何界面或行为。\n- 属于前端并入主仓后的发版说明收口:这条后台页面中文化的说明此前没进发版工具的读取范围,下次发版会漏掉。\n- 出错的代价很小:这是一次文件移动,不碰代码,随时可撤回。\n- 要你做什么:无。\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — a release-note file moved between directories; no skill, doc or authorable surface changes.\n\n## What changes\n\n`ui/.changeset/39710-zh-admin-copy.md` moves to `.changeset/39710-zh-admin-copy.md` (a `git mv`, 0 lines changed: the same three packages `@object-ui/app-shell`, `@object-ui/i18n`, `@object-ui/console`, the same `patch` bump, the same text). The root changesets config reads only the root `.changeset/`, so while the file sat under `ui/` its three notes could never reach a release. Ask 2 of the card (a guard refusing a newly added `ui/.changeset/*.md`) is not in this PR; the card leaves it to the maintainer.\n\n**Who moves.** The next release run is the only consumer: its `changeset version` reads the moved entry and writes the three notes into the CHANGELOGs of the three packages. Nobody else acts. A reviewer needs only to confirm the file is byte-identical across the rename.\n\n## Foreign changeset rule (stated plainly)\n\nThe move is neither a rename the rule recognises nor a DELIBERATE CORRECTION, because the rule never fires on it. `check-empty-changeset` (the \"foreign changeset rule\" in its header) refuses a `M` or `D` row on `.changeset/*.md`, that glob anchored at the repo root. This diff has exactly two rows: `A .changeset/39710-zh-admin-copy.md` (absent on the merge base, so this PR's own file) and `D ui/.changeset/39710-zh-admin-copy.md` (outside the glob). No root changeset present on the merge base is modified or deleted, so no declaration is owed and none is made.\n\n## Tests\n\nNo code changed, so no unit tests apply. Gate readings are on head `16afc78f20`, exit codes captured before any pipe, each listed in the `dispatch-gates --commands` set and reconciled with `--ran`.\n\n<details><summary>Gate readings</summary>\n\n- `node scripts/check-empty-changeset.mjs --base origin/main`: exit 0, \"1 declaring changeset(s) added\", \"No changeset from the merge base modified or deleted by this diff (#17712)\".\n- `node scripts/check-changeset-no-major.mjs --base origin/main`: exit 0.\n- `node scripts/check-adr-0087-registration.mjs --base origin/main`: exit 0.\n- `pnpm check:changeset-gate-self-tests`: exit 0.\n- Also run from the derived list, all exit 0: `check-closing-keyword-parity` (and `--self-test`), `check-comment-mask-corpus`, `snapshot-next --self-test`, `check-governed-queue-guard --self-test`, `release-pending-publish --self-test`, `release-rehearsal-clone --self-test`, `check:adr-anchors`, `check:closed-ceremony-text`, `check:driver-memory-census`, `check:gitlink-declared`, `check:nul-bytes`, `check:published-files`, `check:refd-timer-probe`, `check:registry-log-declared`, `check:rest-log-spy-declared`, `check:tier-file-adoption`, `check:undeclared-dep-imports`, `check:watch-hint-literal`.\n- `pnpm --dir ui exec vitest run scripts/`: exit 1 locally, 22 files / 56 tests failed, 150 files passed. NOT MEASURED as a verdict on this diff: the failing files load the spec package and built `dist/` outputs that this worktree has not built (for example `loadSpecSchemas`, `loadSpecOperators`, unresolved `packages/core` imports), and none references `.changeset`. CI owns this family.\n\n</details>\n\n## Acceptance notes\n\n- Premise checked against `origin/main` at `5e48ee7bf`: the file was on main under `ui/.changeset/`; `ui/.changeset/` has no `config.json`; the three packages are public, not ignored by the root config's `ignore`, and `@object-ui/i18n` / `@object-ui/console` sit in its `fixed` group (`@object-ui/app-shell` is `private: true` with `publishConfig.access: public`, and `privatePackages.version: true` makes the root config version it).\n- Still unreleased: the entry's text appears in no `CHANGELOG.md` and the file was never consumed. The version commit `2e3666d320` (19.0.0-next.6) came after the entry landed (`1224c5422f`) and shipped without it, since it read only the root directory.\n- Other entries under `ui/.changeset/` are not this card and stay put.\n\n## Verification\n\nTwo-minute check: `pnpm exec changeset status --since=origin/main` lists `@object-ui/app-shell`, `@object-ui/i18n` and `@object-ui/console` under patch, and with `--output=FILE` the single changeset reads `39710-zh-admin-copy` with those three packages at `patch`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYnYaJbGisnUGwkNbBf\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYnYaJbGisnUGwkNbBf -->\n"
+}

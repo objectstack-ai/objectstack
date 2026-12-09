@@ -1,0 +1,32 @@
+{
+  "number": 40542,
+  "kind": "issue",
+  "title": "CEL validate: a date ordered against a number validates clean at record scope (formula field, validation rules), though the run faults",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-09T04:44:59Z",
+  "updated_at": "2026-12-09T04:47:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40542",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpi8r1r3wuENTWXmU5\n\nFound by the dev on PR #40541 (card #40520), in os-dev report objectstack-ai/objectstack#issuecomment-7540218877, open question 1. It was left out of that PR on purpose: the zone recommends option A on the maintainer's decision card, and the ruling is pending.\n\n**What happens.** Measured at base `89c571b39` and at PR #40541 head `03cc15f6`. `record.due_date > 5` validates clean through `validateExpression('predicate')` at three sites: a formula field, a fail-closed validation rule and an advisory rule. Yet `celEngine.evaluate` faults on it on every row. A formula reads null, and a fail-closed rule refuses the write. PR #39585 scoped `date-number-ordering-*` to flow conditions only.\n\nNext to a run-answered shape the result changes. `record.due_date < '2026-01-01' && record.due_date > 5` is served W/E/E `date-text-ordering`, and that message says the comparison \"does not fault\".\n\n**Fix shape.** Extend the date-number-ordering verdict to record scope, at the grade each site gives a run fault. The message for the beside-a-shape form then becomes true. This needs a contract decision first: whether record scope gets new codes or arms (an error-code ledger change), and ADR-0087 entry work for the verdict move on a published accept set. Run `check-prior-rulings.mjs --card` against the #39585 / #39099 scope ruling before dispatching.\n\n**Done when.** At every record-scope site, a date ordered against a number takes a run-fault finding, alone and beside any other shape, and no record-scope message says such a comparison does not fault.\n\nPremise re-check: `grep -n \"date-number-ordering\" packages/formula/src/cel-engine.ts packages/formula/src/validate.ts`"
+}

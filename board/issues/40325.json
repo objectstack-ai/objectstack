@@ -18,7 +18,7 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-08T05:22:17Z",
-  "updated_at": "2026-12-09T00:07:02Z",
+  "updated_at": "2026-12-09T06:02:55Z",
   "closed_at": "2026-12-08T23:33:32Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -26,7 +26,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 14,
+  "comments": 15,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40325",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer direct order** · Source: maintainer — the maintainer, 2026-12-08, in the desktop session that ran the owner daily-operations walkthrough, on the seven held design items and their analysis, verbatim: 「其他同意」 (F14 and F21 held back for re-assessment).\nDedupe: `invitation unverified add member` 53 hits — none open (only seat posts); #39045 closed (pre-submit warning in the invite dialog) and #27797 / #27843 closed (post-submit toast) are the neighbours this builds on.\n\nGrading: `area:identity` · Feature · p2 · evidence: measured on the walkthrough; Add Member findability in single-org Setup not yet measured (step 1 below).\n\n## Problem\nWalkthrough: owner daily operations on a project made by `npm create objectstack` (blank template) from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite, no mail transport configured.\nAccepting an invitation requires a verified email (ruled, #34257 / #34272). With no mail transport the invitee who already registered from the link is stuck on the verify page, and the administrator has nothing to press: the user's detail shows 「邮箱已验证：否」, no action helps, and creating the user again under the same email collides. The invite dialog's hint points at 「创建用户」, but only before the invitee has registered.\n\n## Asked (keeps the verification rule)\n1. **Measure first:** whether a single-org owner can find today's **Add Member** (platform admin only, attaches an existing account) from Setup. Report before building.\n2. On a pending-invitation row whose email already has an unverified account, a platform administrator gets 「直接加入组织」, which runs the existing add-member path and consumes the invitation.\n3. With `features.emailDelivery` false, the invite dialog's primary action becomes 「改为创建账号」 and opens Create User with the email filled.\n4. mockup owed: the row action and the dialog state are shown to the maintainer in this thread before code.\n\n## Not done\nNo \"mark email verified\" for administrators (it would be the setting the rule says does not exist).\n\n## Business reason\nInviting the first employees happens in a company's first week, once per employee; today on a no-mail deployment it needs a database edit. Reader: `platform-objects/identity` plus the Setup users/invitations UI."

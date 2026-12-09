@@ -1,0 +1,30 @@
+{
+  "number": 40554,
+  "kind": "issue",
+  "title": "Knowledge splitter: a heading ending in an escaped `#` (`## C \\#`) gets heading path `C \\`",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-09T06:48:20Z",
+  "updated_at": "2026-12-09T07:14:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40554",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ① product bug · Source: fleet (declaration contract review 7542865857 on PR #40518, seat repo:objectstack@os-support-ai; first noted in the #40474 spike as \"noted, not filed\")\nGrading: area:ai · Bug · Suggested-grade: p3 · reach: knowledge sources indexing markdown fields whose headings end in a literal `#` — left for triage to grade.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open splitter heading escaped` (no hit); words: 'heading path backslash', 'closing sequence escaped hash'\n\n## 维护者速读\n- 是什么：知识库切分 Markdown 时，标题末尾如果是转义的 `#`（比如 `## C \\#`，即标题文字是「C #」），切出来的标题路径会变成 `C \\`，少了 `#` 还多了反斜杠。\n- 为什么现在提：#40518 给 Markdown 字段加了可视编辑器，用户在可视模式里输入标题「C #」，存下来就是 `## C \\#`，这个老问题因此更容易碰到。\n- 要你做什么：无。\n\n## What happens\n`packages/services/service-knowledge/src/split/splitter.ts` reads ATX headings for the `markdown` strategy. Per the review, for the line `## C \\#` it strips the trailing `#` as a closing sequence, leaving `C \\` as the heading path. CommonMark reads `\\#` as a literal `#` that is not a closing sequence, so the heading text is `C #`. (Reported by the review from the code; not reproduced at runtime here.)\n\n## Expected\n- [ ] A heading whose last `#` is backslash-escaped keeps it: the line `## C \\#` gives heading path `C #`, and a pinned split test covers it.\n- [ ] Other backslash escapes in heading text resolve the CommonMark way in the heading path, or the card says why not.\n\n## Business reason\nEach passage begins with its heading path, so a wrong path is what a retrieval answer cites and what search ranks on.\n\n## Who acts\nWhichever lane triage routes area:ai service-knowledge work to."
+}

@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T15:26:55Z",
-  "updated_at": "2026-12-09T01:36:56Z",
+  "updated_at": "2026-12-09T03:02:38Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40450",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnYaJbGisnUGwkNbBf\n\nSource: #37656 item N2, measured positive by the package sweep dev (report 7511851941 on #39769) and listed for filing by the L1 of PR #40375. #37656's triage says a positive N2 splits out to its own card.\nFiling gate: ① a defect the work surfaced (wrong data: a customer-bound row deleted).\n\n## What happens\n- `DatabaseLoader.delete(type, name, { platformOnly: true })` (`packages/metadata/src/loaders/database-loader.ts`) judges \"platform row\" by the body's platform mark, not by the row's `package_id` column.\n- A `sys_metadata` row whose `package_id` column is `com.acme.crm` but whose body still carries `_provenance: 'platform'` (the shape a pre-#37604 adoption left) is deleted by the platform's withdrawal.\n- Pin, red on main: `expected [] to deeply equal [ 'com.acme.crm' ]`. Whether such rows exist in a live environment is not measured.\n\n## Expected\nThe withdrawal judges the row with the one reader the platform record uses (`isPlatformRecordRow`), so a row bound to a package by its column is never withdrawn as a platform row. `platformRow`, `taken` and the non-slotted delete branch read through it.\n\n## Work already done\nFix and pin are on `claude/issue-39769-wip` at `8c2b7cff94` (3 files incl. a changeset; 638 tests across database-loader, package-slotted-store and metadata-manager-cluster pass). Resume-from: `claude/issue-39769-wip@8c2b7cff94`. Delete that branch once this lands.\n\nDedupe words: platformOnly withdrawal; isPlatformRecordRow; body-only platform mark; database-loader delete\nRequest: triage (first-touch audit)."

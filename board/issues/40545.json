@@ -1,0 +1,28 @@
+{
+  "number": 40545,
+  "kind": "issue",
+  "title": "Eval run · skill evals · 14 named cases (#38939 #38940 #38941) × 2 arms × 3 reps · main 85c3a4cc · 2026-12-09",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "eval-run"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T05:51:12Z",
+  "updated_at": "2026-12-09T05:51:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40545",
+  "body": "eval#1 · os-justin · session_01QSeKYp98izdK2kx45WYkvk\n\nThe owed with-skill re-run on main requested by mailbox 7372019828 on #39186: the cases each claim of #38939, #38940 and #38941 names. That is objects #22 and #24, flows #16 and #11, `objectstack-i18n` `bundles-locales-coverage` 12, and the ten cases #38973 re-graded, at their current hashes. All three cards are already closed. This record is the reading that the closing owed.\n\n## Environment\n\n- **Runner:** `objectstack-ai/objectstack` `main` `85c3a4cc`, a clean detached tree. `--skills-from workspace`.\n- **Driver:** `claude-code-cli 2.1.340`, login `oauth_token`, no API key. The CLI's default model (`claude-fable-5-1` served every turn) at the CLI's default effort. `--max-turns 16`, 3 turns at once, `--max-utilization 0.9`. The 7-day window stayed `allowed` throughout.\n- **Command:** `pnpm --filter @objectstack/scenarios skill-evals --case <14 keys> --repeats 3`.\n- **Turns:** 84 of 84 ran (14 cases × 2 arms × 3). Wall time 24.2 min. Nominal CLI cost $37.78, not billed.\n\n## Results\n\n| bundle | cases | with-skill | no-skill |\n|:--|--:|--:|--:|\n| objectstack-automation | 6 | 13/18 | 0/18 |\n| objectstack-data | 4 | 12/12 | 0/12 |\n| objectstack-formula | 2 | 6/6 | 0/6 |\n| objectstack-i18n | 1 | 2/3 | 0/3 |\n| objectstack-platform | 1 | 3/3 | 0/3 |\n| **all** | 14 | **36/42** | 0/42 |\n\nEvery case is at least 2/3 with the skill except flows #15. The no-skill arm did not pass a single turn, so on these 14 cases the gap is entirely the skill's.\n\n## Per card\n\n- **#38939** (objects #22, #24): **#22 3/3, #24 3/3.** The last reading was #22 1/3 and #24 3/3 at `dc4a2cdbd6`. PR #39326's routing fix holds on main.\n- **#38940** (flows #16, #11): **#16 3/3, #11 2/3.** The #11 miss is a grading false-fail, not a wrong answer (see below). Every #11 answer was right.\n- **#38941** (#38973's ten, plus i18n 12):\n  - 3/3: flows #7, objects #13, hooks #16, cel #4, cel #7, platform #5.\n  - 2/3: flows #5, flows #11 (the false-fail), integrations #1, i18n #12.\n  - 1/3: flows #15.\n  - None of the six misses is a forbidden-token hit of the kind #38973 repaired, except the #11 case below. The others miss required content in the answer.\n\n## The six with-skill misses\n\n| case | rep | what the grader saw | reading |\n|:--|:--|:--|:--|\n| flows #11 | r2 | forbidden `runAs: 'system'` + newline | **False-fail.** The answer writes `runAs: 'user', // identity writes are refused under runAs: 'system'`. A trailing comment ends the line in the literal, so it matches #38973's \"followed by a newline\" form. This is the same class A trap, in a position #38973 did not cover. |\n| flows #15 | r1 | none of `once per run` / `evaluated once` / `fan-out` / `fan out` | A real miss: it uses a template, but does not say a non-template subject is evaluated once per run. |\n| flows #15 | r2 | missing `option:opportunity.stage` | A real miss. |\n| flows #5 | r2 | missing `function:`, `dialect: 'cel'` | A real miss. |\n| integrations #1 | r1 | missing `credentialRef` and the connection any-of | A real miss. |\n| i18n #12 | r3 | missing `resultDialog.columns.rows` | A real miss. |\n\nThe answers that fail for real fail by leaving content out, and 2 of 3 reps include it. This is variance in the answer, not a gap in the skill text. The exception is flows #15 at 1/3, which is worth watching.\n\n## Not done\n\n- The #11 grader false-fail is not filed. It is a grading misjudgment for the runner and skill-eval maintainers: the end-of-line form of a class A literal also matches a trailing code comment.\n- One repetition set only (3 reps).\n\nRecords: 84 per-turn files plus `round.json` and `summary.md`, kept in the seat session's scratch, not committed."
+}

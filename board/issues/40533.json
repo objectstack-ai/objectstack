@@ -1,0 +1,36 @@
+{
+  "number": 40533,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): admit confirm says joining leaves the address's verification state unchanged",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T02:47:15Z",
+  "updated_at": "2026-12-09T07:16:04Z",
+  "closed_at": "2026-12-09T07:16:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-09T07:16:01Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40533",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBJfNDvQgyKyhDe1jrXX4zyj)_\n\nRefs #40325\nRuling-ref: 7535417613 — 维护者于 2026-12-09T00:06Z 在席位决策卡上选择：**改成「不会改动邮箱验证状态」**。裁定：弹窗句改为对谁都成立的说法 「加入后，对方邮箱的验证状态不会改变」（各语言包同步）。行为不变，只改文字。\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 平台管理员在「邀请」记录上点「直接加入组织」时，确认弹窗里原来写「对方的邮箱仍为未验证」，现在改成「加入后，对方邮箱的验证状态不会改变」；其余文字和按钮行为都不变。\n- 这是对「没有邮件也能把受邀人加进组织」那项补救功能的文字修正：原句对已经验证过邮箱的受邀人是错的。\n- 只改了提示文字，出错最多是某个语言的句子读着别扭，不影响加人；可直接撤回。\n- 无。\n\n## What changes\n\nThe confirmation of the `sys_invitation` row action `admit_invitation` (「直接加入组织」 / Add to Organization Directly) said the invitee's address stays unverified. That is only true for an invitee who never verified; an already-verified invitee is told something false. Per the ruling above, the sentence now says joining does not change the address's verification state, which holds for everyone the action is offered to.\n\n- Source: `packages/platform-objects/src/identity/sys-invitation.object.ts`, the third sentence of `confirmText`: \"Joining does not change their address's verification state; they get in after signing in again.\"\n- Every locale bundle that carries this `confirmText` changes the value only (`en` mirrors the source; `zh-CN`, `zh-Hant`, `ja-JP`, `ko`, `es-ES`, `fr`, `de`, `pt-BR`, `ru`, `ar` re-translated by hand). zh-CN reads exactly 「加入后，对方邮箱的验证状态不会改变；重新登录后即可进入组织。」.\n- No key added or removed, no other string touched, the action's behaviour unchanged. The generated source-hash tables carry no entry for these leaves (they are hand-translated, not source copies), so nothing there moves.\n- Changeset: `.changeset/40325-admit-confirm-copy.md`, `@objectstack/platform-objects` patch.\n\nFiles to read first (by risk): `zh-CN.objects.generated.ts` (the ruled text), `sys-invitation.object.ts` (the source the `en` bundle is regenerated from), `ja-JP.objects.generated.ts`.\n\n## Tests\n\nHead `cd16cca31f` (after one merge of `origin/main`, which touched only `ui/` and one unrelated changeset).\n\n<details><summary>check:i18n — bundles in sync with the source</summary>\n\n```\nplatform-objects               in sync (32 bundle(s))\ncheck-i18n-bundles: OK (10 package(s) — all bundles in sync, no undeclared authoring keys).\n```\n</details>\n\n<details><summary>platform-objects typecheck + tests</summary>\n\n```\npnpm --filter @objectstack/platform-objects typecheck   -> exit 0\npnpm --filter @objectstack/platform-objects test\n Test Files  142 passed (142)\n      Tests  2567 passed (2567)\n```\nNo test pinned the old sentence (repo-wide grep for the old wording in every locale: only the bundles and the source).\n</details>\n\n<details><summary>Derived gate families (dispatch-gates --commands, 64)</summary>\n\n63 of 64 run locally, exit 0 (including `check:i18n-stale-fill`, `check:keyed-text-bounds`, `check:nul-bytes`, `check:doc-authoring`, the changeset gates). `check:dual-build-cjs-loads` exit 3 PREREQUISITE NOT MET (needs a full `pnpm build`): NOT MEASURED locally, left to CI.\n</details>\n\n## Acceptance notes\n\n- The already-landed changeset for the admit door (`.changeset/40325-admit-invitation-door.md`) says \"The address stays unverified\". It describes the door, which never marks an address verified, and is not part of the ruled dialog text; left untouched here.\n- Observed while taking the screenshot, not filed (observation only): with the confirm open, the header's 「直接加入组织」 button shows a spinner; the record title 「Invitation for …」 is English under zh-CN.\n\n## Verification\n\nTwo minutes: open Setup, 邀请, any pending invitation as a platform administrator (zh-CN), click 「直接加入组织」. Expect the dialog's fourth sentence to read 「加入后，对方邮箱的验证状态不会改变；重新登录后即可进入组织。」.\n\n## Screenshots\n\nzh-CN, light theme, 1280 wide, showcase app with a pending invitation, Console from this branch's source:\n\n![admit confirm dialog, zh-CN](https://github.com/objectstack-ai/objectstack/blob/82a6094e649a79edacc81b628d494968efc43cd4/admit-confirm-zh-CN-light-1280.png?raw=true)\n\nScratch branch: `claude/issue-40325-copy-screens` (screenshot only, never to be merged).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzfzdcuceMW619uMaVT\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzfzdcuceMW619uMaVT)_\n"
+}

@@ -2,8 +2,8 @@
   "number": 40405,
   "kind": "issue",
   "title": "docs(releases/v19): list the fifteen 19.0.0-next.6 breaking changes on the release page, with FROM → TO",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,24 @@
   "labels": [
     "area:package",
     "domain:docs",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-justin"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T11:18:00Z",
-  "updated_at": "2026-12-08T13:03:14Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-09T04:19:37Z",
+  "closed_at": "2026-12-09T04:19:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40405",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ② release obligation (North Star package ④: every release has release notes, and a breaking change has a migration guide) · Source: triage, release aftercare on the precedent of #39797 (next.5). Before merging the release PR the maintainer asked 「39794 测试正在运行，建议发next 版本吗」; triage's answer listed this card and the HotCRM upgrade as owed after publish, and the maintainer answered 「我合并了」 and then approved the publish.\nGrade: area:package · Task · p1 · as #39797 landed: the HotCRM upgrade card reads this page first, and every consumer on `next` meets these refusals on the next install.\nDedupe: `repo:objectstack-ai/objectstack \"next.6\" in:title is:issue` (none open).\n\n## 维护者速读\n- 是什么：把 19.0.0-next.6 带的 15 条破坏性变更写进 v19 发布说明页，每条写清「以前怎么写 → 现在怎么写」和修法。\n- 为什么：next.6 已发布到 npm，发布说明页目前只写到 next.5；HotCRM 升级要先读这一页。\n- 要你做什么：无。\n\n## Why\n- npm `next` = `19.0.0-next.6`, version commit `2e3666d320` (PR #39794).\n- `content/docs/releases/v19/index.mdx` is current through next.5. None of the changes below is on it.\n- 230 changesets shipped in next.6; these 15 (14 PRs) are titled with `!`:\n\n- #39789 — fix(plugin-sharing)!: SharingServicePlugin has no `enforce` option\n- #39839 — fix(automation)!: a child flow started from a subflow or map step admits the acting user against the child's requiredPermissions\n- #39850 — fix(plugin-security)!: a kernel that composes SecurityPlugin boots only with an enforcing record-sharing service\n- #39858 — fix(plugin-detail)!: a record page's body table totals a currency column only when the parent rolls it up with sum\n- #39870 — fix(automation)!: a flow run counts as a system start at a sub-flow step only with the system mark\n- #39899 — fix(plugin-security)!: an app-authored elevation on behalf of a delegator is bounded by the delegator's organization reach as well as the caller's\n- #39931 — fix(cli,plugin-dev)!: a stack that mounts AuthPlugin refuses to boot when its security plugin fails to load\n- #39952 — fix(automation)!: a flow run an OAuth-delegated agent starts at a launch door runs as that delegation\n- #39994 — fix(automation)!: a decision a delegated agent makes moves the run to a segment bounded as that delegation\n- #39994 — fix(runtime)!: a delegated agent resumes only a run that carries its own delegation\n- #40034 — fix(approvals)!: a continuation a delegated agent asks for runs as that delegation, or is refused\n- #40052 — fix(automation)!: a child run ended through a delegation wakes its parent bounded as that delegation\n- #40223 — fix(approvals)!: an agent never moves another person's run\n- #40283 — fix(objectql)!: a disabled package's picklist extension values leave the served list, and a write of one to a bound field is refused\n- #40286 — fix(lint)!: a display rule (`uiReadonlyWhen`, `settledWhen`, a field group's `visibleWhen`, a line-grid column's `readonlyWhen` / `requiredWhen`) or a field rule's `parent.FIELD` that compar\n\n## The work\n1. Add each change under the page's 需手动处理 heading (`#action-required`) in the page's own shape: date, PR link, FROM → TO, one-line fix. Most are narrowing changes for stacks with delegated agents, sub-flows and security composition; say who is affected (a stack that composes SecurityPlugin, an app with delegated agents, a picklist extension in a package that can be disabled).\n2. Add the next.6 line to the per-prerelease status list (it ends at next.5).\n3. Check whether any also belongs under 自动迁移 (`#migrated-for-you`) or has an upgrade notice.\n4. Re-check the list against `git diff -M --name-status 2e3666d320^ 2e3666d320 -- .changeset` (the moved-to-`pre/` files are the ones that shipped).\n\n## Done when\n- [ ] The page lists all fifteen with FROM → TO, and the next.6 status line is present.\n- [ ] The HotCRM next.6 upgrade card links here."

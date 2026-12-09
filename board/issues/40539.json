@@ -1,0 +1,31 @@
+{
+  "number": 40539,
+  "kind": "issue",
+  "title": "ADR-0046 §6.7 authoring note still says a package scope leaves out only a doc stamped with another package",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-09T04:02:18Z",
+  "updated_at": "2026-12-09T04:14:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40539",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpY47UcZwoVs6SDq5T\n\nFollow-up from PR #40419 (card #38977, ruling 7511624561 \"A, widened\"). L2 records 7519738523 and 7538916782 carry it as nit N2.\n\n## What is wrong\n\nADR-0046 §6.7's authoring note says that a package-scoped book leaves out only a doc stamped with another package. Under ruling 7511624561, a package-scoped book prefers its own package's doc of a name over a package-less one, in `byName` and in derived membership. A scoped pin also looks up own scope first, then package-less, then any. The note no longer states the rule that `resolveBookTree` (`packages/spec/src/system/book.zod.ts`) and the console port (`ui/apps/console/src/pages/book-nav.ts`) implement.\n\n## Fix\n\nA one-clause amendment to the §6.7 authoring note naming the own-package preference, citing ruling 7511624561. This is governed text (`docs/adr/**`, Tier H): L2 on the rules face, then os-zhuang.\n\nBlocked-by: #40419\n\nThe amendment describes behaviour that PR lands.\n\nRe-check: `grep -n \"another package\" docs/adr/0046*.md`.\n\nFile surface: `docs/adr/0046-*.md` (§6.7 only)"
+}
