@@ -86,9 +86,10 @@
  * The shapes are the charter's (`lanes/director.md`: the ruling comment opens `Ruling: …`, the body gains
  * `Ruled: COMMENT_ID …`). Measured on the live board, 2026-12-08: the ten cards that left the box in 24 hours each
  * carried a ruling comment, and all ten opened another way (`Ruled: A — …`, `Ruling · STAMP`, `Maintainer
- * ruling …`), which this reader, the half-state patrol and the hourly decisions list all read as no record. ⛔ No
- * second, looser recogniser is added here: one that cleared those shapes would disagree with every other reader
- * of the same card. The round line lists them and prints `ROUND_RECORD_SHAPE`, the shape to re-post in.
+ * ruling …`). The shared reader now reads those seat shapes too (`RULING_COMMENT_SHAPES` in
+ * `check-half-states.mjs`), and this file takes them from it. ⛔ No second recogniser is added here: one that
+ * disagreed with the shared list would disagree with every other reader of the same card. The round line lists a
+ * card whose ruling opens in no listed shape and prints `ROUND_RECORD_SHAPE`, the shape to re-post in.
  *
  * ## Exit codes — capture them BEFORE any pipe
  *
@@ -680,7 +681,7 @@ export async function roundMisses({ get, repo, sinceMs }) {
 
 /** What `--round` prints under a non-empty list: the shape a record is read in (header: a ruling record). */
 export const ROUND_RECORD_SHAPE =
-  'A ruling record is a comment whose first content line opens `Ruling:` (lanes/director.md), or a body line `Ruled: COMMENT_ID …`. ' +
+  'A ruling record is a comment whose first content line opens in a ruling shape (`RULING_COMMENT_SHAPES` in check-half-states.mjs; the charter spelling is `Ruling:`, lanes/director.md), or a body line `Ruled: COMMENT_ID …`. ' +
   'A ruling written in any other shape is read by no patrol, so its card is listed here until the record is re-posted in that shape.';
 
 /** The line the round record carries: zero, or the list. Pure. */
@@ -1147,8 +1148,8 @@ export async function selfTest() {
     const signed = (id, at, text) => ({ id, created_at: at, user: { login: 'objectstack-fleet[bot]', type: 'Bot' }, body: `${SEAT_LINE}\n\n${text}` });
     const heldBy = await round(boardOf({ issues: { 40245: child(['pm:dispatched'], { state: 'closed' }), 40244: topic() }, threads: { 40244: [signed(1, '2026-12-08T01:00:00Z', 'Decision analysis posted.')] }, extra: { ...events([]), ...pullsPage([mergedPull]) } }));
     t('⭐ the knock names the seat that signed the card\'s thread, never the relay account that made the move', [heldBy.misses.map((m) => m.who), threadHolder({ body: `${SEAT_LINE}\n\nA card.` }, []), threadHolder({ body: 'A card.' }, [])], [['repo:objectstack@os-example'], 'repo:objectstack@os-example', null]);
-    const offShape = await round(boardOf({ issues: { 40245: child(['pm:dispatched'], { state: 'closed' }), 40244: topic() }, threads: { 40244: [signed(2, '2026-12-08T02:00:00Z', 'Ruled: A — build the card as written.')] }, extra: { ...events([]), ...pullsPage([mergedPull]) } }));
-    t('⛔ a ruling comment that opens another way than the charter shape is still listed (no looser reader here), and the shape to re-post in is printed', [offShape.misses.map((m) => m.card), ['`Ruling:`', '`Ruled: COMMENT_ID …`'].filter((x) => !ROUND_RECORD_SHAPE.includes(x))], [[40244], []]);
+    const offShape = await round(boardOf({ issues: { 40245: child(['pm:dispatched'], { state: 'closed' }), 40244: topic() }, threads: { 40244: [signed(2, '2026-12-08T02:00:00Z', 'Answered: A — build the card as written.')] }, extra: { ...events([]), ...pullsPage([mergedPull]) } }));
+    t('⛔ a ruling comment that opens in no shape of the shared list is still listed (no looser reader here), and the shape to re-post in is printed', [offShape.misses.map((m) => m.card), ['`Ruling:`', '`Ruled: COMMENT_ID …`'].filter((x) => !ROUND_RECORD_SHAPE.includes(x))], [[40244], []]);
     const recorded = await round(boardOf({ issues: { 40245: child(), 40244: topic() }, threads: { 40244: [RULING_COMMENT] }, extra: { ...events([]), ...pullsPage([mergedPull]) } }));
     t('…and is not once the ruling is recorded on that card', renderRoundLine(recorded), 'decisions without a record: 0');
     const unlabeled = { event: 'unlabeled', label: { name: 'needs-user-decision' }, created_at: '2026-12-08T05:00:00Z', actor: { login: 'os-example' }, issue: { number: 50 } };
