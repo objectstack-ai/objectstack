@@ -8146,5 +8146,63 @@ describe('ApproverResolver — the service\'s one resolver module', () => {
       await svc.openNodeRequest(open([{ type: 'department', value: 'bu1' }], 'opp_failed'), CTX);
       expect(failed.map((args) => args.slice(0, 2))).toEqual([['department', 'bu1']]);
     });
+
+    it('expandApprovers and resolveApproverSpec are the module\'s: the service carries neither, and the slate the module expands is the one a request opens on', async () => {
+      const { svc, resolver } = build();
+      expect((svc as any).expandApprovers).toBeUndefined();
+      expect((svc as any).resolveApproverSpec).toBeUndefined();
+      const real = await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['u1']);
+      (resolver as any).expandApprovers = async () => ['zed'];
+      const planted = await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['zed']);
+    });
+
+    it('resolveApproverSpec: a spec the module resolves is the slate, asked from the module\'s own expandApprovers', async () => {
+      const { svc, resolver } = build();
+      const pos = (recordId: string) => open([{ type: 'position', value: 'cfo' }, { type: 'user', value: 'u1' }], recordId);
+      const real = await svc.openNodeRequest(pos('opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['position:cfo', 'u1']);
+      const asked: string[] = [];
+      (resolver as any).resolveApproverSpec = async (a: any) => { asked.push(String(a.type)); return a.type === 'position' ? ['erin'] : []; };
+      const planted = await svc.openNodeRequest(pos('opp_planted'), CTX) as any;
+      expect(asked).toEqual(['position', 'user']);
+      expect(planted.pending_approvers).toEqual(['erin']);
+    });
+
+    it('every slate a request opens on is expanded by the one module: the declared approvers, the fallback, the administrators', async () => {
+      const { svc, resolver, holders } = build();
+      const real = (resolver as any).expandApprovers.bind(resolver);
+      const asked: string[][] = [];
+      (resolver as any).expandApprovers = (step: any, ...rest: unknown[]) => {
+        asked.push(step.approvers.map((a: any) => `${a.type}:${a.value}`));
+        return real(step, ...rest);
+      };
+      const nobody = [{ type: 'position', value: 'nobody_holds_this' }];
+      const fallback = await svc.openNodeRequest({
+        ...open(nobody, 'opp_fallback'),
+        config: { ...open(nobody).config, onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'user', value: 'u_backstop' }] },
+      } as any, CTX) as any;
+      expect(fallback.pending_approvers).toEqual(['u_backstop']);
+      expect(asked).toEqual([['position:nobody_holds_this'], ['user:u_backstop']]);
+      asked.length = 0;
+      (holders as any).organizationAdministrators = async () => ({ ids: ['u2'] });
+      const rescued = await svc.openNodeRequest({ ...open(nobody, 'opp_rescued'), organizationId: 't1' }, CTX) as any;
+      expect(rescued.pending_approvers).toEqual(['u2']);
+      expect(asked).toEqual([['position:nobody_holds_this'], ['user:u2']]);
+    });
+  });
+
+  it('a slate resolved without an instant is judged at the service\'s clock, asked when the module resolves', async () => {
+    const { svc, resolver } = build({ clock: { now: () => new Date(NOW) } });
+    expect((resolver as any).clock()).toBe((svc as any).clock);
+    const seen: number[] = [];
+    (resolver as any).lookupActiveDelegation = async (_id: string, now: number) => { seen.push(now); return null; };
+    expect(await resolver.expandApprovers({ approvers: [{ type: 'user', value: 'u1' }] })).toEqual(['u1']);
+    (svc as any).clock = { now: () => new Date(NOW + 60_000) };
+    await resolver.expandApprovers({ approvers: [{ type: 'user', value: 'u1' }] });
+    // An instant the caller hands in is the one judged, as before.
+    await resolver.expandApprovers({ approvers: [{ type: 'user', value: 'u1' }] }, undefined, null, { now: 7 });
+    expect(seen).toEqual([NOW, NOW + 60_000, 7]);
   });
 });

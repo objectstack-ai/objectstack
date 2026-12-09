@@ -86,6 +86,8 @@ const EQUIVALENCE_MODULE = 'approver-address.ts';
 const SERVICE = 'approval-service.ts';
 /** The module `ApprovalService` asks who the caller is (the acting path and the slot test live there). */
 const ACTORS = 'approval-service/approval-actors.ts';
+/** The module `ApprovalService` asks who an approver slot resolves to (the empty-lookup fallback writer lives there). */
+const RESOLVER = 'approval-service/approver-resolver.ts';
 
 /**
  * Every reader of the equivalence, and what it reads (an `approver-address.ts`
@@ -257,7 +259,7 @@ type TemplateRole = 'slot-writer' | 'not-a-slot';
  * text>`. A slot writer's type must be one no flow can spell `role`.
  */
 const TYPE_VALUE_TEMPLATES: Readonly<Record<string, { role: TemplateRole; why: string }>> = {
-  'approval-service.ts · resolveApproverSpec · `${type}:${a.value}`': {
+  'approval-service/approver-resolver.ts · resolveApproverSpec · `${type}:${a.value}`': {
     role: 'slot-writer',
     why: 'the empty-lookup fallback; `type` is canonicalApproverType(a.type), so the deprecated `role` type writes '
       + '`org_membership_level:<v>` (ADR-0090 D3)',
@@ -267,7 +269,7 @@ const TYPE_VALUE_TEMPLATES: Readonly<Record<string, { role: TemplateRole; why: s
     why: 'an expression approver\'s empty expansion; `resolveAs` is one of department / position / team here — any '
       + 'other value threw VALIDATION_FAILED above',
   },
-  'approval-service.ts · expandApprovers · `${groupKey}:${entry.subGroup}`': {
+  'approval-service/approver-resolver.ts · expandApprovers · `${groupKey}:${entry.subGroup}`': {
     role: 'not-a-slot',
     why: 'a per_group group key (#3266), never written to a slate',
   },
@@ -537,8 +539,8 @@ describe('approver-address — the readers of the equivalence, and no comparison
       + 'interpolate the canonicalApproverType(...) result instead',
     ).toEqual([]);
     // The fallback writer's `type` IS the canonical type, by name.
-    const service = parse(join(HERE, SERVICE));
-    expect(method(service, 'resolveApproverSpec').getText(service))
+    const resolver = parse(join(HERE, RESOLVER));
+    expect(method(resolver, 'resolveApproverSpec', RESOLVER).getText(resolver))
       .toMatch(/const type = canonicalApproverType\(String\(a\.type\)\);[\s\S]*return \[`\$\{type\}:\$\{a\.value\}`\];/);
   });
 
