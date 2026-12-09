@@ -241,6 +241,12 @@
  *     422 as a no-op, before it calls the action landed — so a `success` run
  *     IS that confirmation; the seat reads the new head with one
  *     `GET /repos/{repo}/pulls/{n}` after, and this file reads nothing back;
+ *   - `version_pr_runs_approve` carries no body and names no workflow; it is
+ *     judged HERE before anything is sent, a dry run included — the pull's
+ *     own GET and its head's runs, by `version-pr-runs.mjs`'s fences, the
+ *     ones the executor judges again — and confirmed INSIDE the run: every
+ *     approved run read back off `action_required`. A refusal here is usage
+ *     (2), an unread pull or listing a prerequisite (3), nothing sent;
  *   - `run_rerun_failed` carries no body, names no workflow and is
  *     confirmed INSIDE the run too: the executor judges the five fences on
  *     the run and its pull's current head before its POST, and lands the
@@ -662,6 +668,7 @@ import {
   sealAdvisoryNote,
 } from './ops.mjs';
 import { EVENT_PATH_ENV, refusalText, validatePayload } from './validate.mjs';
+import { VERSION_PR_RUNS_OP, VERSION_PR_RUNS_SEAT_BATTERY, versionPrRunsSeatBattery, versionPrRunsSeatRows } from './version-pr-runs.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_API = 'https://api.github.com';
@@ -2811,13 +2818,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "dependabot_list at the seat: derived from the table into the sealed-read path, so its key pair is made here and a key from the file refused, with no byte read-back, said where the read-back is decided; the real executor's ten notice parts read back, reassembled and opened under the listing's own associated data — never the advisory listing's — byte for byte on the padded plaintext; what does not open is UNVERIFIED (6) with nothing printed; --reveal alone prints it, its pad trimmed, never on stderr or --json": 8,
   "advisory_note at the seat: the note read from the file note_file names, composed under the seat's signature line and this door's own stamp, judged, then sealed HERE with a one-time digest key to the relay's committed half under the stroke's request id — the payload carrying the seal alone; a seal from the file, a file inside any git repository, and a missing, unreadable or unjudged one refused and a null committed half a prerequisite, all before anything is sent; the run's ONE notice confirmed against the byte count and keyed digest only this process holds, anything else UNVERIFIED, exit 6 — and no byte of the note on any line the seat prints": 23,
   "advisory_rewrite at the seat: the summary and/or description read from the files summary_file and description_file name, each placed outside every git repository by the note's own check, spelled as one JSON object with no signature or stamp and judged — an empty description refused — then sealed HERE through the note's path with a one-time digest key under the rewrite's own associated data, the payload carrying the seal alone; the real executor's ONE notice confirmed against that digest, a mismatch UNVERIFIED, exit 6 — and no byte of either text on any line the seat prints": 12,
+  [VERSION_PR_RUNS_SEAT_BATTERY.name]: VERSION_PR_RUNS_SEAT_BATTERY.cases,
 });
 // Raised 21 → 22 with the run_rerun_failed seat battery, 22 → 23 with the signature battery, 23 → 24 with the
 // hierarchy link seat battery, 24 → 25 with the pull request body battery, 25 → 26 with the advisory rows' seat
 // battery, 26 → 27 with advisory_read's seat battery, 27 → 28 with the retired lane aliases battery, 29 → 30 with
 // advisory_list's seat battery, 30 → 31 with advisory_note's seat battery, 32 → 33 with the record tier's seat
-// battery: one battery, one row; 33 → 34 with advisory_rewrite's seat battery; 34 → 35 with dependabot_list's.
-const SELF_TEST_BATTERY_FLOOR = 35;
+// battery: one battery, one row; 33 → 34 with advisory_rewrite's seat battery; 34 → 35 with dependabot_list's;
+// 35 → 36 with version_pr_runs_approve's (`version-pr-runs.mjs`).
+const SELF_TEST_BATTERY_FLOOR = 36;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const REWRITE_SEAT_BATTERY = "advisory_rewrite at the seat: the summary and/or description read from the files summary_file and description_file name, each placed outside every git repository by the note's own check, spelled as one JSON object with no signature or stamp and judged — an empty description refused — then sealed HERE through the note's path with a one-time digest key under the rewrite's own associated data, the payload carrying the seal alone; the real executor's ONE notice confirmed against that digest, a mismatch UNVERIFIED, exit 6 — and no byte of either text on any line the seat prints";
 
@@ -3633,6 +3642,9 @@ export async function selfTest() {
       const fenced = await drive({ runs: () => [RUN('completed', 'failure')] }, { stroke: packed.payload });
       t('⛔ a run that failed — the relay refused at a fence, or the re-run did not read back — is exit 5 after ONE dispatch, never re-sent and never a direct write', [fenced.state, exitForResult(fenced), fenced.seen.filter((s) => s.call === DISPATCH).length, fenced.seen.filter((s) => s.call !== DISPATCH && !s.call.startsWith('GET ')).length], ['failure', EXIT_PLATFORM_REFUSAL, 1, 0]);
     }
+
+    // ── the Version Packages runs approval at the seat — `version-pr-runs.mjs`'s battery ──
+    await versionPrRunsSeatBattery({ t, battery, main, packRequest, writeFileSync, join, dir, TOKEN, SESSION, SESSION_ENV, EXIT_OK, EXIT_USAGE, EXIT_PREREQUISITE });
 
     // ── the advisory rows at the seat ───────────────────────────────────────
     battery("the advisory rows at the seat: a report, a draft, an advisory's collaborators, its versions and its state each pack as ONE action in a stroke of its own and travel in ONE dispatch; beside another action, with a malformed id, package or versions entry, a state the relay names no move to or a key that carries content, refused before anything is sent and never echoing a value; the report and the draft create content but carry no body, so nothing is read back — by construction, said where the read-back is decided — and each one's id comes back as an advisory annotation the seat reads and hands on, as does a publish's; the id rows that never publish read nothing back; a run that failed is exit 5 after ONE dispatch, never re-sent");
@@ -5370,15 +5382,19 @@ export async function main(argv, deps = {}) {
   const candidates = pullRequestBodyCandidates(actions);
   const labelReads = kindRule.reads;
   const guardRows = stateGuardRows(actions);
+  // The Version Packages runs approval (`version-pr-runs.mjs`): judged on the pull and its head's runs before anything is sent.
+  const approvals = actions.filter((a) => a?.op === VERSION_PR_RUNS_OP);
   const cardReads = new Map();
   const readToken = env.GITHUB_TOKEN ?? env.GH_TOKEN ?? '';
-  if (candidates.length > 0 || labelReads.length > 0 || guardRows.length > 0) {
+  if (candidates.length > 0 || labelReads.length > 0 || guardRows.length > 0 || approvals.length > 0) {
     if (!readToken) {
       const needs = candidates.length > 0
         ? `action ${candidates[0].action} (issue_patch)'s body is signed by its trailer, which passes only on a pull request`
         : labelReads.length > 0
           ? `action ${labelReads[0].action} (labels_add) adds a label the kind rule allows on only one kind`
-          : `the stroke takes a pm state off card ${guardRows[0].issue} or parks it, which the stateless write judges on the card`;
+          : guardRows.length > 0
+            ? `the stroke takes a pm state off card ${guardRows[0].issue} or parks it, which the stateless write judges on the card`
+            : `the stroke releases pull #${approvals[0].pull}'s held runs, which are judged on the pull and its head's runs`;
       console.error(`fleet-write/dispatch: PREREQUISITE NOT MET — ${needs}, and with no GITHUB_TOKEN / GH_TOKEN in the environment the target cannot be read. Nothing was sent.`);
       return EXIT_PREREQUISITE;
     }
@@ -5420,6 +5436,15 @@ export async function main(argv, deps = {}) {
       if (r.verdict === 'pass') console.error(`fleet-write/dispatch: ${opts.repo}#${r.issue} — the stroke leaves it with a state and no holder on a parked state.`);
       else console.error(`fleet-write/dispatch: ${r.verdict === 'unread' ? 'PREREQUISITE NOT MET' : 'REFUSED'} — ${opts.repo}#${r.issue}: ${r.refusal}`);
     }
+    if (judged.some((r) => r.verdict !== 'pass')) {
+      console.error('fleet-write/dispatch: nothing was sent.');
+      return judged.some((r) => r.verdict === 'refused') ? EXIT_USAGE : EXIT_PREREQUISITE;
+    }
+  }
+  if (approvals.length > 0) {
+    const api = deps.read?.api ?? DEFAULT_API;
+    const judged = await versionPrRunsSeatRows(actions, { repo: opts.repo, read: (path) => rest(api, path, {}, { fetch: deps.read?.fetch, token: readToken }) });
+    for (const r of judged) console.error(`fleet-write/dispatch: ${r.verdict === 'pass' ? '' : r.verdict === 'unread' ? 'PREREQUISITE NOT MET — ' : 'REFUSED — '}action ${r.action} (${VERSION_PR_RUNS_OP}): ${r.line}`);
     if (judged.some((r) => r.verdict !== 'pass')) {
       console.error('fleet-write/dispatch: nothing was sent.');
       return judged.some((r) => r.verdict === 'refused') ? EXIT_USAGE : EXIT_PREREQUISITE;
