@@ -158,7 +158,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Invite someone by email address. They join this organization with the chosen role when they accept the invitation.",
         successMessage: "Invitation sent to {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation sent to {{ result.email }}",
+          sent: "Invitation created for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
         notices: {
@@ -732,7 +732,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Invite someone by email address. They join this organization with the chosen role when they accept the invitation.",
         successMessage: "Invitation sent to {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation sent to {{ result.email }}",
+          sent: "Invitation created for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
         notices: {
@@ -844,7 +844,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Invite someone by email address. They join this organization with the chosen role when they accept the invitation.",
         successMessage: "Invitation sent to {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation sent to {{ result.email }}",
+          sent: "Invitation created for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
         notices: {
@@ -957,6 +957,20 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Team",
         help: "Optional team to assign upon acceptance"
       },
+      delivery_status: {
+        label: "Email Delivery",
+        help: "What became of the invitation email: Sending until the mail server answers, then Sent, or Failed. When it failed, resend the invitation, or copy its invite link and share it another way.",
+        options: {
+          sending: "Sending",
+          sent: "Sent",
+          failed: "Failed",
+          not_sent: "Not sent (mail is not configured)"
+        }
+      },
+      delivery_error: {
+        label: "Why the Email Failed",
+        help: "The mail server's reason the invitation email could not be sent. Empty unless Email Delivery reads Failed."
+      },
       business_unit_id: {
         label: "Placement Business Unit",
         help: "Business unit the invitee is placed under on acceptance. Must lie inside the issuer's delegated subtree. A business unit that a pending invitation places into cannot be deleted until the invitation is canceled or moved to another unit; accepted, declined, canceled and expired invitations do not block it."
@@ -1002,7 +1016,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Invite someone by email address. They join this organization with the chosen role when they accept the invitation.",
         successMessage: "Invitation sent to {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation sent to {{ result.email }}",
+          sent: "Invitation created for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
         notices: {
@@ -1035,7 +1049,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Resend the invitation to {{ record.email }}? The expiry date starts over, and an invitation that has already expired is replaced by a new one.",
         successMessage: "Invitation resent",
         outcomeMessages: {
-          sent: "Invitation resent to {{ result.email }}",
+          sent: "Invitation renewed for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.",
           link_only: "Invitation renewed for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
         notices: {

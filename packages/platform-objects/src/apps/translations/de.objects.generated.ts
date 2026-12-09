@@ -158,7 +158,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         description: "Laden Sie jemanden per E-Mail-Adresse ein. Die Person tritt dieser Organisation mit der gewählten Rolle bei, sobald sie die Einladung annimmt.",
         successMessage: "Einladung an {{ result.email }} gesendet",
         outcomeMessages: {
-          sent: "Einladung an {{ result.email }} gesendet",
+          sent: "Einladung für {{ result.email }} erstellt. Die E-Mail wird gesendet; ihr Zustellstatus wird bei der Einladung angezeigt.",
           link_only: "Einladung für {{ result.email }} erstellt. Auf diesem Server ist kein E-Mail-Versand konfiguriert, daher wurde keine E-Mail gesendet. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
         },
         notices: {
@@ -732,7 +732,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         description: "Laden Sie jemanden per E-Mail-Adresse ein. Die Person tritt dieser Organisation mit der gewählten Rolle bei, sobald sie die Einladung annimmt.",
         successMessage: "Einladung an {{ result.email }} gesendet",
         outcomeMessages: {
-          sent: "Einladung an {{ result.email }} gesendet",
+          sent: "Einladung für {{ result.email }} erstellt. Die E-Mail wird gesendet; ihr Zustellstatus wird bei der Einladung angezeigt.",
           link_only: "Einladung für {{ result.email }} erstellt. Auf diesem Server ist kein E-Mail-Versand konfiguriert, daher wurde keine E-Mail gesendet. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
         },
         notices: {
@@ -844,7 +844,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         description: "Laden Sie jemanden per E-Mail-Adresse ein. Die Person tritt dieser Organisation mit der gewählten Rolle bei, sobald sie die Einladung annimmt.",
         successMessage: "Einladung an {{ result.email }} gesendet",
         outcomeMessages: {
-          sent: "Einladung an {{ result.email }} gesendet",
+          sent: "Einladung für {{ result.email }} erstellt. Die E-Mail wird gesendet; ihr Zustellstatus wird bei der Einladung angezeigt.",
           link_only: "Einladung für {{ result.email }} erstellt. Auf diesem Server ist kein E-Mail-Versand konfiguriert, daher wurde keine E-Mail gesendet. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
         },
         notices: {
@@ -957,6 +957,20 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Team",
         help: "Optionales Team, das bei Annahme zugewiesen wird"
       },
+      delivery_status: {
+        label: "E-Mail-Zustellung",
+        help: "Was aus der Einladungs-E-Mail wurde: „Wird gesendet“, bis der Mailserver antwortet, danach „Gesendet“ oder „Fehlgeschlagen“. Ist sie fehlgeschlagen, senden Sie die Einladung erneut oder kopieren Sie den Einladungslink und teilen Sie ihn auf anderem Weg.",
+        options: {
+          sending: "Wird gesendet",
+          sent: "Gesendet",
+          failed: "Fehlgeschlagen",
+          not_sent: "Nicht gesendet (E-Mail nicht eingerichtet)"
+        }
+      },
+      delivery_error: {
+        label: "Grund für den Fehlschlag",
+        help: "Der Grund des Mailservers, warum die Einladungs-E-Mail nicht gesendet werden konnte. Leer, außer „E-Mail-Zustellung“ zeigt „Fehlgeschlagen“."
+      },
       business_unit_id: {
         label: "Geschäftseinheit für die Zuordnung",
         help: "Geschäftseinheit, der die eingeladene Person bei Annahme zugeordnet wird. Muss im delegierten Teilbaum des Ausstellers liegen."
@@ -1002,7 +1016,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         description: "Laden Sie jemanden per E-Mail-Adresse ein. Die Person tritt dieser Organisation mit der gewählten Rolle bei, sobald sie die Einladung annimmt.",
         successMessage: "Einladung an {{ result.email }} gesendet",
         outcomeMessages: {
-          sent: "Einladung an {{ result.email }} gesendet",
+          sent: "Einladung für {{ result.email }} erstellt. Die E-Mail wird gesendet; ihr Zustellstatus wird bei der Einladung angezeigt.",
           link_only: "Einladung für {{ result.email }} erstellt. Auf diesem Server ist kein E-Mail-Versand konfiguriert, daher wurde keine E-Mail gesendet. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
         },
         notices: {
@@ -1035,7 +1049,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         description: "Die Einladung erneut an {{ record.email }} senden? Die Ablauffrist beginnt neu, und eine bereits abgelaufene Einladung wird durch eine neue ersetzt.",
         successMessage: "Einladung erneut gesendet",
         outcomeMessages: {
-          sent: "Einladung erneut an {{ result.email }} gesendet",
+          sent: "Einladung für {{ result.email }} erneuert. Die E-Mail wird gesendet; ihr Zustellstatus wird bei der Einladung angezeigt.",
           link_only: "Einladung für {{ result.email }} verlängert. Auf diesem Server ist kein E-Mail-Versand konfiguriert, daher wurde keine E-Mail gesendet. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
         },
         notices: {

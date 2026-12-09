@@ -158,7 +158,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Convide alguém pelo endereço de e-mail. A pessoa entra nesta organização com a função escolhida quando aceita o convite.",
         successMessage: "Convite enviado para {{ result.email }}",
         outcomeMessages: {
-          sent: "Convite enviado para {{ result.email }}",
+          sent: "Convite criado para {{ result.email }}. O e-mail está sendo enviado; o status de entrega aparece no convite.",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
         notices: {
@@ -732,7 +732,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Convide alguém pelo endereço de e-mail. A pessoa entra nesta organização com a função escolhida quando aceita o convite.",
         successMessage: "Convite enviado para {{ result.email }}",
         outcomeMessages: {
-          sent: "Convite enviado para {{ result.email }}",
+          sent: "Convite criado para {{ result.email }}. O e-mail está sendo enviado; o status de entrega aparece no convite.",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
         notices: {
@@ -844,7 +844,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Convide alguém pelo endereço de e-mail. A pessoa entra nesta organização com a função escolhida quando aceita o convite.",
         successMessage: "Convite enviado para {{ result.email }}",
         outcomeMessages: {
-          sent: "Convite enviado para {{ result.email }}",
+          sent: "Convite criado para {{ result.email }}. O e-mail está sendo enviado; o status de entrega aparece no convite.",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
         notices: {
@@ -957,6 +957,20 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Equipe",
         help: "Equipe opcional a atribuir quando o convite for aceito"
       },
+      delivery_status: {
+        label: "Entrega do e-mail",
+        help: "O que aconteceu com o e-mail do convite: “Enviando” até o servidor de e-mail responder e, depois, “Enviado” ou “Falhou”. Se falhou, reenvie o convite ou copie o link do convite e compartilhe-o de outra forma.",
+        options: {
+          sending: "Enviando",
+          sent: "Enviado",
+          failed: "Falhou",
+          not_sent: "Não enviado (o e-mail não está configurado)"
+        }
+      },
+      delivery_error: {
+        label: "Motivo da falha no envio",
+        help: "O motivo informado pelo servidor de e-mail para o e-mail do convite não ter sido enviado. Fica vazio, a menos que “Entrega do e-mail” mostre “Falhou”."
+      },
       business_unit_id: {
         label: "Unidade de negócios de destino",
         help: "Unidade de negócios em que o convidado é colocado ao aceitar. Deve estar dentro da subárvore delegada ao emissor."
@@ -1002,7 +1016,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Convide alguém pelo endereço de e-mail. A pessoa entra nesta organização com a função escolhida quando aceita o convite.",
         successMessage: "Convite enviado para {{ result.email }}",
         outcomeMessages: {
-          sent: "Convite enviado para {{ result.email }}",
+          sent: "Convite criado para {{ result.email }}. O e-mail está sendo enviado; o status de entrega aparece no convite.",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
         notices: {
@@ -1035,7 +1049,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Reenviar o convite para {{ record.email }}? A data de expiração recomeça, e um convite que já expirou é substituído por um novo.",
         successMessage: "Convite reenviado",
         outcomeMessages: {
-          sent: "Convite reenviado para {{ result.email }}",
+          sent: "Convite renovado para {{ result.email }}. O e-mail está sendo enviado; o status de entrega aparece no convite.",
           link_only: "Convite renovado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
         notices: {
