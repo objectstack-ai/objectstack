@@ -48,21 +48,23 @@ const SHEET = 'oooself_sheet';
 const SYS = { isSystem: true } as const;
 const DOMAIN = 'oooself.verify.test';
 
-/** The one approver every request of the fixture flow is routed to, by email. */
-const ALICE_EMAIL = `alice@${DOMAIN}`;
 
 const sheet = ObjectSchema.create({
   name: SHEET,
   label: 'OOO Self-Service Sheet',
   pluralLabel: 'OOO Self-Service Sheets',
   sharingModel: 'private',
-  fields: { name: Field.text({ label: 'Name', required: true }) },
+  fields: {
+    name: Field.text({ label: 'Name', required: true }),
+    // The person the request is routed to, by user id: a `field` approver.
+    approver: Field.lookup('sys_user', { label: 'Approver' }),
+  },
 });
 
 const flow = defineFlow({
   name: `${SHEET}_flow`,
   label: 'OOO self-service flow',
-  description: `Fires on insert of ${SHEET} and opens one approval step on one named approver.`,
+  description: `Fires on insert of ${SHEET} and opens one approval step on the user its approver field names.`,
   type: 'autolaunched',
   status: 'active',
   nodes: [
@@ -71,7 +73,7 @@ const flow = defineFlow({
       id: 'gate',
       type: 'approval',
       label: 'Gate',
-      config: { approvers: [{ type: 'user', value: ALICE_EMAIL }], behavior: 'first_response' },
+      config: { approvers: [{ type: 'field', value: 'approver' }], behavior: 'first_response' },
     },
     { id: 'approved', type: 'end', label: 'Approved' },
     { id: 'rejected', type: 'end', label: 'Rejected' },
@@ -119,6 +121,8 @@ const ROLES = {
   alice: 'member',
   bob: 'member',
   sam: 'member',
+  /** Never a delegator, so a route that reaches her stops there. */
+  cara: 'member',
   dave: 'delegated_admin',
   owen: 'owner',
   ext: 'external',
@@ -180,7 +184,7 @@ describe('a member reads, creates and edits their own out-of-office delegation, 
     uid.admin = String(adminSession.body?.user?.id ?? '');
 
     // Two delegators besides the personas under test: bob's own rule (bob
-    // away, sam covers) and one for the delegated administrator, both written
+    // away, sam covers) and sam's own (sam away, bob covers), both written
     // by the system, so their `created_by` is nobody's under test.
     seeded.bob = await seed('bob', 'sam', 'seeded: bob away');
     seeded.sam = await seed('sam', 'bob', 'seeded: sam away');
@@ -261,23 +265,22 @@ describe('a member reads, creates and edits their own out-of-office delegation, 
       it("neither edits nor deletes a colleague's row: the row is unchanged", async () => {
         const before = await storedById(seeded.bob);
         expect(refusal(await patch(who, seeded.bob, { reason: 'hijacked' }))).toEqual({ status: 404, code: 'RECORD_NOT_FOUND' });
-        expect(refusal(await patch(who, seeded.bob, { delegator_id: uid[who] }))).toMatchObject({ status: expect.any(Number) });
+        expect(refusal(await patch(who, seeded.bob, { delegator_id: uid[who] }))).toEqual({ status: 404, code: 'RECORD_NOT_FOUND' });
         expect(await storedById(seeded.bob)).toMatchObject({ delegator_id: before.delegator_id, delegate_id: before.delegate_id, reason: before.reason });
-        const del = await remove(who, seeded.bob);
-        expect(del.status, JSON.stringify(del.body)).toBeGreaterThanOrEqual(400);
+        expect(refusal(await remove(who, seeded.bob))).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
         expect(await storedById(seeded.bob)).toBeDefined();
       });
 
       it('cannot move their own row to another delegator: refused, the row keeps its delegator', async () => {
-        const moved = await patch(who, own, { delegator_id: uid.bob });
-        expect(moved.status, JSON.stringify(moved.body)).toBe(403);
+        // The own-row policy's write check refuses it before the write guard is asked.
+        expect(refusal(await patch(who, own, { delegator_id: uid.bob }))).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
         expect((await storedById(own))?.delegator_id).toBe(uid[who]);
       });
 
       it('cannot create a delegation naming someone else as delegator: refused, nothing stored', async () => {
         const reason = `forged by ${who}`;
-        const forged = await create(who, { delegator_id: uid.bob, delegate_id: uid[who], reason });
-        expect(forged.status, JSON.stringify(forged.body)).toBe(403);
+        // The write guard (plugin-approvals, unchanged) refuses it.
+        expect(refusal(await create(who, { delegator_id: uid.bob, delegate_id: uid[who], reason }))).toEqual({ status: 403, code: 'FORBIDDEN' });
         expect(await stored({ reason })).toEqual([]);
       });
 
@@ -287,4 +290,77 @@ describe('a member reads, creates and edits their own out-of-office delegation, 
       });
     });
   }
+
+  describe('the organization owner and the platform administrator are unchanged', () => {
+    it('the organization owner lists every row, the members\' and the seeded ones', async () => {
+      const all = (await stored({})).map((r) => String(r.id));
+      const listed = await list('owen');
+      expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+      expect([...listed.ids].sort()).toEqual([...all].sort());
+      expect(new Set((await stored({})).map((r) => String(r.delegator_id))).size).toBeGreaterThanOrEqual(3);
+    });
+
+    it('the organization owner creates their own delegation, and edits and deletes a member\'s row as before', async () => {
+      const created = await create('owen', { delegate_id: uid.sam, reason: 'owen on leave' });
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      expect((await storedById(idOfCreated(created.body)))?.delegator_id).toBe(uid.owen);
+      const target = await seed('sam', 'alice', 'seeded: for the owner');
+      const edited = await patch('owen', target, { reason: 'edited by the owner' });
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+      expect((await storedById(target))?.reason).toBe('edited by the owner');
+      const del = await remove('owen', target);
+      expect(del.status, JSON.stringify(del.body)).toBe(200);
+      expect(await storedById(target)).toBeUndefined();
+    });
+
+    it('the platform administrator lists every row and creates their own', async () => {
+      const created = await create('admin', { delegate_id: uid.sam, reason: 'admin on leave' });
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      expect((await storedById(idOfCreated(created.body)))?.delegator_id).toBe(uid.admin);
+      const all = (await stored({})).map((r) => String(r.id));
+      const listed = await list('admin');
+      expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+      expect([...listed.ids].sort()).toEqual([...all].sort());
+    });
+
+    for (const who of ['owen', 'admin'] as const) {
+      it(`${who === 'owen' ? 'the organization owner' : 'the platform administrator'} still declares for nobody else: refused, nothing stored`, async () => {
+        const reason = `forged by ${who}`;
+        const forged = await create(who, { delegator_id: uid.bob, delegate_id: uid.sam, reason });
+        expect(refusal(forged)).toEqual({ status: 403, code: 'FORBIDDEN' });
+        expect(await stored({ reason })).toEqual([]);
+      });
+    }
+  });
+
+  describe('an external member gets nothing', () => {
+    it('lists nothing, reads nothing by id, and creates nothing', async () => {
+      expect(refusal(await call('ext', 'GET', `/data/${OBJ}`))).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+      expect(refusal(await byId('ext', seeded.bob))).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+      const reason = 'external on leave';
+      const created = await create('ext', { delegate_id: uid.sam, reason });
+      expect(refusal(created)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+      expect(await stored({ reason })).toEqual([]);
+    });
+  });
+
+  describe('a member-created delegation reroutes the approvals opened after it', () => {
+    it('a request opened afterwards on the delegator goes to the delegate', async () => {
+      // Alice's earlier rows name backups who have rules of their own (a
+      // route follows them); this one names cara, who has none.
+      for (const r of await stored({ delegator_id: uid.alice })) await ql.delete(OBJ, { where: { id: r.id }, context: SYS });
+      const created = await create('alice', { delegate_id: uid.cara, reason: 'alice away, cara covers' });
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+
+      const sheetRow = await call('sam', 'POST', `/data/${SHEET}`, { name: 'needs approval', approver: uid.alice });
+      expect(sheetRow.status, JSON.stringify(sheetRow.body)).toBe(201);
+      const [request] = await ql.find('sys_approval_request', {
+        where: { object_name: SHEET, record_id: idOfCreated(sheetRow.body), status: 'pending' }, context: SYS,
+      });
+      expect(request, 'the flow opened a pending request').toBeTruthy();
+      const raw = request.pending_approvers;
+      const pending = (Array.isArray(raw) ? raw : typeof raw === 'string' && raw.startsWith('[') ? JSON.parse(raw) : [raw]).map(String);
+      expect(pending).toEqual([uid.cara]);
+    });
+  });
 });
