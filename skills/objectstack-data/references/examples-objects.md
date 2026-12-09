@@ -85,7 +85,7 @@ export default ObjectSchema.create({
   description: 'A customer-reported issue tracked to resolution.',
   icon: 'life-buoy',
   color: 'orange',
-  sharingModel: 'private',                 // required in practice
+  sharingModel: 'private', // only its owner reads a case; other roles: readScope or a sharing rule, not a select policy
   highlightFields: ['subject', 'status', 'priority'],
   enable: {
     trackHistory: true,
