@@ -3421,6 +3421,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       binding: {
         label: "綁定",
         helpText: "操作：{type: \"action\", objectName: \"...\", name: \"...\"}（頂層操作省略 objectName）。流程：{type: \"flow\", name: \"...\"}。選填的 input 將目標輸入對應為常數、{param: \"...\"} 或 {context: \"current_user\"}。"
+      },
+      effect: {
+        label: "Effect",
+        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
       }
     }
   },

@@ -3421,6 +3421,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       binding: {
         label: "バインド",
         helpText: "アクション: {type: \"action\", objectName: \"...\", name: \"...\"}（トップレベルのアクションでは objectName を省略）。フロー: {type: \"flow\", name: \"...\"}。任意の input は、対象の入力を定数、{param: \"...\"} または {context: \"current_user\"} に対応付けます。"
+      },
+      effect: {
+        label: "Effect",
+        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
       }
     }
   },

@@ -172,6 +172,8 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.report.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.sharing_rule.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.skill.fields.name.label": "5274417ff1ccaf01",
+  "metadataForms.tool.fields.effect.helpText": "f8e77841da1ccda2",
+  "metadataForms.tool.fields.effect.label": "abe49589ff702db7",
   "metadataForms.tool.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.tool.sections.schemas.label": "e288a14c24f0afe7",
   "metadataForms.translation.fields.name.label": "5274417ff1ccaf01",

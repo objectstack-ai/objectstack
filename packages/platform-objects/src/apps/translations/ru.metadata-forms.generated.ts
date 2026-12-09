@@ -3421,6 +3421,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       binding: {
         label: "Привязка",
         helpText: "Действие: {type: \"action\", objectName: \"...\", name: \"...\"} (для действия верхнего уровня objectName не указывайте). Поток: {type: \"flow\", name: \"...\"}. Необязательный input сопоставляет вход цели с константой, {param: \"...\"} или {context: \"current_user\"}."
+      },
+      effect: {
+        label: "Effect",
+        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
       }
     }
   },

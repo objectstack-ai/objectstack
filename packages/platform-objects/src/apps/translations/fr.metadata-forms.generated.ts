@@ -3421,6 +3421,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       binding: {
         label: "Liaison",
         helpText: "Une action : {type: \"action\", objectName: \"...\", name: \"...\"} (omettez objectName pour une action de premier niveau). Un flux : {type: \"flow\", name: \"...\"}. L’input facultatif associe une entrée de la cible à une constante, {param: \"...\"} ou {context: \"current_user\"}."
+      },
+      effect: {
+        label: "Effect",
+        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
       }
     }
   },

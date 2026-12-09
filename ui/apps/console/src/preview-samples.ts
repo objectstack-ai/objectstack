@@ -378,6 +378,9 @@ export const SAMPLES: Record<string, Record<string, unknown>> = {
       name: 'query_orders_flow',
       input: { status: { param: 'status' }, limit: { param: 'limit' } },
     },
+    // A flow binding declares what a call can change (ADR-0109 "Policy
+    // fields"): this flow only reads orders.
+    effect: 'read',
   },
 
   skill: {

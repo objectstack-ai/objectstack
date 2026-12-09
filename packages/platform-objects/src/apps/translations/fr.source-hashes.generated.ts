@@ -209,6 +209,8 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.skill.fields.instructions.label": "ed1cc73e669573d0",
   "metadataForms.skill.fields.surface.label": "5f41277948ff2598",
   "metadataForms.tool.fields.description.label": "779a4342c8eb6707",
+  "metadataForms.tool.fields.effect.helpText": "f8e77841da1ccda2",
+  "metadataForms.tool.fields.effect.label": "abe49589ff702db7",
   "metadataForms.view.fields.addRecord.position.label": "9a24c02e441eb0b4",
   "metadataForms.view.fields.description.label": "779a4342c8eb6707",
   "metadataForms.view.fields.gantt.label": "57ffc6ef520edfc5",

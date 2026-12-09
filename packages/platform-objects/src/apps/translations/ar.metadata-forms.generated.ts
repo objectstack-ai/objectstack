@@ -3421,6 +3421,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       binding: {
         label: "الربط",
         helpText: "إجراء: {type: \"action\", objectName: \"...\", name: \"...\"} (احذف objectName للإجراء على المستوى الأعلى). تدفق: {type: \"flow\", name: \"...\"}. يربط input الاختياري مدخلًا للهدف بقيمة ثابتة أو {param: \"...\"} أو {context: \"current_user\"}."
+      },
+      effect: {
+        label: "Effect",
+        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
       }
     }
   },

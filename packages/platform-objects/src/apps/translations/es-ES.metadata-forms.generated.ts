@@ -3421,6 +3421,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       binding: {
         label: "Vinculación",
         helpText: "Una acción: {type: \"action\", objectName: \"...\", name: \"...\"} (omite objectName para una acción de nivel superior). Un flujo: {type: \"flow\", name: \"...\"}. El input opcional asigna una entrada del destino a una constante, {param: \"...\"} o {context: \"current_user\"}."
+      },
+      effect: {
+        label: "Effect",
+        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
       }
     }
   },

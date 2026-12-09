@@ -3421,6 +3421,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       binding: {
         label: "Vinculação",
         helpText: "Uma ação: {type: \"action\", objectName: \"...\", name: \"...\"} (omita objectName para uma ação de nível superior). Um fluxo: {type: \"flow\", name: \"...\"}. O input opcional mapeia uma entrada do destino para uma constante, {param: \"...\"} ou {context: \"current_user\"}."
+      },
+      effect: {
+        label: "Effect",
+        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
       }
     }
   },
