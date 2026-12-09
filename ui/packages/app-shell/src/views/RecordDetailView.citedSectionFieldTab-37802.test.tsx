@@ -14,8 +14,10 @@
  *   tab (`field:content`, objectstack#40473), never the field tab: its cited
  *   heading opens that tab and is marked in it, with or (CONTROL) without
  *   `fieldTabs`;
- * - a cited field the overview draws (`notes`, the `basic` group) opens no tab
- *   beside the field tab.
+ * - a cited field the overview draws (`notes`, the `basic` group) opens
+ *   「Details」 (`?related=overview`), which the long-text tab leads on a
+ *   narrow page (objectstack#40473 items 2 and 8); CONTROL: with no
+ *   long-text field it opens no tab.
  */
 
 import * as React from 'react';
@@ -212,7 +214,7 @@ describe('a cited section inside a field tab (objectstack#37802)', () => {
     const { container } = await mount('?section=scope');
     await waitFor(() => expect(openTab()).toBe('field:content'), { timeout: 4000 });
     const row = Array.from(container.querySelectorAll('[role="tab"]')).map((tab) => tab.getAttribute('data-record-tab'));
-    expect(row.slice(0, 3)).toEqual(['overview', 'field:content', 'fields:body']);
+    expect(row.slice(0, 3)).toEqual(['field:content', 'overview', 'fields:body']);
     expect(citedSection()).toBe('scope');
     await waitFor(() => expect(marked(container)).toHaveLength(1), { timeout: 4000 });
     const heading = marked(container)[0];
@@ -229,8 +231,18 @@ describe('a cited section inside a field tab (objectstack#37802)', () => {
     expect(openTab()).toBe('field:content');
   });
 
-  it('a cited field the overview draws opens no tab beside the field tab', async () => {
+  it('a cited field the overview draws opens Details, which the long-text tab leads (objectstack#40473)', async () => {
     OBJECTS = objectsWith([{ key: 'body', groups: ['body'] }]);
+    const { container } = await mount('?section=steps');
+    await waitFor(() => expect(openTab()).toBe('overview'), { timeout: 4000 });
+    await waitFor(() => expect(scrolled).toHaveLength(1), { timeout: 4000 });
+    expect(scrolled[0].getAttribute('data-detail-field')).toBe('notes');
+    const selected = container.querySelector('[role="tab"][aria-selected="true"]');
+    expect(selected?.getAttribute('data-record-tab')).toBe('overview');
+  });
+
+  it('CONTROL: with no long-text field, a cited field the overview draws opens no tab', async () => {
+    OBJECTS = [{ ...objectsWith([{ key: 'body', groups: ['body'] }])[0], fields: { ...FIELDS, content: { type: 'textarea', label: 'Content', group: 'body' } } }];
     await mount('?section=steps');
     await waitFor(() => expect(scrolled).toHaveLength(1), { timeout: 4000 });
     expect(scrolled[0].getAttribute('data-detail-field')).toBe('notes');

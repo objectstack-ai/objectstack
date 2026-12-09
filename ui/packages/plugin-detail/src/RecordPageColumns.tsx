@@ -93,7 +93,7 @@ export interface RecordPageColumnsProps {
   /**
    * Told the tab on screen whenever it changes: `RECORD_TAB_OVERVIEW` for the
    * details as a tab, else the open tab's id — addressed, or implied (the
-   * first of the row on a pinned page whose address names none).
+   * first of a row pinned or led by a long-text tab, the address naming none).
    */
   onShownTabChange?: (id: string) => void;
   /**
@@ -128,7 +128,7 @@ export interface RecordPageColumnsProps {
    * related list's full table, or the 动态 stream in full (`timeline`), drawn
    * under the record header and its tab row, until Esc or 「详情」
    * (`onCloseEnlargedRelated`). An id naming nothing on the page draws the
-   * page.
+   * page; `RECORD_TAB_OVERVIEW`, 「详情」 where a long-text tab leads (#40473).
    */
   enlargedRelated?: RelatedCardId;
   onCloseEnlargedRelated?: () => void;
@@ -778,12 +778,16 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     enlargedRelated && (otherTabs.some((tab) => tab.id === enlargedRelated) || resolved.hidden.includes(enlargedRelated))
       ? enlargedRelated
       : undefined;
-  const impliedTab = pinned && !requested ? otherTabs[0].id : undefined;
+  // objectstack#40473 items 2, 8 — unpinned, long-text tabs lead 「详情」; the first opens by default.
+  const leadTab = !pinned && pinOverview !== false ? longTextTabs[0]?.id : undefined;
+  const overviewAsked = !!leadTab && enlargedRelated === RECORD_TAB_OVERVIEW;
+  const impliedTab = requested || overviewAsked ? undefined : pinned ? otherTabs[0].id : leadTab;
   const openTab = requested ?? impliedTab;
   const activeTab = openTab ?? RECORD_TAB_OVERVIEW;
+  const openOverview = leadTab && onEnlargeRelated ? () => onEnlargeRelated(RECORD_TAB_OVERVIEW) : onCloseEnlargedRelated;
 
   // Esc leaves a tab for 「详情」; pinned, the details are on screen already.
-  const closeFace = pinned ? undefined : onCloseEnlargedRelated;
+  const closeFace = pinned ? undefined : openOverview;
   const blockFace = (id: string, title: string, node: any) => (
     <EnlargedFace id={id} title={title} onClose={closeFace}>
       <SchemaRenderer schema={toRenderableSchema(node)} />
@@ -835,7 +839,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const otherTabIds = otherTabs.map((tab) => tab.id).join('\n');
   React.useEffect(() => {
     const before = shownBefore.current;
-    shownBefore.current = { record: recordKey, implied: impliedTab };
+    shownBefore.current = { record: recordKey, implied: pinned ? impliedTab : undefined };
     if (pinned || !before.implied || before.record !== recordKey || enlargedRelated) return;
     if (!otherTabIds.split('\n').includes(before.implied)) return;
     onEnlargeRelated?.(before.implied, { replace: true });
@@ -847,11 +851,11 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     onShownTabChange?.(activeTab);
   }, [activeTab, onShownTabChange]);
 
-  const tabs: RecordTab[] = pinned
-    ? otherTabs
-    : [{ id: RECORD_TAB_OVERVIEW, label: t('detail.recordTabOverview', { defaultValue: 'Details' }) }, ...otherTabs];
+  const overviewTab: RecordTab = { id: RECORD_TAB_OVERVIEW, label: t('detail.recordTabOverview', { defaultValue: 'Details' }) };
+  const lead = leadTab ? longTextTabs.length : 0;
+  const tabs = pinned ? otherTabs : [...otherTabs.slice(0, lead), overviewTab, ...otherTabs.slice(lead)];
   const selectTab = (id: string) => {
-    if (id === RECORD_TAB_OVERVIEW) onCloseEnlargedRelated?.();
+    if (id === RECORD_TAB_OVERVIEW) openOverview?.();
     else if (id !== impliedTab) onEnlargeRelated?.(id);
   };
   const editArrangement = (edit: RelatedArrangementEdit) =>

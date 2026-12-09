@@ -16,8 +16,11 @@
  * - pinned (a wide full page), the tab leads the right-side tabs and is the
  *   one open by default; the left column no longer draws the field, and its
  *   group's other fields stay there;
- * - narrow (a phone, a drawer), the details stay the first tab, open by
- *   default, and the long-text tab follows them, ahead of the related tabs;
+ * - narrow (a phone, a drawer), the same order (card items 2 and 8): the
+ *   long-text tab is first, ahead of 「Details」, and the one open by default;
+ *   「Details」 is then addressed by its id, and an address naming another
+ *   tab still wins; an object with no long-text field keeps 「Details」 first
+ *   and open, and so does one declaring `pinOverview: false`;
  * - the tab draws no field label; an empty value draws an empty state with an
  *   "Add FIELD" action where the reader may edit, none where they may not;
  * - Add and Edit open the field's own in-place editor (the long-content
@@ -73,14 +76,20 @@ const related = [{ objectName: 'task', relationshipField: 'article_id', title: '
 
 function draw(
   def: Record<string, unknown>,
-  { open, data = RECORD, editable = false }: { open?: string; data?: Record<string, unknown>; editable?: boolean } = {},
+  {
+    open,
+    data = RECORD,
+    editable = false,
+    onEnlarge = vi.fn(),
+    pinOverview,
+  }: { open?: string; data?: Record<string, unknown>; editable?: boolean; onEnlarge?: (id: string) => void; pinOverview?: boolean } = {},
 ) {
   const columns = buildDefaultPageColumns(buildDefaultPageSchema(def as ObjectDefLike, { related, hideDiscussion: true }))!;
   expect(columns, 'the synthesized page lays out').not.toBeNull();
   const dataSource = { update: vi.fn(async () => ({})) };
   const page = (
     <RecordContextProvider objectName="article" recordId="a1" data={data} objectSchema={def} dataSource={dataSource as any}>
-      <RecordPageColumns tier="wide" columns={columns} fullPage onEnlargeRelated={vi.fn()} enlargedRelated={open} />
+      <RecordPageColumns tier="wide" columns={columns} fullPage pinOverview={pinOverview} onEnlargeRelated={onEnlarge} enlargedRelated={open} />
     </RecordContextProvider>
   );
   return render(editable ? <InlineEditProvider canEdit>{page}</InlineEditProvider> : page);
@@ -112,12 +121,44 @@ describe('RecordPageColumns — a long-text field\'s own tab (objectstack#40473)
     expect(detailsColumn(container)!.textContent).toContain('Open the sign-in page first');
   });
 
-  it('narrow: the details stay the first tab, open by default, and the long-text tab follows them', () => {
+  it('narrow (items 2 and 8): the long-text tab is first, ahead of Details, and open by default', () => {
     const { container } = draw(article);
     expect(container.querySelector('[data-record-page-pinned]')).toBeNull();
-    expect(tabIds()).toEqual(['overview', 'field:body', 'task.article_id']);
+    expect(tabIds()).toEqual(['field:body', 'overview', 'task.article_id']);
+    expect(selectedTab()).toBe('field:body');
+    expect(face(container)?.textContent).toContain('Open the sign-in page first');
+    expect(detailsColumn(container)).toBeNull();
+  });
+
+  it('narrow: Details is addressed by its id, and opens when the address names it', () => {
+    const onEnlarge = vi.fn();
+    draw(article, { onEnlarge });
+    fireEvent.click(screen.getByRole('tab', { name: /Details/ }));
+    expect(onEnlarge).toHaveBeenCalledWith('overview');
+    cleanup();
+    const { container } = draw(article, { open: 'overview' });
+    expect(tabIds()).toEqual(['field:body', 'overview', 'task.article_id']);
     expect(selectedTab()).toBe('overview');
     expect(face(container)).toBeNull();
+    expect(detailsColumn(container)!.textContent).toContain('Category');
+  });
+
+  it('narrow: an address naming another tab still wins over the default', () => {
+    const { container } = draw(article, { open: 'task.article_id' });
+    expect(selectedTab()).toBe('task.article_id');
+    expect(face(container)).toBeNull();
+  });
+
+  it('CONTROL narrow: no long-text field, or pinOverview: false, keeps Details first and open', () => {
+    const plain = { ...article, fields: { ...article.fields, body: { ...article.fields.body, type: 'textarea' } } };
+    const { container } = draw(plain);
+    expect(tabIds()).toEqual(['overview', 'task.article_id']);
+    expect(selectedTab()).toBe('overview');
+    expect(detailsColumn(container)!.textContent).toContain('Open the sign-in page first');
+    cleanup();
+    draw(article, { pinOverview: false });
+    expect(tabIds()).toEqual(['overview', 'field:body', 'task.article_id']);
+    expect(selectedTab()).toBe('overview');
   });
 
   it('a declared relatedLists does not move it: first, ahead of the field tabs, pinned and narrow', () => {
@@ -135,7 +176,7 @@ describe('RecordPageColumns — a long-text field\'s own tab (objectstack#40473)
     cleanup();
     width = 0;
     draw(def, { data: { ...RECORD, lede: 'Short' } });
-    expect(tabIds()).toEqual(['overview', 'field:body', 'fields:more', 'task.article_id']);
+    expect(tabIds()).toEqual(['field:body', 'overview', 'fields:more', 'task.article_id']);
   });
 
   it('draws no field label, and its title is the field\'s label', () => {
