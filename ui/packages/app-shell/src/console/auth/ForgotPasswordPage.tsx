@@ -30,6 +30,8 @@ export function ForgotPasswordPage() {
           submittingButton: t('auth.forgotPassword.submittingButton'),
           successTitle: t('auth.forgotPassword.successTitle'),
           successDescription: t('auth.forgotPassword.successDescription'),
+          // The SMS code branch's own subtitle, in place of `description`.
+          phoneDescription: t('auth.forgotPassword.phoneDescription'),
           // The served length rule's sentences, with the form's own `{min}` /
           // `{max}` holes put back for it to fill.
           newPasswordRuleHint: t('auth.passwordRule.atLeast', { min: '{min}' }),

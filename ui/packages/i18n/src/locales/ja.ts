@@ -3380,6 +3380,7 @@ const ja = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "電話番号",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "電話番号を入力してください。SMS で確認コードをお送りします。",
       otpCodeLabel: "確認コード",
       otpCodePlaceholder: "6 桁のコード",
       sendOtpButton: "コードを取得",

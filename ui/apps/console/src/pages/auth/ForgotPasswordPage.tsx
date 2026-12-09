@@ -53,6 +53,9 @@ export function ForgotPasswordPage() {
           }),
           phoneLabel: t('auth.forgotPassword.phoneLabel', { defaultValue: 'Phone number' }),
           phonePlaceholder: t('auth.forgotPassword.phonePlaceholder', { defaultValue: '+1 555 000 0000' }),
+          phoneDescription: t('auth.forgotPassword.phoneDescription', {
+            defaultValue: "Enter your phone number and we'll text you a verification code.",
+          }),
           otpCodeLabel: t('auth.forgotPassword.otpCodeLabel', { defaultValue: 'Verification code' }),
           otpCodePlaceholder: t('auth.forgotPassword.otpCodePlaceholder', { defaultValue: '6-digit code' }),
           sendOtpButton: t('auth.forgotPassword.sendOtpButton', { defaultValue: 'Get code' }),

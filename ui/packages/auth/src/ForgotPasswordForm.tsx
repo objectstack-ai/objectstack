@@ -43,6 +43,12 @@ export interface ForgotPasswordFormLabels {
   phoneLabel?: string;
   /** Phone reset — phone field placeholder (defaults to "+1 555 000 0000"). */
   phonePlaceholder?: string;
+  /**
+   * Phone reset — the header subtitle while the SMS code branch is shown, in
+   * place of the `description` prop, which states the email link (defaults to
+   * "Enter your phone number and we'll text you a verification code.").
+   */
+  phoneDescription?: string;
   /** Phone reset — code field label (defaults to "Verification code"). */
   otpCodeLabel?: string;
   /** Phone reset — code field placeholder (defaults to "6-digit code"). */
@@ -267,6 +273,8 @@ export function ForgotPasswordForm({
     signInText: labels.signInText ?? 'Sign in',
     phoneLabel: labels.phoneLabel ?? 'Phone number',
     phonePlaceholder: labels.phonePlaceholder ?? '+1 555 000 0000',
+    phoneDescription:
+      labels.phoneDescription ?? "Enter your phone number and we'll text you a verification code.",
     otpCodeLabel: labels.otpCodeLabel ?? 'Verification code',
     otpCodePlaceholder: labels.otpCodePlaceholder ?? '6-digit code',
     sendOtpButton: labels.sendOtpButton ?? 'Get code',
@@ -448,7 +456,7 @@ export function ForgotPasswordForm({
       <AuthFormHeader
         icon={hideIcon ? undefined : (icon ?? <DefaultKeyIcon />)}
         title={title}
-        description={description}
+        description={mode === 'phone' ? l.phoneDescription : description}
       />
 
       {mode === 'phone' ? (
