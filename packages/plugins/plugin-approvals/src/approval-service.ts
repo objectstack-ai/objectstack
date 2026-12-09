@@ -3,7 +3,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   APPROVAL_BRANCH_LABELS,
-  APPROVAL_REVISE_NODE_TYPE,
   canonicalApproverType,
   normalizeDecisionOutputs,
   type ApprovalNodeConfig,
@@ -20,7 +19,7 @@ import {
   type ObjectSchemaReadDelegate,
   type RecordOrganizationResolver,
 } from '@objectstack/metadata-core';
-import { declaredUserMessage, keysetWalk, strandedDecisionFailure } from '@objectstack/types';
+import { keysetWalk, strandedDecisionFailure } from '@objectstack/types';
 import type {
   IApprovalService,
   ApprovalRequestRow,
@@ -57,7 +56,6 @@ import {
   type ApprovalDecisionDelegation,
   type DeletionWake,
 } from './approval-service/decision-delegation.js';
-import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { DecisionAdmissions } from './decision-admission.js';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
@@ -73,7 +71,6 @@ import type { EnableLike, EngineQueryOptions, ObjectCapabilitiesParsed } from '@
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
   omitInternalFieldsFromWriteResponse,
-  PackageScopedNameRefusedError,
   resolveReadableParentIds,
   resolveUserAuthzGrants,
   vetOrganizationClaim,
@@ -96,7 +93,6 @@ import {
 } from './approver-address.js';
 import { labelOrMachineName, requestDisplayLabels, slateLabelOf } from './display-labels.js';
 import { flowHostsChildRuns, flowRoute, type RouteFlowGraph } from './approval-route.js';
-import { ranArmedBody as runRanArmedBody } from './run-body-witness.js';
 import {
   ADMIN_RESCUE_NOTE_SNAPSHOT_KEY,
   adminRescueNoteOf,
@@ -208,11 +204,7 @@ import {
   ADMIN_RESCUE_GROUP,
   type OooSubstitution,
 } from './approval-service/approver-directory.js';
-import {
-  isWithdrawnRequestFlow,
-  type WithdrawnRequestFlow,
-  withdrawnRequestFlowRefusal,
-} from './approval-service/package-scoped-refusal.js';
+import { isWithdrawnRequestFlow } from './approval-service/package-scoped-refusal.js';
 import {
   type ApprovalContinuationResult,
   classifyStrandedRunState,
@@ -254,6 +246,7 @@ import { parseJson } from './approval-service/parse-json.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
+import { ApprovalRuns } from './approval-service/approval-runs.js';
 import {
   type ApprovalJudgement,
   type ApprovalRunRead,
@@ -271,7 +264,6 @@ import {
 } from './approval-service/runs-read.js';
 import {
   abandonedNoteText,
-  bodyHoldsNode,
   declaredOptionValues,
   holdsDeclaredValues,
   isMarked,
@@ -528,6 +520,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * service, over the service's one {@link ApprovalService.holders}.
    */
   private readonly resolver: ApproverResolver;
+  /**
+   * The automation engine's reads around a request's run (its flow's slot,
+   * body and package, the armed-body witness, the revise edge and pause a
+   * continuation needs, how a refused resume is read): the one
+   * `ApprovalRuns` every door asks. One instance per service, over the
+   * service's own automation slot.
+   */
+  private readonly runs: ApprovalRuns;
 
   constructor(opts: ApprovalServiceOptions) {
     this.engine = opts.engine;
@@ -561,6 +561,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       tenancyPosture: () => this.tenancyPosture?.(),
       clock: () => this.clock,
     });
+    // The automation slot is asked on every read, so an engine attached after
+    // construction (`attachAutomation`) is the one the module reads.
+    this.runs = new ApprovalRuns({ automation: () => this.automation });
     this.recordOrgResolver = createRecordOrganizationResolver(opts.engine);
     this.pendingApproverReads = new PendingApproverReadGrantSource({
       engine: opts.engine,
@@ -1016,7 +1019,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * It may only in the running body of a flow a package ships, when that
    * package came from the deployment's own code: `callerPackageId` is the
-   * armed body's package ({@link flowPackageOf}, the engine's
+   * armed body's package (`ApprovalRuns.flowPackageOf`, the engine's
    * `armedFlowPackage`), and the registry row the registering door wrote for
    * it says `source: 'code'`. A residual owner, which has no row, counts only
    * when the door that registered it recorded it as `code`
@@ -1037,32 +1040,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const names = (list: unknown): boolean => Array.isArray(list)
       && list.some((a) => canonicalApproverType(String((a as { type?: unknown } | null)?.type ?? '')) === 'platform_admin');
     return names(config?.approvers) || names(config?.fallbackApprovers);
-  }
-
-  /**
-   * Is the step being opened a node of the body armed under the flow's key,
-   * the body {@link flowPackageOf} answers the origin of? The executor hands
-   * the node object it runs; the armed body is read under the same key the
-   * origin is read under (the run's slot, else the bare name), so the origin
-   * answered is the origin of the body whose step is being opened, in every
-   * run state. `false` when no node was handed, the engine cannot name the
-   * armed body, or the read fails: fail closed.
-   */
-  private async stepRunsInArmedBody(
-    node: unknown,
-    flowSlot: { packageId: string | null; key: string } | undefined,
-    flowName: string | undefined,
-  ): Promise<boolean> {
-    if (!node || typeof node !== 'object' || !flowName) return false;
-    const automation = this.automation;
-    let body: unknown = null;
-    try {
-      if (flowSlot && typeof automation?.getFlowSlot === 'function') body = automation.getFlowSlot(flowSlot.packageId, flowName);
-      else if (typeof automation?.getFlow === 'function') body = await automation.getFlow(flowName);
-    } catch {
-      return false;
-    }
-    return bodyHoldsNode(body, node);
   }
 
   private platformAdminApproverRefusal(
@@ -1099,100 +1076,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       ? `the body that runs is package '${callerPackageId}''s, which was installed from the marketplace.`
       : `the body that runs is package '${callerPackageId}''s, which no registration in this runtime records as `
         + 'the deployment\'s own.';
-  }
-
-  /**
-   * [ADR-0150 D3] The package the approval step of flow `flowName` is
-   * written in: the package of the body the engine runs for the flow, as the
-   * engine answers it (`armedFlowPackage`, the reader its own subflow
-   * addressing takes the caller's package from) — the shipping package for
-   * its own body, and `null` for an environment-authored override of it, a
-   * flow authored in this deployment, a request with no flow, and an engine
-   * that cannot say. ⛔ Not `packagedFlowOwner`: it names the package that
-   * ships the NAME, whichever body is armed under it. [#31696] Asked by the
-   * key the request's flow is filed under ({@link requestFlowSlot}), the
-   * name itself while it is its one slot's key.
-   */
-  private flowPackageOf(flowKey: string | null | undefined): string | null {
-    if (!flowKey || typeof this.automation?.armedFlowPackage !== 'function') return null;
-    const owner = this.automation.armedFlowPackage(flowKey);
-    return typeof owner === 'string' && owner !== '' ? owner : null;
-  }
-
-  /**
-   * [ADR-0150 D4, D8 row R7, #31696] The engine slot of a request's flow
-   * `name`: by the package stamped when the request opened
-   * (`process_package`), else by its run's key (`runKey`, or read from
-   * `runId`: its suspension, else its record), the run doors' lookup: the
-   * one slot filed under that key. `undefined` when the engine cannot say,
-   * or nothing names exactly one slot: the bare name is all a reader has,
-   * and the bare read refuses a name two packages hold, naming every holder.
-   * ⛔ Never a pick between holders.
-   *
-   * [ADR-0150 D8 row R7, #32647] A request stamped with a package belongs to
-   * that package's flow and to no other: when the stamped package holds no
-   * slot of `name` (it was uninstalled, or stopped shipping the flow), the
-   * answer is {@link WithdrawnRequestFlow}, naming the slots that DO hold the
-   * name — never the run's key and never the bare name, both of which would
-   * read another package's flow (the run's key is the bare name again once a
-   * second package holds it alone).
-   */
-  private async requestFlowSlot(
-    name: string,
-    request: { packageId?: unknown; runId?: unknown; runKey?: string },
-  ): Promise<{ packageId: string | null; key: string } | WithdrawnRequestFlow | undefined> {
-    const automation = this.automation;
-    if (typeof automation?.getFlowSlots !== 'function' || typeof automation.flowSlotKey !== 'function') return undefined;
-    const slots = automation.getFlowSlots(name)
-      .map(({ packageId }) => ({ packageId, key: automation.flowSlotKey!(packageId, name) ?? '' }));
-    const own = slots.find((slot) => slot.packageId !== null && slot.packageId === request.packageId);
-    if (own) return own;
-    if (typeof request.packageId === 'string' && request.packageId !== '') {
-      return { withdrawnPackageId: request.packageId, holders: slots.map((slot) => slot.packageId) };
-    }
-    let key = request.runKey;
-    if (key === undefined && typeof request.runId === 'string' && request.runId !== '') {
-      try {
-        key = (await automation.suspensionOf?.(request.runId))?.flowName ?? (await automation.getRun?.(request.runId))?.flowName;
-      } catch { /* unread: the bare name decides */ }
-    }
-    const filed = slots.filter((slot) => slot.key === key);
-    return filed.length === 1 ? filed[0] : undefined;
-  }
-
-  /**
-   * [ADR-0150 D4, D8 row R7, #31696] The flow body the request `raw` belongs
-   * to: its own slot's ({@link requestFlowSlot}), else the bare read of
-   * `name`, which answers a one-holder name as before and refuses a name two
-   * packages hold, naming every holder. The caller has checked `getFlow`.
-   *
-   * [ADR-0150 D8 row R7, #32647] A request whose stamped package holds no
-   * slot of `name` ({@link WithdrawnRequestFlow}): `null` while no slot holds
-   * the name either, the answer the bare read gives a deleted flow; else
-   * refused, `409 RESOURCE_CONFLICT` naming every holder, and nothing read.
-   */
-  private async requestFlow(raw: any, name: string): Promise<any | null> {
-    const slot = await this.requestFlowSlot(name, { packageId: raw?.process_package, runId: raw?.flow_run_id });
-    if (isWithdrawnRequestFlow(slot)) {
-      if (slot.holders.length === 0) return null;
-      throw new PackageScopedNameRefusedError(withdrawnRequestFlowRefusal(name, slot));
-    }
-    if (slot && typeof this.automation?.getFlowSlot === 'function') return this.automation.getFlowSlot(slot.packageId, name);
-    return this.automation!.getFlow!(name);
-  }
-
-  /**
-   * [#31696] The key the request `raw`'s flow is filed under ({@link requestFlowSlot}), else its name; `null` for none.
-   * [#32647] `null` too for a request whose stamped package holds no slot of
-   * the name ({@link WithdrawnRequestFlow}): its flow is gone, and the key
-   * another package's slot is filed under is not its key.
-   */
-  private async requestFlowKey(raw: any): Promise<string | null> {
-    const name = typeof raw?.process_name === 'string' && raw.process_name.startsWith('flow:') ? raw.process_name.slice('flow:'.length) : '';
-    if (!name) return null;
-    const slot = await this.requestFlowSlot(name, { packageId: raw.process_package, runId: raw.flow_run_id });
-    if (isWithdrawnRequestFlow(slot)) return null;
-    return slot?.key ?? name;
   }
 
   /**
@@ -2787,7 +2670,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       const slots = typeof automation.getFlowSlots === 'function' ? automation.getFlowSlots(name) : [];
       if (slots.length > 1) {
-        const pkg = this.flowPackageOf(callerKey);
+        const pkg = this.runs.flowPackageOf(callerKey);
         if (!pkg || typeof automation.getFlowSlot !== 'function') return null;
         const body = automation.getFlowSlot(pkg, name);
         const key = automation.flowSlotKey?.(pkg, name) ?? name;
@@ -3306,7 +3189,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
        * The node object the engine is executing, as the approval executor
        * receives it. Read only when the step names the platform administrators:
        * such a step opens only when this node belongs to the body armed under
-       * the flow's key, the body whose origin {@link flowPackageOf} answers.
+       * the flow's key, the body whose origin `ApprovalRuns.flowPackageOf` answers.
        */
       node?: unknown;
       /**
@@ -3428,16 +3311,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0150 D3] The package this step is declared in — its flow's — which
     // every slate below reads a `queue` approver's name from. [#31696] Read
     // from the run's own slot, whose package the request records (D8 R7).
-    const runSlot = input.flowName ? await this.requestFlowSlot(input.flowName, { runKey: input.flowKey, runId: input.runId }) : undefined;
+    const runSlot = input.flowName ? await this.runs.requestFlowSlot(input.flowName, { runKey: input.flowKey, runId: input.runId }) : undefined;
     // No package is asked here, so no stamp can have withdrawn.
     const flowSlot = isWithdrawnRequestFlow(runSlot) ? undefined : runSlot;
-    const callerPackageId = this.flowPackageOf(flowSlot?.key ?? input.flowName);
+    const callerPackageId = this.runs.flowPackageOf(flowSlot?.key ?? input.flowName);
     // `platform_admin` addresses the deployment's platform administrators, so
     // only a flow body a `code` package ships may name it. Refused here, fail
     // closed and before any slate is read or any row written.
     let platformAdminRefused = this.platformAdminApproverRefusal(input.config, callerPackageId);
     if (!platformAdminRefused && this.namesPlatformAdminApprover(input.config)
-      && !(await this.stepRunsInArmedBody(input.node, flowSlot, input.flowName))) {
+      && !(await this.runs.stepRunsInArmedBody(input.node, flowSlot, input.flowName))) {
       platformAdminRefused = 'the body that runs is not the one armed under the flow\'s name, whose origin is the '
         + 'one this deployment records, so the origin of the running body cannot be answered.';
     }
@@ -4469,7 +4352,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             onDirectoryFailure: 'literal',
             // [ADR-0150 D3] The step's flow is the row's `flow:<name>` process,
             // [#31696] read from the request's own slot.
-            callerPackageId: this.flowPackageOf(await this.requestFlowKey(raw)),
+            callerPackageId: this.runs.flowPackageOf(await this.runs.requestFlowKey(raw)),
           },
         );
         groupMap = {};
@@ -4544,7 +4427,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * engine answers a lost run with `{ success: false, code: 'RUN_NOT_FOUND' }`
    * — a plain return value that every caller here used to discard, which is
    * how an approval could be recorded, reported as resumed, and leave its flow
-   * stranded forever (#4420). The thrown error carries {@link resumeCodeOf}'s
+   * stranded forever (#4420). The thrown error carries `ApprovalRuns.resumeCodeOf`'s
    * `resumeCode` so callers can tell a benign duplicate from a dead run.
    *
    * [#15556; the #16472 family ruling] On the SUCCESS path this also asks
@@ -4577,98 +4460,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // #24914) — kept beside the code and status instead of being dropped
       // here, one line before the envelope is built, which is where #13807
       // found `status` too. [#34638] Read here, once, through
-      // {@link recognisedRefusal}: two channels read this value — the thrown
+      // `ApprovalRuns.recognisedRefusal`: two channels read this value — the thrown
       // envelope (whose recogniser in `@objectstack/types` reads it again)
       // and the success channel's own strand reports (`recall`,
       // `resumeBatchOfRecalledItem`), which have no recogniser after this line.
-      const refusal = ApprovalService.recognisedRefusal(reported);
+      const refusal = ApprovalRuns.recognisedRefusal(reported);
       if (refusal.innerRefusal !== undefined || refusal.userMessage !== undefined) err.resumeRefusal = refusal;
       throw err;
     }
     return this.automation?.takeSubflowParentStrand?.(runId);
-  }
-
-  /** The engine failure code behind a {@link serviceResume} rejection, if any. */
-  private static resumeCodeOf(err: unknown): string | undefined {
-    return (err as { resumeCode?: string } | undefined)?.resumeCode;
-  }
-
-  /**
-   * The engine's own run-state discriminator behind a {@link serviceResume}
-   * rejection — `AutomationResult.status` — if the engine reported one
-   * (#13807).
-   *
-   * Read as a SIBLING of {@link resumeCodeOf}, never as a substitute: the two
-   * answer different questions and the stranded exit proves they are not
-   * interchangeable. It reports `status: 'stranded'` and **no `code` at all**
-   * (`service-automation` `engine.ts`, the resume catch arm), so a door that
-   * reads only the code sees an unnamed failure and cannot tell a repairable
-   * strand from a dead run — which is how the platform's own repairability
-   * signal had a producer and zero consumers until this call site.
-   */
-  private static resumeStatusOf(err: unknown): string | undefined {
-    return (err as { resumeStatus?: string } | undefined)?.resumeStatus;
-  }
-
-  /**
-   * The refusal behind a {@link serviceResume} rejection — the engine's
-   * `innerRefusal` / `userMessage` — or `{}` when the engine reported none
-   * (#34579). A third sibling of {@link resumeCodeOf} and
-   * {@link resumeStatusOf}: `code` says why a resume was refused, `status`
-   * how the run ended, and this what the continuation's own data call was
-   * refused with. Read by the stranded-decision envelope and, on the success
-   * channel, by the recall door's own strand report (#34638).
-   */
-  private static resumeRefusalOf(err: unknown): ResumeRefusal {
-    return (err as { resumeRefusal?: ResumeRefusal } | undefined)?.resumeRefusal ?? {};
-  }
-
-  /**
-   * [#34638] The refusal pair an engine result or a subflow-parent strand
-   * carries, read the way the thrown `RESUME_FAILED` reads it
-   * (`strandedDecisionDetails`, `@objectstack/types`), so the two approvals
-   * channels answer one engine result the same way. The engine relays what
-   * a node executor returned unchecked, and node types are open to plugins:
-   *
-   *  - `innerRefusal` is kept only in its declared shape, read by the spec's
-   *    own `FlowInnerRefusalSchema` — a `code` in the closed ADR-0112 set and
-   *    a string `message`; anything else is dropped, never relayed;
-   *  - `userMessage` is kept only as `declaredUserMessage` reads a marking —
-   *    a blank or non-string value is no marking.
-   *
-   * A member that fails its read is dropped and the strand is still told.
-   * Applied where the pair is built for the success channel:
-   * {@link serviceResume} (a rejected resume) and {@link parentStrandReport}.
-   */
-  private static recognisedRefusal(source: { innerRefusal?: unknown; userMessage?: unknown }): ResumeRefusal {
-    const innerRefusal = source.innerRefusal === undefined
-      ? undefined
-      : FlowInnerRefusalSchema.safeParse(source.innerRefusal);
-    const userMessage = declaredUserMessage(source);
-    return {
-      ...(innerRefusal?.success ? { innerRefusal: innerRefusal.data } : {}),
-      ...(userMessage !== undefined ? { userMessage } : {}),
-    };
-  }
-
-  /**
-   * [#34638] The {@link ResumeFailureReport} for a subflow PARENT that
-   * stranded behind a resume this door issued — built in ONE place for the
-   * three doors that read such a strand (`resumeRecordedOutcome`, `recall`,
-   * `resumeBatchOfRecalledItem`), so they cannot drift on what the report
-   * carries: the parent's `runId` and `repairable`, and the refusal the
-   * parent's downstream step met when it met one (`{}` otherwise, so a
-   * fault-stranded parent reports neither member), read through
-   * {@link recognisedRefusal}.
-   */
-  private static parentStrandReport(strand: SubflowParentStrandReport): ResumeFailureReport {
-    return {
-      code: 'RESUME_FAILED',
-      runId: strand.runId,
-      status: 'stranded',
-      repairable: strand.repairable,
-      ...ApprovalService.recognisedRefusal(strand),
-    };
   }
 
   /**
@@ -4925,13 +4725,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             `RESUME_FAILED: ${what} was recorded on request ${requestId} and its own flow run '${runId}' ` +
             `resumed, but the subflow parent above it — run '${bubbleStrand.runId}' — consumed its ` +
             `suspension and is now stranded: ${bubbleStrand.error}`,
-          resumeFailure: ApprovalService.parentStrandReport(bubbleStrand),
+          resumeFailure: ApprovalRuns.parentStrandReport(bubbleStrand),
         };
       }
       return { resumed: true };
     } catch (err: any) {
       const reason = err?.message ?? String(err);
-      if (ApprovalService.resumeCodeOf(err) === 'RESUME_IN_PROGRESS') {
+      if (ApprovalRuns.resumeCodeOf(err) === 'RESUME_IN_PROGRESS') {
         this.logger?.warn?.('[approvals] resume skipped — already in progress', {
           request: requestId, run: runId, outcome: what,
         });
@@ -4942,7 +4742,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // that journalled a repair snapshot, so it is the one exit an operator
       // can act on; every other failure (a lost run, an engine too old to
       // report a status) is honestly `false`.
-      const status = ApprovalService.resumeStatusOf(err);
+      const status = ApprovalRuns.resumeStatusOf(err);
       const repairable = status === 'stranded';
       this.logger?.error?.('[approvals] resume failed — the run is stranded', {
         request: requestId, run: runId, outcome: what, error: reason, status, repairable,
@@ -4970,7 +4770,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw strandedDecisionFailure(
         `RESUME_FAILED: ${what} was recorded on request ${requestId}, but its flow run '${runId}' ` +
         `could not be resumed and is now stranded: ${reason}`,
-        { finalized: true, decision, runId, repairable, ...ApprovalService.resumeRefusalOf(err) },
+        { finalized: true, decision, runId, repairable, ...ApprovalRuns.resumeRefusalOf(err) },
       );
     }
   }
@@ -5415,7 +5215,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
               `RESUME_FAILED: the recall was recorded on request ${requestId} and its own flow run ` +
               `'${runId}' resumed, but the subflow parent above it — run '${bubbleStrand.runId}' — ` +
               `consumed its suspension and is now stranded: ${bubbleStrand.error}`;
-            resumeFailure = ApprovalService.parentStrandReport(bubbleStrand);
+            resumeFailure = ApprovalRuns.parentStrandReport(bubbleStrand);
           }
         } catch (err: any) {
           resumeError = err?.message ?? String(err);
@@ -5425,7 +5225,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // #13807's derivation, unchanged and re-used rather than re-invented:
           // the engine's own `AutomationResult.status` decides `repairable`,
           // never this door and never the message text.
-          const status = ApprovalService.resumeStatusOf(err);
+          const status = ApprovalRuns.resumeStatusOf(err);
           const repairable = status === 'stranded';
           // #15389: recall resumes directly rather than through
           // `resumeRecordedOutcome`, so its stranded exit needs the same stash
@@ -5449,7 +5249,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             // carries since #34579, under the same names; `{}` for a fault.
             resumeFailure = {
               code: 'RESUME_FAILED', runId, status: 'stranded', repairable: true,
-              ...ApprovalService.resumeRefusalOf(err),
+              ...ApprovalRuns.resumeRefusalOf(err),
             };
             await this.journalStrandedContinuation(requestId, {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
@@ -5576,7 +5376,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           `RESUME_FAILED: ${recorded} and cancelled its run '${itemRunId}', ` +
           `and the batch run '${batchRunId}' above it resumed, but the subflow parent above that — run ` +
           `'${bubbleStrand.runId}' — consumed its suspension and is now stranded: ${bubbleStrand.error}`,
-        resumeFailure: ApprovalService.parentStrandReport(bubbleStrand),
+        resumeFailure: ApprovalRuns.parentStrandReport(bubbleStrand),
       };
     } catch (err: any) {
       const message = err?.message ?? String(err);
@@ -5590,11 +5390,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       return {
         resumeError: `${recorded} and cancelled its run '${itemRunId}', but ${at} failed: ${message}`,
         // Only the engine's own stranded exit is told in fields, as in `recall`.
-        ...(batchRunId && ApprovalService.resumeStatusOf(err) === 'stranded'
+        ...(batchRunId && ApprovalRuns.resumeStatusOf(err) === 'stranded'
           ? {
             resumeFailure: {
               code: 'RESUME_FAILED' as const, runId: batchRunId, status: 'stranded' as const, repairable: true,
-              ...ApprovalService.resumeRefusalOf(err),
+              ...ApprovalRuns.resumeRefusalOf(err),
             },
           }
           : {}),
@@ -5971,7 +5771,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
     const runId: string | null = raw.flow_run_id ?? null;
 
-    await this.assertReviseEdge(raw, nodeId);
+    await this.runs.assertReviseEdge(raw, nodeId);
     // A send-back exists to move the run to its revise window. If the run
     // is gone there is nothing to send back TO, so refuse before writing —
     // same reasoning as decideNode's pre-flight (#4420).
@@ -6217,64 +6017,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh, runId, resumed, ...(resumeError ? { resumeError } : {}) };
-  }
-
-  /**
-   * ADR-0044 guard: the flow's approval node must declare a `revise`
-   * out-edge before send-back is allowed — the engine's branch-label fallback
-   * (no matching label ⇒ ALL out-edges) must never be reachable from a user
-   * action.
-   *
-   * Since #3823 it also checks WHAT that edge targets: the revise window must
-   * be an `approval_revise` node, the pause this service owns. ADR-0044 D3
-   * pointed the edge at an ordinary `wait`, which is `resumeAuthority: 'any'`,
-   * so a raw engine resume walked the resubmit back-edge with no submitter
-   * check, no `resubmit` audit row, and — with a pending request colliding on
-   * the record — destroyed the run by consuming the suspension before the
-   * re-entry failed. Refused HERE, before any mutation, for the same reason the
-   * missing-edge check is: a run must never be parked in a revise window that
-   * something other than {@link resubmit} can advance.
-   *
-   * Also refused at authoring time — `flow-approval-revise-target-not-service-owned`
-   * in `@objectstack/lint` gates `os build` / `os validate` / `os lint` and the
-   * runtime metadata publish path — so a flow reaching this check at all is one
-   * published before that gate existed.
-   */
-  private async assertReviseEdge(raw: any, nodeId: string | null): Promise<void> {
-    const processName = String(raw.process_name ?? '');
-    const flowName = processName.startsWith('flow:') ? processName.slice('flow:'.length) : undefined;
-    if (!flowName || !nodeId || typeof this.automation?.getFlow !== 'function') {
-      throw new Error('VALIDATION_FAILED: send-back requires the owning flow definition (automation engine unavailable)');
-    }
-    const flow: any = await this.requestFlow(raw, flowName);
-    const reviseEdges = Array.isArray(flow?.edges)
-      ? flow.edges.filter((e: any) => e?.source === nodeId && e?.label === APPROVAL_BRANCH_LABELS.revise)
-      : [];
-    if (reviseEdges.length === 0) {
-      throw new Error(
-        `VALIDATION_FAILED: approval node '${nodeId}' has no '${APPROVAL_BRANCH_LABELS.revise}' out-edge — ` +
-        'the flow does not support send-back for revision',
-      );
-    }
-    const nodeTypeById = new Map<string, string>(
-      (Array.isArray(flow?.nodes) ? flow.nodes : [])
-        .filter((n: any) => typeof n?.id === 'string')
-        .map((n: any) => [n.id as string, typeof n.type === 'string' ? n.type : '']),
-    );
-    for (const edge of reviseEdges) {
-      const target = typeof edge?.target === 'string' ? edge.target : '';
-      const targetType = nodeTypeById.get(target);
-      if (targetType === APPROVAL_REVISE_NODE_TYPE) continue;
-      throw new Error(
-        `VALIDATION_FAILED: approval node '${nodeId}' has a '${APPROVAL_BRANCH_LABELS.revise}' out-edge into ` +
-        `node '${target || '(unknown)'}'` +
-        (targetType === undefined ? ' which the flow does not declare' : ` of type '${targetType || '(untyped)'}'`) +
-        `, but the revise window must be an '${APPROVAL_REVISE_NODE_TYPE}' node — that pause continues only ` +
-        'through this service (submitter-only, audited, and refusing a colliding pending request), and any ' +
-        `other node type there is resumable by anyone with the run id (amended ADR-0044). Fix the flow: ` +
-        `set node '${target || '<revise target>'}' to type '${APPROVAL_REVISE_NODE_TYPE}'.`,
-      );
-    }
   }
 
   /**
@@ -7630,108 +7372,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * WHERE the pause a recorded continuation was refused on actually sits
-   * (#15389) — the expected node guard 3 compares the run's parked node against.
-   *
-   * ⚠️ This is signal-aware, and that is the whole point of it. "This request's
-   * own node" is the right answer for three of the four signals and the WRONG
-   * answer for the fourth:
-   *
-   * | signal | issued from | why |
-   * |---|---|---|
-   * | `approve` / `reject` | the request's own approval node | the decision is taken at the pause it gates |
-   * | `revise` (send-back) | the request's own approval node | send-back resumes that same pause down the `revise` edge |
-   * | `recall` | the request's own approval node | recall-on-pending resumes that same pause down `reject` |
-   * | `resubmit` | the **revise window** the request's `revise` edge leads to | by construction: a resubmit is only reachable AFTER a send-back moved the run there, and it resumes THAT pause down the `resubmit` back-edge |
-   *
-   * Measured before this existed: a `returned` row whose resubmit stranded was
-   * refused by guard 3 on both the journal and the rebuild paths — the pause
-   * re-armed at the revise window while the row's `flow_node_id` still read the
-   * approval node — and the refusal told the operator the pause was not this
-   * request's when it was exactly this request's. A refusal may ship; a refusal
-   * that names a cause the code did not take may not.
-   *
-   * ⛔ It stays FAIL-CLOSED: the revise window is derived from the flow
-   * definition the same way {@link ApprovalService.assertReviseEdge} derives it
-   * — a `revise` out-edge of this request's node into a node the flow declares
-   * as `{@link APPROVAL_REVISE_NODE_TYPE}`, which is the pause only this service
-   * can continue. No engine, no flow, no such edge, or more than one candidate
-   * ⇒ refuse. It needs no automation surface `assertReviseEdge` did not already
-   * use (`getFlow`), and no engine change.
-   *
-   * ⚠️ It does not widen what guard 3 admits beyond that one signal: for every
-   * other decision the answer is byte-identical to the row's own node.
-   *
-   * ⛔ It is NOT what keeps the recall-in-revise-window shape (row `recalled`,
-   * run at the revise window) refused, and an earlier revision of this comment
-   * claimed it was — on the reasoning that such a row's journalled signal is
-   * `recall` rather than `resubmit`. That is false: a recall taken inside the
-   * revise window calls `cancelRun` and journals NOTHING, so the journal on
-   * such a row is whatever an EARLIER strand left there — a `resubmit`, most
-   * often, since the resubmit is what the window exists to receive. Measured:
-   * with the journal returned before the row's status was looked at, that
-   * stale `resubmit` reached this method, was answered with the revise window,
-   * matched the parked node, and opened a fresh `pending` round on a withdrawn
-   * request. What refuses it is the journal/status compatibility check in
-   * {@link ApprovalService.resolveRecordedContinuation} — see
-   * {@link CONTINUATIONS_A_STATUS_CAN_ISSUE} — which runs BEFORE this method
-   * and never hands it a signal the row's status cannot have issued.
-   */
-  private async expectedPauseNode(
-    raw: any,
-    signal: StrandedContinuationSignal,
-    requestId: string,
-    runId: string,
-  ): Promise<{ nodeId: string; describe: string }> {
-    const ownNode: string | null = raw.flow_node_id ?? raw.current_step ?? null;
-    if (!ownNode) {
-      throw new Error(
-        `INVALID_STATE: request ${requestId} records no approval node, so the pause on run '${runId}' ` +
-        `cannot be proved to be the one ${signal.what} was refused on — refusing rather than resuming a ` +
-        `pause that may belong to another node`,
-      );
-    }
-    if (signal.decision !== 'resubmit') {
-      return { nodeId: ownNode, describe: `its own approval node '${ownNode}'` };
-    }
-
-    const processName = String(raw.process_name ?? '');
-    const flowName = processName.startsWith('flow:') ? processName.slice('flow:'.length) : '';
-    if (!flowName || typeof this.automation?.getFlow !== 'function') {
-      throw new Error(
-        `INVALID_STATE: ${signal.what} on request ${requestId} was issued from the revise window that ` +
-        `approval node '${ownNode}' sends back to, and this service cannot read the owning flow ` +
-        `definition to say which node that is — refusing, because continuing a pause it cannot identify ` +
-        `advances a step nobody decided`,
-      );
-    }
-    const flow: any = await this.requestFlow(raw, flowName);
-    const nodeTypeById = new Map<string, string>(
-      (Array.isArray(flow?.nodes) ? flow.nodes : [])
-        .filter((n: any) => typeof n?.id === 'string')
-        .map((n: any) => [n.id as string, typeof n.type === 'string' ? n.type : '']),
-    );
-    const windows = Array.from(new Set(
-      (Array.isArray(flow?.edges) ? flow.edges : [])
-        .filter((e: any) => e?.source === ownNode && e?.label === APPROVAL_BRANCH_LABELS.revise)
-        .map((e: any) => (typeof e?.target === 'string' ? e.target : ''))
-        .filter((t: string) => t && nodeTypeById.get(t) === APPROVAL_REVISE_NODE_TYPE),
-    )) as string[];
-    if (windows.length !== 1) {
-      throw new Error(
-        `INVALID_STATE: ${signal.what} on request ${requestId} was issued from the revise window that ` +
-        `approval node '${ownNode}' sends back to, and flow '${flowName}' declares ` +
-        `${windows.length === 0 ? 'no such window' : `${windows.length} of them (${windows.join(', ')})`} ` +
-        `— refusing, because a pause this service cannot identify must not be continued`,
-      );
-    }
-    return {
-      nodeId: windows[0],
-      describe: `the revise window '${windows[0]}' that its approval node '${ownNode}' sends back to`,
-    };
-  }
-
-  /**
    * Re-issue the continuation for a run an operator has re-armed with
    * `AutomationEngine.restoreConsumedSuspension` — the missing half of that
    * repair verb, for approvals (#15389).
@@ -7787,7 +7427,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     outcome was issued from: its own approval node for `approve`,
    *     `reject`, `revise` and `recall`, and — for a `resubmit`, which is only
    *     reachable from a revise window — the `approval_revise` node its own
-   *     `revise` edge leads to. {@link ApprovalService.expectedPauseNode}
+   *     `revise` edge leads to. `ApprovalRuns.expectedPauseNode`
    *     derives it, fail-closed.
    *
    * Guard 3 is not redundant with guard 2: existence is not identity, and a
@@ -7875,7 +7515,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // for a recalled request. Existence is not identity, so identity is checked.
     //
     // ⚠️ The expected node is SIGNAL-AWARE, not simply the row's own node — see
-    // {@link ApprovalService.expectedPauseNode}. A `resubmit` is issued from the
+    // `ApprovalRuns.expectedPauseNode`. A `resubmit` is issued from the
     // revise window by construction, so comparing it against the row's approval
     // node refused the one population the journal was built to serve, with a
     // message that named a cause the code had not taken.
@@ -7891,7 +7531,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // of 1000 parked runs plus what this process parked itself: a run another
     // process parked behind more than 1000 others was on no page, so every
     // retry was refused the same way and the recorded outcome never took effect.
-    const expected = await this.expectedPauseNode(raw, signal, requestId, runId);
+    const expected = await this.runs.expectedPauseNode(raw, signal, requestId, runId);
     if (typeof this.automation?.suspensionOf !== 'function') {
       throw new Error(
         `INVALID_STATE: this automation engine cannot report WHERE run '${runId}' is parked ` +
@@ -10582,7 +10222,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       const flowName = row.process_name?.startsWith('flow:') ? row.process_name.slice(5) : undefined;
       if (!flowName || typeof this.automation?.getFlow !== 'function') return;
-      const flow: any = await this.requestFlow(raw, flowName);
+      const flow: any = await this.runs.requestFlow(raw, flowName);
       if (!flow?.nodes?.length) return;
       const nodesById = new Map<string, any>(flow.nodes.map((n: any) => [n.id, n]));
       const run = await this.runStepRecord(row, flow);
@@ -10641,7 +10281,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * id, approvers, comments and field values are never served here; a reader
    * gets those only through that request's own read gate.
    *
-   * "Ended" is asked of the run itself ({@link runHasEnded}, the dead-run
+   * "Ended" is asked of the run itself (`ApprovalRuns.runHasEnded`, the dead-run
    * sweep's {@link TERMINAL_RUN_STATUSES}), and only for a request its
    * snapshot names a root run's (`__runRoot`, stamped at open): a `subflow`
    * body or a `map` item is a child run, and its end is not the end of the
@@ -10683,7 +10323,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ?? (nodesById.get(nodeId)?.label || stored.get(nodeId) || nodeId);
       const runRoot = parseJson<any>(raw?.node_config_json, undefined)?.__runRoot === true;
       const ended = row.status !== 'pending' && runRoot && !flowHostsChildRuns(flow)
-        && await this.runHasEnded(row.flow_run_id, run.ranArmed);
+        && await this.runs.runHasEnded(row.flow_run_id, run.ranArmed);
       const route = flowRoute(row, flow, rows, label, ended);
       if (route) (row as any).flow_route = route;
     } catch { /* display-only — never fail the read */ }
@@ -10694,7 +10334,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * both its route and its steps: the run's request rows (read as the system,
    * see {@link attachFlowRoute}), the label each stored for its node, and
    * whether the run provably ran `flow`, the body armed now
-   * ({@link ranArmedBody}; a paused run is never witnessed, so it reads as
+   * (`ApprovalRuns.ranArmedBody`; a paused run is never witnessed, so it reads as
    * not known). `undefined` for a request no run opened, or when the rows
    * cannot be read: display-only, so the steps are then named by the armed
    * body, as before, and no route is served.
@@ -10715,41 +10355,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           stored.set(r.flow_node_id, r.current_step_label);
         }
       }
-      return { rows, stored, ranArmed: await this.ranArmedBody(row.flow_run_id, flow) };
+      return { rows, stored, ranArmed: await this.runs.ranArmedBody(row.flow_run_id, flow) };
     } catch {
       return undefined;
     }
-  }
-
-  /**
-   * [#35863] Whether the flow run `runId` has stopped for good, having run
-   * the body armed now: its status is one of {@link TERMINAL_RUN_STATUSES}
-   * and `ranArmed`, the run's durable body checksum equals the armed body's
-   * (`ranArmedBody`, `./run-body-witness.ts`, read by {@link runStepRecord}).
-   * `false` when there is no `getRun`, no such run, or a read throws:
-   * display-only, so an unreadable run is only ever "not known to have
-   * ended", never a failed read.
-   */
-  private async runHasEnded(runId: string, ranArmed: boolean): Promise<boolean> {
-    if (!ranArmed || typeof this.automation?.getRun !== 'function') return false;
-    try {
-      const run = await this.automation.getRun(runId);
-      const status = run?.status;
-      return !!status && TERMINAL_RUN_STATUSES.has(status);
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * [#35863] Whether run `runId` provably ran `flow`, the body armed now: the
-   * content checksum its durable row records equals `flow`'s. The witness and
-   * its fail-closed cases live in `./run-body-witness.ts`; "not known" (a run
-   * that recorded no checksum, a reader without the two engine reads) is
-   * never a guess.
-   */
-  private ranArmedBody(runId: string, flow: unknown): Promise<boolean> {
-    return runRanArmedBody(this.automation, runId, flow);
   }
 
   async listActions(requestId: string, context: ExecutionContext): Promise<ApprovalActionRow[]> {

@@ -17,6 +17,7 @@ import {
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
+import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
 import { filterApproversWhoCanRead } from './approver-org-scope.js';
@@ -8204,5 +8205,126 @@ describe('ApproverResolver — the service\'s one resolver module', () => {
     // An instant the caller hands in is the one judged, as before.
     await resolver.expandApprovers({ approvers: [{ type: 'user', value: 'u1' }] }, undefined, null, { now: 7 });
     expect(seen).toEqual([NOW, NOW + 60_000, 7]);
+  });
+});
+
+describe('ApprovalRuns — the service\'s one runs module', () => {
+  const NOW = Date.parse('2026-01-15T10:00:00Z');
+  /** A flow whose approval node declares the `revise` out-edge send-back needs (#3823). */
+  const REVISE_FLOW = {
+    name: 'deal_approval',
+    nodes: [
+      { id: 'approve_step', type: 'approval' },
+      { id: 'wait_revision', type: APPROVAL_REVISE_NODE_TYPE },
+    ],
+    edges: [{ id: 'e_rev', source: 'approve_step', target: 'wait_revision', label: 'revise' }],
+  };
+  const MOVED = [
+    'flowPackageOf', 'requestFlowSlot', 'requestFlow', 'requestFlowKey', 'stepRunsInArmedBody',
+    'assertReviseEdge', 'expectedPauseNode', 'runHasEnded', 'ranArmedBody',
+  ];
+  const MOVED_STATIC = ['resumeCodeOf', 'resumeStatusOf', 'resumeRefusalOf', 'recognisedRefusal', 'parentStrandReport'];
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    let n = 0;
+    const svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(NOW + (n++) * 1000) },
+      ...extra,
+    });
+    engine._tables['opportunity'] = [{ id: 'opp1', amount: 100 }];
+    return { engine, svc, runs: (svc as any).runs as ApprovalRuns };
+  };
+  const reviseEngine = (flow: unknown = REVISE_FLOW) => ({
+    async resume() { /* resumed */ },
+    async cancelRun() { /* handed back */ },
+    async getFlow() { return flow; },
+  }) as any;
+
+  it('the service holds exactly one instance for its lifetime, and another service holds its own', () => {
+    const { svc, runs } = build();
+    expect(runs).toBeInstanceOf(ApprovalRuns);
+    expect((svc as any).runs).toBe(runs);
+    expect(build().runs).not.toBe(runs);
+  });
+
+  it('the service carries none of the moved members, and the static readers are the module\'s', () => {
+    const { svc, runs } = build();
+    for (const name of MOVED) {
+      expect((svc as any)[name], name).toBeUndefined();
+      expect(typeof (runs as any)[name], name).toBe('function');
+    }
+    for (const name of MOVED_STATIC) {
+      expect((ApprovalService as any)[name], name).toBeUndefined();
+      expect(typeof (ApprovalRuns as any)[name], name).toBe('function');
+    }
+  });
+
+  it('reads the automation slot when the module asks: an engine attached after construction is the one read, and a later attach replaces it', async () => {
+    const { svc, runs } = build();
+    expect((runs as any).automation).toBeUndefined();
+    expect(runs.flowPackageOf('deal_approval')).toBeNull();
+    const first = { armedFlowPackage: () => 'pkg_a' } as any;
+    svc.attachAutomation(first);
+    expect((runs as any).automation).toBe(first);
+    expect(runs.flowPackageOf('deal_approval')).toBe('pkg_a');
+    svc.attachAutomation({ armedFlowPackage: () => 'pkg_b' } as any);
+    expect(runs.flowPackageOf('deal_approval')).toBe('pkg_b');
+    // An engine given at construction is read the same way, and replaced the same way.
+    const given = build({ automation: { armedFlowPackage: () => 'pkg_given' } });
+    expect(given.runs.flowPackageOf('deal_approval')).toBe('pkg_given');
+    given.svc.attachAutomation({ armedFlowPackage: () => 'pkg_c' } as any);
+    expect(given.runs.flowPackageOf('deal_approval')).toBe('pkg_c');
+  });
+
+  it('a door reads the late-attached engine through the module: send-back refuses with no engine, and passes once one is attached', async () => {
+    const { svc } = build();
+    const first = await svc.openNodeRequest(openInput(['u9'], { recordId: 'opp1' }), CTX) as any;
+    await expect(svc.sendBack(first.id, { actorId: 'u9', comment: 'rework' }, asUser('u9')))
+      .rejects.toThrow(/automation engine unavailable/);
+    svc.attachAutomation(reviseEngine());
+    const out = await svc.sendBack(first.id, { actorId: 'u9', comment: 'rework' }, asUser('u9'));
+    expect(out.request.status).toBe('returned');
+  });
+
+  describe('the moved paths route through the one instance (positive controls)', () => {
+    it('assertReviseEdge: send-back asks the module, and a refusal planted there is the door\'s answer', async () => {
+      const { engine, svc, runs } = build({ automation: reviseEngine() });
+      engine._tables['opportunity'].push({ id: 'opp2', amount: 1 });
+      const real = await svc.openNodeRequest(openInput(['u9'], { recordId: 'opp1', runId: 'run_real' }), CTX) as any;
+      expect((await svc.sendBack(real.id, { actorId: 'u9', comment: 'rework' }, asUser('u9'))).request.status).toBe('returned');
+      (runs as any).assertReviseEdge = async () => { throw new Error('VALIDATION_FAILED: planted on the module'); };
+      const planted = await svc.openNodeRequest(openInput(['u9'], { recordId: 'opp2', runId: 'run_planted', record: { id: 'opp2' } }), CTX) as any;
+      await expect(svc.sendBack(planted.id, { actorId: 'u9', comment: 'rework' }, asUser('u9')))
+        .rejects.toThrow(/planted on the module/);
+      expect((await engine.find('sys_approval_request', { where: { id: planted.id } }))[0].status).toBe('pending');
+    });
+
+    it('requestFlow: the module\'s own assertReviseEdge reads the flow through the instance, so a flow planted there is the one judged', async () => {
+      const { engine, svc, runs } = build({ automation: reviseEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      (runs as any).requestFlow = async () => ({ name: 'deal_approval', nodes: [{ id: 'approve_step', type: 'approval' }], edges: [] });
+      await expect(svc.sendBack(req.id, { actorId: 'u9', comment: 'rework' }, asUser('u9')))
+        .rejects.toThrow(/has no 'revise' out-edge/);
+      expect((await engine.find('sys_approval_request', { where: { id: req.id } }))[0].status).toBe('pending');
+    });
+
+    it('the static readers: a resume the engine reports refused is read by the module\'s statics', async () => {
+      const { svc } = build();
+      svc.attachAutomation({
+        async resume() { return { success: false, code: 'RUN_NOT_FOUND', error: 'gone', status: 'failed' }; },
+      } as any);
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      const recognised = vi.spyOn(ApprovalRuns, 'recognisedRefusal');
+      const status = vi.spyOn(ApprovalRuns, 'resumeStatusOf');
+      try {
+        await expect(svc.decide(req.id, { decision: 'approve', actorId: 'u9' }, SYS)).rejects.toThrow(/RESUME_FAILED/);
+        expect(recognised).toHaveBeenCalledWith(expect.objectContaining({ success: false, code: 'RUN_NOT_FOUND' }));
+        expect(status).toHaveBeenCalled();
+      } finally {
+        recognised.mockRestore();
+        status.mockRestore();
+      }
+    });
   });
 });
