@@ -928,7 +928,7 @@ objection names the number.
 - **The approvals-side site.** The queue fallthrough is in
   `packages/plugins/plugin-approvals/src/approval-service/approver-resolver.ts#resolveApproverSpec`, not in `approver-address.ts`, which
   holds the slot-address readers (`packages/plugins/plugin-approvals/src/approver-address.ts#positionAddresses` and
-  siblings) and carries no queue handling. The record cites the service.
+  siblings) and carries no queue handling. The record cites the resolver module.
 - **"the `owner_id` system field (`registry.ts` `applySystemFields`)"** — the injection site holds; the column
   definition itself is `packages/spec/src/data/injected-system-column-provenance.ts#OWNER_FIELD_DEF`, re-exported through
   `@objectstack/metadata-core` and `@objectstack/objectql`. Both are cited.

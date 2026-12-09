@@ -1130,6 +1130,19 @@ export type {
 } from './validate-ai-tool-references.js';
 
 export {
+  validateAiToolRecords,
+  AI_TOOL_BINDING_TARGET_UNKNOWN,
+  AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
+  AI_TOOL_BINDING_NOT_HEADLESS,
+  AI_TOOL_BINDING_INPUT_UNSOURCED,
+  AI_TOOL_BINDING_MCP_UNNARROWED,
+} from './validate-ai-tool-records.js';
+export type {
+  AiToolRecordFinding,
+  AiToolRecordSeverity,
+} from './validate-ai-tool-records.js';
+
+export {
   validateAiAgentAuthoring,
   AGENT_AUTHORING_WITHDRAWN,
   DEFAULT_AGENT_OUTSIDE_ROSTER,

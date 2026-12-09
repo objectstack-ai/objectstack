@@ -160,6 +160,17 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   { file: 'content/docs/deployment/cli.mdx', entries: ['nav_settings_localization'], only: '`home_currency_unset`' },
   { file: 'content/docs/ui/apps.mdx', entries: ['nav_settings_localization'], only: 'Language & Region → Default' },
   { file: 'examples/app-showcase/.env', entries: ['nav_settings_localization'] },
+  // A knowledge adapter or the knowledge service without an embedder names
+  // where the embedder is configured, as does the embedder service token's doc.
+  // The service plugin is read at that remedy only: a comment there splits a
+  // path this table does not carry across two lines.
+  { file: 'packages/plugins/knowledge-pgvector/src/pgvector-adapter.ts', entries: ['nav_settings_ai'] },
+  {
+    file: 'packages/services/service-knowledge/src/knowledge-service-plugin.ts',
+    entries: ['nav_settings_ai'],
+    only: 'AI Model Service',
+  },
+  { file: 'packages/spec/src/contracts/embedder.ts', entries: ['nav_settings_ai'] },
   // The Studio access refusal names where a permission set is granted; the
   // forgot-password notice of a deployment without mail names where an
   // administrator sets a new password (#39381). Each pack, in its own words.
