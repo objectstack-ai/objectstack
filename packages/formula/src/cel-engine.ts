@@ -1218,10 +1218,13 @@ function comparesDateTextAgainstUndeclared(
         // computed text (`isoDate(today())`, `upper(…)`) or a macro's element
         // is no reference to parse.
         const read = otherType === 'string' ? typedFieldRef(other, scope) : null;
+        // [#40520] Against a number, the date side is what the verdict names.
+        const subject = counterparts === 'number' ? typedFieldRef(dateFirst ? a : b, scope) : null;
         keep({
           operator: v.op,
           operands: `${spelled(ta)} ${v.op} ${spelled(tb)}`,
           ...(read ? { counterpart: read.written } : {}),
+          ...(subject ? { subject: subject.written } : {}),
         });
         return;
       }
@@ -1253,6 +1256,12 @@ interface KeptDateTextComparison {
   readonly operator?: string;
   readonly operands?: string;
   readonly counterpart?: string;
+  /**
+   * [#40520] With `counterparts: 'number'`, the date field read ordered
+   * against the number, as its member spelling (`record.due_date`, bare
+   * `due_date`), where the date side is one.
+   */
+  readonly subject?: string;
 }
 
 /**
@@ -1678,6 +1687,8 @@ function typeMismatchIn(
    */
   let keptOrdering = false;
   let kept: KeptDateTextComparison | null = null;
+  /** [#40520] The date field read a date-number ordering found there orders, as written, or `null`. */
+  let numberSubject: string | null = null;
   const confirmAgainstDateText = (
     m: RegExpExecArray,
     recordRoots?: Readonly<Record<string, FieldCelType>>,
@@ -1685,6 +1696,7 @@ function typeMismatchIn(
   ): RegExpExecArray | null => {
     keptOrdering = false;
     kept = null;
+    numberSubject = null;
     if (!DATE_CEL_TYPES.has(m[1]) && !DATE_CEL_TYPES.has(m[3])) return m;
     const dateTextEnv = buildTypedEnv(bareTypes, scope, 'date-text', recordRoots, throughEquality);
     const r = unsoundOverload(dateTextEnv);
@@ -1702,11 +1714,15 @@ function typeMismatchIn(
         const n = operands ? UNSOUND_OVERLOAD_RE.exec(`no such overload: ${operands}`) : null;
         return n && isDateNumberOrdering(n) ? n : null;
       };
-      const found = (r ? ordering(`${asTimestamp(r[1])} ${r[2]} ${asTimestamp(r[3])}`) : null)
-        ?? ordering(comparesDateTextAgainstUndeclared(
-          source, dateTextEnv, macroElements, scope, !throughEquality, 'number',
-        )?.operands);
-      if (found) return found;
+      const walked = comparesDateTextAgainstUndeclared(
+        source, dateTextEnv, macroElements, scope, !throughEquality, 'number',
+      );
+      const found = ordering(walked?.operands)
+        ?? (r ? ordering(`${asTimestamp(r[1])} ${r[2]} ${asTimestamp(r[3])}`) : null);
+      if (found) {
+        numberSubject = walked?.subject ?? null;
+        return found;
+      }
     }
     kept = keepUndeclared
       ? comparesDateTextAgainstUndeclared(
@@ -1733,9 +1749,11 @@ function typeMismatchIn(
       }
       // A date/duration ORDERED against a number faults on every row too.
       if (options.dateOrdering && isDateNumberOrdering(m)) {
+        // [#40520] Found past what the date text answers: named by the ordering's own date read.
+        const subject = numberSubject !== null && !numberSubject.includes('.') ? numberSubject : null;
         return {
           operator, operands, celType: 'timestamp', category: 'date-ordering',
-          field: offendingField(source, bareTypes, 'timestamp', scope),
+          field: subject ?? offendingField(source, bareTypes, 'timestamp', scope),
         };
       }
       // #1928 — text/boolean field in arithmetic/ordering against a number: warning.
@@ -1797,7 +1815,10 @@ function typeMismatchIn(
     // [#40520] The date text answered what masked it, and left a date ordered
     // against a number standing: that verdict, named as it is alone.
     if (options.dateOrdering && r && isDateNumberOrdering(r)) {
-      const read = offendingRecordRead(source, fieldCelTypes, 'timestamp', true);
+      const [root, field] = numberSubject?.split('.') ?? [];
+      const read = (root === 'record' || root === 'previous') && field
+        ? { root, field } as const
+        : offendingRecordRead(source, fieldCelTypes, 'timestamp', true);
       return {
         operator: r[2], operands: `${r[1]} ${r[2]} ${r[3]}`,
         celType: 'timestamp', category: 'date-ordering',
