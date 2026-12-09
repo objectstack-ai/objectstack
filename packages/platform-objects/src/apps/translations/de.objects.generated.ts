@@ -1058,7 +1058,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Direkt zur Organisation hinzufügen",
-        confirmText: "Für Personen, die sich bereits mit dieser Adresse ({{ record.email }}) registriert haben. Stellen Sie zuerst sicher, dass die Person, die dieses Konto registriert hat, die eingeladene Person ist. Sie tritt dieser Organisation mit der Rolle der Einladung bei, und die Einladung wird als angenommen markiert. Ihre Adresse bleibt unbestätigt; nach erneuter Anmeldung hat sie Zugriff. Gibt es noch kein Konto mit dieser Adresse, verwenden Sie stattdessen „Benutzer anlegen“.",
+        confirmText: "Für Personen, die sich bereits mit dieser Adresse ({{ record.email }}) registriert haben. Stellen Sie zuerst sicher, dass die Person, die dieses Konto registriert hat, die eingeladene Person ist. Sie tritt dieser Organisation mit der Rolle der Einladung bei, und die Einladung wird als angenommen markiert. Der Beitritt ändert den Bestätigungsstatus ihrer Adresse nicht; nach erneuter Anmeldung hat sie Zugriff. Gibt es noch kein Konto mit dieser Adresse, verwenden Sie stattdessen „Benutzer anlegen“.",
         successMessage: "{{ result.email }} wurde der Organisation hinzugefügt. Nach erneuter Anmeldung besteht Zugriff."
       },
       accept_invitation: {

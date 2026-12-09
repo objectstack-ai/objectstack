@@ -1058,7 +1058,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "直接加入組織",
-        confirmText: "適用於已用該電子郵件（{{ record.email }}）註冊了帳號的人。請先確認註冊這個帳號的就是您邀請的人。確認後，對方依邀請中的角色直接加入本組織，這份邀請標記為已接受。對方的電子郵件仍為未驗證；重新登入後即可進入組織。如果這個電子郵件還沒有註冊帳號，請改用「建立使用者」。",
+        confirmText: "適用於已用該電子郵件（{{ record.email }}）註冊了帳號的人。請先確認註冊這個帳號的就是您邀請的人。確認後，對方依邀請中的角色直接加入本組織，這份邀請標記為已接受。加入後，對方電子郵件的驗證狀態不會改變；重新登入後即可進入組織。如果這個電子郵件還沒有註冊帳號，請改用「建立使用者」。",
         successMessage: "已將 {{ result.email }} 加入組織。對方重新登入後即可進入。"
       },
       accept_invitation: {

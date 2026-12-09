@@ -1058,7 +1058,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Add to Organization Directly",
-        confirmText: "For someone who already signed up with this address ({{ record.email }}). First make sure the person who signed up for this account is the person you invited. They join this organization with the invitation's role, and the invitation is marked accepted. Their address stays unverified; they get in after signing in again. If no account uses this address yet, use Create User instead.",
+        confirmText: "For someone who already signed up with this address ({{ record.email }}). First make sure the person who signed up for this account is the person you invited. They join this organization with the invitation's role, and the invitation is marked accepted. Joining does not change their address's verification state; they get in after signing in again. If no account uses this address yet, use Create User instead.",
         successMessage: "{{ result.email }} was added to the organization. They get in after signing in again."
       },
       accept_invitation: {
