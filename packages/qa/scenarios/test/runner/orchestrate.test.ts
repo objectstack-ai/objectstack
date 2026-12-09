@@ -1324,9 +1324,11 @@ describe('seedApp — a build that already holds the card\'s seed rows under the
     ]);
     expect(seed.present).toBe(total - 2);
     const dependence = seedDependence(rtr, seed.refused);
-    const asked = rtr.card.run.questions.filter((q) => q.personas?.includes('requester'));
-    expect(asked.length).toBeGreaterThan(0);
-    expect(asked.map((q) => dependence.question(q, 'requester')).filter((w) => w === undefined)).toEqual([]);
+    const question = (id: string) => rtr.card.run.questions.find((q) => q.id === id)!;
+    // The requester's spend reads the requisitions that hang off e02: not asked of a persona the app could not bind.
+    expect(dependence.question(question('approved_spend'), 'requester')).toBeDefined();
+    // Control: a figure the requester is refused (`department.budget`, hidden) moves with no row, so it is still asked.
+    expect(dependence.question(question('department_budgets'), 'requester')).toBeUndefined();
   });
 
   it('control: a fresh build holding nothing reads no present row, and the tally is unchanged', async () => {

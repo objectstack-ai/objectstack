@@ -519,6 +519,15 @@ export interface RunHalf {
     /** Rows the app holds as the card states them: inserted, and every lookup the second pass set on them accepted. */
     inserted: number;
     /**
+     * Rows the app already held under the card's ids before the seed loaded
+     * ({@link seedApp}): a build that ships the card's own seed rows (its own
+     * `data:`), which the install door leaves as they are. Each is bound to
+     * the personas as a copied row is (`bound`), and counted here, apart from
+     * `inserted`; a row whose binding the app refuses is in `refused` instead.
+     * Absent when the app held none.
+     */
+    present?: number;
+    /**
      * Rows the app refused. With `fields`, the row went in but the second
      * pass's update of those lookups was refused, so it is not held as the card
      * states it either.
@@ -541,10 +550,11 @@ export interface RunHalf {
      */
     copied?: SeedCopyReport;
     /**
-     * The fields the runner set on copied rows to bind them to the persona
-     * users it created after the copy, `object.field` ({@link seedFromCopy}):
-     * `owner_id`, a persona record's `user` field, a user-handle field. Absent
-     * when it set none.
+     * The fields the runner set on rows it did not write, to bind them to the
+     * persona users it created, `object.field`: on copied rows
+     * ({@link seedFromCopy}) and on the rows the app already held (`present`,
+     * {@link seedApp}). `owner_id`, a persona record's `user` field, a
+     * user-handle field. Absent when it set none.
      */
     bound?: string[];
     /** Lookup values the second pass set, per `object.field` ({@link seedPlan}); absent when nothing waited. */
@@ -1298,6 +1308,21 @@ function seedRowBody(
 }
 
 /**
+ * What binds a row the runner did not write to the persons the card declares:
+ * the fields of its seed body ({@link seedRowBody}) that name a user (its
+ * `owner_id`, a persona record's `user` field, a user-handle field), each
+ * where the row as the app holds it (`held`) differs. Every other column is
+ * left as the app holds it. A copied row ({@link seedFromCopy}) and a row the
+ * app already held when the seed loaded ({@link seedApp}) are bound by it.
+ */
+function bindingPatch(card: Card, object: string, body: Record<string, unknown>, held: HeldRow): Record<string, unknown> {
+  const userFields = userHandleFields(card);
+  return Object.fromEntries(
+    Object.entries(body).filter(([k, v]) => (k === 'owner_id' || k === PERSON_USER_FIELD || userFields.has(`${object}.${k}`)) && held[k] !== v),
+  );
+}
+
+/**
  * Load the card's seed into a booted app, as the admin, by its load plan
  * ({@link seedPlan}): in lookup order, and in two passes where the card's
  * lookups close a reference cycle — every row first, with each lookup value
@@ -1333,6 +1358,17 @@ function seedRowBody(
  * not a record entering its lifecycle. Every other validation rule and hook
  * still judges each row, and record-triggered flows do not fire on it. The
  * second pass is an ordinary update through the data API.
+ *
+ * A row the app already held under the card's id when the seed loaded (a
+ * build that ships the card's own seed rows, {@link loadSeedRows}'s
+ * `present`) is left as the app holds it and bound to the persons the card
+ * declares as a copied row is ({@link bindingPatch}): one update through the
+ * data API setting its `owner_id`, a persona record's `user` field and a
+ * user-handle field where they differ from what the seed would have written.
+ * It is counted in `seed.present`, never in `inserted`, and `seed.bound` names
+ * each field so set. A binding the app refuses moves the row to `refused`,
+ * with the `fields` it does not hold, so what reads it is not measured
+ * ({@link seedDependence}) rather than asked of personas the app cannot know.
  *
  * The tally is kept in `seed` and `seed` is what is returned: when the load
  * throws, the caller's tally already holds what was counted before it (the
@@ -1379,13 +1415,34 @@ export async function seedApp(
     seed.refused.push(r);
     if (!r.fields) later.delete(`${r.object}/${r.id}`); // nothing to update: the row is not there
   }
+  // The rows the app already held under the card's ids, which the door left as they were: bound as a copied row is.
+  const sent = new Map(datasets.flatMap((d) => d.records.map((r) => [`${d.object}/${String(r.id)}`, r] as const)));
+  const present = new Set<string>();
+  const bound = new Set(seed.bound ?? []);
+  for (const { object, id, row } of load.present) {
+    const key = `${object}/${id}`;
+    const patch = bindingPatch(card, object, sent.get(key) ?? {}, row);
+    if (Object.keys(patch).length > 0) {
+      const r = await app.updateRow(object, id, patch);
+      if (!r.ok) {
+        seed.refused.push({ object, id, fields: Object.keys(patch), ...(r.code ? { code: r.code } : {}), ...(r.message ? { message: r.message.slice(0, 300) } : {}) });
+        later.delete(key); // refused already: its second pass would count it twice
+        continue;
+      }
+      for (const k of Object.keys(patch)) bound.add(`${object}.${k}`);
+    }
+    present.add(key);
+  }
+  if (present.size) seed.present = (seed.present ?? 0) + present.size;
+  if (bound.size) seed.bound = [...bound].sort();
   // The second pass: every row each waiting lookup names is in by now.
   for (const { object, id, patch } of later.values()) {
     const r = await app.updateRow(object, id, patch);
     if (r.ok) {
       for (const field of Object.keys(patch)) seed.secondPass![lookupKey({ object, field })]!++;
     } else {
-      seed.inserted--;
+      if (present.has(`${object}/${id}`)) seed.present!--;
+      else seed.inserted--;
       seed.refused.push({ object, id, fields: Object.keys(patch), ...(r.code ? { code: r.code } : {}), ...(r.message ? { message: r.message.slice(0, 300) } : {}) });
     }
   }
@@ -1434,7 +1491,6 @@ export async function seedFromCopy(
   const { card } = scenario;
   const report = seedCopyReport(install);
   seed.copied = report;
-  const userFields = userHandleFields(card);
   const bound = new Set<string>();
   for (const [object, rows] of Object.entries(card.run.seed)) {
     if (rows.length === 0) continue;
@@ -1457,9 +1513,7 @@ export async function seedFromCopy(
         continue;
       }
       const { body, asAdmin } = seedRowBody(card, object, row, accounts, app.adminUserId());
-      const patch = Object.fromEntries(
-        Object.entries(body).filter(([k, v]) => (k === 'owner_id' || k === PERSON_USER_FIELD || userFields.has(`${object}.${k}`)) && copied[k] !== v),
-      );
+      const patch = bindingPatch(card, object, body, copied);
       if (Object.keys(patch).length === 0) {
         seed.inserted++;
         continue;
@@ -1547,6 +1601,14 @@ const WITHHELD = 'withheld by the install door: its key is recorded as landed (`
  * Each package takes a namespace of its own, because one environment refuses
  * a second package claiming a namespace another already holds.
  *
+ * A row the object already holds under the row's `id` before the load is
+ * read first (each object as the admin, once) and answered in `present`, with
+ * the row as the app held it: a build that ships the card's own seed rows (its
+ * own `data:`) holds every one of them, and the door counts each in `skipped`
+ * and writes none, so neither `inserted` nor `refused` would name it. A row
+ * the door refused is never in `present`. A restore (`reseedWithheld`) sends
+ * only rows a turn removed, so it reads nothing first and answers none.
+ *
  * The answer's `errorList` names each row the loader could not write
  * (`field: '(write)'`), which is refused; each dataset it refused whole
  * (`field: 'mode'`, `targetField: '(dataset)'`, a retired mode), every row of
@@ -1561,11 +1623,20 @@ async function loadSeedRows(
   app: AppHarness,
   datasets: readonly SeedDataset[],
   opts: { reseedWithheld?: boolean } = {},
-): Promise<{ inserted: number; refused: RunHalf['seed']['refused'] }> {
+): Promise<{ inserted: number; refused: RunHalf['seed']['refused']; present: Array<{ object: string; id: string; row: HeldRow }> }> {
   const sent = datasets.flatMap((d) => d.records.map((r) => ({ object: d.object, id: String(r.id) })));
-  if (sent.length === 0) return { inserted: 0, refused: [] };
-  const all = (message: string) => ({ inserted: 0, refused: sent.map((r) => ({ ...r, message: message.slice(0, 300) })) });
+  if (sent.length === 0) return { inserted: 0, refused: [], present: [] };
+  const all = (message: string) => ({ inserted: 0, refused: sent.map((r) => ({ ...r, message: message.slice(0, 300) })), present: [] });
   if (!app.installManaged) return all('this app harness has no managed install door, which the seed loads through');
+  // The rows the app holds under the card's ids before the load (a build shipping the seed): the door leaves each as it is.
+  const before: Array<{ object: string; id: string; row: HeldRow }> = [];
+  if (!opts.reseedWithheld) {
+    for (const d of datasets) {
+      const ids = new Set(d.records.map((r) => String(r.id)));
+      const read = await app.listRows(d.object);
+      if (read.ok) for (const row of read.rows) if (ids.has(String(row.id))) before.push({ object: d.object, id: String(row.id), row });
+    }
+  }
   const namespace = `scenarioseed${seedLoadLetters(++seedLoads)}`;
   const manifest = {
     id: `com.scenario.seed.${namespace}`,
@@ -1641,7 +1712,8 @@ async function loadSeedRows(
   }
   const order = (r: { object: string; id: string }) => position.get(`${r.object}/${r.id}`) ?? sent.length;
   const refused = [...unwritten.values(), ...notBack.values(), ...unheld.values()].sort((a, b) => order(a) - order(b));
-  return { inserted: written - unheld.size, refused };
+  const out = new Set(refused.map((r) => `${r.object}/${r.id}`));
+  return { inserted: written - unheld.size, refused, present: before.filter((p) => !out.has(`${p.object}/${p.id}`)) };
 }
 
 /**
@@ -1656,6 +1728,7 @@ function seedDifference(half: Pick<RunHalf, 'seed' | 'personas'>, accounts: read
   const access = (list: ReadonlyArray<Pick<PersonaAccount, 'persona' | 'permissionSet'>>) => list.map((a) => `${a.persona}: ${a.permissionSet.assigned ? 'assigned' : 'not assigned'}`).join(', ');
   const out: string[] = [];
   if (seed.inserted !== half.seed.inserted) out.push(`it loaded ${seed.inserted} rows, the run ${half.seed.inserted}`);
+  if ((seed.present ?? 0) !== (half.seed.present ?? 0)) out.push(`it already held ${seed.present ?? 0} rows, the run ${half.seed.present ?? 0}`);
   if (refusals(seed) !== refusals(half.seed)) out.push(`it refused ${refusals(seed) || 'nothing'}, the run ${refusals(half.seed) || 'nothing'}`);
   if (access(accounts) !== access(half.personas)) out.push(`its permission sets read ${access(accounts)}, the run's ${access(half.personas)}`);
   return out.length ? `the copy's seed did not load as the run's did: ${out.join('; ')}` : undefined;
