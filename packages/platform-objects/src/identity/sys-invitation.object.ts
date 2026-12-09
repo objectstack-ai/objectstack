@@ -89,7 +89,10 @@ export const SysInvitation = ObjectSchema.create({
   // Title by invitee email rather than organization_id: the latter is null in
   // single-org mode (renders "Invitation to null"), and the recipient email is
   // the more useful identifier in both modes anyway.
-  highlightFields: ['email', 'organization_id', 'status'],
+  // `delivery_status` second: a phone draws a list row as a card whose
+  // subtitle reads these fields, not the view's columns, so a pending
+  // invitation whose mail failed reads Failed on the phone's Pending list too.
+  highlightFields: ['email', 'delivery_status', 'organization_id', 'status'],
 
   // Custom actions — generic CRUD is suppressed (better-auth-managed).
   // Mirror the `invite_user` toolbar action from sys_user here so admins

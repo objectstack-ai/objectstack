@@ -405,8 +405,12 @@ describe('sys_invitation shows its mail\'s delivery', () => {
     expect(fields.delivery_error.readonly).toBe(true);
   });
 
-  it('the Pending list shows the delivery state', () => {
+  it('the Pending list shows the delivery state, on a desktop row and on a phone card', () => {
     expect(views.pending.columns).toContain('delivery_status');
+    // A phone draws each row as a card whose subtitle reads `highlightFields`
+    // in order (the email is the title), not the view's columns.
+    const highlights = (SysInvitation as unknown as { highlightFields: string[] }).highlightFields;
+    expect(highlights.slice(0, 2)).toEqual(['email', 'delivery_status']);
   });
 
   it('Resend and Copy Invite Link are both offered on the record page', () => {
