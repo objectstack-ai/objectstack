@@ -124,9 +124,9 @@ describe('metadata create seeds validate against their spec schemas', () => {
       // in `binding`, so a seed that passes the schema carries a placeholder
       // reference there, and the create flow keeps `binding` whole (it is not
       // placeholder identity), so it would save that reference into a new
-      // tool. Until the form builds `binding` from the author's input, a tool
-      // is created from the form with nothing seeded, by a `/meta` or MCP
-      // save, or shipped in a package.
+      // tool. Studio's create form cannot complete a tool yet: until the form
+      // builds `binding` and `parameters` from the author's input (#40519), a
+      // tool is created by a `/meta` or MCP save, or shipped in a package.
       'tool',
     ]);
     const seeded = new Set(listMetadataCreateSeedTypes());

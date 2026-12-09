@@ -131,9 +131,10 @@ const BUILTIN_METADATA_CREATE_SEEDS: Partial<Record<MetadataType, unknown>> = {
   // flow keeps `binding` whole as a structural default — so it would be
   // pre-filled and saved, binding a new tool to an action no package declares
   // while the form's required `binding` field never prompts. Same reason, and
-  // same category, as `knowledge_source` (see `metadata-create-seeds.test.ts`):
-  // until the form builds `binding` from the author's input, a new tool starts
-  // from the form with nothing seeded.
+  // same category, as `knowledge_source` (see `metadata-create-seeds.test.ts`).
+  // Studio's create form cannot complete a tool yet: until the form builds
+  // `binding` and `parameters` from the author's input (#40519), a tool is
+  // created by a `/meta` or MCP save, or shipped in a package.
   skill: {
     name: 'new_skill',
     label: 'New Skill',
