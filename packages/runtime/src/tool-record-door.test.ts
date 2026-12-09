@@ -278,7 +278,7 @@ describe('G-b: a customer-opened tool waits for the asking person; an AI service
 
 describe('G-c: the derivation is the door\'s own, never a value a caller sets', () => {
     it('an opening of the same shape that the door did not issue opens nothing', () => {
-        const shaped = { toolName: 'close_it', recordPackageId: BASE, throughPair: false };
+        const shaped = { toolName: 'close_it', recordPackageId: BASE, throughPair: false, requiresConfirmation: false };
         expect(toolRecordOpeningOf(shaped)).toBeUndefined();
         expect(toolRecordOpeningOf(issueToolRecordOpening(shaped))).toEqual(shaped);
     });
@@ -556,7 +556,8 @@ describe('design note n4: the door judges the binding\'s own target, and does no
         // not customer-opened (G-b judges the binding's target) and nothing is asked here,
         // while a record bound to the same base flow directly is always confirmed.
         const res = await h.call('pair_followup_c', PAIR);
-        expect(res.body?.error?.code).not.toBe('ACTION_CONFIRMATION_REQUIRED');
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(h.execute.mock.calls.map((c) => c[0])).toEqual(['crm_followup']);
         expect((await h.call('followup_read_c', PAIR)).status).toBe(428);
     });
 });

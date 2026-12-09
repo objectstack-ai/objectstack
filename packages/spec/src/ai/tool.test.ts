@@ -132,13 +132,14 @@ describe('defineTool', () => {
     })).toThrow();
   });
 
-  // ── #3715 / ADR-0033 §2 — the retired `requiresConfirmation` safety flag ──
-  // Removing a key from a NON-strict schema would swap one silent no-op for
-  // another (zod strips it wordlessly). These pin the loud rejection AND the
-  // prescription it must carry — the parse error is the one channel a consumer
-  // bumping @objectstack/spec is guaranteed to hit.
+  // ── #3715 / ADR-0033 §2, then ADR-0109 "Policy fields" — `requiresConfirmation` ──
+  // The tool-level flag was retired because nothing read it (a safety flag
+  // that is merely accepted is false compliance). It returned to the tool
+  // record with its reader, the tool-record door, which refuses an unconfirmed
+  // call. What must never come back is the silent strip: on a record the door
+  // never runs (no binding) the key is refused at its own path, not dropped.
 
-  it('REJECTS the retired `requiresConfirmation` instead of silently stripping it', () => {
+  it('a record with no binding that carries `requiresConfirmation` is refused at that key, never silently stripped', () => {
     const authored = {
       name: 'delete_everything',
       label: 'Delete Everything',
@@ -146,22 +147,10 @@ describe('defineTool', () => {
       parameters: {},
       requiresConfirmation: true,
     };
-    expect(() => ToolSchema.parse(authored)).toThrow(/requiresConfirmation/);
-    expect(() => defineTool(authored as never)).toThrow();
-  });
-
-  it('the rejection names the REAL gate, not merely the removal', () => {
-    let message = '';
-    try {
-      ToolSchema.parse({
-        name: 't', label: 'T', description: 'd', parameters: {}, requiresConfirmation: true,
-      });
-    } catch (e) {
-      message = String((e as Error).message);
-    }
-    // FROM → TO: the action-level flag is the only path that stops execution.
-    expect(message).toMatch(/ai\.requiresConfirmation/);
-    expect(message).toMatch(/ADR-0033/);
+    const result = ToolSchema.safeParse(authored);
+    expect(result.success).toBe(false);
+    expect(result.success ? [] : result.error.issues.map((i) => i.path.join('.'))).toEqual(['binding', 'requiresConfirmation']);
+    expect(() => defineTool(authored as never)).toThrow(/requiresConfirmation/);
   });
 
   it('rejects an unrelated unknown key too (strictness is not special-cased)', () => {
@@ -266,9 +255,9 @@ describe('defineTool', () => {
     // fold is what brings this surface under it. `history` sat in the middle
     // until #5955 and pushed the fix past ~character 220 on the single-line
     // renderers several consumers use.
-    const message = rejectionMessage({ requiresConfirmation: true, labl: 'x' });
+    const message = rejectionMessage({ permissions: ['x'], labl: 'x' });
     const preamble = 'Unrecognized key(s) on the tool definition:';
-    const fix = 'action.ai.requiresConfirmation';
+    const fix = 'action.requiredPermissions';
     const history = 'the silent-strip class';
 
     expect(message.startsWith(preamble)).toBe(true);

@@ -37,9 +37,11 @@ import {
 /**
  * Keys `ToolSchema`'s shape does not declare, each with the prescription its
  * strict refusal carries (`strictObject`'s `guidance` slot, which takes any
- * undeclared key). Most rows are keys REMOVED from the shape; `effect` is not
- * one of those but a policy key that has not joined yet (its row says so).
- * The rejection carries the upgrade
+ * undeclared key). Every row is a key REMOVED from the shape. The two policy
+ * keys that were refused here until their reader landed, `effect` and
+ * `requiresConfirmation`, have joined the shape with the tool-record door that
+ * enforces them (ADR-0109 amendment, "Policy fields"), so their rows are gone:
+ * a declared key never reaches this map. The rejection carries the upgrade
  * prescription, because the parse error is the one channel every consumer bumping
  * `@objectstack/spec` is guaranteed to hit (pattern of `object.zod.ts`'s
  * `UNKNOWN_KEY_GUIDANCE`, ADR-0049 enforce-or-remove). A key retired in place is
@@ -68,86 +70,6 @@ const TOOL_RETIRED_KEY_GUIDANCE: Record<string, string> = {
     '`tool.builtIn` was removed in @objectstack/spec 17.0.0 (audit close-out) — no ' +
     'runtime branches on it; it never affected registration, selection or execution. Delete ' +
     'the key.',
-  // [ADR-0109 amendment, "Policy fields"; ADR-0049] Not a removed key but one
-  // that has not joined yet: `effect` joins `ToolSchema` with the tool-record
-  // door that reads it, never before, so until then the strict parse refuses
-  // it here with the reason rather than with the generic retired-key line.
-  effect:
-    '`tool.effect` is not part of the tool record yet: a policy key joins the schema together ' +
-    'with the code that enforces it, and no tool record runs in this release, so nothing would ' +
-    'read it. Delete the key. To have an action\'s AI calls confirmed by a person, set that ' +
-    'action\'s own `ai.requiresConfirmation: true`.',
-  // TENSE FOLLOWS ENFORCEMENT — and it is promoted here (#17487), because the
-  // trigger the old note named has arrived. The door that performs the refusal
-  // landed with #15942: `actionConfirmationRefusal`, called pre-dispatch by
-  // `invokeBusinessAction` in `packages/runtime/src/action-execution.ts`. The
-  // hedge this entry used to carry ("the declaration is the contract, not yet
-  // the behaviour … setting the flag does NOT stop an unconfirmed call") now
-  // DENIES a door that exists, and denies it in the dangerous direction: an
-  // author who reads it concludes the safety flag is inert and stops setting it,
-  // losing the gate at the moment it starts working.
-  //
-  // The prescription below therefore states the refusal in the present tense AND
-  // states the door's two BOUNDS with it. Over-claiming here is the same ADR-0049
-  // defect with the sign flipped, so the bounds are the ones that door's own
-  // docblock declares and nothing wider. `ai/tool-confirmation-prescription-tense.pin.test.ts`
-  // ties this text to that function, so neither half can move alone again.
-  //
-  // [ADR-0151 D3 rule 3] The first bound carries the account rule: an AI
-  // service account never confirms for itself, so the gate refuses it at every
-  // door, REST included; the REST carve-out holds for every other caller (a
-  // person, or an agent with `onBehalfOf`). The one place REST reads the
-  // `ai.exposed` opt-in (ADR-0151 Non-goals, `flowStartRefusal` rule 2 in
-  // `packages/runtime/src/flow-start-admission.ts`) asks for the opt-in alone,
-  // never a confirmation, so the bound names that pair and keeps REST outside
-  // this gate for every other caller.
-  //
-  // [#33690 / #34209] The member half follows the amended contract: a person
-  // confirms through the hand-off, and `run_action` / `resume_run` refuse the
-  // caller's `confirm` at their input (maintainer ruling 6909355256), so this
-  // prescription teaches no `confirm: true` retry. It names the member only to
-  // say it is refused.
-  //
-  // The ids stay in this comment and out of the string: `check:doc-authoring`
-  // reds on an internal tracker id inside a customer-facing prescription.
-  requiresConfirmation:
-    '`tool.requiresConfirmation` was removed from @objectstack/spec in the 16.x line ' +
-    '(ADR-0033 §2) — it never had a consumer, and a SAFETY flag that is merely ' +
-    'accepted is false compliance: authors set it on destructive tools believing the ' +
-    'call would pause, and nothing ever did. No execution path read it — not the LLM ' +
-    'tool set (a tool reaches the model as name/description/parameters only), not ' +
-    '`ToolRegistry.execute`, not `POST /ai/tools/:name/execute`, and not the MCP bridge ' +
-    '(which derives `destructiveHint` from a hardcoded name list). Delete the key. For a ' +
-    'REAL gate on a destructive operation, put it behind an action and set ' +
-    '`action.ai.requiresConfirmation: true` — the flag the platform\'s confirmation ' +
-    'CONTRACT is written against (`AI_ACTION_CONFIRMATION_CAPABILITY`, ' +
-    '`@objectstack/spec/contracts`), and that contract is ENFORCED: a person confirms, ' +
-    'never the agent. On the MCP `run_action` and `resume_run` tools a call on an action ' +
-    'declaring the flag runs only once the person the caller acts for confirms it: in ' +
-    'the client, when the client supports elicitation and the connection can carry the ' +
-    'question (accept runs the call; decline, dismissal or no answer in time refuses it ' +
-    'with `ACTION_CONFIRMATION_REQUIRED`), and in the app otherwise: the call does not ' +
-    'run, it is handed to the person, who approves or rejects it there, and the tool ' +
-    'answers `status: "pending_confirmation"` with a pending id; a server with no ' +
-    'pending-confirmation service refuses it with `ACTION_CONFIRMATION_REQUIRED` (428), ' +
-    'and the person performs the action in the app. The agent cannot confirm for the ' +
-    'person: `confirm: true` is an unverifiable caller claim, and those two tools refuse ' +
-    'any call that carries the member, on every action, so a client resends without it. ' +
-    'Two BOUNDS to read before you rely on it. (1) The enforced set is the doors that ask ' +
-    'every action for the author\'s `ai.exposed` opt-in — today the action door reached ' +
-    'from the MCP `run_action` and `resume_run` tools. REST `/actions` reads `ai.exposed` ' +
-    'in one case only (an AI service account starting a `type: \'flow\'` action whose ' +
-    'flow declares `runAs: \'system\'` needs the opt-in there), and that check asks for ' +
-    'the opt-in alone, not a confirmation; for a person\'s call REST `/actions` sits ' +
-    'OUTSIDE this gate, so a human in front of that route is still yours to arrange. An ' +
-    'AI service account (an agent acting for itself, not on a person\'s behalf) does not ' +
-    'confirm an action for itself: it is refused at every action door, REST `/actions` ' +
-    'included, whatever its request carries, and a person runs the action. (2) Only the ' +
-    'author\'s declared `ai.requiresConfirmation: true` asks the person: the wider listing ' +
-    'heuristic that reports `requiresConfirmation` for a destructive-looking action ' +
-    'ADVISES a client to ask and never gates, and an explicit `false` never gates. For AI ' +
-    'metadata mutations the ADR-0033 draft/publish workspace is the gate: nothing is live ' +
-    'until a human publishes.',
 };
 
 /**
@@ -156,8 +78,9 @@ const TOOL_RETIRED_KEY_GUIDANCE: Record<string, string> = {
  *
  * `.strict()` matters more than usual here, and this sentence is why. Removing
  * a key from a NON-strict schema replaces one silent no-op with another: the
- * author keeps writing `requiresConfirmation: true`, zod strips it without a
- * word, and the safety flag goes on meaning nothing — the exact "silent strip"
+ * author keeps writing a removed key (`permissions: [...]`, a capability gate),
+ * zod strips it without a word, and the gate goes on meaning nothing — the
+ * exact "silent strip"
  * ADR-0032 / #1535 closed for objects. Rejecting loudly, with the prescription
  * attached, is what turns the removal into a fix instead of a rename of the
  * problem.
@@ -283,6 +206,53 @@ const BINDINGLESS_TOOL_PRESCRIPTION =
   + `${BINDING_FORMS}, naming an action or flow of the record's own package — or delete the record. `
   + 'A record without a binding never ran: no executor loads a tool record that names no target.';
 
+// ==========================================
+// Policy fields (ADR-0109 amendment, "Policy fields, and the day each is enforced")
+// ==========================================
+
+/**
+ * `effect`: whether a call of the tool can change anything. Read by the
+ * tool-record door on a `flow` binding, where a flow declares neither an AI
+ * opt-in nor an effect of its own, so the record's key is the confirmation
+ * rule's only input: a `write` call waits for the asking person's
+ * confirmation, and a reader that meets no `effect` treats the call as
+ * `write`.
+ */
+const TOOL_EFFECT_VALUES = ['read', 'write'] as const;
+
+const TOOL_EFFECT_VALUE_RULE =
+  "`effect` is 'read' (a call changes nothing, so a flow of the record's own package runs without asking) "
+  + "or 'write' (every call waits for the asking person's confirmation).";
+
+/**
+ * [ADR-0109 amendment, "Policy fields"] On an `action` binding no rule reads
+ * `effect`: the action door asks the action's own flag, and G-b confirms a
+ * customer-opened call whatever the key says. The amendment's rule for that
+ * case: with no reader there, the key is refused on an `action` binding.
+ */
+const EFFECT_ON_ACTION_BINDING =
+  '`effect` is read on a flow binding only. On an action binding nothing reads it: the action door asks '
+  + "the action's own `ai.requiresConfirmation` on every call, and a call a customization opened is "
+  + 'confirmed whatever the record says. Delete the key. To have every call of this tool confirmed by a '
+  + "person, set the record's own `requiresConfirmation: true` (or the action's `ai.requiresConfirmation: true`).";
+
+const POLICY_KEY_WITHOUT_BINDING = (key: string) =>
+  `\`${key}\` is read by the tool-record door, which runs a record through its \`binding\`, and this record `
+  + 'has none: nothing would read the key. Delete it.';
+
+/**
+ * [ADR-0109 amendment, "Not decided by this amendment" point 5] The record's
+ * own key tightens, and is never parsed and ignored. `true` is its one value:
+ * `false` would lower nothing, since an action's own `ai.requiresConfirmation`
+ * (A9 G-a), a customer-opened call (G-b) and a flow-bound `write` are
+ * confirmed whatever the record says.
+ */
+const REQUIRES_CONFIRMATION_RULE =
+  "`requiresConfirmation` only asks for a confirmation: `true` has the asking person confirm every call "
+  + "of this tool, and an AI service account cannot use it. `false` would lower nothing (an action's own "
+  + '`ai.requiresConfirmation`, a tool a customization opened, and a flow-bound call that is not '
+  + "`effect: 'read'` are confirmed whatever the record says), so omit the key instead of writing `false`.";
+
 /**
  * Whether a record is the platform's own: a record the metadata service's
  * platform registration stamped (`_provenance: 'platform'`, written only by
@@ -313,7 +283,8 @@ function reservedToolNameReason(name: string): string | undefined {
 
 /**
  * The cross-key rules of an authored tool record (ADR-0109 amendment A4, A8,
- * "The `binding` shape", "Not decided by this amendment" point 1).
+ * "The `binding` shape", "Policy fields", "Not decided by this amendment"
+ * point 1).
  */
 function refineToolRecord(
   record: {
@@ -321,6 +292,8 @@ function refineToolRecord(
     objectName?: string;
     parameters: Record<string, unknown>;
     binding?: ToolBinding;
+    effect?: string;
+    requiresConfirmation?: boolean;
     _provenance?: unknown;
   },
   ctx: z.RefinementCtx,
@@ -378,6 +351,20 @@ function refineToolRecord(
       });
     }
   }
+
+  // ["Policy fields"] `effect` is read on a flow binding only; the record's own
+  // `requiresConfirmation` on either binding. Neither is read on a record with
+  // no binding, which the door never runs.
+  if (record.effect !== undefined && binding?.type !== 'flow') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['effect'],
+      message: binding?.type === 'action' ? EFFECT_ON_ACTION_BINDING : POLICY_KEY_WITHOUT_BINDING('effect'),
+    });
+  }
+  if (record.requiresConfirmation !== undefined && binding === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['requiresConfirmation'], message: POLICY_KEY_WITHOUT_BINDING('requiresConfirmation') });
+  }
 }
 
 /**
@@ -424,13 +411,20 @@ function refineToolRecord(
  * ({@link isPlatformToolRecord} says where it is trusted). `defineTool` is the
  * authoring constructor and applies every rule: a platform tool definition is
  * not built through it. No tool
- * record runs yet: the tool-record door that resolves a binding is the next
- * card of ADR-0109's M2, and until it ships the describe text below keeps
- * saying so (A1, "Docs follow the runtime").
+ * record runs yet: the tool-record door that resolves a binding has landed,
+ * but no host calls it until the cloud registration of ADR-0109's M2 ships,
+ * and until then the describe text below keeps saying so (A1, "Docs follow
+ * the runtime").
  *
- * `effect` and `requiresConfirmation` are absent (ADR-0049: a policy key ships
- * with the code that reads it, "Policy fields" in the amendment, point 12):
- * the strict parse refuses each until the door that enforces it lands.
+ * ## The policy fields (ADR-0109 amendment, "Policy fields")
+ *
+ * `effect` and the record's own `requiresConfirmation` ship with the code that
+ * enforces them (ADR-0049), the tool-record door
+ * (`packages/runtime/src/tool-record-door.ts`). `effect` is read on a `flow`
+ * binding and refused on an `action` binding, where nothing reads it; a
+ * flow-bound record without it is read as `write`. `requiresConfirmation:
+ * true` has the asking person confirm every call, on either binding; it only
+ * tightens, so `false` is refused. Neither is read on a record with no binding.
  */
 export const ToolSchema = lazySchema(() => strictObject({
   surface: 'the tool definition',
@@ -481,6 +475,30 @@ export const ToolSchema = lazySchema(() => strictObject({
    * registration) carry none and stand outside the rule by provenance.
    */
   binding: ToolBindingSchema.optional(),
+
+  /**
+   * Whether a call can change anything (ADR-0109 amendment, "Policy fields").
+   * Read on a `flow` binding by the tool-record door: a `write` call waits for
+   * the asking person's confirmation, a `read` call of a flow of the record's
+   * own package runs without asking. A flow-bound record without it is read
+   * as `write`. Refused on an `action` binding, where nothing reads it
+   * ({@link refineToolRecord}).
+   */
+  effect: z.enum(TOOL_EFFECT_VALUES, { error: () => TOOL_EFFECT_VALUE_RULE }).optional().describe(
+    "[PLANNED — no tool record runs yet] Flow binding only: 'read' (a call changes nothing; a flow of the record's own package runs without asking) or 'write' (every call waits for the asking person's confirmation). Absent reads as 'write'. Refused on an action binding.",
+  ),
+
+  /**
+   * The asking person confirms every call before it runs (ADR-0109 amendment,
+   * "Policy fields"), on either binding, enforced by the tool-record door; an
+   * AI service account, which never confirms for itself, cannot use the tool.
+   * It only tightens: an action's own `ai.requiresConfirmation` is inherited
+   * and a customer-opened call is confirmed whatever this says, so `true` is
+   * its one value ("Not decided by this amendment" point 5).
+   */
+  requiresConfirmation: z.literal(true, { error: () => REQUIRES_CONFIRMATION_RULE }).optional().describe(
+    '[PLANNED — no tool record runs yet] true: the asking person confirms every call of this tool before it runs, and an AI service account cannot use it. Only tightens: omit it rather than writing false.',
+  ),
 
   // `category`, `permissions`, `active` and `builtIn` were REMOVED by the
   // 2026-07 #3896 security-audit close-out — all four were authorable and

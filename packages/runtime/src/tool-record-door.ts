@@ -30,13 +30,24 @@
  * door's own `428 ACTION_CONFIRMATION_REQUIRED` shape, so the host asks the
  * person and retries with `confirm: true` once they approve, exactly as it
  * does for an action's own flag at `dispatchAction`. Refused without one:
- * every call of a customer-opened tool (G-b: a pair record on a base action
- * the base app did not expose, judged on the live declaration), every call
- * the action's own `ai.requiresConfirmation` gates (inherited, never lowered),
- * and every flow-bound call: the record carries no `effect` on this release,
- * and an absent `effect` reads as `write`. An AI service account is refused
- * all three whatever it sends: it never confirms for itself (ADR-0151 D3
- * rule 3), so it cannot use a customer-opened tool or a flow-bound one.
+ *
+ *  - every call of a customer-opened tool (G-b): a pair record on a base
+ *    action the base app did not expose, judged on the live declaration, and
+ *    a pair record on any base app's flow, which is never exposed (A9);
+ *  - every call the action's own `ai.requiresConfirmation` gates (inherited,
+ *    never lowered);
+ *  - every call of a record that declares its own `requiresConfirmation:
+ *    true`, on either binding ("Policy fields": it only tightens);
+ *  - every flow-bound call whose `effect` is not `read`: a flow declares no
+ *    effect of its own, so the record's key is the rule's only input, and a
+ *    record without it, or with a stored value that is neither, reads as
+ *    `write`. A `read` record on a flow of its own package skips this rule
+ *    and only this one.
+ *
+ * An AI service account is refused every call one of these asks to confirm,
+ * whatever it sends: it never confirms for itself (ADR-0151 D3 rule 3). A call
+ * none of them asks to confirm (a `read` flow tool of the record's own
+ * package, with no `requiresConfirmation`) it may make.
  *
  * ## What opens nothing (`403 PERMISSION_DENIED`, named reason)
  *
@@ -105,7 +116,9 @@ import {
     mapToolRecordInput,
     reservedToolRecordNameReason,
     toolRecordBindingOf,
+    toolRecordPolicyOf,
     type ToolRecordBinding,
+    type ToolRecordPolicy,
 } from './tool-record-binding.js';
 
 /** One call of a tool record from a host's own door: {@link dispatchToolRecordRequest}'s input. */
@@ -314,9 +327,11 @@ export async function dispatchToolRecordRequest(
         return refusal(deps,
             `Tool record '${toolName}' cannot be judged: the declarations of its target could not be read (${(err as Error)?.message ?? String(err)}). Nothing was run.`, 503);
     }
+    // ["Policy fields"] The record's `effect` and its own `requiresConfirmation`, read as stored.
+    const policy = toolRecordPolicyOf(record);
     return binding.type === 'action'
-        ? forwardAction(deps, context, { ql, toolName, recordPackageId, binding, values: mapping.values, declarations, reachOf, reachPhrase, request })
-        : forwardFlow(deps, context, { ql, protocol, toolName, binding, values: mapping.values, declarations, reachOf, reachPhrase, request, installed });
+        ? forwardAction(deps, context, { ql, toolName, recordPackageId, binding, values: mapping.values, declarations, reachOf, reachPhrase, request, policy })
+        : forwardFlow(deps, context, { ql, protocol, toolName, binding, values: mapping.values, declarations, reachOf, reachPhrase, request, installed, policy });
 }
 
 /**
@@ -349,6 +364,7 @@ interface ForwardArgs {
     reachOf: (holder: string | undefined) => 'own' | 'pair' | undefined;
     reachPhrase: string;
     request: ToolRecordCallRequest;
+    policy: ToolRecordPolicy;
 }
 
 async function forwardAction(
@@ -356,7 +372,7 @@ async function forwardAction(
     context: HttpProtocolContext,
     args: ForwardArgs & { recordPackageId: string; binding: Extract<ToolRecordBinding, { type: 'action' }> },
 ): Promise<ActionDispatchAnswer> {
-    const { ql, toolName, recordPackageId, binding, values, declarations, reachOf, reachPhrase, request } = args;
+    const { ql, toolName, recordPackageId, binding, values, declarations, reachOf, reachPhrase, request, policy } = args;
     // A8: absent `objectName` names a top-level action and nothing else.
     const named = declarations.filter((row) => row.action?.name === binding.name
         && (binding.objectName !== undefined ? row.objectName === binding.objectName : actionExec.isObjectLessActionKey(row.objectName)));
@@ -390,7 +406,12 @@ async function forwardAction(
         confirmation: { ...(request.confirm !== undefined ? { confirm: request.confirm } : {}) },
         ql,
         wiring: requestContextWiring(deps, context, ql),
-        toolRecordOpening: issueToolRecordOpening({ toolName, recordPackageId, throughPair: reachOf(target.packageId) === 'pair' }),
+        toolRecordOpening: issueToolRecordOpening({
+            toolName,
+            recordPackageId,
+            throughPair: reachOf(target.packageId) === 'pair',
+            requiresConfirmation: policy.requiresConfirmation,
+        }),
     }, undefined);
     return answer.response as ActionDispatchAnswer;
 }
@@ -407,7 +428,7 @@ async function forwardFlow(
     context: HttpProtocolContext,
     args: ForwardArgs & { protocol: any; binding: Extract<ToolRecordBinding, { type: 'flow' }>; installed: InstalledManifestLookup },
 ): Promise<ActionDispatchAnswer> {
-    const { ql, protocol, toolName, binding, values, declarations, reachOf, reachPhrase, request, installed } = args;
+    const { ql, protocol, toolName, binding, values, declarations, reachOf, reachPhrase, request, installed, policy } = args;
     let flows: unknown[];
     try {
         flows = typeof protocol?.getMetaItems === 'function'
@@ -449,8 +470,17 @@ async function forwardFlow(
         const details = 'details' in started ? started.details : undefined;
         return deps.error(started.message, started.status, { code: started.code, ...(details ?? {}) }) as ActionDispatchAnswer;
     }
-    // ["Policy fields"] A flow-bound call is a write until `effect` says otherwise.
-    const confirmation = flowToolConfirmationRefusal(toolName, { ...(request.confirm !== undefined ? { confirm: request.confirm } : {}) }, ec);
+    // ["Policy fields"] A flow-bound call is a write until `effect` says
+    // otherwise; `read` skips that rule only. A base app's flow is never
+    // exposed, so a pair record on one is customer-opened (A9, G-b), and the
+    // record's own `requiresConfirmation` always asks.
+    const confirmation = flowToolConfirmationRefusal(
+        toolName,
+        binding.name,
+        { effect: policy.effect, requiresConfirmation: policy.requiresConfirmation, throughPair: reachOf(holder) === 'pair' },
+        { ...(request.confirm !== undefined ? { confirm: request.confirm } : {}) },
+        ec,
+    );
     if (confirmation) {
         return deps.error(confirmation.message, confirmation.status, { code: confirmation.code, ...confirmation.details }) as ActionDispatchAnswer;
     }

@@ -64,6 +64,21 @@
  * the refusal, drop the code/status that names it, or drop the `ai.exposed`
  * bound that keeps the claim honest.
  *
+ * ## The carrier moved (ADR-0109 amendment, "Policy fields")
+ *
+ * The carrier this pin was written for, the `requiresConfirmation` row of
+ * `TOOL_RETIRED_KEY_GUIDANCE`, is gone: the record's own `requiresConfirmation`
+ * rejoined `ToolSchema` with the tool-record door that enforces it, so a bound
+ * record carrying it parses and no rejection teaches the action-level flag in
+ * its place. The one prescription of `ai/tool.zod.ts` that still points an
+ * author at `action.ai.requiresConfirmation` is the refusal of `effect` on an
+ * action binding, which says the action door asks that flag on every call. It
+ * is the carrier now, held to the same no-denial rule. The bound assertions
+ * (`ai.exposed`, the REST carve-out, the account rule, `428`) were written for
+ * the retired prescription's full account of the gate and left with it; the
+ * published contract's docblocks below still carry the account rule and stay
+ * pinned.
+ *
  * ⛔ `entry.reason` is deliberately NOT scanned. It is the retirement's
  * historical rationale for the TOOL-level key ("Setting it on a destructive
  * tool produced NO PAUSE"), which is past tense about a key that really was
@@ -113,28 +128,33 @@ function topLevelBody(file: string, signature: string): string {
   return signature + (next === -1 ? rest : rest.slice(0, next));
 }
 
-/** The shipped prescription, read off the rejection an author actually meets. */
-function toolRejectionMessage(): string {
+/**
+ * The shipped prescription, read off the rejection an author actually meets:
+ * `effect` written on an action binding, which tells the author the action
+ * door asks the action's own `ai.requiresConfirmation` on every call.
+ */
+function effectOnActionRejectionMessage(): string {
   const result = ToolSchema.safeParse({
-    name: 'delete_everything',
-    label: 'Delete Everything',
-    description: 'Destructive',
+    name: 'archive_lead_tool',
+    label: 'Archive Lead',
+    description: 'Archives a lead',
     parameters: {},
-    requiresConfirmation: true,
+    binding: { type: 'action', objectName: 'lead', name: 'archive_lead' },
+    effect: 'write',
   });
-  expect(result.success, '`requiresConfirmation` stopped being rejected — re-anchor this pin').toBe(false);
+  expect(result.success, '`effect` on an action binding stopped being rejected — re-anchor this pin').toBe(false);
   if (result.success) return '';
   return result.error.issues.map((i) => i.message).join(' ');
 }
 
 /**
- * The carriers, each named — one since #25767 (the D3 entry's two projections
- * aged out with its kit). Kept as a list so a carrier that returns is added
- * here and judged by the same assertions.
+ * The carriers, each named. The `requiresConfirmation` row of the strict map
+ * left with the key's return (see the header); kept as a list so a carrier
+ * that arrives is added here and judged by the same assertions.
  */
 function shippedPrescriptions(): Array<[string, string]> {
   return [
-    ['ToolSchema rejection (TOOL_RETIRED_KEY_GUIDANCE.requiresConfirmation)', toolRejectionMessage()],
+    ['ToolSchema rejection (`effect` on an action binding)', effectOnActionRejectionMessage()],
   ];
 }
 
@@ -185,7 +205,7 @@ describe('the confirmation-gate prescriptions match the door that runs', () => {
     // Anti-vacuity for every assertion below: an empty carrier would pass
     // "carries no denial" by reading nothing.
     for (const [name, text] of shippedPrescriptions()) {
-      expect(text.length, `${name} read empty`).toBeGreaterThan(200);
+      expect(text.length, `${name} read empty`).toBeGreaterThan(150);
       expect(text, `${name} no longer names the replacement key`).toMatch(/ai\.requiresConfirmation/);
     }
   });
@@ -303,27 +323,6 @@ describe('the confirmation-gate prescriptions match the door that runs', () => {
     }
   });
 
-  it('every shipped prescription states the refusal, and states its bound', () => {
-    for (const [name, text] of shippedPrescriptions()) {
-      // The refusal, by the code and status the door really answers — what a
-      // caller builds the retry from.
-      expect(text, `${name} no longer names the refusal code`).toMatch(/ACTION_CONFIRMATION_REQUIRED/);
-      expect(text, `${name} no longer names the 428 status`).toMatch(/\b428\b/);
-      expect(text, `${name} no longer names the confirmation member`).toMatch(/`confirm: true`/);
-      // The bound. Without it the sentence over-promises, which is this same
-      // defect in the other direction.
-      expect(text, `${name} dropped the \`ai.exposed\` bound`).toMatch(/`ai\.exposed`/);
-      expect(text, `${name} dropped the REST \`/actions\` carve-out`).toMatch(/REST `\/actions`/);
-      // [ADR-0151 D3 rule 3] The carve-out is a person's; the account rule
-      // rides beside it, or the prose tells an account REST is open to it.
-      expect(text, `${name} dropped the AI service account rule`).toMatch(
-        /An AI service account \(an agent acting for itself[^)]*\) does not confirm an action for itself/,
-      );
-      expect(text, `${name} no longer says the account is refused at REST too`).toMatch(/REST `\/actions` included/);
-      expect(text, `${name} dropped the unverifiable-claim caveat`).toMatch(/unverifiable caller claim/);
-    }
-  });
-
   it('the published contract states the account rule beside the member it gates', () => {
     // [ADR-0151 D3 rule 3] `AIActionConfirmation` and
     // `ActionConfirmationRequiredDetails` are the normative text the door is
@@ -347,16 +346,25 @@ describe('the confirmation-gate prescriptions match the door that runs', () => {
     expect(details, 'the refusal details promise every caller a retry again').toMatch(/AI service account/);
   });
 
-  it('moves NO accept set — the same metadata is accepted and refused as before', () => {
-    // This card is a text correction (`Clause-②: no`). If a future
-    // "clarification" moves what parses, that is a contract change wearing a
-    // text-change costume, and it fails here.
+  it('pins the accept set the carriers describe', () => {
+    // The record's own key is accepted on a bound record and only as `true`
+    // (it tightens, "Not decided by this amendment" point 5); the action-level
+    // flag the carrier names is accepted as before, either value.
     expect(
       ToolSchema.safeParse({
         name: 'delete_everything', label: 'D', description: 'd', parameters: {},
+        binding: { type: 'action', objectName: 'lead', name: 'archive_lead' },
         requiresConfirmation: true,
       }).success,
-      '`tool.requiresConfirmation` must still be REFUSED',
+      'a bound record\'s own `requiresConfirmation: true` must be ACCEPTED',
+    ).toBe(true);
+    expect(
+      ToolSchema.safeParse({
+        name: 'delete_everything', label: 'D', description: 'd', parameters: {},
+        binding: { type: 'action', objectName: 'lead', name: 'archive_lead' },
+        requiresConfirmation: false,
+      }).success,
+      '`requiresConfirmation: false` lowers nothing and must be REFUSED',
     ).toBe(false);
     expect(
       ToolSchema.safeParse({
