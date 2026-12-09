@@ -164,6 +164,13 @@ describe('reach: own package, and the pair\'s base app (A1, A9)', () => {
     ]);
   });
 
+  it('a platform package\'s own pair opens nothing of it either (G-g)', () => {
+    const platformPair: AnyRec = { id: 'sys.core.custom', type: 'module', tools: [tool({ type: 'action', name: 'reset' })] };
+    expect(rulesOf(asPackageStack(platformPair, [platform, platformPair]))).toEqual([
+      `error:${AI_TOOL_BINDING_TARGET_OUT_OF_REACH}:tools[0].binding.name`,
+    ]);
+  });
+
   it('a pair whose base app the artifact does not carry is told so, at warning', () => {
     const pair: AnyRec = { id: 'com.acme.crm.custom', type: 'module', tools: [tool({ type: 'action', objectName: 'crm_lead', name: 'qualify' })] };
     const [finding] = validateAiToolRecords(asPackageStack(pair, [pair]));
