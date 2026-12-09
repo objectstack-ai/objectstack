@@ -1480,7 +1480,19 @@ export async function executeWithoutRetry(
     // when it has no parent, as `execute()` stamps it.
     stampRootRun(runContext, { runId, flowName, startedAt });
     // The body this attempt runs, by content, as `execute()` stamps it.
-    stampRunFlowChecksum(runContext, runId, this.flowChecksumOf(flow));
+    const flowChecksum = this.flowChecksumOf(flow);
+    stampRunFlowChecksum(runContext, runId, flowChecksum);
+    // [#40501] The context this attempt's TERMINAL records are written with:
+    // the caller's, carrying the stamp just written on the attempt's own run
+    // context, as `executeKey` builds it for attempt 1. The stamp is what the
+    // record's `flowChecksum` (and so `getRunFlowChecksum`) is read from, and
+    // the caller's context never carries it, so a run that ended on a retry
+    // attempt recorded no body. Only the stamp is carried: the record's other
+    // context-derived columns keep their caller-context reading, and the
+    // caller's object is not written. The paused exit is unchanged: it writes
+    // its continuation from `runContext`, which carries the stamp.
+    const terminalContext: AutomationContext = { ...(context ?? {}) };
+    stampRunFlowChecksum(terminalContext, runId, flowChecksum);
 
     try {
         const startNode = flow.nodes.find(n => n.type === 'start');
@@ -1580,7 +1592,7 @@ export async function executeWithoutRetry(
                 trigger: buildRunTrigger(context),
                 steps,
                 output,
-            }, context);
+            }, terminalContext);
         } catch (bookkeeping) {
             // #4632 verdict: DURABILITY, so `error` — see the `execute()`
             // site for why this is outside the sink ruling's (commit e238c79f0) class. The message
@@ -1639,7 +1651,7 @@ export async function executeWithoutRetry(
                 runId, flowName, flowVersion: flow.version,
                 startedAt, durationMs: Date.now() - startTime, waitMs: 0,
                 steps, flow, variables,
-                refusalMessage: err.message, context,
+                refusalMessage: err.message, context: terminalContext,
             });
         }
         // [#9510] A node asked to suspend the run (ADR-0019 durable pause)
@@ -1766,7 +1778,7 @@ export async function executeWithoutRetry(
             trigger: buildRunTrigger(context),
             steps,
             error: errorMessage,
-        }, context);
+        }, terminalContext);
         } catch (bookkeeping) {
             // #4632 verdict: DURABILITY, so `error` — see the `execute()`
             // site for why this is outside the sink ruling's (commit e238c79f0) class and why a failure

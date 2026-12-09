@@ -282,6 +282,7 @@ ${finding === 'info'
     description: 'Look up a ticket',
     parameters: { type: 'object', properties: {} },
     outputSchema: { type: 'object' },
+    binding: { type: 'flow', name: 'strictexit_flow' },
   }],`}
 }, { strict: false });
 `;

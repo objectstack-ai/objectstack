@@ -37,6 +37,9 @@
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 import { Hono } from 'hono';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -106,6 +109,8 @@ async function bootManager(emailAndPassword?: Record<string, unknown>): Promise<
   let gate: Promise<void> | undefined;
   let onEntered: (() => void) | undefined;
   manager.setEmailService({
+    // Mail leaves this deployment: the import invites only where delivery is live.
+    isConfigured: () => true,
     sendTemplate: async (input: SentMail) => {
       if (input.template === 'auth.account_invitation' && gate) {
         onEntered?.();
@@ -191,7 +196,7 @@ const directDeps = (manager: AuthManager, logger?: IdentityImportDeps['logger'])
   getAuthContext: () => manager.getAuthContext(),
   getDataEngine: () => manager.getDataEngine() as never,
   phoneNumberEnabled: () => manager.isPhoneNumberEnabled(),
-  emailServiceAvailable: () => manager.isEmailServiceAvailable(),
+  emailServiceAvailable: () => manager.isEmailDeliveryLive(),
   smsInviteAvailable: () => false,
   sendInviteSms: (phone: string) => manager.sendPhoneInviteSms(phone),
   consoleResetPasswordUrl: () => manager.getConsoleUrl('/reset-password'),

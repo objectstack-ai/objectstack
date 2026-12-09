@@ -38,8 +38,9 @@
  *
  * The binding test below answers whether a connection CAN run a playbook. It
  * cannot answer whether the playbook is written for MCP: a skill may bind
- * tools MCP serves under the same names (`create_record`, `action_*` through
- * `run_action`) and still tell the model to call in-product tools and wait for
+ * tools MCP serves under the same names (`create_record`, an object-bound
+ * action's `action_OBJECT__ACTION` through `run_action`) and still tell the
+ * model to call in-product tools and wait for
  * the in-product approval card. Its owner says so with `mcpPrompt: false`, and
  * {@link projectSkillPrompt} — the one place both the per-request HTTP surface
  * and the long-lived stdio server read — projects no such skill, on any

@@ -62,7 +62,12 @@ The scaffolder (`create-objectstack`) does four things:
    package name, the manifest `name`/`displayName`, and a **namespace** derived
    from your project name (`my-app` → `my_app`). Every object in the template is
    renamed to carry that prefix (`my_app_company`), and every reference to it
-   with it, which is what `os validate` later enforces.
+   with it, which is what `os validate` later enforces. It asks how the
+   project starts, with the **Starter app** (recommended, and what this page
+   describes) or **blank**, then which
+   languages the project uses (suggesting your system language) and keeps only
+   those, the first as the default; `--locale zh-Hans,en` answers without the
+   question, and a non-interactive run keeps every language.
 2. **Installs dependencies** (pnpm if available, otherwise npm).
 3. **Installs the AI skills bundle for one coding agent** from the
    `@objectstack/skills` package, at your installed `@objectstack/spec`'s
@@ -83,13 +88,25 @@ bundle) with `--skip-skills` if you prefer — `AGENTS.md` is always written.
 
 | Template | Source | Description |
 |:---|:---|:---|
-| `blank` *(default)* | bundled, works offline | Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend |
+| `starter` *(default, recommended)* | bundled, works offline | Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend |
+| `blank` | bundled, works offline | An empty app, with tasks and notes from the platform in the menu |
 
 ```bash
-npm create objectstack@latest my-app -- --template blank
+npm create objectstack@latest my-app -- --template starter   # the Starter app
+npm create objectstack@latest my-app -- --template blank     # an empty app
 ```
 
-`blank` is bundled inside the npm package, so scaffolding always works offline.
+On a terminal, a run without `--template` asks which one to start from; a
+script, a CI job or a pipe gets `starter`. Both are bundled inside the npm
+package, so scaffolding always works offline. The Starter's companies, contacts
+and help articles are the platform's Starter app, the same package an
+environment installs from the marketplace, as source you own.
+
+<Callout type="warn">
+`--template blank` changed meaning with this release: it used to scaffold the
+companies, contacts and help articles, and now scaffolds an empty app. A script
+that wants that project passes `--template starter`, or names no template.
+</Callout>
 
 The remote content templates (`todo`, `compliance`, `content`, `contracts`,
 `procurement`) have been retired: they were delisted from the ObjectStack
@@ -113,7 +130,7 @@ my-app/
 ├── objectstack.manifest.json    # displayName, namespace — the package listing
 ├── package.json
 ├── tsconfig.json
-├── starter.test.ts              # the starter test `npm test` runs
+├── app.test.ts                  # the test `npm test` runs
 ├── vitest.config.ts             # its test-runner config
 ├── AGENTS.md                    # conventions for coding agents
 └── src/
@@ -127,8 +144,8 @@ my-app/
     │   └── contact.view.ts      # a grid and a board of contacts
     ├── apps/
     │   ├── index.ts
-    │   └── main.app.ts          # the menu: companies, contacts, and the
-    │                            # platform's tasks and notes
+    │   └── starter.app.ts       # the menu: companies, contacts, articles,
+    │                            # the platform's tasks and notes, the Overview
     ├── actions/index.ts         # an empty barrel for each other directory
     ├── flows/index.ts           # `os generate` writes into, already
     ├── dashboards/index.ts      # wired into objectstack.config.ts
@@ -273,7 +290,7 @@ framework surface you install:
 | `@objectstack/plugin-hono-server` | The HTTP server that mounts the generated REST API. |
 | `@objectstack/cli` *(dev)* | The `os` / `objectstack` CLI: `dev`, `validate`, `build`, `start`. |
 | `@objectstack/skills` *(dev)* | The published AI skills catalog, at your `@objectstack/spec`'s version — the package the skills bundle in step 3 is copied from. |
-| `@objectstack/verify` *(dev)* | The test harness: `bootStack` boots this app's own stack in-process, on an in-memory database and with no server port, and returns the handle a test asserts through. `npm test` runs the starter test `starter.test.ts` with it. |
+| `@objectstack/verify` *(dev)* | The test harness: `bootStack` boots this app's own stack in-process, on an in-memory database and with no server port, and returns the handle a test asserts through. `npm test` runs the project's test `app.test.ts` with it. |
 
 No connector executor is pinned: add one when the app needs it (above).
 
@@ -303,11 +320,12 @@ Console — data browser, metadata explorer, API docs — is served at
 <Callout type="info">
 **The starter ships one app, so your project is in the Console from the first
 boot.** Next to the platform's own apps you will see **Starter**, from
-`src/apps/main.app.ts`, with Companies, Contacts, Tasks and Notes in its menu;
+`src/apps/starter.app.ts`, with Companies, Contacts, Articles, Tasks, Notes and
+the Overview in its menu;
 Companies opens the list `src/views/company.view.ts` declares for
 `my_app_company`. **An object appears in
 Console navigation only when an app lists it**, and a package whose manifest
-type is `app` holds at most one app, so `main.app.ts` is the one: for each
+type is `app` holds at most one app, so `starter.app.ts` is the one: for each
 object you add, add a navigation entry for it to that app (a `group` entry with
 children nests them) rather than a second app, and give it a list view.
 `npx os generate view OBJECT` writes the view and its export line, and the

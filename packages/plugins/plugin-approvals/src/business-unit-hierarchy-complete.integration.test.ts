@@ -125,7 +125,7 @@ async function boot(extra: number, opts: { omit?: string[] } = {}): Promise<Rig>
 
 /** The private expansion and the resolver, as the request opener calls them. */
 const department = (rig: Rig, value = ROOT) =>
-  (rig.svc as any).expandBusinessUnitUsers(value, ORG) as Promise<string[]>;
+  (rig.svc as any).holders.expandBusinessUnitUsers(value, ORG) as Promise<string[]>;
 const resolveSpec = (rig: Rig, a: { type: string; value: string }) =>
   (rig.svc as any).resolveApproverSpec(a, undefined, ORG, Date.now()) as Promise<string[]>;
 const failureWarnings = (rig: Rig) => rig.warn.mock.calls.filter(([, meta]) => typeof meta?.error === 'string');

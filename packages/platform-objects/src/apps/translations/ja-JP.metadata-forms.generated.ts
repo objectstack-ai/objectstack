@@ -3387,6 +3387,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       schemas: {
         label: "スキーマ",
         description: "ツールが受け取る入力と出力の形状。"
+      },
+      binding: {
+        label: "バインド",
+        description: "ツールが実行する、このパッケージのアクションまたはフロー（必須）。現時点ではバインドを解決する仕組みがないため、ツールレコードは実行されません。"
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       outputSchema: {
         label: "出力スキーマ",
         helpText: "検証用出力スキーマ（任意）"
+      },
+      binding: {
+        label: "バインド",
+        helpText: "アクション: {type: \"action\", objectName: \"...\", name: \"...\"}（トップレベルのアクションでは objectName を省略）。フロー: {type: \"flow\", name: \"...\"}。任意の input は、対象の入力を定数、{param: \"...\"} または {context: \"current_user\"} に対応付けます。"
       }
     }
   },

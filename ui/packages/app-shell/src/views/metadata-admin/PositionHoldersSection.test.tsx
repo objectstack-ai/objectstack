@@ -9,6 +9,8 @@
 import * as React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { I18nProvider } from '@object-ui/i18n';
+import { builtInLocales } from '@object-ui/i18n/locales';
 
 let pickRecords: ((records: any[]) => void) | null = null;
 vi.mock('@object-ui/fields', async (importOriginal) => ({
@@ -91,5 +93,42 @@ describe('PositionHoldersSection (objectui#7611)', () => {
     await waitFor(() => expect(screen.getByText('Ada Auditor')).toBeTruthy());
     pickRecords!([{ id: 'u_3' }]);
     expect(await screen.findByRole('alert')).toHaveTextContent(sentence);
+  });
+});
+
+/**
+ * objectstack#39833 — the section's words come from the Console packs, so a
+ * Traditional Chinese session reads them in Traditional Chinese. A built-in
+ * table chosen by a `zh` test served it the Simplified copy (岗位成员).
+ */
+describe('PositionHoldersSection — the Console packs, Traditional Chinese included (objectstack#39833)', () => {
+  const holders = (lang: 'zh-Hans' | 'zh-Hant') => builtInLocales[lang].setupAssignments.holders;
+
+  it('a zh-Hant session reads the section in Traditional Chinese', async () => {
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh-Hant', detectBrowserLanguage: false }} persistLanguage={false}>
+        <PositionHoldersSection name="auditor" />
+      </I18nProvider>,
+    );
+    expect(await screen.findByText(holders('zh-Hant').title)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Ada Auditor')).toBeTruthy());
+    // The Traditional copy differs from the Simplified one, so this reads the
+    // pack the session is served, not the Simplified table it used to get.
+    expect(holders('zh-Hant').title).not.toBe(holders('zh-Hans').title);
+    expect(screen.queryByText(holders('zh-Hans').title)).toBeNull();
+    expect(screen.getAllByLabelText(holders('zh-Hant').remove).length).toBe(2);
+  });
+
+  it('the remove confirm names the person in the session language', async () => {
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh-Hant', detectBrowserLanguage: false }} persistLanguage={false}>
+        <PositionHoldersSection name="auditor" />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getAllByLabelText(holders('zh-Hant').remove).length).toBe(2));
+    fireEvent.click(screen.getAllByLabelText(holders('zh-Hant').remove)[0]);
+    expect(
+      await screen.findByText(holders('zh-Hant').removeTitle.replace('{{name}}', 'Ada Auditor')),
+    ).toBeTruthy();
   });
 });

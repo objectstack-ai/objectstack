@@ -2474,6 +2474,12 @@ const ru = {
       positionsHint: "Должности: сопоставьте столбец с машинными именами должностей, несколько — через «;». Каждая назначается так же, как в Setup; имя, которого нет или которое вы не можете назначить, указывается в его строке, а пользователь всё равно создаётся.",
       managerHint: "Руководитель: сопоставьте столбец с руководителем каждого пользователя — по адресу эл. почты (или номеру телефона, если включён вход по телефону). Руководители связываются после загрузки всех строк, поэтому учитывается и руководитель ниже по файлу; руководитель, которого не удалось найти или связать, указывается в его строке, а пользователь всё равно создаётся.",
       passwordsDownload: "Скачать CSV",
+      deliveryTitle: "Как входит каждый созданный пользователь",
+      delivery: {
+        email: "Приглашение по электронной почте",
+        sms: "Приглашение по SMS",
+        temporary: "Одноразовый пароль",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3462,6 +3468,14 @@ const ru = {
         terms: "Условия",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "Используйте не менее {{min}} символов.",
+      tooShort: "Пароль слишком короткий. Используйте не менее {{min}} символов.",
+      tooLong: "Пароль слишком длинный. Используйте не более {{max}} символов.",
+    },
     register: {
       title: "Создать аккаунт",
       description: "Введите свои данные, чтобы начать",
@@ -3473,11 +3487,11 @@ const ru = {
       emailLabel: "Электронная почта",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Пароль",
-      passwordPlaceholder: "Создайте пароль (мин. 8 символов)",
+      passwordPlaceholder: "Создайте пароль (мин. {min} символов)",
       confirmPasswordLabel: "Подтвердите пароль",
       confirmPasswordPlaceholder: "Подтвердите свой пароль",
       passwordMismatchError: "Пароли не совпадают",
-      passwordTooShortError: "Пароль должен содержать не менее 8 символов",
+      passwordTooShortError: "Пароль должен содержать не менее {min} символов",
       nameRequiredError: 'Введите имя',
       emailRequiredError: 'Введите адрес электронной почты',
       emailInvalidError: 'Введите адрес электронной почты, например name@example.com',
@@ -3535,6 +3549,7 @@ const ru = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "Номер телефона",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "Введите номер телефона, и мы отправим вам код подтверждения в SMS.",
       otpCodeLabel: "Код подтверждения",
       otpCodePlaceholder: "6-значный код",
       sendOtpButton: "Получить код",
@@ -6472,6 +6487,23 @@ const ru = {
     notFound: "«{{name}}» нет в этом списке.",
     retry: "Повторить",
     refresh: "Обновить",
+    holders: {
+      title: "Занимающие должность",
+      add: "Добавить сотрудника",
+      remove: "Убрать",
+      empty: "Эту должность пока никто не занимает.",
+      pickTitle: "Выберите участников организации, которым назначить эту должность (те, кто уже её занимает, не показаны)",
+      nameColumn: "Имя",
+      emailColumn: "Эл. почта",
+      noMembers: "В этой организации пока нет участников, которых можно назначить.",
+      allMembersHold: "Все участники этой организации уже занимают эту должность.",
+      membersFailed: "Не удалось прочитать участников этой организации.",
+      removeTitle: "Убрать {{name}} с этой должности?",
+      removeBody: "{{name}} больше не будет занимать эту должность и получать наборы разрешений, которые она даёт. Позже можно добавить снова.",
+      addFailed: "Не удалось назначить. Попробуйте ещё раз.",
+      removeFailed: "Не удалось убрать. Попробуйте ещё раз.",
+      loadFailed: "Не удалось прочитать, кто занимает эту должность.",
+    },
   },
   element: {
     number: {

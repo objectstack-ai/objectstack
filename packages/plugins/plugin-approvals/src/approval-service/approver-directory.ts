@@ -22,7 +22,7 @@ export const OOO_MAX_CHAIN = 8;
 
 /**
  * Row cap on the single `sys_member` read that screens an expanded team slate
- * (#10547, {@link ApprovalService.dropMembersProvablyOutsideOrg}).
+ * (#10547, `ApproverHolders.dropMembersProvablyOutsideOrg`).
  *
  * Sized above the 10000-member cap the `sys_team_member` expansion itself
  * carries, because the screen reads MEMBERSHIP rows and a person may hold
@@ -34,7 +34,7 @@ export const MEMBER_SCREEN_READ_LIMIT = 50000;
 
 /**
  * [#29362, #29503] Rows per page of the directory holder reads
- * ({@link ApprovalService.readHoldersToCompletion}: the membership tier, the
+ * (`ApproverHolders.readHoldersToCompletion`: the membership tier, the
  * position assignments, the team members, the business-unit members) — the bound each read always
  * carried, so a group held by fewer people issues the one read it always did,
  * and one held by more is read in further pages rather than cut.
@@ -213,7 +213,7 @@ export const PERSON_APPROVER_TYPES: ReadonlySet<string> = new Set(['manager', 'f
  *   - the tenant arm of {@link ApprovalService.isOverrideActor}, over the
  *     acting caller's resolved envelope;
  *   - the administrators' slate an empty `admin_rescue` request opens on
- *     ({@link ApprovalService.organizationAdministrators}), over each
+ *     (`ApproverHolders.organizationAdministrators`), over each
  *     candidate's grants as `resolveUserAuthzGrants` resolves them in the
  *     request's organization.
  * One predicate, so the people a rescue request is routed to and the people

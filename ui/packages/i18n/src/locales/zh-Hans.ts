@@ -3005,6 +3005,12 @@ const zh = {
       positionsHint: '岗位：可映射一列岗位机器名，多个用“;”分隔。每个岗位按 Setup 中指派岗位的同样规则分配；不存在或你无权指派的岗位会在该行报错，用户照常创建。',
       managerHint: '上级：可映射一列每位用户的上级，填上级的邮箱(开启手机号登录时也可填手机号)。所有行导入后才关联上级，所以文件后面的上级也算数；找不到或无法关联的上级会在该行报错，用户照常创建。',
       passwordsDownload: '下载 CSV',
+      deliveryTitle: '每位新建用户的登录方式',
+      delivery: {
+        email: '邮件邀请',
+        sms: '短信邀请',
+        temporary: '一次性密码',
+      },
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3421,6 +3427,14 @@ const zh = {
         terms: '条款',
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: '至少使用 {{min}} 个字符。',
+      tooShort: '密码太短，请至少使用 {{min}} 个字符。',
+      tooLong: '密码太长，最多可使用 {{max}} 个字符。',
+    },
     register: {
       title: '创建账户',
       description: '创建账号，开始搭建。',
@@ -3432,11 +3446,11 @@ const zh = {
       emailLabel: '邮箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密码',
-      passwordPlaceholder: '创建密码（至少8个字符）',
+      passwordPlaceholder: '创建密码（至少{min}个字符）',
       confirmPasswordLabel: '确认密码',
       confirmPasswordPlaceholder: '确认您的密码',
       passwordMismatchError: '两次输入的密码不一致',
-      passwordTooShortError: '密码至少需要8个字符',
+      passwordTooShortError: '密码至少需要{min}个字符',
       nameRequiredError: '请输入姓名',
       emailRequiredError: '请输入邮箱地址',
       emailInvalidError: '请输入有效的邮箱地址，例如 name@example.com',
@@ -3494,6 +3508,7 @@ const zh = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: '手机号',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: '输入您的手机号，我们将通过短信发送验证码。',
       otpCodeLabel: '验证码',
       otpCodePlaceholder: '6 位验证码',
       sendOtpButton: '获取验证码',
@@ -6184,6 +6199,24 @@ const zh = {
     notFound: '“{{name}}”不在此列表中。',
     retry: '重试',
     refresh: '刷新',
+    // objectstack#39833 — 岗位设置页上的岗位成员区块(PositionHoldersSection)。
+    holders: {
+      title: '岗位成员',
+      add: '添加成员',
+      remove: '移除',
+      empty: '此岗位还没有成员。',
+      pickTitle: '选择要分配此岗位的组织成员（已担任此岗位的人不在列表中）',
+      nameColumn: '姓名',
+      emailColumn: '邮箱',
+      noMembers: '本组织还没有可分配的成员。',
+      allMembersHold: '本组织的成员都已担任此岗位。',
+      membersFailed: '无法读取本组织的成员。',
+      removeTitle: '将 {{name}} 从此岗位移除？',
+      removeBody: '{{name}} 将不再是此岗位的成员，也不再获得它分配的权限集。之后可以再次添加。',
+      addFailed: '分配失败，请重试。',
+      removeFailed: '移除失败，请重试。',
+      loadFailed: '无法读取岗位成员。',
+    },
   },
   element: {
     number: {

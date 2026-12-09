@@ -569,6 +569,7 @@
     "ai/Tool:_packageId",
     "ai/Tool:_packageVersion",
     "ai/Tool:_provenance",
+    "ai/Tool:binding",
     "ai/Tool:description",
     "ai/Tool:label",
     "ai/Tool:name",

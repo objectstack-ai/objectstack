@@ -3505,6 +3505,12 @@ const en = {
       positionsHint: 'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.',
       managerHint: 'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, or cannot be linked, is reported on its row, and the user is still created.',
       passwordsDownload: 'Download CSV',
+      deliveryTitle: 'How each created user signs in',
+      delivery: {
+        email: 'Email invitation',
+        sms: 'SMS invitation',
+        temporary: 'One-time password',
+      },
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3965,13 +3971,22 @@ const en = {
         managedPasswordReset: "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
         // objectstack#40296 — the origin check's `INVALID_ORIGIN` (`{{url}}` is the served
         // `features.publicBaseUrl`), an administrator's bare `BANNED_USER`, and the server's
-        // password-length bounds, which are not served, so no number is named.
+        // password-length bounds when the server serves none (a served bound reads
+        // `auth.passwordRule.*`, which names it — objectstack#40443), so no number is named.
         invalidOrigin: "This system does not accept sign-in from the address this page was opened at. Open this page at {{url}} and try again.",
         invalidOriginNoUrl: "This system does not accept sign-in from the address this page was opened at. Open it at the address your administrator gave you and try again.",
         accountDisabled: "Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.",
         passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
         passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
       },
+    },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: 'Use at least {{min}} characters.',
+      tooShort: 'This password is too short. Use at least {{min}} characters.',
+      tooLong: 'This password is too long. Use at most {{max}} characters.',
     },
     register: {
       title: 'Create an account',
@@ -3984,11 +3999,12 @@ const en = {
       emailLabel: 'Email',
       emailPlaceholder: 'name@example.com',
       passwordLabel: 'Password',
-      passwordPlaceholder: 'Create a password (min. 8 characters)',
+      // `{min}` is filled by RegisterForm with the served minimum (objectstack#40443).
+      passwordPlaceholder: 'Create a password (min. {min} characters)',
       confirmPasswordLabel: 'Confirm Password',
       confirmPasswordPlaceholder: 'Confirm your password',
       passwordMismatchError: 'Passwords do not match',
-      passwordTooShortError: 'Password must be at least 8 characters',
+      passwordTooShortError: 'Password must be at least {min} characters',
       // #32021 — each field's own line under it; the form is `noValidate`.
       nameRequiredError: 'Enter your name',
       emailRequiredError: 'Enter your email address',
@@ -4053,6 +4069,7 @@ const en = {
       // ForgotPasswordForm's own hole (packages/auth/src/ForgotPasswordForm.tsx:367).
       phoneLabel: 'Phone number',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: "Enter your phone number and we'll text you a verification code.",
       otpCodeLabel: 'Verification code',
       otpCodePlaceholder: '6-digit code',
       sendOtpButton: 'Get code',
@@ -7045,6 +7062,25 @@ const en = {
     notFound: '"{{name}}" is not in this list.',
     retry: 'Try again',
     refresh: 'Refresh',
+    // objectstack#39833 — PositionHoldersSection on a position's Setup page:
+    // who holds the position, and adding or removing them.
+    holders: {
+      title: 'Position holders',
+      add: 'Add holder',
+      remove: 'Remove',
+      empty: 'Nobody holds this position yet.',
+      pickTitle: 'Select organization members to assign this position to (people who already hold it are not listed)',
+      nameColumn: 'Name',
+      emailColumn: 'Email',
+      noMembers: 'This organization has no members to assign yet.',
+      allMembersHold: 'Every member of this organization already holds this position.',
+      membersFailed: 'Could not read the members of this organization.',
+      removeTitle: 'Remove {{name}} from this position?',
+      removeBody: '{{name}} will no longer hold this position or the permission sets it distributes. You can add them again later.',
+      addFailed: 'Failed to assign. Please try again.',
+      removeFailed: 'Failed to remove. Please try again.',
+      loadFailed: 'Could not read the holders of this position.',
+    },
   },
   element: {
     // objectui#10951 — `element:number` authored with an aggregate and no

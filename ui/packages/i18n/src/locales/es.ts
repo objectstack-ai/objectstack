@@ -2410,6 +2410,12 @@ const es = {
       positionsHint: "Puestos: asigne una columna con nombres de máquina de puestos, varios separados por «;». Cada uno se asigna como en Setup; un nombre que no existe o que usted no puede asignar se informa en su fila, y el usuario se crea igualmente.",
       managerHint: "Responsable: asigne una columna con el responsable de cada usuario, por dirección de correo (o número de teléfono si el inicio de sesión por teléfono está activo). Los responsables se vinculan cuando todas las filas están dentro, así que cuenta también uno que aparece más abajo en el archivo; un responsable que no se encuentra o no se puede vincular se informa en su fila, y el usuario se crea igualmente.",
       passwordsDownload: "Descargar CSV",
+      deliveryTitle: "Cómo inicia sesión cada usuario creado",
+      delivery: {
+        email: "Invitación por correo electrónico",
+        sms: "Invitación por SMS",
+        temporary: "Contraseña de un solo uso",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3377,6 +3383,14 @@ const es = {
         terms: "Términos",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "Usa al menos {{min}} caracteres.",
+      tooShort: "Esta contraseña es demasiado corta. Usa al menos {{min}} caracteres.",
+      tooLong: "Esta contraseña es demasiado larga. Usa como máximo {{max}} caracteres.",
+    },
     register: {
       title: "Crear una cuenta",
       description: "Ingresa tu información para comenzar",
@@ -3388,11 +3402,11 @@ const es = {
       emailLabel: "Correo electrónico",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Contraseña",
-      passwordPlaceholder: "Crear una contraseña (mín. 8 caracteres)",
+      passwordPlaceholder: "Crear una contraseña (mín. {min} caracteres)",
       confirmPasswordLabel: "Confirmar contraseña",
       confirmPasswordPlaceholder: "Confirma tu contraseña",
       passwordMismatchError: "Las contraseñas no coinciden",
-      passwordTooShortError: "La contraseña debe tener al menos 8 caracteres",
+      passwordTooShortError: "La contraseña debe tener al menos {min} caracteres",
       nameRequiredError: 'Introduce tu nombre',
       emailRequiredError: 'Introduce tu correo electrónico',
       emailInvalidError: 'Introduce un correo como nombre@ejemplo.com',
@@ -3450,6 +3464,7 @@ const es = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "Número de teléfono",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "Ingresa tu número de teléfono y te enviaremos un código de verificación por SMS.",
       otpCodeLabel: "Código de verificación",
       otpCodePlaceholder: "Código de 6 dígitos",
       sendOtpButton: "Obtener código",
@@ -6300,6 +6315,23 @@ const es = {
     notFound: "\"{{name}}\" no está en esta lista.",
     retry: "Reintentar",
     refresh: "Actualizar",
+    holders: {
+      title: "Titulares del puesto",
+      add: "Añadir titular",
+      remove: "Quitar",
+      empty: "Nadie ocupa este puesto todavía.",
+      pickTitle: "Seleccione los miembros de la organización a los que asignar este puesto (quienes ya lo ocupan no aparecen)",
+      nameColumn: "Nombre",
+      emailColumn: "Correo electrónico",
+      noMembers: "Esta organización aún no tiene miembros que asignar.",
+      allMembersHold: "Todos los miembros de esta organización ya ocupan este puesto.",
+      membersFailed: "No se pudieron leer los miembros de esta organización.",
+      removeTitle: "¿Quitar a {{name}} de este puesto?",
+      removeBody: "{{name}} dejará de ocupar este puesto y de recibir los conjuntos de permisos que concede. Puede volver a añadirlo más adelante.",
+      addFailed: "No se pudo asignar. Inténtelo de nuevo.",
+      removeFailed: "No se pudo quitar. Inténtelo de nuevo.",
+      loadFailed: "No se pudieron leer los titulares de este puesto.",
+    },
   },
   element: {
     number: {

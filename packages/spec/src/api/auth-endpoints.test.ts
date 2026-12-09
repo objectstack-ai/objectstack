@@ -7,6 +7,7 @@ import {
   AuthEndpointSchema,
   AuthEndpointAliases,
   AuthFeaturesConfigSchema,
+  EmailPasswordConfigPublicSchema,
   GetAuthConfigResponseSchema,
   EndpointMapping,
   getAuthEndpointUrl,
@@ -581,5 +582,38 @@ describe('mobile sign-in hand-off (one-time token)', () => {
     };
     const result = OneTimeTokenVerifyResponseSchema.safeParse(body);
     expect(result.success).toBe(true);
+  });
+});
+
+// The password length range the server enforces, served beside the other
+// email/password facts so the console password forms can state it before
+// submit. Optional both ways: a host that predates the keys serves neither.
+describe('EmailPasswordConfigPublic password length range', () => {
+  it('keeps a served range through the whole GET /auth/config response parse', () => {
+    const parsed = GetAuthConfigResponseSchema.parse({
+      emailPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 64 },
+      socialProviders: [],
+      features: { twoFactor: false, organization: true },
+    });
+    expect(parsed.emailPassword.minPasswordLength).toBe(12);
+    expect(parsed.emailPassword.maxPasswordLength).toBe(64);
+  });
+
+  it('CONTROL: an absent range stays absent (no default is invented)', () => {
+    const parsed = EmailPasswordConfigPublicSchema.parse({ enabled: true });
+    expect(parsed).not.toHaveProperty('minPasswordLength');
+    expect(parsed).not.toHaveProperty('maxPasswordLength');
+  });
+
+  it.each([
+    ['minPasswordLength', 0],
+    ['minPasswordLength', 7.5],
+    ['minPasswordLength', '12'],
+    ['maxPasswordLength', -1],
+  ])('refuses %s: %j (a length is a positive whole number)', (key, value) => {
+    const result = EmailPasswordConfigPublicSchema.safeParse({ enabled: true, [key]: value });
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues.map((issue) => issue.path)).toEqual([[key]]);
   });
 });

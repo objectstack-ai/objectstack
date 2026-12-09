@@ -2346,6 +2346,12 @@ const ko = {
       positionsHint: "직위: 직위 머신 이름 열을 매핑할 수 있습니다(여러 개는 \";\"로 구분). 각 직위는 Setup과 같은 규칙으로 할당됩니다. 존재하지 않거나 할당 권한이 없는 직위는 해당 행에 오류로 표시되며, 사용자는 그대로 생성됩니다.",
       managerHint: "관리자: 각 사용자의 관리자를 나타내는 열을 매핑할 수 있습니다(이메일 주소, 전화번호 로그인이 켜져 있으면 전화번호). 관리자는 모든 행을 가져온 뒤 연결되므로 파일 뒤쪽에 있는 관리자도 인정됩니다. 찾을 수 없거나 연결할 수 없는 관리자는 해당 행에 오류로 표시되며, 사용자는 그대로 생성됩니다.",
       passwordsDownload: "CSV 다운로드",
+      deliveryTitle: "생성된 각 사용자의 로그인 방법",
+      delivery: {
+        email: "이메일 초대",
+        sms: "SMS 초대",
+        temporary: "일회용 비밀번호",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3297,6 +3303,14 @@ const ko = {
         terms: "이용약관",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "{{min}}자 이상 입력하세요.",
+      tooShort: "비밀번호가 너무 짧습니다. {{min}}자 이상 입력하세요.",
+      tooLong: "비밀번호가 너무 깁니다. {{max}}자 이하로 입력하세요.",
+    },
     register: {
       title: "계정 만들기",
       description: "정보를 입력하여 시작하세요",
@@ -3308,11 +3322,11 @@ const ko = {
       emailLabel: "이메일",
       emailPlaceholder: "name@example.com",
       passwordLabel: "비밀번호",
-      passwordPlaceholder: "비밀번호 생성 (최소 8자)",
+      passwordPlaceholder: "비밀번호 생성 (최소 {min}자)",
       confirmPasswordLabel: "비밀번호 확인",
       confirmPasswordPlaceholder: "비밀번호를 다시 입력하세요",
       passwordMismatchError: "비밀번호가 일치하지 않습니다",
-      passwordTooShortError: "비밀번호는 최소 8자 이상이어야 합니다",
+      passwordTooShortError: "비밀번호는 최소 {min}자 이상이어야 합니다",
       nameRequiredError: '이름을 입력하세요',
       emailRequiredError: '이메일 주소를 입력하세요',
       emailInvalidError: 'name@example.com 같은 이메일 주소를 입력하세요',
@@ -3370,6 +3384,7 @@ const ko = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "전화번호",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "전화번호를 입력하시면 문자 메시지로 인증 코드를 보내드립니다.",
       otpCodeLabel: "인증 코드",
       otpCodePlaceholder: "6자리 코드",
       sendOtpButton: "코드 받기",
@@ -6135,6 +6150,23 @@ const ko = {
     notFound: "\"{{name}}\"은(는) 이 목록에 없습니다.",
     retry: "다시 시도",
     refresh: "새로 고침",
+    holders: {
+      title: "직책 보유자",
+      add: "보유자 추가",
+      remove: "제거",
+      empty: "아직 이 직책을 보유한 사람이 없습니다.",
+      pickTitle: "이 직책을 할당할 조직 구성원을 선택하세요(이미 이 직책을 보유한 사람은 목록에 없습니다)",
+      nameColumn: "이름",
+      emailColumn: "이메일",
+      noMembers: "이 조직에는 아직 할당할 구성원이 없습니다.",
+      allMembersHold: "이 조직의 모든 구성원이 이미 이 직책을 보유하고 있습니다.",
+      membersFailed: "이 조직의 구성원을 읽을 수 없습니다.",
+      removeTitle: "{{name}}을(를) 이 직책에서 제거할까요?",
+      removeBody: "{{name}}은(는) 더 이상 이 직책을 보유하지 않으며 이 직책이 부여하는 권한 집합도 받지 않습니다. 나중에 다시 추가할 수 있습니다.",
+      addFailed: "할당하지 못했습니다. 다시 시도하세요.",
+      removeFailed: "제거하지 못했습니다. 다시 시도하세요.",
+      loadFailed: "이 직책의 보유자를 읽을 수 없습니다.",
+    },
   },
   element: {
     number: {
