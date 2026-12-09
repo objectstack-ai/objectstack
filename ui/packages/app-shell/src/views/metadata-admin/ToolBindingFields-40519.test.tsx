@@ -25,6 +25,7 @@ import {
   parametersWithPatched,
   parametersWithRemoved,
   parametersWithRequired,
+  pairBaseOf,
 } from './ToolBindingFields';
 
 const ToolBinding = WIDGETS['tool-binding'];
@@ -164,6 +165,32 @@ describe('tool-binding widget', () => {
     render(<ToolBinding schema={{ type: 'object' }} value={undefined} onChange={() => {}} />);
     expect(await screen.findByTestId('tool-binding-load-failed')).toBeInTheDocument();
     expect(screen.queryByTestId('tool-binding-empty')).toBeNull();
+  });
+
+  it('a record in an app\'s .custom pair is offered the base app\'s targets too (ADR-0109 A9)', async () => {
+    expect(pairBaseOf('com.example.app.custom')).toBe('com.example.app');
+    expect(pairBaseOf('com.example.app')).toBeUndefined();
+    expect(pairBaseOf('.custom')).toBeUndefined();
+    window.history.replaceState(null, '', '/studio/x/metadata/tool/new?package=com.example.app.custom');
+    try {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const base = url.includes('package=com.example.app.custom') ? 'pair' : url.includes('package=com.example.app') ? 'base' : 'none';
+        if (url.includes('/meta/action')) return json(200, { items: base === 'base' ? [{ name: 'escalate', objectName: 'support_case' }] : [] });
+        if (url.includes('/meta/flow')) return json(200, { items: base === 'pair' ? [{ name: 'my_flow' }] : [] });
+        return json(404, {});
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      render(<ToolBinding schema={{ type: 'object' }} value={{ type: 'action', objectName: 'support_case', name: 'escalate' }} onChange={() => {}} />);
+      await waitFor(() => expect(screen.getByTestId('tool-binding-target')).not.toBeDisabled());
+      expect(screen.getByTestId('tool-binding-target')).toHaveTextContent('support_case.escalate');
+      expect(screen.getByTestId('tool-binding-target')).toHaveTextContent('com.example.app');
+      const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+      expect(urls.some((u) => u.includes('/meta/action') && u.includes('package=com.example.app.custom'))).toBe(true);
+      expect(urls.some((u) => u.includes('/meta/action') && /package=com\.example\.app(&|$)/.test(u))).toBe(true);
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('a package with no actions says so', async () => {

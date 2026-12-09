@@ -18,7 +18,8 @@
  *   target is picked the value stays `undefined`, so the form's required-row
  *   hold refuses the save; no placeholder reference is ever written. The
  *   targets offered are the actions and flows of the package the editor is
- *   scoped to (`?package=`), the package a binding must name (A8).
+ *   scoped to (`?package=`), the package a binding must name (A8), and, for
+ *   a record in an app's `.custom` pair, the base app's as well (A9).
  * - `binding.input` maps each target input to exactly one of the three sources
  *   the schema accepts: a scalar constant, `{ param: NAME }` naming one of the
  *   record's own parameters, or `{ context: 'current_user' }`.
@@ -118,6 +119,8 @@ export interface BindingTarget {
   label?: string;
   /** The target's declared input names, offered as `binding.input` keys. */
   inputs: string[];
+  /** Set when the target is the base app's, offered to a record in its `.custom` pair (A9). */
+  fromBase?: string;
 }
 
 /** The key a target is selected by: the binding's identity, `type`, `objectName` and `name`. */
@@ -186,11 +189,42 @@ function editorPackageScope(): string | undefined {
   }
 }
 
+/**
+ * The base app of an app's `.custom` pair (ADR-0146 D3), whose actions and
+ * flows a record held in the pair may also bind (ADR-0109 amendment A9). The
+ * pair is named `<app id>.custom`; the binding door decides the relation
+ * itself (`isPairOf`), so a name that only looks like a pair offers targets the
+ * save or the door still refuses — never the reverse.
+ */
+export function pairBaseOf(packageId: string | undefined): string | undefined {
+  const suffix = '.custom';
+  return packageId && packageId.endsWith(suffix) && packageId.length > suffix.length
+    ? packageId.slice(0, -suffix.length)
+    : undefined;
+}
+
 async function loadBindingTargets(client: MetadataClient): Promise<{ actions: BindingTarget[]; flows: BindingTarget[] }> {
   const packageId = editorPackageScope();
-  const scope = packageId ? { packageId } : {};
-  const [actions, flows] = await Promise.all([client.list('action', scope), client.list('flow', scope)]);
-  return { actions: actionTargetsOf(actions ?? []), flows: flowTargetsOf(flows ?? []) };
+  const base = pairBaseOf(packageId);
+  const scopes = [packageId ? { packageId } : {}, ...(base ? [{ packageId: base }] : [])];
+  const lists = await Promise.all(
+    scopes.map(async (scope) => {
+      const [actions, flows] = await Promise.all([client.list('action', scope), client.list('flow', scope)]);
+      const from = scope.packageId === base ? { fromBase: base } : {};
+      return {
+        actions: actionTargetsOf(actions ?? []).map((tg) => ({ ...tg, ...from })),
+        flows: flowTargetsOf(flows ?? []).map((tg) => ({ ...tg, ...from })),
+      };
+    }),
+  );
+  return { actions: mergeTargets(lists.map((l) => l.actions)), flows: mergeTargets(lists.map((l) => l.flows)) };
+}
+
+/** The targets of every scope, the first scope's entry winning a shared key (the pair's own over its base's). */
+function mergeTargets(lists: BindingTarget[][]): BindingTarget[] {
+  const byKey = new Map<string, BindingTarget>();
+  for (const list of lists) for (const tg of list) if (!byKey.has(bindingTargetKey(tg))) byKey.set(bindingTargetKey(tg), tg);
+  return [...byKey.values()];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -229,15 +263,16 @@ export function ToolBindingWidget({ ariaLabelledBy, value, onChange, readOnly, f
   const declaredParams = declaredParameterNames(formData?.parameters);
   const input = isPlainObject(binding?.input) ? binding.input : {};
 
-  const targetLabel = (tg: Pick<BindingTarget, 'type' | 'objectName' | 'name' | 'label'>) => {
+  const targetLabel = (tg: Pick<BindingTarget, 'type' | 'objectName' | 'name' | 'label' | 'fromBase'>) => {
     const id = tg.type === 'action' && tg.objectName ? `${tg.objectName}.${tg.name}` : tg.name;
     const scope = tg.type === 'action' && !tg.objectName ? ` ${t('engine.form.toolBinding.topLevel', locale)}` : '';
-    return tg.label ? `${tg.label} (${id})${scope}` : `${id}${scope}`;
+    const base = tg.fromBase ? ` ${tFormat('engine.form.toolBinding.fromBase', locale, { base: tg.fromBase })}` : '';
+    return `${tg.label ? `${tg.label} (${id})` : id}${scope}${base}`;
   };
 
   return (
-    <div role="group" aria-labelledby={ariaLabelledBy} className="space-y-3" data-testid="tool-binding">
-      <div className="grid gap-2 sm:grid-cols-[10rem_1fr]">
+    <div role="group" aria-labelledby={ariaLabelledBy} className="@container space-y-3" data-testid="tool-binding">
+      <div className="grid gap-2 @md:grid-cols-[10rem_minmax(0,1fr)]">
         <Select
           value={type}
           onValueChange={(next) => {
@@ -270,6 +305,7 @@ export function ToolBindingWidget({ ariaLabelledBy, value, onChange, readOnly, f
             <SelectTrigger
               aria-label={t(type === 'action' ? 'engine.form.toolBinding.pickAction' : 'engine.form.toolBinding.pickFlow', locale)}
               data-testid="tool-binding-target"
+              className="min-w-0 [&>span]:truncate"
             >
               <SelectValue
                 placeholder={
@@ -421,13 +457,13 @@ function InputMappingRow({
   const param = kind === 'param' ? String((value as { param?: unknown }).param ?? '') : '';
   const paramUndeclared = kind === 'param' && !declaredParams.includes(param);
   return (
-    <div className="grid items-start gap-2 sm:grid-cols-[minmax(6rem,10rem)_10rem_1fr_auto]" data-testid={`tool-binding-input-row-${inputKey}`}>
-      <code className="truncate pt-1.5 font-mono text-xs" title={inputKey}>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @xl:grid-cols-[minmax(6rem,10rem)_10rem_minmax(0,1fr)_auto]" data-testid={`tool-binding-input-row-${inputKey}`}>
+      <code className="col-start-1 row-start-1 truncate pt-1.5 font-mono text-xs @xl:col-auto @xl:row-auto @xl:col-span-1" title={inputKey}>
         {inputKey}
       </code>
       <Select value={kind} onValueChange={(k) => onChange(inputValueForKind(k as InputSourceKind, declaredParams, value))} disabled={readOnly}>
         <SelectTrigger
-          className="h-8 text-xs"
+          className="col-span-2 h-8 text-xs @xl:col-span-1"
           aria-label={tFormat('engine.form.toolBinding.sourceOf', locale, { input: inputKey })}
           data-testid={`tool-binding-input-kind-${inputKey}`}
         >
@@ -441,7 +477,7 @@ function InputMappingRow({
           ))}
         </SelectContent>
       </Select>
-      <div className="min-w-0">
+      <div className="col-span-2 min-w-0 @xl:col-span-1">
         {kind === 'param' &&
           (declaredParams.length === 0 && !param ? (
             <p className="pt-1.5 text-xs text-amber-700 dark:text-amber-300">{t('engine.form.toolBinding.noParams', locale)}</p>
@@ -514,7 +550,7 @@ function InputMappingRow({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-8 w-8 p-0"
+          className="col-start-2 row-start-1 h-8 w-8 p-0 @xl:col-auto @xl:row-auto @xl:col-span-1"
           onClick={onRemove}
           aria-label={tFormat('engine.form.toolBinding.removeInput', locale, { input: inputKey })}
           data-testid={`tool-binding-input-remove-${inputKey}`}
@@ -593,7 +629,7 @@ export function ToolParametersWidget({ ariaLabelledBy, value, onChange, readOnly
   };
 
   return (
-    <div role="group" aria-labelledby={ariaLabelledBy} className="space-y-2" data-testid="tool-parameters">
+    <div role="group" aria-labelledby={ariaLabelledBy} className="@container space-y-2" data-testid="tool-parameters">
       {names.length === 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="tool-parameters-empty">
           <span>{t(parameters ? 'engine.form.toolParameters.none' : 'engine.form.toolParameters.unset', locale)}</span>
@@ -615,8 +651,8 @@ export function ToolParametersWidget({ ariaLabelledBy, value, onChange, readOnly
         const prop = isPlainObject(properties[name]) ? properties[name] : {};
         const propType = typeof prop.type === 'string' ? prop.type : '';
         return (
-          <div key={name} className="grid items-center gap-2 sm:grid-cols-[minmax(6rem,10rem)_8rem_1fr_auto_auto]" data-testid={`tool-parameter-row-${name}`}>
-            <code className="truncate font-mono text-xs" title={name}>
+          <div key={name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @xl:grid-cols-[minmax(6rem,10rem)_8rem_minmax(0,1fr)_auto_auto]" data-testid={`tool-parameter-row-${name}`}>
+            <code className="col-start-1 row-start-1 truncate font-mono text-xs @xl:col-auto @xl:row-auto @xl:col-span-1" title={name}>
               {name}
             </code>
             <Select
@@ -624,7 +660,7 @@ export function ToolParametersWidget({ ariaLabelledBy, value, onChange, readOnly
               onValueChange={(next) => onChange(parametersWithPatched(parameters!, name, { type: next }))}
               disabled={readOnly}
             >
-              <SelectTrigger className="h-8 text-xs" aria-label={tFormat('engine.form.toolParameters.typeOf', locale, { name })} data-testid={`tool-parameter-type-${name}`}>
+              <SelectTrigger className="col-start-1 row-start-2 h-8 text-xs @xl:col-auto @xl:row-auto @xl:col-span-1" aria-label={tFormat('engine.form.toolParameters.typeOf', locale, { name })} data-testid={`tool-parameter-type-${name}`}>
                 <SelectValue placeholder={t('engine.form.toolParameters.type', locale)} />
               </SelectTrigger>
               <SelectContent>
@@ -642,10 +678,10 @@ export function ToolParametersWidget({ ariaLabelledBy, value, onChange, readOnly
               disabled={readOnly}
               placeholder={t('engine.form.toolParameters.description', locale)}
               aria-label={tFormat('engine.form.toolParameters.descriptionOf', locale, { name })}
-              className="h-8 text-xs"
+              className="col-span-2 h-8 text-xs @xl:col-span-1"
               data-testid={`tool-parameter-description-${name}`}
             />
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <label className="col-start-2 row-start-2 flex items-center gap-1.5 text-xs text-muted-foreground @xl:col-auto @xl:row-auto @xl:col-span-1">
               <Switch
                 checked={required.has(name)}
                 onCheckedChange={(on) => onChange(parametersWithRequired(parameters!, name, on))}
@@ -660,7 +696,7 @@ export function ToolParametersWidget({ ariaLabelledBy, value, onChange, readOnly
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-8 w-8 p-0"
+                className="col-start-2 row-start-1 h-8 w-8 p-0 @xl:col-auto @xl:row-auto @xl:col-span-1"
                 onClick={() => onChange(parametersWithRemoved(parameters!, name))}
                 aria-label={tFormat('engine.form.toolParameters.remove', locale, { name })}
                 data-testid={`tool-parameter-remove-${name}`}

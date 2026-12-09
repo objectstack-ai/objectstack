@@ -1841,6 +1841,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.toolBinding.pickAction': 'Choose an action of this package',
   'engine.form.toolBinding.pickFlow': 'Choose a flow of this package',
   'engine.form.toolBinding.topLevel': '· top-level',
+  'engine.form.toolBinding.fromBase': '· from {base}',
   'engine.form.toolBinding.notInPackage': '(not declared in this package)',
   'engine.form.toolBinding.noActions': 'This package declares no actions yet. Add one first, or bind a flow.',
   'engine.form.toolBinding.noFlows': 'This package declares no flows yet. Add one first, or bind an action.',
