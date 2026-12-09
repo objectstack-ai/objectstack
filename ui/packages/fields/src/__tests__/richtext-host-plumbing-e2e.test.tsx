@@ -62,6 +62,7 @@ import { RichTextField } from '../widgets/RichTextField';
 // Module scope: `richtext`'s formatted editor sits behind `import()`; loading
 // it here resolves that boundary at once (objectstack#40012).
 import '../widgets/rich-text-editor/RichTextEditor.js';
+import '../widgets/rich-text-editor/MarkdownEditor.js';
 
 /** The three `fieldWidgetMap` keys that resolve to this one widget. */
 const RICH_TEXT_TYPES = ['markdown', 'html', 'richtext'] as const;
@@ -183,9 +184,10 @@ describe('editable rich-text carries the host id (objectui#4810)', () => {
 
     fireEvent.click(screen.getByText('Body'));
 
-    if (type === 'richtext') {
+    if (type !== 'html') {
       // An editable element is not labelable, so the label forwards no click
-      // to it; the formatted editor takes the label's click itself and focuses.
+      // to it; the formatted editor (`richtext`, and `markdown`'s visual mode)
+      // takes the label's click itself and focuses.
       await waitFor(() => expect(document.activeElement).toBe(editor));
     } else {
       expect(clicked).toHaveBeenCalledTimes(1);

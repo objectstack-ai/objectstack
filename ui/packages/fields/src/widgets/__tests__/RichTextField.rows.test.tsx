@@ -39,13 +39,16 @@ import type {
 import { RichTextField, RichTextSourceField } from '../RichTextField';
 // Module scope: `richtext`'s formatted editor sits behind `import()` (objectstack#40012).
 import { minHeightClassForRows } from '../rich-text-editor/RichTextEditor.js';
+import '../rich-text-editor/MarkdownEditor.js';
 import { TextAreaField } from '../TextAreaField';
 
 describe('RichTextField — declared `rows` sizes the inline editor (#6140)', () => {
-  it('markdown: an authored rows lands on the textarea', () => {
+  it('markdown: an authored rows is the visual editor\'s minimum height (objectstack#40474)', async () => {
     const field: MarkdownFieldMetadata = { type: 'markdown', name: 'notes', rows: 12 };
     render(<RichTextField value="# hi" onChange={() => {}} field={field} />);
-    expect(screen.getByRole('textbox')).toHaveAttribute('rows', '12');
+    const editor = await screen.findByRole('textbox');
+    expect(editor).toHaveAttribute('contenteditable', 'true');
+    expect(editor).toHaveClass(minHeightClassForRows(12));
   });
 
   it('html: an authored rows lands on the textarea', () => {
@@ -70,7 +73,7 @@ describe('RichTextField — declared `rows` sizes the inline editor (#6140)', ()
   });
 
   it('defaults to 8 rows when the key is omitted', () => {
-    const field: MarkdownFieldMetadata = { type: 'markdown', name: 'notes' };
+    const field: HtmlFieldMetadata = { type: 'html', name: 'notes' };
     render(<RichTextField value="" onChange={() => {}} field={field} />);
     expect(screen.getByRole('textbox')).toHaveAttribute('rows', '8');
   });
