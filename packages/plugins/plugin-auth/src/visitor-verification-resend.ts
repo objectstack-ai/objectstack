@@ -70,7 +70,7 @@ export const VISITOR_RESEND_REFUSAL_CODE: RegisteredErrorCode = 'EMAIL_SERVICE_R
  */
 export const VISITOR_RESEND_REFUSAL_MESSAGE =
   'Verification emails cannot be sent: this deployment has no configured email delivery service. ' +
-  'An administrator can configure one under Settings → Mail.';
+  'An administrator can configure one under Setup → Notifications → Email Channel.';
 
 interface EndpointLike {
   path?: unknown;

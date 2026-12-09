@@ -317,7 +317,8 @@ export function resolveDurableQueue(getService: (name: string) => unknown): IQue
 /** How the settings page and the deployment channel name the same address. */
 const DEFAULT_FROM_FIX =
   'Fix: set a sender with a dotted domain — OS_EMAIL_FROM="Name <no-reply@example.com>" or '
-  + 'config.email.defaultFrom (Settings → Mail → From address on the settings channel). '
+  + 'config.email.defaultFrom (Setup → Notifications → Email Channel → From email on the settings '
+  + 'channel). '
   + 'Bare hostnames such as "noreply@localhost" are not deliverable addresses.';
 
 /**
@@ -1163,8 +1164,9 @@ export class EmailServicePlugin implements Plugin {
                       `EmailServicePlugin: outbox drain FAILED for ${object} row '${rowId}' — that message was `
                       + 'NOT sent and the row stays at `queued`; nothing retries it in this process. Fix: it is '
                       + 'picked up by the boot outbox sweep on the next restart; to have failures retried and '
-                      + 'dead-lettered instead of waiting for one, turn on Settings → Mail → "Durable queue '
-                      + 'delivery" (@objectstack/service-queue over an ObjectQL engine). '
+                      + 'dead-lettered instead of waiting for one, turn on '
+                      + 'Setup → Notifications → Email Channel → "Durable queue delivery" '
+                      + '(@objectstack/service-queue over an ObjectQL engine). '
                       + `Cause: ${err?.message ?? err}`,
                     );
                   }
@@ -1652,8 +1654,8 @@ export class EmailServicePlugin implements Plugin {
         }
         const selected = (sources.provider ?? 'default') !== 'default';
         const line = "EmailServicePlugin: provider='smtp' but no SMTP host is configured — the previous "
-          + 'transport is kept and NO mail is delivered over SMTP. Fix: set Settings → Mail → Host '
-          + '(or OS_MAIL_SMTP_HOST), or select another provider.';
+          + 'transport is kept and NO mail is delivered over SMTP. Fix: set '
+          + 'Setup → Notifications → Email Channel → Host (or OS_MAIL_SMTP_HOST), or select another provider.';
         this.keepPreviousTransport();
         if (selected) ctx.logger.error(line);
         else ctx.logger.info(`${line} (Mail has never been configured — this is the out-of-the-box state.)`);
@@ -1726,7 +1728,7 @@ export class EmailServicePlugin implements Plugin {
       this.keepPreviousTransport();
       ctx.logger.error(
         `EmailServicePlugin: provider='${provider}' selected but api_key is empty — the previous transport `
-        + 'is kept and NO mail is delivered through it. Fix: set Settings → Mail → API key.',
+        + 'is kept and NO mail is delivered through it. Fix: set Setup → Notifications → Email Channel → API key.',
       );
       return;
     }
