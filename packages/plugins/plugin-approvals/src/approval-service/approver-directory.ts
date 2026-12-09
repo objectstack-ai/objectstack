@@ -199,7 +199,7 @@ export const GRAPH_APPROVER_TYPES: ReadonlySet<string> = new Set([
  * holder staffed into the position later decides it, on a slate that also
  * names a person. A slate of literals alone names no one, and under the
  * default `admin_rescue` it opens on the organization's administrators
- * instead ({@link ApprovalService.openNodeRequest}).
+ * instead (`ApprovalService.openNodeRequest`).
  */
 export const PERSON_APPROVER_TYPES: ReadonlySet<string> = new Set(['manager', 'field']);
 
@@ -210,7 +210,7 @@ export const PERSON_APPROVER_TYPES: ReadonlySet<string> = new Set(['manager', 'f
  * rung is derived from the {@link ORGANIZATION_ADMIN_GRANTS} capability grants
  * and from nothing else (`derivePosture` in `@objectstack/core`), so the two
  * readers here ask exactly this:
- *   - the tenant arm of {@link ApprovalService.isOverrideActor}, over the
+ *   - the tenant arm of `ApprovalActors.isOverrideActor`, over the
  *     acting caller's resolved envelope;
  *   - the administrators' slate an empty `admin_rescue` request opens on
  *     (`ApproverHolders.organizationAdministrators`), over each
