@@ -163,7 +163,7 @@ import { fieldLayoutSourcesOf } from './fieldLayoutSources.js';
 import { isStudioHiddenSystemField } from './studioHiddenSystemField.js';
 import { ObjectGroupInspector } from './ObjectGroupInspector.js';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel.js';
-import { rulesByName, usePairRules } from './pairValidations.js';
+import { NO_PAIR_RULE_PROVENANCE, pairRuleProvenance, usePairRules, type PairRuleProvenance } from './pairValidations.js';
 import { ObjectSettingsPanel } from './ObjectSettingsPanel.js';
 import { ObjectApiPanel } from './ObjectApiPanel.js';
 import { ObjectHooksPanel } from './ObjectHooksPanel.js';
@@ -355,8 +355,8 @@ export function DataPillar({
     for: string;
     body: ObjectExtensionBody;
     published: ReadonlySet<string>;
-    /** objectstack#39471 — the rules the published extension declares, by name. */
-    publishedRules: ReadonlyMap<string, unknown>;
+    /** objectstack#39738 — what the served object read reports of the pair's rules. */
+    ruleProvenance: PairRuleProvenance;
   } | null>(null);
   const [extDirty, setExtDirty] = React.useState(false);
   const [extHasDraft, setExtHasDraft] = React.useState(false);
@@ -907,6 +907,7 @@ export function DataPillar({
       try {
         let draft: ObjectExtensionBody | null = null;
         let published: ObjectExtensionBody | null = null;
+        let ruleProvenance = NO_PAIR_RULE_PROVENANCE;
         if (pair) {
           // objectstack#36726 — the published extension's version at the pair,
           // the address the Save's publish writes, read BEFORE the rows below
@@ -915,9 +916,12 @@ export function DataPillar({
           // is asked about, never published over it.
           const publishedAt = await readPublishedPin(client, OBJECT_EXTENSION_TYPE, name, pair);
           if (cancelled) return;
-          const [draftRead, publishedRow] = await Promise.all([
+          // objectstack#39738 — and the object as served, for the server's
+          // word on which of its rules are the pair's and which it holds.
+          const [draftRead, publishedRow, servedObject] = await Promise.all([
             readDraftForSave<Record<string, unknown>>(client, OBJECT_EXTENSION_TYPE, name, pair),
             client.get<Record<string, unknown>>(OBJECT_EXTENSION_TYPE, name, { packageId: pair }),
+            client.get<Record<string, unknown>>('object', name, { packageId }),
           ]);
           if (cancelled) return;
           // objectstack#29148 — an extension draft the server refused to read
@@ -933,6 +937,7 @@ export function DataPillar({
           if (refreshOnly && objBuffersHeldRef.current) return;
           draft = objectExtensionBodyOf(extractDraftBody(draftRead.answer), name);
           published = objectExtensionBodyOf(publishedRow, name);
+          ruleProvenance = pairRuleProvenance(servedObject, pair);
           recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, draftRead.pin);
           recordExtPublished(OBJECT_EXTENSION_TYPE, name, pair, publishedAt);
         }
@@ -942,7 +947,7 @@ export function DataPillar({
           for: name,
           body: draft ?? published ?? { extend: name },
           published: new Set(extensionFieldNames(published)),
-          publishedRules: rulesByName(published?.validations),
+          ruleProvenance,
         });
         setExtHasDraft(draft !== null);
       } catch (e) {
@@ -956,7 +961,7 @@ export function DataPillar({
       // A load cancelled before it settled takes its claim back (see the object load above).
       if (!settled) extLoadedRef.current = null;
     };
-  }, [client, current, extendsBase, publishNonce, extReloadNonce, objRefreshNonce, recordExtRead, recordExtPublished]);
+  }, [client, current, packageId, extendsBase, publishNonce, extReloadNonce, objRefreshNonce, recordExtRead, recordExtPublished]);
 
   // objectstack#32610 — a field the pulse's re-read no longer has (a discard
   // took it away) is not left selected; one it still has stays open.
@@ -2265,6 +2270,7 @@ export function DataPillar({
                       onPatch={pairRules ? pairRules.onPatch : onPatch}
                       disabled={pairRules ? pairRules.disabled : readOnly}
                       packageRules={pairRules?.packageRules}
+                      heldRules={pairRules?.heldRules}
                       focus={ruleFocus}
                       onCelVerdictsChange={reportPanelVerdicts}
                     />

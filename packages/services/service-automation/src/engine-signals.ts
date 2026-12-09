@@ -158,7 +158,7 @@ export function negotiatedServiceLocale(service: RefusalI18nService, requested: 
  * through that call at all: the child's outcome reaches its parent on one of
  * the two resumed legs instead — the delegated resume
  * ({@link AutomationEngine.resumeInternal}'s `subflow:` block, which drives the
- * child itself) and the up-bubble ({@link AutomationEngine.bubbleToParent},
+ * child itself) and the up-bubble (`SuspensionModule#bubbleToParent`,
  * where the child's own frame drives the parent). Neither leg had an arm for
  * `refused`, so the two failed differently and both fail-open in their own way:
  * the delegated leg read the refusal as an ordinary success and walked the

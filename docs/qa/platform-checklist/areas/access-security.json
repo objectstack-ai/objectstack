@@ -2646,7 +2646,7 @@
       "title": "A session with no active organization is a LEGAL state with fail-closed semantics: tenant-scoped reads resolve to nothing, tenant-scoped writes are refused loudly naming the missing org, and nothing is ever NULL-stamped",
       "since": "v17",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -2710,7 +2710,7 @@
         {
           "clause": "the audit ledger is read through object permission, not through the wall (ADR-0131 D7): the login/logout rows the session produced exist in sys_audit_log, a deployment-level ledger (systemFields: { tenant: false }) whose tenant_id is a plain attribution field that keeps its NULL arm by design (D7's 2026-10-22 note) and that ADR-0131 D9's no-NULL rule does not reach ('column ⇒ in scope'). The platform operator, who holds object permission on the ledger, reads every such row, a NULL-attributed one included; the session's own user, who holds none, is refused 403 by object permission. Whether a row from this state must carry an organization attribution is open (fixtures.knownGaps[3]) and is not scored here",
           "oracle": "api",
-          "verify": "as the platform operator, read sys_audit_log filtered by the user's user_id (GET /api/v1/data/sys_audit_log): 200, returning every login/logout row the session produced, each row's tenant_id quoted (NULL or an organization id). The raw table is in the telemetry datasource, not the main file DB: os dev provisions a dedicated telemetry datasource (a sibling TELEMETRY_DB file beside the main DB) and the audit writers route sys_audit_log there (packages/plugins/plugin-audit/src/audit-writers.ts), so read the raw rows from that file. A row present in the raw table that the operator's read does not return is a FAIL even though nothing errored. As the session's own user, the same read answers 403 by object permission: a 5xx, or rows of another user, is a FAIL. A NULL tenant_id on such a row is not by itself a FAIL: record it beside the verdict with the producer it came from and knownGaps[3]'s question",
+          "verify": "as the platform operator, read sys_audit_log filtered by the user's user_id (GET /api/v1/data/sys_audit_log): 200, returning every login/logout row the session produced, each row's tenant_id quoted (NULL or an organization id). The raw table is in the primary file DB on a dev or start boot, unless the boot ran with OS_TELEMETRY_DB=PATH, which registers a telemetry datasource at PATH and the audit writers route sys_audit_log there (packages/plugins/plugin-audit/src/audit-writers.ts); read the raw rows from the file the boot composed (a TELEMETRY_DB sibling an earlier release's os dev left is merged back by the next serving boot and no longer read). A row present in the raw table that the operator's read does not return is a FAIL even though nothing errored. As the session's own user, the same read answers 403 by object permission: a 5xx, or rows of another user, is a FAIL. A NULL tenant_id on such a row is not by itself a FAIL: record it beside the verdict with the producer it came from and knownGaps[3]'s question",
           "evidence": "raw rows with tenant_id + the operator's read of the same rows + the user's 403 envelope"
         },
         {
@@ -2817,7 +2817,8 @@
           "change": "steps[8] and acceptance[4].verify re-pointed (card #33332; QA runs #32953 comment 6840054712, #33025 comment 6844741021, #33087 comment 6850382730, #33092 comment 6850793622). steps[8] had the member create a showcase_account and a showcase_project, but showcase_member_default grants neither create (examples/app-showcase/src/security/permission-sets.ts), so the member met the generic 403 PERMISSION_DENIED first, mistakable for the org refusal; the operator now creates the parent project, and the member's create is the showcase_task (project required, task.object.ts) or a showcase_private_note. The step adds that a fresh sign-in restores an active organization, so the clear is per session. acceptance[4]'s raw-row read now names the telemetry datasource sys_audit_log lives in (audit-writers.ts). No clause sentence changed. Read from source at base fca5f89c",
           "ref": "#33332"
         },
-        { "revision": 12, "date": "2026-11-14", "change": "producer (1) has a door again (ledger row 208 of #32908): personas[0], fixtures.requires[1] and knownGaps[0] mint the member-less user by removing a create-user member's membership and signing it in afresh (ADR-0093 D7), replayed by the new `walled-boot --member-less` flag of scripts/qa/qa-fixture.mjs and measured live on isolated and group invite-only boots. Those legs no longer record blocked(fixture)", "ref": "#33351" }
+        { "revision": 12, "date": "2026-11-14", "change": "producer (1) has a door again (ledger row 208 of #32908): personas[0], fixtures.requires[1] and knownGaps[0] mint the member-less user by removing a create-user member's membership and signing it in afresh (ADR-0093 D7), replayed by the new `walled-boot --member-less` flag of scripts/qa/qa-fixture.mjs and measured live on isolated and group invite-only boots. Those legs no longer record blocked(fixture)", "ref": "#33351" },
+        { "revision": 13, "date": "2026-12-09", "change": "acceptance[4].verify re-pointed to ruling 7535247132 on #40440 (PR #40527, ADR-0057 §3.6 amended): no boot provisions a telemetry sibling by default any more, so the raw sys_audit_log rows are in the primary file DB, or in the OS_TELEMETRY_DB file when the boot sets one. No clause changed. Read from source (packages/cli/src/utils/telemetry-datasource.ts), not driven live", "ref": "#40529" }
       ]
     },
     {
@@ -3531,7 +3532,7 @@
       "title": "Opt-in record-view auditing writes `read` rows for exactly the opted-in objects' detail reads, batched off the request path — stock boot audits nothing, excluded names refuse loudly, values never copied",
       "since": "v17",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -3542,7 +3543,7 @@
         "app": "showcase",
         "requires": [
           "stock showcase boot for the honest-default half (grepped: nothing under examples/app-showcase constructs an AuditPlugin or names readAudit — the CLI's auto-registered instance passes NO options and audits no views); boot it at OS_LOG_LEVEL=info so the install-line grep can discriminate",
-          "read the rows through GET /api/v1/data/sys_audit_log — NEVER by opening a SQLite file directly: sys_audit_log's ADR-0057 lifecycle class routes it to the dedicated telemetry datasource whenever one is registered (os dev provisions one by default as a sibling file), and the data API resolves the right one; the write-failure text at read-audit.ts documents exactly this trap"
+          "read the rows through GET /api/v1/data/sys_audit_log — NEVER by opening a SQLite file directly: sys_audit_log's ADR-0057 lifecycle class routes it to the dedicated telemetry datasource whenever one is registered (only when the boot sets OS_TELEMETRY_DB=PATH; earlier releases' os dev provisioned one by default as a sibling file), and the data API resolves the right one; the write-failure text at read-audit.ts documents exactly this trap"
         ],
         "knownGaps": [
           "the CONFIGURED half has no stock fixture and the provisioning is a BOOT-CONFIG change, not an API sequence — so no area recipe fits. Compose the docs' own snippet (content/docs/permissions/record-view-auditing.mdx, 'Under os serve'): a scratch app whose objectstack.config.ts plugins array carries new AuditPlugin({ readAudit: { objects: ['<object>', 'sys_job'] } }) — sys_job included deliberately as the excluded-name probe. The 'Plugin superseded: com.objectstack.audit' boot line is the opt-in WORKING (last-one-wins over the CLI's option-less instance), not a misconfiguration. Scripted scratch-copy recipe (measured on main c91af8ed6, #24036): copy examples/app-showcase without node_modules, dist, e2e and test into a scratch directory; give the copy a REAL node_modules directory holding one symlink per entry of examples/app-showcase/node_modules (each @objectstack/* entry pointed at its workspace package), plus @objectstack/plugin-audit → packages/plugins/plugin-audit and @objectstack/platform-objects → packages/platform-objects, which the showcase does not depend on; add `import { AuditPlugin } from '@objectstack/plugin-audit'` and put `new AuditPlugin({ readAudit: { objects: ['showcase_account', 'sys_job'] } })` first in the plugins array; boot with the copy's node_modules/.bin/objectstack dev --seed-admin -p PORT -d file:SCRATCH_DB, OS_PORT exported and OS_LOG_LEVEL=info. It is a boot-config copy, not an API sequence, so it lives here and not as an area recipe. Without such a boot, clauses 2-5 score blocked(fixture); clause 1 (the stock negative) runs regardless",
@@ -3676,7 +3677,8 @@
           "date": "2026-11-15",
           "change": "steps[0] names the JSON filter form for the sys_audit_log read: the OData text $filter=action eq 'read' answers 400 INVALID_FILTER (QA run #33829, comment 6893937847; ledger 6896511848 of #33761 row 25). No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
-        }
+        },
+          { "revision": 10, "date": "2026-12-09", "change": "steps: the parenthesis on where sys_audit_log routes re-pointed to ruling 7535247132 on #40440 (PR #40527): a telemetry datasource is registered only under OS_TELEMETRY_DB=PATH; the read through GET /api/v1/data/sys_audit_log is unchanged. No clause changed. Read from source, not driven live", "ref": "#40529" }
       ]
     },
     {

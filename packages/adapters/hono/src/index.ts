@@ -48,6 +48,7 @@ import {
   DEFAULT_CORS_EXPOSE_HEADERS,
   declaredEnvelopeForThrow,
   installApiNoindex,
+  installCredentialedAnswerCache,
   installRequestBodyLimit,
   requestBodyGuardOf,
   requestBodyTooLargeAnswer,
@@ -675,6 +676,11 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
   // `HonoHttpServer` installs, so both doors send the same headers.
   installApiNoindex(app);
   const prefix = options.prefix || '/api';
+  // An answer under the API prefix to a credentialed request is private to the
+  // caller (`Cache-Control: private, no-store`, `Vary` on the credential), the
+  // same lane `HonoHttpServer` installs. Before CORS, so CORS's `Vary: Origin`
+  // is merged rather than replaced.
+  installCredentialedAnswerCache(app, { prefix });
   // [#16025] Where `/auth/*` is mounted, and the boot refusal that guards it.
   // Computed BEFORE any route is registered so a misaligned composition never
   // gets a half-built app: see `resolveAuthMount` for the ruling and the

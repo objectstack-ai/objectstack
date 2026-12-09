@@ -3387,6 +3387,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "Schemas",
         description: "Inputs the tool accepts and the shape of its output."
+      },
+      binding: {
+        label: "Binding",
+        description: "The action or flow the tool runs (required): one this package declares, or, for a tool in an app's customization package, one that app declares."
       }
     },
     fields: {
@@ -3408,11 +3412,15 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Parameters",
-        helpText: "Input parameters — define properties like: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "What the model supplies when it calls the tool: one row per parameter, with its type, description and whether it is required"
       },
       outputSchema: {
         label: "Output Schema",
         helpText: "Output schema for validation (optional)"
+      },
+      binding: {
+        label: "Binding",
+        helpText: "Pick an action (object-bound or top-level) or a flow of this package (or of the app a customization package customizes), then map each of its inputs to a constant, one of the parameters above, or the current user."
       }
     }
   },
@@ -3464,7 +3472,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "Tools",
-        helpText: "Tool names (supports wildcard: action_*)"
+        helpText: "Tool names, one per entry (an action on an object as action_<object>__<action>)"
       },
       context: {
         label: "Context",

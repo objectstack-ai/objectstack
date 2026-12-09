@@ -19,7 +19,7 @@
  *     the same severity a malformed predicate gets.
  *  3. **One notion of malformed** — registration and evaluation refuse the same
  *     set, because both call the same composition
- *     (`AutomationEngine.valueEnvelopeRefusals`: the spec's
+ *     (`FlowEvaluation#valueEnvelopeRefusals`: the spec's
  *     `AssignmentValueSchema` for shape, then `validateExpression('value', …)`
  *     for CEL). Two independently-derived notions is how a flow comes to
  *     register cleanly and then fault at run time, or to be refused for a shape
@@ -816,7 +816,7 @@ describe('value envelope — the date-text family at registerFlow (#34451)', () 
     expect(() => engineWith(false).registerFlow('loan_due', loanFlow('update_record', MEASURED))).not.toThrow();
     // The evaluator's call: no field types, so no new refusal — it faults on the live value instead.
     const engine = engineWith(true);
-    expect((engine as unknown as { valueEnvelopeRefusals(v: unknown): unknown[] })
-      .valueEnvelopeRefusals({ dialect: 'cel', source: MEASURED })).toEqual([]);
+    expect((engine as unknown as { evaluation: { valueEnvelopeRefusals(v: unknown): unknown[] } })
+      .evaluation.valueEnvelopeRefusals({ dialect: 'cel', source: MEASURED })).toEqual([]);
   });
 });

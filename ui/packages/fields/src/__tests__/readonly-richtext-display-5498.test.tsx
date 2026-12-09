@@ -67,6 +67,7 @@ import '@object-ui/components';
 import '../widgets/MarkdownContent.js';
 // Module scope: `richtext`'s formatted editor sits behind `import()` (objectstack#40012).
 import '../widgets/rich-text-editor/RichTextEditor.js';
+import '../widgets/rich-text-editor/MarkdownEditor.js';
 
 import { RichTextField } from '../widgets/RichTextField';
 import { TextField } from '../widgets/TextField';
@@ -266,10 +267,10 @@ describe('the discriminator: the editable surface names no syntax at all (object
   ])('%s: the editable item draws no "%s" header', async (type, label) => {
     renderForm(type, '', { readonly: false });
 
-    // `richtext` draws the formatted editor (objectstack#40012), the other two
-    // the source textarea.
+    // `richtext` and `markdown` draw the formatted editor (objectstack#40012,
+    // objectstack#40474), `html` the source textarea.
     await waitFor(() =>
-      expect(item(type).querySelector(type === 'richtext' ? '[contenteditable="true"]' : 'textarea')).not.toBeNull(),
+      expect(item(type).querySelector(type === 'html' ? 'textarea' : '[contenteditable="true"]')).not.toBeNull(),
     );
     expect(item(type).textContent).not.toContain(label);
     expect(item(type).textContent).not.toContain('Rich text editor (basic)');

@@ -186,44 +186,9 @@
     {
       "file": "packages/services/service-automation/src/engine.ts",
       "class": "AutomationEngine",
-      "member": "constructor",
-      "card": "#38667",
-      "reason": "state-owning: the constructor writes the engine's own fields from its arguments (the logger, the run store wrapped slot-keyed, the execution-log bound and the run-summary log level) and builds the connector-doors module (#38905 item 1), the dispatch module (#38905 item 2) and the plugin extension registries module (#38905 item 3); the facade keeps the fields and the constructor"
-    },
-    {
-      "file": "packages/services/service-automation/src/engine.ts",
-      "class": "AutomationEngine",
       "member": "flowSlots",
       "card": "#38667",
       "reason": "state-owning: a field whose initializer builds the engine's slot table and hands it two arrow predicates over the engine's flow holders; it runs while the instance is constructed, so there is no stub to forward from"
-    },
-    {
-      "file": "packages/services/service-automation/src/engine.ts",
-      "class": "AutomationEngine",
-      "member": "flowLedgerDisabled",
-      "card": "#38667",
-      "reason": "state-owning: a field whose initializer builds the activation projection with arrow readers over the engine's own state; it runs while the instance is constructed, so there is no stub to forward from"
-    },
-    {
-      "file": "packages/services/service-automation/src/engine.ts",
-      "class": "AutomationEngine",
-      "member": "flowCallKey",
-      "card": "#38667",
-      "reason": "state-owning: a field holding the arrow the subflow guards are handed as the caller-to-flow key function; its identity is the field's value, so it stays a field"
-    },
-    {
-      "file": "packages/services/service-automation/src/engine.ts",
-      "class": "AutomationEngine",
-      "member": "resolveResumeAuthority",
-      "card": "#38667",
-      "reason": "private static: the body reads `AutomationEngine.RESUME_AUTHORITY_WHEN_UNDECLARED`, a private static of the class, which a facet module outside the class cannot read"
-    },
-    {
-      "file": "packages/services/service-automation/src/engine.ts",
-      "class": "AutomationEngine",
-      "member": "walkSuspensionChain",
-      "card": "#38667",
-      "reason": "private static: the body reads `AutomationEngine.MAX_SUSPENSION_CHAIN_DEPTH` and `AutomationEngine.LINKED_RUN_PREFIXES`, private statics of the class, which a facet module outside the class cannot read"
     }
   ],
   "ceilings": [
@@ -264,9 +229,9 @@
     },
     {
       "file": "packages/services/service-automation/src/engine.ts",
-      "baseLines": 7063,
-      "baseCommit": "bd338c3ea8",
-      "maxLines": 7063,
+      "baseLines": 3796,
+      "baseCommit": "d35ee754b1",
+      "maxLines": 3796,
       "ruling": "6897467376"
     }
   ]

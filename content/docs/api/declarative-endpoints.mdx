@@ -196,11 +196,21 @@ mapping refusals out of this family rather than nesting them.
   could never take effect and is refused instead of ignored.
 
 `cacheTtlSeconds: 0` is not the same as omitting the key: `0` emits `Cache-Control: no-store`
-(saying "never store this"), while omitting it sends no caching header at all. A positive
-ttl emits `private, max-age=<ttl>` — `private` is a security rule and not a tuning choice,
-because any answer can be RLS-trimmed for its caller and a shared cache must never hand
-one caller's answer to somebody else. It rides successful answers only; a `401` / `429` /
-`5xx` never carries a cache directive.
+(saying "never store this"), while omitting it adds no caching header of the endpoint's own.
+A positive ttl emits `private, max-age=<ttl>` — `private` is a security rule and not a tuning
+choice, because any answer can be RLS-trimmed for its caller and a shared cache must never
+hand one caller's answer to somebody else. The endpoint's policy rides successful answers
+only; it adds no cache directive to a `401` / `429` / `5xx`.
+
+The HTTP door adds one rule of its own on top, under the API namespace: an answer to a
+request carrying a credential header (`Cookie`, `Authorization`, `X-Api-Key`,
+`X-Admin-Session-Token`) goes out with `Cache-Control: private, no-store` and a `Vary` that
+names the credential headers, whatever the endpoint declares — unless the answer already
+carries a `public`, `private` or `no-store` directive of its own, which is kept (a `304` is
+left as sent). So for such a request an omitted `cacheTtlSeconds` and an error answer both
+carry `private, no-store`, while `cacheTtlSeconds: 30` keeps `private, max-age=30`. A request
+without a credential header sees only the endpoint's own policy. See
+[HARDENING.md § Authenticated answers](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md#authenticated-answers-are-private-to-the-caller).
 
 ### 4. Uniqueness — one claim per METHOD and path
 

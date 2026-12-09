@@ -549,17 +549,39 @@ function errorKind(err: unknown): string {
   return parts.join(', ');
 }
 
+/** A record id as a stored sentence names it: at most 128 characters. */
+function storedRecordId(recordId: string): string {
+  return recordId.length <= 128 ? recordId : `${recordId.slice(0, 127)}…`;
+}
+
 /**
  * The record's sentence for a record sync that spent its last attempt: the
  * record's id, the attempts and the kind of error. ⛔ Never the error's
  * message: a provider's text may quote the document it was handed.
  */
 export function syncFailureText(recordId: string, attempts: number, maxAttempts: number, err: unknown): string {
-  const id = recordId.length <= 128 ? recordId : `${recordId.slice(0, 127)}…`;
   return bounded(
-    `The sync of record '${id}' failed its last attempt (${attempts} of ${maxAttempts}): ${errorKind(err)}. ` +
+    `The sync of record '${storedRecordId(recordId)}' failed its last attempt (${attempts} of ${maxAttempts}): ${errorKind(err)}. ` +
       "The error's own text is in the server log of the node that ran it; it is not kept here, since it may quote the record.",
     SYNC_FAILURE_TEXT_MAX,
+  );
+}
+
+/**
+ * The error a failed record sync hands the queue, so the queue's stored
+ * `last_error` (and its dead letter) carries the shape {@link syncFailureText}
+ * gives: the record's id, the attempts and the kind of error. ⛔ Never the
+ * error's message: that stays in the server log of the node that met it.
+ */
+export function syncAttemptError(recordId: string, attempt: number, maxAttempts: number, err: unknown): Error {
+  if (attempt >= maxAttempts) return new Error(syncFailureText(recordId, attempt, maxAttempts, err));
+  return new Error(
+    bounded(
+      `The sync of record '${storedRecordId(recordId)}' failed attempt ${attempt} of ${maxAttempts}: ${errorKind(err)}. ` +
+        "The queue retries it. The error's own text is in the server log of the node that ran it; it is not kept " +
+        'here, since it may quote the record.',
+      SYNC_FAILURE_TEXT_MAX,
+    ),
   );
 }
 

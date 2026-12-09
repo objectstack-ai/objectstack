@@ -22,7 +22,7 @@ import type { StepLogEntry } from './engine-run-log.js';
  * The branch a `decision` node reports when it DECLARED `config.conditions` and
  * none of them matched — "fall through to the declared fallback".
  *
- * Two spellings claim it in {@link AutomationEngine.traverseNext}: an out-edge
+ * Two spellings claim it in `RunModule#traverseNext`: an out-edge
  * literally `label`led `'default'` (the historical, documented spelling) and an
  * out-edge marked `isDefault: true` (the BPMN default flow, canonical since
  * #4414). A decision that declares NO conditions reports no branch at all — it
@@ -79,7 +79,7 @@ export interface NodeExecutor {
      * `flow-wait` one-shot still `active` in `sys_job` a day after its run had
      * completed, pointed at a run that no longer existed.
      *
-     * Called by {@link AutomationEngine.forgetSuspendedRun}, the single choke
+     * Called by `SuspensionModule#forgetSuspendedRun`, the single choke
      * point every consumption goes through, so an executor that implements this
      * disarms on **all** of them and never needs to know which one fired. It
      * runs after the suspension is gone from the cache and the durable store:

@@ -1452,9 +1452,10 @@ describe('DatasetReportRenderer — drilling a relationship-path dimension (obje
       object: 'crm_order',
       objectFilter: { crm_account: { owner_id: 'user_zhang' } },
     }));
+    expect(onDrill.mock.calls[0][0]).not.toHaveProperty('notice');
   });
 
-  it('emits no drill when the relationship cannot be resolved', async () => {
+  it('drills to the unavailable notice, with no list filter, when the relationship cannot be resolved (objectstack#40423)', async () => {
     const src = relationshipSource('status.label', []);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const onDrill = vi.fn();
@@ -1467,8 +1468,10 @@ describe('DatasetReportRenderer — drilling a relationship-path dimension (obje
     );
     await waitFor(() => expect(screen.getByTestId('dataset-drill-row')).toBeInTheDocument());
     fireEvent.click(screen.getByTestId('dataset-drill-row'));
-    await waitFor(() => expect(warn).toHaveBeenCalled());
-    expect(onDrill).not.toHaveBeenCalled();
+    await waitFor(() => expect(onDrill).toHaveBeenCalledTimes(1));
+    expect(onDrill.mock.calls[0][0]).toMatchObject({ dataset: 'sales', object: 'crm_order', notice: 'unavailable' });
+    expect(onDrill.mock.calls[0][0]).not.toHaveProperty('objectFilter');
+    expect(warn).toHaveBeenCalled();
     expect(src.find).not.toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -1663,5 +1666,127 @@ describe('DatasetReportRenderer — chart.showEmptyGroups (objectstack#36722)', 
     render(<DatasetReportRenderer report={report({ showEmptyGroups: true })} dataSource={on} />);
     await waitFor(() => expect(on.calls.length).toBe(off.calls.length));
     expect(on.calls).toEqual(off.calls);
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * objectstack-ai/objectstack#40423 — a `relationship.field` key in the
+ * report's own filter reaches the drilled list as the nested-relation
+ * condition, the form the record list serves (it refuses the dotted key). The
+ * rewrite is the dashboard drill's (`nestWidgetFilterPaths`, `@object-ui/core`).
+ * A path the nested form cannot say exactly opens no list.
+ * ──────────────────────────────────────────────────────────────────────────── */
+describe('DatasetReportRenderer — a relationship path in the report filter (objectstack#40423)', () => {
+  afterEach(() => cleanup());
+
+  const orderAnswer = {
+    order_metrics: {
+      rows: [{ status: 'Open', amount: 300 }],
+      object: 'crm_order_line',
+      dimensionFields: { status: 'status' },
+      drillRawRows: [{ status: 'open' }],
+      drillScopes: { amount: {} },
+    },
+  };
+  const renderRow = (runtimeFilter: Record<string, unknown>, onDrill = vi.fn()) => {
+    render(
+      <DatasetReportRenderer
+        report={{ name: 'r', type: 'summary', dataset: 'order_metrics', rows: ['status'], values: ['amount'] }}
+        dataSource={makeSource(orderAnswer)}
+        runtimeFilter={runtimeFilter}
+        onDrill={onDrill}
+      />,
+    );
+    return onDrill;
+  };
+  const clickRow = async () => {
+    await waitFor(() => expect(screen.getByTestId('dataset-drill-row')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('dataset-drill-row'));
+  };
+  /** Every object key anywhere in `value`. */
+  const keysOf = (value: unknown): string[] =>
+    Array.isArray(value)
+      ? value.flatMap(keysOf)
+      : value && typeof value === 'object'
+        ? Object.entries(value).flatMap(([k, v]) => [k, ...keysOf(v)])
+        : [];
+
+  it('a two-hop path reaches the list as the nested-relation form', async () => {
+    const onDrill = renderRow({ 'order.account.status': { $ne: 'cancelled' } });
+    await clickRow();
+    expect(onDrill).toHaveBeenCalledTimes(1);
+    expect(onDrill.mock.calls[0][0].objectFilter).toEqual({
+      $and: [{ order: { account: { status: { $ne: 'cancelled' } } } }, { status: 'open' }],
+    });
+  });
+
+  it('a one-hop path goes the same way', async () => {
+    const onDrill = renderRow({ 'order.region': 'emea' });
+    await clickRow();
+    expect(onDrill.mock.calls[0][0].objectFilter).toEqual({ $and: [{ order: { region: 'emea' } }, { status: 'open' }] });
+    // CONTROL for the notice cases below: a sayable path carries no notice.
+    expect(onDrill.mock.calls[0][0]).not.toHaveProperty('notice');
+  });
+
+  it('beside a relationship-path dimension, both reach the list nested and nothing names a dotted key', async () => {
+    const src = {
+      ...makeSource({
+        sales: {
+          rows: [{ owner: 'Zhang Wei', amount: 300 }],
+          object: 'crm_order',
+          drillScopes: { amount: {} },
+          dimensionFields: { owner: 'crm_account.owner_id' },
+          drillRawRows: [{ owner: 'user_zhang' }],
+        },
+      }),
+      find: vi.fn(async () => ({ data: [] })),
+      getObjectSchema: vi.fn(async (object: string) => (object === 'crm_order'
+        ? { fields: { crm_account: { type: 'lookup', reference: 'crm_account' } } }
+        : { fields: { owner_id: { type: 'user' } } })),
+    };
+    const onDrill = vi.fn();
+    render(
+      <DatasetReportRenderer
+        report={{ name: 'r', type: 'summary', dataset: 'sales', rows: ['owner'], values: ['amount'] }}
+        dataSource={src}
+        runtimeFilter={{ 'crm_account.region': 'emea' }}
+        onDrill={onDrill}
+      />,
+    );
+    await clickRow();
+    await waitFor(() => expect(onDrill).toHaveBeenCalledTimes(1));
+    expect(src.find).not.toHaveBeenCalled();
+    const { objectFilter } = onDrill.mock.calls[0][0];
+    expect(keysOf(objectFilter).filter((k) => k.includes('.'))).toEqual([]);
+    expect(JSON.stringify(objectFilter)).toContain(JSON.stringify({ crm_account: { region: 'emea' } }));
+    expect(JSON.stringify(objectFilter)).toContain(JSON.stringify({ crm_account: { owner_id: 'user_zhang' } }));
+  });
+
+  // A path the nested form cannot say drills to the 'unavailable' notice: the
+  // host says the records cannot be listed from here, and carries no
+  // `objectFilter` to list from — never the bucket alone, which drops the scope.
+  for (const [label, path, runtimeFilter] of [
+    ['past the hop limit', 'a.b.c.d.status', { 'a.b.c.d.status': 'open' }],
+    ['with an empty segment', 'order..status', { 'order..status': 'open' }],
+    ['under $not', 'order.status', { $not: { 'order.status': 'cancelled' } }],
+    ['compared with a $field reference', 'order.amount', { 'order.amount': { $gt: { $field: 'amount' } } }],
+  ] as const) {
+    it(`a path ${label} drills to the unavailable notice with no list filter, and the warning names the path`, async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const onDrill = renderRow(runtimeFilter as Record<string, unknown>);
+      await clickRow();
+      expect(onDrill).toHaveBeenCalledTimes(1);
+      const args = onDrill.mock.calls[0][0];
+      expect(args).toMatchObject({ dataset: 'order_metrics', object: 'crm_order_line', notice: 'unavailable' });
+      expect(args).not.toHaveProperty('objectFilter');
+      expect(warn.mock.calls.map((c) => c.map(String).join(' ')).some((m) => m.includes(path))).toBe(true);
+      warn.mockRestore();
+    });
+  }
+
+  it('CONTROL — a report filter with no path drills exactly as before', async () => {
+    const onDrill = renderRow({ region: 'emea' });
+    await clickRow();
+    expect(onDrill.mock.calls[0][0].objectFilter).toEqual({ $and: [{ region: 'emea' }, { status: 'open' }] });
   });
 });

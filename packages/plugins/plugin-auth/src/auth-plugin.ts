@@ -181,6 +181,7 @@ import { cloudManagedRefusal } from './cloud-managed.js';
 import { identitySourceUnreadable, judgeSsoOnlyLocalPassword, readUserSource, ssoOnlyPasswordRefusal } from './sso-only-local-password.js';
 import { isPendingSsoSource, pendingSsoPasswordRefusal } from './pending-sso-marker.js';
 import { registerCopyInvitationLinkAction } from './invitation-link-action.js';
+import { registerInvitationDeliveryStateMirror } from './invitation-delivery-outcome.js';
 import { ACCEPT_INVITATION_ONE_STEP_PATH } from './invitation-mailbox-proof.js';
 import {
   ALLOWED_IP_RANGES_ENV,
@@ -1332,6 +1333,22 @@ export class AuthPlugin implements Plugin {
         registerCopyInvitationLinkAction(ql, {
           engine: ql,
           consoleUrl: (path) => authManager.getConsoleUrl(path),
+        });
+      }
+    } catch {
+      // No `objectql` service (mock mode): nothing to register on.
+    }
+
+    // An invitation shows what became of its mail: the invitation mail's
+    // `sys_email` row, as the delivery moves it (inline or by the queue worker),
+    // is mirrored onto `sys_invitation.delivery_status` / `delivery_error`
+    // (`invitation-delivery-outcome.ts`). Same engine, same place, as above.
+    try {
+      const ql = ctx.getService<IObjectQLEngine>('objectql');
+      if (ql && typeof ql.registerHook === 'function') {
+        registerInvitationDeliveryStateMirror(ql as never, {
+          packageId: 'com.objectstack.plugin-auth.invitation-delivery-state',
+          logger: ctx.logger as never,
         });
       }
     } catch {
@@ -5268,7 +5285,7 @@ export class AuthPlugin implements Plugin {
                 ? { getMetaItem: (ref: { type: string; name: string }) => metaReader.getMetaItem(ref) }
                 : {}),
               phoneNumberEnabled: () => this.authManager!.isPhoneNumberEnabled(),
-              emailServiceAvailable: () => this.authManager!.isEmailServiceAvailable(),
+              emailServiceAvailable: () => this.authManager!.isEmailDeliveryLive(),
               // #2780 — SMS invites need the phone plugin (the invitee's
               // first sign-in is a phone OTP) plus deliverable SMS.
               smsInviteAvailable: () =>
@@ -5413,6 +5430,37 @@ export class AuthPlugin implements Plugin {
       } catch (error) {
         const err = error instanceof Error ? error : new Error(String(error));
         ctx.logger.error('[AuthPlugin] organization/add-member failed', err);
+        return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
+      }
+    });
+
+    // ADR-0093 D1 amendment ("or a platform administrator adds it") —
+    // organization/admit-invitation: the `sys_invitation` row action
+    // 「直接加入组织」 adds the account a pending invitation names, through the
+    // vendor's addMember, ends the invitation `accepted` and runs the accept
+    // hook's follow-up (ADR-0105 D8 placement, host onInvitationAccepted).
+    // Behind add-member's platform-admin gate and attribution seam, so both
+    // writes are credited to the administrator. Ledgered `server-only` in
+    // auth-route-ledger.ts; logic in organization-admit-invitation.ts.
+    rawApp.post(`${basePath}/organization/admit-invitation`, async (c: any) => {
+      try {
+        const actor = await gateAdmin(c);
+        if (actor instanceof Response) return actor;
+        const { runOrganizationAdmitInvitation } = await import('./organization-admit-invitation.js');
+        const { status, body } = await runAttributedToUser(actor, () =>
+          runOrganizationAdmitInvitation(
+            {
+              getAuthApi: () => this.authManager!.getApi() as any,
+              getAuthContext: () => this.authManager!.getAuthContext(),
+              logger: ctx.logger,
+            },
+            c.req.raw,
+          ),
+        );
+        return c.json(body, status as any);
+      } catch (error) {
+        const err = error instanceof Error ? error : new Error(String(error));
+        ctx.logger.error('[AuthPlugin] organization/admit-invitation failed', err);
         return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
       }
     });

@@ -5,10 +5,11 @@
  * included, and says why a question it could not answer left its notice on
  * the list (`utils/migrate-meta-relevance.ts`).
  *
- * The input is the scaffold's own blank template, loaded the way the command
+ * The input is the platform's Starter app (`examples/app-starter`, the one
+ * source of the scaffold's Starter template), loaded the way the command
  * loads it (`loadConfig(…, { authoredSource: true })`, then the map → array
  * pass only) and replayed through the command's own chain
- * (`applyMetaMigrationsToPackages`). That template lists no `plugins:` and
+ * (`applyMetaMigrationsToPackages`). That app lists no `plugins:` and
  * no `agents`, so the chain proves `agents` absent and its protocol-19 notice
  * leaves ③. It declares one knowledge source (its help articles), so the
  * knowledge notice stays listed; the same template with that source removed
@@ -44,7 +45,7 @@ import '@objectstack/service-settings';
 import '@objectstack/service-storage';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BLANK_CONFIG = resolve(HERE, '../../../../create-objectstack/src/templates/blank/objectstack.config.ts');
+const STARTER_CONFIG = resolve(HERE, '../../../../../examples/app-starter/objectstack.config.ts');
 
 /** Where the chain ends by default — derived, so the file survives the next major. */
 const TERMINUS = Math.max(PROTOCOL_MAJOR, ...MIGRATION_MAJORS);
@@ -74,9 +75,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The blank template's stack as the command reads it: authored source, map → array only. */
-async function blankStack(): Promise<Record<string, unknown>> {
-  const { config } = await loadConfig(BLANK_CONFIG, { authoredSource: true });
+/** The Starter app's stack as the command reads it: authored source, map → array only. */
+async function starterStack(): Promise<Record<string, unknown>> {
+  const { config } = await loadConfig(STARTER_CONFIG, { authoredSource: true });
   return normalizeStackInput(config as Record<string, unknown>, { convert: false });
 }
 
@@ -105,15 +106,15 @@ function report(
 
 const ids = (todos: MigrationChainResult['todos']) => todos.map((t) => `${t.toMajor}:${t.id}`);
 
-/** The blank template without its help-article knowledge source. */
-async function blankStackWithoutKnowledge(): Promise<Record<string, unknown>> {
-  const { knowledgeSources: _declared, ...rest } = await blankStack();
+/** The Starter app without its help-article knowledge source. */
+async function starterStackWithoutKnowledge(): Promise<Record<string, unknown>> {
+  const { knowledgeSources: _declared, ...rest } = await starterStack();
   return rest;
 }
 
-describe('the blank template proves agents absent and keeps its knowledge source listed (ACCEPTANCE)', () => {
+describe('the Starter app proves agents absent and keeps its knowledge source listed (ACCEPTANCE)', () => {
   it('lists no `plugins:` and no agents: the agent notice leaves ③ and ④ counts it; the knowledge notice stays', async () => {
-    const stack = await blankStack();
+    const stack = await starterStack();
     expect(stack.plugins).toBeUndefined();
     expect((stack.knowledgeSources as unknown[] | undefined)?.length).toBe(1);
     const { result, lines } = report(stack);
@@ -141,13 +142,13 @@ describe('the blank template proves agents absent and keeps its knowledge source
   });
 
   it('the template without its knowledge source proves both absent (control)', async () => {
-    const { result } = report(await blankStackWithoutKnowledge());
+    const { result } = report(await starterStackWithoutKnowledge());
     expect(ids(result.absentTodos)).toEqual(expect.arrayContaining([AGENT_ENTRY, KNOWLEDGE_ENTRY]));
     expect(result.unanswered).toBeUndefined();
   });
 
   it('a template that declares an agent keeps its notice listed (control)', async () => {
-    const stack = { ...(await blankStack()), agents: [{ name: 'helper', label: 'Helper' }] };
+    const stack = { ...(await starterStack()), agents: [{ name: 'helper', label: 'Helper' }] };
     const { result } = report(stack);
     expect(ids(result.absentTodos)).not.toContain(AGENT_ENTRY);
     expect(ids(result.absentTodos)).not.toContain(KNOWLEDGE_ENTRY);
@@ -156,7 +157,7 @@ describe('the blank template proves agents absent and keeps its knowledge source
 
 describe('④ prints the zero count, and why a question stayed open (PRINTER)', () => {
   it('the template with a plugin listed proves nothing absent: zero, the count of open questions, and why', async () => {
-    const stack = { ...(await blankStackWithoutKnowledge()), plugins: [new ConnectorLikePlugin(), new ConnectorLikePlugin()] };
+    const stack = { ...(await starterStackWithoutKnowledge()), plugins: [new ConnectorLikePlugin(), new ConnectorLikePlugin()] };
     const { result, lines } = report(stack);
     expect(result.absentTodos).toEqual([]);
     expect(ids(result.unanswered!.todos)).toEqual(expect.arrayContaining([AGENT_ENTRY, KNOWLEDGE_ENTRY]));
@@ -181,7 +182,7 @@ describe('④ prints the zero count, and why a question stayed open (PRINTER)', 
   });
 
   it('an unreadable key is named, with no plugin sentence', async () => {
-    const stack = { ...(await blankStack()), agents: 'helper' };
+    const stack = { ...(await starterStack()), agents: 'helper' };
     const { lines } = report(stack);
     const open = lines.filter((l) => UNANSWERED_RE.test(l));
     expect(open).toHaveLength(1);
@@ -190,7 +191,7 @@ describe('④ prints the zero count, and why a question stayed open (PRINTER)', 
   });
 
   it('prints no zero count when no crossed entry asks a question', async () => {
-    const { lines } = report(await blankStack(), (r) => ({
+    const { lines } = report(await starterStack(), (r) => ({
       ...r,
       todos: r.todos.map(({ relevantWhen: _question, ...rest }) => rest),
       absentTodos: [],

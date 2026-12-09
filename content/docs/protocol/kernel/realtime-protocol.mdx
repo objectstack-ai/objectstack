@@ -614,9 +614,13 @@ Accept: text/event-stream
 ```http
 HTTP/1.1 200 OK
 Content-Type: text/event-stream
-Cache-Control: no-cache
+Cache-Control: private, no-store
+Vary: Cookie, Authorization
 Connection: keep-alive
 ```
+
+A request carrying a credential header (`Authorization` here) is answered `private, no-store`
+with `Vary` on the credential headers, as every credentialed answer under the API namespace is.
 
 ### Subscription via Query Parameters
 

@@ -2758,3 +2758,52 @@ describe('evaluateValidationRules — a tenant-rewritten rule message beats the 
     expect(failing(schema(PACKAGED), {}, { messages: messages({ packagedRule: packaged }) })[0].message).toBe(ZH);
   });
 });
+
+// A `readonlyWhen` lock holds when its predicate is TRUE on the stored row
+// (before the write) OR on the row the write stores (after it), by id and in
+// bulk. `stage` carries a lock that reads itself; `amount` a lock that reads
+// `stage`; `memo` no lock.
+const finalLockFields = {
+  fields: {
+    stage: { type: 'text', readonlyWhen: "record.stage == 'final'" },
+    amount: { type: 'number', readonlyWhen: "record.stage == 'final'" },
+    memo: { type: 'text' },
+  },
+};
+
+describe('a readonlyWhen lock holds when its predicate is true before the write', () => {
+  const finalRow = { id: 'r1', stage: 'final', amount: 100, memo: null };
+  const draftRow = { id: 'r2', stage: 'draft', amount: 100, memo: null };
+
+  it('by id: a lock that reads its own field holds against a write that makes it false', () => {
+    expect(stripReadonlyWhenFields(finalLockFields, { stage: 'draft' }, finalRow)).toEqual({});
+    expect(stripReadonlyWhenFields(finalLockFields, { stage: 'draft', amount: 999, memo: 'm' }, finalRow)).toEqual({ memo: 'm' });
+  });
+
+  it('by id: a lock that reads another field holds when the same write changes that field', () => {
+    const lockOnly = { fields: { stage: { type: 'text' }, amount: finalLockFields.fields.amount } };
+    expect(stripReadonlyWhenFields(lockOnly, { stage: 'draft', amount: 999 }, finalRow)).toEqual({ stage: 'draft' });
+  });
+
+  it('in bulk: a lock true before the write in any matched row holds for the batch', () => {
+    expect(stripReadonlyWhenFieldsMulti(finalLockFields, { stage: 'draft', amount: 999 }, [draftRow, finalRow])).toEqual({});
+    const lockOnly = { fields: { stage: { type: 'text' }, amount: finalLockFields.fields.amount } };
+    expect(stripReadonlyWhenFieldsMulti(lockOnly, { stage: 'draft', amount: 999 }, [draftRow, finalRow])).toEqual({ stage: 'draft' });
+  });
+
+  it('control: a lock false before and after the write lets the change through', () => {
+    expect(stripReadonlyWhenFields(finalLockFields, { stage: 'review', amount: 999 }, draftRow)).toEqual({ stage: 'review', amount: 999 });
+    expect(stripReadonlyWhenFieldsMulti(finalLockFields, { stage: 'review', amount: 999 }, [draftRow])).toEqual({ stage: 'review', amount: 999 });
+  });
+
+  it('control: a lock true only after the write still holds', () => {
+    const lockOnly = { fields: { stage: { type: 'text' }, amount: finalLockFields.fields.amount } };
+    expect(stripReadonlyWhenFields(lockOnly, { stage: 'final', amount: 999 }, draftRow)).toEqual({ stage: 'final' });
+    expect(stripReadonlyWhenFieldsMulti(lockOnly, { stage: 'final', amount: 999 }, [draftRow])).toEqual({ stage: 'final' });
+  });
+
+  it('control: with no stored row in hand there is no before to judge', () => {
+    const lockOnly = { fields: { stage: { type: 'text' }, amount: finalLockFields.fields.amount } };
+    expect(stripReadonlyWhenFields(lockOnly, { stage: 'draft', amount: 999 }, undefined)).toEqual({ stage: 'draft', amount: 999 });
+  });
+});

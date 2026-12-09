@@ -411,19 +411,19 @@ describe('the bundled blank template', () => {
     fs.cpSync(path.join(blank, 'src'), path.join(dir, 'src'), { recursive: true });
     fs.copyFileSync(path.join(blank, 'objectstack.config.ts'), path.join(dir, 'objectstack.config.ts'));
     const identity = readTemplatePackageIdentity(dir);
-    expect(identity).toEqual({ id: 'com.example.blank', name: 'Blank Starter' });
+    expect(identity).toEqual({ id: 'com.example.blank', name: 'Blank' });
     const src = path.join(dir, 'src');
     // Vacuity guard: the bundle really carries unquoted keys and the package entry.
     const ja = fs.readFileSync(path.join(src, 'translations', 'ja.translation.ts'), 'utf8');
-    expect(ja).toMatch(/^ {4}blank_company: \{$/m);
-    expect(ja).toContain("'com.example.blank': { name: 'Blank Starter' }");
+    expect(ja).toMatch(/^ {4}blank_app: \{/m);
+    expect(ja).toContain("'com.example.blank': { name: 'Blank' }");
     const to = { id: 'com.example.tasks-app', name: 'Tasks App' };
     rewriteObjectNamePrefix(src, 'blank', 'tasks_app');
     rewritePackageIdentity(src, { id: identity.id!, name: identity.name }, to);
     expect(findStaleNamespacePrefixes(src, 'blank', 'tasks_app')).toEqual([]);
     expect(findStalePackageIdentity(src, { id: identity.id!, name: identity.name }, to)).toEqual([]);
     const after = fs.readFileSync(path.join(src, 'translations', 'ja.translation.ts'), 'utf8');
-    expect(after).toMatch(/^ {4}tasks_app_company: \{$/m);
+    expect(after).toMatch(/^ {4}tasks_app_app: \{/m);
     expect(after).toContain("'com.example.tasks-app': { name: 'Tasks App' }");
   });
 });

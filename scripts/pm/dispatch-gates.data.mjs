@@ -342,8 +342,8 @@ export const ROOT_WALK_RESIDUE_LEDGER = [
  * 346 code-position matches over the tracked JS/TS corpus (recounted on
  * 60d2e0fdf3, objectstack#40122), 22 of them under `ui/` since the objectui
  * import (objectstack#25803). 309 are the bare
- * `selfTest`; the remaining 37 carry compound names over 30 distinct spellings,
- * and they are the rows below. 26 are genuine self-test batteries — the
+ * `selfTest`; the remaining 38 carry compound names over 31 distinct spellings,
+ * and they are the rows below. 27 are genuine self-test batteries — the
  * anchor firing on them is the anchor working. ELEVEN are production code:
  *
  *   scripts/check-self-test-wired.mjs             carriesSelfTest
@@ -399,8 +399,8 @@ export const ROOT_WALK_RESIDUE_LEDGER = [
  *     wider — and it would make the tool's self-scan differ from every other
  *     scan, which is a hazard of its own.
  *
- * ⇒ What ships is neither. The anchor keeps firing on all 37, the mask keeps
- * blanking all 37, and the cost of the eleven accidental ones is MEASURED on
+ * ⇒ What ships is neither. The anchor keeps firing on all 38, the mask keeps
+ * blanking all 38, and the cost of the eleven accidental ones is MEASURED on
  * every run instead of asserted in prose. Silence was the defect; the remedy is
  * noise on the day it starts costing something.
  *
@@ -449,6 +449,8 @@ export const COMPOUND_ANCHOR_LEDGER = [
   ['scripts/check-regen-pending.mjs', 'decisionTableSelfTest', false],
   ['scripts/check-turbo-task-graph.mjs', 'runSelfTest', false],
   ['scripts/check-workspace-manifest-cycles.mjs', 'runSelfTest', false],
+  // #40369: the blocker-grade module's battery, reached only from label-write's `--self-test`. Genuine: its fixture paths are masked.
+  ['scripts/pm/label-write.blocker-grade.mjs', 'blockerGradeSelfTest', false],
   ['ui/scripts/__tests__/helpers/child-verdict.ts', 'selfTestCases', false],
   ['ui/scripts/check-comment-mask-corpus.mjs', 'runSelfTestCases', false],
   ['ui/scripts/check-pre-install-import-graph.mjs', 'runSelfTest', false],
@@ -539,6 +541,18 @@ export const COMPOUND_ANCHOR_LEDGER = [
  * module equal to the skill is the mcp package's single-source pin test,
  * which reads the skill and is re-run by an edit to it through that
  * package's cross-package test inputs, not by a gate family.
+ *
+ * ## The ninth row: the pending-retry rule line's spelling pin
+ *
+ * `scripts/pm/close-cards.mjs` reads the pm-dispatch references'
+ * `triage-duties.md` in its self-test, to pin the rule line that names the
+ * `--pending-post` seat post, the `--retry-pending` retry each round and the
+ * pending-alert hours — the fifth row's population claim, on a governed file a
+ * card can edit. Its self-test literal is relative to the module and sits in a
+ * masked body, so it is MATCHED instead through `TRIAGE_DUTIES_PATH`, the same
+ * path spelled in its module body — the first rows' shape, so `declared` is
+ * false: a `self-test-reads` line would be a thirteenth row on the marker
+ * census the self-test names, a gate this fix was not dispatched to.
  */
 export const GOVERNED_READ_FLOOR = Object.freeze([
   Object.freeze({ script: 'scripts/check-commit-card-trailers.mjs', file: '.claude/agents/os-dev.md', declared: false }),
@@ -576,6 +590,11 @@ export const GOVERNED_READ_FLOOR = Object.freeze([
     script: 'scripts/pm/record-recognisers.mjs',
     file: '.claude/skills/pm-dispatch/SKILL.md',
     declared: true,
+  }),
+  Object.freeze({
+    script: 'scripts/pm/close-cards.mjs',
+    file: '.claude/skills/pm-dispatch/references/triage-duties.md',
+    declared: false,
   }),
 ]);
 

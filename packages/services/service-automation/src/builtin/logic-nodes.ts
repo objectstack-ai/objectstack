@@ -48,7 +48,7 @@ export function registerLogicNodes(engine: AutomationEngine, ctx: PluginContext)
              * engine's traversal takes the first conditioned out-edge that
              * holds, in declaration order, and passes its siblings over; a
              * decision declaring `config.mode: 'inclusive'` takes every one
-             * that holds. Both live in `AutomationEngine.traverseNext`, not
+             * that holds. Both live in `RunModule#traverseNext`, not
              * here — this executor reads `conditions` and nothing else. The
              * `mode` key itself is judged at registration: `registerFlow` parses
              * every decision's config through the spec's `DecisionConfigSchema`
@@ -198,7 +198,7 @@ export function registerLogicNodes(engine: AutomationEngine, ctx: PluginContext)
                         // A malformed envelope throws here rather than degrading
                         // to a literal — but it cannot normally get this far:
                         // `registerFlow` refuses the same set, derived from the
-                        // same call (`AutomationEngine.valueEnvelopeRefusals`).
+                        // same call (`FlowEvaluation#valueEnvelopeRefusals`).
                         variables.set(key, engine.evaluateValueEnvelope(value, variables, `assignments.${key}`, context));
                         continue;
                     }

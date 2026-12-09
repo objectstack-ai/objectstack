@@ -66,6 +66,7 @@ import { createActionsDomain, handleActionsRequest } from './domains/actions.js'
 import { dispatchActionRequest, type ActionDispatchAnswer, type ActionDispatchRequest, type ActionResumeRequest } from './action-dispatch.js';
 import { createMcpDomains, handleMcpRequest, handleMcpSkillRequest, buildMcpBridge, resumeActionRunRequest } from './domains/mcp.js';
 import { inProcessAuthoringRegistryRequest, type InProcessAuthoringRegistry, type InProcessAuthoringRequest } from './in-process-authoring.js';
+import { dispatchToolRecordRequest, type ToolRecordCallRequest } from './tool-record-door.js';
 import { createMetaDomain, handleMetadataRequest } from './domains/meta.js';
 import { createDataDomain, handleDataRequest } from './domains/data.js';
 
@@ -3106,6 +3107,15 @@ export class HttpDispatcher {
      */
     async hostAuthoringRegistry(request: InProcessAuthoringRequest): Promise<InProcessAuthoringRegistry> {
         return inProcessAuthoringRegistryRequest(this.domainDeps, request, (context, hints) => this.placeHostActionRequest(context, hints));
+    }
+
+    /**
+     * [ADR-0109 amendment A10] A host's tool-record door over this
+     * dispatcher's deps (`./tool-record-door.ts#dispatchToolRecord`, the
+     * published entry), placed as {@link dispatchHostAction} places its call.
+     */
+    async dispatchHostToolRecord(request: ToolRecordCallRequest): Promise<ActionDispatchAnswer> {
+        return dispatchToolRecordRequest(this.domainDeps, request, (context, hints) => this.placeHostActionRequest(context, hints));
     }
 
     /**

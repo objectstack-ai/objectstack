@@ -59,7 +59,7 @@ export const MAX_PERSISTED_HISTORY_STEPS = 200;
 export const MAX_STEP_CHILD_RUN_IDS = 200;
 
 /**
- * Cap on the in-memory {@link AutomationEngine.consumedSuspensions} journal —
+ * Cap on the in-memory `SuspensionModule#consumedSuspensions` journal —
  * the hot half of the operator restore path (#13909).
  *
  * Bounded because each entry holds a whole suspension (variables, steps,
@@ -301,7 +301,7 @@ export interface StepLogEntry {
     metrics?: ExecutionStepMetrics;
     /**
      * #4354: the gate that closed in front of this node, on a `skipped` step.
-     * Written by {@link AutomationEngine.traverseNext} when a conditional
+     * Written by `RunModule#traverseNext` when a conditional
      * out-edge evaluates false — the shape #4347 could not surface: a loop-body
      * edge that never opened left no trace at all, so a sweep that nudged
      * nobody looked exactly like a sweep with nobody to nudge.
@@ -416,7 +416,7 @@ export interface ExecutionLogEntry {
     /**
      * #7639: the run's variable map, written at the two `paused` sites only —
      * the point-in-time snapshot the run suspended holding, and the SAME object
-     * handed to {@link AutomationEngine.persistSuspendedRun}.
+     * handed to `SuspensionModule#persistSuspendedRun`.
      *
      * Not new vocabulary. `ExecutionLogSchema` has declared
      * `variables` ("Final state of flow variables") since the schema was
@@ -456,7 +456,7 @@ export interface ExecutionLogEntry {
     refusalMessage?: string;
     /**
      * #4354: what the run did, folded out of the FULL step log by
-     * {@link AutomationEngine.recordLog} — before history compaction, so a
+     * `RunModule#recordLog` — before history compaction, so a
      * 5000-iteration loop's counts are exact even though only 200 of its steps
      * are persisted.
      */

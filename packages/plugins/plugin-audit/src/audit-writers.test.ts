@@ -3270,3 +3270,86 @@ describe('audit writers — the ledger\'s own tamper evidence is excluded (ADR-0
     expect(created.map((c) => c.object)).toContain('sys_audit_log');
   });
 });
+
+describe('audit writers — an activity row never carries a platform-maintained column', () => {
+  // The measured line was an organization rename on the workbench feed:
+  // 「名称：Default Organization → 星海贸易有限公司; Search Index：空 → xinghai…」.
+  // The `__search` companion (`provisionSearchCompanion`, objectql) is filled
+  // by plugin-pinyin-search's `beforeUpdate` hook, so the write's after-row
+  // carries it, and every hidden + readonly + system column the platform
+  // stamps (the tenant column, the sync provenance columns) rides the diff the
+  // same way. The activity row is what person-facing feeds draw; the ledger
+  // row is the compliance record and keeps recording the change.
+  const companion = { type: 'text', label: 'Search Index', hidden: true, readonly: true, system: true };
+  const syncedAt = { type: 'datetime', label: 'Sync Pulled At', hidden: true, readonly: true, system: true };
+  const SCHEMA = {
+    ...SINGLE_TENANT,
+    sys_activity: [...SINGLE_TENANT.sys_activity, 'changed_fields', 'milestone_key'],
+    crm_account: {
+      id: { type: 'text' },
+      name: { type: 'text', label: 'Name' },
+      queue: { type: 'text', label: 'Queue', hidden: true, readonly: false, system: true },
+      __search: companion,
+      _sync_pulled_at: syncedAt,
+    },
+  };
+
+  async function renameWithCompanion() {
+    const { engine, fire, created } = makeEngine(SCHEMA);
+    installAuditWriters(engine as any, 'test.audit');
+    await fire('afterUpdate', {
+      object: 'crm_account',
+      input: { id: 'acc-1' },
+      previous: { id: 'acc-1', name: 'Default Organization', __search: null, _sync_pulled_at: null, queue: null },
+      result: {
+        id: 'acc-1',
+        name: '星海贸易有限公司',
+        __search: 'xinghaimaoyiyouxiangongsi xhmyyxgs',
+        _sync_pulled_at: '2026-12-08T02:44:57.206Z',
+        queue: 'support',
+      },
+      session: { userId: 'user-1' },
+    });
+    const activity = created.find((c) => c.object === 'sys_activity')!.row;
+    const audit = created.find((c) => c.object === 'sys_audit_log')!.row;
+    return { activity, audit, metadata: JSON.parse(activity.metadata) };
+  }
+
+  it('leaves the companion and its kin out of the change, the code, the sentence and the stamp', async () => {
+    const { activity, metadata } = await renameWithCompanion();
+    for (const side of [metadata.old, metadata.new]) {
+      expect(Object.keys(side)).not.toContain('__search');
+      expect(Object.keys(side)).not.toContain('_sync_pulled_at');
+    }
+    const fields = metadata.summary_message.changes.map((c: { field: string }) => c.field);
+    expect(fields).not.toContain('__search');
+    expect(fields).not.toContain('_sync_pulled_at');
+    expect(activity.summary).not.toContain('Search Index');
+    expect(activity.summary).not.toContain('xhmyyxgs');
+    expect(activity.changed_fields).not.toContain('__search');
+  });
+
+  it('keeps every other changed field, a hidden but writable system column included', async () => {
+    const { activity, metadata } = await renameWithCompanion();
+    expect(metadata.summary_message.changes.map((c: { field: string }) => c.field).sort()).toEqual(['name', 'queue']);
+    expect(activity.changed_fields).toEqual(['name', 'queue']);
+  });
+
+  it('the ledger row still records the companion change', async () => {
+    const { audit } = await renameWithCompanion();
+    expect(JSON.parse(audit.new_value).__search).toBe('xinghaimaoyiyouxiangongsi xhmyyxgs');
+  });
+
+  it('a create snapshot carries no companion value either', async () => {
+    const { engine, fire, created } = makeEngine(SCHEMA);
+    installAuditWriters(engine as any, 'test.audit');
+    await fire('afterInsert', {
+      object: 'crm_account',
+      input: { id: 'acc-2' },
+      result: { id: 'acc-2', name: '张伟', __search: 'zhangwei zw' },
+      session: { userId: 'user-1' },
+    });
+    const activity = created.find((c) => c.object === 'sys_activity')!.row;
+    expect(Object.keys(JSON.parse(activity.metadata).new)).not.toContain('__search');
+  });
+});

@@ -26,7 +26,8 @@
  *   (`credential-change-ends-reset-tokens.ts`). The CLI holds no server cache,
  *   so it ends the token rows, as the raw adapter (handed no secondary storage)
  *   does.
- * - **Ends every session, revokes every API key, unlinks every sign-in
+ * - **Ends every session that acts for the account** (its own, and every
+ *   session it opened acting as another account), **revokes every API key, unlinks every sign-in
  *   account other than the password, ends every authorized app and approved
  *   device sign-in, disables every OAuth application it registered and
  *   revokes every SCIM credential it minted** of the account, as an
@@ -77,7 +78,8 @@ export type OperatorPasswordResetOutcome =
       outcome: 'set';
       userId: string;
       /**
-       * Sessions ended, API keys revoked, linked sign-in accounts unlinked,
+       * Sessions ended (the account's own and those it opened acting as
+       * another account), API keys revoked, linked sign-in accounts unlinked,
        * authorized apps ended, registered OAuth applications disabled and
        * minted SCIM credentials revoked.
        */

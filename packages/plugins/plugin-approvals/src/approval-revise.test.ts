@@ -891,10 +891,10 @@ describe('Send back for revision (ADR-0044)', () => {
         steps: read.flow_steps?.map((s: any) => s.label),
         route: read.flow_route === undefined ? undefined : 'present',
         // The resubmit door: which revise window a stranded resubmit continues (ADR-0044).
-        resubmitWindow: await settle((service as any).expectedPauseNode(raw, { decision: 'resubmit', what: 'the resubmit' }, req.id, raw.flow_run_id)
+        resubmitWindow: await settle((service as any).runs.expectedPauseNode(raw, { decision: 'resubmit', what: 'the resubmit' }, req.id, raw.flow_run_id)
           .then((n: any) => n.nodeId)),
         // The queue door: the package a step's queue name is read from (ADR-0150 D3).
-        queuePackage: (service as any).flowPackageOf(await (service as any).requestFlowKey(raw)),
+        queuePackage: (service as any).runs.flowPackageOf(await (service as any).runs.requestFlowKey(raw)),
         sendBack: await settle(service.sendBack(req.id, { actorId: 'u1' }, asUser('u1')).then((out) => out.request.status)),
         status: (await stored(req.id)).status,
       };

@@ -1,5 +1,75 @@
 # @objectstack/skills
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 64927e5: docs(skills): weekly skills text sweep — six shipped passages now say what the platform does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: this change is the skills text itself — `skills/objectstack-platform/references/operations.md`, `skills/objectstack-data/rules/field-types.md`, `skills/objectstack-data/rules/relationships.md`, `skills/objectstack-data/references/data-hooks.md`, `skills/objectstack-automation/references/state-machines-and-approvals.md`
+  
+  - `os deploy` exit 1 (operations): names the `429 RATE_LIMIT_EXCEEDED` install limit (wait the `Retry-After` seconds) and the `413` publish cap (default 16 MiB).
+  - Formula fields (field-types): `returnType` lists `'percent'`, a fraction unless `max` is above 1.
+  - Master-detail inline edit (relationships): the smart default picks `form` for one form-only field, two or more file / image / avatar fields, or more than 8 editable fields; a lone file or image stays in the grid.
+  - Record lock read (state machines and approvals): answers `lockSource` (`'record'` or `'master'`) on a locked row.
+  - Change Owner (relationships): `os validate` and lint refuse a `cascade` the dialog never offers.
+  - Hook refusals (data-hooks): the 500-character `userMessage` cut and `details.refusals` hold on every host, not only `@objectstack/rest`.
+  
+  Nothing in the platform changes. Each file stays at its token ceiling; the additions are paid on the same page, by cutting restated text and asides and folding multi-line example objects to one line.
+- 6a444fd: **Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  docs(skills): the navigation page of objectstack-ui teaches the sign-in landing order the Console implements for a `default_on` app
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: `skills/objectstack-ui/rules/navigation.md` ("First app, per position") states the landing order the Console implements; eval 17 in `skills/objectstack-ui/evals/views-apps-actions-pages.json` expects it
+  
+  `skills/objectstack-ui/rules/navigation.md`, under "First app, per position", said that a `tabPermissions` `'default_on'` app opens only for a holder with no last-used app, on a desktop, ahead of the app that declares `isDefault: true`, and that phones ignore the value. The Console no longer works that way. The bullet now says what it does: holders of the set sign in to the `default_on` app at any width, ahead of the app they last used, unless an app declares `isDefault: true`, which is the landing for everyone.
+  
+  An author who followed the old text would declare `isDefault: true` on one app and `default_on` on each position's set, and every position would then land on the `isDefault` app. For a landing per position, declare `isDefault` on no app.
+  
+  The skill's eval follows: eval 17 in `skills/objectstack-ui/evals/views-apps-actions-pages.json` expects the same order, on a desktop and on a phone, and expects the answer to leave `isDefault` undeclared. Its assertions are unchanged.
+  
+  `content/docs/permissions/permission-metadata.mdx` (Tab Permissions) says the same and links the full order on the apps page, `content/docs/ui/apps.mdx`, "Where a sign-in lands".
+  
+  Nothing in the platform changes. The file's token count is unchanged at its ceiling, 2556.
+- 9353c3f: fix(lint, skills): the refused-wildcard fix line names every tool a legacy action prefix reaches, and the published AI skill stops teaching `action_*` in an app skill
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **`@objectstack/lint`: the fix line of `ai-skill-tool-wildcard` no longer under-lists.** A refused wildcard is answered with the tools it stands for. When the wildcard reached an older `action_<action>` spelling that is also a name of its own, the list named only that one tool and left out the object-bound actions the same spelling reaches at run time:
+  
+  - a top-level action `close` beside `crm_case.close`: `action_close*` listed `action_close`, and now lists `action_close` and `action_crm_case__close`;
+  - a tool record named `action_convert_lead` beside `crm_lead.convert_lead`: `action_convert*` listed the record, and now lists `action_convert_lead` and `action_crm_lead__convert_lead`.
+  
+  Only the advisory list changes. The wildcard is refused at error as before, and an exact claim is judged as before: a near-miss of a name of its own (`action_convert_lea`) is still offered that name, `action_convert_lead`.
+  
+  **`@objectstack/skills`: `skills/objectstack-ai/SKILL.md` names every tool.** Its Skills section listed `action_*` among the names a skill's `tools` may hold. `os validate`, `os lint` and `os build` refuse a trailing wildcard in an app (package) skill, so the bullet now says to name every tool in `tools` (a platform tool, the stack's action tool or a `stack.tools` record), that `os validate` warns on any other name and that it refuses a wildcard. The file's token count is unchanged at its ceiling, 2243: the new clause is paid for by the `action_*` entry and the rule id that stood beside the warning, which `os validate` prints with it.
+  
+  The AI pages of the docs (`tools`, `agents`, `actions-as-tools`, `connect-mcp`) say the same: an app skill names each action tool, in its `action_<object>__<action>` spelling, and the wildcard is a pattern of the platform's own skills.
+  
+  Nothing to change in an app that already names its tools. An app whose skill still lists a wildcard is told the names to write by `os validate`.
+- 9c589b1: fix(skills): objectstack-data says a `select` row policy cannot widen a `private` object
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here — `skills/objectstack-data/rules/security.md` (Row-Level Security), `skills/objectstack-data/references/examples-objects.md` (Quick-Start Template); eval 41 in `skills/objectstack-data/evals/hooks-security-seeds-datasources.json` expects it
+  
+  `skills/objectstack-data/rules/security.md` said a read's `using` policies "AND into the query" and never said what they AND onto: the rows the object's `sharingModel` already gives the caller. Apps built from the skill made their core objects `private` and then gave each position's permission set a `select` policy naming one person's id (`owner == 'e03'`). On a `private` object a caller reads the rows they own and the rows shared to them; a `select` policy narrows those and adds none, so the app's users read none of the rows an administrator had seeded.
+  
+  The Row-Level Security section now carries one rule in place of its "prefer the sharing model over hand-written policies" bullet:
+  
+  - a `select` policy only narrows the rows `sharingModel` gives; on `private` those are the caller's own and shared rows;
+  - for a position that reads rows other people own, choose `public_read` or `public_read_write` and narrow it with the policy, or keep `private` and widen it by `readScope` or a sharing rule;
+  - never write a literal person id into a predicate: scope by `current_user.*` (the caller's id, or a membership key the roster object declares).
+  
+  The Quick-Start Template in `skills/objectstack-data/references/examples-objects.md` carried `sharingModel: 'private', // required in practice`. The comment now says when `private` is right (only its owner reads a case) and that everyone else reaches such an object by `readScope` or a sharing rule, not a `select` policy.
+  
+  Nothing in the platform changes: this is how reads have composed all along, and the docs page on row-level security already says "RLS narrows what the earlier layers already allowed; it never widens". An app whose users already read the rows they should needs no change. An app built the way above: move the object to `public_read` / `public_read_write` and rewrite each policy against `current_user.*`, or keep `private` and grant `readScope` or a sharing rule.
+
 ## 19.0.0-next.6
 
 ### Patch Changes

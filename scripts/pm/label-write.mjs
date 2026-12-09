@@ -12,7 +12,19 @@
  *   node scripts/pm/label-write.mjs --issue PR --comment-file verdict.md --land
  *   node scripts/pm/label-write.mjs --issue PR --comment-file request.md --handoff
  *   node scripts/pm/label-write.mjs --issue PR --handoff --dry-run   # the per-round H43/H48 reading, zero writes
+ *   node scripts/pm/label-write.mjs --preflight round-plan.txt   # a round's planned writes judged, zero writes
  *   node scripts/pm/label-write.mjs --self-test          # offline, no network at all
+ *
+ * ## `--preflight FILE` — `label-write.preflight.mjs`
+ *
+ * FILE holds a round's planned label-write, post-stamped and issue-create command lines, one per line; each is
+ * judged by its act's own refusals, every refusal printed at once, and ⛔ nothing is sent. Exit 0 every row would
+ * go out; 2 one or more refused; 3 none refused but a row was not judged. That module's header is the authority.
+ *
+ * ## The round's write ledger
+ *
+ * With `PM_WRITE_LEDGER` set, every invocation appends one line through `withWriteLedger` (`round-open.write-ledger.mjs`,
+ * re-exported by `round-open.mjs`; that header is the authority); unset, nothing changes.
  *
  * ## Why this file exists
  *
@@ -154,6 +166,17 @@
  * `--remove`, `--assign`, `--unassign`, `--clear-assignees` and
  * `--allow-two-states` are refused beside it.
  *
+ * ## The first-touch existence test — a p3 nobody would miss is not queued
+ *
+ * A write whose TARGET leaves the card at `priority:p3` beside `pm:queue` or `pm:blocked`, folding a comment
+ * with a line-initial `Triage:` (a first-touch audit), is REFUSED at step ② (exit 2, zero writes, dry run
+ * included) unless that audit carries `If-never-done:` opening with a value of the closed vocabulary other than
+ * `nothing`, or with a `nothing` naming a kept class of the first-touch order on the same line (`kept: CLASS`);
+ * the refusal names the two legal routes (close it, or fold it as a sweep-card row). The predicate and
+ * its reasons live in `label-write.first-touch.mjs`, which imports the key, the values and the reader from
+ * `issue-create.filing-gate.mjs` — one vocabulary for the filing door and this one. A write folding no comment,
+ * or a comment that is not a `Triage:` audit, is not asked.
+ *
  * ## `--comment-file` — a claim, a release or a verdict as ONE relay stroke, RELAY-ONLY
  *
  * A seat's paired writes went out as two relay strokes because each tool sent its own: the `Claim:` or
@@ -270,11 +293,14 @@
  *             older head carried by a `Regen-provenance:` line is the guard's `regenCarry` to judge: the pair hands
  *             it this checkout's git (`handoffGitReader`, none for another repository) and the pull's `base.sha`.
  *             A `## 维护者速读` comment must be on the thread or be the request itself — H48's brief half.
- *   plan      the approvers not requested, assigned or holding a submitted review (H43's union); the author among
- *             them is ASSIGNED, never requested (a request naming the author is a 422). A covered approver and a
- *             label already on cost no action. ⛔ `fleet-write/execute.mjs`'s `governedReviewPlan` is not called:
- *             its tier half reads the `.claude/**` row path-only, so it would request nobody on the very pulls
- *             `Rule-change:` makes Tier H.
+ *   plan      the approvers not requested, assigned or holding a submitted review (H43's union, over EVERY page of
+ *             the pull's reviews — a thread still full on the last page is exit 3), each login matched EXACTLY, as
+ *             H43 matches it, so the plan and the row read one coverage: a mis-cased `GOVERNED_APPROVERS` entry is
+ *             uncovered in both, never covered here and ✗ there. The author among them is ASSIGNED, never requested
+ *             (a request naming the author, in any case, is a 422). A covered approver and a label already on cost
+ *             no action. ⛔ `fleet-write/execute.mjs`'s `governedReviewPlan` is not called: it requests only when
+ *             its OWN register tier reads H, so it would request nobody on a size-limb or a narrowed pull, the two
+ *             populations this mode admits beside Tier H — the tier here is the spawned reading's alone.
  *   read-back besides the fold's labels, assignees and comment lines: `④ reviewers` against the pull's pending
  *             requests, then `④ H43` and `④ H48` — the patrol rows THEMSELVES (`h43GovernedReviewRequestGap`,
  *             `h48GovernedVerdictWithoutBrief`), asked of the pull as read back, on the tier reading's matched
@@ -284,9 +310,10 @@
  *   bounce    a pull sent back for changes is REFUSED (exit 2, zero writes, under `--dry-run` too, so never exit 7):
  *             `h48BounceReading` (`bounce-reading.mjs`, wired in check-half-states) reads a red merge-queue build (the
  *             triage workflow's comment), a newest `## Contract review` reading FAIL or carrying an open must-fix or
- *             should-fix, or a trusted reviewer's CHANGES_REQUESTED, with no PASS on the current head newer than it. H48 asks
- *             the same reading and stays quiet on such a pull, so the per-round reader and the patrol never ask for
- *             `pm:awaiting-merge` back before the re-review (「复审过再挂、入队,其间不补四件」).
+ *             should-fix, or a trusted reviewer's CHANGES_REQUESTED, with no PASS on the current head newer than it. H43 and
+ *             H48 ask the same reading and stay quiet on such a pull — the `now` rows are handed it as the patrol hands
+ *             it — so the per-round reader and the patrol never ask for `pm:awaiting-merge` or an approver back before
+ *             the re-review (「复审过再挂、入队,其间不补四件」).
  *   once      a pull already whole — the label on, every approver covered, a `## 维护者速读` brief on the thread —
  *             sends nothing and exits 0: ⛔ no second request comment. Short of the brief, the request is owed. A request whose signature names an uncovered approver is refused: a seat never
  *             requests its own account (「⛔ 永不请席位自身账号」).
@@ -510,6 +537,9 @@ import { DOGFOOD_LANE_APP, DOGFOOD_LANE_CHECK, DOGFOOD_LANE_CHECK_PAGE_CAP, DOGF
 import { RELAY_COMMENT_AUTHOR } from './fleet-write/ops.mjs';
 // The open ask (header): the hold, its phrase roster and its ruling-record reading, CALLED from their one file.
 import { ASK_RULE_PATH, ASK_RULE_PHRASES, dispatchAskHold, foldedAskRuling } from './check-pr-ruling-ref.mjs';
+import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
+import { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine, preflightFor } from './label-write.preflight.mjs';
+export { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine };
 import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordRecognisers, narrowedReading, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict } from './check-governed-queue-guard.mjs';
 // `--handoff`'s record reading loads the guard's recognisers through the guard's OWN loader, handed these two
 // namespaces for the two specifiers it imports (`RECOGNISER_SOURCES`). ⛔ Never a dynamic import from here:
@@ -519,6 +549,11 @@ import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordReco
 // touched at module scope.
 import * as recordRecognisersModule from './record-recognisers.mjs';
 import * as checkHandoverModule from './check-handover.mjs';
+// The first-touch existence test (header): its own module, the vocabulary imported there from the filing door's.
+import { FIRST_TOUCH_RULE_PATH, firstTouchExistenceRefusal } from './label-write.first-touch.mjs';
+import { IF_NEVER_DONE_FLEET_KEPT, IF_NEVER_DONE_KEPT, IF_NEVER_DONE_KEPT_KEY, IF_NEVER_DONE_KEY, IF_NEVER_DONE_NOTHING, IF_NEVER_DONE_VALUES } from './issue-create.filing-gate.mjs';
+// The first-touch existence test (header; `label-write.first-touch.mjs`), declared beside its import.
+const FIRST_TOUCH_BATTERY = "the first-touch existence test: a `Triage:` audit that leaves a card at priority:p3 beside pm:queue or pm:blocked answers If-never-done with a real value of the imported vocabulary, or the write is refused naming the two legal routes — the five replayed audits among them — before the transport, zero writes";
 // The comment half of a release, borrowed exactly as close-cards borrows it:
 // the one `comment` op, the stamp render, and the board-side read-back of the
 // stored bytes. ⛔ None of these is touched at module scope — post-stamped
@@ -537,6 +572,7 @@ import {
   substitutionSummary,
 } from './post-stamped.mjs';
 // The zone claim's scope gate (header: `--comment-file`'s zone claim): its reads and verdicts live in their own module.
+import { BLOCKER_GRADE_BATTERY, blockerGradeSelfTest, noteUnfoldedBlockers, raiseBlockerGrades } from './label-write.blocker-grade.mjs';
 import { GRADE_KEY, SCOPE_GRADE_PREFIX, SCOPE_MATCH_KEY, SCOPE_SUPERSEDE_PAGE_CAP, SCOPE_SUPERSEDE_PAGE_SIZE, SCOPE_RECORD_KEY, SCOPE_RULE_PATH, SCOPE_WORDS_KEY, ZONE_KEY, ZONE_SCOPE_KEY, claimZoneReading, gradeLineMiss, parentRefOf, parseRecordRef, parseScopeMatch, scopeCovers, zoneScopeGate } from './zone-scope.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -1414,6 +1450,7 @@ const USAGE = [
   `                                  --resume-from BRANCH@SHA|${RESUME_FROM_NONE} [--repo OWNER/NAME] [--dry-run] [--json]`,
   '  node scripts/pm/label-write.mjs --issue N [label/assignee flags] --comment-file PATH [--tier-evidence PATH] [--land] [--dry-run] [--json]',
   '  node scripts/pm/label-write.mjs --issue PR --comment-file PATH --handoff [--dry-run] [--json]   (--dry-run may omit the file)',
+  '  node scripts/pm/label-write.mjs --preflight FILE   (a round\'s planned label-write, post-stamped and issue-create rows judged, none sent; every refusal at once)',
   '  node scripts/pm/label-write.mjs --self-test',
   '',
   `  --release reclaims a SILENT claim: ${RELEASE_FROM} → ${RELEASE_TO}, every assignee cleared, behind the \`Release:\``,
@@ -1562,6 +1599,22 @@ export async function runLabelWrite(options, deps = {}) {
     );
   }
 
+  // The first-touch existence test (header) — asked only of a fold, on the target, before the transport.
+  if (options.commentFile) {
+    let audit = '';
+    try {
+      audit = (deps.readText ?? ((p) => readFileSync(p, 'utf8')))(options.commentFile);
+    } catch {
+      audit = ''; // an unreadable comment file is no audit here; the fold below reports the file itself
+    }
+    const existence = firstTouchExistenceRefusal({ target: labels.target, comment: audit, ref: `${repo}#${issue}` });
+    if (existence) {
+      record(`[${stamp()}] ② REFUSED — ${existence}`);
+      record(`[${stamp()}] ⛔ NOTHING WAS WRITTEN.`);
+      return result(EXIT_USAGE, { stoppedAt: 2, refusal: existence });
+    }
+  }
+
   // The hand-set grade (header) — asked only of a write that changes a grade the card carries: one events read, then.
   const grades = gradesChanged({ current: currentLabels, target: labels.target });
   if (grades.length) {
@@ -1615,8 +1668,11 @@ export async function runLabelWrite(options, deps = {}) {
   if (options.commentFile || options.handoff) {
     const readText = deps.readText ?? ((p) => readFileSync(p, 'utf8'));
     const handoffDeps = { tierReading: deps.tierReading, recognisers: deps.recognisers, approvers: deps.approvers, gitReader: deps.gitReader };
-    return foldStroke({ options, repo, issue, base, labels, assignees, kind: targetKind.kind, card: read.json, route, send, clock, readText, record, stamp, result, doCall, httpCalls, handoffDeps });
+    const folded = await foldStroke({ options, repo, issue, base, labels, assignees, kind: targetKind.kind, card: read.json, route, send, clock, readText, record, stamp, result, doCall, httpCalls, handoffDeps });
+    // A landed `pm:blocked` fold raises each lower fleet-set blocker grade (`label-write.blocker-grade.mjs`).
+    return raiseBlockerGrades({ folded, options, repo, issue, labels, card: read.json, read: (path) => doCall('blocker-read', path, {}), strokeDeps: { call, send, route, now: clock, readText }, lw: { runLabelWrite, parseOptions, EXIT_OK, EXIT_PREREQUISITE, HAND_SET_RULE_PATH }, record, stamp });
   }
+  noteUnfoldedBlockers({ options, repo, issue, labels, card: read.json, record, stamp });
 
   const fallbackBody = patchFallbackBody({ labelTarget: labels.target, assigneeTarget: assignees.target });
 
@@ -1903,6 +1959,8 @@ export const HANDOFF_RULE_PATH = '.claude/skills/pm-dispatch/SKILL.md';
 export const HANDOFF_TIER_TOOL = 'scripts/pm/check-governed-merges.mjs';
 /** How many 100-row pages of the pull's own thread the hand-off reads; a thread still full on the last one is TRUNCATED. */
 export const HANDOFF_COMMENT_PAGE_CAP = 30;
+/** How many 100-row pages of the pull's submitted reviews the hand-off reads; still full on the last one is TRUNCATED. */
+export const HANDOFF_REVIEW_PAGE_CAP = 30;
 /** The spawned tier reading's wall-clock ceiling: it pages the changed files and may read the checkout. */
 export const HANDOFF_TIER_TIMEOUT_MS = 180_000;
 
@@ -1962,15 +2020,17 @@ export function handoffTierVerdict(reading, declarations = null) {
 /**
  * The hand-off's request plan: the approvers NOT requested, assigned or holding a submitted review (H43's union),
  * split into `toAssign` (an uncovered approver who is the pull's author — a request naming the author is a 422) and
- * `toRequest` (the rest). Logins match case-insensitively; the answer keeps `approvers`' spelling and order. Pure.
+ * `toRequest` (the rest). Coverage matches logins EXACTLY, H43's own comparison (`h43GovernedReviewRequestGap`), so
+ * the plan never reads covered where the row reads ✗ (header: plan); the author test alone is case-insensitive, as
+ * GitHub's 422 is. The answer keeps `approvers`' spelling and order. Pure.
  */
 export function handoffReviewPlan({ approvers = GOVERNED_APPROVERS, author = null, requested = [], assigned = [], reviewed = [] } = {}) {
-  const lower = (list) => (Array.isArray(list) ? list : []).map((l) => String(l).toLowerCase());
-  const have = new Set([...lower(requested), ...lower(assigned), ...lower(reviewed)]);
+  const logins = (list) => (Array.isArray(list) ? list : []).map((l) => String(l));
+  const have = new Set([...logins(requested), ...logins(assigned), ...logins(reviewed)]);
   const list = Array.isArray(approvers) ? approvers : [];
-  const missing = list.filter((a) => !have.has(a.toLowerCase()));
+  const missing = list.filter((a) => !have.has(a));
   const isAuthor = (a) => typeof author === 'string' && a.toLowerCase() === author.toLowerCase();
-  return { covered: list.filter((a) => have.has(a.toLowerCase())), toRequest: missing.filter((a) => !isAuthor(a)), toAssign: missing.filter(isAuthor) };
+  return { covered: list.filter((a) => have.has(a)), toRequest: missing.filter((a) => !isAuthor(a)), toAssign: missing.filter(isAuthor) };
 }
 
 /** The guard's `loadRecordRecognisers`, handed this file's static namespaces for its two sources (import note above). */
@@ -1986,6 +2046,22 @@ async function readThreadRows(doCall, repo, number) {
     if (page > HANDOFF_COMMENT_PAGE_CAP) return { unread: `#${number}'s thread is still full after ${HANDOFF_COMMENT_PAGE_CAP} pages — a TRUNCATED thread can hide the newest record` };
     const r = await doCall('comments-list', `/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`, {});
     if (r.verdict !== 'ok' || !Array.isArray(r.json)) return { unread: `${r.call} -> HTTP ${r.status}: #${number}'s thread could not be read` };
+    rows.push(...r.json);
+    if (r.json.length < 100) return { rows };
+  }
+}
+
+/**
+ * The pull's submitted reviews, every page (header: plan): `{ rows }`, or `{ unread }` naming the read that failed or
+ * the cap a full listing reached. One page alone read an approver whose review sits on a later page as uncovered, and
+ * hid a later CHANGES_REQUESTED from the bounce reading.
+ */
+async function readReviewRows(doCall, repo, issue) {
+  const rows = [];
+  for (let page = 1; ; page++) {
+    if (page > HANDOFF_REVIEW_PAGE_CAP) return { unread: `the pull's reviews are still full after ${HANDOFF_REVIEW_PAGE_CAP} pages — a TRUNCATED listing can hide a reviewer` };
+    const r = await doCall('reviews-list', `/repos/${repo}/pulls/${issue}/reviews?per_page=100&page=${page}`, {});
+    if (r.verdict !== 'ok' || !Array.isArray(r.json)) return { unread: `${r.call} -> HTTP ${r.status}: who has already reviewed is unknown` };
     rows.push(...r.json);
     if (r.json.length < 100) return { rows };
   }
@@ -2029,10 +2105,11 @@ function handoffPullView(pull, labels, assignees) {
 
 /**
  * The `now H43` / `④ H43` and `H48` lines: each row's own finding sentence, or ✓ when it has none. `bounce` is
- * `h48BounceReading`'s answer, handed to H48 exactly as the patrol hands it (header: `--handoff`, bounce). Pure.
+ * `h48BounceReading`'s answer, handed to H43 AND H48 exactly as the patrol hands it (header: `--handoff`, bounce), so a
+ * pull sent back for changes never prints the approver request the patrol stays quiet on. Pure.
  */
 export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows, bounce }) {
-  const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff);
+  const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff, bounce);
   const h48 = h48GovernedVerdictWithoutBrief(pull, matched, rows, bounce);
   return { h43, h48, clean: h43 === null && h48 === null };
 }
@@ -2099,9 +2176,9 @@ async function handoffGate(c) {
     if (!tier.ok) return tier.unread ? unread(tier.why) : refuse(tier.why);
   }
   record(`[${stamp()}] ② hand-off tier ✓ — ${tier.why}`);
-  const reviews = await doCall('reviews-list', `/repos/${repo}/pulls/${issue}/reviews?per_page=100`, {});
-  if (reviews.verdict !== 'ok' || !Array.isArray(reviews.json)) return unread(`${reviews.call} -> HTTP ${reviews.status}: who has already reviewed is unknown`);
-  const reviewed = reviews.json.filter((r) => r?.state !== 'PENDING').map((r) => r?.user?.login).filter(Boolean);
+  const reviews = await readReviewRows(doCall, repo, issue);
+  if (reviews.unread) return unread(reviews.unread);
+  const reviewed = reviews.rows.filter((r) => r?.state !== 'PENDING').map((r) => r?.user?.login).filter(Boolean);
   const own = await readThreadRows(doCall, repo, issue);
   if (own.unread) return unread(own.unread);
   const rows = own.rows;
@@ -2114,8 +2191,8 @@ async function handoffGate(c) {
   const authors = { available: true, admits: (row) => recordAuthorTrusted(row, recognisers.trustedAuthors), reason: null };
 
   const handoffPr = h43HandoffReading(rows, headSha, authors);
-  // The bounce (header: `--handoff`, bounce): the ONE reading H48 asks, on the thread and review page read above.
-  const bounce = h48BounceReading({ rows, reviews: reviews.json, headSha, authors });
+  // The bounce (header: `--handoff`, bounce): the ONE reading H48 asks, on the thread and every review page read above.
+  const bounce = h48BounceReading({ rows, reviews: reviews.rows, headSha, authors });
   const labels = labelNamesOf(c.card?.labels);
   const assigned = loginsOf(c.card?.assignees);
   const slice = handoffSlice(tier, paths);
@@ -2743,6 +2820,8 @@ export function fakeBoard(initial = {}) {
     // The card's issue events (the hand-set grade read). A fixture that names none is a board the FLEET labelled:
     // one bot `labeled` event per label it carries, so only a fixture that says so has a grade set by hand.
     events: initial.events ?? null,
+    // The card's timeline rows (`zone-scope.mjs`'s blocker route reads its `cross-referenced` events), paged as GitHub does.
+    timeline: [...(initial.timeline ?? [])],
     serverNow: initial.serverNow ?? null,
     // 'issue' (default) | 'pull' | 'unreadable' — what step ①'s card object says the target is.
     kind: initial.kind ?? 'issue',
@@ -2835,6 +2914,8 @@ export function fakeBoard(initial = {}) {
       const page = Number(query.get('page') ?? 1);
       return wrap(200, all.slice((page - 1) * size, page * size));
     }
+    const timelinePage = /\/issues\/\d+\/timeline\?per_page=(\d+)&page=(\d+)$/u.exec(path);
+    if (timelinePage) return wrap(200, board.timeline.slice((timelinePage[2] - 1) * timelinePage[1], timelinePage[2] * timelinePage[1]));
     if (op === 'comment-read') {
       const id = Number(path.slice(path.lastIndexOf('/') + 1));
       const c = board.comments.find((x) => x.id === id);
@@ -3152,6 +3233,7 @@ const REAL_TRANSPORT_BATTERY = "the real transport: a comment-bearing stroke (a 
 const KIND_BATTERY = 'the kind rule: no pm state added to a pull request, no `pm:awaiting-merge` added to an issue, a removal never refused, an unreadable kind refused — on both write paths, before the transport';
 const LAND_DOGFOOD_BATTERY = "the --land dogfood gate: a `!` title or a `(narrowing)` arm lands only on a completed `success` check run named `Dogfood battery (opt-in)` on the pull's head sha — any such run on that sha, never the newest of that name — and only when the pull's own file list leaves the lane's workflow alone; nothing an agent typed is read; every NOT MEASURED refuses before any send; an unmarked pull, or one in a repository with no battery, is not judged";
 const STATELESS_BATTERY = 'the stateless write: an OPEN card never loses its last pm state unless the same write adds a state or needs-user-decision or closes it, a parked card never keeps an assignee a state or assignee move left there, a release stays legal — before the transport, zero writes';
+const PREFLIGHT_BATTERY = 'the round\'s writes: `--preflight FILE` judges every planned row by its act\'s own refusals and sends nothing, and a run under PM_WRITE_LEDGER appends its ledger line';
 const HAND_SET_BATTERY = "the hand-set grade: a `priority:*` whose newest `labeled` event is not the fleet's (no app, no bot actor), or is the fleet's with its own `Ruling-ref: <that grade>` fold beside it, is never changed — refused at step ② with zero writes unless the folded comment's `Ruling-ref:` names the grade it writes";
 const HANDOFF_BATTERY = "--handoff: the Tier H hand-off — request comment, pm:awaiting-merge, the author-approver assigned and the rest requested — as ONE relay stroke, refused with zero writes off Tier H, the size limb or a declared narrowing (the narrowed leg), or without a seat ACCEPT newer than the head and a same-head trusted PASS on the PR or its card at the tier its face owes, read back with the H43 and H48 rows themselves on a slice that carries the size limb; idempotent only with the brief on the thread, never the seat's own account; --dry-run the per-round reading, exit 7 while owed";
 const OPEN_ASK_BATTERY = 'the open ask: `pm:dispatched` on a card whose own body or parent topic asks the maintainer, with no ruling on record, is refused at step ② with zero writes, naming `pm:blocked`; a recorded ruling, a folded `Ruling-ref:` and every other write pass';
@@ -3172,6 +3254,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the release: a silent claim reclaimed in ONE relay stroke — Release: comment → pm:queue on → pm:dispatched off → unassign — on the knock\'s SERVER-clock age, RELAY-ONLY, never a direct write': 34,
   [FOLD_BATTERY]: 28,
   [REAL_TRANSPORT_BATTERY]: 5,
+  [FIRST_TOUCH_BATTERY]: 38,
   [STATELESS_BATTERY]: 23,
   // Re-pinned 70 → 64 by maintainer ruling 7269391948 (letter D): the door reads the opt-in lane's check run on the head
   // and nothing an agent typed, so the report, sibling-pull, tie and commit-walk cases left with the code they drove
@@ -3183,11 +3266,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // foreign-author and untrusted-reviewer controls that keep it a narrowing rather than a silencer.
   [HANDOFF_BATTERY]: 81,
   [OPEN_ASK_BATTERY]: 14,
+  [PREFLIGHT_BATTERY]: 11,
   // Raised 30 → 35 with the seat-post check: a record off any seat post, on another seat's post, an unread post, a
   // later non-record that supersedes nothing, and the page cap's remedy.
   [ZONE_SCOPE_BATTERY]: 35,
+  // Added with the blocker grade raise and the zone scope's blocker route (label-write.blocker-grade.mjs).
+  [BLOCKER_GRADE_BATTERY]: 29,
 });
-const SELF_TEST_BATTERY_FLOOR = 20;
+// 21: each side of the merge raised 19 → 20 for its own battery (the zone scope on main, the preflight here).
+const SELF_TEST_BATTERY_FLOOR = 21;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -3868,6 +3955,10 @@ export async function selfTest() {
     t('↔ the zone procedure text names every key this gate reads, so a rename on either side reds here', [ZONE_KEY, SCOPE_RECORD_KEY, GRADE_KEY, ZONE_SCOPE_KEY, SCOPE_WORDS_KEY, SCOPE_MATCH_KEY].map((k) => lease.includes(`\`${k}:`)), [true, true, true, true, true, true]);
   }
 
+  // ── the blocker grade on the `pm:blocked` stroke, and a blocker in the zone scope (`label-write.blocker-grade.mjs`) ──
+  battery(BLOCKER_GRADE_BATTERY);
+  await blockerGradeSelfTest(t, { runLabelWrite, parseOptions, refuseHandSetGrade, hasRulingRef, hasGradeRuling, EXIT_OK, EXIT_PREREQUISITE, EXIT_READ_BACK_MISMATCH, HAND_SET_RULE_PATH, HAND_SET_RULE });
+
   // ── the `--land` dogfood battery gate ────────────────────────────────────
   battery(HAND_SET_BATTERY);
   {
@@ -3949,6 +4040,77 @@ export async function selfTest() {
     t('…control: the same relay regrade of a fleet-set grade is ONE dispatch, exit 0', [relayed.exit, relayed.sent.length], [EXIT_OK, 1], relayed.text);
     t('structural: the plain write and the fold both pass the one predicate — it sits before the fold in runLabelWrite', String(runLabelWrite).indexOf('refuseHandSetGrade(') > 0 && String(runLabelWrite).indexOf('refuseHandSetGrade(') < String(runLabelWrite).indexOf('foldStroke('));
     t('the quoted rule is a substring of the file it names', readFileSync(new URL(HAND_SET_RULE_PATH, REPO_ROOT), 'utf8').includes(HAND_SET_RULE));
+  }
+
+  battery(FIRST_TOUCH_BATTERY);
+  {
+    const SESSION = 'session_01ABCDEFGHJKMNPQRSTVWXYZ';
+    const SIG = `triage@hotlong · hotlong · ${SESSION}`;
+    const audit = (line) => `${SIG}\n\nTriage: lands in area:fleet · Task · p3 · pm:queue · size XS; rationale: a stale comment in a guard.${line === null ? '' : `\n${line}`}`;
+    const QUEUED = ['area:fleet', 'priority:p3', 'pm:queue'];
+    const ask = (comment, target = QUEUED) => firstTouchExistenceRefusal({ target, comment, ref: 'o/r#7' });
+    const ROUTES = ['close it `not_planned` with the reason', "fold it as one row of the area's weekly sweep card and close it"];
+    const routed = (r) => typeof r === 'string' && ROUTES.every((s) => r.includes(s)) && r.includes(FIRST_TOUCH_RULE_PATH);
+    const filed = IF_NEVER_DONE_VALUES.filter((v) => v !== IF_NEVER_DONE_NOTHING);
+    // One row per value of the imported vocabulary: each real answer lands, written as the rule spells it.
+    for (const v of filed) {
+      const spelled = v === 'blocks #N' ? 'blocks #123' : v;
+      t(`a real answer lands: \`${IF_NEVER_DONE_KEY}: ${spelled} — the entry point and what is seen\``, ask(audit(`${IF_NEVER_DONE_KEY}: ${spelled} — the entry point and what is seen`)), null);
+    }
+    const nothing = ask(audit(`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING}`));
+    t('⭐ `nothing` is REFUSED, naming the answer and the two legal routes, and asks for no other line', [routed(nothing), String(nothing).includes(`\`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING}\``), String(nothing).includes('add one line')], [true, true, false], nothing);
+    // A `nothing` the rule keeps (the first-touch order's kept classes): one row per class of the imported list.
+    const keptLine = (cls) => `${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING} — ${IF_NEVER_DONE_KEPT_KEY}: ${cls} — the ground and its evidence`;
+    const OTHER_AREA = ['area:ux', 'priority:p3', 'pm:queue'];
+    for (const cls of IF_NEVER_DONE_KEPT) t(`a kept \`nothing\` lands on an \`area:fleet\` card: \`${keptLine(cls)}\``, ask(audit(keptLine(cls))), null);
+    const offArea = ask(audit(keptLine(IF_NEVER_DONE_FLEET_KEPT)), OTHER_AREA);
+    t('⭐ the fleet class holds only on an `area:fleet` target: on another area it is REFUSED, saying so, with the two routes — and every other class lands there', [routed(offArea), String(offArea).includes('holds only on an `area:fleet` card'), IF_NEVER_DONE_KEPT.filter((c) => c !== IF_NEVER_DONE_FLEET_KEPT).map((c) => ask(audit(keptLine(c)), OTHER_AREA))], [true, true, [null, null, null]], offArea);
+    t('⭐ a `kept:` naming no class of the list, a word that only STARTS like a class, and a class on ANOTHER line are no keep: each REFUSED as `nothing`', [`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING} — ${IF_NEVER_DONE_KEPT_KEY}: the filer's grade stands`, `${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING} — ${IF_NEVER_DONE_KEPT_KEY}: ${IF_NEVER_DONE_KEPT[0]}s`, `${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING}\n${IF_NEVER_DONE_KEPT_KEY}: ${IF_NEVER_DONE_KEPT[0]}`].map((line) => routed(ask(audit(line)))), [true, true, true]);
+    t('…and the refused `nothing` is told the line a kept card writes, with every class of the list', [String(nothing).includes(`\`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING} — ${IF_NEVER_DONE_KEPT_KEY}: CLASS — evidence\``), IF_NEVER_DONE_KEPT.filter((c) => !String(nothing).includes(c))], [true, []], nothing);
+    t('a kept class rescues only `nothing`: beside a real value it changes nothing, and a missing or off-vocabulary answer is still REFUSED', [ask(audit(`${IF_NEVER_DONE_KEY}: eval — ${IF_NEVER_DONE_KEPT_KEY}: ${IF_NEVER_DONE_KEPT[0]}`)), routed(ask(audit(`${IF_NEVER_DONE_KEPT_KEY}: ${IF_NEVER_DONE_KEPT[0]}`))), routed(ask(audit(`${IF_NEVER_DONE_KEY}: tidy — ${IF_NEVER_DONE_KEPT_KEY}: ${IF_NEVER_DONE_KEPT[0]}`)))], [null, true, true]);
+    const missing = ask(audit(null));
+    t('⭐ an audit with no `If-never-done:` line is REFUSED, naming the key, every real value and the two legal routes', [routed(missing), String(missing).includes(`no line-initial \`${IF_NEVER_DONE_KEY}:\``), filed.every((v) => String(missing).includes(v))], [true, true, true], missing);
+    const outside = ask(audit(`${IF_NEVER_DONE_KEY}: rare edge, retry works`));
+    t('⭐ a value outside the closed vocabulary — and a word that only starts like one — is REFUSED, quoting what it reads', [routed(outside), String(outside).includes('`rare edge, retry works`'), routed(ask(audit(`${IF_NEVER_DONE_KEY}: evaluation of the copy`)))], [true, true, true], outside);
+    t('`blocks` with no real card reference is no value: REFUSED', routed(ask(audit(`${IF_NEVER_DONE_KEY}: blocks the next PR`))), true);
+    t('`pm:blocked` parks a card as `pm:queue` does: REFUSED the same, naming the state', [routed(ask(audit(null), ['priority:p3', 'pm:blocked'])), String(ask(audit(null), ['priority:p3', 'pm:blocked'])).includes('`pm:blocked`')], [true, true]);
+    t('a label in another case is that label, as GitHub matches it: `Priority:P3` beside `PM:Queue` is REFUSED', routed(ask(audit(null), ['Priority:P3', 'PM:Queue'])), true);
+    t('control: a p2 queued, a p3 dispatched and a p3 with no state are not asked', [ask(audit(null), ['priority:p2', 'pm:queue']), ask(audit(null), ['priority:p3', 'pm:dispatched']), ask(audit(null), ['priority:p3'])], [null, null, null]);
+    t('control: a fold that is not a `Triage:` audit (a claim, a release, no comment) is not asked', [ask(`${SIG}\nClaim: PM loop round 1`), ask(`${SIG}\nRelease: session x`), ask('')], [null, null, null]);
+    // The replay: the five first-touch audits that queued a p3 with no effect, verbatim, keyed by their comment ids.
+    const REPLAY = [
+      ["7197560651", "triage#1 · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nTriage: lands in area:ux · domain:spec · Task · priority:p3 · `pm:queue` · size XS; rationale: move the dataset schema file from spec's `ui/` to `data/` to match its registry domain (after #37564). An internal file move with no user-facing effect; the no-p3 rule covers user-facing UX defects, so it stays p3 as filed.\n"],
+      ["7204484625", "triage#1 · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nTriage: lands in area:ux · domain:ui · Task · priority:p3 · `pm:queue` · size XS; rationale: pin the dashboard Default Period zh names to the period chip words. No wrong text ships today, so it is a test pin rather than a user-facing defect: p3 as filed.\n"],
+      ["7210547550", "triage#1 · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nTriage: lands in area:ux · domain:spec · Task · priority:p3 · `pm:queue` · size XS; rationale: review follow-ups of PR #37786. Nothing misbuilds today: p3 as filed.\n"],
+      ["7494021521", "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nTriage: lands in area:fleet · domain:devx · Task · p3 · pm:queue, touched 2026-12-07T19:45Z. These are review nits on two merged PRs, and none changes behaviour today, so p3. The one with a consequence is N6 (H43 hard-codes `tierDeclared: false`, so a PR that needs an approver can go unnamed). Folding it into the N2 listing in `check-owed-reviews`, as the L2 asked, is the core. The rest can be closed with a recorded reason where no fix is owed. It sits beside #40158, which touches the same script's `--decisions` read; whichever lands second rebases.\n"],
+      ["7473187921", "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nTriage: lands in area:ux · domain:ui · Task · p3 · pm:queue, touched 2026-12-07T05:51Z. Three items, none user-facing: stale comments, a duplicate dev-only warning, and a preload that picks `en` over `fallbackLanguage` for packless languages. p3. Item 1 waits for #40050 to land, or runs overlap-check first, as the card says. Attached under epic #39925 beside #39937 (that card holds no sub-issues; the epic is the board row).\n"],
+    ];
+    for (const [id, body] of REPLAY) t(`⭐ replay: first-touch audit ${id} (p3 queued, no effect stated) is REFUSED with the two legal routes`, routed(ask(body, ['area:ux', 'priority:p3', 'pm:queue'])), true);
+    t('…control: the same five audits, each given a real answer, land', REPLAY.map(([, body]) => ask(`${body}${IF_NEVER_DONE_KEY}: customer-visible — the entry point and what is seen`, ['area:ux', 'priority:p3', 'pm:queue'])), REPLAY.map(() => null));
+    t('no prescription carries a tracker number beyond the card it names: the lesson is in the text', [nothing, missing, outside, offArea].some((r) => /#\d/u.test(String(r).replaceAll('o/r#7', ''))), false);
+
+    const AUDIT_FILE = '/tmp/self-test/audit.md';
+    const relayRoute = { requested: 'auto', transport: 'dispatch', reason: 'self-test: dispatch', error: null, session: SESSION };
+    const at = Date.UTC(2026, 10, 8, 15, 0, 0);
+    const FIRST_TOUCH = ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--add', 'area:fleet,priority:p3,pm:queue', '--comment-file', AUDIT_FILE];
+    const bare = { labels: ['finding'], assignees: [], serverNow: at };
+    const touch = (line, argv = FIRST_TOUCH) => driveOffline(argv, bare, { route: relayRoute, relay: 'success', files: { [AUDIT_FILE]: audit(line) }, now: () => new Date(at) });
+    const writesOf = (run) => run.fake.calls.filter((c) => c.method !== 'GET').length;
+    const noField = await touch(null);
+    t('⭐ end to end: a first touch writing p3 + `pm:queue` under an audit with no field is exit 2 at step ②, nothing sent, the board unchanged', [noField.exit, noField.res.stoppedAt, noField.sent.length, writesOf(noField), noField.fake.board.labels, routed(noField.res.refusal)], [EXIT_USAGE, 2, 0, 0, ['finding'], true], noField.text);
+    const saidNothing = await touch(`${IF_NEVER_DONE_KEY}: ${IF_NEVER_DONE_NOTHING}`);
+    t('⭐ …under an audit answering `nothing`, the same: exit 2, nothing sent', [saidNothing.exit, saidNothing.sent.length, saidNothing.fake.board.labels], [EXIT_USAGE, 0, ['finding']], saidNothing.text);
+    const real = await touch(`${IF_NEVER_DONE_KEY}: wrong-data — the import door stores the row twice`);
+    t('⭐ …under an audit with a real answer it lands: ONE dispatch, exit 0, the card at p3 in `pm:queue`', [real.exit, real.sent.length, real.fake.board.labels], [EXIT_OK, 1, ['finding', 'area:fleet', 'priority:p3', 'pm:queue']], real.text.slice(-600));
+    const keptTouch = await touch(keptLine(IF_NEVER_DONE_FLEET_KEPT));
+    t('⭐ …under an audit answering `nothing` with a kept class that holds on the target it lands: ONE dispatch, exit 0, the card at p3 in `pm:queue`', [keptTouch.exit, keptTouch.sent.length, keptTouch.fake.board.labels], [EXIT_OK, 1, ['finding', 'area:fleet', 'priority:p3', 'pm:queue']], keptTouch.text.slice(-600));
+    const dry = await touch(null, [...FIRST_TOUCH, '--dry-run']);
+    t('…a dry run is refused the same, before the transport', [dry.exit, dry.res.stoppedAt, dry.sent.length], [EXIT_USAGE, 2, 0]);
+    t('structural: the vocabulary is imported, never restated — the sibling reads it from the filing door, and neither caller spells a value list', [readFileSync(new URL('./label-write.first-touch.mjs', import.meta.url), 'utf8').includes("from './issue-create.filing-gate.mjs'"), [readFileSync(new URL('./label-write.first-touch.mjs', import.meta.url), 'utf8'), readFileSync(SELF_PATH, 'utf8')].some((src) => /['"]shipped-text['"]/u.test(src) || /['"]fleet-decision['"]/u.test(src))], [true, false]);
+    t('structural: the predicate sits before the fold in runLabelWrite', String(runLabelWrite).indexOf('firstTouchExistenceRefusal(') > 0 && String(runLabelWrite).indexOf('firstTouchExistenceRefusal(') < String(runLabelWrite).indexOf('foldStroke('));
+    const rule = readFileSync(new URL(FIRST_TOUCH_RULE_PATH, REPO_ROOT), 'utf8');
+    t('↔ the rule text spells the key and every value this check imports, and names this door', [rule.includes(`\`${IF_NEVER_DONE_KEY}:\``), IF_NEVER_DONE_VALUES.filter((v) => !rule.includes(`\`${v}\``)), rule.includes('label-write.mjs')], [true, [], true]);
+    t('↔ …and it spells the kept line and every kept class, on the first-touch order line', [rule.split('\n').filter((l) => l.includes('首触序(唯此一处)') && l.includes(`\`${IF_NEVER_DONE_KEPT_KEY}: `)).length, IF_NEVER_DONE_KEPT.filter((c) => !rule.includes(`\`${c}\``))], [1, []]);
   }
 
   battery(LAND_DOGFOOD_BATTERY);
@@ -4275,7 +4437,7 @@ export async function selfTest() {
       ...over,
     });
     const argv = ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--comment-file', REQ_FILE, '--handoff'];
-    const hand = (b, extra = {}) => driveOffline(extra.argv ?? argv, b, { route, relay: extra.relay ?? 'success', files: { [REQ_FILE]: extra.request ?? REQUEST }, now: NOW, tierReading: extra.tier ?? TIER_H, recognisers, approvers: PAIR, ...(extra.send ? { send: extra.send } : {}), ...(extra.gitReader ? { gitReader: extra.gitReader } : {}) });
+    const hand = (b, extra = {}) => driveOffline(extra.argv ?? argv, b, { route, relay: extra.relay ?? 'success', files: { [REQ_FILE]: extra.request ?? REQUEST }, now: NOW, tierReading: extra.tier ?? TIER_H, recognisers, approvers: extra.approvers ?? PAIR, ...(extra.send ? { send: extra.send } : {}), ...(extra.gitReader ? { gitReader: extra.gitReader } : {}) });
     const writesOf = (run) => run.fake.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
     const RELAY_AUTHORS = { available: true, admits: (r) => r?.user?.login === RELAY_COMMENT_AUTHOR };
     const handoffOf = (b) => h43HandoffReading(b.comments, b.head.sha, RELAY_AUTHORS);
@@ -4309,11 +4471,18 @@ export async function selfTest() {
     ], [true, true, false, false, false, true, true]);
 
     // The plan, pure: H43's union, the author assigned.
-    t('the plan: uncovered approvers requested, the author-approver ASSIGNED, covered ones (requested, assigned, reviewed — any case) cost nothing', [
+    t('the plan: uncovered approvers requested, the author-approver ASSIGNED (the author in any case: the 422 is), covered ones (requested, assigned, reviewed) cost nothing', [
       handoffReviewPlan({ approvers: PAIR, author: 'OS-Zhuang' }),
-      handoffReviewPlan({ approvers: PAIR, author: 'x', requested: ['os-second'], reviewed: ['OS-ZHUANG'] }),
+      handoffReviewPlan({ approvers: PAIR, author: 'x', requested: ['os-second'], reviewed: ['os-zhuang'] }),
       handoffReviewPlan({ approvers: PAIR, author: 'x', assigned: ['os-zhuang'] }).toRequest,
     ], [{ covered: [], toRequest: ['os-second'], toAssign: ['os-zhuang'] }, { covered: ['os-zhuang', 'os-second'], toRequest: [], toAssign: [] }, ['os-second']]);
+    // ⭐ One coverage rule for the plan and H43: logins match EXACTLY, so a mis-cased approver is uncovered in both.
+    const MISCASED = ['os-zhuang', 'OS-Second'];
+    t('⭐ the plan matches logins EXACTLY, as H43 does: a mis-cased approver entry is NOT covered by the canonical login GitHub answers (requested, assigned or reviewed)', [
+      handoffReviewPlan({ approvers: MISCASED, author: 'x', requested: ['os-second'], assigned: ['os-zhuang'] }),
+      handoffReviewPlan({ approvers: MISCASED, author: 'x', reviewed: ['os-second', 'os-zhuang'] }).toRequest,
+      h43GovernedReviewRequestGap({ user: { login: 'x' }, requested_reviewers: [{ login: 'os-second' }], assignees: [{ login: 'os-zhuang' }] }, H_SLICE, MISCASED, [], { ...handoffOf(board()), state: 'due', passed: true }) !== null,
+    ], [{ covered: ['os-zhuang'], toRequest: ['OS-Second'], toAssign: [] }, ['OS-Second'], true]);
 
     // ⭐ The acceptance: all three written in ONE stroke, the author assigned, H43 and H48 pass after.
     const before = board();
@@ -4372,6 +4541,23 @@ export async function selfTest() {
     t('⭐ never the seat\'s own account: a request signed by an uncovered approver (who is not the author) is refused, exit 2, zero sends', [...zero(selfSig), selfSig.text.includes('永不请席位自身账号')], [EXIT_USAGE, 0, 0, true]);
     const reviewedBy = await hand(board({ reviews: [{ state: 'COMMENTED', user: { login: 'os-second' } }] }));
     t('…an approver who has SUBMITTED a review is covered: only the author is assigned', [reviewedBy.exit, reviewedBy.sent[0]?.actions.map((a) => a.op)], [EXIT_OK, ['comment', 'labels_add', 'assign']]);
+    const noDispatch = async () => { throw new Error('a dry run must not dispatch'); };
+    const casedDry = await hand(board({ labels: ['domain:skills', GOVERNED_PR_AWAITING_MERGE_LABEL], assignees: ['os-zhuang'], requested: ['os-second'] }), { approvers: MISCASED, argv: ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--handoff', '--dry-run'], send: noDispatch });
+    t('⭐ …so a dry run with a mis-cased approver entry never takes the "already handed off" exit 0 beside `now H43 ✗`: exit 7, zero writes', [casedDry.exit, casedDry.text.includes('already handed off'), casedDry.text.includes('now H43 ✗'), writesOf(casedDry).length], [EXIT_HANDOFF_OWED, false, true, 0], casedDry.text.slice(-600));
+
+    // ⭐ Every page of the pull's reviews: an approver (or a CHANGES_REQUESTED) on page 2 is read, a failed or
+    // still-full listing is NOT MEASURED. The pages are served in order by the fake's per-op hook queue.
+    const FILLER = Array.from({ length: 100 }, (_, i) => ({ id: 1000 + i, state: 'COMMENTED', user: { login: `someone-${i}` }, submitted_at: '2026-11-08T14:20:00Z', author_association: 'NONE' }));
+    const pages = (...p) => ({ hooks: { 'reviews-list': p.map((json) => ({ status: 200, json })) } });
+    const reviewPaths = (run) => run.fake.calls.filter((c) => c.op === 'reviews-list').map((c) => new URLSearchParams(c.path.slice(c.path.indexOf('?') + 1)).get('page'));
+    const page2 = await hand(board(pages(FILLER, [{ id: 2001, state: 'COMMENTED', user: { login: 'os-second' }, submitted_at: '2026-11-08T14:25:00Z' }])));
+    t('⭐ reviews, every page: an approver whose review sits on PAGE 2 is covered — only the author is assigned, both pages read, exit 0', [page2.exit, page2.sent[0]?.actions.map((a) => a.op), reviewPaths(page2)], [EXIT_OK, ['comment', 'labels_add', 'assign'], ['1', '2']], page2.text.slice(-600));
+    const page2Bounce = await hand(board(pages(FILLER, [{ id: 2002, state: 'CHANGES_REQUESTED', user: { login: 'os-zhuang' }, submitted_at: '2026-11-08T14:30:00Z', author_association: 'CONTRIBUTOR' }])), { argv: ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--handoff', '--dry-run'], send: noDispatch });
+    t('…and a CHANGES_REQUESTED on PAGE 2 reaches the bounce reading: REFUSED, exit 2, zero writes', [page2Bounce.exit, page2Bounce.text.includes('sent back for changes'), writesOf(page2Bounce).length], [EXIT_USAGE, true, 0]);
+    const page2Failed = await hand(board({ hooks: { 'reviews-list': [{ status: 200, json: FILLER }, { status: 502, json: { message: 'bad gateway' } }] } }));
+    t('…a page that fails is PREREQUISITE NOT MET, never a short listing: exit 3, zero sends', [page2Failed.exit, page2Failed.sent.length, page2Failed.text.includes('who has already reviewed is unknown')], [EXIT_PREREQUISITE, 0, true]);
+    const fullToCap = await hand(board(pages(...Array.from({ length: HANDOFF_REVIEW_PAGE_CAP }, () => FILLER))));
+    t('…and a listing still full on the last page it reads is TRUNCATED: exit 3, zero sends', [fullToCap.exit, fullToCap.sent.length, fullToCap.text.includes('TRUNCATED listing'), reviewPaths(fullToCap).length], [EXIT_PREREQUISITE, 0, true, HANDOFF_REVIEW_PAGE_CAP]);
 
     // Read-back: a run that skipped a part is exit 4, never repaired.
     const lied = await hand(board(), { relay: 'lie-pr_request_reviewers' });
@@ -4518,6 +4704,9 @@ export async function selfTest() {
     const CR = [{ id: 901, state: 'CHANGES_REQUESTED', user: { login: 'os-zhuang' }, submitted_at: '2026-11-08T14:30:00Z', author_association: 'CONTRIBUTOR' }];
     const bounced = (run) => [run.exit, run.sent.length, writesOf(run).length, run.text.includes('sent back for changes'), run.text.includes('now H48 ✓')];
     const BOUNCED = [EXIT_USAGE, 0, 0, true, true];
+    // The `now H43` line on a bounced pull: quiet, as the patrol's H43 is (the bounce handed as its sixth argument).
+    const quiet43 = (run) => [run.exit, run.text.includes('sent back for changes'), run.text.includes('② now H43 ✓ · now H48 ✓'), run.text.includes('H43: ')];
+    const QUIET43 = [EXIT_USAGE, true, true, false];
     const owedAgain = (run) => [run.exit, run.text.includes('sent back for changes'), run.text.includes('now H48 ✗')];
     const OWED_AGAIN = [EXIT_HANDOFF_OWED, false, true];
     const unbounced = await hand(board(), { argv: DRY, send: neverSend });
@@ -4536,12 +4725,102 @@ export async function selfTest() {
     t('⭐ bounce ③ the approver\'s CHANGES_REQUESTED review: REFUSED, exit 2, zero sends', bounced(await hand(board({ reviews: CR }), { argv: DRY, send: neverSend })), BOUNCED);
     t('⭐ bounce ③ exit: a NEWER PASS on the current head clears it — exit 7 again', owedAgain(await hand(board({ reviews: CR, comments: [...board().comments, RE_PASS] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
     t('bounce ③ control: a later APPROVED by the same reviewer supersedes the request — exit 7', owedAgain(await hand(board({ reviews: [...CR, { ...CR[0], id: 902, state: 'APPROVED', submitted_at: '2026-11-08T14:40:00Z' }] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
+    t('⭐ bounce, the `now H43` line: a red build on the same head prints `now H43 ✓` — no approver request prescribed for a pull sent back for changes, as the patrol\'s H43 stays quiet', quiet43(await hand(red(), { argv: DRY, send: neverSend })), QUIET43);
+    t('⭐ …a newest FAIL record: `now H43 ✓`, no request prescribed', quiet43(await hand(failNewest(), { argv: DRY, send: neverSend })), QUIET43);
+    t('⭐ …the approver\'s CHANGES_REQUESTED: `now H43 ✓`, no request prescribed', quiet43(await hand(board({ reviews: CR }), { argv: DRY, send: neverSend })), QUIET43);
+    const unbouncedH43 = await hand(board(), { argv: DRY, send: neverSend });
+    t('bounce, the `now H43` control: the same pull UNBOUNCED still prints `now H43 ✗` with its request sentence', [unbouncedH43.text.includes('② now H43 ✗'), unbouncedH43.text.includes('H43: ')], [true, true]);
+    t('…and the row function itself, handed the bounce, answers null where the bare call (no sixth argument) prescribes the request', [handoffRowLines({ pull: { user: { login: 'os-zhuang' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], bounce: { state: 'bounced' } }).h43, typeof h43GovernedReviewRequestGap({ user: { login: 'os-zhuang' } }, H_SLICE, PAIR, [], { ...handoffOf(board()), state: 'due' })], [null, 'string']);
     t('bounce ③ control: a CHANGES_REQUESTED by a reviewer the queue guard does not trust is no bounce — exit 7', owedAgain(await hand(board({ reviews: [{ ...CR[0], user: { login: 'someone' }, author_association: 'MEMBER' }] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
 
     // The rule this mode writes is the skill's, pinned as substrings so a reworded rule reds here.
     const skill = readFileSync(new URL(HANDOFF_RULE_PATH, REPO_ROOT), 'utf8');
     const perRound = readFileSync(new URL('.claude/skills/pm-dispatch/references/execution-duties.md', REPO_ROOT), 'utf8');
     t('the skill\'s hand-off line points at this ONE command, the per-round reader (execution-duties 四件读数器) at its dry run, and the author-assign rule it enforces is still the skill\'s', [skill.includes('label-write.mjs --handoff'), perRound.includes('四件读数器:每 PR 跑 `label-write.mjs --issue PR --handoff --dry-run`'), skill.includes('作者是审批人 ⇒ `assign` 它'), skill.includes('Tier S 不交人')], [true, true, true, true]);
+  }
+
+  // ── the round's write ledger and `--preflight FILE` ──────────────────────
+  battery(PREFLIGHT_BATTERY);
+  {
+    const PSIG = 'triage@hotlong · hotlong · session_01QSeKYmhU5KEj1nukYhp1Tg';
+    const files = {
+      '/plan/stamp.md': `${PSIG}\nTriage: lands in area:fleet · touched 2026-12-08T01:10Z`,
+      '/plan/clean.md': `${PSIG}\nTriage: lands in area:fleet · touched {{NOW}}`,
+    };
+    const readText = (p) => {
+      if (p in files) return files[p];
+      throw new Error(`ENOENT: no such file, open '${p}'`);
+    };
+    const HAND = [{ event: 'labeled', label: { name: 'priority:p3' }, actor: { login: 'hotlong', type: 'User' }, performed_via_github_app: null, created_at: '2026-12-01T00:00:00Z' }];
+    const boards = () => ({
+      40245: fakeBoard({ number: 40245, labels: ['pm:dispatched', 'area:ai'], assignees: ['os-bob'] }),
+      35769: fakeBoard({ number: 35769, labels: ['pm:queue', 'priority:p3'], events: HAND }),
+      7: fakeBoard({ number: 7, labels: ['pm:queue'] }),
+    });
+    const drive = async (plan) => {
+      const b = boards();
+      const call = (path, init) => b[Number(path.match(/\/issues\/(\d+)/u)?.[1])].call(path, init);
+      const r = await runPreflight(plan, { call, route: DIRECT_ROUTE, readText, now: () => new Date('2026-12-08T09:00:00Z') });
+      return { ...r, writes: Object.values(b).flatMap((x) => x.calls).filter((c) => c.method !== 'GET').length, text: r.lines.join('\n') };
+    };
+    const TONIGHT = [
+      '# the three refusals of one night, planned before the round writes',
+      'post-stamped --comment=40235 --file=/plan/stamp.md',
+      'node scripts/pm/label-write.mjs --issue 40245 --add pm:queue --remove pm:dispatched',
+      'label-write --issue 35769 --add priority:p2 --remove priority:p3',
+      'label-write --issue 7 --add domain:skills',
+      '',
+    ].join('\n');
+    const night = await drive(TONIGHT);
+    t('⭐ the Done-when: a bare past stamp, `pm:queue` on an assigned card and a hand-set grade without `Ruling-ref:` are ALL refused in one run, exit 2, the clean row passing', [night.exit, night.rows.map((r) => r.verdict)], [EXIT_USAGE, ['refused', 'refused', 'refused', 'pass']]);
+    t('…each refusal is the act\'s own text: the stamp contract, the parked-holder rule, the hand-set rule naming the grade marker', [(night.rows[0]?.lines ?? []).join(' ').includes('stamp-contract'), (night.rows[1]?.lines ?? []).join(' ').includes(PARKED_RULE), (night.rows[2]?.lines ?? []).join(' ').includes(HAND_SET_RULE) && (night.rows[2]?.lines ?? []).join(' ').includes(GRADE_RULING_MARK)], [true, true, true]);
+    t('⛔ nothing is sent: zero non-GET calls on every board, and the summary says so with every refused row listed', [night.writes, night.text.includes('⛔ nothing sent'), night.text.includes('PREFLIGHT: 3 refused · 0 not judged · 1 pass, of 4.')], [0, true, true]);
+    const mixed = await drive(['label-write --issue nope', 'close-cards --plan p.json', 'post-stamped --comment=1', 'label-write --issue 7 --add x --preflight q'].join('\n'));
+    t('a row that does not parse, a post-stamped row with no --file and a nested --preflight are refused; a close-cards row is NOT judged and names its own dry run', [mixed.exit, mixed.rows.map((r) => r.verdict), String(mixed.rows[1]?.lines?.[0]).includes('close-cards.mjs --dry-run')], [EXIT_USAGE, ['refused', PREFLIGHT_UNREAD, 'refused', 'refused'], true]);
+    const dirIc = mkdtempSync(join(tmpdir(), 'label-write-preflight-'));
+    try {
+      writeFileSync(join(dirIc, 't.md'), 'a title\n', 'utf8');
+      writeFileSync(join(dirIc, 'b.md'), `${PSIG}\n\nA body.\n`, 'utf8');
+      const ic = await drive([`issue-create --repo o/r --title-file ${join(dirIc, 't.md')} --body-file ${join(dirIc, 'b.md')}`, `issue-create --repo o/r --title-file ${join(dirIc, 't.md')}`].join('\n'));
+      t('an issue-create row is judged by its own --dry-run in a child: a whole filing passes, one with no body is refused by its own words', [ic.rows.map((r) => r.verdict), (ic.rows[1]?.lines ?? []).join(' ').includes('a body is required')], [['pass', 'refused'], true]);
+    } finally {
+      rmSync(dirIc, { recursive: true, force: true });
+    }
+    const clean = await drive(['label-write --issue 7 --add domain:skills', 'post-stamped --comment=7 --file=/plan/clean.md'].join('\n'));
+    const unread = await drive('close-cards --plan p.json');
+    t('a plan where every row would go out is exit 0; one with an unjudged row and no refusal is exit 3, ⛔ never a pass', [clean.exit, clean.text.includes('Every row would go out as planned'), unread.exit], [EXIT_OK, true, EXIT_PREREQUISITE]);
+    t('the plan grammar: `node`, a path and `.mjs` are dropped; blank and `#` lines are no row', [parsePreflightLine('node scripts/pm/post-stamped.mjs --comment=1')?.tool, parsePreflightLine('  # note'), parsePreflightLine('')], ['post-stamped', null, null]);
+    const hushed = async (argv) => {
+      const err = console.error;
+      console.error = () => {};
+      try {
+        return await main(argv);
+      } finally {
+        console.error = err;
+      }
+    };
+    t('the CLI: --preflight with no file, or beside another flag, is usage; it is never parsed as a label write', [await hushed(['--preflight']), await hushed(['--preflight', 'p.txt', '--issue', '7'])], [EXIT_USAGE, EXIT_USAGE]);
+
+    const dir = mkdtempSync(join(tmpdir(), 'label-write-ledger-'));
+    try {
+      const ledger = join(dir, 'round.jsonl');
+      const child = spawnSync(process.execPath, [SELF_PATH, '--repo', 'o/r', '--issue', '7', '--add', 'x'], { encoding: 'utf8', env: { ...process.env, PM_WRITE_LEDGER: ledger, GITHUB_TOKEN: '', GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '' } });
+      const row = (() => {
+        try {
+          return JSON.parse(readFileSync(ledger, 'utf8').trim());
+        } catch {
+          return {};
+        }
+      })();
+      t('⭐ the ledger line: a run with PM_WRITE_LEDGER set appends tool, target, exit, class and the refusal\'s first line', [child.status, row.tool, row.target, row.exit, row.class, row.prescription], [EXIT_PREREQUISITE, 'label-write', 'o/r#7', EXIT_PREREQUISITE, 'prerequisite', 'label-write: PREREQUISITE NOT MET — no GITHUB_TOKEN / GH_TOKEN in the environment.']);
+      t('…a dry run and a preflight are booked dry (not counted as writes); a usage line has no target', [ledgerSpec(['--issue', '7', '--add', 'x', '--dry-run']).dryRun, ledgerSpec(['--preflight', 'p']).dryRun, ledgerSpec(['--issue', 'x']).target], [true, true, null]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const own = readFileSync(SELF_PATH, 'utf8');
+    // The re-execs: `main`'s here, and `--preflight`'s in its sibling module.
+    const preflightSource = readFileSync(new URL('./label-write.preflight.mjs', import.meta.url), 'utf8');
+    t('structural: the entrypoint runs main under the ONE writer (`round-open.mjs`), and every re-exec hands its line to the child', [/withWriteLedger\(ledgerSpec\(argv\), \(\) => main\(argv\)\)/u.test(own), [own, preflightSource].map((s) => (s.match(/return ledgerDelegated\(relayed\);/gu) ?? []).length), /function\s+withWriteLedger\b/u.test(own)], [true, [1, 1], false]);
   }
 
   // ── the floor, BEFORE the verdict ────────────────────────────────────────
@@ -4623,12 +4902,22 @@ function rearmThroughProxy(args) {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// `--preflight FILE` lives in `label-write.preflight.mjs`, handed what this file owns.
+// ---------------------------------------------------------------------------
+
+const preflight = preflightFor({ parseOptions, runLabelWrite, runRelease, rearmThroughProxy, USAGE, TOKEN, EXIT_OK, EXIT_USAGE, EXIT_PREREQUISITE, EXIT_HANDOFF_OWED });
+export const { preflightRow, runPreflight } = preflight;
+const { preflightMain } = preflight;
+
 export async function main(argv) {
   if (argv.includes('--help') || argv.includes('-h')) {
     console.log(USAGE);
     return EXIT_OK;
   }
   if (argv.includes('--self-test')) return selfTest();
+  const preflightAt = argv.findIndex((a) => a === '--preflight' || a.startsWith('--preflight='));
+  if (preflightAt >= 0) return preflightMain(argv, preflightAt);
 
   const parsed = parseOptions(argv);
   if (!parsed.ok) {
@@ -4646,7 +4935,7 @@ export async function main(argv) {
   }
 
   const relayed = rearmThroughProxy(argv);
-  if (relayed !== null) return relayed;
+  if (relayed !== null) return ledgerDelegated(relayed);
 
   const result = parsed.options.release ? await runRelease(parsed.options, {}) : await runLabelWrite(parsed.options, {});
   if (parsed.options.json) {
@@ -4675,8 +4964,20 @@ export async function main(argv) {
   return result.exit;
 }
 
+/** The class each exit is booked under in the round's write ledger (`round-open.mjs` `withWriteLedger`). A function, ⛔ never a
+ * top-level constant: some exits are imported across the dispatch/post-stamped cycle and are not initialised at load. */
+export const ledgerExits = () => ({ [EXIT_USAGE]: 'refused', [EXIT_PREREQUISITE]: 'prerequisite', [EXIT_READ_BACK_MISMATCH]: 'read-back-mismatch', [EXIT_PLATFORM_REFUSAL]: 'platform-refusal', [EXIT_UNCONFIRMED]: 'unconfirmed', [EXIT_HANDOFF_OWED]: 'handoff-owed' });
+
+/** The ledger line's target and dry-run flag for one command line: `owner/name#N`, or null when it does not parse. */
+export function ledgerSpec(argv) {
+  const preflight = argv.some((a) => a === '--preflight' || a.startsWith('--preflight='));
+  const parsed = preflight ? null : parseOptions(argv);
+  return { tool: 'label-write', argv, exits: ledgerExits(), dryRun: preflight || Boolean(parsed?.options?.dryRun), target: parsed?.ok ? `${parsed.options.repo}#${parsed.options.issue}` : null };
+}
+
 if (isEntrypoint(import.meta.url)) {
-  const code = await main(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const code = await withWriteLedger(ledgerSpec(argv), () => main(argv));
   if (process.argv.includes('--self-test') && !selfTestReachedVerdict) {
     console.error(
       '\n✗ label-write self-test: selfTest() returned without reaching its verdict, so no success line was\n' +

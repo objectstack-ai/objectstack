@@ -276,7 +276,7 @@ export const SysApprovalRequest = ObjectSchema.create({
     // package holder (`stored-process-package-backfill.ts`); a decided
     // request stays as written. Empty for an environment-authored flow and
     // for a name no single package holds. The request's flow is read by it
-    // (`ApprovalService.requestFlow`) once two packages hold the name. Width:
+    // (`ApprovalRuns.requestFlow`) once two packages hold the name. Width:
     // the package-id class (`sys_metadata.package_id`).
     process_package: Field.text({
       label: 'Source Package',

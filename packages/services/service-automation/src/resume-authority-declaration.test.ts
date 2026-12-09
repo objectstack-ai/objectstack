@@ -194,10 +194,13 @@ describe('resumeAuthority resolution is fail-closed by omission (#5561 step two)
    * why it is pinned directly here as well as end-to-end in
    * `resume-authority-gate.test.ts`.
    */
-  const resolverOf = (engine: AutomationEngine) =>
-    (engine as unknown as {
-      resolveResumeAuthority(t: string): 'any' | 'service';
-    }).resolveResumeAuthority.bind(engine);
+  const resolverOf = (engine: AutomationEngine) => {
+    // [#38905 item 5] The resolver is the suspension module's.
+    const suspension = (engine as unknown as {
+      suspension: { resolveResumeAuthority(t: string): 'any' | 'service' };
+    }).suspension;
+    return suspension.resolveResumeAuthority.bind(suspension);
+  };
 
   it("resolves an undeclared pausing type to 'service' — the opposite of the removed default", () => {
     const engine = engineWith([]);

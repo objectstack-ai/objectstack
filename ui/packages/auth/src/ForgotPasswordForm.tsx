@@ -11,6 +11,12 @@ import { useAuth } from './useAuth.js';
 import type { AuthLinkComponentProps } from './types.js';
 import { refusalText } from './refusal-text.js';
 import {
+  fillPasswordLengthRule,
+  readPasswordLengthRule,
+  servedPasswordLengthProblem,
+  usePasswordLengthRule,
+} from './password-length-rule.js';
+import {
   AUTH_FIELD_LABEL_CLASS,
   AUTH_INPUT_CLASS,
   AUTH_LINK_CLASS,
@@ -37,6 +43,12 @@ export interface ForgotPasswordFormLabels {
   phoneLabel?: string;
   /** Phone reset — phone field placeholder (defaults to "+1 555 000 0000"). */
   phonePlaceholder?: string;
+  /**
+   * Phone reset — the header subtitle while the SMS code branch is shown, in
+   * place of the `description` prop, which states the email link (defaults to
+   * "Enter your phone number and we'll text you a verification code.").
+   */
+  phoneDescription?: string;
   /** Phone reset — code field label (defaults to "Verification code"). */
   otpCodeLabel?: string;
   /** Phone reset — code field placeholder (defaults to "6-digit code"). */
@@ -49,6 +61,24 @@ export interface ForgotPasswordFormLabels {
   newPasswordLabel?: string;
   /** Phone reset — new password placeholder (defaults to "Enter a new password"). */
   newPasswordPlaceholder?: string;
+  /**
+   * Phone reset — under the new password field when the server serves a
+   * minimum (`emailPassword.minPasswordLength`); `{min}` hole (defaults to
+   * "Use at least {min} characters."). Unserved, nothing is shown.
+   */
+  newPasswordRuleHint?: string;
+  /**
+   * Phone reset — the refusal before any request for a password shorter than
+   * the served minimum; `{min}` hole (defaults to "This password is too short.
+   * Use at least {min} characters.").
+   */
+  newPasswordTooShortError?: string;
+  /**
+   * Phone reset — the refusal before any request for a password longer than
+   * the served maximum (`emailPassword.maxPasswordLength`); `{max}` hole
+   * (defaults to "This password is too long. Use at most {max} characters.").
+   */
+  newPasswordTooLongError?: string;
   /** Phone reset — submit button (defaults to "Reset Password"). */
   resetButton?: string;
   /** Link that switches to the phone (SMS code) branch (defaults to "Reset via SMS code"). */
@@ -196,6 +226,13 @@ export function ForgotPasswordForm({
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [phoneResetDone, setPhoneResetDone] = useState(false);
   const [resetting, setResetting] = useState(false);
+  // The served password length rule, stated under the new password field and
+  // checked before the reset request. A server length refusal is read through
+  // `errorMessages` (the host's no-number sentences): the rule moved since it
+  // was read, so from then on the form states and checks no number.
+  const { rule: servedRule } = usePasswordLengthRule();
+  const [ruleStale, setRuleStale] = useState(false);
+  const lengthRule = ruleStale ? readPasswordLengthRule(null) : servedRule;
 
   useEffect(() => {
     let cancelled = false;
@@ -236,12 +273,26 @@ export function ForgotPasswordForm({
     signInText: labels.signInText ?? 'Sign in',
     phoneLabel: labels.phoneLabel ?? 'Phone number',
     phonePlaceholder: labels.phonePlaceholder ?? '+1 555 000 0000',
+    phoneDescription:
+      labels.phoneDescription ?? "Enter your phone number and we'll text you a verification code.",
     otpCodeLabel: labels.otpCodeLabel ?? 'Verification code',
     otpCodePlaceholder: labels.otpCodePlaceholder ?? '6-digit code',
     sendOtpButton: labels.sendOtpButton ?? 'Get code',
     resendOtpCountdownText: labels.resendOtpCountdownText ?? 'Resend in {seconds}s',
     newPasswordLabel: labels.newPasswordLabel ?? 'New password',
     newPasswordPlaceholder: labels.newPasswordPlaceholder ?? 'Enter a new password',
+    newPasswordRuleHint: fillPasswordLengthRule(
+      labels.newPasswordRuleHint ?? 'Use at least {min} characters.',
+      lengthRule,
+    ),
+    newPasswordTooShortError: fillPasswordLengthRule(
+      labels.newPasswordTooShortError ?? 'This password is too short. Use at least {min} characters.',
+      lengthRule,
+    ),
+    newPasswordTooLongError: fillPasswordLengthRule(
+      labels.newPasswordTooLongError ?? 'This password is too long. Use at most {max} characters.',
+      lengthRule,
+    ),
     resetButton: labels.resetButton ?? 'Reset Password',
     usePhoneResetText: labels.usePhoneResetText ?? 'Reset via SMS code',
     useEmailResetText: labels.useEmailResetText ?? 'Reset via email instead',
@@ -304,6 +355,11 @@ export function ForgotPasswordForm({
 
   const handlePhoneReset = async (e: React.FormEvent) => {
     e.preventDefault();
+    const lengthProblem = servedPasswordLengthProblem(newPassword, lengthRule);
+    if (lengthProblem) {
+      setError(lengthProblem === 'too_short' ? l.newPasswordTooShortError : l.newPasswordTooLongError);
+      return;
+    }
     setError(null);
     setResetting(true);
     try {
@@ -312,6 +368,8 @@ export function ForgotPasswordForm({
       onSuccess?.();
     } catch (err) {
       const authError = err instanceof Error ? err : new Error(String(err));
+      const { code } = authError as Error & { code?: string };
+      if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') setRuleStale(true);
       setError(refusalText(authError, errorMessages));
       onError?.(authError);
     } finally {
@@ -398,7 +456,7 @@ export function ForgotPasswordForm({
       <AuthFormHeader
         icon={hideIcon ? undefined : (icon ?? <DefaultKeyIcon />)}
         title={title}
-        description={description}
+        description={mode === 'phone' ? l.phoneDescription : description}
       />
 
       {mode === 'phone' ? (
@@ -468,8 +526,14 @@ export function ForgotPasswordForm({
             required
             autoComplete="new-password"
             disabled={resetting}
+            aria-describedby={lengthRule.served ? 'forgot-new-password-rule' : undefined}
             className={AUTH_INPUT_CLASS}
           />
+          {lengthRule.served && (
+            <p id="forgot-new-password-rule" className="text-xs text-muted-foreground">
+              {l.newPasswordRuleHint}
+            </p>
+          )}
         </div>
 
         <button

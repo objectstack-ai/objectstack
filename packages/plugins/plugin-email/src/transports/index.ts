@@ -111,7 +111,7 @@ export function retiredProviderGuidance(provider: string): string | undefined {
  */
 export function unsupportedProviderFix(provider: string): string {
   return retiredProviderGuidance(provider)
-    ?? `pick one of ${EMAIL_TRANSPORT_PROVIDERS.join(' / ')} (Settings → Mail → Provider).`;
+    ?? `pick one of ${EMAIL_TRANSPORT_PROVIDERS.join(' / ')} (Setup → Notifications → Email Channel → Provider).`;
 }
 
 /**
@@ -172,7 +172,7 @@ export function makeTransport(opts: MakeTransportOptions): IEmailTransport {
       if (!smtp?.host) {
         throw new Error(
           "makeTransport: provider='smtp' requires a host "
-          + '(OS_EMAIL_SMTP_HOST, config.email.options.host, or Settings → Mail → Host)',
+          + '(OS_EMAIL_SMTP_HOST, config.email.options.host, or Setup → Notifications → Email Channel → Host)',
         );
       }
       return new SmtpTransport({

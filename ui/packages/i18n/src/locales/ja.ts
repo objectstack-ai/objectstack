@@ -393,6 +393,20 @@ const ja = {
         linkRemove: "削除",
         clearFormatting: "書式をクリア",
         sourceNotice: "このテキストにはエディターで表示できない書式が含まれているため、HTML として開きます。保存しても何も削除されません。",
+        mode: "編集モード",
+        modeVisual: "ビジュアル",
+        modeSource: "ソース",
+        markdownSourceNotice: "このコンテンツにはビジュアルエディターで保持できない書式が含まれているため、ソースモードで開きました。",
+        imageDropped: "ここではまだ画像に対応していないため、貼り付けた画像は除外されました。",
+        forceVisualTitle: "ビジュアルエディターで開きますか？",
+        forceVisualBody: "ビジュアルエディターではこの書式の一部を保持できません。そこで最初に編集すると書式が書き換えられ、保持できない部分は削除されます。",
+        forceVisualCancel: "ソースのままにする",
+        forceVisualConfirm: "ビジュアルで開く",
+        sectionHeading: "セクション見出し",
+        subsectionHeading: "サブセクション見出し",
+        codeBlock: "コードブロック",
+        table: "表を挿入",
+        horizontalRule: "区切り線",
       },
     },
     options: {
@@ -1893,6 +1907,7 @@ const ja = {
     showEmptyFields_other: "{{count}} 件の空フィールドを表示",
     hideEmptyFields: "空フィールドを非表示",
     noValue: "値なし",
+    longTextTabAdd: '{{field}}を追加',
     unresolvedReference: "未解決の参照: {{value}} はユーザーとして解決されませんでした",
     unresolvedLookupReference: "未解決の参照: {{value}} はこの画面でレコードとして解決されませんでした",
     restrictedLookupReference: "制限付きレコード",
@@ -2346,6 +2361,12 @@ const ja = {
       positionsHint: "役職：役職のマシン名の列をマッピングできます（複数は「;」で区切ります）。各役職は Setup と同じルールで割り当てられます。存在しない役職や割り当て権限のない役職はその行にエラーとして表示され、ユーザーは作成されます。",
       managerHint: "上司：各ユーザーの上司を示す列をマッピングできます（メールアドレス、電話番号ログインが有効な場合は電話番号）。上司はすべての行の取り込み後に関連付けられるため、ファイルの後方にいる上司も有効です。見つからない、または関連付けできない上司はその行にエラーとして表示され、ユーザーは作成されます。",
       passwordsDownload: "CSV をダウンロード",
+      deliveryTitle: "作成した各ユーザーのサインイン方法",
+      delivery: {
+        email: "メール招待",
+        sms: "SMS 招待",
+        temporary: "ワンタイムパスワード",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3299,6 +3320,14 @@ const ja = {
         terms: "利用規約",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "{{min}}文字以上で入力してください。",
+      tooShort: "パスワードが短すぎます。{{min}}文字以上にしてください。",
+      tooLong: "パスワードが長すぎます。{{max}}文字以下にしてください。",
+    },
     register: {
       title: "アカウントを作成",
       description: "情報を入力して始めましょう",
@@ -3310,11 +3339,11 @@ const ja = {
       emailLabel: "メールアドレス",
       emailPlaceholder: "name@example.com",
       passwordLabel: "パスワード",
-      passwordPlaceholder: "パスワードを作成（8文字以上）",
+      passwordPlaceholder: "パスワードを作成（{min}文字以上）",
       confirmPasswordLabel: "パスワード確認",
       confirmPasswordPlaceholder: "パスワードを再入力",
       passwordMismatchError: "パスワードが一致しません",
-      passwordTooShortError: "パスワードは8文字以上必要です",
+      passwordTooShortError: "パスワードは{min}文字以上必要です",
       nameRequiredError: '名前を入力してください',
       emailRequiredError: 'メールアドレスを入力してください',
       emailInvalidError: 'name@example.com のようなメールアドレスを入力してください',
@@ -3372,6 +3401,7 @@ const ja = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "電話番号",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "電話番号を入力してください。SMS で確認コードをお送りします。",
       otpCodeLabel: "確認コード",
       otpCodePlaceholder: "6 桁のコード",
       sendOtpButton: "コードを取得",
@@ -4139,6 +4169,7 @@ const ja = {
       relativeMinutesAgo: "{{count}}分前",
       relativeHoursAgo: "{{count}}時間前",
       relativeDaysAgo: "{{count}}日前",
+      changeJoiner: "、",
       viewAll: "すべての活動を表示",
     },
     metadata: {
@@ -6137,6 +6168,23 @@ const ja = {
     notFound: "「{{name}}」はこの一覧にありません。",
     retry: "再試行",
     refresh: "更新",
+    holders: {
+      title: "役職の保持者",
+      add: "保持者を追加",
+      remove: "削除",
+      empty: "この役職の保持者はまだいません。",
+      pickTitle: "この役職を割り当てる組織メンバーを選択してください（すでにこの役職を保持している人は表示されません）",
+      nameColumn: "名前",
+      emailColumn: "メールアドレス",
+      noMembers: "この組織には割り当てられるメンバーがまだいません。",
+      allMembersHold: "この組織のメンバーは全員すでにこの役職を保持しています。",
+      membersFailed: "この組織のメンバーを読み込めませんでした。",
+      removeTitle: "{{name}} をこの役職から削除しますか？",
+      removeBody: "{{name}} はこの役職を保持しなくなり、この役職が付与する権限セットも受け取らなくなります。後で再び追加できます。",
+      addFailed: "割り当てに失敗しました。もう一度お試しください。",
+      removeFailed: "削除に失敗しました。もう一度お試しください。",
+      loadFailed: "この役職の保持者を読み込めませんでした。",
+    },
   },
   element: {
     number: {

@@ -38,7 +38,7 @@
  * request opened since carries it already. Once two packages hold the name,
  * the revise-edge check, the resubmit window, the progress strip and the
  * step's queue package read the request's flow by it, else by its run
- * (`ApprovalService.requestFlow`). No key changes.
+ * (`ApprovalRuns.requestFlow`). No key changes.
  *
  * ## Re-runnable
  *

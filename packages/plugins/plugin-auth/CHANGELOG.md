@@ -1,5 +1,143 @@
 # Changelog
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 4251444: fix(plugin-auth): a development boot accepts a web OAuth client's plain-http loopback redirect again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Since the `@better-auth/oauth-provider` 1.7.29 upgrade the OAuth provider refused every `http:` redirect for a `web` client, loopback included, so platform SSO into a local `*.localhost` environment could no longer complete. On a development boot (`NODE_ENV=development`, which `os serve --dev` and `objectstack dev` set) the provider now accepts an `http:` redirect whose host is `localhost`, `*.localhost`, `127.0.0.0/8` or `[::1]`. Every other boot, production included, and every other host keep the provider's refusal unchanged.
+- 860fa47: feat(auth): a host can say what a new account gets, served as `features.signUpOffer` on `/auth/config` and drawn on the register page
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Who sees it: a host that sets the new option, such as the cloud control plane, and the visitors of its register page. Every other deployment serves the same `/auth/config` and draws the same register page as before.
+  
+  - **Spec.** `AuthFeaturesConfigSchema` declares an optional `signUpOffer`: `{ title, lines }` (`SignUpOfferTextSchema`, exported with the `SignUpOfferText` and `SignUpOfferTextParsed` types), a non-blank title and one to three non-blank lines, each at most 40 characters, already resolved by the host in the request language: sized for one line of small text, so the offer never pushes the form down. It is a value, not a flag: it joins `PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS`, so `requiresFeature` does not accept it.
+  - **plugin-auth.** The new host option `AuthManagerOptions.signUpOffer(request: { acceptLanguage })` is called per request with that request's `accept-language` header, and its answer is served as `features.signUpOffer` exactly as given. Unset, or answering `undefined`, serves no key. The answer is checked against the schema first: an answer that fails it, an option that throws, or one that answers a promise serves no key and is reported once at `error` naming `AuthManagerOptions.signUpOffer` and the first issue; the rest of `/auth/config` is never failed by it. Same rules as `AuthManagerOptions.organizationEditions`.
+  - **@object-ui/auth.** `AuthPublicConfig['features']` carries `signUpOffer?: SignUpOfferText`.
+  - **@object-ui/auth.** `RegisterForm` takes an optional `intro` block, drawn right under the header's description and above the fields. Unset, nothing is drawn there.
+  - **Console.** The register page passes the served `features.signUpOffer` as that block, for an ordinary sign-up only: one line of small text under the description, the title first in medium weight and the items after it separated by a middle dot, as the host worded them. An invitation sign-up and the deployment's first owner see no offer. No offer served, the page is unchanged.
+- 5c80f89: feat(plugin-auth): a platform administrator can admit the person a pending invitation names — `POST /api/v1/auth/organization/admit-invitation` and the invitation row action 「直接加入组织」 (Add to Organization Directly)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On a deployment that sends no mail, a person who registers from an invitation link cannot verify their address, so they cannot accept the invitation and it stays pending. A platform administrator can now let them in from the invitation: `POST /api/v1/auth/organization/admit-invitation` with `{ invitationId }` adds the account that uses the invitation's address to the invitation's organization, with the invitation's role and team, through better-auth's own `addMember`, and marks the invitation `accepted`. The business-unit placement the invitation carries and the host's `onInvitationAccepted` callback run exactly as they do when the invitee accepts, through the same accept hook. The address stays unverified and no session is changed: the person reaches the organization the next time they sign in.
+  
+  The door sits behind the same platform-administrator gate as `organization/add-member`, and both writes are recorded as the administrator's. It refuses, writing nothing: on a cloud-managed environment (409 `RESOURCE_CONFLICT`, as `accept-invitation` there); an invitation that is not pending or has expired (409 `RESOURCE_CONFLICT`), or names more than one team (409 `RESOURCE_CONFLICT`); an unknown invitation (404 `RECORD_NOT_FOUND`); an address no account uses yet (404 `RESOURCE_NOT_FOUND` — create the user instead). better-auth's own refusals from `addMember` are answered with their code and status; for a person who is already a member (`USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION`) the message says to cancel the invitation instead.
+  
+  The invitations list and the invitation record page now carry the row action `admit_invitation` on `sys_invitation` (label "Add to Organization Directly", zh-CN 「直接加入组织」), which calls the door with the row's id. It is offered to a platform administrator only, on a pending invitation that has not expired, while the organization feature is on and the environment is not cloud-managed — the rows "Copy Invitation Link" is offered on, gated like "Add Member" rather than by membership grade, because the door answers 403 to anyone who is not a platform administrator. It asks for confirmation first (the confirmation names the address and asks the administrator to make sure the account is the person they invited), and on success says which address was added. Label, confirmation and success message are translated in every bundled locale; the door's refusal messages stay English, as every plugin-auth door's.
+  
+  `@objectstack/spec` books the new action in `PUBLIC_AUTH_FEATURES` under `organization` and `cloudManaged`, beside "Copy Invitation Link"; no schema, type or export changes.
+- 58c5982: fix(plugin-auth)!: a user import on a deployment that does not deliver mail hands out one-time passwords
+  
+  Clause-②: yes (narrowing) — narrowing: on a deployment whose email service does not deliver, `POST /admin/import-users` with `passwordPolicy: 'invite'` refuses its email rows `EMAIL_SERVICE_REQUIRED` (the whole request `400` when SMS delivery is not set up either) where it answered `200` and created accounts nobody could sign in to; widening: `@objectstack/plugin-auth` (published) `AuthManager` gains the public method `isEmailDeliveryLive()`, and `@object-ui/i18n` (published) packs gain the four keys below.
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed or renamed, and nothing stored is rewritten: what moved is the runtime answer of one REST door on a deployment that does not deliver mail. A caller that relied on `invite` there switches to `auto` or `temporary`, or configures a mail transport that delivers (a custom service implements `isConfigured()`); that fix is in the refusal's message. -->
+  
+  **BREAKING**: FROM — on a deployment whose wired email service does not report live delivery (the default boot's logging transport; any service whose `isConfigured()` answers false or throws; and any custom service that has no `isConfigured` member, which the `IEmailService` contract allows, even if it does deliver), `POST /api/v1/auth/admin/import-users` with `passwordPolicy: 'invite'` answered `200` and reported email rows as invited (where the transport only logs, nothing was sent and no one could sign in). TO — with no SMS delivery set up either, the same request is refused up front with `400 EMAIL_SERVICE_REQUIRED`, before any row is written; with SMS delivery set up, each email row fails per row with `EMAIL_SERVICE_REQUIRED` and phone-only rows still go by SMS. Fix: use `passwordPolicy: 'auto'` (email rows get a one-time password shown once) or `'temporary'`, or configure a mail transport that delivers; a custom email service implements `isConfigured()`. It ships `patch` because no metadata an author writes changes (`Metadata-protocol: none`). A deployment whose email service reports `isConfigured() === true` is unchanged; a custom service that delivers but has no `isConfigured` member loses `invite` and gets one-time passwords under `auto` until it implements `isConfigured()` (returning `true` when it can send).
+  
+  - `POST /admin/import-users` now judges whether a row can be reached by email by live delivery, the same answer sign-up, the served `emailDelivery` feature and the invitation outcome already use: the wired email service's own `isConfigured()`. Before, it asked only whether an email service object was wired, which is true on every default boot whose transport logs instead of sending. So under the `auto` policy a row with an email address was reported as invited by email and given no password, and nobody could sign in. It now gets a one-time password, shown once on the result screen. Under `invite`, the import is refused with `400 EMAIL_SERVICE_REQUIRED` where mail is not delivered (phone-only rows still go by SMS where SMS delivery is set up).
+  - `AuthManager.isEmailDeliveryLive()` is now public, so the import door is wired to it.
+  - The import wizard's result step lists, per created user, how that person signs in: email invitation, SMS invitation or one-time password, read from each row's `delivery`. New `@object-ui/i18n` keys, in every pack: `console.identityImport.deliveryTitle`, `console.identityImport.delivery.email`, `console.identityImport.delivery.sms`, `console.identityImport.delivery.temporary`.
+- 92fef93: feat(auth): `/auth/config` serves the password length rule, and the console password forms state and check it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: anyone creating, setting, resetting or changing a password in the console on a deployment that changes `auth.password_min_length` or `auth.password_max_length`.
+  
+  - **Served.** `GET /auth/config` now carries `emailPassword.minPasswordLength` and `emailPassword.maxPasswordLength`: the length range the sign-up, reset, set-password and change-password doors enforce (the two settings, otherwise the library defaults of 8 and 128). Both keys are new and optional on `EmailPasswordConfigPublicSchema`; a host that predates them serves neither.
+  - **Stated before submit.** With a served minimum, the reset, set-password, first-run setup and profile password forms show 「Use at least N characters.」 under the new-password field, and the sign-up form's placeholder names N. A deployment that raises the minimum to 12 shows 12, not 8.
+  - **Checked before submit.** A password shorter than the served minimum, or longer than the served maximum, is refused on the form with a sentence that names the bound, before any request. The server's own length refusal names no number: the form has already refused anything outside the rule it read, so the server refuses only when its rule changed after the page read it, and the page's number would be the old one.
+  - **No rule served.** A server that serves neither key keeps today's forms: the minimum of 8, no line under the field, no client-side maximum, and the server's refusal names no number.
+  - **For hosts of `RegisterForm`.** `passwordPlaceholder` and `passwordTooShortError` may carry a `{min}` hole (and `passwordTooLongError`, a new label, a `{max}` hole), filled with the served bound the way `socialButton` fills `{provider}`. The shipped packs' two sign-up labels now carry `{min}`. New `@object-ui/auth` exports: `readPasswordLengthRule`, `usePasswordLengthRule`, `passwordLengthProblem`, `servedPasswordLengthProblem`, `fillPasswordLengthRule`, `DEFAULT_MIN_PASSWORD_LENGTH`, `PasswordLengthRule`. `passwordDoorRefusalMessages` takes the rule as an optional second argument, for the check before submit; a server refusal is read without it.
+- 24810d7: fix(plugin-auth): an invitation shows whether its email was sent, and the invite toast no longer claims it was
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  With a mail transport configured, an invitation whose email then failed to send still toasted "Invitation sent to …" and showed nothing wrong, so the invitee never heard and nobody knew.
+  
+  - `sys_invitation` gains two read-only fields, `delivery_status` (Sending, Sent, Failed, or Not sent when mail is not configured) and `delivery_error` (the mail server's reason). plugin-auth keeps them in step with the invitation mail's `sys_email` row on every write of that row, inline or by the queue worker, so a send that fails later shows too; only the newest mail of an invitation speaks for it, so a resend that succeeds clears an earlier failure.
+  - The Pending list shows the delivery state (a column on a wide screen, the card subtitle on a phone, through `highlightFields`), and Resend Invitation is offered on the invitation's record page beside Copy Invite Link.
+  - The `sent` copy of the four `invite_user` actions and of `resend_invitation` no longer says the email was sent: "Invitation created for … The email is being sent; its delivery status shows on the invitation." (resend: "Invitation renewed for …"), translated in every bundled locale. The `outcome` member invite-member answers is unchanged.
+- bc3a0ac: fix(email): mail errors, log hints and help name the live mail settings page, Setup → Notifications → Email Channel
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The mail settings page left the retired settings hub for the Notifications group, but the text that sends an administrator there still said "Settings → Mail". Each place now names `Setup → Notifications → Email Channel`, with the field the fix needs as the page labels it:
+  
+  - `@objectstack/plugin-email`: the boot and settings-reload log lines for a missing SMTP host (`→ Host`) or API key (`→ API key`), the unsupported-provider fix (`→ Provider`), the sender-address fix (`→ From email`), the outbox drain and boot-sweep failure lines and the queue-delivery warning (`→ "Durable queue delivery"`), and the `SmtpTransport` and `makeTransport` host refusals. The log line for a failed settings-namespace listing names `Setup → Company Settings → Branding`.
+  - `@objectstack/plugin-auth`: the refusal of a verification-email resend on a deployment with no mail delivery.
+  - `@objectstack/service-settings`: the "Send test email" refusal of a stored provider this server cannot deliver through.
+  - `@objectstack/core`: the caller-mail bound's refusal of a caller-chosen `from` on a deployment with no configured sender (`→ From email`). Message text only: the bound's check is unchanged.
+  - `@objectstack/spec`: the doc comments of `IEmailService` (the configured sender) and `EmailServiceConfigSchema.queueDelivery`. Nothing an author writes, and no generated artifact, changes.
+  
+  The environment-variables page names the same mail path, and its Branding and AI Model Service references now carry their groups. Only the wording changes: no message's code, status or trigger moves.
+- 72e54d5: fix(plugin-auth)!: a host's refusal of a session is honoured under every setting, and the revocation the operator's reset, an administrator's forced reset and the development seed retirement run ends every session that acts for the account
+  
+  Clause-②: no (narrowing: a host refusal now refuses; more sessions end on reset)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) plugin-auth's composition of a host's databaseHooks session.create.before honours a host result of false under both settings of autoActiveOrganization, and the revocation an operator's or an administrator's password reset runs reaches every live session that acts for the account. No spec key, authorable spelling, package export, type or stored shape is added, removed or renamed, and no stored row or column is converted, so objectstack migrate meta has nothing to rewrite. What narrows is runtime behaviour: a session a host hook refuses is not created, and a reset ends every session that acts for the account. The other categories are closed on facts: the package publishes (not unpublished); no ADR-0087 id covers these hooks (not already-registered or registered); and the change is runtime behaviour behind unchanged exports and types (not runtime-interface-only, type-surface-only, runtime-export-retired or runtime-member-retyped). -->
+  
+  **BREAKING** for a host whose `databaseHooks.session.create.before` returns `false`: that session is refused under every setting of `autoActiveOrganization`. It ships as `patch`: this is not a metadata-protocol change (`Metadata-protocol: none`).
+  
+  - **A host refusal is honoured.** A host hook that answers `false` for a session creation refuses that session under either setting of `autoActiveOrganization`.
+  - **A reset ends every session that acts for the account.** The operator's reset (`os user set-password`), an administrator's forced reset with revocation, and the retirement of development seed credentials end the account's own sessions and every session it opened acting as another account, and they reach every live session however many session rows the account holds and whatever rows other writers remove while it is read. The counts they report include those sessions.
+  - **Unchanged:** a host hook that returns data, candidates or nothing; the sessions of any other account; API keys, linked sign-in accounts, authorized apps, registered applications and SCIM credentials, which a reset ends as before.
+- 9d58002: Clause-②: no
+  Metadata-protocol: none
+  
+  An invitation whose email is refused before the mail log records it (the `auth.invitation` template missing, or a required template variable missing) now reads Failed on the invitation, with the refusal's reason in `delivery_error`. Before, `delivery_status` stayed empty forever while the invite toast pointed at it. A send that did write its `sys_email` row keeps being projected from that row, and a newer mail's state is never written over. `delivery_status` and `delivery_error` are now declared on the managed extension-field register, so the better-auth collision check covers them; neither becomes generically editable.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [73bb48c]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/service-messaging@19.0.0-next.7
+  - @objectstack/rest@19.0.0-next.7
+  - @objectstack/platform-objects@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/plugin-hono-server@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

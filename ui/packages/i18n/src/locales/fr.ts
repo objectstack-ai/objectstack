@@ -397,6 +397,20 @@ const fr = {
         linkRemove: "Supprimer",
         clearFormatting: "Effacer la mise en forme",
         sourceNotice: "Ce texte contient une mise en forme que l’éditeur ne peut pas afficher : il s’ouvre donc en HTML. Rien n’est supprimé à l’enregistrement.",
+        mode: "Mode d’édition",
+        modeVisual: "Visuel",
+        modeSource: "Source",
+        markdownSourceNotice: "Ce contenu comporte une mise en forme que l’éditeur visuel ne peut pas conserver : il s’est donc ouvert en mode source.",
+        imageDropped: "Les images ne sont pas encore prises en charge ici : l’image collée a donc été écartée.",
+        forceVisualTitle: "Ouvrir dans l’éditeur visuel ?",
+        forceVisualBody: "L’éditeur visuel ne peut pas conserver une partie de cette mise en forme. Votre première modification la réécrit, et ce qu’il ne peut pas conserver est supprimé.",
+        forceVisualCancel: "Garder la source",
+        forceVisualConfirm: "Ouvrir en visuel",
+        sectionHeading: "Titre de section",
+        subsectionHeading: "Titre de sous-section",
+        codeBlock: "Bloc de code",
+        table: "Insérer un tableau",
+        horizontalRule: "Séparateur",
       },
     },
     options: {
@@ -1948,6 +1962,7 @@ const fr = {
     showEmptyFields_other: "Afficher {{count}} champs vides",
     hideEmptyFields: "Masquer les champs vides",
     noValue: "Aucune valeur",
+    longTextTabAdd: 'Ajouter {{field}}',
     unresolvedReference: "Référence non résolue : {{value}} n'a pas été résolue en utilisateur",
     unresolvedLookupReference: "Référence non résolue : {{value}} n'a pas été résolue en enregistrement sur cet écran",
     restrictedLookupReference: "Enregistrement restreint",
@@ -2406,6 +2421,12 @@ const fr = {
       positionsHint: "Postes : associez une colonne de noms machine de postes, plusieurs séparés par « ; ». Chacun est attribué comme dans Setup ; un nom inexistant, ou que vous ne pouvez pas attribuer, est signalé sur sa ligne, et l’utilisateur est tout de même créé.",
       managerHint: "Responsable : associez une colonne indiquant le responsable de chaque utilisateur, par adresse e-mail (ou numéro de téléphone si la connexion par téléphone est active). Les responsables sont liés une fois toutes les lignes importées, donc un responsable plus bas dans le fichier compte ; un responsable introuvable, ou qui ne peut pas être lié, est signalé sur sa ligne, et l’utilisateur est tout de même créé.",
       passwordsDownload: "Télécharger le CSV",
+      deliveryTitle: "Comment chaque utilisateur créé se connecte",
+      delivery: {
+        email: "Invitation par e-mail",
+        sms: "Invitation par SMS",
+        temporary: "Mot de passe à usage unique",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3373,6 +3394,14 @@ const fr = {
         terms: "Conditions",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "Utilisez au moins {{min}} caractères.",
+      tooShort: "Ce mot de passe est trop court. Utilisez au moins {{min}} caractères.",
+      tooLong: "Ce mot de passe est trop long. Utilisez au plus {{max}} caractères.",
+    },
     register: {
       title: "Créer un compte",
       description: "Entrez vos informations pour commencer",
@@ -3384,11 +3413,11 @@ const fr = {
       emailLabel: "E-mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Mot de passe",
-      passwordPlaceholder: "Créer un mot de passe (min. 8 caractères)",
+      passwordPlaceholder: "Créer un mot de passe (min. {min} caractères)",
       confirmPasswordLabel: "Confirmer le mot de passe",
       confirmPasswordPlaceholder: "Confirmez votre mot de passe",
       passwordMismatchError: "Les mots de passe ne correspondent pas",
-      passwordTooShortError: "Le mot de passe doit contenir au moins 8 caractères",
+      passwordTooShortError: "Le mot de passe doit contenir au moins {min} caractères",
       nameRequiredError: 'Saisissez votre nom',
       emailRequiredError: 'Saisissez votre adresse e-mail',
       emailInvalidError: 'Saisissez une adresse e-mail comme nom@exemple.com',
@@ -3446,6 +3475,7 @@ const fr = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "Numéro de téléphone",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "Entrez votre numéro de téléphone et nous vous enverrons un code de vérification par SMS.",
       otpCodeLabel: "Code de vérification",
       otpCodePlaceholder: "Code à 6 chiffres",
       sendOtpButton: "Obtenir un code",
@@ -4222,6 +4252,7 @@ const fr = {
       relativeMinutesAgo: "il y a {{count}}m",
       relativeHoursAgo: "il y a {{count}}h",
       relativeDaysAgo: "il y a {{count}}j",
+      changeJoiner: " ; ",
       viewAll: "Voir toute l'activité",
     },
     metadata: {
@@ -6295,6 +6326,23 @@ const fr = {
     notFound: "« {{name}} » ne figure pas dans cette liste.",
     retry: "Réessayer",
     refresh: "Actualiser",
+    holders: {
+      title: "Titulaires du poste",
+      add: "Ajouter un titulaire",
+      remove: "Retirer",
+      empty: "Personne n’occupe encore ce poste.",
+      pickTitle: "Sélectionnez les membres de l’organisation à qui attribuer ce poste (les personnes qui l’occupent déjà ne sont pas listées)",
+      nameColumn: "Nom",
+      emailColumn: "E-mail",
+      noMembers: "Cette organisation n’a encore aucun membre à qui l’attribuer.",
+      allMembersHold: "Tous les membres de cette organisation occupent déjà ce poste.",
+      membersFailed: "Impossible de lire les membres de cette organisation.",
+      removeTitle: "Retirer {{name}} de ce poste ?",
+      removeBody: "{{name}} n’occupera plus ce poste et ne recevra plus les ensembles d’autorisations qu’il accorde. Vous pourrez l’ajouter de nouveau plus tard.",
+      addFailed: "L’attribution a échoué. Veuillez réessayer.",
+      removeFailed: "Le retrait a échoué. Veuillez réessayer.",
+      loadFailed: "Impossible de lire les titulaires de ce poste.",
+    },
   },
   element: {
     number: {

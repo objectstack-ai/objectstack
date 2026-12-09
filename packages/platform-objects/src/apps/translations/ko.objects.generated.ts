@@ -158,7 +158,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "이메일 주소로 사용자를 초대합니다. 초대를 수락하면 선택한 역할로 이 조직에 참여합니다.",
         successMessage: "{{ result.email }}에게 초대를 보냄",
         outcomeMessages: {
-          sent: "{{ result.email }}에게 초대를 보냄",
+          sent: "{{ result.email }}에 대한 초대를 만들었습니다. 이메일을 보내는 중이며, 발송 결과는 초대 레코드에서 확인할 수 있습니다.",
           link_only: "{{ result.email }}에 대한 초대를 만들었습니다. 이 서버에는 메일이 구성되어 있지 않아 이메일은 발송되지 않았습니다. 초대를 수락하려면 인증된 이메일 주소가 필요합니다. 메일이 없으면 소셜 또는 SSO 로그인으로 주소가 인증되는 초대 대상자만 수락할 수 있습니다. 그 밖의 사람은 플랫폼 관리자가 계정을 만들어야 합니다."
         },
         notices: {
@@ -732,7 +732,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "이메일 주소로 사용자를 초대합니다. 초대를 수락하면 선택한 역할로 이 조직에 참여합니다.",
         successMessage: "{{ result.email }}에게 초대를 보냄",
         outcomeMessages: {
-          sent: "{{ result.email }}에게 초대를 보냄",
+          sent: "{{ result.email }}에 대한 초대를 만들었습니다. 이메일을 보내는 중이며, 발송 결과는 초대 레코드에서 확인할 수 있습니다.",
           link_only: "{{ result.email }}에 대한 초대를 만들었습니다. 이 서버에는 메일이 구성되어 있지 않아 이메일은 발송되지 않았습니다. 초대를 수락하려면 인증된 이메일 주소가 필요합니다. 메일이 없으면 소셜 또는 SSO 로그인으로 주소가 인증되는 초대 대상자만 수락할 수 있습니다. 그 밖의 사람은 플랫폼 관리자가 계정을 만들어야 합니다."
         },
         notices: {
@@ -844,7 +844,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "이메일 주소로 사용자를 초대합니다. 초대를 수락하면 선택한 역할로 이 조직에 참여합니다.",
         successMessage: "{{ result.email }}에게 초대를 보냄",
         outcomeMessages: {
-          sent: "{{ result.email }}에게 초대를 보냄",
+          sent: "{{ result.email }}에 대한 초대를 만들었습니다. 이메일을 보내는 중이며, 발송 결과는 초대 레코드에서 확인할 수 있습니다.",
           link_only: "{{ result.email }}에 대한 초대를 만들었습니다. 이 서버에는 메일이 구성되어 있지 않아 이메일은 발송되지 않았습니다. 초대를 수락하려면 인증된 이메일 주소가 필요합니다. 메일이 없으면 소셜 또는 SSO 로그인으로 주소가 인증되는 초대 대상자만 수락할 수 있습니다. 그 밖의 사람은 플랫폼 관리자가 계정을 만들어야 합니다."
         },
         notices: {
@@ -957,6 +957,20 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "팀",
         help: "수락 시 배정할 팀(선택 사항)"
       },
+      delivery_status: {
+        label: "이메일 발송 상태",
+        help: "초대 이메일의 발송 상태입니다. 메일 서버가 응답할 때까지는 '발송 중', 이후 '발송됨' 또는 '발송 실패'로 표시됩니다. 발송에 실패하면 초대를 다시 보내거나 초대 링크를 복사해 다른 방법으로 공유하세요.",
+        options: {
+          sending: "발송 중",
+          sent: "발송됨",
+          failed: "발송 실패",
+          not_sent: "발송 안 됨(메일 미구성)"
+        }
+      },
+      delivery_error: {
+        label: "발송 실패 사유",
+        help: "메일 서버가 알려 준 초대 이메일 발송 실패 사유입니다. '이메일 발송 상태'가 '발송 실패'일 때만 값이 있습니다."
+      },
       business_unit_id: {
         label: "배치 사업부",
         help: "수락 시 초대받은 사람이 배치되는 사업부입니다. 발급자에게 위임된 하위 트리 안에 있어야 합니다."
@@ -1002,7 +1016,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "이메일 주소로 사용자를 초대합니다. 초대를 수락하면 선택한 역할로 이 조직에 참여합니다.",
         successMessage: "{{ result.email }}에게 초대를 보냄",
         outcomeMessages: {
-          sent: "{{ result.email }}에게 초대를 보냄",
+          sent: "{{ result.email }}에 대한 초대를 만들었습니다. 이메일을 보내는 중이며, 발송 결과는 초대 레코드에서 확인할 수 있습니다.",
           link_only: "{{ result.email }}에 대한 초대를 만들었습니다. 이 서버에는 메일이 구성되어 있지 않아 이메일은 발송되지 않았습니다. 초대를 수락하려면 인증된 이메일 주소가 필요합니다. 메일이 없으면 소셜 또는 SSO 로그인으로 주소가 인증되는 초대 대상자만 수락할 수 있습니다. 그 밖의 사람은 플랫폼 관리자가 계정을 만들어야 합니다."
         },
         notices: {
@@ -1035,7 +1049,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "{{ record.email }}에게 초대를 다시 보내시겠습니까? 만료일이 처음부터 다시 시작되며, 이미 만료된 초대는 새 초대로 대체됩니다.",
         successMessage: "초대를 다시 보냄",
         outcomeMessages: {
-          sent: "{{ result.email }}에게 초대를 다시 보냄",
+          sent: "{{ result.email }}에 대한 초대를 갱신했습니다. 이메일을 보내는 중이며, 발송 결과는 초대 레코드에서 확인할 수 있습니다.",
           link_only: "{{ result.email }}에 대한 초대를 갱신했습니다. 이 서버에는 메일이 구성되어 있지 않아 이메일은 발송되지 않았습니다. 초대를 수락하려면 인증된 이메일 주소가 필요합니다. 메일이 없으면 소셜 또는 SSO 로그인으로 주소가 인증되는 초대 대상자만 수락할 수 있습니다. 그 밖의 사람은 플랫폼 관리자가 계정을 만들어야 합니다."
         },
         notices: {
@@ -1055,6 +1069,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "초대 링크"
           }
         }
+      },
+      admit_invitation: {
+        label: "조직에 바로 추가",
+        confirmText: "이 주소({{ record.email }})로 이미 가입한 사람에게 사용합니다. 먼저 이 계정을 가입한 사람이 초대한 사람인지 확인하세요. 확인하면 상대방은 초대의 역할로 이 조직에 참여하고, 초대는 수락됨으로 표시됩니다. 참여해도 상대방 주소의 확인 상태는 바뀌지 않으며, 다시 로그인하면 조직에 들어올 수 있습니다. 이 주소로 가입한 계정이 아직 없다면 '사용자 만들기'를 사용하세요.",
+        successMessage: "{{ result.email }}을(를) 조직에 추가했습니다. 다시 로그인하면 조직에 들어올 수 있습니다."
       },
       accept_invitation: {
         label: "초대 수락",

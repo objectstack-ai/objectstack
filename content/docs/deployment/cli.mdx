@@ -216,8 +216,10 @@ pre-releases (`18.0.0-next.*`) created, until the [ownership ceremony](#os-migra
 has run on it. `os dev` runs that ceremony for you when the database is a local
 SQLite file:
 
-1. It copies the database file and its `telemetry` sibling (each with its
-   `-wal` / `-shm`) into `<data dir>/backups/organization-ownership-<timestamp>/`.
+1. It copies the database file and, when one exists, its `telemetry` file (the
+   one `OS_TELEMETRY_DB` names, or a `<db>.telemetry.<ext>` an earlier release
+   left beside it), each with its `-wal` / `-shm`, into
+   `<data dir>/backups/organization-ownership-<timestamp>/`.
 2. It runs `os migrate organization-ownership --dev` (the plan), then applies
    that plan. The plan, the apply report and the ceremony's log are kept
    beside the copy.
@@ -279,12 +281,19 @@ after the run ends. Declare an absolute path (or one derived from `OS_HOME`)
 when you want a datasource to follow `--fresh`.
 </Callout>
 
-With a file-backed SQLite database, dev also provisions a sibling
-`<db>.telemetry.<ext>` file registered as the `telemetry` datasource —
-lifecycle-classed system data (activity streams, job runs, notifications,
-audit) lands there instead of the business DB (ADR-0057). Opt out with
-`OS_TELEMETRY_DB=0`, or point it elsewhere (any mode, including `serve`)
-with `OS_TELEMETRY_DB=<path>`.
+Audit, activity streams, job runs and notifications (the lifecycle-classed
+system data, ADR-0057) live in the project database, under `os dev` as under
+`os serve` and `os start`: a project moved from one command to the other keeps
+reading them. To keep them in a separate SQLite file instead, set
+`OS_TELEMETRY_DB=<path>` (any mode); that file is registered as the `telemetry`
+datasource. `OS_TELEMETRY_DB=0` says never.
+
+Earlier releases gave `os dev` a `<db>.telemetry.<ext>` file by default. A boot
+with no `OS_TELEMETRY_DB` that finds that file beside a SQLite database copies
+its rows into the database once, says so in the boot log, and stops reading the
+file. The file is left on disk: delete it when you no longer need it. If the
+copy cannot complete, the boot stops and names the file;
+`OS_TELEMETRY_DB=<that file>` keeps using it as it is.
 
 ##### Waiting for the boot from a parent process
 
@@ -446,7 +455,8 @@ platform reclaims space incrementally (`auto_vacuum=INCREMENTAL`), but that
 setting only takes effect on a fresh database — files created before it
 stay pinned at their high-water mark until one full `VACUUM` rebuilds them.
 Non-destructive: every row survives; free pages return to the OS. Cleans
-the telemetry sibling too when one exists.
+the telemetry file too when one exists: the one `OS_TELEMETRY_DB` names, or a
+`<db>.telemetry.<ext>` an earlier release left beside the database.
 
 ```bash
 os db clean                                      # default: the per-project dev DB
@@ -947,7 +957,7 @@ os compile --json                    # JSON output for CI pipelines
   → Normalizing stack definition...
   → Lowering inline handlers...
   → Validating protocol compliance...
-  → Running author-time rules (91)...
+  → Running author-time rules (92)...
   → Checking that every required capability has a provider installable in this edition...
   → Collecting package docs (ADR-0046)... 0 collected
   → Writing artifact...
@@ -1180,8 +1190,7 @@ Under `--json` the same answer is `database` plus `databaseSource`, whose `kind`
 
 The deployment's datasources are the serving boot's too. Where `os serve` keeps
 lifecycle-classed system data (audit, telemetry and event objects) in the `telemetry`
-sibling database — a development boot (`--dev`, or `NODE_ENV=development`) on a
-file-backed SQLite database, or any boot with `OS_TELEMETRY_DB=<path>` — `plan` and
+sibling database — any boot with `OS_TELEMETRY_DB=<path>` — `plan` and
 `apply` open that sibling too, and plan and apply those objects in it, never in the
 primary:
 
@@ -1191,9 +1200,8 @@ primary:
 ```
 
 Under `--json` that is `telemetryDatabase`, present only when a sibling is planned.
-Run the migration with the `NODE_ENV` the deployment is served with: a plan run
-without `NODE_ENV=development` describes a production `os serve`, which keeps those
-objects in the primary unless `OS_TELEMETRY_DB` names a file. A `plan` against a
+Run the migration with the `OS_TELEMETRY_DB` the deployment is served with: without
+it, every boot keeps those objects in the primary. A `plan` against a
 sibling that does not exist yet lists its tables to create and leaves no file behind.
 
 #### Tenant columns still nullable (advisory)
@@ -2480,16 +2488,16 @@ os migrate organization-ownership --dev …                    # boot as `os ser
   2026-08-15 stored as `managed_by: 'admin'` are adopted as platform seeds and
   deleted, and the shipped definitions apply. A Setup edit to one of those
   sets is not carried over.
-- **Every database the deployment uses.** A development boot, or one with
-  `OS_TELEMETRY_DB`, keeps the audit, job-run and notification objects in a
-  `telemetry` sibling database. The ceremony plans and applies each object in
+- **Every database the deployment uses.** A boot with `OS_TELEMETRY_DB=<path>`
+  keeps the audit, job-run and notification objects in a `telemetry` sibling
+  database. The ceremony plans and applies each object in
   the database it lives in. If an older boot left a copy of such a table in the
   primary, the ceremony lists it under `staleCopies`, warns about it, and leaves
   it alone.
 - **Boot it the way the deployment boots.** `--dev` composes the stack as
   `os serve --dev` does: the development auth secret's fallback (and with it
-  the security and audit plugins), the development `.env*` files, and the
-  `telemetry` sibling. Pass it for a database that `os dev` serves.
+  the security and audit plugins) and the development `.env*` files. Pass it
+  for a database that `os dev` serves.
 
 #### `os migrate comment-parent-pair`
 

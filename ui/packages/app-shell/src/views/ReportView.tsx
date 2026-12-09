@@ -152,7 +152,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
   const drillNavigation = useRecordListDrillNavigation(
     metadataText(reportData?.title, language) ?? metadataText(reportData?.label, language),
   );
-  const [drill, setDrill] = useState<{ object: string; filter: Record<string, unknown>; title: string; fields?: string[] } | null>(null);
+  const [drill, setDrill] = useState<{ object: string; filter?: Record<string, unknown>; title: string; fields?: string[]; notice?: 'unavailable' } | null>(null);
 
   // ADR-0021 D2 drill-down: open the dataset's object list scoped by
   // `?filter[<field>]=<value>` (the same equality-filter contract the
@@ -176,7 +176,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
   //     dim (the drill lands on a superset rather than filtering wrongly)
   //   - granularity-bucketed dates → need a range, not equality; skip too
   const handleDatasetDrill = useCallback(
-    async ({ dataset, groupKey, object, objectFilter, fields }: DatasetDrillArgs) => {
+    async ({ dataset, groupKey, object, objectFilter, fields, notice }: DatasetDrillArgs) => {
       try {
         // Drawer header: the clicked group's display values (e.g. "West / Q3"),
         // else the report's label in the viewer's language (objectui#13470).
@@ -190,6 +190,15 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
         // value, not a display label) with NO dataset-definition round-trip.
         if (object && objectFilter) {
           setDrill({ object, filter: objectFilter, title, fields });
+          return;
+        }
+
+        // The renderer says the clicked records cannot be listed from here
+        // (objectstack-ai/objectstack#40423): the dialog shows that notice. It
+        // is read before the fallback below, which would list the bucket
+        // alone and drop the report's scope.
+        if (notice) {
+          setDrill({ object: object ?? '', title, notice });
           return;
         }
 
@@ -416,6 +425,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
       objectName={drill?.object ?? ''}
       filter={drill?.filter}
       defaultColumns={drill?.fields}
+      notice={drill?.notice}
       target="dialog"
       dataSource={dataSource as any}
     />

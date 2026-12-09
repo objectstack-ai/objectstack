@@ -143,7 +143,7 @@ export function boundCallerMail(
         ok: false,
         reason: configuredAddress
           ? `\`from\` must be the deployment's configured sender (${configuredAddress}); omit it to send as that sender.`
-          : '`from` cannot be chosen by the caller: this deployment reports no configured sender. Configure one in Settings → Mail → From address and omit `from`.',
+          : '`from` cannot be chosen by the caller: this deployment reports no configured sender. Configure one in Setup → Notifications → Email Channel → From email and omit `from`.',
       };
     }
     from = configured;

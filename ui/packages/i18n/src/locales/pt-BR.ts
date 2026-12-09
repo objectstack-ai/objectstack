@@ -397,6 +397,20 @@ const pt = {
         linkRemove: "Remover",
         clearFormatting: "Limpar formatação",
         sourceNotice: "Este texto tem uma formatação que o editor não consegue mostrar, por isso ele abre como HTML. Nada é removido ao salvar.",
+        mode: "Modo de edição",
+        modeVisual: "Visual",
+        modeSource: "Código-fonte",
+        markdownSourceNotice: "Este conteúdo tem uma formatação que o editor visual não consegue manter, por isso abriu no modo código-fonte.",
+        imageDropped: "Imagens ainda não são compatíveis aqui, por isso a imagem colada foi deixada de fora.",
+        forceVisualTitle: "Abrir no editor visual?",
+        forceVisualBody: "O editor visual não consegue manter parte desta formatação. Sua primeira edição nele a reescreve, e o que ele não consegue manter é removido.",
+        forceVisualCancel: "Manter código-fonte",
+        forceVisualConfirm: "Abrir no visual",
+        sectionHeading: "Título de seção",
+        subsectionHeading: "Título de subseção",
+        codeBlock: "Bloco de código",
+        table: "Inserir tabela",
+        horizontalRule: "Divisor",
       },
     },
     options: {
@@ -1947,6 +1961,7 @@ const pt = {
     showEmptyFields_other: "Mostrar {{count}} campos vazios",
     hideEmptyFields: "Ocultar campos vazios",
     noValue: "Sem valor",
+    longTextTabAdd: 'Adicionar {{field}}',
     unresolvedReference: "Referência não resolvida: {{value}} não foi resolvida como um usuário",
     unresolvedLookupReference: "Referência não resolvida: {{value}} não foi resolvida como um registro nesta tela",
     restrictedLookupReference: "Registro restrito",
@@ -2405,6 +2420,12 @@ const pt = {
       positionsHint: "Cargos: mapeie uma coluna com nomes de máquina de cargos, vários separados por \";\". Cada um é atribuído como no Setup; um nome que não existe, ou que você não pode atribuir, é informado na linha, e o usuário é criado mesmo assim.",
       managerHint: "Gestor: mapeie uma coluna com o gestor de cada usuário, pelo endereço de e-mail (ou número de telefone quando o login por telefone está ativo). Os gestores são vinculados depois que todas as linhas entram, então um gestor mais abaixo no arquivo também conta; um gestor que não é encontrado, ou não pode ser vinculado, é informado na linha, e o usuário é criado mesmo assim.",
       passwordsDownload: "Baixar CSV",
+      deliveryTitle: "Como cada usuário criado faz login",
+      delivery: {
+        email: "Convite por e-mail",
+        sms: "Convite por SMS",
+        temporary: "Senha de uso único",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3372,6 +3393,14 @@ const pt = {
         terms: "Termos",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "Use pelo menos {{min}} caracteres.",
+      tooShort: "Esta senha é muito curta. Use pelo menos {{min}} caracteres.",
+      tooLong: "Esta senha é muito longa. Use no máximo {{max}} caracteres.",
+    },
     register: {
       title: "Criar uma conta",
       description: "Digite suas informações para começar",
@@ -3383,11 +3412,11 @@ const pt = {
       emailLabel: "E-mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Senha",
-      passwordPlaceholder: "Criar uma senha (mín. 8 caracteres)",
+      passwordPlaceholder: "Criar uma senha (mín. {min} caracteres)",
       confirmPasswordLabel: "Confirmar senha",
       confirmPasswordPlaceholder: "Confirme sua senha",
       passwordMismatchError: "As senhas não coincidem",
-      passwordTooShortError: "A senha deve ter pelo menos 8 caracteres",
+      passwordTooShortError: "A senha deve ter pelo menos {min} caracteres",
       nameRequiredError: 'Informe seu nome',
       emailRequiredError: 'Informe seu e-mail',
       emailInvalidError: 'Informe um e-mail como nome@exemplo.com',
@@ -3445,6 +3474,7 @@ const pt = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "Número de telefone",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "Digite seu número de telefone e enviaremos um código de verificação por SMS.",
       otpCodeLabel: "Código de verificação",
       otpCodePlaceholder: "Código de 6 dígitos",
       sendOtpButton: "Obter código",
@@ -4221,6 +4251,7 @@ const pt = {
       relativeMinutesAgo: "há {{count}}m",
       relativeHoursAgo: "há {{count}}h",
       relativeDaysAgo: "há {{count}}d",
+      changeJoiner: "; ",
       viewAll: "Ver toda a atividade",
     },
     metadata: {
@@ -6294,6 +6325,23 @@ const pt = {
     notFound: "\"{{name}}\" não está nesta lista.",
     retry: "Tentar novamente",
     refresh: "Atualizar",
+    holders: {
+      title: "Titulares do cargo",
+      add: "Adicionar titular",
+      remove: "Remover",
+      empty: "Ninguém ocupa este cargo ainda.",
+      pickTitle: "Selecione os membros da organização a quem atribuir este cargo (quem já o ocupa não aparece na lista)",
+      nameColumn: "Nome",
+      emailColumn: "E-mail",
+      noMembers: "Esta organização ainda não tem membros para atribuir.",
+      allMembersHold: "Todos os membros desta organização já ocupam este cargo.",
+      membersFailed: "Não foi possível ler os membros desta organização.",
+      removeTitle: "Remover {{name}} deste cargo?",
+      removeBody: "{{name}} deixará de ocupar este cargo e de receber os conjuntos de permissões que ele concede. Você pode adicioná-lo novamente mais tarde.",
+      addFailed: "Falha ao atribuir. Tente novamente.",
+      removeFailed: "Falha ao remover. Tente novamente.",
+      loadFailed: "Não foi possível ler os titulares deste cargo.",
+    },
   },
   element: {
     number: {
