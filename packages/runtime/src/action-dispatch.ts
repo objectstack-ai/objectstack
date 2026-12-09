@@ -66,6 +66,7 @@ import * as actionExec from './action-execution.js';
 import type { ActionExecutionDeps } from './action-execution.js';
 import { apiActionAttachmentResponse, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
 import { actionDeploymentGateRefusal } from './action-deployment-gate.js';
+import { toolRecordConfirmationRefusal, toolRecordOpeningOf } from './tool-record-opening.js';
 import {
     actionInvocationBranch,
     actionInvocationBulkReading,
@@ -196,6 +197,16 @@ export interface ResolvedActionCall {
      * answered with it, so the door's answers cannot tell the two apart.
      */
     unknownName?: ActionRefusal;
+    /**
+     * [ADR-0109 amendment A10, A9 G-b/G-c] The tool-record door's derivation
+     * that a tool record opened this call (`./tool-record-opening.ts`). Read
+     * through `toolRecordOpeningOf`, which honours only an opening the door
+     * issued itself, so no other caller can set it and no request member
+     * carries it. Honoured: the exposure question is answered by it instead of
+     * `ai.exposed`, and the confirmation gate adds G-b behind the action's own
+     * flag. Every other `ai`-posture rule runs unchanged.
+     */
+    toolRecordOpening?: unknown;
     /** The engine the gates and the script arm read (`executeAction`). */
     ql: any;
     wiring: ActionDispatchWiring;
@@ -537,14 +548,19 @@ async function admitResolvedAction(
         return refuse({ message: fault.message, status: fault.status, details: { code: fault.code } });
     }
     if (visibility.kind === 'withhold') return refuse(call.unknownName ?? undeclaredActionRefusal(actionName, objectName));
+    // [ADR-0109 amendment A10] The tool-record door's derivation, when it issued one.
+    const opening = toolRecordOpeningOf(call.toolRecordOpening);
     if (posture === 'ai') {
         // Fail-closed on system-object actions, PER ACTION (#27681): a `sys_*`
-        // action passes only on its author's `ai.exposed` opt-in.
+        // action passes only on its author's `ai.exposed` opt-in — whoever's
+        // tool record binds it (A10).
         const systemObjectError = actionExec.systemObjectActionExposureError(deps, actionDef, objectName);
         if (systemObjectError) return refuse({ message: systemObjectError, status: 400 });
         // [#2849 / ADR-0011] The AI-exposure gate, fail-closed: bodies run
         // trusted, so only actions the author exposed to AI may run for an agent.
-        const exposureError = actionExec.actionAiExposureError(deps, actionDef, objectName);
+        // [A10, A9 G-c] A call the tool-record door opened is answered by the
+        // door's derivation instead; `actionIsAiExposed` itself never changes.
+        const exposureError = opening ? null : actionExec.actionAiExposureError(deps, actionDef, objectName);
         if (exposureError) return refuse({ message: exposureError, status: 400 });
     }
 
@@ -698,7 +714,10 @@ async function admitResolvedAction(
     // read: an account is refused here as before, and every other caller's
     // gated call is handed to the person after the subject load below.
     let handOff = false;
-    if (call.confirmationHandOff && posture === 'ai') {
+    // [A9 G-b] A call the tool-record door opened is gated by
+    // `toolRecordConfirmationRefusal` (the action's own flag, then G-b), never
+    // handed off: the hand-off asks the action's own flag alone.
+    if (call.confirmationHandOff && posture === 'ai' && !opening) {
         const step = actionExec.aiDoorConfirmation(deps, actionDef, objectName, wiring.ec);
         if (step.kind === 'refuse') {
             return refuse({
@@ -708,6 +727,20 @@ async function admitResolvedAction(
             });
         }
         handOff = step.kind === 'hand-off';
+    } else if (opening && (posture === 'ai' || actionExec.isAiServiceAccountCaller(wiring.ec))) {
+        // [A9 G-b] Same condition as the arm below; the door's gate is the
+        // action's own flag, then G-b. The arm below keeps the statement the
+        // spec-side pin (`tool-confirmation-prescription-tense.pin.test.ts`) reads.
+        const toolRecordRefusal = toolRecordConfirmationRefusal(
+            deps, opening, actionDef, call.confirmation ?? {}, objectName, wiring.ec,
+        );
+        if (toolRecordRefusal) {
+            return refuse({
+                message: toolRecordRefusal.message,
+                status: toolRecordRefusal.status,
+                details: { code: toolRecordRefusal.code, ...(toolRecordRefusal.details as unknown as Record<string, unknown>) },
+            });
+        }
     } else if (posture === 'ai' || actionExec.isAiServiceAccountCaller(wiring.ec)) {
         const confirmationRefusal = actionExec.actionConfirmationRefusal(
             deps, actionDef, call.confirmation ?? {}, objectName, wiring.ec,

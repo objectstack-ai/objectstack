@@ -28,7 +28,11 @@ import { AuthManager } from './auth-manager.js';
 import { AuthPlugin } from './auth-plugin.js';
 import { authIdentityObjects } from './manifest.js';
 import { memoizeScrypt } from './__tests__/scrypt-memo.testkit';
-import { registerInvitationDeliveryStateMirror } from './invitation-delivery-outcome.js';
+import {
+  projectRefusedInvitationSend,
+  registerInvitationDeliveryStateMirror,
+  snapshotInvitationMails,
+} from './invitation-delivery-outcome.js';
 // Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
 import '@objectstack/core/egress';
 
@@ -69,8 +73,27 @@ beforeEach(() => {
  * the inline delivery lands the row at `failed`), `logged` (a log-only
  * transport), or `queued` (queue mode: the row stays `queued` until a worker
  * delivers it, {@link Deployment.deliverQueued}).
+ *
+ * Three more are refusals, each thrown out of `sendTemplate` as plugin-email's
+ * `EmailService` throws it: `no_template` and `missing_variables` are refused
+ * while the template resolves and renders, BEFORE any `sys_email` row is
+ * written (`resolveAndRenderTemplate`, with the service's own messages);
+ * `throws_after_row` writes the row, lands it at `failed`, and then throws a
+ * different message, so the row is the one record of what the send did.
  */
-type Transport = 'sent' | 'failed' | 'logged' | 'queued';
+type Transport =
+  | 'sent'
+  | 'failed'
+  | 'logged'
+  | 'queued'
+  | 'no_template'
+  | 'missing_variables'
+  | 'throws_after_row';
+
+/** plugin-email's refusals, verbatim in shape (`email-service.ts`, `template-engine.ts`). */
+const NO_TEMPLATE = 'TEMPLATE_NOT_FOUND: auth.invitation (locale=en-US)';
+const MISSING_VARIABLES = 'MISSING_VARIABLES: expiresAt';
+const THROWN_AFTER_ROW = 'socket hang up after the row was written';
 
 interface Deployment {
   engine: ObjectQL;
@@ -140,6 +163,8 @@ async function deployment(register: (engine: ObjectQL) => void = mirror): Promis
   manager.setEmailService({
     isConfigured: () => true,
     async sendTemplate(input: any) {
+      if (transport.next === 'no_template') throw new Error(NO_TEMPLATE);
+      if (transport.next === 'missing_variables') throw new Error(MISSING_VARIABLES);
       const id = `mail_${++mailSeq}`;
       await engine.insert('sys_email', {
         id,
@@ -154,6 +179,10 @@ async function deployment(register: (engine: ObjectQL) => void = mirror): Promis
       } as never, MAIL_SYSTEM_CTX);
       const answer = transport.next;
       if (answer === 'queued') return { id, status: 'queued' };
+      if (answer === 'throws_after_row') {
+        await engine.update('sys_email', { id, status: 'failed', error: RELAY_DOWN, attempt_count: 1 } as never, MAIL_SYSTEM_CTX);
+        throw new Error(THROWN_AFTER_ROW);
+      }
       if (answer === 'failed') {
         await engine.update('sys_email', { id, status: 'failed', error: RELAY_DOWN, attempt_count: 1 } as never, MAIL_SYSTEM_CTX);
         return { id, status: 'failed', error: RELAY_DOWN };
@@ -229,6 +258,112 @@ describe('a failed invitation send shows on the invitation (red-first repro)', (
     expect(mail).toMatchObject({ status: 'failed', error: RELAY_DOWN, related_object: 'sys_invitation' });
     const invitation = await d.invitation(invitationId);
     expect(invitation).toMatchObject({ status: 'pending', delivery_status: 'failed', delivery_error: RELAY_DOWN });
+  });
+});
+
+describe('a send refused before any mail row still shows on the invitation', () => {
+  it('missing template: no sys_email row, the answer says sent, and the invitation reads Failed with the reason', async () => {
+    const d = await deployment();
+    d.transport.next = 'no_template';
+    const invited = await d.invite('no.template@acme.example');
+    // The refusal is swallowed by the callback: the invitation exists, and the
+    // answer is the transport's (`sent`), exactly as for a delivered send.
+    expect(invited.status, JSON.stringify(invited.body)).toBe(200);
+    expect(invited.body.outcome).toBe('sent');
+    const invitationId = String(invited.body.id);
+    expect(await d.mails(invitationId)).toEqual([]);
+    const invitation = await d.invitation(invitationId);
+    expect(invitation).toMatchObject({ status: 'pending', delivery_status: 'failed' });
+    expect(String(invitation?.delivery_error)).toContain(NO_TEMPLATE);
+  });
+
+  it('a required template variable missing: no sys_email row, and the invitation reads Failed with the reason', async () => {
+    const d = await deployment();
+    d.transport.next = 'missing_variables';
+    const invited = await d.invite('no.vars@acme.example');
+    expect(invited.status, JSON.stringify(invited.body)).toBe(200);
+    expect(invited.body.outcome).toBe('sent');
+    const invitationId = String(invited.body.id);
+    expect(await d.mails(invitationId)).toEqual([]);
+    const invitation = await d.invitation(invitationId);
+    expect(invitation).toMatchObject({ status: 'pending', delivery_status: 'failed' });
+    expect(String(invitation?.delivery_error)).toContain(MISSING_VARIABLES);
+  });
+
+  it('a send that throws AFTER its row was written: the row speaks, the throw is not written over it', async () => {
+    const d = await deployment();
+    d.transport.next = 'throws_after_row';
+    const invited = await d.invite('after.row@acme.example');
+    expect(invited.status, JSON.stringify(invited.body)).toBe(200);
+    const invitationId = String(invited.body.id);
+    const [mail] = await d.mails(invitationId);
+    expect(mail).toMatchObject({ status: 'failed', error: RELAY_DOWN });
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'failed', delivery_error: RELAY_DOWN });
+  });
+
+  it('a refused resend reads Failed over the earlier mail\'s Sent, and a resend that then succeeds clears it', async () => {
+    const d = await deployment();
+    const invited = await d.invite('refused.resend@acme.example');
+    const invitationId = String(invited.body.id);
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sent', delivery_error: null });
+    d.transport.next = 'no_template';
+    const refused = await d.resend('refused.resend@acme.example');
+    expect(refused.status, JSON.stringify(refused.body)).toBe(200);
+    expect(await d.mails(invitationId)).toHaveLength(1);
+    const after = await d.invitation(invitationId);
+    expect(after).toMatchObject({ delivery_status: 'failed' });
+    expect(String(after?.delivery_error)).toContain(NO_TEMPLATE);
+    await new Promise((r) => setTimeout(r, 10));
+    d.transport.next = 'sent';
+    await d.resend('refused.resend@acme.example');
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sent', delivery_error: null });
+  });
+});
+
+describe('projectRefusedInvitationSend: a row of this send or a newer one always wins', () => {
+  /** A delivered invitation (one `sent` mail), its id, and the engine as the projection takes it. */
+  const delivered = async (email: string) => {
+    const d = await deployment();
+    const invited = await d.invite(email);
+    const invitationId = String(invited.body.id);
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sent' });
+    return { d, invitationId, engine: d.engine as never };
+  };
+
+  it('a mail row the snapshot did not hold (this send\'s, or a newer resend\'s) is never written over', async () => {
+    const { d, invitationId, engine } = await delivered('newer.row@acme.example');
+    await projectRefusedInvitationSend(engine, { invitationId, mailsBefore: new Set(), error: new Error(NO_TEMPLATE) });
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sent', delivery_error: null });
+  });
+
+  it('no new row: Failed, with the refusal\'s message as the reason', async () => {
+    const { d, invitationId, engine } = await delivered('no.new.row@acme.example');
+    const before = await snapshotInvitationMails(engine, invitationId);
+    expect(before?.size).toBe(1);
+    await projectRefusedInvitationSend(engine, { invitationId, mailsBefore: before, error: new Error(NO_TEMPLATE) });
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'failed', delivery_error: NO_TEMPLATE });
+  });
+
+  it('no snapshot (its read failed): judged on whether the invitation has any mail at all', async () => {
+    const { d, invitationId, engine } = await delivered('no.snapshot@acme.example');
+    vi.spyOn(d.engine, 'find').mockRejectedValueOnce(new Error('driver down'));
+    const before = await snapshotInvitationMails(engine, invitationId);
+    expect(before).toBeUndefined();
+    await projectRefusedInvitationSend(engine, { invitationId, mailsBefore: before, error: new Error(NO_TEMPLATE) });
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sent' });
+  });
+
+  it('a write that does not land never throws, and is logged at error naming the consequence', async () => {
+    const { d, invitationId, engine } = await delivered('write.fails@acme.example');
+    const before = await snapshotInvitationMails(engine, invitationId);
+    vi.spyOn(d.engine, 'update').mockRejectedValueOnce(new Error('driver down'));
+    const logger = { error: vi.fn() };
+    await expect(
+      projectRefusedInvitationSend(engine, { invitationId, mailsBefore: before, error: new Error(MISSING_VARIABLES), logger }),
+    ).resolves.toBeUndefined();
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(String(logger.error.mock.calls[0][0])).toContain('NOT recorded on the invitation');
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sent' });
   });
 });
 

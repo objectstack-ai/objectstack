@@ -130,7 +130,8 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineSkill", "context:", "policy_document"],
-        "must_not_contain": ["permissions:", "defineAgent("]
+        "must_contain_any": [["'get_record_context'", "\"get_record_context\""]],
+        "must_not_contain": ["permissions:", "defineAgent(", "'get_record_*'", "\"get_record_*\"", "'get_record*'", "\"get_record*\"", "'get_*'", "\"get_*\""]
       }
     },
     {

@@ -3472,7 +3472,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "Инструменты",
-        helpText: "Имена инструментов (поддерживается подстановка: action_*)"
+        helpText: "Имена инструментов, по одному на запись (действие объекта — action_<object>__<action>)"
       },
       context: {
         label: "Пакет контекста",

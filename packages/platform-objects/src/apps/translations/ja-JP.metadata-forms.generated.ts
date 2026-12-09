@@ -3472,7 +3472,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       tools: {
         label: "ツール",
-        helpText: "ツール名（ワイルドカード対応: action_*）"
+        helpText: "ツール名（1 項目に 1 つ。オブジェクトのアクションは action_<object>__<action>）"
       },
       context: {
         label: "コンテキストパック",

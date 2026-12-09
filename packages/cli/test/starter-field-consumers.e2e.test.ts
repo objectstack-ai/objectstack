@@ -113,8 +113,12 @@ const FIELD_GROUP_FIELDS = /, fields: \[[^\]\n]*\]/g;
  * The block closes on a `},` line at its own indentation.
  */
 const VIEWS_TRANSLATION_BLOCK = /^([ \t]*)_views: \{\r?\n[\s\S]*?^\1\},\r?\n/gm;
-/** A views-barrel line wiring one view file, as `os g view` appends it. */
-const VIEW_EXPORT = /^export \{ default as \w+ \} from '\.\/[\w.-]+';$/;
+/**
+ * A views-barrel line wiring one view file: the default export `os g view`
+ * appends, or the named export the Starter's barrel writes (#40549; the
+ * Starter is `examples/app-starter`'s own source since #40513).
+ */
+const VIEW_EXPORT = /^export \{ (?:default as )?\w+ \} from '\.\/[\w.-]+';$/;
 /** Whether an object source places any field in a group (non-global: `test` keeps no state). */
 const placesAField = (source: string): boolean =>
   new RegExp(GROUP_LINE.source, 'm').test(source) || new RegExp(FIELD_GROUP_FIELDS.source).test(source);

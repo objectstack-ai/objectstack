@@ -3472,7 +3472,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "Werkzeuge",
-        helpText: "Werkzeugnamen (unterstützt Platzhalter: action_*)"
+        helpText: "Werkzeugnamen, einer pro Eintrag (eine Aktion an einem Objekt als action_<object>__<action>)"
       },
       context: {
         label: "Kontextpaket",

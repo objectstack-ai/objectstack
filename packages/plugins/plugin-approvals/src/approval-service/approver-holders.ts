@@ -478,7 +478,7 @@ export class ApproverHolders {
    * axis of its own beside `purpose`.
    *
    * [ADR-0150 D3] `callerPackageId` is the package the step is declared in
-   * (`ApprovalService.flowPackageOf`): the name resolves from it — its own queue, else
+   * (`ApprovalRuns.flowPackageOf`): the name resolves from it — its own queue, else
    * the one holder in its declared dependencies — through the queue service,
    * the one resolver. A name it cannot pick rejects under `'refuse'` with the
    * refusal naming every candidate, which the node answers as it answers a

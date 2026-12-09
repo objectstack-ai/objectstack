@@ -3472,7 +3472,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       tools: {
         label: "工具",
-        helpText: "工具名（支持通配符：action_*）"
+        helpText: "工具名，每项一个（对象上的操作写作 action_<object>__<action>）"
       },
       context: {
         label: "上下文包",

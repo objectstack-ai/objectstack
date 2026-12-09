@@ -177,6 +177,12 @@ describe('default permission sets', () => {
       'owner_only_deletes',
       'owner_only_writes',
       'sys_api_key_self',
+      // [ruling 7406107455, letter A] A member's own out-of-office approval
+      // delegations, and the organization owner/admin widener. Behaviour is
+      // pinned per persona at the HTTP door in packages/qa/dogfood
+      // `approval-delegation-own-rows.dogfood.test.ts`; this list only records presence.
+      'sys_approval_delegation_org_admin',
+      'sys_approval_delegation_self',
       // [ADR-0131 D7] The compliance ledger's organization scope on its
       // attribution field `tenant_id`: the ledger has no tenant column, so
       // Layer 0 is inert on it and this is the row scope for a ledger read any

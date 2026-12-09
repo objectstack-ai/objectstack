@@ -3472,7 +3472,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       tools: {
         label: "Ferramentas",
-        helpText: "Nomes das ferramentas (aceita curinga: action_*)"
+        helpText: "Nomes das ferramentas, um por entrada (uma ação de um objeto como action_<object>__<action>)"
       },
       context: {
         label: "Pacote de contexto",

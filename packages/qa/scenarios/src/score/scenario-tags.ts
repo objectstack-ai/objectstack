@@ -80,6 +80,7 @@ import { objectPermissionGrants, type ObjectPermissionVerbTarget } from '@object
 import { SystemFieldName } from '@objectstack/spec/system';
 
 import { rowOwner } from '../row-owner.js';
+import { personaReadReach } from './persona-read-reach.js';
 import { personaPermissionSetName, ROW_SCOPE_TAG, type ScenarioCard } from '../schema.js';
 import { approverExpressionRefusal, recordExpressionRefusal, rlsPredicateEnforces } from './scenario-expressions.js';
 import { artifactToEvalGraph } from './scenario-graph.js';
@@ -1217,6 +1218,12 @@ function deleteFloorReading(
  *    All does not pass a delete of a seeded row the persona does not own. It
  *    fails where nothing lifts the floor on some write's row, and is not
  *    measured where only a row-dependent rule or an elevated route could.
+ *    A read the set grants is also read against the rows it reaches
+ *    ({@link personaReadReach}): the grant decides which object a persona may
+ *    read, never which rows. On a private object (nothing lifting the
+ *    sharing service's owner narrowing) where the seed makes none of the
+ *    object's rows the persona's, the check is not measured, never a pass:
+ *    whether the persona reads any row is the run's to observe.
  *  - Refused `PERMISSION_DENIED` only: passes when the set refuses every such
  *    write — it grants no verb, or it locks a field each write names
  *    ({@link writeRefusalRoute}). When only a row rule could refuse one, the
@@ -1284,6 +1291,20 @@ export function gradePersonaGrants(facts: ArtifactFacts, card: ScenarioArtifactC
               floor.open.map((r) => `operation ${r.operation} (${r.row}), where ${r.why}`).join('; '),
           };
         }
+      }
+      if (granted && n.verb === 'read') {
+        const reach = personaReadReach(card, facts.objects.get(n.object) as Bag | undefined, set, n.object, n.persona);
+        if (!reach.reached) {
+          return {
+            check: name,
+            pass: false,
+            notMeasured:
+              `${setName} grants read on ${n.object}, but ${n.object}'s org-wide default is private and ${setName} holds no View All (\`viewAllRecords\`) ` +
+              `or \`readScope: 'org'\` on it, so ${n.persona} reads only the rows it owns or is shared; the seed makes none of its ${reach.seeded} rows ` +
+              `${n.persona}'s, so whether ${n.requiredBy.join(', ')} reads any row is the run's to observe, not the grant's`,
+          };
+        }
+        if (reach.owned !== undefined) return check(name, true, `${setName} grants it; ${n.object} is private, and the seed makes ${reach.owned} of its rows ${n.persona}'s${beside}`);
       }
       return check(
         name,

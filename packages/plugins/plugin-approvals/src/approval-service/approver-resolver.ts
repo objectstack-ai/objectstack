@@ -569,7 +569,7 @@ export class ApproverResolver {
       onDirectoryFailure?: 'refuse' | 'literal';
       /**
        * [ADR-0150 D3] The package the step is declared in — its flow's
-       * (`ApprovalService.flowPackageOf`) — which a `queue` approver's name is read
+       * (`ApprovalRuns.flowPackageOf`) — which a `queue` approver's name is read
        * from. `null` / omitted: environment-wide, as before.
        */
       callerPackageId?: string | null;

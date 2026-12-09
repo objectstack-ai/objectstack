@@ -3472,7 +3472,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "Outils",
-        helpText: "Noms des outils (prend en charge le joker : action_*)"
+        helpText: "Noms des outils, un par entrée (une action sur un objet s’écrit action_<object>__<action>)"
       },
       context: {
         label: "Pack de contexte",
