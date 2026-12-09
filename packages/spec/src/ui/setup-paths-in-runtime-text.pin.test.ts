@@ -135,6 +135,8 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
     'packages/spec/src/contracts/email-service.ts',
     'packages/spec/src/system/email-config.zod.ts',
     'content/docs/deployment/environment-variables.mdx',
+    // The caller-mail bound's refusal: message text only, no logic.
+    'packages/core/src/security/caller-mail-bounds.ts',
   ].map((file) => ({
     file,
     entries: [
