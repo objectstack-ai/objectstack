@@ -454,11 +454,13 @@ async function forwardFlow(
     if (confirmation) {
         return deps.error(confirmation.message, confirmation.status, { code: confirmation.code, ...confirmation.details }) as ActionDispatchAnswer;
     }
-    // The flow's own door: the trigger route, addressed at the holder's
-    // namespace when the registry answers it, so a name another namespace also
-    // holds starts this one.
+    // The flow's own door: the trigger route. A name one package holds is
+    // started by its bare name; a name another package also holds is
+    // addressed at the holder's namespace (ADR-0150 D5) when the registry
+    // answers it, else the trigger door refuses the shared name itself.
     const namespace = installed(holder)?.namespace;
-    const owners: unknown = typeof namespace === 'string' && namespace !== '' ? ql?.registry?.getNamespaceOwners?.(namespace) : undefined;
+    const shared = new Set(holders).size > 1;
+    const owners: unknown = shared && typeof namespace === 'string' && namespace !== '' ? ql?.registry?.getNamespaceOwners?.(namespace) : undefined;
     const path = Array.isArray(owners) && owners.includes(holder) ? `/${namespace as string}/${binding.name}/trigger` : `/${binding.name}/trigger`;
     const result = await handleAutomationRequest(deps, path, 'POST', { params: values }, context);
     if (!result.handled || !result.response) {
