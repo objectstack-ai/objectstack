@@ -319,7 +319,10 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
     triggers a release, and none merges the Version Packages PR.** A rule that binds every seat lives here,
     not only in a lane-specific skill file. **Release-adjacent work stays open to every seat**: the release board,
     version reconciliation, writing changesets, compiling release notes when asked, and
-    *verifying* release state (`npm view`, `git ls-remote --tags`) are ordinary tasks. What is reserved is the
+    *verifying* release state (`npm view`, `git ls-remote --tags`) are ordinary tasks, and so is the fleet-write relay's
+    `version_pr_runs_approve` stroke beside its refresh stroke: it approves the Version Packages PR's own
+    `action_required` `pull_request` runs on its current head and nothing else, right after the seat's own refresh
+    stroke or when the maintainer asks for checks there, ⛔ never as a standing patrol action. What is reserved is the
     **release act itself**: ⛔ running `changeset publish` / `pnpm run release`, ⛔ pushing a version tag, ⛔
     cutting a GitHub Release, ⛔ pushing a runtime image, ⛔ `workflow_dispatch`-ing `release.yml` in any lane but
     the fleet-write relay's refresh stroke (`refresh_version_pr: true` alone), or any other publish-capable workflow,
