@@ -68,8 +68,9 @@ release commits) are listed the same way, marked "`next.5`": two under
 ([#39994](https://github.com/objectstack-ai/objectstack/pull/39994)) with two
 changesets and two lines, and two, each carrying a registered ADR-0087 entry,
 under 自动迁移. The same function finds eight more breaking changesets in that
-pass whose pull requests are not titled with `!`; they are in each package's
-`CHANGELOG.md` under `19.0.0-next.6`. One line marked "`next.4`" under the Console heading, Setup's
+pass, one each from eight pull requests not titled with `!`; they are listed
+the same way, marked "`next.6`": six under 需手动处理, and two, each carrying
+a registered ADR-0087 entry, under 自动迁移. One line marked "`next.4`" under the Console heading, Setup's
 regrouped navigation, is listed although its changesets do not call it
 breaking, because it renames the Setup paths that docs and manuals name. Of the other 1,245 changesets at `6eb23c87`, 403 add
 capabilities, 12 declare a semantic change and 830 are other fixes; they are
@@ -191,6 +192,18 @@ moves nothing.
   no security plugin (`--preset minimal`, or `services.security: false` under
   `DevPlugin`) is unchanged.
   [#39931](https://github.com/objectstack-ai/objectstack/pull/39931) — `next.6`
+- A host whose `kernel-resolver` places requests on kernels of their own (one
+  per environment) serves every dispatcher door from the request's own kernel
+  alone, where a door used to fall back to the host kernel: a service
+  registered on the host kernel only now gets the door's answer for an absent
+  service (`501`, `503` or an empty capability), and an optional posture,
+  policy or ledger slot the request kernel lacks reads as none (no wall
+  refusal, no invocation audit row). Identity is judged with one `auth` per
+  request, the request kernel's, or the host kernel's when the request kernel
+  registers none; a request kernel's `auth` that fails to resolve answers
+  `503`. Register each service a door uses on every environment kernel whose
+  requests it serves. A host with one kernel reads as before.
+  [#39786](https://github.com/objectstack-ai/objectstack/pull/39786) — `next.6`
 
 #### Access: security, sharing, approvals and the data doors
 
@@ -273,6 +286,42 @@ moves nothing.
   organizations the delegator's memberships back, in an active organization
   the delegator is a member of.
   [#39899](https://github.com/objectstack-ai/objectstack/pull/39899) — `next.6`
+- Under a walled tenancy posture (`isolated`, `group`), a non-system insert,
+  update, delete or purge on a tenant-scoped object whose option bag carries
+  `tenantId` or `tenantIds`, passed by the caller or set by a before-hook, is
+  held to the caller's organization wall, and for an on-behalf-of insert,
+  predicate update or predicate delete to the delegator's wall as well. A key
+  naming an organization outside it, or clearing the scope (`null`, `''`, a
+  value that is not an organization id), refuses the whole write
+  `403 PERMISSION_DENIED` and writes nothing, where the driver used to be
+  handed it. Keep `tenantId` / `tenantIds` inside the caller's organizations,
+  or leave them unset so the write lands in the active organization. System
+  contexts, the `single` posture and a write that sets no tenant option are
+  unchanged.
+  [#39779](https://github.com/objectstack-ai/objectstack/pull/39779) — `next.6`
+- A declared sharing rule's grants are written once per rule version, by a
+  background pass after the server starts serving, where they used to be
+  reconciled on every boot before it listened. On the first boot after the
+  upgrade, and on the first boot of a release that adds a declared rule or
+  changes one to grant more, the recipient the rule names cannot read those
+  records until the pass reaches them; nobody gains access early, and access
+  a changed rule takes away is still removed before the server serves. Every
+  kernel that composes the sharing service has such a rule, the platform's
+  own `sys_task_assignee`. Nothing is rewritten: expect the delay, and read
+  `SharingServicePlugin: declared rule backfill done` in the boot log; a pass
+  that does not complete runs again at the next boot.
+  [#39860](https://github.com/objectstack-ai/objectstack/pull/39860) — `next.6`
+- On a deployment whose platform administrators all hold their standing
+  through the Default Organization's `admin_full_access` grants (the stock
+  `single` deployment with no `OS_PLATFORM_OWNER_EMAIL`), deleting the last
+  such grant (`DELETE /api/v1/data/sys_user_permission_set/ID`, or any engine
+  delete of it), or editing it until it no longer counts, is refused
+  `403 PERMISSION_DENIED` even while an organization owner or admin remains.
+  It used to land, and then nobody could grant `admin_full_access` back or
+  enter Studio. Grant another user `admin_full_access` first, or declare a
+  verified platform owner in `OS_PLATFORM_OWNER_EMAIL`; the revoke then
+  lands. A walled posture is unchanged.
+  [#40136](https://github.com/objectstack-ai/objectstack/pull/40136) — `next.6`
 
 #### A disabled package's objects
 
@@ -357,6 +406,30 @@ moves nothing.
   save the fields and rules it had then as a draft of that package's item,
   naming the package, and publish it.
   [#40323](https://github.com/objectstack-ai/objectstack/pull/40323) — `next.6`
+
+#### Switching an item or a flow on and off
+
+These move a script, an integration or an agent that calls a switch door with
+no body; the Console and `client.automation.toggle` always send `enabled`.
+
+- The packaged-metadata switch doors,
+  `POST /api/v1/actions/_activation/:object/:action` and
+  `POST /api/v1/security/_activation/:type/:name` (positions, permission sets,
+  declared sharing rules, webhooks, queues and assignment rules, and the
+  addressed `webhook/:ns/:name` form), refuse an empty body, no body or
+  `null`: they answer `400 VALIDATION_FAILED` with one field row
+  `{ field: 'enabled', code: 'required' }` and switch nothing, where such a
+  request used to switch the item on and record it as the administrator's
+  choice. Send `{ "enabled": true }` to switch it on, `{ "enabled": false }`
+  to switch it off. `@objectstack/spec/api` gains `ActivationRequestSchema`,
+  the body both doors read.
+  [#40281](https://github.com/objectstack-ai/objectstack/pull/40281) — `next.6`
+- `POST /api/v1/automation/:name/toggle` refuses an empty body, no body or
+  `null`: it answers `400 VALIDATION_FAILED` naming `enabled` (`required`)
+  and leaves the flow as it was, where such a request used to switch the flow
+  on. Send `{ "enabled": true }` or `{ "enabled": false }`, as
+  `client.automation.toggle(name, enabled)` already does.
+  [#40190](https://github.com/objectstack-ai/objectstack/pull/40190) — `next.6`
 
 #### The data engine, filters, formulas and drivers
 
@@ -854,6 +927,16 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   `PUT /api/v1/meta/object_extension/OBJECT?package=BASE.custom`, then
   publish; the upgrade notice is `pair-validation-rule-suffix`.
   [#39729](https://github.com/objectstack-ai/objectstack/pull/39729) — `next.5`
+- `PATCH /api/v1/packages/:id` refuses `name`, `description` or `version`
+  (flat, or under the `manifest` wrapper) sent with a value that is not a
+  string, `null` included: it answers `400 VALIDATION_ERROR`, naming each such
+  key and the type it got, and saves nothing. It used to answer `200`, save
+  the keys beside it and drop that one without a word. Send the three as
+  strings or leave them out (`"version": 2` → `"version": "2.0.0"`); an empty
+  `description` still clears it, and Studio's package dialog and the SDK's
+  `packages.update` already send strings. The upgrade notice is
+  `package-patch-string-body-key-type-refused`.
+  [#40184](https://github.com/objectstack-ai/objectstack/pull/40184) — `next.6`
 
 #### Checks at the build and publish doors
 
@@ -967,6 +1050,22 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   refused until the rule is fixed. The upgrade notice is
   `display-rule-option-label-refused`.
   [#40286](https://github.com/objectstack-ai/objectstack/pull/40286) — `next.6`
+- A flow value envelope on a record-triggered flow (an `assignment` value, a
+  `create_record` / `update_record` `fields.*` value) that pairs a macro over
+  a date read (`[record.due_date].exists(d, d > '2026-01-01')`) with a
+  date-text fault (a date field handed to a call that does not take its text,
+  or arithmetic on that text) is refused: `os validate` and `os build` report
+  `date-text-call-value-run-may-fail` or
+  `date-text-arithmetic-value-run-may-fail`, and the publish door answers
+  `422 INVALID_METADATA`. Such a value used to validate clean and fail the run
+  at that step on every row where the macro answered true. Parse the date
+  field first (`isoDate(record.picked_up_at)` →
+  `isoDate(date(record.picked_up_at))`; for a span in whole days,
+  `daysBetween(record.borrow_date, record.due_date)`). A stored flow carrying
+  one still loads, logging the verdict as a warning, and keeps failing at that
+  step until it is rewritten and published. The upgrade notice is
+  `flow-value-envelope-macro-date-read-date-text-fault-refused`.
+  [#40233](https://github.com/objectstack-ai/objectstack/pull/40233) — `next.6`
 
 #### Record pages
 
