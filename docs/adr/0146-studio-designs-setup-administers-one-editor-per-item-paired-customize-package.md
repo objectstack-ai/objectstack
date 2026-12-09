@@ -31,7 +31,7 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Amended in place** (2026-11-26, card [#37451](https://github.com/objectstack-ai/objectstack/issues/37451) of epic [#37424](https://github.com/objectstack-ai/objectstack/issues/37424), maintainer, verbatim, as that epic records them: 「App Studio 就是开发软件包的入口吧」, and on the epic's decision 12, 「同意」): [D1](#d1)'s scope sentence reads Studio as the entry for developing one package, its top-left control beside a restored package switcher; and one thing D1 gave Studio, the cross-package environment directory, is to move to Setup, to a group that holds access pages. The Diagnostics page stays Studio's, and disabling, enabling and deleting a package stay Setup's: both were put to the maintainer and ruled the same day ([comment 7187264388](https://github.com/objectstack-ai/objectstack/issues/37451#issuecomment-7187264388)), and neither changes this record. The frame is [ADR-0084](./0084-application-builder-information-architecture.md)'s, amended the same day. It lands by the hand-merge or authorized approval of the PR cut from #37451.
 · **Amended in place** (2026-12-04, ruling **A** with its value-spelling rider on decision card [#39536](https://github.com/objectstack-ai/objectstack/issues/39536), ruling record [`7406020670`](https://github.com/objectstack-ai/objectstack/issues/39536#issuecomment-7406020670), maintainer, two decision cards tapped on 2026-12-04, verbatim as that record carries them: 「做成定制包里的正式条目」 at 08:21:42Z on 「要不要让客户给已装软件包的选项列表加值?」, and 「强制带专用后缀」 at 08:29:23Z on 「客户给已装软件包选项列表加的值,要不要强制带专用后缀?」): a customer adds values to an installed package's shared option list through a stored item of the pair, of type `picklist_extension`, the twin of `object_extension`; a shared list is extended, never replaced; and every value such an item adds ends in `__c`, its label free text ([D2](#d2), [D10](#d10)). The ruling of 2026-10-11, verbatim 「按组织追加 picklist 值，不考虑」, is reopened for that stored item only, and the per-organization axis stays as that ruling left it ([D6](#d6); the note under [D10](#d10)). It lands by the hand-merge or authorized approval of the PR cut from #39574.
 · **Amended in place** (2026-12-08, card [#40186](https://github.com/objectstack-ai/objectstack/issues/40186), on the maintainer's words of 2026-12-07, verbatim as that card records them: 「你叫复制流程或者另存为我能理解，为什么叫 新建相似」, 「对啊，为什么不用大家通用的名字」 and 「同意，每一种语言都考虑一下。」): the action this record names "new similar" is shown to the user as "Save as new", in place of the labels "New similar" and "新建类似". In Studio the action reads "Save as new" and its dialog "Save as new flow" or "Save as new permission set"; in Chinese both read "另存为新流程" for a flow and "另存为新权限集" for a permission set; and the server's sentences that name the action use each language's common name for it (PR [#40197](https://github.com/objectstack-ai/objectstack/pull/40197), merged 2026-12-07 as `c20f591998`). Only the name moves: no behaviour, door, route, key name or contract changes, and what [D4](#d4) decides about the copy stands as written. "New similar" stays this record's term and no sentence is rewritten; each place that carries it is read as that action under its new name: in [D3](#d3), the "It receives" bullet, the "On top, one surface" paragraph and that paragraph's amendment of 2026-11-24; in [D4](#d4), the heading, the clone bullet and the last sentence of the 2026-11-17 bullet; [D6](#d6)'s bullet on permission sets; [D9](#d9)'s `action` paragraph; the ADR-0126 §7.1 and ADR-0131 D6 rows of the [Supersede table](#supersede-table); Q6 of [the eight questions](#q1-q8); and N-20, N-21 and N-22 of the [Rollout](#rollout). It lands by the hand-merge or authorized approval of the PR cut from #40186.
-· **Amended in place** (2026-12-09, card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333), maintainer, verbatim: on 2026-12-08, as the card's filing line records it, 「C 整个部署一个固定的「组织定制包」」; and on two decision cards tapped on 2026-12-09, as ruling record [`7541385016`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7541385016) carries them, 「专用新包,只收岗位和权限集」 on 「组织定制包用哪个身份、收哪些类型?」 and 「「组织定制」」 on 「这个固定包在界面上叫什么名字?」): the deployment has one fixed **organization customization package**, shown as 「组织定制」. It is a dedicated package, neither a pair nor the platform pair, and it takes positions and permission sets and no other type. Setup's create of a position or a permission set lands in it without the ask; an ensure door creates it on first use; it is never disabled or uninstalled; and it is exported and deployed as any package is ([D3](#d3)'s paragraph *The organization customization package*, [D6](#d6)'s note of this date, [merge questions 16 to 23](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge)). For a position or a permission set created in Setup, and for nothing else, this reverses two things the maintainer's answer of 2026-11-28 approved, verbatim 「一、不开工作区定制包，「没地方放」的情形怎么处理，就按照你的方案」 ([comment 7234139193](https://github.com/objectstack-ai/objectstack/issues/37424#issuecomment-7234139193)): that no workspace customization package is built, and Q-a, that Setup's new permission sets and positions ask for a package. It supersedes in part ADR-0084's *Organization-level content* and ADR-0070 D3 and D4 for the same case, each clause quoted in a row added to the [Supersede table](#supersede-table), each record's Status line carrying a pointer of this date. Q-b and Q-d of that answer stand; ADR-0070 D1 stands, and the kernel defaults no create into this package; the platform pair `com.objectstack.kernel.custom` stays as [D3](#d3) has it, not created in this version. It lands by the hand-merge or authorized approval of the PR cut from #40333.
+· **Amended in place** (2026-12-09, card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333), maintainer, verbatim: on 2026-12-08, as the card's filing line records it, 「C 整个部署一个固定的「组织定制包」」; on two decision cards tapped on 2026-12-09, as ruling record [`7541385016`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7541385016) carries them, 「专用新包,只收岗位和权限集」 on 「组织定制包用哪个身份、收哪些类型?」 and 「「组织定制」」 on 「这个固定包在界面上叫什么名字?」; and twice on 2026-12-09 in the project chat of the card thread's project, at 10:38:24Z on the package's id, 「com.objectstack.organization-customization」, and at 10:44:04Z on the proposal that an install over the package add and update items and delete none, 「同意 只增改、不删」): the deployment has one fixed **organization customization package**, shown as 「组织定制」, with the id `com.objectstack.organization-customization`. It is a dedicated package, neither a pair nor the platform pair, and it takes positions and permission sets and no other type. Setup's create of a position or a permission set lands in it without the ask; an ensure door creates it on first use; it is never disabled or uninstalled; and it is exported and installed through the doors every package uses, an install over it adding and updating items and deleting none ([D3](#d3)'s paragraph *The organization customization package*, [D6](#d6)'s note of this date, [merge questions 16 to 23](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge)). For a position or a permission set created in Setup, and for nothing else, this reverses two things the maintainer's answer of 2026-11-28 approved, verbatim 「一、不开工作区定制包，「没地方放」的情形怎么处理，就按照你的方案」 ([comment 7234139193](https://github.com/objectstack-ai/objectstack/issues/37424#issuecomment-7234139193)): that no workspace customization package is built, and Q-a, that Setup's new permission sets and positions ask for a package. It supersedes in part ADR-0084's *Organization-level content* and ADR-0070 D3 and D4 for the same case, each clause quoted in a row added to the [Supersede table](#supersede-table), each record's Status line carrying a pointer of this date. Q-b and Q-d of that answer stand; ADR-0070 D1 stands, and the kernel defaults no create into this package; the platform pair `com.objectstack.kernel.custom` stays as [D3](#d3) has it, not created in this version. It lands by the hand-merge or authorized approval of the PR cut from #40333.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -612,17 +612,20 @@ administrator creates in Setup is the deployment's own, not an App's. Until this
 pick a package or create one (Q-a of 2026-11-28), and a package can be switched off: in the walkthrough behind the
 card, disabling the package an owner had made for one position took the position and its permission set from every
 holder (#40301). The deployment now has **one fixed package for these two types**. The maintainer's three choices fix
-that it exists, that it is a dedicated package holding positions and permission sets only, and its name. Everything
-else below is the card's text or this record's, and is listed for the merge (merge questions 16 to 23).
+that it exists, that it is a dedicated package holding positions and permission sets only, and its name. His two
+rulings of 2026-12-09, given in the project chat of the card thread's project, fix its id and that an install over
+it adds and updates items and deletes none (merge questions 17 and 22). Everything else below is the card's text or
+this record's, and is listed for the merge (merge questions 16 to 23).
 
-- **A dedicated package, not the platform pair.** Its id and namespace are fixed constants of the spec (merge
-  question 17). It is not `com.objectstack.kernel.custom` in `sys_custom`: the ensure door that stable 18.3.0
-  shipped created a pair for a kernel package, `<kernel id>.custom` in `sys_custom`, and the door has refused a
-  kernel package only since 18.4.0, so a deployment may hold such a pair. That pair is served as it is until the
-  whitelist version re-identifies it (merge question 12), and the install gate refuses a second owner of its
-  namespace. The platform pair keeps its one purpose, the kernel whitelist of the next version, and is still not
-  created. So Q-b of 2026-11-28 stands: a shared view or report made in a system app is still refused with its
-  pointer.
+- **A dedicated package, not the platform pair.** Its id is `com.objectstack.organization-customization`, by the
+  maintainer's ruling of 2026-12-09, and its namespace is `org_customization`, this record's choice. Both are fixed
+  constants of the spec (merge question 17). It is not `com.objectstack.kernel.custom` in `sys_custom`: the ensure
+  door that stable 18.3.0 shipped created a pair for a kernel package, `<kernel id>.custom` in `sys_custom`, and
+  the door has refused a kernel package only since 18.4.0, so a deployment may hold such a pair. That pair is
+  served as it is until the whitelist version re-identifies it (merge question 12), and the install gate refuses a
+  second owner of its namespace. The platform pair keeps its one purpose, the kernel whitelist of the next version,
+  and is still not created. So Q-b of 2026-11-28 stands: a shared view or report made in a system app is still
+  refused with its pointer.
 - **Shown as 「组织定制」** wherever packages are listed (merge question 17). There is one per deployment and never
   one per organization: [D6](#d6)'s first bullet holds for it as for `.custom` (merge question 23).
 - **It takes positions and permission sets, the types `position` and `permission`, and no other type.** A save of
@@ -636,10 +639,16 @@ else below is the card's text or this record's, and is listed for the merge (mer
   package (ADR-0070 D1 stands). Every other create is unchanged: it lands in the package it names, or asks for one
   where it names none. Only where the item lands moves; Setup gains no editor ([D1](#d1)).
 - **Created by an ensure door on first use**, idempotently, as a pair is (merge question 20).
-- **Never disabled, never uninstalled.** The server refuses both, and the acts that amount to either, with a
-  readable error and nothing written. The package row serves the verdict, so Setup and Studio offer neither action
-  (merge question 21).
-- **Exported and deployed as any package is** (merge question 22).
+- **Never disabled, never uninstalled.** The server refuses both, and the acts merge question 21 lists beside them,
+  with a readable error and nothing written. The package row serves the verdict, so Setup and Studio offer neither
+  action (merge question 21). Nothing an install does disables it, and an install over it that leaves out an item
+  it holds removes nothing (merge questions 21 and 22).
+- **Exported and installed through the doors every package uses; an install adds and updates, and deletes none.**
+  The card asks that it be exported and deployed like any package. An install over it writes the items its body
+  carries, each a create or an update, and leaves every other item the package holds as it is, by the maintainer's
+  ruling of 2026-12-09, verbatim 「同意 只增改、不删」. An item leaves the package by its own delete and by no
+  install. The local install door takes this id to the branch that writes items, as it takes a pair, and does not
+  register the package as code (merge question 22).
 - **Nothing is moved.** A position or a permission set that lives in another package stays there, and no door moves
   an item from one package to another: that is a later card. So a package that already holds one can still be
   disabled with it, and the warning before that is #40301's. A loose one stays loose until the move-in door moves
@@ -805,8 +814,8 @@ Maintainer, verbatim: 「「Edit {app} in Studio」代码包/已安装包一律�
 > **Note (2026-12-09, card #40333).** The second bullet's "A customer's own set is a **new** set in `.custom`" stands
 > for a set made for an App, in Studio on that App. A position or a permission set created in Setup is a new item of
 > the organization customization package ([D3](#d3)). Neither is an override, so what the bullet refuses is
-> unchanged. The first bullet holds for that package as it does for `.custom`: there is one per deployment, and its
-> name adds no organization axis.
+> unchanged. The first bullet holds for that package as it does for `.custom`: there is one per deployment, and
+> neither its name nor its id, which both say organization, adds an organization axis.
 
 ### D7 — Setup pages the move owes {#d7}
 
@@ -1097,7 +1106,7 @@ recorded sentences stay in their records; their Status lines carry the dated poi
 | **ADR-0070 D3** (select-or-create a base first) and **D5** (retire the stopgaps via a migration affordance) — the paired case | D3: "Every authoring surface follows the same contract; none silently defaults into a catch-all:" · D5: "Existing `package_id = null` rows are not broken." · "A small migration (or admin action) can bulk-assign legacy orphans to a default base named for the environment." | For a customer's first customization of an installed base, the base is `<base>.custom`, created by the ensure door without a prompt ([D3](#d3)) — a deterministic, declared, per-base target, not a catch-all; everywhere else D3's prompt stands. A package-less overlay row of a packaged item migrates into that pair as a declared override, not into "a default base named for the environment", and the package-less write then closes ([D11](#d11)); a package-less row no package ships keeps D5's treatment. | `packages/metadata-protocol/src/protocol-write-package-scope.ts#resolveWritePackageScope` (the target package the ensure door hands the write); `packages/metadata-protocol/src/protocol-environment-rows.ts#packagelessAddress` (closes after the migration). Pin: `packages/metadata-protocol/src/protocol.packageless-save-address.test.ts`. Cards N-13, N-16. |
 | **ADR-0029 D7** (shell + slots; contributions) — amended, not superseded | the D7 heading, verbatim: *Shared admin surfaces are "shell + slots"; capability plugins contribute navigation* | The contribution model is unchanged. What D7 did not fix is fixed here: an item another package contributes to a base (a navigation contribution, an extension field, a flow on the base's objects) is drawn **greyed, with its source package named**, when the base is open in Studio ([D3](#d3)). | No gate or pin exists today for the drawing; the Studio one-surface card adds the pin. Card N-19. |
 | **ADR-0126 §7.4** (surface) and **§9** first bullet — moved and lifted in part, not reversed | §7.4: "**Leaning D2 — a Setup page for packaged automation** (final call rides this ADR's merge)" · §9: "The ServiceNow-style overlay layer (badge / customization list / diff-vs-base / revert / upgrade skip-report) — recorded as the mature direction **if** customer pull for in-place customization appears; deferred again here." | The switch moves to the item in Studio and the Setup page retires after the landing counts ([D4](#d4)); badge, customization list and revert are chartered on served facts; the upgrade plan's advisory finding is chartered (amended 2026-11-06); a field-level diff-vs-base view and the skip-report as a merge tool stay deferred ([D2](#d2)). | `packages/runtime/src/domains/activation-gate.ts#refuseUngrantedActivationWrite` is unchanged (the authority stays the door's); the console binds it from Studio (`ui/packages/app-shell/src/views/setup/packagedFlows.ts#activationReading`). Cards N-04, N-15, N-24, N-28. |
-| **ADR-0070 D3** (select-or-create a base first) and **D4** (the package is the lifecycle unit) — the organization customization package (row added 2026-12-09, card #40333) | D3: "Every authoring surface follows the same contract; none silently defaults into a catch-all:" · D4: "**Delete**: deleting a writable package **cascades** to all its metadata items" · "**Duplicate**: clone a base into a new writable package" | A position or a permission set created in Setup lands, without a prompt, in the organization customization package ([D3](#d3)): one fixed package that takes two types, named by the interface on a form that says so, so neither a catch-all nor silent. That one package is not deleted and not duplicated; it is exported as D4 says. D3's contract and D4 stand for every other create and every other package, and D1 stands: the kernel defaults no create into it. | That create does not raise the ask (`ui/packages/app-shell/src/views/metadata-admin/PackageCreateAsk.tsx#usePackageCreateAsk`); `packages/runtime/src/domains/packages.ts#isDisableablePackage` answers false for the package, and `packages/spec/src/api/package-api-assembled.zod.ts#SERVED_ROW_VERDICTS` gains the verdict for uninstall; the kernel's close (`packages/metadata-protocol/src/protocol-packageless-create.ts#packagelessCreateError`) is unchanged. Pins: new, cut under #40333. |
+| **ADR-0070 D3** (select-or-create a base first) and **D4** (the package is the lifecycle unit) — the organization customization package (row added 2026-12-09, card #40333) | D3: "Every authoring surface follows the same contract; none silently defaults into a catch-all:" · D4: "**Delete**: deleting a writable package **cascades** to all its metadata items" · "**Duplicate**: clone a base into a new writable package" | A position or a permission set created in Setup lands, without a prompt, in the organization customization package ([D3](#d3)): one fixed package that takes two types, named by the interface on a form that says so, so neither a catch-all nor silent. That one package is not deleted, as the card asks (merge question 16), and not duplicated, by this record's own choice (merge question 21); it is exported as D4 says. D3's contract and D4 stand for every other create and every other package, and D1 stands: the kernel defaults no create into it. | That create does not raise the ask (`ui/packages/app-shell/src/views/metadata-admin/PackageCreateAsk.tsx#usePackageCreateAsk`); `packages/runtime/src/domains/packages.ts#isDisableablePackage` answers false for the package, and `packages/spec/src/api/package-api-assembled.zod.ts#SERVED_ROW_VERDICTS` gains the verdict for uninstall; the kernel's close (`packages/metadata-protocol/src/protocol-packageless-create.ts#packagelessCreateError`) is unchanged. Pins: new, cut under #40333. |
 | **ADR-0084** *Organization-level content* (the amendment of 2026-11-26, first and second bullets; the first note of 2026-12-03) — a position or a permission set created in Setup (row added 2026-12-09, card #40333) | "**There is no catch-all package.**" · "When no package resolves, the interface asks the person to pick a package or create one." · the note: "Q-a (answered A: Setup's new permission sets and positions ask for a package)" | For that create the ask is dropped and Q-a is reversed: the item lands in the organization customization package ([D3](#d3)). The first bullet is narrowed by that one package and no further: it takes two types, the kernel defaults nothing into it, and no package catches any other create, which still asks. Q-b and Q-d of the same note stand. | The ask and the pins of the row above. The type gate is new, judged where a save is judged (merge question 18). |
 
 Two anchors the epic's territory names are **not** superseded clauses and are listed so they are not read as one:
@@ -1208,8 +1217,10 @@ last, #36909.
 
 **The 2026-12-09 amendment** is tracked by card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333),
 not by #28236, and it declares as this record does: nothing of it is built when it merges. The spec's constants and
-verdicts, the ensure door, the type gate, the lifecycle refusals and Setup's two creates are cut under that card
-after the merge. The warning before a package that holds positions or permission sets is disabled is
+verdicts, the ensure door, the type gate, the lifecycle refusals, Setup's two creates and the install branch for
+this package are cut under that card after the merge. The install branch is merge question 22's: the local install
+door takes this id to the branch that writes items and deletes none, where as built it would register the package
+as code. The warning before a package that holds positions or permission sets is disabled is
 [#40301](https://github.com/objectstack-ai/objectstack/issues/40301)'s.
 
 ## Status-line pointers
@@ -1226,10 +1237,13 @@ for `flow`, delivered by [D9](#d9)) and ADR-0029 (D7's contributed items drawn g
 **Amended 2026-12-09** (card #40333). Two pointers are added with this amendment. Both take the first form, dated
 2026-12-09, because a sentence of each record is reversed for one case. ADR-0070 gains a second, beside its pointer
 of 2026-10-31: D3's prompt, for a position or a permission set created in Setup, and D4's delete and duplicate, for
-the organization customization package. ADR-0084 gains its first and is the ninth record: the ask of its
-*Organization-level content* and Q-a of its first note of 2026-12-03, for the same create, and "There is no
-catch-all package", narrowed. Their rows are the last two of the [Supersede table](#supersede-table). The count of
-eight, here and in the [Consequences](#consequences), is the count of 2026-10-31.
+the organization customization package. It says where each of that package's lifecycle refusals comes from, the
+card's text or merge question 21, and it reads the "there is no catch-all package" of D5's note of 2026-11-29 as
+narrowed for that package; D5 itself stands. ADR-0084 gains its first and is the ninth record: the ask of its
+*Organization-level content* and Q-a of its first note of 2026-12-03, for the same create; the
+「一、不开工作区定制包」 of the answer that note quotes, for this one package; and "There is no catch-all package",
+narrowed. Their rows are the last two of the [Supersede table](#supersede-table). The count of eight, here and in
+the [Consequences](#consequences), is the count of 2026-10-31.
 
 ## Decided here where the rulings were silent (for the maintainer's merge)
 
@@ -1362,26 +1376,40 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     written; Setup's package detail would reverse its last clause ("Setup carries nothing per package") and needs
     the maintainer's ruling on that card.
 16. **What the card asks beyond the three choices, taken as written** ([D3](#d3), amended 2026-12-09). The choices
-    are the maintainer's words. The card's *Asked* list, items 1 to 4, is the fleet's text, filed on the order of
-    2026-12-08 and confirmed at triage: the package is created on first use, never disabled, never uninstalled,
-    and exported and deployed like any package; Setup's create of a position or a permission set saves into it
-    without asking, and every other create keeps its ask; an item that lives in another package stays there, and a
-    door that moves one is a later card. It is listed so that the merge accepts it by number. The card's proposal
-    to reuse the platform pair, and its open mention of sharing rules and queues, were answered by choice A and
-    are not taken.
+    are the maintainer's words, and so are the id (merge question 17) and the rule for an install over the package
+    (merge question 22). The card's *Asked* list, items 1 to 4, is the fleet's text, filed on the order of
+    2026-12-08 and confirmed at triage: the package is created on first use, never disabled, never uninstalled, and
+    exported and deployed like any package; Setup's create of a position or a permission set saves into it without
+    asking, and every other create keeps its ask; an item that lives in another package stays there, and a door
+    that moves one is a later card. It is listed so that the merge accepts it by number. "Exported and deployed
+    like any package" does not say what an install over the package does to an item its body leaves out. The
+    maintainer ruled that on 2026-12-09, and merge question 22 carries his words. The card's proposal to reuse the
+    platform pair, and its open mention of sharing rules and queues, were answered by choice A and are not taken.
 17. **The package's id, namespace and labels** ([D3](#d3), amended 2026-12-09). The id is
-    `com.objectstack.deployment.access` and the namespace `deploy_access`: choice A fixes that both are dedicated
-    and leaves their spelling to this record. Both pass the manifest grammar
+    `com.objectstack.organization-customization`, by ruling: the maintainer, in the project chat of the card
+    thread's project, 2026-12-09 at 10:38:24Z, verbatim 「com.objectstack.organization-customization」. No ruling
+    spells the namespace: choice A fixes that it is dedicated, and `org_customization` is this record's choice,
+    listed here for the merge. The manifest declares it and does not leave it to the id. The id's last segment as a
+    namespace, `organization_customization`, is twenty-six characters where the grammar admits twenty, and the
+    derivation that serves a manifest without a namespace would cut it to `organization_customi`
+    (`packages/spec/src/kernel/namespace-prefix.ts#deriveNamespaceFromPackageId`). Both pass the manifest grammar
     (`packages/spec/src/kernel/address-grammar.ts#MANIFEST_ID_PATTERN`,
     `packages/spec/src/kernel/address-grammar.ts#NAMESPACE_PATTERN`), and neither occurs in
-    `objectstack-ai/objectstack` `85c3a4cc` outside this record. The id does not end in `.custom`, so
+    `objectstack-ai/objectstack` `d3008c76` outside this record. A hyphen inside a segment of an id has precedent
+    in the family: `com.objectstack.service-automation` (`packages/services/service-automation/src/plugin.ts`) and
+    `com.objectstack.metadata-objects` (`packages/metadata/src/plugin.ts`). The id does not end in `.custom`, so
     `packages/spec/src/kernel/customization-package.ts#isCustomizationPackage` never reads it as a pair. The
-    namespace begins with none of `sys_`, `cloud_` and `ai_`, the prefixes
-    `packages/spec/src/system/constants/platform-object-names.ts#hasPlatformObjectPrefix` reads. One reader tests
-    the `com.objectstack.` family of ids: `ui/packages/app-shell/src/utils/platformApp.ts#isPlatformBuiltinApp`
-    takes an app whose package id begins with it for a code-loaded built-in. This package holds no app, so that
-    reader never meets it. The id names what the package holds, the deployment's access items, where "custom" would
-    read as a place for anything. The manifest declares no dependency: a position authored into a writable package
+    namespace does not end in `_custom`, the ending of a pair's namespace
+    (`packages/spec/src/kernel/customization-package.ts#CUSTOMIZATION_NAMESPACE_SUFFIX`), and it begins with none
+    of `sys_`, `cloud_` and `ai_`, the prefixes
+    `packages/spec/src/system/constants/platform-object-names.ts#hasPlatformObjectPrefix` reads. In that tree two
+    readers test the `com.objectstack.` family of ids, outside the tests.
+    `ui/packages/app-shell/src/utils/platformApp.ts#isPlatformBuiltinApp`
+    takes an app whose package id begins with it for a code-loaded built-in, and
+    `ui/apps/console/src/pages/docs-index.ts#isPlatformPackage` reads the package of an app and of a book of
+    documentation the same way. This package holds no app and no documentation, so neither reader meets it. The id
+    says organization, as the label does, and it still names one package per deployment, not one per organization
+    (merge question 23). The manifest declares no dependency: a position authored into a writable package
     binds permission sets of any package, resolved across the environment
     (`packages/qa/dogfood/test/position-in-package-binds-outside-sets-38149.dogfood.test.ts`). Where another
     package owns the namespace, the ensure door refuses and names it, as the pairs' door does
@@ -1408,26 +1436,43 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
 21. **What "never disabled, never uninstalled" covers, and the verdicts** ([D3](#d3), amended 2026-12-09). One
     predicate, which reads the spec's constant, refuses this package at five doors: disable; uninstall, which is
     also delete; duplicate, with it as the source; the manifest edit, so that no deployment renames it; and an
-    install over it that asks to leave it disabled. A stored state that says it is disabled is not honoured: the
-    boot serves it enabled and logs that it did. On the package row `writable` stays `true`, since the package is
+    install over it that asks to leave it disabled. So nothing an install does disables it; what an install does to
+    the items it holds is merge question 22. A stored state that says it is disabled is not honoured: the boot
+    serves it enabled and logs that it did. On the package row `writable` stays `true`, since the package is
     authored into; `disableable` is `false`
     (`packages/spec/src/api/package-api-assembled.zod.ts#SERVED_ROW_VERDICTS`); and one more served verdict, which
     the spec card names, says that it cannot be uninstalled. Setup and Studio read them and offer neither action;
     no client infers one from the id.
-22. **Export and install follow the rules every writable package has** ([D3](#d3), amended 2026-12-09). The card
-    asks that it be exported and deployed like any package. It goes through the same export and install doors, and
-    this amendment adds no merge rule and no replace rule of its own. Three things follow from the rest of this
-    record: an install over it leaves it enabled, since an install that names no lifecycle flag keeps the row's
-    state, and one that asks for it disabled is refused (merge question 21); a body that carries another type is
-    refused (merge question 18); and a position or a permission set whose name another holder holds is refused as
-    ADR-0048's 2026-10-08 addendum refuses it for any package, the error naming both holders. What an install over
-    it does to an item its body leaves out is what it does for any package; where that removes a position, the
-    holders lose it, which is the loss #40301 describes.
+22. **An install over the package adds and updates items and deletes none** ([D3](#d3), amended 2026-12-09).
+    Ruled: the maintainer, in the project chat of the card thread's project, 2026-12-09 at 10:44:04Z, verbatim
+    「同意 只增改、不删」, on the proposal that an install over this package write the items its body carries and
+    delete none. The card asks that the package be exported and deployed like any package, and it goes through the
+    export and install doors every package uses. "Like any package" did not say what an install does to an item
+    the package holds and the installed body leaves out, because two behaviours exist today. The branch of the
+    local install door that installs a pair writes the body's items and deletes none
+    (`packages/cloud-connection/src/marketplace-install-local-plugin.ts#installCustomizationPair`). The managed
+    path, which registers a package as code, withdraws what the last body shipped and the new one does not
+    (`packages/objectql/src/registry-items.ts#withdrawPackageBodyItemsNotShipped`). The ruling takes the first for
+    this package: an install over it writes each item of its body, as a create or an update, and an item the body
+    leaves out stays as it is. No position and no permission set is taken from its holders because a body left it
+    out. An item leaves the package by its own delete, and by nothing an install does. What the ruling asks of the
+    door is this record's reading, listed here for the merge. The local install door picks the pair's branch by
+    `packages/spec/src/kernel/customization-package.ts#customizationBasePackageId`, which answers `null` for this
+    id, so as built an install of this id would take the managed path: the package would be registered as code, a
+    second install would withdraw what the first shipped and its own body left out, and the package would be
+    read-only (`packages/metadata-protocol/src/package-writability.ts#isWritablePackage`) where Setup's creates
+    save into it. So the door routes this id, which it knows by the spec's constant, to the branch that writes
+    items, as it routes a pair, and the code-registration path is not taken for it. Three more things about an
+    install over the package follow from the rest of this record: nothing an install does disables it, since an
+    install that names no lifecycle flag keeps the row's state and one that asks for it disabled is refused (merge
+    question 21); a body that carries another type is refused (merge question 18); and a position or a permission
+    set whose name another holder holds is refused as ADR-0048's 2026-10-08 addendum refuses it for any package,
+    the error naming both holders.
 23. **Multi-organization deployments** ([D3](#d3), [D6](#d6), amended 2026-12-09). The package is the deployment's,
-    as `.custom` is ([D6](#d6)'s first bullet): one for every organization, and its name adds no copy per
-    organization. Under a wall, creating it and writing into it are the operator's, by the rule that already
-    governs an environment-level write there (ADR-0131 D12, items 7 and 8); a tenant administrator is refused at
-    its ensure door and its write doors as at `.custom`'s. This amendment adds no exemption.
+    as `.custom` is ([D6](#d6)'s first bullet): one for every organization, and neither its name nor its id adds a
+    copy per organization. Under a wall, creating it and writing into it are the operator's, by the rule that
+    already governs an environment-level write there (ADR-0131 D12, items 7 and 8); a tenant administrator is
+    refused at its ensure door and its write doors as at `.custom`'s. This amendment adds no exemption.
 
 ## Refs
 
@@ -1486,9 +1531,13 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
   the type's registry row, its doors and its export are step 2, on #39536 itself.
 - Card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333) (2026-12-09, the amendment in place that
   gives the deployment one organization customization package for the positions and permission sets created in
-  Setup): the maintainer's choice C of 2026-12-08, on the card's filing line, and ruling record
+  Setup): the maintainer's choice C of 2026-12-08, on the card's filing line; ruling record
   [`7541385016`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7541385016) for the two
-  decision cards of 2026-12-09. The answer it reverses for that create:
+  decision cards of 2026-12-09; and the maintainer's two answers of 2026-12-09 in the project chat of the card
+  thread's project, verbatim: at 10:38:24Z, on the package's id, 「com.objectstack.organization-customization」,
+  and at 10:44:04Z, on the proposal that an install over the package add and update items and delete none,
+  「同意 只增改、不删」. Those two are cited from the chat: on this date the card carries no ruling record for
+  either. The answer it reverses for that create:
   [comment 7234139193](https://github.com/objectstack-ai/objectstack/issues/37424#issuecomment-7234139193) on
   [#37424](https://github.com/objectstack-ai/objectstack/issues/37424), carried out by
   [#38149](https://github.com/objectstack-ai/objectstack/issues/38149). The incident behind it:
