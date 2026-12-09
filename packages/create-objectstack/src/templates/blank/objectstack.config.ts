@@ -102,11 +102,12 @@ export default defineStack({
   // source is held, and nothing is indexed or sent anywhere.
   knowledgeSources: [ArticlesKnowledge],
 
-  // Every language the platform ships, written out: the Console's language
-  // menu offers only the languages listed here. `en` is the source language,
-  // the one your objects' own labels are written in. `zh-Hans` is the tag for
-  // Simplified Chinese; `zh-CN` is only read as an alias of it. To ship
-  // fewer, see "Languages" in README.md.
+  // The languages chosen when this project was created, written out: the
+  // Console's language menu offers only the languages listed here, and
+  // `defaultLocale` is the one a user who has not picked a language gets. Your
+  // objects' own labels are written in English, the source language.
+  // `zh-Hans` is the tag for Simplified Chinese; `zh-CN` is only read as an
+  // alias of it. To add or drop a language, see "Languages" in README.md.
   i18n: {
     defaultLocale: 'en',
     supportedLocales: ['en', 'zh-Hans', 'zh-Hant', 'es', 'ar', 'fr', 'pt-BR', 'ru', 'de', 'ja', 'ko'],

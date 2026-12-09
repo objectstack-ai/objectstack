@@ -3502,6 +3502,7 @@ const zhHant = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: '手機號',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: '輸入您的手機號，我們將通過簡訊傳送驗證碼。',
       otpCodeLabel: '驗證碼',
       otpCodePlaceholder: '6 位驗證碼',
       sendOtpButton: '獲取驗證碼',
@@ -6192,6 +6193,24 @@ const zhHant = {
     notFound: '“{{name}}”不在此列表中。',
     retry: '重試',
     refresh: '重新整理',
+    // objectstack#39833 — 職位設定頁上的職位成員區塊(PositionHoldersSection)。
+    holders: {
+      title: '職位成員',
+      add: '新增成員',
+      remove: '移除',
+      empty: '此職位還沒有成員。',
+      pickTitle: '選擇要分配此職位的組織成員（已擔任此職位的人不在列表中）',
+      nameColumn: '姓名',
+      emailColumn: '郵箱',
+      noMembers: '本組織還沒有可分配的成員。',
+      allMembersHold: '本組織的成員都已擔任此職位。',
+      membersFailed: '無法讀取本組織的成員。',
+      removeTitle: '將 {{name}} 從此職位移除？',
+      removeBody: '{{name}} 將不再是此職位的成員，也不再獲得它分配的權限集。之後可以再次新增。',
+      addFailed: '分配失敗，請重試。',
+      removeFailed: '移除失敗，請重試。',
+      loadFailed: '無法讀取職位成員。',
+    },
   },
   element: {
     number: {

@@ -1,53 +1,35 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#39661 (ruling 7411414171, B) — which served rules the Validations
- * tab lists as the package's. The fold never lets a `.custom` pair's rule
- * replace or switch off a package rule: a pair copy under a name a package
- * ships is left out and the package's rule is served. So a served rule under
- * a name the pair also declares is the package's whenever it is not the
- * pair's own published copy, and the panel must list it as the package's
- * (locked), never hand the name to the customer.
+ * objectstack#39738 (ruling 7411414171, B) — which served rules the
+ * Validations tab lists as the package's, and which of the customer's rules it
+ * marks as not running, are the server's word: the served object read's
+ * `_validationRuleProvenance`, each served rule with the package the registry
+ * fold took it from and each held pair copy with the package whose rule runs.
+ * The tab never compares rule bodies, so where a body comparison and the
+ * server disagree, the server wins (objectstack#39661 was the comparison).
  */
 
 import { describe, it, expect } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { usePairRules } from './pairValidations';
+import { NO_PAIR_RULE_PROVENANCE, pairRuleProvenance, usePairRules, type PairRuleProvenance } from './pairValidations';
 
-const packageRule = {
-  type: 'script',
-  name: 'credit_check',
-  message: 'Package says no',
-  condition: 'record.amount > 100',
-};
-/** The customer's stored copy under the package rule's name, switched off. */
-const heldCopy = { ...packageRule, message: 'Mine now', active: false };
+const BASE = 'com.acme.billing';
+const PAIR = 'com.acme.billing.custom';
+const PARTNER = 'com.partner.billing-ext';
+
+const packageRule = { type: 'script', name: 'credit_check', message: 'Package says no', condition: 'record.amount > 100' };
 /** The customer's own rule, under a free suffixed name. */
 const freeRule = { type: 'script', name: 'no_negative__c', message: '金额不能为负', condition: 'record.amount < 0' };
-/**
- * As the registry serves a free rule: the whole parsed body (defaults stamped,
- * the condition string read into its expression envelope).
- */
-const servedFree = {
-  ...freeRule,
-  condition: { dialect: 'cel', source: 'record.amount < 0' },
-  active: true,
-  events: ['insert', 'update'],
-  priority: 100,
-  severity: 'error',
-};
+const partnerRule = { type: 'script', name: 'tax_check', message: 'Partner says no', condition: 'record.amount > 9' };
 
-function pairRules(input: {
-  served: unknown[];
-  buffer: unknown[];
-  published: Record<string, unknown>;
-}) {
+const provenance = (entries: unknown[], pair: string | null = PAIR) =>
+  pairRuleProvenance({ name: 'invoice', _validationRuleProvenance: entries }, pair);
+
+function pairRules(input: { served: unknown[]; buffer: unknown[]; provenance: PairRuleProvenance }) {
   const { result } = renderHook(() =>
     usePairRules({
-      open: {
-        body: { extend: 'invoice', validations: input.buffer },
-        publishedRules: new Map(Object.entries(input.published)),
-      },
+      open: { body: { extend: 'invoice', validations: input.buffer }, ruleProvenance: input.provenance },
       writable: true,
       served: { name: 'invoice', validations: input.served },
       shown: { name: 'invoice' },
@@ -60,56 +42,70 @@ function pairRules(input: {
 
 const namesOf = (rules: readonly unknown[]) => rules.map((r) => (r as { name: string }).name);
 
-describe('usePairRules: a served rule under a name a package holds is the package’s (objectstack#39661)', () => {
-  it('a published pair copy under a package rule’s name leaves the package’s rule listed as the package’s', () => {
+describe('pairRuleProvenance: the pair’s part of the served rule provenance (objectstack#39738)', () => {
+  it('names the served rules the server gives the pair, and the pair’s held copies with the package whose rule runs', () => {
+    const read = provenance([
+      { name: 'credit_check', packageId: BASE, state: 'active' },
+      { name: 'tax_check', packageId: PARTNER, state: 'active' },
+      { name: 'no_negative__c', packageId: PAIR, state: 'active' },
+      { name: 'credit_check', packageId: PAIR, state: 'held', heldBy: BASE },
+    ]);
+    expect([...read.pairOwned]).toEqual(['no_negative__c']);
+    expect([...read.held]).toEqual([['credit_check', BASE]]);
+  });
+
+  it('CONTROL: no decoration (no package extends the object), or no pair, reads as nothing of the pair’s', () => {
+    expect(pairRuleProvenance({ name: 'invoice' }, PAIR)).toBe(NO_PAIR_RULE_PROVENANCE);
+    expect(provenance([{ name: 'no_negative__c', packageId: PAIR, state: 'active' }], null)).toBe(NO_PAIR_RULE_PROVENANCE);
+    expect(pairRuleProvenance(null, PAIR)).toBe(NO_PAIR_RULE_PROVENANCE);
+  });
+});
+
+describe('usePairRules: the package’s rules and the held ones are the server’s word (objectstack#39738)', () => {
+  it('a served rule the server gives the pair is the customer’s; every other is the package’s, an extender’s included', () => {
     const panel = pairRules({
-      served: [packageRule, servedFree],
-      buffer: [heldCopy, freeRule],
-      published: { credit_check: heldCopy, no_negative__c: freeRule },
+      served: [packageRule, partnerRule, freeRule],
+      buffer: [freeRule],
+      provenance: provenance([
+        { name: 'credit_check', packageId: BASE, state: 'active' },
+        { name: 'tax_check', packageId: PARTNER, state: 'active' },
+        { name: 'no_negative__c', packageId: PAIR, state: 'active' },
+      ]),
+    });
+    expect(namesOf(panel.packageRules)).toEqual(['credit_check', 'tax_check']);
+    expect(panel.heldRules.size).toBe(0);
+  });
+
+  it('a pair copy IDENTICAL to the package’s rule, which a body comparison read as the customer’s, is held and the package’s rule stays listed', () => {
+    const panel = pairRules({
+      served: [packageRule, freeRule],
+      buffer: [{ ...packageRule }, freeRule],
+      provenance: provenance([
+        { name: 'credit_check', packageId: BASE, state: 'active' },
+        { name: 'no_negative__c', packageId: PAIR, state: 'active' },
+        { name: 'credit_check', packageId: PAIR, state: 'held', heldBy: BASE },
+      ]),
     });
     expect(panel.packageRules).toEqual([packageRule]);
+    expect([...panel.heldRules]).toEqual([['credit_check', BASE]]);
   });
 
-  it('a package upgrade that takes a name the pair already published lists the package’s rule as the package’s', () => {
-    // The customer published `credit_check` while no package held it; the
-    // package's next version ships a rule of that name.
-    const customerOwn = { type: 'script', name: 'credit_check', message: 'Ours', condition: 'record.amount > 5000' };
+  it('a pair rule served under a name the pair’s buffer does not declare is still the customer’s when the server says so', () => {
+    // A stale buffer (the published row read before a publish landed) declares nothing; the server's word stands.
     const panel = pairRules({
-      served: [packageRule, servedFree],
-      buffer: [customerOwn, freeRule],
-      published: { credit_check: customerOwn, no_negative__c: freeRule },
-    });
-    expect(namesOf(panel.packageRules)).toEqual(['credit_check']);
-    expect(panel.packageRules[0]).toMatchObject({ message: 'Package says no' });
-  });
-
-  it('a draft copy under a package rule’s name, not yet published, leaves the package’s rule listed as the package’s', () => {
-    const panel = pairRules({
-      served: [packageRule, servedFree],
-      buffer: [heldCopy, freeRule],
-      published: { no_negative__c: freeRule },
-    });
-    expect(panel.packageRules).toEqual([packageRule]);
-  });
-
-  it('CONTROL: the pair’s own published rules, served as parsed, are never listed as the package’s', () => {
-    // A free unsuffixed legacy rule runs as the pair's too (only its next save is refused).
-    const legacy = { type: 'script', name: 'legacy_rule', message: 'Old', condition: 'record.amount == 7' };
-    const servedLegacy = { ...legacy, condition: { dialect: 'cel', source: 'record.amount == 7' }, _stamp: 'x' };
-    const panel = pairRules({
-      served: [packageRule, servedFree, servedLegacy],
-      buffer: [freeRule, legacy],
-      published: { no_negative__c: freeRule, legacy_rule: legacy },
-    });
-    expect(namesOf(panel.packageRules)).toEqual(['credit_check']);
-  });
-
-  it('CONTROL: a published rule the draft has since removed is still the pair’s until the Save publishes', () => {
-    const panel = pairRules({
-      served: [packageRule, servedFree],
+      served: [packageRule, freeRule],
       buffer: [],
-      published: { no_negative__c: freeRule },
+      provenance: provenance([
+        { name: 'credit_check', packageId: BASE, state: 'active' },
+        { name: 'no_negative__c', packageId: PAIR, state: 'active' },
+      ]),
     });
     expect(namesOf(panel.packageRules)).toEqual(['credit_check']);
+  });
+
+  it('CONTROL: with no provenance served, every served rule is the package’s and nothing is held', () => {
+    const panel = pairRules({ served: [packageRule, partnerRule], buffer: [freeRule], provenance: NO_PAIR_RULE_PROVENANCE });
+    expect(namesOf(panel.packageRules)).toEqual(['credit_check', 'tax_check']);
+    expect(panel.heldRules.size).toBe(0);
   });
 });

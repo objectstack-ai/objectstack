@@ -3453,6 +3453,7 @@ const pt = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "Número de telefone",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "Digite seu número de telefone e enviaremos um código de verificação por SMS.",
       otpCodeLabel: "Código de verificação",
       otpCodePlaceholder: "Código de 6 dígitos",
       sendOtpButton: "Obter código",
@@ -6303,6 +6304,23 @@ const pt = {
     notFound: "\"{{name}}\" não está nesta lista.",
     retry: "Tentar novamente",
     refresh: "Atualizar",
+    holders: {
+      title: "Titulares do cargo",
+      add: "Adicionar titular",
+      remove: "Remover",
+      empty: "Ninguém ocupa este cargo ainda.",
+      pickTitle: "Selecione os membros da organização a quem atribuir este cargo (quem já o ocupa não aparece na lista)",
+      nameColumn: "Nome",
+      emailColumn: "E-mail",
+      noMembers: "Esta organização ainda não tem membros para atribuir.",
+      allMembersHold: "Todos os membros desta organização já ocupam este cargo.",
+      membersFailed: "Não foi possível ler os membros desta organização.",
+      removeTitle: "Remover {{name}} deste cargo?",
+      removeBody: "{{name}} deixará de ocupar este cargo e de receber os conjuntos de permissões que ele concede. Você pode adicioná-lo novamente mais tarde.",
+      addFailed: "Falha ao atribuir. Tente novamente.",
+      removeFailed: "Falha ao remover. Tente novamente.",
+      loadFailed: "Não foi possível ler os titulares deste cargo.",
+    },
   },
   element: {
     number: {

@@ -16,21 +16,28 @@
  *
  * Each type the platform ships is now in exactly one of three places:
  *
- *  1. **filtered** — its items bind ONE object, by a key every item of the
- *     type spells the same way ({@link META_LIST_OBJECT_BINDINGS}, plus `view`
- *     and `form`, whose steps the chain keeps): `?object=NAME` keeps the items
- *     bound to that object. An item that binds none is not one of its items.
- *  2. **unruled** — its items reach objects, but not ONE at one key of the
- *     listed item ({@link META_LIST_OBJECT_FILTER_UNRULED}): what "the items
- *     of object X" means there is a decision this card does not take (a hook
- *     names one object, several, or the `'*'` wildcard; an app names one per
- *     navigation item; a cube names its base in `sql`, a table or a
- *     statement; a package's manifest carries seed datasets bound to objects;
- *     a report, a skill, an agent, a book, a position or a queue reaches its
- *     objects through other items it names, at any depth: a dataset, a
- *     context pack, skills, permission sets, positions). The parameter is
- *     left as it was on these types, neither read nor refused, until that is
- *     ruled.
+ *  1. **filtered** — its items state their object in their own keys, so
+ *     `?object=NAME` keeps the items that state that object, read off the
+ *     listed item alone (no other item and no stored row is read). Either the
+ *     item binds ONE object, by a key every item of the type spells the same
+ *     way ({@link META_LIST_OBJECT_BINDINGS}, plus `view` and `form`, whose
+ *     steps the chain keeps), or [#40386] it states none, one or several, or
+ *     the `'*'` wildcard, in keys of its own ({@link META_LIST_OBJECT_STATEMENTS}:
+ *     a hook's targets, a flow's trigger object, an object-operation
+ *     endpoint's object, an app's object navigation items, a permission set's
+ *     and a translation bundle's object entries, a cube's bare-name base). An
+ *     item that states none is not one of any object's items; an item that
+ *     states the wildcard is one of every object's.
+ *  2. **unruled** — its items reach objects only through other items they
+ *     name, or carry the object somewhere other than the listed item
+ *     ({@link META_LIST_OBJECT_FILTER_UNRULED}): what "the items of object X"
+ *     means there is a fork the ruling on this module keeps open until a
+ *     caller is named (a report, a dashboard, a pull job, a skill, an agent, a
+ *     book, a position or a queue reaches its objects through a dataset, a
+ *     mapping, a context pack, skills, permission sets or positions; a field
+ *     row's object is on the stored row's name; a package's only object key
+ *     is its seed datasets, which say what it seeds, not what it is for). The
+ *     parameter is left as it was on these types, neither read nor refused.
  *  3. **refused** — the types named in {@link META_LIST_OBJECT_FILTER_REFUSED}:
  *     no key of their items names an object, and no item they name reaches
  *     one, at any depth (the package an item belongs to is not a binding:
@@ -63,6 +70,7 @@
  * once.
  */
 
+import { resolveFlowTriggerKind } from '@objectstack/spec/automation';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import type { MetaItemQueryRefusal } from './meta-item-read-gate.js';
 
@@ -98,57 +106,146 @@ export const META_LIST_OBJECT_BINDINGS: Readonly<Record<string, readonly string[
 });
 
 /**
- * [#39708] The list types whose items reach objects, but not one object at one
- * key of the listed item, so what `?object=NAME` should keep there is not
- * ruled. A type whose items reach an object through other items they name
- * counts here, at any depth: filtering it needs a read of those items, which
- * this card does not add. The parameter is neither read nor refused on them
- * (the answer they gave before this card), so a ruling either way is a change
- * of its own, not a reversal of a refusal.
+ * [#40386] What a listed item of a type in {@link META_LIST_OBJECT_STATEMENTS}
+ * states about the objects it is for, in its own keys: the object names it
+ * states, and whether it states the `'*'` wildcard (it is for every object).
+ */
+export interface MetaListObjectStatement {
+    readonly objects: readonly string[];
+    readonly everyObject: boolean;
+}
+
+/** A name an item states: a non-empty string (an empty one states nothing). */
+const named = (v: unknown): v is string => typeof v === 'string' && v !== '';
+
+const asRecord = (v: unknown): Record<string, unknown> | undefined =>
+    v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
+
+/** A statement of the names `names`, the `'*'` among them read as the wildcard. */
+const statementOf = (names: readonly string[]): MetaListObjectStatement => ({
+    objects: names.filter((n) => n !== '*'),
+    everyObject: names.includes('*'),
+});
+
+/** The keys of an item's `objects` record (a permission set's grants, a translation bundle's object entries). */
+const objectsRecordKeys = (item: Record<string, unknown>): string[] =>
+    Object.keys(asRecord(item.objects) ?? {}).filter(named);
+
+/**
+ * A cube's base, as the analytics service reads it: its `sql` when that is
+ * one bare identifier (`BARE_IDENTIFIER` in `@objectstack/service-analytics`'s
+ * `analytics-service.ts`); a statement base names no object.
+ */
+const BARE_CUBE_BASE = /^[a-z_][a-z0-9_]*$/i;
+
+/** The `objectName` of every `type: 'object'` navigation item, at any depth of `children`. */
+function objectNavigationTargets(items: unknown, out: string[]): string[] {
+    if (!Array.isArray(items)) return out;
+    for (const entry of items) {
+        const nav = asRecord(entry);
+        if (!nav) continue;
+        if (nav.type === 'object' && named(nav.objectName)) out.push(nav.objectName);
+        objectNavigationTargets(nav.children, out);
+    }
+    return out;
+}
+
+/**
+ * [#40386] The list types whose items state the objects they are for in keys
+ * of their own, but not as ONE object at one key (so they are not in
+ * {@link META_LIST_OBJECT_BINDINGS}), and how each item's statement is read.
+ * Each reader reads the listed item alone, as the list chain holds it when
+ * `?object=` is applied (after the per-caller gate, and on `api` after the
+ * served-set face): no other item and no stored row is read. Per type:
+ *
+ *  - `hook` — `object`: one name, an array of names, or `'*'`; an explicit
+ *    `'*'` (alone or in the array) is the wildcard;
+ *  - `flow` — its trigger object only, as the automation engine binds it
+ *    (`resolveTriggerBinding` in `@objectstack/service-automation`): a
+ *    record-triggered flow's start node `config.objectName`, a time-relative
+ *    sweep's `config.timeRelative.object` (else `config.objectName`); a flow
+ *    with no such trigger (screen, schedule, api, or started by hand) states
+ *    none. The objects its later nodes read or write are not its trigger
+ *    object and are not read;
+ *  - `api` — an `object_operation` endpoint's `objectParams.object`, the one
+ *    key the endpoint executor reads; a `flow` endpoint states none itself;
+ *  - `app` — the `objectName` of each `type: 'object'` navigation item, under
+ *    `navigation` and each area's `navigation`, at any depth of `children`;
+ *  - `permission` — the keys of `objects`; a `'*'` entry is the wildcard;
+ *  - `translation` — the keys of `objects` (labels translated per object);
+ *  - `analytics_cube` — `sql` when it is one bare name (the analytics
+ *    service's base object); a statement base states none, and `joins` (other
+ *    cubes) are not followed.
+ */
+export const META_LIST_OBJECT_STATEMENTS: Readonly<Record<string, (item: Record<string, unknown>) => MetaListObjectStatement>> = Object.freeze({
+    hook: (item: Record<string, unknown>) =>
+        statementOf((Array.isArray(item.object) ? item.object : [item.object]).filter(named)),
+    flow: (item: Record<string, unknown>) => {
+        const nodes = Array.isArray(item.nodes) ? item.nodes : [];
+        const start = asRecord(nodes.find((n) => asRecord(n)?.type === 'start'));
+        const config = asRecord(start?.config) ?? {};
+        const sweep = asRecord(config.timeRelative)?.object;
+        const trigger = ({
+            record_change: config.objectName,
+            time_relative: typeof sweep === 'string' ? sweep : config.objectName,
+        } as Partial<Record<string, unknown>>)[resolveFlowTriggerKind(item) ?? ''];
+        return statementOf(named(trigger) && trigger !== '*' ? [trigger] : []);
+    },
+    api: (item: Record<string, unknown>) => {
+        const object = item.type === 'object_operation' ? asRecord(item.objectParams)?.object : undefined;
+        return statementOf(named(object) && object !== '*' ? [object] : []);
+    },
+    app: (item: Record<string, unknown>) => {
+        const targets = objectNavigationTargets(item.navigation, []);
+        if (Array.isArray(item.areas)) for (const area of item.areas) objectNavigationTargets(asRecord(area)?.navigation, targets);
+        return { objects: [...new Set(targets)], everyObject: false };
+    },
+    permission: (item: Record<string, unknown>) => statementOf(objectsRecordKeys(item)),
+    translation: (item: Record<string, unknown>) => ({ objects: objectsRecordKeys(item), everyObject: false }),
+    analytics_cube: (item: Record<string, unknown>) => {
+        const base = typeof item.sql === 'string' ? item.sql.trim() : '';
+        return statementOf(BARE_CUBE_BASE.test(base) ? [base] : []);
+    },
+});
+
+/**
+ * [#39708, #40386] The list types whose items reach objects only through
+ * other items they name, or whose object is not on the listed item, so what
+ * `?object=NAME` should keep there is not taken: each is a declared fork, kept
+ * open until a caller is named. Filtering one needs a read of other items (or
+ * of the stored row), which the list does not make. The parameter is neither
+ * read nor refused on them (the answer they gave before), so a later ruling
+ * either way is a change of its own, not a reversal of a refusal.
  *
  *  - `agent` — an agent names its skills (`skills`), each of which reaches
- *    objects through its context pack and its tools: a read of other items;
- *  - `analytics_cube` — a cube names its base in `sql`: a table, which the
- *    analytics service reads as the cube's object when it is a bare name, or a
- *    statement; its `joins` reach other cubes and their objects. Which cubes
- *    are an object's (the base alone, or the joined ones too; a statement
- *    base) is not ruled;
- *  - `api` — only an `object_operation` endpoint names an object
- *    (`objectParams.object`); a `flow` endpoint reaches one through its flow;
- *  - `app` — each object navigation item names its own object
- *    (`objectName`, under `navigation` and under each area's `navigation`),
- *    so an app names none, one or many;
+ *    objects through its context pack and its tools: a read of other items,
+ *    two hops;
  *  - `book` — a book's audience may name a permission set
  *    (`audience.permissionSet`), which grants on objects: a read of another
  *    item;
- *  - `dashboard` — each widget binds its own object or dataset;
+ *  - `dashboard` — each widget binds a dataset (`widgets[].dataset`), which
+ *    binds the object: a read of another item;
  *  - `field` — a field row is named `object.field`, but the listed item
  *    carries that name only when its body states none: a row whose body
  *    states its column `name` is listed under the column name alone, so its
  *    object is on the stored row, not on the item — a read of another kind;
- *  - `flow` — a record-triggered flow binds its trigger object inside its
- *    start node's `config`; other flows bind none;
- *  - `hook` — `object` names one object, several, or the `'*'` wildcard;
  *  - `job` — a pull job names a mapping (`pull.mapping`), which binds the
  *    object (`targetObject`): a read of another item; other jobs bind none;
- *  - `package` — a package's manifest may carry seed datasets, each bound to
- *    an object (`manifest.data[].object`): which packages are an object's is
- *    not ruled;
- *  - `permission` — a set grants on many objects (`objects`);
+ *  - `package` — a package's only object key is its manifest's seed datasets
+ *    (`manifest.data[].object`), which say which objects it seeds; which
+ *    package an object belongs to is ownership, ruled not a binding;
  *  - `position` — a position names the permission sets it distributes
  *    (`permissionSets`), which grant on objects: a read of other items;
  *  - `queue` — a queue's members name positions (`members[].value`), which
  *    name permission sets that grant on objects: a read of other items;
- *  - `report` — bound to a dataset, which binds the object: a read of another
- *    item;
+ *  - `report` — bound to a dataset (`dataset`, `blocks[].dataset`), which
+ *    binds the object: a read of another item;
  *  - `skill` — a skill names its context pack (`context`, an `ai_context`),
  *    which binds the object: a read of another item; its tools may name
- *    others;
- *  - `translation` — a bundle carries the labels of many objects.
+ *    others.
  */
 export const META_LIST_OBJECT_FILTER_UNRULED: ReadonlySet<string> = Object.freeze(new Set([
-    'agent', 'analytics_cube', 'api', 'app', 'book', 'dashboard', 'field', 'flow', 'hook', 'job', 'package',
-    'permission', 'position', 'queue', 'report', 'skill', 'translation',
+    'agent', 'book', 'dashboard', 'field', 'job', 'package', 'position', 'queue', 'report', 'skill',
 ])) as ReadonlySet<string>;
 
 /**
@@ -207,25 +304,38 @@ export function metaListObjectFilterRefusalReason(metaType: string): string {
 /** Does the list chain's `?object=` step narrow this type (asked of its canonical type)? */
 export function metaListServesObjectFilter(metaType: string): boolean {
     const type = canonical(metaType);
-    return type === 'view' || type === 'form' || hasOwn(META_LIST_OBJECT_BINDINGS, type);
+    return type === 'view' || type === 'form' || metaListObjectBindingType(type) !== undefined;
 }
 
 /**
- * [#39708] The canonical type whose {@link META_LIST_OBJECT_BINDINGS} entry
- * narrows `metaType`'s list (step 4b of the list chain), or `undefined` when
- * the type's items bind no one object at one key (or the type is `view` or
- * `form`, whose own steps run).
+ * [#39708, #40386] The canonical type whose own-key reading narrows
+ * `metaType`'s list (step 4b of the list chain): one in
+ * {@link META_LIST_OBJECT_BINDINGS} or {@link META_LIST_OBJECT_STATEMENTS}.
+ * `undefined` when the type's items state no object of their own (or the type
+ * is `view` or `form`, whose own steps run).
  */
 export function metaListObjectBindingType(metaType: string): string | undefined {
     const type = canonical(metaType);
-    return hasOwn(META_LIST_OBJECT_BINDINGS, type) ? type : undefined;
+    return hasOwn(META_LIST_OBJECT_BINDINGS, type) || hasOwn(META_LIST_OBJECT_STATEMENTS, type) ? type : undefined;
 }
+
+/**
+ * [#40385] The owners an action spells when it belongs to no object: the
+ * runtime's canonical `'global'` and the legacy `'*'`. The platform's other
+ * readers of an action's owner read them as no object (`isObjectLessActionKey`
+ * in `@objectstack/objectql`, `actionObjectOf` in
+ * `@objectstack/metadata-protocol`, `boundObjectOf` in `@objectstack/metadata`).
+ */
+const OBJECT_LESS_ACTION_OWNERS: ReadonlySet<string> = new Set(['global', '*']);
 
 /**
  * The object `item` binds under {@link META_LIST_OBJECT_BINDINGS}' path for
  * `metaType` (asked of its canonical type), or `undefined` when it binds none
  * (or the type is not there). An `action` that states no `objectName` is read
- * at `object` ({@link OBJECT_BINDING_FALLBACKS}).
+ * at `object` ({@link OBJECT_BINDING_FALLBACKS}); [#40385] the first owner an
+ * action states decides, and a placeholder owner (`'global'`, `'*'`) is no
+ * object, as the platform's other readers of an action's owner read it
+ * ({@link OBJECT_LESS_ACTION_OWNERS}).
  */
 export function metaListItemObject(metaType: string, item: unknown): string | undefined {
     const type = canonical(metaType);
@@ -237,9 +347,37 @@ export function metaListItemObject(metaType: string, item: unknown): string | un
             if (!at || typeof at !== 'object') { at = undefined; break; }
             at = (at as Record<string, unknown>)[key];
         }
-        if (typeof at === 'string' && at !== '') return at;
+        if (typeof at === 'string' && at !== '') {
+            return type === 'action' && OBJECT_LESS_ACTION_OWNERS.has(at) ? undefined : at;
+        }
     }
     return undefined;
+}
+
+/**
+ * [#40386] What `item` of `metaType` (asked of its canonical type) states
+ * about its objects under {@link META_LIST_OBJECT_STATEMENTS}, or `undefined`
+ * when the type is not there or the item is no record.
+ */
+export function metaListItemObjectStatement(metaType: string, item: unknown): MetaListObjectStatement | undefined {
+    const type = canonical(metaType);
+    const record = asRecord(item);
+    if (!record || !hasOwn(META_LIST_OBJECT_STATEMENTS, type)) return undefined;
+    return META_LIST_OBJECT_STATEMENTS[type](record);
+}
+
+/**
+ * [#39708, #40386] Is `item` one of object `name`'s items on `metaType`'s list
+ * (step 4b of the list chain, asked of the canonical type)? On a type in
+ * {@link META_LIST_OBJECT_BINDINGS}, when the one object it binds is `name`;
+ * on a type in {@link META_LIST_OBJECT_STATEMENTS}, when it states `name` or
+ * the `'*'` wildcard. An item that states no object is no object's item.
+ */
+export function metaListItemBindsObject(metaType: string, item: unknown, name: string): boolean {
+    const type = canonical(metaType);
+    if (hasOwn(META_LIST_OBJECT_BINDINGS, type)) return metaListItemObject(type, item) === name;
+    const statement = metaListItemObjectStatement(type, item);
+    return !!statement && (statement.everyObject || statement.objects.includes(name));
 }
 
 /**
@@ -247,13 +385,14 @@ export function metaListItemObject(metaType: string, item: unknown): string | un
  * `view` / `form`? A type that is not answers both parameters as before.
  */
 function isRuledListType(type: string): boolean {
-    return type === 'view' || type === 'form' || hasOwn(META_LIST_OBJECT_BINDINGS, type)
+    return type === 'view' || type === 'form' || metaListObjectBindingType(type) !== undefined
         || META_LIST_OBJECT_FILTER_UNRULED.has(type) || META_LIST_OBJECT_FILTER_REFUSED.has(type);
 }
 
 /** The types that serve `?object=`, sorted, for the refusal's sentence. */
 function objectFilterTypes(): string {
-    return ['view', 'form', ...Object.keys(META_LIST_OBJECT_BINDINGS)].sort().join(', ');
+    return ['view', 'form', ...Object.keys(META_LIST_OBJECT_BINDINGS), ...Object.keys(META_LIST_OBJECT_STATEMENTS)]
+        .sort().join(', ');
 }
 
 /**

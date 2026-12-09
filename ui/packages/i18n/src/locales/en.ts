@@ -4063,6 +4063,7 @@ const en = {
       // ForgotPasswordForm's own hole (packages/auth/src/ForgotPasswordForm.tsx:367).
       phoneLabel: 'Phone number',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: "Enter your phone number and we'll text you a verification code.",
       otpCodeLabel: 'Verification code',
       otpCodePlaceholder: '6-digit code',
       sendOtpButton: 'Get code',
@@ -7055,6 +7056,25 @@ const en = {
     notFound: '"{{name}}" is not in this list.',
     retry: 'Try again',
     refresh: 'Refresh',
+    // objectstack#39833 — PositionHoldersSection on a position's Setup page:
+    // who holds the position, and adding or removing them.
+    holders: {
+      title: 'Position holders',
+      add: 'Add holder',
+      remove: 'Remove',
+      empty: 'Nobody holds this position yet.',
+      pickTitle: 'Select organization members to assign this position to (people who already hold it are not listed)',
+      nameColumn: 'Name',
+      emailColumn: 'Email',
+      noMembers: 'This organization has no members to assign yet.',
+      allMembersHold: 'Every member of this organization already holds this position.',
+      membersFailed: 'Could not read the members of this organization.',
+      removeTitle: 'Remove {{name}} from this position?',
+      removeBody: '{{name}} will no longer hold this position or the permission sets it distributes. You can add them again later.',
+      addFailed: 'Failed to assign. Please try again.',
+      removeFailed: 'Failed to remove. Please try again.',
+      loadFailed: 'Could not read the holders of this position.',
+    },
   },
   element: {
     // objectui#10951 — `element:number` authored with an aggregate and no

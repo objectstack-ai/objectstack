@@ -21,6 +21,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { AuthProvider } from '../AuthProvider';
 import { RegisterForm } from '../RegisterForm';
+import { ForgotPasswordForm } from '../ForgotPasswordForm';
 import type { RegisterFormProps } from '../RegisterForm';
 import type { AuthClient, AuthPublicConfig } from '../types';
 import {
@@ -158,5 +159,77 @@ describe('RegisterForm — the served password length rule (objectstack#40443)',
       await fillAndSubmit('a'.repeat(200));
       await waitFor(() => expect(signUp).toHaveBeenCalledTimes(1));
     });
+  });
+});
+
+// The phone-OTP reset (objectstack#40492): the served minimum is stated under
+// the new password field and a password outside a served bound is refused
+// before the reset request; a server that serves no rule keeps today's form.
+describe('ForgotPasswordForm phone reset — the served password length rule', () => {
+  function renderPhoneReset(emailPassword: AuthPublicConfig['emailPassword']) {
+    const resetPasswordWithPhoneOtp = vi.fn().mockResolvedValue(undefined);
+    const client = {
+      getSession: vi.fn().mockResolvedValue(null),
+      getConfig: vi.fn().mockResolvedValue({ emailPassword, features: { phoneNumberOtp: true } }),
+      requestPhonePasswordReset: vi.fn().mockResolvedValue(undefined),
+      resetPasswordWithPhoneOtp,
+    } as unknown as AuthClient;
+    render(
+      <AuthProvider authUrl="/api/v1/auth" client={client}>
+        <ForgotPasswordForm />
+      </AuthProvider>,
+    );
+    return resetPasswordWithPhoneOtp;
+  }
+
+  /** Opens the phone branch, gets a code, types the password; answers the submit button. */
+  async function fillPhoneReset(password: string) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset via SMS code' }));
+    fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '+15550000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Get code' }));
+    const submit = screen.getByRole('button', { name: 'Reset Password' });
+    await waitFor(() => expect(submit).not.toBeDisabled());
+    fireEvent.change(screen.getByLabelText('Verification code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: password } });
+    return submit;
+  }
+
+  async function resetWith(password: string) {
+    fireEvent.click(await fillPhoneReset(password));
+  }
+
+  it('states a served minimum of 12 and refuses 11 characters with no request', async () => {
+    const reset = renderPhoneReset({ enabled: true, minPasswordLength: 12, maxPasswordLength: 128 });
+    await resetWith('a'.repeat(11));
+    const field = screen.getByLabelText('New password');
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Use at least 12 characters.',
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This password is too short. Use at least 12 characters.',
+    );
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it('refuses a password longer than a served maximum with no request', async () => {
+    const reset = renderPhoneReset({ enabled: true, minPasswordLength: 10, maxPasswordLength: 20 });
+    await resetWith('a'.repeat(21));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This password is too long. Use at most 20 characters.');
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: sends a 12-character password under a served minimum of 12', async () => {
+    const reset = renderPhoneReset({ enabled: true, minPasswordLength: 12 });
+    await resetWith('a'.repeat(12));
+    await waitFor(() => expect(reset).toHaveBeenCalledWith('+15550000000', '123456', 'a'.repeat(12)));
+  });
+
+  it('a server that serves no rule states nothing and sends the password as today', async () => {
+    const reset = renderPhoneReset({ enabled: true });
+    const submit = await fillPhoneReset('abc');
+    expect(screen.getByLabelText('New password').hasAttribute('aria-describedby')).toBe(false);
+    expect(screen.queryByText(/Use at least/)).toBeNull();
+    fireEvent.click(submit);
+    await waitFor(() => expect(reset).toHaveBeenCalledWith('+15550000000', '123456', 'abc'));
   });
 });
