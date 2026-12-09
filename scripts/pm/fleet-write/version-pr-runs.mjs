@@ -510,7 +510,7 @@ export async function versionPrRunsExecuteBattery({ t, battery, run, writes, bas
 
 /** The seat's battery: the door's judgement in `dispatch.mjs`, on a dry run, on a faked platform. */
 export const VERSION_PR_RUNS_SEAT_BATTERY = Object.freeze({
-  name: 'version_pr_runs_approve at the seat: it packs as ONE action carrying pull alone; the door reads the pull and its head\'s runs before anything is sent — a dry run included — and passes only the Version Packages pull with a held pull_request run on its current head; another title, head ref, author, a fork or nothing held is refused (2), an unread pull or no token is a prerequisite (3), each with no write',
+  name: 'version_pr_runs_approve at the seat: it packs as ONE action carrying pull alone; the door reads the pull and its head\'s runs before anything is sent — a dry run included — and passes only the Version Packages pull with a held pull_request run on its current head; another title, head ref, author, a fork, nothing held, or only a fork\'s or another branch\'s runs on the same commit is refused (2), an unread pull or no token is a prerequisite (3), each with no write',
   cases: 9,
 });
 
@@ -563,8 +563,8 @@ export async function versionPrRunsSeatBattery({ t, battery, main, packRequest, 
   t('⛔ another title, head ref, author or a fork: refused (2) before anything is sent — reads only, no payload printed', refused, Array(4).fill([EXIT_USAGE, true, true, false]));
   const nothing = await cli(store({ [RUNS]: { status: 200, json: { total_count: 1, workflow_runs: [fixtureRun(9001, { head_sha: FIX_OLD })] } } }));
   t('⛔ a head with nothing held for release — only an older head\'s run listed — is refused (2), the run named', [nothing.code, nothing.err.includes('nothing to approve') && nothing.err.includes('run 9001'), nothing.out.includes('"event_type"')], [EXIT_USAGE, true, false]);
-  const forkOnly = await cli(store({ [RUNS]: { status: 200, json: { total_count: 1, workflow_runs: [forkRun(9005)] } } }));
-  t("⛔ a head whose only held run is a fork's on the same commit is refused (2), the run and its fence named, no payload printed", [forkOnly.code, forkOnly.err.includes('nothing to approve') && forkOnly.err.includes('run 9005') && forkOnly.err.includes('`head-repo`'), forkOnly.out.includes('"event_type"')], [EXIT_USAGE, true, false]);
+  const forkOnly = await cli(store({ [RUNS]: { status: 200, json: { total_count: 2, workflow_runs: [forkRun(9005), fixtureRun(9006, { head_branch: 'claude/issue-1-x' })] } } }));
+  t("⛔ a head whose only held runs are a fork's and another branch's on the same commit is refused (2), each run and its fence named, no payload printed", [forkOnly.code, forkOnly.err.includes('nothing to approve') && forkOnly.err.includes('run 9005') && forkOnly.err.includes('`head-repo`') && forkOnly.err.includes('run 9006') && forkOnly.err.includes('`head-branch`'), forkOnly.out.includes('"event_type"')], [EXIT_USAGE, true, false]);
   const unread = await cli(store({ [PULL]: { status: 503, json: { message: 'down' } } }));
   t('⛔ an unread pull is PREREQUISITE NOT MET (3), never a pass', [unread.code, unread.err.includes('PREREQUISITE NOT MET') && unread.err.includes('HTTP 503'), unread.out.includes('"event_type"')], [EXIT_PREREQUISITE, true, false]);
   const noToken = await cli(store(), { GITHUB_TOKEN: '', GH_TOKEN: '' });
