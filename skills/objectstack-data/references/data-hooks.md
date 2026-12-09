@@ -801,7 +801,7 @@ export default defineHook({
 - For several reasons throw `reasons: [{ reason: 'on_loan', params: { due } }, …]`, not
   `reason`: one translated line each, filled from its own `params`. `userMessage` joins
   them by newlines and ends with the entry's `message`, filled from the throw's
-  `params` (else holes are empty). `@objectstack/rest`'s `/data` routes cut
+  `params` (else holes are empty). On any host (Hono too), `/data` routes cut
   `userMessage` (a single sentence's too) at 500 characters, so a long list loses its
   closing line. They and `/actions` answer `details.refusals: [{ reason, message }]`
   uncut (MCP tools relay them as text), absent for a single `reason`.

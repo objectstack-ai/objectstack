@@ -3697,7 +3697,7 @@ const STUDIO_EN: Record<string, string> = {
   // open (objectstack#37565; objectstack#38150 retired the package-less
   // scope this opened, and its name with it).
   'engine.studio.notFound.allMetadata': 'Open loose flows',
-  'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick Data, Automations, Interfaces, Access or All metadata above.',
+  'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick one from the menu on the left.',
   // objectui#12725 — the Studio right slot (the properties panel).
   'engine.studio.slot.label': 'Right panel',
   'engine.studio.slot.collapse': 'Hide the right panel',
@@ -3942,6 +3942,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.rules.fromPackage': 'From the package',
   'engine.studio.rules.packageRuleReadOnly': 'This rule comes with the installed package and is read-only. A rule you create here is saved to your customizations.',
   'engine.studio.rules.nameTakenByPackage': 'The package already has a rule named {name}. Choose another name.',
+  // objectstack#39738 — a customer rule the server holds: it does not run, and why.
+  'engine.studio.rules.heldDoesNotRun': 'Does not run: package {package} has a rule named {name}, and a package rule always runs in its place. Rename this rule to keep it.',
+  'engine.studio.rules.heldDoesNotRunUnnamed': 'Does not run: a package has a rule named {name}, and a package rule always runs in its place. Rename this rule to keep it.',
   'engine.studio.rules.notSaved': 'Not saved — needs a condition',
   'engine.studio.rules.notSavedField': 'Not saved — needs a field',
   'engine.studio.rules.notSavedMessage': 'Not saved — needs a message',

@@ -65,6 +65,20 @@ export function ForgotPasswordPage() {
           newPasswordPlaceholder: t('auth.forgotPassword.newPasswordPlaceholder', {
             defaultValue: 'Enter a new password',
           }),
+          // The served length rule's sentences, with the form's own `{min}` /
+          // `{max}` holes put back for it to fill.
+          newPasswordRuleHint: t('auth.passwordRule.atLeast', {
+            defaultValue: 'Use at least {{min}} characters.',
+            min: '{min}',
+          }),
+          newPasswordTooShortError: t('auth.passwordRule.tooShort', {
+            defaultValue: 'This password is too short. Use at least {{min}} characters.',
+            min: '{min}',
+          }),
+          newPasswordTooLongError: t('auth.passwordRule.tooLong', {
+            defaultValue: 'This password is too long. Use at most {{max}} characters.',
+            max: '{max}',
+          }),
           resetButton: t('auth.forgotPassword.resetButton', { defaultValue: 'Reset Password' }),
           usePhoneResetText: t('auth.forgotPassword.usePhoneResetText', {
             defaultValue: 'Reset via SMS code',

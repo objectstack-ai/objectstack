@@ -3462,6 +3462,14 @@ const ru = {
         terms: "Условия",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "Используйте не менее {{min}} символов.",
+      tooShort: "Пароль слишком короткий. Используйте не менее {{min}} символов.",
+      tooLong: "Пароль слишком длинный. Используйте не более {{max}} символов.",
+    },
     register: {
       title: "Создать аккаунт",
       description: "Введите свои данные, чтобы начать",
@@ -3473,11 +3481,11 @@ const ru = {
       emailLabel: "Электронная почта",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Пароль",
-      passwordPlaceholder: "Создайте пароль (мин. 8 символов)",
+      passwordPlaceholder: "Создайте пароль (мин. {min} символов)",
       confirmPasswordLabel: "Подтвердите пароль",
       confirmPasswordPlaceholder: "Подтвердите свой пароль",
       passwordMismatchError: "Пароли не совпадают",
-      passwordTooShortError: "Пароль должен содержать не менее 8 символов",
+      passwordTooShortError: "Пароль должен содержать не менее {min} символов",
       nameRequiredError: 'Введите имя',
       emailRequiredError: 'Введите адрес электронной почты',
       emailInvalidError: 'Введите адрес электронной почты, например name@example.com',
@@ -6472,6 +6480,23 @@ const ru = {
     notFound: "«{{name}}» нет в этом списке.",
     retry: "Повторить",
     refresh: "Обновить",
+    holders: {
+      title: "Занимающие должность",
+      add: "Добавить сотрудника",
+      remove: "Убрать",
+      empty: "Эту должность пока никто не занимает.",
+      pickTitle: "Выберите участников организации, которым назначить эту должность (те, кто уже её занимает, не показаны)",
+      nameColumn: "Имя",
+      emailColumn: "Эл. почта",
+      noMembers: "В этой организации пока нет участников, которых можно назначить.",
+      allMembersHold: "Все участники этой организации уже занимают эту должность.",
+      membersFailed: "Не удалось прочитать участников этой организации.",
+      removeTitle: "Убрать {{name}} с этой должности?",
+      removeBody: "{{name}} больше не будет занимать эту должность и получать наборы разрешений, которые она даёт. Позже можно добавить снова.",
+      addFailed: "Не удалось назначить. Попробуйте ещё раз.",
+      removeFailed: "Не удалось убрать. Попробуйте ещё раз.",
+      loadFailed: "Не удалось прочитать, кто занимает эту должность.",
+    },
   },
   element: {
     number: {

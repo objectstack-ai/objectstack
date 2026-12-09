@@ -3421,6 +3421,14 @@ const zhHant = {
         terms: '條款',
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: '至少使用 {{min}} 個字元。',
+      tooShort: '密碼太短，請至少使用 {{min}} 個字元。',
+      tooLong: '密碼太長，最多可使用 {{max}} 個字元。',
+    },
     register: {
       title: '建立賬戶',
       description: '建立賬號，開始搭建。',
@@ -3432,11 +3440,11 @@ const zhHant = {
       emailLabel: '郵箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密碼',
-      passwordPlaceholder: '建立密碼（至少8個字元）',
+      passwordPlaceholder: '建立密碼（至少{min}個字元）',
       confirmPasswordLabel: '確認密碼',
       confirmPasswordPlaceholder: '確認您的密碼',
       passwordMismatchError: '兩次輸入的密碼不一致',
-      passwordTooShortError: '密碼至少需要8個字元',
+      passwordTooShortError: '密碼至少需要{min}個字元',
       nameRequiredError: '請輸入姓名',
       emailRequiredError: '請輸入郵箱地址',
       emailInvalidError: '請輸入有效的郵箱地址，例如 name@example.com',
@@ -6184,6 +6192,24 @@ const zhHant = {
     notFound: '“{{name}}”不在此列表中。',
     retry: '重試',
     refresh: '重新整理',
+    // objectstack#39833 — 職位設定頁上的職位成員區塊(PositionHoldersSection)。
+    holders: {
+      title: '職位成員',
+      add: '新增成員',
+      remove: '移除',
+      empty: '此職位還沒有成員。',
+      pickTitle: '選擇要分配此職位的組織成員（已擔任此職位的人不在列表中）',
+      nameColumn: '姓名',
+      emailColumn: '郵箱',
+      noMembers: '本組織還沒有可分配的成員。',
+      allMembersHold: '本組織的成員都已擔任此職位。',
+      membersFailed: '無法讀取本組織的成員。',
+      removeTitle: '將 {{name}} 從此職位移除？',
+      removeBody: '{{name}} 將不再是此職位的成員，也不再獲得它分配的權限集。之後可以再次新增。',
+      addFailed: '分配失敗，請重試。',
+      removeFailed: '移除失敗，請重試。',
+      loadFailed: '無法讀取職位成員。',
+    },
   },
   element: {
     number: {

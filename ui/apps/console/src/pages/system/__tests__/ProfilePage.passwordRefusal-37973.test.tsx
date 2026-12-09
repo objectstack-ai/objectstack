@@ -32,20 +32,31 @@ const { ADAPTER, translate, auth } = vi.hoisted(() => ({
     hasPassword: true,
     changePassword: async (_current: string, _next: string): Promise<void> => {},
     setInitialPassword: async (_next: string): Promise<void> => {},
+    // The public auth config the password length rule reads (objectstack#40443).
+    servedConfig: {} as Record<string, unknown>,
   },
 }));
 
-vi.mock('@object-ui/auth', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({
-    user: { id: 'usr_1', name: 'Ada', email: 'ada@example.com' },
-    updateUser: async () => {},
-    isLoading: false,
-    changePassword: (current: string, next: string) => auth.changePassword(current, next),
-    setInitialPassword: (next: string) => auth.setInitialPassword(next),
-    hasLocalPassword: async () => auth.hasPassword,
-  }),
-}));
+vi.mock('@object-ui/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/auth')>();
+  return {
+    ...actual,
+    // The hook stands in as the real reader over `auth.servedConfig`; its own read
+    // of `getAuthConfig()` is pinned in `@object-ui/auth`.
+    usePasswordLengthRule: () => ({
+      rule: actual.readPasswordLengthRule(auth.servedConfig),
+      settled: true,
+    }),
+    useAuth: () => ({
+      user: { id: 'usr_1', name: 'Ada', email: 'ada@example.com' },
+      updateUser: async () => {},
+      isLoading: false,
+      changePassword: (current: string, next: string) => auth.changePassword(current, next),
+      setInitialPassword: (next: string) => auth.setInitialPassword(next),
+      hasLocalPassword: async () => auth.hasPassword,
+    }),
+  };
+});
 
 vi.mock('@object-ui/fields', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -87,6 +98,7 @@ afterEach(() => {
   auth.hasPassword = true;
   auth.changePassword = async () => {};
   auth.setInitialPassword = async () => {};
+  auth.servedConfig = {};
 });
 
 async function submit(kind: 'change' | 'set'): Promise<HTMLElement> {
@@ -133,5 +145,74 @@ describe('profile password card — RESOURCE_CONFLICT draws the password-door se
     await submit('set');
     expect(await screen.findByText('Set password failed with status 500')).toBeInTheDocument();
     expect(screen.queryByText(LOCALIZED)).not.toBeInTheDocument();
+  });
+});
+
+// objectstack#40443 — the password card states the length rule the server
+// serves under the new-password field and refuses a password outside it before
+// any request. A server that serves no rule keeps today's card: no line, and
+// the old "at least 8" sentence for a short password.
+describe('profile password card — the served password length rule (objectstack#40443)', () => {
+  async function submitWith(password: string) {
+    render(<ProfilePage />);
+    const button = await screen.findByRole('button', { name: 'Change password' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'old-password-1' } });
+    fireEvent.change(document.getElementById('new-password')!, { target: { value: password } });
+    fireEvent.change(document.getElementById('confirm-password')!, { target: { value: password } });
+    fireEvent.submit(button.closest('form')!);
+  }
+
+  it('states a served minimum of 12 and refuses 11 characters before any request', async () => {
+    auth.servedConfig = { emailPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 } };
+    const changePassword = vi.fn(async () => {});
+    auth.changePassword = changePassword;
+    await submitWith('a'.repeat(11));
+    expect(document.getElementById('new-password')).toHaveAccessibleDescription('Use at least 12 characters.');
+    expect(await screen.findByText('This password is too short. Use at least 12 characters.')).toBeInTheDocument();
+    expect(changePassword).not.toHaveBeenCalled();
+  });
+
+  it('refuses a password over a served maximum before any request', async () => {
+    auth.servedConfig = { emailPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 20 } };
+    const changePassword = vi.fn(async () => {});
+    auth.changePassword = changePassword;
+    await submitWith('a'.repeat(21));
+    expect(await screen.findByText('This password is too long. Use at most 20 characters.')).toBeInTheDocument();
+    expect(changePassword).not.toHaveBeenCalled();
+  });
+
+  it('a server that serves no rule keeps today\'s card (no line, the old minimum-8 sentence)', async () => {
+    const changePassword = vi.fn(async () => {});
+    auth.changePassword = changePassword;
+    await submitWith('a'.repeat(7));
+    expect(document.getElementById('new-password')).not.toHaveAttribute('aria-describedby');
+    expect(await screen.findByText('Password must be at least 8 characters')).toBeInTheDocument();
+    expect(changePassword).not.toHaveBeenCalled();
+  });
+});
+
+// The card already refuses anything outside the served rule, so a server
+// length refusal means the rule moved since the client read its config. The
+// cached number is then wrong, so the server's refusal names no number.
+describe('profile password card — a server length refusal names no number', () => {
+  it('a served minimum of 12 and a server PASSWORD_TOO_SHORT refusal read the no-number sentence', async () => {
+    auth.servedConfig = { emailPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 } };
+    auth.changePassword = async () => { throw refusal('Password too short', 'PASSWORD_TOO_SHORT'); };
+    render(<ProfilePage />);
+    const button = await screen.findByRole('button', { name: 'Change password' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'old-password-1' } });
+    fireEvent.change(document.getElementById('new-password')!, { target: { value: 'a'.repeat(12) } });
+    fireEvent.change(document.getElementById('confirm-password')!, { target: { value: 'a'.repeat(12) } });
+    fireEvent.click(button);
+    expect(
+      await screen.findByText(
+        "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('This password is too short. Use at least 12 characters.')).not.toBeInTheDocument();
+    // The cached minimum is stale now: the field states no number.
+    expect(document.getElementById('new-password')).not.toHaveAccessibleDescription('Use at least 12 characters.');
   });
 });

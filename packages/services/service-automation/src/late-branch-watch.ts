@@ -62,6 +62,7 @@
  */
 
 import type { AutomationEngine, SuspendedRun } from './engine.js';
+import type { RunModule } from './engine-run.js';
 import { waitOfPausedRun } from './engine-resume.js';
 import { nestedChildRunId } from './engine-run-log.js';
 import { buildRunTrigger } from './engine-run-trigger.js';
@@ -186,7 +187,7 @@ export interface LateBranchHost extends CancelHost {
     readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'];
     readonly failSuspendedRun: AutomationEngine['failSuspendedRun'];
     readonly consumedSuspensions: AutomationEngine['consumedSuspensions'];
-    readonly recordLog: AutomationEngine['recordLog'];
+    readonly recordLog: RunModule['recordLog'];
 }
 
 /**

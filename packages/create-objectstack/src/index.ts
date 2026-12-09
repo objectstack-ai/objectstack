@@ -101,6 +101,14 @@ import {
 } from './skills-install.js';
 import { renderVersionBanner } from './banner.js';
 import { checkProjectName, describeInvalidProjectName } from './package-name.js';
+import {
+  applyLocaleChoice,
+  askLocales,
+  parseLocaleList,
+  readTemplateLocales,
+  suggestLocale,
+  type TemplateLocale,
+} from './locale-choice.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -487,6 +495,23 @@ function installSkillsFromPackage(
   return version;
 }
 
+// ─── Questions ──────────────────────────────────────────────────────
+//
+// Asked only on a terminal, and only when the flag that answers it is absent:
+// a script, a CI job or a pipe never waits on a question, and gets the same
+// project it got before the question existed.
+
+function isInteractive(): boolean {
+  return Boolean(process.stdin.isTTY && process.stdout.isTTY);
+}
+
+const ALL_LOCALES_WORD = 'all';
+
+function describeLocales(locales: readonly string[], available: readonly TemplateLocale[]): string {
+  if (locales.length === available.length) return `${locales.join(', ')} (all), default ${locales[0]}`;
+  return `${locales.join(', ')}, default ${locales[0]}`;
+}
+
 // ─── CLI Program ────────────────────────────────────────────────────
 
 const program = new Command()
@@ -499,15 +524,18 @@ const program = new Command()
     `Template: ${templateNames().join(', ')}`,
     'blank',
   )
+  .option(
+    '--locale <tags>',
+    `Languages to generate, comma-separated; the first is the default (e.g. zh-Hans,en), or "${ALL_LOCALES_WORD}". ` +
+      'Asked on a terminal when absent; every language otherwise',
+  )
   .option('--skip-install', 'Skip dependency installation')
   .option('--skip-skills', 'Skip installing ObjectStack AI skills')
-  // Sync: nothing here awaits any more. The only asynchronous step was the
-  // remote tarball fetch, and `program.parse()` never awaited the action — so a
-  // rejection thrown outside the try/catch below would have been an unhandled
-  // rejection rather than a diagnosed failure.
-  .action((
+  // Async for the questions alone, and `parseAsync()` below awaits it: a
+  // rejection is still a diagnosed failure, never an unhandled one.
+  .action(async (
     name: string | undefined,
-    options: { template: string; skipInstall?: boolean; skipSkills?: boolean },
+    options: { template: string; locale?: string; skipInstall?: boolean; skipSkills?: boolean },
   ) => {
     console.log('');
     for (const line of renderVersionBanner(readCliVersion())) console.log(line);
@@ -583,10 +611,32 @@ const program = new Command()
       console.log('');
     }
 
+    // A `--locale` naming a language the template does not ship refuses here,
+    // before anything is written, with the list. The question itself waits
+    // until every refusal that needs no answer has had its say.
+    const availableLocales = readTemplateLocales(bundledTemplateDir(template.source.dir));
+    let locales = availableLocales.map((l) => l.tag);
+    const askLanguages = options.locale === undefined && isInteractive() && availableLocales.length > 1;
+    if (options.locale !== undefined) {
+      const verdict = parseLocaleList(options.locale, availableLocales);
+      if (!verdict.ok) {
+        const named = verdict.unknown.filter((w) => w.trim());
+        printError(
+          named.length > 0
+            ? `Unknown language for --locale: ${named.join(', ')}`
+            : '--locale names no language.',
+        );
+        console.log(chalk.dim(`  Available: ${locales.join(', ')}, or ${ALL_LOCALES_WORD}`));
+        process.exit(1);
+      }
+      locales = verdict.locales;
+    }
+
     printKV('Environment', projectName);
     printKV('Namespace', namespace);
     printKV('Template', `${options.template} — ${template.description}`);
     printKV('Directory', targetDir);
+    if (availableLocales.length > 0 && !askLanguages) printKV('Languages', describeLocales(locales, availableLocales));
     console.log('');
 
     if (!isCurrentDir && fs.existsSync(targetDir)) {
@@ -630,11 +680,30 @@ const program = new Command()
         process.exit(1);
       }
 
+      if (askLanguages) {
+        const answer = await askLocales(availableLocales, suggestLocale(availableLocales), {
+          input: process.stdin,
+          output: process.stdout,
+          say: (line) => console.log(line.startsWith('    ') ? chalk.dim(line) : chalk.bold(line)),
+          refuse: printError,
+        });
+        if (!answer) {
+          console.log('');
+          printError('Cancelled. Nothing was written.');
+          process.exit(130);
+        }
+        locales = answer;
+        console.log('');
+        printKV('Languages', describeLocales(locales, availableLocales));
+        console.log('');
+      }
+
       fs.mkdirSync(targetDir, { recursive: true });
 
       const createdFiles = loadBundled(template.source.dir, targetDir);
 
       rewriteProjectIdentity(targetDir, projectName, namespace, pm);
+      if (availableLocales.length > 0) applyLocaleChoice(targetDir, locales);
 
       // Progress, not an inventory. The authoritative list is printed at the
       // end, once `<pm> install` and the skills installer have also written —
@@ -784,4 +853,4 @@ const program = new Command()
     }
   });
 
-program.parse();
+await program.parseAsync();

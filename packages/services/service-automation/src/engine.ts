@@ -27,8 +27,6 @@ import type {
     ConnectorOrigin,
     ConnectorDescriptor,
 } from '@objectstack/spec/integration';
-import { getRunFlowChecksum } from './run-flow-checksum.js';
-import { HeldValueCycleError } from './scope-key-segments.js';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 // #5660 — the degrade registration reports a FOREIGN failure (a third-party
 // provider factory's text), so it renders it as structured `meta` rather than
@@ -53,41 +51,34 @@ import {
     type RegistrationCheckRefusal,
     type UndeclaredConfigKey,
 } from './flow-registration-checks.js';
-// [#25222] The DAG traversal's bodies: edge traversal, regions, run attempts,
-// run variables, and condition and value evaluation. Each `AutomationEngine`
-// method of the same name calls its body.
+// [#25222] The DAG traversal's bodies: run variables, and condition and value
+// evaluation. Each `AutomationEngine` method of the same name calls its body.
+// [#38905 item 4] Edge traversal, regions and run attempts are the run
+// module's (./engine-run.ts), which calls their bodies itself.
 import {
-    traverseNext,
-    executeWithTimeout,
     celScope,
     valueEnvelopeRefusals,
     evaluateValueEnvelope,
     evaluateCondition,
     seedDeclaredVariables,
     seedRunVariables,
-    executeWithoutRetry,
     type ValueEnvelopeRefusal,
 } from './dag-traversal.js';
 // [#35928] The record-update preview's body.
-// [#25222] The run history's bodies: recording a run's log entry, finishing a
-// refused run, and reading runs and suspended runs back. Each
-// `AutomationEngine` method of the same name calls its body.
+// [#25222] The run history's bodies: reading suspended runs back. Each
+// `AutomationEngine` method of the same name calls its body. [#38905 item 4]
+// Recording a run's log entry, finishing a refused run and reading runs back
+// are the run module's (./engine-run.ts).
 import {
-    listRuns,
-    listRunsPage,
-    runRecordToLogEntry,
-    suspendedRunToLogEntry,
-    getRun,
     listSuspendedRuns,
     readSuspendedRuns,
-    recordLog,
-    finishRefusedRun,
 } from './run-history.js';
 // [#25222] The run context and resume bodies: resolving a run's context,
 // grants and declared lookups; persisting, loading, gating and resuming a
-// suspended run, and forgetting or evicting one; failing or cancelling one,
-// along with its ancestors; and taking a subflow child's parent strand. Each
-// `AutomationEngine` method of the same name calls its body.
+// suspended run, and forgetting or evicting one; failing one, along with its
+// ancestors; and taking a subflow child's parent strand. Each
+// `AutomationEngine` method of the same name calls its body. [#38905 item 4]
+// Cancelling a run and crediting a child run are the run module's.
 import {
     resolveRunContext,
     seedRunGrants,
@@ -98,11 +89,9 @@ import {
     refuseUndeclaredSuspension,
     loadSuspendedRun,
     loadSuspendedRunStrict,
-    creditChildRun,
     resumeInternal,
     failSuspendedRun,
     resolveResumeTarget,
-    cancelRun,
     cloneVariablesAtPause,
     failAncestors,
     persistSuspendedRun,
@@ -111,10 +100,10 @@ import {
     takeSubflowParentStrand,
     type GatedResumeContinuation,
 } from './run-resume.js';
-// [#25222] The bodies of minting a run id and announcing a degraded advance
-// claim. Each `AutomationEngine` method of the same name calls its body.
+// [#25222] The body of announcing a degraded advance claim; the
+// `AutomationEngine` method of the same name calls it. [#38905 item 4] Minting
+// a run id is the run module's.
 import {
-    nextRunId,
     warnAdvanceClaimDegraded,
 } from './dispatch-claims.js';
 // [#25222] The flow definitions' bodies: canonicalising, unregistering,
@@ -238,14 +227,10 @@ export {
     type FlowRecordExpander,
 } from './engine-extension-contracts.js';
 import {
-    DEFAULT_MAX_EXECUTION_LOG_SIZE,
-    MAX_PERSISTED_HISTORY_STEPS,
     MAX_CONSUMED_SUSPENSIONS,
-    type RunSummaryLogLevel,
     type UnknownNodeTypeAuditEntry,
     type AutomationEngineOptions,
     type StepLogEntry,
-    compactStepLogForHistory,
     type ExecutionLogEntry,
 } from './engine-run-log.js';
 export {
@@ -361,7 +346,6 @@ import {
 import { FlowSlotsFacet } from './engine-flow-slots-facet.js';
 import { RegistrationFacet } from './engine-registration-facet.js';
 import { EnablementFacet } from './engine-enablement-facet.js';
-import { RunFacet } from './engine-run-facet.js';
 import { ResumeFacet } from './engine-resume-facet.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
 import { ConnectorDoorsModule } from './engine-connector-doors.js';
@@ -369,11 +353,12 @@ import { ConnectorDoorsModule } from './engine-connector-doors.js';
 import { DispatchModule, slotKeyedRunStore } from './engine-dispatch.js';
 // [#38905 item 3] The plugin extension registries own their state; the engine delegates to them.
 import { ExtensionsModule } from './engine-extensions.js';
+// [#38905 item 4] Running a flow and the run log own their state; the engine delegates to them.
+import { RunModule } from './engine-run.js';
 import {
     flowSlotsHost,
     registrationHost,
     enablementHost,
-    runHost,
     resumeHost,
 } from './engine-facet-hosts.js';
 export {
@@ -632,28 +617,15 @@ export class AutomationEngine implements IAutomationService {
      * said: owned by the module the extension members below delegate to.
      */
     private readonly extensions: ExtensionsModule;
+    /**
+     * [#38905 item 4] The run log (its ring of entries and their bound, the
+     * per-run summary level and the body checksum beside each finished entry)
+     * and the re-entrancy guard's running flow and record pairs: owned by the
+     * module the run members below delegate to.
+     */
+    private readonly run: RunModule;
     /** [#22450] The lazy `i18n` service reader — see {@link setI18nServiceSource}. */
     private i18nServiceSource?: () => RefusalI18nService | undefined;
-    /**
-     * Re-entrancy guard for record-triggered flows (complements the intra-run
-     * {@link MAX_NODE_REENTRIES} back-edge guard, which cannot see a self-trigger
-     * loop because each re-fire is a NEW run with a new id).
-     *
-     * A `record-after-update` flow whose action writes back to its OWN trigger
-     * record re-fires itself (update → afterUpdate → dispatch → execute → update
-     * → …). Normally the flow's start `condition` suppresses the second fire, but
-     * a broken guard makes it INFINITE — e.g. HotCRM's `case_escalation` guards on
-     * `record.is_escalated != true`, but a `boolean` field persists as integer `1`
-     * on SQLite/libsql and CEL `1 != true` is `true`, so it never trips. During
-     * first-boot seed (which awaits automation to settle) that infinite cascade
-     * wedges the whole per-env kernel build → the env is unopenable (2026-07-06).
-     *
-     * Keyed by `flowName::recordId`: the SAME flow re-entering for the SAME record
-     * while an execution is still on the stack is broken. Different flows or
-     * different records are unaffected, so legitimate cross-record fan-out and
-     * distinct-flow chains still run.
-     */
-    private readonly activeRecordFlows = new Set<string>();
     /** Flows the persisted deployment `status` currently marks disabled
      *  (`obsolete`/`invalid`), tracked so a status flip back to active/draft
      *  re-enables on the next (re)register even if the flow had been turned off. */
@@ -668,12 +640,6 @@ export class AutomationEngine implements IAutomationService {
      * {@link flowVersionHistory}, or a pinned body read back on resume.
      */
     private readonly flowChecksums = new WeakMap<FlowParsed, string>();
-    /**
-     * The body checksum each in-memory run entry's record carried — see
-     * {@link getRunFlowChecksum}. Beside the entry, never on it: the entry is
-     * served verbatim by the run-detail route.
-     */
-    private readonly entryFlowChecksums = new WeakMap<ExecutionLogEntry, string>();
     /** [#28405] Where a pinned body is read back by its identity — see {@link setFlowHistorySource}. */
     private flowHistorySource?: FlowHistorySource;
     /**
@@ -782,10 +748,6 @@ export class AutomationEngine implements IAutomationService {
     private tenantCurrencyResolver: FlowTenantCurrencyResolver | null = null;
     /** The run organization's language for text a record write keeps, if wired. See {@link FlowOrganizationLocaleResolver}. */
     private organizationLocaleResolver: FlowOrganizationLocaleResolver | null = null;
-    private executionLogs: ExecutionLogEntry[] = [];
-    private readonly maxLogSize: number;
-    /** Level for the per-run summary line (#4354). See {@link RunSummaryLogLevel}. */
-    private readonly runSummaryLog: RunSummaryLogLevel;
     private logger: Logger;
     /**
      * Runs paused at a node, keyed by runId (ADR-0019). Process-local copy of
@@ -878,8 +840,36 @@ export class AutomationEngine implements IAutomationService {
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
         this.logger = logger;
         this.store = store && this.slotKeyedRunStore(store);
-        this.maxLogSize = options?.maxLogSize ?? DEFAULT_MAX_EXECUTION_LOG_SIZE;
-        this.runSummaryLog = options?.runSummaryLog ?? 'info';
+        this.run = new RunModule(
+            options,
+            () => this.logger,
+            () => this.flows,
+            () => this.store,
+            () => this.consumedSuspensions,
+            () => this.userGrantsResolver,
+            (...a) => this.cancelRun(...a),
+            (...a) => this.listRunsPage(...a),
+            (...a) => this.resolveFlowKey(...a),
+            (...a) => this.flowCallerPackage(...a),
+            (...a) => this.flowSlotPackage(...a),
+            (...a) => this.flowKeyNow(...a),
+            (...a) => this.isFlowEnabled(...a),
+            (...a) => this.describeDisabledFlow(...a),
+            (...a) => this.flowChecksumOf(...a),
+            (...a) => this.validateNodeInputSchemas(...a),
+            (...a) => this.resolveRunContext(...a),
+            (...a) => this.seedRunVariables(...a),
+            (...a) => this.evaluateCondition(...a),
+            (...a) => this.renderFlowTerminalMessage(...a),
+            (...a) => this.persistSuspendedRun(...a),
+            (...a) => this.watchLateBranches(...a),
+            (...a) => this.resolveSuspensionChainForCancel(...a),
+            (...a) => this.loadSuspendedRunStrict(...a),
+            (...a) => this.forgetSuspendedRun(...a),
+            (...a) => this.dispatch.noteRunStarted(...a),
+            (...a) => this.extensions.executeNode(...a),
+            (...a) => this.extensions.warnIfNodeTypeVocabularyNeverSealed(...a),
+        );
         this.connectorDoors = new ConnectorDoorsModule(
             options,
             () => this.flowSlots,
@@ -891,8 +881,8 @@ export class AutomationEngine implements IAutomationService {
             () => this.logger,
             () => this.flows,
             () => this.store,
-            () => this.maxLogSize,
-            (...a) => this.recordLog(...a),
+            () => this.run.readMaxLogSize(),
+            (...a) => this.run.recordLog(...a),
         );
         this.extensions = new ExtensionsModule(
             () => this.logger,
@@ -903,12 +893,12 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.claimAdvance(...a),
             (...a) => this.evictConsumedSuspension(...a),
             (...a) => this.forgetSuspendedRun(...a),
-            (...a) => this.recordLog(...a),
+            (...a) => this.run.recordLog(...a),
             (...a) => this.renderRefusalMessage(...a),
-            (...a) => this.executeWithTimeout(...a),
+            (...a) => this.run.executeWithTimeout(...a),
             (...a) => this.setNodeError(...a),
             (...a) => this.refuseUndeclaredSuspension(...a),
-            (...a) => this.traverseNext(...a),
+            (...a) => this.run.traverseNext(...a),
             (...a) => this.connectorDoors.hookSecretResolver(...a),
             () => this.flowRefusals,
             () => this.flowShadowing,
@@ -924,7 +914,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.declineOntoBranchSuspendingCall(...a),
             (...a) => this.declineOntoSubflowRetriedCallout(...a),
             (...a) => this.execute(...a),
-            (...a) => this.executeKey(...a),
+            (...a) => this.run.executeKey(...a),
             (...a) => this.flowKeyNow(...a),
             (...a) => this.flowSlotName(...a),
             (...a) => this.flowSlotPackage(...a),
@@ -1078,17 +1068,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Generate a process-unique run id. Includes a random component so ids do
-     * not collide with runs persisted by a previous process lifetime (a plain
-     * incrementing counter would reissue `run_1` after a restart, clashing with
-     * a still-suspended durable run).
-     */
-    private nextRunId(): string {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        return nextRunId();
-    }
-
-    /**
      * [ADR-0162 Execution item 8] The id of the run the last {@link execute}
      * call handed this very `context` object started, whatever it ended in;
      * `undefined` where no run started (the flow was missing, disabled, had no
@@ -1141,7 +1120,7 @@ export class AutomationEngine implements IAutomationService {
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
             failSuspendedRun: (...a) => this.failSuspendedRun(...a),
             consumedSuspensions: this.consumedSuspensions,
-            recordLog: (...a) => this.recordLog(...a),
+            recordLog: (...a) => this.run.recordLog(...a),
             resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
             cancelRun: (...a) => this.cancelRun(...a),
             logger: this.logger,
@@ -2180,7 +2159,7 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
-    childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<typeof RunFacet.childFlowStartRefusal> { return RunFacet.childFlowStartRefusal.call(runHost.of(this), flowName, context); }
+    childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<RunModule['childFlowStartRefusal']> { return this.run.childFlowStartRefusal(flowName, context); }
 
     /**
      * @param options [#39282] `posture`, `strict` when omitted: the definition
@@ -3829,13 +3808,7 @@ export class AutomationEngine implements IAutomationService {
      * `./run-flow-checksum.ts`.
      */
     getRunFlowChecksum(runId: string): Promise<string | undefined> {
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof getRunFlowChecksum> = {
-            executionLogs: this.executionLogs,
-            entryFlowChecksums: this.entryFlowChecksums,
-            get store() { return readStore(); },
-        };
-        return getRunFlowChecksum.call(host, runId);
+        return this.run.getRunFlowChecksum(runId);
     }
 
     /**
@@ -3847,7 +3820,7 @@ export class AutomationEngine implements IAutomationService {
      * could not be hashed.
      */
     getFlowBodyChecksum(flow: unknown): string | undefined {
-        return RunFacet.getFlowBodyChecksum.call(runHost.of(this), flow);
+        return this.run.getFlowBodyChecksum(flow);
     }
 
     /** Rollback flow to a specific version */
@@ -3859,11 +3832,7 @@ export class AutomationEngine implements IAutomationService {
         flowName: string,
         options?: { limit?: number; status?: ExecutionStatus },
     ): Promise<ExecutionLogEntry[]> {
-        // The body lives in ./run-history.ts (#25222).
-        const host: ThisParameterType<typeof listRuns> = {
-            listRunsPage: (...a) => this.listRunsPage(...a),
-        };
-        return listRuns.call(host, flowName, options);
+        return this.run.listRuns(flowName, options);
     }
 
     /**
@@ -3919,57 +3888,7 @@ export class AutomationEngine implements IAutomationService {
         flowName: string,
         options?: { limit?: number; status?: ExecutionStatus },
     ): Promise<RunListResult> {
-        // The body lives in ./run-history.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof listRunsPage> = {
-            executionLogs: this.executionLogs,
-            get store() { return readStore(); },
-            suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
-            logger: this.logger,
-            runRecordToLogEntry: (...a) => this.runRecordToLogEntry(...a),
-        };
-        return listRunsPage.call(host, flowName, options);
-    }
-
-    /** Rehydrate a durable {@link RunRecord} into an {@link ExecutionLogEntry}
-     *  for the Runs surfaces. Steps carry the bounded persisted step log (rows
-     *  written before step persistence have none). */
-    private runRecordToLogEntry(r: RunRecord): ExecutionLogEntry {
-        // The body lives in ./run-history.ts (#25222).
-        return runRecordToLogEntry(r);
-    }
-
-    /**
-     * Rehydrate a durably-stored {@link SuspendedRun} into the `paused`
-     * {@link ExecutionLogEntry} the Runs surfaces expect (#8050) — the
-     * suspension-row twin of {@link runRecordToLogEntry}.
-     *
-     * Deliberately reconstructs the SAME entry the two `status: 'paused'`
-     * `recordLog` sites write, from the same inputs, so that whether a paused
-     * run is read before or after a restart is invisible to the caller:
-     *
-     *  - `trigger` goes through {@link buildRunTrigger} on the persisted
-     *    `context_json`, not through the flattened `trigger_*` columns. Those
-     *    columns exist for FILTERING (#7533) and drop `type` to `null` where
-     *    the log entry says `'manual'`; the context is what the ring entry was
-     *    built from, so reusing the chokepoint reproduces it exactly rather
-     *    than approximating it.
-     *  - `variables` is carried because #7639 made it part of what a PAUSED run
-     *    discloses on run-detail, and the row has held the same snapshot all
-     *    along (`variables_json` is written from the very object handed to the
-     *    log entry). Dropping it here would have re-opened #7639 for exactly
-     *    the runs an operator most needs it for — the ones that outlived the
-     *    process.
-     *
-     * `durationMs` / `completedAt` are absent because a suspension row records
-     * no pause instant — only `started_at` / `start_time`. Absent reads as "not
-     * recorded", which is what the schema's `optional()` means; inventing an
-     * age-since-start here would publish a number that grows every time the row
-     * is read and is not the "time spent executing" the ring entry reports.
-     */
-    private suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
-        // The body lives in ./run-history.ts (#25222).
-        return suspendedRunToLogEntry(run);
+        return this.run.listRunsPage(flowName, options);
     }
 
     /**
@@ -3982,16 +3901,7 @@ export class AutomationEngine implements IAutomationService {
      * store that did not answer.
      */
     getRun(runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
-        // The body lives in ./run-history.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof getRun> = {
-            executionLogs: this.executionLogs,
-            get store() { return readStore(); },
-            runRecordToLogEntry: (...a) => this.runRecordToLogEntry(...a),
-            logger: this.logger,
-            suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
-        };
-        return getRun.call(host, runId, options);
+        return this.run.getRun(runId, options);
     }
 
     /**
@@ -4179,32 +4089,7 @@ export class AutomationEngine implements IAutomationService {
     }
 
     execute(flowName: string, context?: AutomationContext): Promise<AutomationResult> {
-        return RunFacet.execute.call(runHost.of(this), flowName, context);
-    }
-
-    /**
-     * The answer {@link executeKey} gives a run that fails while its values
-     * are seeded, before its first node: a value it was handed contains itself
-     * ({@link HeldValueCycleError}), so the run cannot take its own copy. The
-     * failed-run shape of `execute()`'s failure exit — `status: 'failed'`
-     * (the run was dispatched and failed), `error`, `durationMs`, `summary`,
-     * `flowLabel` — with one `failed` history row, and no `errorMessage`
-     * (there are no run variables to render the author's text over). Never
-     * retried: the same value fails the same way on every attempt.
-     */
-    private failRunBeforeFirstNode(run: {
-        runId: string; flowName: string; flow: FlowParsed; startedAt: string; startTime: number;
-        context: AutomationContext | undefined; error: string;
-    }): AutomationResult {
-        return RunFacet.failRunBeforeFirstNode.call(runHost.of(this), run);
-    }
-
-    /**
-     * [#31696] {@link execute} for the flow filed under the slot key
-     * `flowName`, already resolved. Every record of the run is keyed by it.
-     */
-    private executeKey(flowName: string, context: AutomationContext | undefined, startTime: number): Promise<AutomationResult> {
-        return RunFacet.executeKey.call(runHost.of(this), flowName, context, startTime);
+        return this.run.execute(flowName, context);
     }
 
     /**
@@ -4729,43 +4614,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Credit a completed child run's totals to the parent step waiting on it
-     * (#4354).
-     *
-     * A `subflow` / `map` child that PAUSED cannot report through
-     * `NodeExecutionResult.metrics` the way a synchronous one does: the parent's
-     * step for that node was written at suspend time, before the child had done
-     * anything. Without this, a sweep whose writes all happen inside a paused
-     * child would report `acted: 0` — a healthy run indistinguishable from a
-     * dead one, which is the exact confusion this feature exists to remove.
-     *
-     * The credit lands on the LAST step for the node, which is the entry that
-     * suspended awaiting this child — so a `map` re-entering once per item
-     * credits each item to its own step and nothing is counted twice.
-     *
-     * Both call sites are COMPLETION paths — the up-bubble is raised only from
-     * a child that completed, and the down-delegation path returns on
-     * `!childRes.success` before reaching here — which is what lets #15617's
-     * `failures` ride this seam under exactly its declared rule: the contained
-     * failures of a child that COMPLETED, never a failed child's own `failed`.
-     *
-     * #33019 — the same seam carries the child's `droppedFields` (its own
-     * answer's), folded onto that awaiting step through the one fold
-     * (`foldDropEvents`), so the parent's terminal answer — folded from its
-     * steps — reports a paused child's or a `map` item's dropped values
-     * wherever this method credits its totals. A failed child answers none.
-     */
-    private creditChildRun(
-        steps: StepLogEntry[],
-        nodeId: string,
-        child: FlowRunSummary | undefined,
-        childDroppedFields?: readonly DroppedFieldsEvent[],
-    ): void {
-        // The body lives in ./run-resume.ts (#25222).
-        creditChildRun(steps, nodeId, child, childDroppedFields);
-    }
-
-    /**
      * @param skipBubble - Set when the caller is the subflow DELEGATION path,
      *   which continues the parent itself after the child completes — the
      *   child's own up-bubble must stay off so the parent isn't resumed twice.
@@ -4805,7 +4653,7 @@ export class AutomationEngine implements IAutomationService {
             resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),
             flowChecksumOf: (...a) => this.flowChecksumOf(...a),
             settleUnresumableSuspension: (...a) => this.extensions.settleUnresumableSuspension(...a),
-            creditChildRun: (...a) => this.creditChildRun(...a),
+            creditChildRun: (...a) => this.run.creditChildRun(...a),
             loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
             resumeInternal: (...a) => this.resumeInternal(...a),
             persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
@@ -4820,10 +4668,10 @@ export class AutomationEngine implements IAutomationService {
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
             executeNode: (...a) => this.extensions.executeNode(...a),
-            traverseNext: (...a) => this.traverseNext(...a),
-            recordLog: (...a) => this.recordLog(...a),
+            traverseNext: (...a) => this.run.traverseNext(...a),
+            recordLog: (...a) => this.run.recordLog(...a),
             bubbleToParent: (...a) => this.bubbleToParent(...a),
-            finishRefusedRun: (...a) => this.finishRefusedRun(...a),
+            finishRefusedRun: (...a) => this.run.finishRefusedRun(...a),
             journalConsumedSuspension: (...a) => this.journalConsumedSuspension(...a),
             failAncestors: (...a) => this.failAncestors(...a),
             renderFlowTerminalMessage: (...a) => this.renderFlowTerminalMessage(...a),
@@ -4982,7 +4830,7 @@ export class AutomationEngine implements IAutomationService {
      * an ancestor that never continues. The journal is written from the same
      * one producer ({@link journalConsumedSuspension}) and carried into the
      * durable terminal row by the same third argument to
-     * {@link recordLog} as the strand's own, so a chain is repairable from any
+     * `RunModule#recordLog` as the strand's own, so a chain is repairable from any
      * replica and across a restart, not only from this process's memory.
      *
      * @param repairableDescendant - The descendant run whose failure consumed
@@ -5011,7 +4859,7 @@ export class AutomationEngine implements IAutomationService {
         const host: ThisParameterType<typeof failSuspendedRun> = {
             journalConsumedSuspension: (...a) => this.journalConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            recordLog: (...a) => this.recordLog(...a),
+            recordLog: (...a) => this.run.recordLog(...a),
         };
         return failSuspendedRun.call(host, run, error, repairableDescendant);
     }
@@ -5052,14 +4900,7 @@ export class AutomationEngine implements IAutomationService {
      * already left and left the live one's armed.
      */
     cancelRun(runId: string, reason?: string): Promise<boolean> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof cancelRun> = {
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            logger: this.logger,
-            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            recordLog: (...a) => this.recordLog(...a),
-        };
-        return cancelRun.call(host, runId, reason);
+        return this.run.cancelRun(runId, reason);
     }
 
     /**
@@ -5435,7 +5276,7 @@ export class AutomationEngine implements IAutomationService {
             consumedSuspensions: this.consumedSuspensions,
             getRun: (...a) => this.getRun(...a),
             persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
-            recordLog: (...a) => this.recordLog(...a),
+            recordLog: (...a) => this.run.recordLog(...a),
         };
         return restoreOneConsumedSuspension.call(host, runId, options, chainRestoreOf);
     }
@@ -5620,119 +5461,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     // ── DAG Traversal Core ──────────────────────────────────
-
-    /**
-     * Append a run to the in-memory ring buffer, fold its {@link FlowRunSummary},
-     * log the one-line-per-run summary (#4354) and mirror a terminal run to
-     * durable history.
-     *
-     * @returns the same entry, now carrying `summary` — so a caller returning an
-     *   {@link AutomationResult} hands the counts straight back without a second
-     *   fold or a `getRun` round-trip.
-     */
-    // [#10101] `context` is the run's {@link AutomationContext}, passed by
-    // every call site (the same value each already hands `buildRunTrigger`) so
-    // a TERMINAL record can carry the two organization-attribution inputs the
-    // durable store resolves from: the triggering record snapshot (the
-    // SUBJECT — primary, per the cloud#1395 Option A ruling) and the acting
-    // tenant (the ruled fallback). Threaded as a parameter rather than read
-    // off the entry because `ExecutionLogEntry` deliberately keeps the
-    // published `trigger` block's shape (`ExecutionLogSchema`).
-    // [#13909] `consumedSuspension` is the suspension a resume consumed before
-    // the downstream node threw, passed ONLY by that one call site and copied
-    // straight onto the {@link RunRecord} below. It is deliberately a parameter
-    // rather than a field of {@link ExecutionLogEntry}: that interface is
-    // served verbatim by `GET /automation/:name/runs/:runId`, so carrying a
-    // whole variable map and run context on it would publish a paused run's
-    // internals for every failed run — a disclosure change with no card behind
-    // it, and the exact widening #7639 refused when it added `variables` to the
-    // `paused` sites only.
-    private recordLog(
-        entry: ExecutionLogEntry,
-        context?: AutomationContext,
-        consumedSuspension?: SuspendedRun,
-    ): ExecutionLogEntry {
-        return RunFacet.recordLog.call(runHost.of(this), entry, context, consumedSuspension);
-    }
-
-    /**
-     * [#15788] Finish a REFUSED run — record the terminal row and build the
-     * caller's result (#14945 ruling 2′, lane 2). Reached from either producer
-     * of {@link FlowRefusalSignal}: an `end` node declaring
-     * `outcome: 'refused'`, or a node returning
-     * {@link NodeExecutionResult.refuse} (#18110 / #18555).
-     *
-     * **ONE method, three producers.** `execute()`, `resumeInternal` and
-     * `executeWithoutRetry` each own a terminal exit, and this file's own
-     * history is what makes a shared chokepoint non-negotiable here: the
-     * author's `successMessage` (#9414) and the durable pause (#9510) were each
-     * implemented at one exit and missing from the others, so the run's
-     * user-visible outcome became a function of WHICH ROUTE it took — a
-     * triggered run, a resumed screen flow and a run that succeeded on retry
-     * are the same situation reached three ways. Same rule as
-     * `seedRunVariables` (#9704) and `validateNodeInputSchemas` (#9889): one
-     * method holds the shape, every path calls it.
-     *
-     * The envelope, member by member, is the ruling:
-     *
-     *  - `success: true` — the evaluation SUCCEEDED and said no. ⛔ Not
-     *    `false`: a caller branching on `success` must not route a refusal into
-     *    its error path, and the transport's `status: 'failed'` arm (#9378)
-     *    must not claim it.
-     *  - `status: 'refused'` — terminal, and DISTINCT from `failed`. Nothing
-     *    threw, so there is no `error` and no `errorMessage`.
-     *  - `refusalMessage` — the authored, already-rendered per-record text.
-     *  - ⛔ no `successMessage`. The flow's completion toast is for a
-     *    COMPLETION; stamping it here would toast "Account created!" over a
-     *    refusal to create one. This is also the half the ruling protects from
-     *    the other side — the paused-run `silent` contract is untouched
-     *    because this arm never runs for a pause.
-     *  - ⛔ no `runId`. That member's contract is "set when `status` is
-     *    `'paused'`, so callers can resume it", and a refused run is never
-     *    resumed — handing one back would advertise a verb that answers
-     *    `RUN_NOT_FOUND`.
-     *  - `flowLabel` — the refused run's own flow, as on every evaluation's
-     *    result: the refusal notice is still shown under the flow's name.
-     *
-     * The `recordLog` call is guarded exactly as the completion sites are
-     * (#16274 / #15555): a history write must never break the run that
-     * produced it, and `summary` is recomputed from the same pure function when
-     * the write had to be abandoned.
-     */
-    private finishRefusedRun(args: {
-        runId: string;
-        flowName: string;
-        flowVersion?: number;
-        startedAt: string;
-        durationMs: number;
-        /** [#32284] The run's `waitMs` — `undefined` only where it is not recorded. */
-        waitMs: number | undefined;
-        steps: StepLogEntry[];
-        /** Read for its `isOutput` variable declarations — see `output` below. */
-        flow: FlowParsed;
-        variables: Map<string, unknown>;
-        refusalMessage?: string;
-        context?: AutomationContext;
-    }): AutomationResult {
-        // The body lives in ./run-history.ts (#25222).
-        const host: ThisParameterType<typeof finishRefusedRun> = {
-            recordLog: (...a) => this.recordLog(...a),
-            logger: this.logger,
-        };
-        return finishRefusedRun.call(host, args);
-    }
-
-    /**
-     * Compact a run's step log for durable history. Delegates to the region-aware
-     * {@link compactStepLogForHistory} (#3234): under {@link MAX_PERSISTED_HISTORY_STEPS}
-     * the log is kept whole (stacks stripped); over budget it keeps the run's
-     * structural backbone (top-level + container steps + every failure) plus the
-     * most recent body steps, so a long loop's container survives and the Runs
-     * surface can still nest what it retains.
-     */
-    private compactStepsForHistory(steps: StepLogEntry[]): StepLogEntry[] {
-        return RunFacet.compactStepsForHistory(steps);
-    }
 
     /**
      * Unknown-node-type audit over every ENABLED registered flow, against the
@@ -6187,67 +5915,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Traverse a node's out-edges and execute its successors. Split out of
-     * {@link ExtensionsModule.executeNode} so {@link resume} can re-enter traversal from a
-     * suspended node without re-running the node body.
-     *
-     * Three declared mechanisms select a branch here, and #4414 found two of
-     * them doing nothing. They now compose as ONE model, applied in this order:
-     *
-     *  1. **`branchLabel`** (from a `decision`/`approval` executor or a resume
-     *     signal) narrows the edge set to out-edges carrying that `label`.
-     *     {@link DEFAULT_BRANCH_LABEL} is the engine's own sentinel for "the
-     *     node's declared conditions all failed" and is additionally claimed by
-     *     the BPMN default edge. A label NO edge claims is a metadata error —
-     *     traversal still falls back to the full edge set (a run mid-flight must
-     *     not die on it) but it is now **logged**, not silent: the decision had
-     *     computed a branch and nothing routed it, which is how app-crm's
-     *     convert-lead guard ran its abort screen AND its wizard.
-     *  2. **`edge.condition`** — evaluated per edge; a closed gate records a
-     *     `skipped` step (#4354). On a `decision` node the conditioned
-     *     out-edges are EXCLUSIVE (#15429): evaluated in declaration order,
-     *     the first one that holds is the branch and its later siblings are
-     *     passed over unevaluated, recording the same `skipped` step. A
-     *     decision declaring `config.mode: 'inclusive'` takes every one that
-     *     holds instead.
-     *  3. **`edge.isDefault`** — BPMN default flow. Traversed **only** when no
-     *     conditional sibling in the selected set matched. Before #4414 this key
-     *     had zero readers: it parsed, it was documented as "the default path
-     *     when no other conditions match", and it routed nothing — an author who
-     *     reached for it got an ordinary unconditional edge that ran on every
-     *     pass, in parallel with the branch that *did* match.
-     *
-     * A default edge is therefore NOT part of the unconditional parallel fan-out
-     * — that distinction is the whole point of the marker. An edge that carries
-     * both a `condition` and `isDefault` is self-contradictory (BPMN forbids it);
-     * the `condition` wins here, and the flow linter flags the shape at authoring
-     * time (`flow-default-edge-with-condition`) so it is caught before it runs —
-     * Prime Directive #12.
-     *
-     * @param branchLabel - When set, restrict traversal to out-edges whose
-     *   `label` matches — this is how an Approval node's `approve`/`reject`
-     *   decision selects its downstream branch.
-     */
-    private traverseNext(
-        node: FlowNodeParsed,
-        flow: FlowParsed,
-        variables: Map<string, unknown>,
-        context: AutomationContext,
-        steps: StepLogEntry[],
-        branchLabel?: string,
-    ): Promise<void> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof traverseNext> = {
-            logger: this.logger,
-            evaluateCondition: (...a) => this.evaluateCondition(...a),
-            executeNode: (...a) => this.extensions.executeNode(...a),
-            resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
-            cancelRun: (...a) => this.cancelRun(...a),
-        };
-        return traverseNext.call(host, node, flow, variables, context, steps, branchLabel);
-    }
-
-    /**
      * Execute a structured control-flow **region** (ADR-0031) — the nested
      * body of a `loop` container (or, later, a `parallel` branch / `try_catch`
      * region). The region is a self-contained single-entry/single-exit
@@ -6317,40 +5984,7 @@ export class AutomationEngine implements IAutomationService {
         grouping?: { parentNodeId: string; iteration?: number; branch?: number; regionKind?: string; retryAttempt?: number },
         partialSteps?: StepLogEntry[],
     ): Promise<StepLogEntry[]> {
-        return RunFacet.runRegion.call(runHost.of(this), region, variables, context, grouping, partialSteps);
-    }
-
-    /**
-     * Race a node's execution against its `timeoutMs` guard, and reclaim the
-     * guard the moment the race settles (#4952).
-     *
-     * The guard used to be armed and then abandoned: when the node won the
-     * race, its `setTimeout` stayed ref'd in the event loop for the full
-     * `timeoutMs`. Same leak as the kernel's startup guards (#4813, PR #4874)
-     * and the health checks (#4875, PR #4950), with the widest blast radius of
-     * the three — this is the per-node hot path, so the orphan count grows with
-     * flow size × trigger frequency, and a one-shot process (`os` CLI running a
-     * flow) idles for the longest `timeoutMs` it happened to arm after its work
-     * is done.
-     *
-     * Clearing on settle rather than `unref()`-ing at arm time is deliberate.
-     * An unref'd guard also stops pinning the loop, but it stops being a guard
-     * as well: if the node never settles and nothing else keeps the loop alive,
-     * Node exits before the timer can fire and the timeout is never reported.
-     * The guard has to stay ref'd exactly as long as the race is undecided,
-     * which is what `clearTimeout` in a `finally` expresses.
-     *
-     * No `T | PromiseLike<T>` widening here (unlike the kernel and
-     * health-monitor helpers, whose hooks may be synchronous):
-     * `NodeExecutor.execute` is declared `Promise`-returning.
-     */
-    private executeWithTimeout(
-        promise: Promise<NodeExecutionResult>,
-        timeoutMs: number,
-        nodeId: string,
-    ): Promise<NodeExecutionResult> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        return executeWithTimeout(promise, timeoutMs, nodeId);
+        return this.run.runRegion(region, variables, context, grouping, partialSteps);
     }
 
     /**
@@ -6640,61 +6274,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Retry execution with exponential backoff, jitter, and recursive protection.
-     * Uses an iterative loop with an internal retry flag to prevent recursive call stacking.
-     *
-     * ⚠️ [#9510] NOT a terminal-only method. Three results leave it: an attempt
-     * that succeeded, the exhausted-budget failure at the bottom, and — since
-     * the ADR-0019 suspend arm was restored to `executeWithoutRetry` — an
-     * attempt that PAUSED, returned unchanged from inside the loop. The paused
-     * one is non-terminal: the run is durably suspended and finishes later
-     * through `resume()`, not here. Its readers are told so explicitly (the
-     * loop below, `execute()`'s handoff, and the flow-dispatch status table in
-     * `@objectstack/runtime`) rather than discovering it by falling through a
-     * `success` check — a non-terminal result reaching a reader that assumes
-     * terminal is how this defect becomes a different one.
-     *
-     * Reads the PARSED `errorHandling` block straight — no `??` fallbacks
-     * (#4247). It used to declare every knob optional and re-state a default
-     * for each, and one of those copies disagreed with the schema
-     * (`maxRetries ?? 3` against `.default(0)`), which made the retry count a
-     * function of how the flow reached the engine rather than of what its
-     * author wrote. `this.flows` only ever holds `FlowSchema.parse` output —
-     * `registerFlow` parses, and the version-history rollback re-seats a
-     * previously parsed snapshot — so every field below is present, and typing
-     * the parameter as the parsed shape is what keeps a second set of defaults
-     * from growing back here: a knob the spec stops defaulting becomes a
-     * compile error, not a silent engine-side guess.
-     *
-     * `flowErrorMessage` is the author's terminal failure text
-     * (`flow.errorMessage`), passed for the same reason `errorHandling` is
-     * passed rather than re-read: `execute()` already holds the parsed flow,
-     * and the exhausted exit below must report the definition THIS dispatch
-     * started under — not whatever a hot-reload re-registered under the same
-     * name while the loop slept between attempts (#9414). `flowLabel` is
-     * passed for the same reason.
-     *
-     * [#28054] `flowErrorMessage` is a `{{ }}` template, rendered over the
-     * variables at the failure point — and those are the LAST attempt's, which
-     * only that attempt holds. So each attempt is handed this template and
-     * renders it at its own failure exit, and the exhausted exit reports the
-     * last attempt's rendering: still the definition this dispatch started
-     * under, filled from the run that failed last. An attempt that never
-     * dispatched (its flow vanished or was disabled between attempts) bound no
-     * variable, so the template renders over none.
-     */
-    private retryExecution(
-        flowName: string,
-        context: AutomationContext | undefined,
-        startTime: number,
-        errorHandling: NonNullable<FlowParsed['errorHandling']>,
-        flowErrorMessage: string | undefined,
-        flowLabel: string,
-    ): Promise<AutomationResult> {
-        return RunFacet.retryExecution.call(runHost.of(this), flowName, context, startTime, errorHandling, flowErrorMessage, flowLabel);
-    }
-
-    /**
      * Seed a run's variable map from the flow's DECLARED variables — the one
      * place `declared` is turned into `bound` (#4697).
      *
@@ -6807,50 +6386,6 @@ export class AutomationEngine implements IAutomationService {
         return seedRunVariables.call(host, flow, this.flowSlotName(flowName), context, runId);
     }
 
-    /**
-     * Execute a flow without triggering retry logic (used by retryExecution to prevent recursion).
-     *
-     * [#9510] It exits the way `execute()` exits, and that parity is the
-     * contract rather than a coincidence: a run that suspends here is a durable
-     * ADR-0019 pause — continuation persisted, `paused` log row — not a failed
-     * attempt, because it is the SAME event happening on a later attempt. Two
-     * answers for one user-visible situation is what this method's missing
-     * suspend arm produced.
-     *
-     * [#28054] `dispatched` carries the `errorMessage` template of the
-     * definition the retried dispatch started under; the failure exit renders
-     * it over this attempt's variables in place of the re-read flow's own (see
-     * {@link retryExecution}).
-     */
-    private executeWithoutRetry(
-        flowName: string,
-        context?: AutomationContext,
-        dispatched?: { errorMessage: string | undefined },
-    ): Promise<AutomationResult> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof executeWithoutRetry> = {
-            flows: this.flows,
-            isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            describeDisabledFlow: (...a) => this.describeDisabledFlow(...a),
-            nextRunId: (...a) => this.nextRunId(...a),
-            noteRunStarted: (...a) => this.dispatch.noteRunStarted(...a),
-            seedRunVariables: (...a) => this.seedRunVariables(...a),
-            resolveRunContext: (...a) => this.resolveRunContext(...a),
-            evaluateCondition: (...a) => this.evaluateCondition(...a),
-            validateNodeInputSchemas: (...a) => this.validateNodeInputSchemas(...a),
-            executeNode: (...a) => this.extensions.executeNode(...a),
-            recordLog: (...a) => this.recordLog(...a),
-            logger: this.logger,
-            finishRefusedRun: (...a) => this.finishRefusedRun(...a),
-            persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
-            watchLateBranches: (...a) => this.watchLateBranches(...a),
-            flowChecksumOf: (...a) => this.flowChecksumOf(...a),
-            renderFlowTerminalMessage: (...a) => this.renderFlowTerminalMessage(...a),
-            flowSlotPackage: (...a) => this.flowSlotPackage(...a),
-        };
-        return executeWithoutRetry.call(host, flowName, context, dispatched);
-    }
-
     static {
         flowSlotsHost.install((engine) => ({
             activateFlowTrigger: (...a) => engine.extensions.activateFlowTrigger(...a),
@@ -6862,8 +6397,7 @@ export class AutomationEngine implements IAutomationService {
             deactivateFlowTrigger: (...a) => engine.extensions.deactivateFlowTrigger(...a),
             disabledHolderHookRefused: (...a) => engine.disabledHolderHookRefused(...a),
             durableFlowHolder: (...a) => engine.durableFlowHolder(...a),
-            executeKey: (...a) => engine.executeKey(...a),
-            get executionLogs() { return engine.executionLogs; },
+            executeKey: (...a) => engine.run.executeKey(...a),
             get flowActivationStore() { return engine.flowActivationStore; },
             flowArmHolder: (...a) => engine.flowArmHolder(...a),
             get flowArms() { return engine.flowArms; },
@@ -6901,6 +6435,7 @@ export class AutomationEngine implements IAutomationService {
             get pendingFlowActivationBinds() { return engine.pendingFlowActivationBinds; },
             get policyDisabledFlows() { return engine.policyDisabledFlows; },
             rejudgeSubflowCallers: (...a) => engine.rejudgeSubflowCallers(...a),
+            rekeyFlow: (...a) => engine.run.rekeyFlow(...a),
             resolveConnectorInstanceFor: (...a) => engine.resolveConnectorInstanceFor(...a),
             resolveFlowKey: (...a) => engine.resolveFlowKey(...a),
             settleFlowName: (...a) => engine.settleFlowName(...a),
@@ -6921,7 +6456,7 @@ export class AutomationEngine implements IAutomationService {
             deriveTriggerBinding: (...a) => engine.extensions.deriveTriggerBinding(...a),
             evaluateCondition: (...a) => engine.evaluateCondition(...a),
             evaluateValueEnvelope: (...a) => engine.evaluateValueEnvelope(...a),
-            executeWithTimeout: (...a) => engine.executeWithTimeout(...a),
+            executeWithTimeout: (...a) => engine.run.executeWithTimeout(...a),
             get flowArms() { return engine.flowArms; },
             get flowAtRestFindings() { return engine.flowAtRestFindings; },
             get flowChecksums() { return engine.flowChecksums; },
@@ -6997,45 +6532,6 @@ export class AutomationEngine implements IAutomationService {
             get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
             get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
             toggleFlowKey: (...a) => engine.toggleFlowKey(...a),
-        }));
-        runHost.install((engine) => ({
-            get activeRecordFlows() { return engine.activeRecordFlows; },
-            cancelRun: (...a) => engine.cancelRun(...a),
-            compactStepsForHistory: (...a) => engine.compactStepsForHistory(...a),
-            get consumedSuspensions() { return engine.consumedSuspensions; },
-            describeDisabledFlow: (...a) => engine.describeDisabledFlow(...a),
-            get entryFlowChecksums() { return engine.entryFlowChecksums; },
-            evaluateCondition: (...a) => engine.evaluateCondition(...a),
-            executeKey: (...a) => engine.executeKey(...a),
-            executeNode: (...a) => engine.extensions.executeNode(...a),
-            executeWithoutRetry: (...a) => engine.executeWithoutRetry(...a),
-            get executionLogs() { return engine.executionLogs; },
-            failRunBeforeFirstNode: (...a) => engine.failRunBeforeFirstNode(...a),
-            finishRefusedRun: (...a) => engine.finishRefusedRun(...a),
-            flowCallerPackage: (...a) => engine.flowCallerPackage(...a),
-            flowChecksumOf: (...a) => engine.flowChecksumOf(...a),
-            flowKeyNow: (...a) => engine.flowKeyNow(...a),
-            flowSlotPackage: (...a) => engine.flowSlotPackage(...a),
-            get flows() { return engine.flows; },
-            isFlowEnabled: (...a) => engine.isFlowEnabled(...a),
-            get logger() { return engine.logger; },
-            get maxLogSize() { return engine.maxLogSize; },
-            nextRunId: (...a) => engine.nextRunId(...a),
-            noteRunStarted: (...a) => engine.dispatch.noteRunStarted(...a),
-            persistSuspendedRun: (...a) => engine.persistSuspendedRun(...a),
-            watchLateBranches: (...a) => engine.watchLateBranches(...a),
-            recordLog: (...a) => engine.recordLog(...a),
-            renderFlowTerminalMessage: (...a) => engine.renderFlowTerminalMessage(...a),
-            resolveFlowKey: (...a) => engine.resolveFlowKey(...a),
-            resolveRunContext: (...a) => engine.resolveRunContext(...a),
-            resolveSuspensionChainForCancel: (...a) => engine.resolveSuspensionChainForCancel(...a),
-            retryExecution: (...a) => engine.retryExecution(...a),
-            get runSummaryLog() { return engine.runSummaryLog; },
-            seedRunVariables: (...a) => engine.seedRunVariables(...a),
-            get store() { return engine.store; },
-            validateNodeInputSchemas: (...a) => engine.validateNodeInputSchemas(...a),
-            warnIfNodeTypeVocabularyNeverSealed: (...a) => engine.extensions.warnIfNodeTypeVocabularyNeverSealed(...a),
-            get userGrantsResolver() { return engine.userGrantsResolver; },
         }));
         resumeHost.install((engine) => ({
             buildSubflowResumeSignal: (...a) => engine.buildSubflowResumeSignal(...a),

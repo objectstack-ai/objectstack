@@ -3372,6 +3372,14 @@ const pt = {
         terms: "Termos",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "Use pelo menos {{min}} caracteres.",
+      tooShort: "Esta senha é muito curta. Use pelo menos {{min}} caracteres.",
+      tooLong: "Esta senha é muito longa. Use no máximo {{max}} caracteres.",
+    },
     register: {
       title: "Criar uma conta",
       description: "Digite suas informações para começar",
@@ -3383,11 +3391,11 @@ const pt = {
       emailLabel: "E-mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Senha",
-      passwordPlaceholder: "Criar uma senha (mín. 8 caracteres)",
+      passwordPlaceholder: "Criar uma senha (mín. {min} caracteres)",
       confirmPasswordLabel: "Confirmar senha",
       confirmPasswordPlaceholder: "Confirme sua senha",
       passwordMismatchError: "As senhas não coincidem",
-      passwordTooShortError: "A senha deve ter pelo menos 8 caracteres",
+      passwordTooShortError: "A senha deve ter pelo menos {min} caracteres",
       nameRequiredError: 'Informe seu nome',
       emailRequiredError: 'Informe seu e-mail',
       emailInvalidError: 'Informe um e-mail como nome@exemplo.com',
@@ -6295,6 +6303,23 @@ const pt = {
     notFound: "\"{{name}}\" não está nesta lista.",
     retry: "Tentar novamente",
     refresh: "Atualizar",
+    holders: {
+      title: "Titulares do cargo",
+      add: "Adicionar titular",
+      remove: "Remover",
+      empty: "Ninguém ocupa este cargo ainda.",
+      pickTitle: "Selecione os membros da organização a quem atribuir este cargo (quem já o ocupa não aparece na lista)",
+      nameColumn: "Nome",
+      emailColumn: "E-mail",
+      noMembers: "Esta organização ainda não tem membros para atribuir.",
+      allMembersHold: "Todos os membros desta organização já ocupam este cargo.",
+      membersFailed: "Não foi possível ler os membros desta organização.",
+      removeTitle: "Remover {{name}} deste cargo?",
+      removeBody: "{{name}} deixará de ocupar este cargo e de receber os conjuntos de permissões que ele concede. Você pode adicioná-lo novamente mais tarde.",
+      addFailed: "Falha ao atribuir. Tente novamente.",
+      removeFailed: "Falha ao remover. Tente novamente.",
+      loadFailed: "Não foi possível ler os titulares deste cargo.",
+    },
   },
   element: {
     number: {

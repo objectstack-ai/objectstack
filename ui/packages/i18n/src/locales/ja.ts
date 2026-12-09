@@ -3299,6 +3299,14 @@ const ja = {
         terms: "利用規約",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "{{min}}文字以上で入力してください。",
+      tooShort: "パスワードが短すぎます。{{min}}文字以上にしてください。",
+      tooLong: "パスワードが長すぎます。{{max}}文字以下にしてください。",
+    },
     register: {
       title: "アカウントを作成",
       description: "情報を入力して始めましょう",
@@ -3310,11 +3318,11 @@ const ja = {
       emailLabel: "メールアドレス",
       emailPlaceholder: "name@example.com",
       passwordLabel: "パスワード",
-      passwordPlaceholder: "パスワードを作成（8文字以上）",
+      passwordPlaceholder: "パスワードを作成（{min}文字以上）",
       confirmPasswordLabel: "パスワード確認",
       confirmPasswordPlaceholder: "パスワードを再入力",
       passwordMismatchError: "パスワードが一致しません",
-      passwordTooShortError: "パスワードは8文字以上必要です",
+      passwordTooShortError: "パスワードは{min}文字以上必要です",
       nameRequiredError: '名前を入力してください',
       emailRequiredError: 'メールアドレスを入力してください',
       emailInvalidError: 'name@example.com のようなメールアドレスを入力してください',
@@ -6138,6 +6146,23 @@ const ja = {
     notFound: "「{{name}}」はこの一覧にありません。",
     retry: "再試行",
     refresh: "更新",
+    holders: {
+      title: "役職の保持者",
+      add: "保持者を追加",
+      remove: "削除",
+      empty: "この役職の保持者はまだいません。",
+      pickTitle: "この役職を割り当てる組織メンバーを選択してください（すでにこの役職を保持している人は表示されません）",
+      nameColumn: "名前",
+      emailColumn: "メールアドレス",
+      noMembers: "この組織には割り当てられるメンバーがまだいません。",
+      allMembersHold: "この組織のメンバーは全員すでにこの役職を保持しています。",
+      membersFailed: "この組織のメンバーを読み込めませんでした。",
+      removeTitle: "{{name}} をこの役職から削除しますか？",
+      removeBody: "{{name}} はこの役職を保持しなくなり、この役職が付与する権限セットも受け取らなくなります。後で再び追加できます。",
+      addFailed: "割り当てに失敗しました。もう一度お試しください。",
+      removeFailed: "削除に失敗しました。もう一度お試しください。",
+      loadFailed: "この役職の保持者を読み込めませんでした。",
+    },
   },
   element: {
     number: {

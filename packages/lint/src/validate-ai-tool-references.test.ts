@@ -311,6 +311,48 @@ describe('validate-ai-tool-references', () => {
     );
   });
 
+  // A legacy `action_<action>` spelling that is ALSO a name of its own (a
+  // top-level action's tool, a tool record). An exact claim names that one
+  // tool. A wildcard is expanded by the runtime over every tool the prefix
+  // reaches, so the fix names the name's own tool AND each object-bound action
+  // it is the legacy spelling of.
+  it('lists a top-level action AND the object-bound action of the same bare name for a wildcard on the legacy prefix', () => {
+    const findings = validateAiToolReferences({
+      objects: [{ name: 'crm_case', actions: [exposed('close', 'flow')] }],
+      actions: [exposed('close', 'flow')],
+      skills: [{ name: 's', tools: ['action_close*'] }],
+    });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[AI_SKILL_TOOL_WILDCARD, 'error']]);
+    expect(findings[0].hint).toBe(
+      'Replace "action_close*" with each tool it stands for: "action_close", "action_crm_case__close"',
+    );
+  });
+
+  it('lists a tool record AND the object-bound action whose legacy spelling is the record\'s name, for a wildcard', () => {
+    const findings = validateAiToolReferences({
+      tools: [{ name: 'action_convert_lead', label: 'Convert lead', description: 'x' }],
+      objects: [{ name: 'crm_lead', actions: [exposed('convert_lead', 'flow')] }],
+      skills: [{ name: 's', tools: ['action_convert*'] }],
+    });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[AI_SKILL_TOOL_WILDCARD, 'error']]);
+    expect(findings[0].hint).toBe(
+      'Replace "action_convert*" with each tool it stands for: "action_convert_lead", "action_crm_lead__convert_lead"',
+    );
+  });
+
+  it('offers a tool record its own name for an exact near-miss, beside an object-bound action whose legacy spelling it is', () => {
+    // `action_convert_lead` is the tool record's own name, not an alias of
+    // `action_crm_lead__convert_lead`: a declared name is offered as itself.
+    const findings = validateAiToolReferences({
+      tools: [{ name: 'action_convert_lead', label: 'Convert lead', description: 'x' }],
+      objects: [{ name: 'crm_lead', actions: [exposed('convert_lead', 'flow')] }],
+      skills: [{ name: 's', tools: ['action_convert_lea'] }],
+    });
+    expect(findings.map((f) => f.rule)).toEqual([AI_SKILL_TOOL_UNRESOLVED]);
+    expect(findings[0].message).toContain('Did you mean "action_convert_lead"?');
+    expect(findings[0].message).not.toContain('action_crm_lead__convert_lead');
+  });
+
   it('refuses a wildcard that matches nothing, with the two spellings a tool is named by', () => {
     const findings = validateAiToolReferences({ skills: [{ name: 's', tools: ['crm_*'] }] });
     expect(findings.map((f) => [f.rule, f.severity])).toEqual([[AI_SKILL_TOOL_WILDCARD, 'error']]);

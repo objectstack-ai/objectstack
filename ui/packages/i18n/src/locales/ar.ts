@@ -3612,6 +3612,14 @@ const ar = {
         terms: "الشروط",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "استخدم {{min}} أحرف على الأقل.",
+      tooShort: "كلمة المرور هذه قصيرة جدًا. استخدم {{min}} أحرف على الأقل.",
+      tooLong: "كلمة المرور هذه طويلة جدًا. استخدم {{max}} حرفًا كحد أقصى.",
+    },
     register: {
       title: "إنشاء حساب",
       description: "أدخل معلوماتك للبدء",
@@ -3623,11 +3631,11 @@ const ar = {
       emailLabel: "البريد الإلكتروني",
       emailPlaceholder: "name@example.com",
       passwordLabel: "كلمة المرور",
-      passwordPlaceholder: "إنشاء كلمة مرور (8 أحرف على الأقل)",
+      passwordPlaceholder: "إنشاء كلمة مرور ({min} أحرف على الأقل)",
       confirmPasswordLabel: "تأكيد كلمة المرور",
       confirmPasswordPlaceholder: "أكّد كلمة المرور",
       passwordMismatchError: "كلمتا المرور غير متطابقتين",
-      passwordTooShortError: "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل",
+      passwordTooShortError: "يجب أن تتكون كلمة المرور من {min} أحرف على الأقل",
       nameRequiredError: 'أدخل اسمك',
       emailRequiredError: 'أدخل بريدك الإلكتروني',
       emailInvalidError: 'أدخل بريدًا إلكترونيًا مثل name@example.com',
@@ -6792,6 +6800,23 @@ const ar = {
     notFound: "\"{{name}}\" ليس في هذه القائمة.",
     retry: "إعادة المحاولة",
     refresh: "تحديث",
+    holders: {
+      title: "شاغلو المنصب",
+      add: "إضافة شاغل",
+      remove: "إزالة",
+      empty: "لا أحد يشغل هذا المنصب بعد.",
+      pickTitle: "اختر أعضاء المؤسسة الذين سيُسند إليهم هذا المنصب (لا يظهر في القائمة من يشغله بالفعل)",
+      nameColumn: "الاسم",
+      emailColumn: "البريد الإلكتروني",
+      noMembers: "لا يوجد في هذه المؤسسة أعضاء يمكن إسناد المنصب إليهم بعد.",
+      allMembersHold: "كل أعضاء هذه المؤسسة يشغلون هذا المنصب بالفعل.",
+      membersFailed: "تعذّرت قراءة أعضاء هذه المؤسسة.",
+      removeTitle: "هل تريد إزالة {{name}} من هذا المنصب؟",
+      removeBody: "لن يشغل {{name}} هذا المنصب بعد الآن، ولن يحصل على مجموعات الأذونات التي يمنحها. يمكنك إضافته مرة أخرى لاحقًا.",
+      addFailed: "تعذّر الإسناد. يُرجى المحاولة مرة أخرى.",
+      removeFailed: "تعذّرت الإزالة. يُرجى المحاولة مرة أخرى.",
+      loadFailed: "تعذّرت قراءة شاغلي هذا المنصب.",
+    },
   },
   element: {
     number: {

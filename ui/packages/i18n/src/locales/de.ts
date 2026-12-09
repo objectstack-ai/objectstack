@@ -3297,6 +3297,14 @@ const de = {
         terms: "Nutzungsbedingungen",
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: "Verwenden Sie mindestens {{min}} Zeichen.",
+      tooShort: "Dieses Passwort ist zu kurz. Verwenden Sie mindestens {{min}} Zeichen.",
+      tooLong: "Dieses Passwort ist zu lang. Verwenden Sie höchstens {{max}} Zeichen.",
+    },
     register: {
       title: "Konto erstellen",
       description: "Geben Sie Ihre Daten ein, um loszulegen",
@@ -3308,11 +3316,11 @@ const de = {
       emailLabel: "E-Mail",
       emailPlaceholder: "name@example.com",
       passwordLabel: "Passwort",
-      passwordPlaceholder: "Passwort erstellen (mind. 8 Zeichen)",
+      passwordPlaceholder: "Passwort erstellen (mind. {min} Zeichen)",
       confirmPasswordLabel: "Passwort bestätigen",
       confirmPasswordPlaceholder: "Passwort bestätigen",
       passwordMismatchError: "Passwörter stimmen nicht überein",
-      passwordTooShortError: "Das Passwort muss mindestens 8 Zeichen lang sein",
+      passwordTooShortError: "Das Passwort muss mindestens {min} Zeichen lang sein",
       nameRequiredError: 'Geben Sie Ihren Namen ein',
       emailRequiredError: 'Geben Sie Ihre E-Mail-Adresse ein',
       emailInvalidError: 'Geben Sie eine E-Mail-Adresse wie name@example.com ein',
@@ -6137,6 +6145,23 @@ const de = {
     notFound: "„{{name}}“ ist nicht in dieser Liste.",
     retry: "Erneut versuchen",
     refresh: "Aktualisieren",
+    holders: {
+      title: "Positionsinhaber",
+      add: "Inhaber hinzufügen",
+      remove: "Entfernen",
+      empty: "Diese Position hat noch keine Inhaber.",
+      pickTitle: "Wählen Sie Mitglieder der Organisation, denen diese Position zugewiesen wird (wer sie bereits innehat, ist nicht aufgeführt)",
+      nameColumn: "Name",
+      emailColumn: "E-Mail",
+      noMembers: "Diese Organisation hat noch keine Mitglieder, die zugewiesen werden können.",
+      allMembersHold: "Alle Mitglieder dieser Organisation haben diese Position bereits inne.",
+      membersFailed: "Die Mitglieder dieser Organisation konnten nicht gelesen werden.",
+      removeTitle: "{{name}} aus dieser Position entfernen?",
+      removeBody: "{{name}} hat diese Position dann nicht mehr inne und erhält die Berechtigungssätze nicht mehr, die sie vergibt. Sie können die Person später wieder hinzufügen.",
+      addFailed: "Die Zuweisung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+      removeFailed: "Das Entfernen ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+      loadFailed: "Die Inhaber dieser Position konnten nicht gelesen werden.",
+    },
   },
   element: {
     number: {

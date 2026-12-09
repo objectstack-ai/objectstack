@@ -16439,7 +16439,7 @@ export function h62DecisionCardWithoutFacetBlock(issue) {
 // label loop pages, so the carriers are first visible on the unscoped open
 // listing (H62's reason), whose rows already hold the body. The THREAD is one
 // purchase per decision card (the box holds a handful): a ruling recorded as a
-// comment — a `Ruling` first line (`classifyRulingComment`) or a first-line
+// comment — a ruling first line (`classifyRulingComment`) or a first-line
 // `Ruling-ref:` — and never mirrored into a `Ruled:` body line is the measured
 // miss this purchase ends. Comments are read only from the authors the queue
 // guard's record binding admits (`h43RecordAuthors`), as the hourly list reads
@@ -16550,15 +16550,29 @@ export function priorRulingNamesId(body, id) {
 // ---------------------------------------------------------------------------
 
 /**
- * The three measured first-line shapes of a ruling comment (the census lives in
- * `check-prior-rulings.mjs`'s header). Case-sensitive on purpose: all 54
- * measured instances and the charter spell the word capitalised, and a
+ * The measured first-line shapes of a ruling comment (the census lives in
+ * `check-prior-rulings.mjs`'s header). Case-sensitive on purpose: every
+ * measured instance and the charter spell the word capitalised, and a
  * lowercase `ruling:` heading a paragraph of prose is not the seat's record.
+ *
+ * The first three are the director-era shapes (54 instances, 2026-09); the
+ * last four are the shapes the seats write since (census 2026-11-24 →
+ * 2026-12-08). They are tried in order and the director-era three come first,
+ * so a line that read before still reads under the same shape name. Each
+ * later shape is anchored on a DELIMITER or a whole word, never on the bare
+ * word, so prose that merely opens with it stays out: `Ruled out by …`,
+ * `Ruled → pm:queue`, `Maintainer rulings read: none`, `Ruling records …`,
+ * `Ruling C landing step`, `Ruling A's patch is falsified` (the two measured
+ * near-misses) all read as not a ruling.
  */
 export const RULING_COMMENT_SHAPES = Object.freeze([
   Object.freeze({ shape: 'ruling-line', re: /^Ruling\s*[:：]/, where: 'the charter shape — `Ruling: batch #n item k · letter X · maintainer 「…」 UTC` (director.md)' }),
   Object.freeze({ shape: 'ruling-addendum', re: /^Ruling addendum\b/, where: 'a director addendum on an already-ruled card' }),
   Object.freeze({ shape: 'ruling-recorded', re: /^Ruling recorded\b/, where: 'the pre-charter director shape — `## Ruling recorded — X: …` (decision batches up to #131)' }),
+  Object.freeze({ shape: 'ruled-record', re: /^Ruled\s*[:：·]/, where: 'a seat\'s record — `## Ruled: X · recorded UTC`, `Ruled · UTC · …`, `**Ruled: option A** · UTC`' }),
+  Object.freeze({ shape: 'maintainer-ruling', re: /^Maintainer ruling\b/, where: 'a seat\'s record — `Maintainer ruling: UTC (recorded) · …`, `**Maintainer ruling** · recorded UTC`, `## Maintainer ruling A`' }),
+  Object.freeze({ shape: 'ruling-record', re: /^Ruling record\b/, where: 'a seat\'s record — `Ruling record · posted UTC · …`, `## Ruling record of witness · recorded UTC`, `Ruling record — X`' }),
+  Object.freeze({ shape: 'ruling-dot', re: /^Ruling\s*(?:\([^)]*\)\s*)?[·—]/, where: 'a seat\'s record — `Ruling · UTC · the maintainer answered …`, `Ruling (part 1 of 2) · UTC`, `Ruling — X · UTC`' }),
 ]);
 
 /**
@@ -16697,7 +16711,7 @@ export function h73RuledCardStillInBox(issue, nowMs = Date.now(), comments = nul
   const where =
     governing.source === 'body'
       ? `BODY carries a ruling record: \`${RULED_LINE_KEY}:\` ruling comment ${governing.id}`
-      : `THREAD carries a ruling record: ruling comment ${governing.id} (${governing.shape === 'ruling-ref' ? 'a first-line `Ruling-ref:`' : 'a `Ruling` first line'})`;
+      : `THREAD carries a ruling record: ruling comment ${governing.id} (${governing.shape === 'ruling-ref' ? 'a first-line `Ruling-ref:`' : `a ruling first line, shape \`${governing.shape}\``})`;
   // The epic parent is said, never numbered: the sentence carries no tracker number.
   const intake = cardIntakeKeys(issue);
   const areas = intake.filter((k) => k.startsWith('area:')).map((d) => `\`${d}\``);
@@ -20681,7 +20695,7 @@ export function summaryLine(counts, findingCount) {
     // and why the rest were judged on the body alone (a LOWER bound, never clean).
     `Decision-box threads (H73 + H81): ${counts.rulingBoxThreadRead ?? 0} of ${counts.rulingBoxCandidates ?? 0} ` +
     'open decision card(s) had a complete thread read through the record binding for ruling comments ' +
-    '(a `Ruling` first line or a first-line `Ruling-ref:`); ' +
+    '(a ruling first line in one of the `RULING_COMMENT_SHAPES` or a first-line `Ruling-ref:`); ' +
     (counts.rulingBoxUnreadReason
       ? `the rest were judged on the body alone — NOT MEASURED on the thread: ${counts.rulingBoxUnreadReason}. `
       : 'none was judged on the body alone. ') +
@@ -30768,8 +30782,12 @@ async function selfTest() {
   const NOBODY73 = 'director#1 · os-support-ai · session_x\n## 维护者速读\n\n- 问题:…';
   const thread73 = (first, at = '2026-11-02T01:15:00Z', id = 6566731599) => [{ id, created_at: at, user: { login: 'objectstack-fleet[bot]' }, body: `triage@hotlong · hotlong · session_01RulingFixture73Qx9\n${first}` }];
   const h73t = (rows, extra = {}, nowMs = NOW73) => h73RuledCardStillInBox(card73({ body: NOBODY73, ...extra }), nowMs, rows);
-  b(BATTERY29386, '⭐ H73 fires on a COMMENT-recorded ruling (a `Ruling` first line) older than the threshold, naming the comment and the thread', ['THREAD carries a ruling record: ruling comment 6566731599', 'a `Ruling` first line', `threshold ${RULED_IN_BOX_STALE_HOURS}h`].every((x) => String(h73t(thread73('Ruling: batch #9 item 2 · letter A · maintainer 「远程事务目前没有计划」'))).includes(x)), true);
+  b(BATTERY29386, '⭐ H73 fires on a COMMENT-recorded ruling (a `Ruling` first line) older than the threshold, naming the comment and the thread', ['THREAD carries a ruling record: ruling comment 6566731599', 'a ruling first line, shape `ruling-line`', `threshold ${RULED_IN_BOX_STALE_HOURS}h`].every((x) => String(h73t(thread73('Ruling: batch #9 item 2 · letter A · maintainer 「远程事务目前没有计划」'))).includes(x)), true);
   b(BATTERY29386, 'H73 control: …the same card with no thread handed in (the body alone) is silent — the ruling lived only in the comment', h73t(null), null);
+  // The seats' record shapes (census 2026-11-24 → 2026-12-08, `RULING_COMMENT_SHAPES`): each reads as the ruling the card
+  // is under, and the row names the shape, so a card ruled in a seat's spelling is never read as unruled.
+  b(BATTERY29386, '⭐ H73 fires on each seat record shape — `## Ruled:`, `Maintainer ruling:`, `Ruling record`, `Ruling ·` — and names that shape', [['## Ruled: build only the rescue row action (Asked 2); Asked 3 is not built · recorded 2026-11-02T01:15Z', 'ruled-record'], ['Maintainer ruling: 2026-11-02T01:15Z (recorded) · item 1 of ruling 6566700000 · on at-tier analysis 6566700001', 'maintainer-ruling'], ['## Ruling record of witness · recorded 2026-11-02T01:15Z', 'ruling-record'], ['Ruling · 2026-11-02T01:15Z · the maintainer answered on a decision card in this account\'s fleet project', 'ruling-dot']].every(([first, shape]) => String(h73t(thread73(first))).includes(`ruling comment 6566731599 (a ruling first line, shape \`${shape}\`)`)), true);
+  b(BATTERY29386, '⛔ H73 control: a first line that only opens with the word family is no record — `Ruled out …`, `Ruled → pm:queue`, `Maintainer rulings read: none` leave the card unruled', ['Ruled out by the measurement — the reader stays as it is.', '**Ruled → `pm:queue`** · 2026-11-02T01:15Z', 'Maintainer rulings read: none on this surface.'].every((first) => h73t(thread73(first)) === null), true);
   const authors73 = { available: true, admits: (row) => row?.user?.login === 'objectstack-fleet[bot]' };
   const stranger73 = thread73('Ruling: batch #9 item 2 · letter A').map((row) => ({ ...row, user: { login: 'drive-by-commenter' } }));
   b(BATTERY29386, '⛔ H73: a `Ruling` first line from an author the record binding refuses is dropped (`admittedBoxThread`), so a body with no `Ruled:` is not ruled; the same row from a trusted author is', `${h73t(admittedBoxThread(stranger73, authors73))}/${typeof h73t(admittedBoxThread(thread73('Ruling: batch #9 item 2 · letter A'), authors73))}`, 'null/string');

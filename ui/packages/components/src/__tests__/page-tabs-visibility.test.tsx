@@ -29,6 +29,9 @@ import type { PublicBlockNodeOf } from '@object-ui/types';
 // cold transform is billed to `hookTimeout`, which is why this carried a raised
 // timeout. See object-ui/no-dynamic-import-in-test-hook (objectui#3010/#3021).
 import '../renderers';
+// The renderers reach `import('@object-ui/react-runtime')` inside a function
+// body; load it at module top so no clocked test window pays the transform.
+import '@object-ui/react-runtime';
 
 /** Writer that flips a page variable on click — stands in for an interactive element. */
 function Writer({ name, value }: { name: string; value: any }) {
@@ -170,5 +173,95 @@ describe('page:tabs item visibleWhen (framework#2606)', () => {
       />,
     );
     expect(getByText('Contracts')).toBeTruthy();
+  });
+});
+
+/**
+ * A `?tab=` deep link (app-shell injects it as the host key `defaultTab`) that
+ * names a CONDITIONAL tab: on the first render the tab's `visibleWhen` may
+ * still be false because its scope is loading, so the request is held pending
+ * and honoured the first time the tab appears — unless the user picked a tab
+ * before then. `defaultTab` is written by the host, not authored, hence the
+ * same untyped hand-off pageTabsItemMembers-8071.test.tsx uses.
+ */
+describe('page:tabs defaultTab naming a tab that becomes visible later', () => {
+  const lateTabsSchema = (defaultTab: string) =>
+    ({
+      type: 'page:tabs',
+      id: 'tabs',
+      defaultTab,
+      items: [
+        { label: 'Details', value: 'details', children: textChild('DETAILS BODY') },
+        { label: 'Related', value: 'related', children: textChild('RELATED BODY') },
+        {
+          label: 'Contracts',
+          value: 'contracts',
+          visibleWhen: "page.ready == 'yes'",
+          children: textChild('CONTRACTS BODY'),
+        },
+      ],
+    }) as never;
+
+  const renderLate = (defaultTab: string, onTabChange?: (v: string) => void) =>
+    render(
+      <PageVariablesProvider definitions={[{ name: 'ready', type: 'string', source: 'w' }]}>
+        <Writer name="ready" value="yes" />
+        <SchemaRenderer
+          schema={
+            onTabChange
+              ? ({ ...(lateTabsSchema(defaultTab) as object), onTabChange } as never)
+              : lateTabsSchema(defaultTab)
+          }
+        />
+      </PageVariablesProvider>,
+    );
+
+  it('selects the requested tab once it becomes visible, without reporting it as a user switch', () => {
+    const changes: string[] = [];
+    const { getByText, queryByText } = renderLate('contracts', (v) => changes.push(v));
+
+    // Not visible yet: the first tab stands in.
+    expect(queryByText('Contracts')).toBeNull();
+    expect(getByText('DETAILS BODY')).toBeTruthy();
+
+    act(() => {
+      fireEvent.click(getByText('write'));
+    });
+    expect(getByText('CONTRACTS BODY')).toBeTruthy();
+    expect(queryByText('DETAILS BODY')).toBeNull();
+    expect(changes).toEqual([]);
+  });
+
+  it('does not jump when the user picked a tab before the requested one appeared', () => {
+    const { getByText, queryByText } = renderLate('contracts');
+
+    act(() => {
+      fireEvent.mouseDown(getByText('Related'), { button: 0 });
+    });
+    expect(getByText('RELATED BODY')).toBeTruthy();
+
+    act(() => {
+      fireEvent.click(getByText('write'));
+    });
+    expect(getByText('Contracts')).toBeTruthy();
+    expect(getByText('RELATED BODY')).toBeTruthy();
+    expect(queryByText('CONTRACTS BODY')).toBeNull();
+  });
+
+  it('keeps the first-tab fallback when the requested tab never becomes visible', () => {
+    const { getByText, queryByText } = renderLate('contracts');
+    // The variable is never written: the tab stays hidden.
+    expect(queryByText('Contracts')).toBeNull();
+    expect(getByText('DETAILS BODY')).toBeTruthy();
+    expect(queryByText('CONTRACTS BODY')).toBeNull();
+  });
+
+  it('keeps the first-tab fallback for a request naming no tab at all', () => {
+    const { getByText, queryByText } = renderLate('nonexistent');
+    act(() => {
+      fireEvent.click(getByText('write'));
+    });
+    expect(getByText('DETAILS BODY')).toBeTruthy();
+    expect(queryByText('CONTRACTS BODY')).toBeNull();
   });
 });
