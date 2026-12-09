@@ -1,0 +1,548 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0109 amendment, "Who enforces what, by milestone", the M2 lint row]
+ * The authoring checks on a tool record's `binding` that the parse cannot
+ * make, because each needs the TARGET the binding names.
+ *
+ * `ToolSchema` (`@objectstack/spec/ai`) already refuses, at parse: a record
+ * with no `binding` (A4), a record under a reserved name ("The `binding`
+ * shape", reserved names), an `input` value that is an object or array
+ * constant, a `{ param }` naming a parameter the record does not declare, and
+ * a record-level `objectName` the action binding does not carry (point 1).
+ * Those are not repeated here. What only a reader of the stack can answer:
+ *
+ * - {@link AI_TOOL_BINDING_TARGET_UNKNOWN} (`error`): the binding names no
+ *   action or flow in the record's reach. An `action` binding without
+ *   `objectName` names a top-level action and nothing else (A8): an
+ *   object-bound action of that name is not its target, and the fix line names
+ *   the `objectName` to write. In a pair (`<app id>.custom`, ADR-0146 D3)
+ *   whose base app the artifact does not carry, the base's targets cannot be
+ *   read, so the verdict is a `warning` there.
+ * - {@link AI_TOOL_BINDING_TARGET_OUT_OF_REACH} (`error`): the target exists,
+ *   in another package of the artifact the record cannot reach. The reach is
+ *   the record's own package (A1), and for a record in an app's pair the pair
+ *   together with its base app (A9, the relation `isPairOf` answers). A
+ *   declared dependency widens nothing, and a platform package (scope `system`
+ *   or `cloud`) is never in reach (G-g): not from another package, not from
+ *   its own pair, and not from a record the platform package holds itself,
+ *   whose own targets are refused here as out of reach.
+ * - {@link AI_TOOL_BINDING_NOT_HEADLESS} (`error`): an `action` target with no
+ *   headless invocation path. The tool-record door forwards through the action
+ *   door's own admission, whose type and invokability checks run (A10), so a
+ *   `url` / `modal` / `form` action, an off-origin `api` action, or a `script`
+ *   or `flow` action with nothing to run is refused at its every call.
+ * - {@link AI_TOOL_BINDING_INPUT_UNSOURCED} (`error`): an input the target
+ *   action requires that has no source. A source is an entry of
+ *   `binding.input`, or the record's own parameter of the same name, which the
+ *   door passes through ("What `input` does not name"). Without either, the
+ *   door forwards no value and the action's param contract (ADR-0104 D2)
+ *   refuses every call.
+ * - {@link AI_TOOL_BINDING_MCP_UNNARROWED} (`warning`): a record that fixes an
+ *   `input` value (a constant, or `{ context: 'current_user' }`) on an action
+ *   that also declares `ai.exposed`. The record narrows the in-product tool
+ *   only: the MCP action tools answer from the action's own `ai.exposed` and
+ *   run the action itself (A12), so over MCP the action runs un-narrowed.
+ *
+ * Two advisories the M2 row lists are not here, because what they read does
+ * not exist yet: a record's policy keys (`effect`, `requiresConfirmation`)
+ * are refused at parse until the door that enforces them lands ("Policy
+ * fields"), so neither "declares a policy key on an exposed action" nor
+ * "`effect: 'read'` on a flow holding a write node" has a subject. Each joins
+ * this rule with its key. A `connector` binding (and its `rest` `method` and
+ * `path` constants) is M3's and is refused at parse today.
+ *
+ * ## Which stack is the record's package
+ *
+ * The stack the rule is handed. `os validate`, `os lint` and `os build` run
+ * the authoring rules once per package of an artifact (`packageBodyAsStack`,
+ * ADR-0130 D4: the package body as the stack, `manifest` its own, `packages[]`
+ * the artifact's) and once over the union of the packages, and report the
+ * findings of every pass, de-duplicated by `rule`, `where`, `path` and
+ * `message` (severity is not in that key). The per-package pass is the one
+ * that judges reach. The union pass cannot tell which package holds a record:
+ * its `manifest` is the artifact's, and its collections are every package's
+ * folded together. So a record a carried package holds is left to that
+ * package's pass and the union pass says nothing of it; were it judged here,
+ * a pair decided from the artifact's own id could turn the per-package
+ * `warning` into an `error` (or the reverse) and the de-duplication would
+ * keep the union's severity. The union pass judges only a record no carried
+ * package holds, so it can only agree with the per-package pass or say less.
+ * A stack is a package's pass when its `manifest` is one of the entries of
+ * its own `packages[]` (`packageBodyAsStack` hands the entry's body itself),
+ * which an artifact id equal to a package id cannot fake.
+ *
+ * ## Where else these checks are owed
+ *
+ * The ADR's paragraph under its enforcement table gives the same checks a
+ * second door: the publish verdict, for a record saved in an environment. This
+ * rule is CLI-only today; its registry row says why.
+ */
+
+import { customizationBasePackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
+import { isPairOf, type AppLookupManifest } from '@objectstack/metadata-core';
+
+import { listNames, packagesOf, recordsOf, suggestName } from './object-graph.js';
+
+/** The binding names no action or flow in the record's reach. */
+export const AI_TOOL_BINDING_TARGET_UNKNOWN = 'ai-tool-binding-target-unknown';
+/** The binding names a target another package of the artifact declares, outside the record's reach. */
+export const AI_TOOL_BINDING_TARGET_OUT_OF_REACH = 'ai-tool-binding-target-out-of-reach';
+/** The binding names an action with no headless invocation path. */
+export const AI_TOOL_BINDING_NOT_HEADLESS = 'ai-tool-binding-not-headless';
+/** An input the bound action requires has no source in the record. */
+export const AI_TOOL_BINDING_INPUT_UNSOURCED = 'ai-tool-binding-input-unsourced';
+/** A record fixes an input of an action that is also AI-exposed, so MCP still runs it un-narrowed. */
+export const AI_TOOL_BINDING_MCP_UNNARROWED = 'ai-tool-binding-mcp-unnarrowed';
+
+export type AiToolRecordSeverity = 'error' | 'warning';
+
+export interface AiToolRecordFinding {
+  severity: AiToolRecordSeverity;
+  rule: string;
+  /** e.g. `tool "open_case" · binding`. */
+  where: string;
+  /** e.g. `tools[0].binding.name`. */
+  path: string;
+  message: string;
+  hint: string;
+}
+
+type AnyRec = Record<string, unknown>;
+
+function isRec(v: unknown): v is AnyRec {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function strName(v: unknown): string | undefined {
+  return typeof v === 'string' && v.length > 0 ? v : undefined;
+}
+
+/** The manifest scopes of a platform package: G-g opens nothing of one through a record. */
+const PLATFORM_PACKAGE_SCOPES: readonly string[] = ['system', 'cloud'];
+
+/** One declared action, with the object it is bound to (absent for a top-level action). */
+interface DeclaredAction {
+  action: AnyRec;
+  name: string;
+  objectName?: string;
+}
+
+/** What one package declares that a binding can name. */
+interface PackageTargets {
+  /** The package id, or `undefined` for a stack that names none. */
+  id?: string;
+  actions: DeclaredAction[];
+  flows: Set<string>;
+  /** The stack's own objects, for a field-backed param's inherited `required`. */
+  objects: AnyRec[];
+}
+
+/**
+ * Every action a stack or package body declares: `actions` (an entry's own
+ * `objectName` binds it) and each object's `actions` (bound to the object
+ * unless the entry names another) — the registration key the runtime binds an
+ * action under (`collectBundleActions`, `@objectstack/runtime`), read the way
+ * `validate-ai-tool-references.ts` reads it.
+ */
+function targetsOf(body: AnyRec, id?: string): PackageTargets {
+  const actions: DeclaredAction[] = [];
+  const walk = (list: unknown, holder?: string) => {
+    for (const action of recordsOf(list)) {
+      const name = strName(action.name);
+      if (name) actions.push({ action, name, objectName: strName(action.objectName) ?? holder });
+    }
+  };
+  walk(body.actions);
+  const objects = recordsOf(body.objects);
+  for (const obj of objects) walk(obj.actions, strName(obj.name));
+  const flows = new Set<string>();
+  for (const flow of recordsOf(body.flows)) {
+    const name = strName(flow.name);
+    if (name) flows.add(name);
+  }
+  return { id, actions, flows, objects };
+}
+
+/**
+ * The record's reach and what lies outside it, read off the stack: the stack's
+ * own targets, the targets of every package of the artifact the stack's pair
+ * relation reaches (A9), and the rest of the artifact's packages, which a
+ * record cannot bind (A1). `baseUnread` is set when the stack is a pair whose
+ * base app the artifact does not carry: its targets exist and cannot be read.
+ */
+interface Reach {
+  own: PackageTargets;
+  /** Base-app packages a pair record may bind (A9). */
+  base: PackageTargets[];
+  /** The artifact's other packages, outside the reach. */
+  outside: PackageTargets[];
+  baseUnread: boolean;
+  /** The stack is a platform package (G-g): its own targets are outside every record's reach too. */
+  ownPlatform: boolean;
+}
+
+function isPlatformPackage(body: AnyRec | undefined): boolean {
+  return typeof body?.scope === 'string' && PLATFORM_PACKAGE_SCOPES.includes(body.scope);
+}
+
+function reachOf(stack: AnyRec): Reach {
+  const manifest = isRec(stack.manifest) ? stack.manifest : undefined;
+  const ownId = strName(manifest?.id);
+  const own = targetsOf(stack, ownId);
+  // G-g: a platform package's targets are in no record's reach, its own
+  // records' included. The door refuses a platform package's record outright.
+  const ownPlatform = isPlatformPackage(manifest);
+  const carried = new Map<string, AnyRec>();
+  for (const entry of packagesOf(stack)) {
+    const body = entry.manifest;
+    if (!isRec(body)) continue;
+    const id = strName(body.id);
+    if (id && id !== ownId && !carried.has(id)) carried.set(id, body);
+  }
+  const installed = (id: string): AppLookupManifest | undefined =>
+    (id === ownId ? manifest : carried.get(id)) as AppLookupManifest | undefined;
+  const pair = ownId !== undefined && isCustomizationPackage(ownId);
+  const base: PackageTargets[] = [];
+  const outside: PackageTargets[] = [];
+  for (const [id, body] of carried) {
+    const platform = isPlatformPackage(body);
+    if (pair && !ownPlatform && !platform && isPairOf(ownId, id, installed)) base.push(targetsOf(body, id));
+    else outside.push(targetsOf(body, id));
+  }
+  const baseId = pair ? customizationBasePackageId(ownId) : null;
+  return {
+    own,
+    base,
+    outside,
+    baseUnread: pair && !ownPlatform && (baseId === null || !carried.has(baseId)),
+    ownPlatform,
+  };
+}
+
+/**
+ * The names of the tool records the artifact's carried packages hold, when
+ * the stack is the union pass's (it carries `packages[]` and its `manifest`
+ * is none of their bodies); `undefined` for a package's own pass or a stack
+ * with no `packages[]`. See "Which stack is the record's package".
+ */
+function recordsHeldByCarriedPackages(stack: AnyRec): Set<string> | undefined {
+  const entries = packagesOf(stack);
+  if (entries.length === 0) return undefined;
+  if (entries.some((entry) => entry.manifest === stack.manifest)) return undefined;
+  const held = new Set<string>();
+  for (const entry of entries) {
+    if (!isRec(entry.manifest)) continue;
+    for (const record of recordsOf(entry.manifest.tools)) {
+      const name = strName(record.name);
+      if (name) held.add(name);
+    }
+  }
+  return held;
+}
+
+/** A resolved `action` target: the action and the package that declares it. */
+interface ResolvedAction {
+  target: DeclaredAction;
+  pkg: PackageTargets;
+  /** Declared by the pair's base app rather than the record's own package. */
+  fromBase: boolean;
+}
+
+/**
+ * The actions a binding names, by A8: `objectName` with `name` names the
+ * object-bound action of that object and name; `name` alone names a top-level
+ * action, never an object-bound one that happens to bear the name.
+ */
+function actionsNamed(pkg: PackageTargets, name: string, objectName?: string): DeclaredAction[] {
+  return pkg.actions.filter((a) => a.name === name && a.objectName === objectName);
+}
+
+/**
+ * Same-origin `api` target: a path on this origin, the one shape the action
+ * door forwards in-process. Spelled as the runtime's `isSameOriginApiTarget`
+ * (`@objectstack/runtime`, `action-execution.ts`), which this package does not
+ * depend on; its tests hold both verdicts.
+ */
+function isSameOriginApiTarget(target: unknown): boolean {
+  if (typeof target !== 'string' || target.length < 2 || !target.startsWith('/')) return false;
+  const second = target.charAt(1);
+  return second !== '/' && second !== '\\';
+}
+
+/**
+ * Does the action door have something to run for this action headlessly? The
+ * static half of the runtime's `isHeadlessInvokableAction` and
+ * `headlessActionTypeError` (`@objectstack/runtime`), read in their order:
+ * `operation: 'update'` first (the platform performs that write), then `type`,
+ * which defaults to `script` as the door reads it. Whether the automation
+ * service is up for a `flow` action is the deployment's, not the author's.
+ */
+export function hasHeadlessInvocationPath(action: AnyRec): boolean {
+  if (action.operation === 'update') return true;
+  const type = strName(action.type) ?? 'script';
+  if (type === 'script') return Boolean(action.target || action.body);
+  if (type === 'flow') return Boolean(action.target);
+  if (type === 'api') return isSameOriginApiTarget(action.target);
+  return false;
+}
+
+/** Why an action has no headless path, for the verdict. */
+function notHeadlessReason(action: AnyRec): string {
+  const type = strName(action.type) ?? 'script';
+  if (type === 'script') return 'a `script` action with neither a `target` handler nor a `body`';
+  if (type === 'flow') return 'a `flow` action with no `target` flow';
+  if (type === 'api') return 'an `api` action whose `target` is not a path on this origin, which the browser calls itself';
+  return `a \`${type}\` action, which the renderer opens and the server has nothing to run for`;
+}
+
+/**
+ * The required inputs of an action, as the action door resolves them
+ * (`resolveDeclaredActionParams`, `@objectstack/runtime`): each param's `name`
+ * (else its `field`), required when the param says so, and a field-backed
+ * param that leaves `required` unset inherits the flag of the same-named field
+ * on the action's own object, `objectOverride` or not, as the run door reads
+ * it (`enforceActionParams` passes no object lookup). A param's
+ * `defaultValue` is a dialog prefill the headless door never applies, so it
+ * is not a source.
+ */
+function requiredInputs(target: DeclaredAction, pkg: PackageTargets): string[] {
+  const required: string[] = [];
+  for (const param of recordsOf(target.action.params)) {
+    const fieldName = strName(param.field);
+    const name = strName(param.name) ?? fieldName;
+    if (!name) continue;
+    let isRequired = param.required === true;
+    if (param.required === undefined && fieldName) {
+      // The run door resolves params with no object lookup, so a param's
+      // `objectOverride` is not followed there: the field is the action's own
+      // object's same-named field (`boundParamField`, `@objectstack/runtime`).
+      const obj = pkg.objects.find((o) => strName(o.name) === target.objectName);
+      const field = recordsOf(obj?.fields).find((f) => strName(f.name) === fieldName);
+      isRequired = field?.required === true;
+    }
+    if (isRequired) required.push(name);
+  }
+  return required;
+}
+
+/** The record's own parameter names: `parameters.properties`' keys. */
+function declaredParameters(tool: AnyRec): Set<string> {
+  const parameters = isRec(tool.parameters) ? tool.parameters : undefined;
+  const properties = parameters && isRec(parameters.properties) ? parameters.properties : undefined;
+  return new Set(properties ? Object.keys(properties) : []);
+}
+
+/** The `input` keys a record FIXES: a scalar constant, or the current-user reference. */
+function fixedInputs(input: AnyRec): string[] {
+  return Object.entries(input)
+    .filter(([, value]) => !(isRec(value) && 'param' in value))
+    .map(([key]) => key);
+}
+
+function targetLabel(name: string, objectName?: string): string {
+  return objectName ? `action '${objectName}.${name}'` : `top-level action '${name}'`;
+}
+
+/**
+ * Validate every tool record's binding against the targets the stack can
+ * read. Returns findings (empty = clean).
+ */
+export function validateAiToolRecords(stack: AnyRec): AiToolRecordFinding[] {
+  const findings: AiToolRecordFinding[] = [];
+  if (!isRec(stack)) return findings;
+  const tools = recordsOf(stack.tools);
+  if (tools.length === 0) return findings;
+  const reach = reachOf(stack);
+  const inReach = reach.ownPlatform ? [] : [reach.own, ...reach.base];
+  const outside = reach.ownPlatform ? [reach.own, ...reach.outside] : reach.outside;
+  const heldElsewhere = recordsHeldByCarriedPackages(stack);
+
+  for (let ti = 0; ti < tools.length; ti++) {
+    const tool = tools[ti];
+    // The platform's own records stand outside the authored-record rules by
+    // provenance (A4); a stack refuses the stamp at parse.
+    if (tool._provenance === 'platform') continue;
+    // The union pass leaves a carried package's record to that package's pass.
+    if (heldElsewhere?.has(strName(tool.name) ?? '')) continue;
+    const binding = isRec(tool.binding) ? tool.binding : undefined;
+    if (!binding) continue;
+    const toolName = strName(tool.name) ?? `#${ti}`;
+    const where = `tool "${toolName}" · binding`;
+    const at = `tools[${ti}].binding`;
+    const name = strName(binding.name);
+    if (!name) continue;
+
+    if (binding.type === 'flow') {
+      if (inReach.some((p) => p.flows.has(name))) continue;
+      const holder = outside.find((p) => p.flows.has(name));
+      if (holder) {
+        findings.push(outOfReach(where, at, `flow '${name}'`, holder.id, reach));
+        continue;
+      }
+      findings.push({
+        severity: reach.baseUnread ? 'warning' : 'error',
+        rule: AI_TOOL_BINDING_TARGET_UNKNOWN,
+        where,
+        path: `${at}.name`,
+        message:
+          `\`binding\` names flow '${name}', which the record's package does not declare, so the tool can never ` +
+          `run it.${suggestName(name, inReach.flatMap((p) => [...p.flows]))}`,
+        hint: reach.baseUnread
+          ? 'Check the name against the base app\'s flows (the artifact does not carry the base app, so this is not proven), or bind a flow of this package'
+          : 'Bind a flow this package declares (check the spelling), or declare the flow',
+      });
+      continue;
+    }
+
+    if (binding.type !== 'action') continue;
+    const objectName = strName(binding.objectName);
+    const resolved: ResolvedAction[] = [];
+    for (const pkg of inReach) {
+      for (const target of actionsNamed(pkg, name, objectName)) resolved.push({ target, pkg, fromBase: pkg !== reach.own });
+    }
+
+    if (resolved.length === 0) {
+      const holder = outside.find((p) => actionsNamed(p, name, objectName).length > 0);
+      if (holder) {
+        findings.push(outOfReach(where, at, targetLabel(name, objectName), holder.id, reach));
+        continue;
+      }
+      findings.push(unknownAction(where, at, name, objectName, inReach, reach.baseUnread));
+      continue;
+    }
+
+    // The checks below judge a target only when every candidate fails them, so
+    // the union pass, which holds several packages' targets as its own, never
+    // reports what a per-package pass would not.
+    if (resolved.every((r) => !hasHeadlessInvocationPath(r.target.action))) {
+      const first = resolved[0].target;
+      findings.push({
+        severity: 'error',
+        rule: AI_TOOL_BINDING_NOT_HEADLESS,
+        where,
+        path: `${at}.name`,
+        message:
+          `\`binding\` names ${targetLabel(name, objectName)}, ${notHeadlessReason(first.action)}: ` +
+          'the action door refuses it on every headless call, so the tool can never run it.',
+        hint:
+          'Bind an action the server runs (a `script` action with a handler or `body`, a `flow` action with a ' +
+          '`target`, a same-origin `api` action, or `operation: \'update\'`), or bind the flow behind it',
+      });
+      continue;
+    }
+
+    const input = isRec(binding.input) ? binding.input : {};
+    const parameters = declaredParameters(tool);
+    const unsourcedPer = resolved.map((r) =>
+      requiredInputs(r.target, r.pkg).filter((key) => !(key in input) && !parameters.has(key)));
+    if (unsourcedPer.every((u) => u.length > 0)) {
+      const unsourced = unsourcedPer[0];
+      findings.push({
+        severity: 'error',
+        rule: AI_TOOL_BINDING_INPUT_UNSOURCED,
+        where,
+        path: `${at}.input`,
+        message:
+          `${targetLabel(name, objectName)} requires ${listNames(unsourced)}, and the record gives ` +
+          `${unsourced.length === 1 ? 'it' : 'them'} no source: no \`binding.input\` entry and no parameter of ` +
+          'that name, so the action refuses every call for the missing input.',
+        hint:
+          `Map ${unsourced.length === 1 ? 'it' : 'each'} in \`binding.input\` (a constant, \`{ param: 'NAME' }\` or ` +
+          '`{ context: \'current_user\' }`), or declare a parameter of the same name under `parameters.properties`',
+      });
+    }
+
+    const fixed = fixedInputs(input);
+    const exposed = resolved.find((r) => isRec(r.target.action.ai) && (r.target.action.ai as AnyRec).exposed === true);
+    if (fixed.length > 0 && exposed) {
+      findings.push({
+        severity: 'warning',
+        rule: AI_TOOL_BINDING_MCP_UNNARROWED,
+        where,
+        path: `${at}.input`,
+        message:
+          `The record fixes ${listNames(fixed)} on ${targetLabel(name, objectName)}, which also declares ` +
+          '`ai.exposed`: the record narrows the in-product tool only, and the MCP action tools still run the ' +
+          'action itself, un-narrowed.',
+        hint: exposed.fromBase
+          ? 'The base app exposes the action, and only its owner can remove `ai.exposed`: over MCP the action is not narrowed'
+          : 'Remove `ai.exposed` from the action to make the record its only AI route, or accept that MCP runs it un-narrowed',
+      });
+    }
+  }
+  return findings;
+}
+
+function outOfReach(
+  where: string,
+  at: string,
+  label: string,
+  holderId: string | undefined,
+  reach: Reach,
+): AiToolRecordFinding {
+  const ownId = reach.own.id;
+  if (reach.ownPlatform && holderId === ownId) {
+    return {
+      severity: 'error',
+      rule: AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
+      where,
+      path: `${at}.name`,
+      message:
+        `\`binding\` names ${label} of package "${ownId ?? '?'}", a platform package (scope \`system\` or ` +
+        '`cloud`): no record is given a platform target (G-g), its own package\'s included, and the tool-record ' +
+        'door refuses a platform package\'s record at its every call.',
+      hint: 'Move the tool record into an app package and bind a target that package declares',
+    };
+  }
+  return {
+    severity: 'error',
+    rule: AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
+    where,
+    path: `${at}.name`,
+    message:
+      `\`binding\` names ${label}, which package "${holderId ?? '?'}" declares, outside the reach of ` +
+      `${ownId ? `package "${ownId}"` : 'this stack'}: a record binds only what its own package declares ` +
+      '(or, in an app\'s pair, its base app), and a declared dependency widens nothing.',
+    hint: `Move the tool record into package "${holderId ?? '?'}", or bind a target this package declares`,
+  };
+}
+
+function unknownAction(
+  where: string,
+  at: string,
+  name: string,
+  objectName: string | undefined,
+  inReach: readonly PackageTargets[],
+  baseUnread: boolean,
+): AiToolRecordFinding {
+  const all = inReach.flatMap((p) => p.actions);
+  // A8: no inference by uniqueness. Point at the spelling that names the
+  // action the author meant, never resolve it.
+  const objectsOfName = [...new Set(all.filter((a) => a.name === name && a.objectName !== undefined).map((a) => a.objectName!))];
+  const topLevel = all.some((a) => a.name === name && a.objectName === undefined);
+  let hint: string;
+  if (objectName === undefined && objectsOfName.length > 0) {
+    hint =
+      `A binding with no \`objectName\` names a top-level action only. To bind the object-bound action, write ` +
+      `${objectsOfName.map((o) => `\`objectName: '${o}'\``).join(' or ')}`;
+  } else if (objectName !== undefined && (topLevel || objectsOfName.length > 0)) {
+    hint = topLevel
+      ? `'${name}' is a top-level action: remove \`binding.objectName\``
+      : `'${name}' is declared on ${objectsOfName.map((o) => `'${o}'`).join(', ')}: write that \`objectName\``;
+  } else {
+    hint = 'Bind an action this package declares (check the spelling), or declare the action';
+  }
+  const known = all.filter((a) => a.objectName === objectName).map((a) => a.name);
+  if (baseUnread) hint += '. The artifact does not carry the base app, so a base app action is not proven absent';
+  return {
+    severity: baseUnread ? 'warning' : 'error',
+    rule: AI_TOOL_BINDING_TARGET_UNKNOWN,
+    where,
+    path: objectName !== undefined ? `${at}.objectName` : `${at}.name`,
+    message:
+      `\`binding\` names ${targetLabel(name, objectName)}, which the record's package does not declare, so the ` +
+      `tool can never run it.${suggestName(name, known)}`,
+    hint,
+  };
+}

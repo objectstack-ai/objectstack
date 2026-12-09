@@ -141,6 +141,7 @@ import { validateThankYouRecordFields } from './validate-thank-you-record-fields
 import { validateAssignmentRules } from './validate-assignment-rules.js';
 import { validateAiContext } from './validate-ai-context.js';
 import { validateKnowledgeSource } from './validate-knowledge-source.js';
+import { validateAiToolRecords } from './validate-ai-tool-records.js';
 import { validateSeedStateMachine } from './validate-seed-state-machine.js';
 import { validateVisibilityPredicates } from './validate-visibility-predicates.js';
 import { validatePredicatePathRefs } from './validate-predicate-path-refs.js';
@@ -2171,6 +2172,36 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
         ...(ctx.packageScope ? { packageScope: ctx.packageScope } : {}),
         wholeCollection: ctx.runtimeWriteType !== undefined && !ctx.packageScope,
       }),
+  },
+  // [ADR-0109 amendment, the M2 lint row of "Who enforces what, by milestone"]
+  // A tool record's binding judged against its target: the target exists and
+  // is in the record's reach (own package; the pair's base app, A9), an
+  // `action` target has a headless path, every input the action requires has
+  // a source, and an advisory where a record fixes an input of an action that
+  // MCP still runs un-narrowed (A12). GATING: each error names a binding the
+  // tool-record door refuses on every call. Protocol 19's semantic entry
+  // `tool-record-binding-target-checked` carries the narrowing.
+  //
+  // CLI-only for now, and that is the open half of the row. The ADR owes the
+  // same checks in the publish verdict for a record saved in an environment
+  // (the paragraph under its table). A `tool` write's snapshot would have to
+  // carry the package's `actions` and `flows`, which the ruling that kept
+  // `actions` / `tools` out of `RuntimeStackContext` for `skill` writes
+  // refused (the `validateAiToolReferences` note in
+  // `reference-integrity-suite.ts`); revisiting it is the maintainer's to rule.
+  {
+    name: 'validateAiToolRecords',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-ai-tool-records.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason:
+      'A tool record\'s target is an action or flow of its package: a `tool` write\'s snapshot carries neither ' +
+      '`actions` nor `flows`, and carrying them is held back by the ruling that kept `actions` / `tools` out ' +
+      'of the per-write snapshot (reference-integrity-suite.ts, the validateAiToolReferences note). The ' +
+      'publish half waits on the maintainer\'s ruling to revisit it.',
+    run: (stack) => validateAiToolRecords(stack),
   },
   // [#34613] `validateSeedReplaySafety` (framework#3434, the `insert`-mode
   // replay warning) is retired: `SeedMode` itself refuses `insert` and
