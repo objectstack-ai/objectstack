@@ -85,6 +85,7 @@ import { entryDetails } from './studio-design/relatedListVocabulary.js';
 import {
   editRecordTabsDraft,
   initialRecordTabsDraft,
+  isLongTextTabId,
   previewRecordTabsObject,
   recordTabsCatalog,
   sameRecordTabsDraft,
@@ -590,8 +591,13 @@ export function RecordTabsEditor({
     const candidate = byId.get(id);
     return candidate ? titleOf(candidate.list) : id;
   };
+  const longTextLabels = new Map((catalog.longTextTabs ?? []).map((tab) => [tab.id, tab.label] as const));
   const labelOf = (id: RecordTabId): string =>
-    isRecordPageBuiltinTab(id) ? builtinLabel(id) : (draft.labels[id] ?? defaultLabel(id));
+    isRecordPageBuiltinTab(id)
+      ? builtinLabel(id)
+      : isLongTextTabId(id)
+        ? (longTextLabels.get(id) ?? id)
+        : (draft.labels[id] ?? defaultLabel(id));
   const contributed = t('designMode.recordTabs.contributed', {
     defaultValue: 'Another package adds this tab. It is placed there.',
   });
@@ -603,6 +609,11 @@ export function RecordTabsEditor({
   });
   const builtinMoves = t('designMode.recordTabs.builtinMoves', {
     defaultValue: 'A built-in tab can be moved, not hidden or renamed.',
+  });
+  // objectstack#40473 — a long-text field's own tab: moved, never hidden,
+  // named by its field.
+  const longTextMoves = t('designMode.recordTabs.longTextMoves', {
+    defaultValue: "A long-text field's tab can be moved, not hidden or renamed.",
   });
   const builtinLabel = (name: string): string =>
     name === 'sys_attachment'
@@ -675,6 +686,11 @@ export function RecordTabsEditor({
         <SortableContext items={[...draft.order]} strategy={horizontalListSortingStrategy}>
           <ul className="flex min-w-0 flex-wrap items-center gap-2" aria-label={t('designMode.recordTabs.shown', { defaultValue: 'Tabs' })}>
             {draft.order.map((id) => {
+              if (isLongTextTabId(id)) {
+                return (
+                  <SortableTabChip key={id} id={id} label={labelOf(id)} sortable disabled={disabled} fixedReason={longTextMoves} />
+                );
+              }
               if (isRecordPageBuiltinTab(id)) {
                 return (
                   <SortableTabChip

@@ -59,6 +59,8 @@ import { deriveRelatedLists, relatedListEntryNames, type DerivedRelatedList } fr
 import { entryDetails, entryWithDetails, relationshipEntry } from './studio-design/relatedListVocabulary.js';
 import {
   RECORD_TABS_ATTACHMENTS,
+  isLongTextTabId,
+  longTextTabsToWrite,
   recordTabId,
   recordTabLabelToWrite,
   type RecordTabId,
@@ -135,6 +137,11 @@ function arrangeTabIds(
   while (tail > 0 && (names[tail - 1] === 'sys_approval_request' || names[tail - 1] === 'sys_activity')) tail -= 1;
   const unlistedRelated = tail < names.length ? tail - 0.5 : unlisted;
   const rank = (id: RecordTabId): number | null => {
+    // objectstack#40473 — a long-text tab sits at its entry, and leads unlisted.
+    if (isLongTextTabId(id)) {
+      const at = names.indexOf(id);
+      return at === -1 ? -1 : at;
+    }
     if (isRecordPageBuiltinTab(id)) {
       const at = names.indexOf(id);
       if (at !== -1) return at;
@@ -180,7 +187,7 @@ export function initialInstalledTabsDraft(
   }
   const served = Array.isArray(objectDef.relatedLists) ? (objectDef.relatedLists as unknown[]) : [];
   const { shown, dropped } = arrangeTabIds(
-    [...related, ...installedBuiltinTabs(catalog)],
+    [...(catalog.longTextTabs ?? []).map((tab) => tab.id), ...related, ...installedBuiltinTabs(catalog)],
     served,
     readRelatedListsArrangement(objectDef)?.unlisted,
     (id) => byId.get(id)?.list,
@@ -218,8 +225,14 @@ export function installedTabsEntries(
 ): InstalledTabEntry[] {
   const byId = new Map(catalog.candidates.map((c) => [c.id, c] as const));
   const storedEntry = (list: DerivedRelatedList) => namingEntry(stored.extension, list) ?? namingEntry(stored.owner, list);
+  const longTextWritten = longTextTabsToWrite(draft.order, catalog);
+  const longTextIds = new Set((catalog.longTextTabs ?? []).map((tab) => tab.id));
   const shown: InstalledTabEntry[] = [];
   for (const id of draft.order) {
+    if (isLongTextTabId(id)) {
+      if (longTextWritten.has(id)) shown.push(id);
+      continue;
+    }
     if (isRecordPageBuiltinTab(id)) {
       if (!shown.includes(id)) shown.push(id);
       continue;
@@ -239,7 +252,7 @@ export function installedTabsEntries(
   // A stored entry naming no list the editor offers: kept as it was.
   const kept = (stored.extension ?? []).filter((entry) => {
     const name = relatedListEntryName(entry);
-    if (name === undefined || isRecordPageBuiltinTab(name)) return false;
+    if (name === undefined || isRecordPageBuiltinTab(name) || longTextIds.has(name)) return false;
     return !catalog.relationships.some((list) => relatedListEntryNames(name, list));
   }) as InstalledTabEntry[];
   return [
@@ -266,11 +279,13 @@ export function previewInstalledTabsObject<T extends RecordTabsObjectDef>(
   const servedEntries = Array.isArray(served) ? (served as unknown[]) : [];
   const byId = new Map(catalog.candidates.map((c) => [c.id, c] as const));
   const relatedLists: unknown[] = [];
+  const longTextWritten = longTextTabsToWrite(draft.order, catalog);
   for (const id of draft.order) {
-    if (isRecordPageBuiltinTab(id)) {
-      relatedLists.push(id);
+    if (isLongTextTabId(id)) {
+      if (longTextWritten.has(id)) relatedLists.push(id);
       continue;
     }
+    if (isRecordPageBuiltinTab(id)) {
     const candidate = byId.get(id);
     if (!candidate) continue;
     const { columns } = entryDetails(namingEntry(servedEntries, candidate.list));

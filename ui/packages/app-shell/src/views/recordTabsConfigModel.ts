@@ -23,6 +23,12 @@
  *    object's own `relatedLists` cannot hide either (leaving one out never
  *    hides it): the editor shows them fixed.
  *
+ * Each long-text field's own tab (objectstack#40473, `field:FIELD`) is
+ * offered too: it moves among the tabs, never hides (the page draws it
+ * whether or not the list names it) and keeps its field's label. An unmoved
+ * one leads the tabs, as the page draws it unlisted, so a save names only the
+ * ones moved from there ({@link longTextTabsToWrite}).
+ *
  * A list another package brings (objectstack#35901) is placed by that package
  * and is not hidden by this object's list, so it is shown fixed, with its
  * source, as the design mode's menu shows another package's entry.
@@ -47,9 +53,12 @@
 
 import {
   isRecordPageBuiltinTab,
+  recordPageFieldTabEntry,
+  recordPageFieldTabEntryField,
   relatedListEntryName,
   type RelatedListEntryInput,
 } from '@objectstack/spec/data';
+import { longTextTabFields } from '@object-ui/plugin-detail';
 import { deriveRelatedLists, relatedListEntryNames, type DerivedRelatedList } from '../utils/deriveRelatedLists.js';
 import { entryDetails, entryWithDetails, relationshipEntry } from './studio-design/relatedListVocabulary.js';
 
@@ -67,6 +76,15 @@ export interface RecordTabCandidate {
   readonly fromPackage?: string;
 }
 
+/** One long-text field's tab the editor offers (objectstack#40473). */
+export interface RecordLongTextTab {
+  /** The tab's id and its `relatedLists` entry: `field:FIELD`. */
+  readonly id: RecordTabId;
+  readonly field: string;
+  /** The field's label, as served. */
+  readonly label: string;
+}
+
 /** What the editor offers for one object. */
 export interface RecordTabsCatalog {
   /** Every related tab the editor offers, in the derived order (no declared list read). */
@@ -75,6 +93,11 @@ export interface RecordTabsCatalog {
   readonly relationships: readonly DerivedRelatedList[];
   /** The object enables files: the attachments tab exists. */
   readonly files: boolean;
+  /**
+   * The long-text fields' own tabs, in field-definition order (objectstack#40473).
+   * Absent on a catalog built before them, read as none.
+   */
+  readonly longTextTabs?: readonly RecordLongTextTab[];
 }
 
 /** The arrangement the editor holds. */
@@ -94,6 +117,66 @@ type RecordTabsObjectDef = Record<string, unknown> & { name?: string };
 /** The id of a derived list. */
 export function recordTabId(list: Pick<DerivedRelatedList, 'childObject' | 'referenceField'>): RecordTabId {
   return `${list.childObject}.${list.referenceField}`;
+}
+
+/** Is `id` a long-text field's tab (`field:FIELD`, objectstack#40473)? */
+export function isLongTextTabId(id: unknown): boolean {
+  return recordPageFieldTabEntryField(id) !== undefined;
+}
+
+/** The long-text tabs of `objectDef`, as the record page draws them (`longTextTabFields`). */
+function longTextTabsOf(objectDef: RecordTabsObjectDef): RecordLongTextTab[] {
+  const fields = (objectDef.fields ?? {}) as Record<string, { label?: unknown }>;
+  return longTextTabFields(objectDef as never).map((field) => {
+    const label = fields[field]?.label;
+    return { id: recordPageFieldTabEntry(field), field, label: typeof label === 'string' && label ? label : field };
+  });
+}
+
+/**
+ * The long-text tabs of `order` a save names (objectstack#40473): every one
+ * but the run that leads the order in field-definition order, which the page
+ * draws there unlisted anyway. So an unmoved tab writes no entry, and a moved
+ * one writes the entry that places it.
+ */
+export function longTextTabsToWrite(order: readonly RecordTabId[], catalog: RecordTabsCatalog): Set<RecordTabId> {
+  const fieldOrder = (catalog.longTextTabs ?? []).map((tab) => tab.id);
+  let lead = 0;
+  let last = -1;
+  while (lead < order.length && isLongTextTabId(order[lead])) {
+    const at = fieldOrder.indexOf(order[lead]);
+    if (at <= last) break;
+    last = at;
+    lead += 1;
+  }
+  return new Set(order.slice(lead).filter((id) => isLongTextTabId(id) && fieldOrder.includes(id)));
+}
+
+/**
+ * `relatedOrder` with each long-text tab laid in where the page draws it
+ * (objectstack#40473): a tab `entries` names sits before the first related
+ * tab whose naming entry comes after its own; an unnamed one leads, in
+ * field-definition order. `entryIndexOf` answers a related tab's entry index.
+ */
+export function withLongTextTabs(
+  relatedOrder: readonly RecordTabId[],
+  catalog: RecordTabsCatalog,
+  entries: readonly unknown[],
+  entryIndexOf: (id: RecordTabId) => number,
+): RecordTabId[] {
+  const names = entries.map((entry) => relatedListEntryName(entry));
+  const tabs = (catalog.longTextTabs ?? []).map((tab) => tab.id);
+  const lead = tabs.filter((id) => !names.includes(id));
+  const placed = tabs.filter((id) => names.includes(id)).sort((a, b) => names.indexOf(a) - names.indexOf(b));
+  const out = [...relatedOrder];
+  for (const id of placed.reverse()) {
+    const at = out.findIndex((other) => {
+      const otherAt = isLongTextTabId(other) ? names.indexOf(other) : entryIndexOf(other);
+      return otherAt > names.indexOf(id);
+    });
+    out.splice(at === -1 ? out.length : at, 0, id);
+  }
+  return [...lead, ...out];
 }
 
 /** Can this list be a tab of the record page (see the module header)? */
@@ -125,7 +208,7 @@ export function recordTabsCatalog(
     candidates.push({ id: recordTabId(list), list, ...(list.fromPackage ? { fromPackage: list.fromPackage } : {}) });
   }
   const enable = (objectDef.enable ?? {}) as { files?: unknown };
-  return { candidates, relationships, files: enable.files === true };
+  return { candidates, relationships, files: enable.files === true, longTextTabs: longTextTabsOf(objectDef) };
 }
 
 /** The first declared entry naming `list`, or `undefined`. */
@@ -164,6 +247,11 @@ export function initialRecordTabsDraft(
   }
   const hidden = arranged.map((c) => c.id).filter((id) => !order.includes(id));
   const declared = Array.isArray(objectDef.relatedLists) ? (objectDef.relatedLists as unknown[]) : [];
+  const byId = new Map(arranged.map((c) => [c.id, c] as const));
+  const shownOrder = withLongTextTabs(order, catalog, declared, (id) => {
+    const candidate = byId.get(id);
+    return candidate ? declared.indexOf(namingEntry(declared, candidate.list)) : -1;
+  });
   const labels: Record<RecordTabId, string> = {};
   for (const candidate of arranged) {
     const { label } = entryDetails(namingEntry(declared, candidate.list));
@@ -171,7 +259,7 @@ export function initialRecordTabsDraft(
   }
   const attachmentsHidden =
     catalog.files && declared.length > 0 && !declared.some((entry) => relatedListEntryName(entry) === RECORD_TABS_ATTACHMENTS);
-  return { order, hidden, attachmentsHidden, labels };
+  return { order: shownOrder, hidden, attachmentsHidden, labels };
 }
 
 /** Whether two drafts hold the same arrangement. */
@@ -211,7 +299,8 @@ export function editRecordTabsDraft(draft: RecordTabsDraft, edit: RecordTabsEdit
       return { ...draft, order };
     }
     case 'hide':
-      if (!draft.order.includes(edit.id)) return draft;
+      // A long-text field's tab is drawn whether or not it is listed: it never hides.
+      if (!draft.order.includes(edit.id) || isLongTextTabId(edit.id)) return draft;
       return { ...draft, order: draft.order.filter((id) => id !== edit.id), hidden: [...draft.hidden, edit.id] };
     case 'restore':
       if (!draft.hidden.includes(edit.id)) return draft;
@@ -292,11 +381,17 @@ export function recordTabsEntries(
     if (name === undefined) return false;
     if (name === RECORD_TABS_ATTACHMENTS) return catalog.files;
     if (isRecordPageBuiltinTab(name)) return false;
+    if (isLongTextTabId(name)) return (catalog.longTextTabs ?? []).some((tab) => tab.id === name);
     return arranged.some((c) => relatedListEntryNames(name, c.list));
   };
 
+  const longTextWritten = longTextTabsToWrite(draft.order, catalog);
   const out: Array<{ entry: RelatedListEntryInput; baseIndex: number }> = [];
   for (const id of draft.order) {
+    if (isLongTextTabId(id)) {
+      if (longTextWritten.has(id)) out.push({ entry: id, baseIndex: baseEntries.indexOf(id) });
+      continue;
+    }
     const candidate = arrangedById.get(id);
     if (!candidate) continue;
     const at = baseIndexOf(candidate.list);
