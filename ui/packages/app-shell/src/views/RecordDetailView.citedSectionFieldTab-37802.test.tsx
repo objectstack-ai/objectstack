@@ -6,11 +6,14 @@
  * opens that tab first, then scrolls to and marks the heading, through the
  * REAL `RecordDetailView` (the harness is objectstack#37365's):
  *
- * - the `body` group drawn as the tab `fields:body`: `?section=scope` opens
- *   that tab (`?related=fields:body` beside `?section=` in the address)
- *   and marks `Scope` in it;
- * - CONTROL: the same object without `fieldTabs` marks the heading in the
- *   overview and opens no tab;
+ * - the `body` group drawn as the tab `fields:body`: `?section=duties`, a
+ *   heading of its `textarea` field `steps`, opens that tab
+ *   (`?related=fields:body` beside `?section=` in the address) and scrolls
+ *   to the field in it;
+ * - a long-text field of that group (`content`, markdown) draws in its own
+ *   tab (`field:content`, objectstack#40473), never the field tab: its cited
+ *   heading opens that tab and is marked in it, with or (CONTROL) without
+ *   `fieldTabs`;
  * - a cited field the overview draws (`notes`, the `basic` group) opens no tab
  *   beside the field tab.
  */
@@ -63,12 +66,14 @@ const RECORD_ID = 'pol_7';
 
 const BODY = ['# Intro', '', 'Hello.', '', '## Scope', '', 'Everyone.'].join('\n');
 const NOTES = ['# Steps', '', 'Sign the sheet.'].join('\n');
+const STEPS = ['# Duties', '', 'Read it.'].join('\n');
 
 const FIELDS = {
   id: { type: 'text', label: 'Id' },
   title: { type: 'text', label: 'Title', group: 'basic' },
   content: { type: 'markdown', label: 'Content', group: 'body' },
   notes: { type: 'textarea', label: 'Notes', group: 'basic' },
+  steps: { type: 'textarea', label: 'Steps', group: 'body' },
 };
 const FIELD_GROUPS = [
   { key: 'basic', label: 'Basic' },
@@ -83,7 +88,7 @@ let OBJECTS = objectsWith();
 function makeDataSource(content = BODY) {
   return {
     find: vi.fn(async () => ({ data: [] })),
-    findOne: vi.fn(async (_o: string, id: string) => ({ id, title: `Policy ${id}`, content, notes: NOTES })),
+    findOne: vi.fn(async (_o: string, id: string) => ({ id, title: `Policy ${id}`, content, notes: NOTES, steps: STEPS })),
     create: vi.fn(async (_o: string, data: any) => ({ id: 'x', ...data })),
     update: vi.fn(async (_o: string, id: string, patch: any) => ({ id, ...patch })),
     delete: vi.fn(async () => true),
@@ -188,24 +193,36 @@ const openTab = () => new URLSearchParams(probe.search).get('related');
 const citedSection = () => new URLSearchParams(probe.search).get('section');
 
 describe('a cited section inside a field tab (objectstack#37802)', () => {
-  it('opens the field tab first, then marks the heading in it', async () => {
+  it('opens the field tab first, then scrolls to the cited field in it', async () => {
     OBJECTS = objectsWith([{ key: 'body', groups: ['body'] }]);
-    const { container } = await mount('?section=scope');
+    const { container } = await mount('?section=duties');
     await waitFor(() => expect(openTab()).toBe('fields:body'), { timeout: 4000 });
     // The citation stays in the address beside the open tab.
+    expect(citedSection()).toBe('duties');
+    await waitFor(() => expect(scrolled).toHaveLength(1), { timeout: 4000 });
+    expect(scrolled[0].getAttribute('data-detail-field')).toBe('steps');
+    expect(scrolled[0].closest('[data-record-field-tab="fields:body"]')).not.toBeNull();
+    expect(marked(container)).toHaveLength(0);
+  });
+
+  it("a long-text field of the field tab's group opens its own tab, and its heading is marked there (objectstack#40473)", async () => {
+    OBJECTS = objectsWith([{ key: 'body', groups: ['body'] }]);
+    const { container } = await mount('?section=scope');
+    await waitFor(() => expect(openTab()).toBe('field:content'), { timeout: 4000 });
     expect(citedSection()).toBe('scope');
     await waitFor(() => expect(marked(container)).toHaveLength(1), { timeout: 4000 });
     const heading = marked(container)[0];
     expect(heading.textContent).toBe('Scope');
-    expect(heading.closest('[data-record-field-tab="fields:body"]')).not.toBeNull();
+    expect(heading.closest('[data-record-long-text-tab="field:content"]')).not.toBeNull();
+    expect(heading.closest('[data-record-field-tab]')).toBeNull();
     expect(scrolled).toEqual([heading]);
   });
 
-  it('CONTROL: without fieldTabs the heading is marked in the overview and no tab opens', async () => {
+  it('CONTROL: without fieldTabs the long-text field opens its own tab the same way', async () => {
     const { container } = await mount('?section=scope');
     await waitFor(() => expect(marked(container)).toHaveLength(1), { timeout: 4000 });
-    expect(marked(container)[0].closest('[data-record-field-tab]')).toBeNull();
-    expect(openTab()).toBeNull();
+    expect(marked(container)[0].closest('[data-record-long-text-tab="field:content"]')).not.toBeNull();
+    expect(openTab()).toBe('field:content');
   });
 
   it('a cited field the overview draws opens no tab beside the field tab', async () => {

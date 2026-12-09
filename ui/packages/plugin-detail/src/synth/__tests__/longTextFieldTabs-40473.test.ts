@@ -22,7 +22,7 @@
 import { describe, it, expect } from 'vitest';
 import { PageSchema } from '@objectstack/spec/ui';
 import { buildDefaultPageSchema, type ObjectDefLike } from '../buildDefaultPageSchema';
-import { buildDefaultPageColumns, recordPageColumnOfTab, recordPagePinsDetails } from '../recordPageColumns';
+import { buildDefaultPageColumns, fieldTabIdOfField, recordPageColumnOfTab, recordPagePinsDetails } from '../recordPageColumns';
 import { buildLongTextTabItems, longTextTabFields, longTextTabRank } from '../longTextFieldTabs';
 
 const article: ObjectDefLike = {
@@ -145,5 +145,20 @@ describe('long-text field tabs — the partition (objectstack#40473)', () => {
     expect(columns.related).toEqual([]);
     expect(recordPagePinsDetails(1200, columns, true)).toBe(true);
     expect(recordPagePinsDetails(1200, { ...columns, longTextTabs: [] }, true)).toBe(false);
+  });
+});
+
+describe('long-text field tabs — the tab a cited section opens (objectstack#40473)', () => {
+  it("a long-text field answers its own tab, even where a field tab draws the field's group; CONTROL: its sibling answers the field tab", () => {
+    const def = { ...article, fieldTabs: [{ key: 'basic', groups: ['basic'] }] } as ObjectDefLike;
+    const columns = buildDefaultPageColumns(buildDefaultPageSchema(def, { related, hideDiscussion: true }));
+    expect(fieldTabIdOfField(columns, def, 'body')).toBe('field:body');
+    expect(fieldTabIdOfField(columns, def, 'category')).toBe('fields:basic');
+  });
+
+  it('CONTROL: without fieldTabs a field the overview draws answers no tab', () => {
+    const columns = buildDefaultPageColumns(buildDefaultPageSchema(article, { related, hideDiscussion: true }));
+    expect(fieldTabIdOfField(columns, article, 'body')).toBe('field:body');
+    expect(fieldTabIdOfField(columns, article, 'summary')).toBeNull();
   });
 });

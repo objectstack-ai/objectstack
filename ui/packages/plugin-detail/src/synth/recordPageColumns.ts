@@ -452,13 +452,17 @@ export function fieldGroupsIn(nodes: any[]): string[] {
  * field `fieldName`, or `null` when the field is drawn in the overview or not
  * at all. Read against the object's `fieldGroups` the way `record:details`
  * resolves a group's members (`deriveFieldGroupDetailEntries`), so a cited
- * section (`?section=`) inside a field tab opens that tab first.
+ * section (`?section=`) inside a field tab opens that tab first. A long-text
+ * field drawn as its own tab (`field:<name>`, objectstack#40473) answers that
+ * tab: neither the overview nor a field tab draws it then.
  */
 export function fieldTabIdOfField(
-  columns: Pick<Partial<DefaultPageColumns>, 'fieldTabs'> | null | undefined,
+  columns: Pick<Partial<DefaultPageColumns>, 'fieldTabs' | 'longTextTabs'> | null | undefined,
   def: ObjectDefLike | undefined,
   fieldName: string,
 ): string | null {
+  const longTextTab = columns?.longTextTabs?.find((tab) => tab.field === fieldName);
+  if (longTextTab) return longTextTab.id;
   const tabs = columns?.fieldTabs ?? [];
   if (tabs.length === 0) return null;
   const groupOfField = new Map<string, string>();
