@@ -106,7 +106,7 @@ const ai = (tag: string) => ({
   skills: [{ name: 'm31693_triage', label: `${tag} triage`, description: `${tag} triage`, instructions: `${tag} triage instructions`, tools: [] }],
   actions: [{ name: 'm31693_digest', label: `${tag} digest`, type: 'script', body: { language: 'js', source: `return '${tag}';`, capabilities: [] } }],
   emailTemplates: [{ name: 'm31693_notice', label: `${tag} notice`, locale: 'en-US', subject: `${tag} notice`, bodyHtml: `<p>${tag}</p>`, active: true }],
-  tools: [{ name: 'm31693_lookup', label: `${tag} lookup`, description: `${tag} lookup`, parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: 'm31693_flow' } }],
+  tools: [{ name: 'm31693_lookup', label: `${tag} lookup`, description: `${tag} lookup`, parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: 'm31693_flow' }, effect: 'read' }],
 });
 const pkgA = {
   manifest: {

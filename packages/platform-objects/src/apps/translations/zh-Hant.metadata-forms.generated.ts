@@ -3421,6 +3421,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       binding: {
         label: "綁定",
         helpText: "選擇本軟體套件（或自訂套件所自訂的應用程式）的一個操作（屬於物件或頂層）或流程，再把它的每個輸入對應為常數、上方的某個參數或目前使用者。"
+      },
+      effect: {
+        label: "影響",
+        helpText: "綁定流程時必填，綁定動作時不允許填寫。read：呼叫不會變更任何資料，本套件的流程無需詢問即可執行。write：每次呼叫都要等待當事人確認。"
       }
     }
   },

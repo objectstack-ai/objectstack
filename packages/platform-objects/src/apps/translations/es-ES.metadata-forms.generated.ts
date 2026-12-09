@@ -3421,6 +3421,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       binding: {
         label: "Vinculación",
         helpText: "Elige una acción (de un objeto o de nivel superior) o un flujo de este paquete (o de la aplicación que personaliza un paquete de personalización) y asigna cada una de sus entradas a una constante, a uno de los parámetros de arriba o al usuario actual."
+      },
+      effect: {
+        label: "Efecto",
+        helpText: "Obligatorio en un enlace a un flujo y no permitido en un enlace a una acción. read: una llamada no cambia nada, así que un flujo de este paquete se ejecuta sin preguntar. write: cada llamada espera la confirmación de la persona."
       }
     }
   },

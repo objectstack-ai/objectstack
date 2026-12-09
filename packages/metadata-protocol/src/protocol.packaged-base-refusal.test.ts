@@ -888,12 +888,12 @@ describe('the override write gate — only the base\'s paired .custom declares a
 
     it('a pair\'s tool record on a base flow names it; one bound to nothing the base holds names nothing (G-f)', async () => {
         const flow = await gateProtocol().protocol.saveMetaItem({
-            type: 'tool', name: 'run_flow', packageId: PAIR, item: toolBody('run_flow', { type: 'flow', name: 'crm_flow' }),
+            type: 'tool', name: 'run_flow', packageId: PAIR, item: { ...toolBody('run_flow', { type: 'flow', name: 'crm_flow' }), effect: 'write' },
         });
         expect(openings(flow), JSON.stringify(flow.advisories)).toHaveLength(1);
         expect(openings(flow)[0].message).toContain("flow 'crm_flow'");
         const elsewhere = await gateProtocol().protocol.saveMetaItem({
-            type: 'tool', name: 'run_other', packageId: PAIR, item: toolBody('run_other', { type: 'flow', name: 'pair_only_flow' }),
+            type: 'tool', name: 'run_other', packageId: PAIR, item: { ...toolBody('run_other', { type: 'flow', name: 'pair_only_flow' }), effect: 'write' },
         });
         expect(openings(elsewhere)).toEqual([]);
     });

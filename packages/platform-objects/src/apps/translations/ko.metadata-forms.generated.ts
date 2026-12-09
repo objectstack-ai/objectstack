@@ -3421,6 +3421,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       binding: {
         label: "바인딩",
         helpText: "이 패키지(또는 사용자 지정 패키지가 사용자 지정하는 앱)의 작업(개체 소속 또는 최상위)이나 플로우를 선택한 다음, 각 입력을 상수, 위의 매개변수 또는 현재 사용자에 매핑합니다."
+      },
+      effect: {
+        label: "영향",
+        helpText: "흐름 바인딩에서는 필수이며 액션 바인딩에서는 사용할 수 없습니다. read: 호출이 아무것도 변경하지 않으므로 이 패키지의 흐름은 묻지 않고 실행됩니다. write: 호출할 때마다 사용자의 확인을 기다립니다."
       }
     }
   },

@@ -715,7 +715,8 @@ async function admitResolvedAction(
     // gated call is handed to the person after the subject load below.
     let handOff = false;
     // [A9 G-b] A call the tool-record door opened is gated by
-    // `toolRecordConfirmationRefusal` (the action's own flag, then G-b), never
+    // `toolRecordConfirmationRefusal` (the action's own flag, then G-b, then
+    // the record's own `requiresConfirmation`), never
     // handed off: the hand-off asks the action's own flag alone.
     if (call.confirmationHandOff && posture === 'ai' && !opening) {
         const step = actionExec.aiDoorConfirmation(deps, actionDef, objectName, wiring.ec);

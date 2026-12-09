@@ -19,6 +19,12 @@ import { defineMetadataForm } from '../ui/view.zod';
  * `tool-binding`; objectstack#40519, ADR-0109 M2). As `type: 'composite'` rows
  * they drew an empty box: the served schema of a record and of a
  * discriminated union gives a composite no sub-fields to derive.
+ *
+ * `effect` is drawn only under a flow binding (objectstack#40564): it is
+ * required there and refused on an action binding, so offering it under an
+ * action would author a parse error. A value left behind by a switch from a
+ * flow to an action is not dropped: the form keeps the row drawn, marked as
+ * not in effect, with a one-click clear (the retained-row rule).
  */
 export const toolForm = defineMetadataForm({
   schemaId: 'tool',
@@ -48,6 +54,7 @@ export const toolForm = defineMetadataForm({
       description: 'The action or flow the tool runs (required): one this package declares, or, for a tool in an app\'s customization package, one that app declares.',
       fields: [
         { field: 'binding', widget: 'tool-binding', required: true, helpText: 'Pick an action (object-bound or top-level) or a flow of this package (or of the app a customization package customizes), then map each of its inputs to a constant, one of the parameters above, or the current user.' },
+        { field: 'effect', colSpan: 2, visibleWhen: "data.binding.type == 'flow'", helpText: 'Required on a flow binding, refused on an action binding. read: a call changes nothing, so a flow of this package runs without asking. write: every call waits for the person\'s confirmation.' },
       ],
     },
   ],

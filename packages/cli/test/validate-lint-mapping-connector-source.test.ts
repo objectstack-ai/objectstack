@@ -140,6 +140,7 @@ beforeAll(() => {
       parameters: { type: 'object', properties: {} },
       outputSchema: { type: 'object' },
       binding: { type: 'flow', name: 'fx_lookup_flow' },
+      effect: 'read',
     }],
   }));
 });

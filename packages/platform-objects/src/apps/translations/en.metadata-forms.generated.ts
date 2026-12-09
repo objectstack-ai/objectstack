@@ -3421,6 +3421,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       binding: {
         label: "Binding",
         helpText: "Pick an action (object-bound or top-level) or a flow of this package (or of the app a customization package customizes), then map each of its inputs to a constant, one of the parameters above, or the current user."
+      },
+      effect: {
+        label: "Effect",
+        helpText: "Required on a flow binding, refused on an action binding. read: a call changes nothing, so a flow of this package runs without asking. write: every call waits for the person's confirmation."
       }
     }
   },

@@ -3421,6 +3421,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       binding: {
         label: "绑定",
         helpText: "选择本软件包（或定制包所定制的应用）的一个操作（属于对象或顶层）或流程，再把它的每个输入映射为常量、上方的某个参数或当前用户。"
+      },
+      effect: {
+        label: "影响",
+        helpText: "绑定流程时必填，绑定动作时不允许填写。read：调用不会改动任何数据，本包的流程无需询问即可运行。write：每次调用都要等待当事人确认。"
       }
     }
   },

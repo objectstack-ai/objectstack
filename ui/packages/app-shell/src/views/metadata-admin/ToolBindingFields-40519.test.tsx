@@ -95,8 +95,11 @@ describe('binding values', () => {
     expect(objectAction).toEqual({ type: 'action', objectName: 'support_case', name: 'escalate' });
     expect(topLevel).toEqual({ type: 'action', name: 'sync_all' });
     expect(flow).toEqual({ type: 'flow', name: 'notify_owner', input: { recordId: { param: 'case_id' } } });
+    // A flow binding also declares `effect` (objectstack#40564); an action
+    // binding carries none.
     for (const binding of [objectAction, topLevel, flow]) {
-      expect(ToolSchema.safeParse({ ...base, binding }).success).toBe(true);
+      const effect = binding?.type === 'flow' ? { effect: 'read' } : {};
+      expect(ToolSchema.safeParse({ ...base, ...effect, binding }).success).toBe(true);
     }
   });
 
@@ -110,7 +113,7 @@ describe('binding values', () => {
       input[`in_${kind}`] = v;
     }
     const binding = bindingWithInput({ type: 'flow', name: 'notify_owner' }, input);
-    const parsed = ToolSchema.safeParse({ name: 'n_tool', label: 'L', description: 'D', parameters: PARAMS, binding });
+    const parsed = ToolSchema.safeParse({ name: 'n_tool', label: 'L', description: 'D', parameters: PARAMS, effect: 'read', binding });
     expect(parsed.success).toBe(true);
     // An emptied map removes the key rather than writing `{}`.
     expect(bindingWithInput(binding, {})).toEqual({ type: 'flow', name: 'notify_owner' });
@@ -121,7 +124,7 @@ describe('binding values', () => {
     expect(v).toEqual({ param: '' });
     const parsed = ToolSchema.safeParse({
       name: 'n_tool', label: 'L', description: 'D', parameters: { type: 'object', properties: {} },
-      binding: { type: 'flow', name: 'f', input: { x: v } },
+      effect: 'read', binding: { type: 'flow', name: 'f', input: { x: v } },
     });
     expect(parsed.success).toBe(false);
   });

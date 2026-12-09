@@ -46,11 +46,13 @@ registerBuiltinAnchors();
 // `binding`, two rows the author must fill before the save is let through (the
 // required-row hold), and no default can stand in for them — a seeded binding
 // would be a placeholder reference. The picks are what the two widgets write
-// for "takes no parameters" and a picked flow.
+// for "takes no parameters" and a picked flow. A flow binding also needs
+// `effect` (objectstack#40564): the probe's flow only reads.
 const REQUIRED_PICKS: Record<string, Record<string, unknown>> = {
   tool: {
     parameters: { type: 'object', properties: {} },
     binding: { type: 'flow', name: 'conf_flow' },
+    effect: 'read',
   },
 };
 

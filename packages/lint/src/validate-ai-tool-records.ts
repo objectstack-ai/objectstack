@@ -44,12 +44,12 @@
  *   only: the MCP action tools answer from the action's own `ai.exposed` and
  *   run the action itself (A12), so over MCP the action runs un-narrowed.
  *
- * Two advisories the M2 row lists are not here, because what they read does
- * not exist yet: a record's policy keys (`effect`, `requiresConfirmation`)
- * are refused at parse until the door that enforces them lands ("Policy
- * fields"), so neither "declares a policy key on an exposed action" nor
- * "`effect: 'read'` on a flow holding a write node" has a subject. Each joins
- * this rule with its key. A `connector` binding (and its `rest` `method` and
+ * Two advisories the M2 row lists are not here yet: "declares a policy key
+ * on an exposed action" and "`effect: 'read'` on a flow holding a write
+ * node". A record's policy keys (`effect`, `requiresConfirmation`) parse
+ * since objectstack#40564, enforced by the tool-record door ("Policy
+ * fields"), so both advisories now have a subject; each joins this rule as
+ * its own change. A `connector` binding (and its `rest` `method` and
  * `path` constants) is M3's and is refused at parse today.
  *
  * ## Which stack is the record's package

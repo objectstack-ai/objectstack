@@ -3421,6 +3421,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       binding: {
         label: "Liaison",
         helpText: "Choisissez une action (liée à un objet ou de premier niveau) ou un flux de ce package (ou de l’application qu’un package de personnalisation personnalise), puis associez chacune de ses entrées à une constante, à l’un des paramètres ci-dessus ou à l’utilisateur actuel."
+      },
+      effect: {
+        label: "Effet",
+        helpText: "Obligatoire sur une liaison de flux, refusé sur une liaison d'action. read : un appel ne modifie rien, donc un flux de ce package s'exécute sans demander. write : chaque appel attend la confirmation de la personne."
       }
     }
   },

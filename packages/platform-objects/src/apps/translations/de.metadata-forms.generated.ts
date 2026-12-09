@@ -3421,6 +3421,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       binding: {
         label: "Bindung",
         helpText: "Wählen Sie eine Aktion (objektgebunden oder auf oberster Ebene) oder einen Flow dieses Pakets (oder der App, die ein Anpassungspaket anpasst) und ordnen Sie dann jede seiner Eingaben einer Konstante, einem der obigen Parameter oder dem aktuellen Benutzer zu."
+      },
+      effect: {
+        label: "Wirkung",
+        helpText: "Bei einer Flow-Bindung erforderlich, bei einer Aktions-Bindung nicht zulässig. read: Ein Aufruf ändert nichts, daher läuft ein Flow dieses Pakets ohne Rückfrage. write: Jeder Aufruf wartet auf die Bestätigung der Person."
       }
     }
   },

@@ -133,6 +133,7 @@ export default defineStack({
     parameters: { type: 'object', properties: {} },
     outputSchema: { type: 'object' },
     binding: { type: 'flow', name: 'parity_flow' },
+    effect: 'read',
   }],
 }, { strict: false });
 `,

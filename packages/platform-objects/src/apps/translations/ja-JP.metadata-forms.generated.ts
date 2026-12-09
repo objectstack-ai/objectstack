@@ -3421,6 +3421,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       binding: {
         label: "バインド",
         helpText: "このパッケージ（またはカスタマイズパッケージがカスタマイズするアプリ）のアクション（オブジェクト付きまたはトップレベル）かフローを選び、その各入力を定数、上のパラメーター、または現在のユーザーに対応付けます。"
+      },
+      effect: {
+        label: "影響",
+        helpText: "フローのバインドでは必須、アクションのバインドでは指定できません。read：呼び出しは何も変更しないため、このパッケージのフローは確認なしで実行されます。write：呼び出しのたびに本人の確認を待ちます。"
       }
     }
   },
