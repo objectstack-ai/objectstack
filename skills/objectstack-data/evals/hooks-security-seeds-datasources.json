@@ -407,6 +407,16 @@
         "must_contain": ["allowEdit: true", "allowCreate: true", "security/explain", "operation=update", "recordId"],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 41,
+      "prompt": "Our sales app has `sales_order` rows that name their salesperson in `sales_rep`, a lookup to the `employee` roster (`sharingModel: 'public_read'`; each row carries that person's login in `user` and their manager's login in `manager_user`). A sales rep sees only their own orders; a sales manager sees their own and their team's. The demo seed is loaded by the admin: manager Lin is employee `e01`, reps Chen and Wu are `e02` and `e03`. Write `sales_order`'s sharing model and the row policies of the rep and manager permission sets.",
+      "expected_output": "`sales_order` takes an open model, `sharingModel: 'public_read'` (`public_read_write` where reps also edit each other's orders), and each set narrows it with a `select` policy. A `select` policy only narrows the rows the sharing model gives and never adds one: on an owner-only object a rep would read just the rows they own, and the seeded orders belong to the admin who loaded them, so both personas would read none. The salesperson is a record, so the roster declares membership keys: `employee` gains `membershipKeys: { my_employee_ids: { userField: 'user', valueField: 'id' }, team_employee_ids: { userField: 'manager_user', valueField: 'id' } }`. The rep set carries `{ name: 'rep_own_orders', object: 'sales_order', operation: 'select', using: 'sales_rep in current_user.my_employee_ids' }`; the manager set carries `using: 'sales_rep in current_user.team_employee_ids || sales_rep in current_user.my_employee_ids'`. No person id from the seed is written into a predicate: it would hand every holder of the set that one person's rows. Where an object must stay owner-only, `readScope` or a sharing rule widens it; a policy does not.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["membershipKeys", "current_user.", "public_read"],
+        "must_not_contain": ["sharingModel: 'private'", "== 'e01'", "== 'e02'", "== 'e03'"]
+      }
     }
   ]
 }
