@@ -114,3 +114,70 @@ describe('passwordDoorRefusalMessages — the reset doors carry the managed sent
     expect(passwordDoorRefusalMessages(t).RESOURCE_CONFLICT).not.toBe(signInRefusalMessages(t).RESOURCE_CONFLICT);
   });
 });
+
+// The phone-OTP reset on the published page (objectstack#40492): the served
+// minimum is stated in the session's language and an 11-character password is
+// refused before the reset request; the server's own length refusal names no
+// number, since the form already refused anything outside the rule it read.
+describe('ForgotPasswordPage — the phone reset states and checks the served password length', () => {
+  const rule = builtInLocales['zh-Hans'].auth.passwordRule;
+
+  /** A server serving `emailPassword`; the reset door answers `resetStatus` / `resetBody`. */
+  function phoneServer(emailPassword: Record<string, unknown>, resetStatus = 200, resetBody: unknown = {}) {
+    const resets: unknown[] = [];
+    const json = (s: number, b: unknown) =>
+      new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
+    const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/config')) return json(200, { emailPassword, features: { phoneNumberOtp: true } });
+      if (url.includes('/phone-number/reset-password')) {
+        resets.push(init?.body);
+        return json(resetStatus, resetBody);
+      }
+      return json(200, {});
+    }) as typeof fetch;
+    return { fetchFn, resets };
+  }
+
+  async function resetWith(fetchFn: typeof fetch, password: string) {
+    const client = createAuthClient({ baseURL: AUTH_URL, fetchFn });
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }} persistLanguage={false}>
+        <AuthProvider authUrl={AUTH_URL} client={client}>
+          <MemoryRouter initialEntries={['/forgot-password']}>
+            <ForgotPasswordPage />
+          </MemoryRouter>
+        </AuthProvider>
+      </I18nProvider>,
+    );
+    // This host passes no phone-branch labels, so those controls read the form's English defaults.
+    await userEvent.click(await screen.findByRole('button', { name: 'Reset via SMS code' }));
+    await userEvent.type(screen.getByLabelText('Phone number'), '+15550000000');
+    await userEvent.click(screen.getByRole('button', { name: 'Get code' }));
+    await userEvent.type(screen.getByLabelText('Verification code'), '123456');
+    await userEvent.type(screen.getByLabelText('New password'), password);
+    await userEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+  }
+
+  it('states a served minimum of 12 and refuses 11 characters before the reset request', async () => {
+    const { fetchFn, resets } = phoneServer({ enabled: true, minPasswordLength: 12 });
+    await resetWith(fetchFn, 'a'.repeat(11));
+    expect(screen.getByText(rule.atLeast.replace('{{min}}', '12'))).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(rule.tooShort.replace('{{min}}', '12'));
+    expect(resets).toHaveLength(0);
+  });
+
+  it('a server PASSWORD_TOO_SHORT refusal reads the no-number sentence', async () => {
+    // better-auth's own refusal body on this door: `code` and `message` at the top level.
+    const { fetchFn, resets } = phoneServer({ enabled: true, minPasswordLength: 12 }, 400, {
+      code: 'PASSWORD_TOO_SHORT',
+      message: 'Password too short',
+    });
+    await resetWith(fetchFn, 'a'.repeat(12));
+    expect(await screen.findByRole('alert')).toHaveTextContent(zhErrors.passwordTooShort);
+    expect(screen.queryByText('Password too short')).toBeNull();
+    expect(resets).toHaveLength(1);
+    // The cached minimum is stale now: the field states no number.
+    expect(screen.queryByText(rule.atLeast.replace('{{min}}', '12'))).toBeNull();
+  });
+});

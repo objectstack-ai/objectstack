@@ -69,7 +69,7 @@ There is **one** execution loop: the Flow engine. The engine core owns a generic
 The Approval node is registered through the **ADR-0018 open registry** (`registerNodeExecutor`), by a slimmed-down approval plugin — **not** baked into `service-automation` core. Rationale:
 
 - It is the ADR-0018 thesis applied to ourselves: the engine is the substrate, capabilities are contributed nodes.
-- **Layering.** Approver resolution depends on the org / sharing model — `sys_team`, `sys_department` (recursive BFS), `sys_user.manager_id`, `sys_department_member` ([`packages/plugins/plugin-approvals/src/approval-service.ts#sys_team`](../../packages/plugins/plugin-approvals/src/approval-service.ts)). The Flow engine core must **not** depend on the org model; the approval plugin may. So approval cannot live in core.
+- **Layering.** Approver resolution depends on the org / sharing model — `sys_team`, `sys_department` (recursive BFS), `sys_user.manager_id`, `sys_department_member` ([`packages/plugins/plugin-approvals/src/approval-service/approver-holders.ts#sys_team`](../../packages/plugins/plugin-approvals/src/approval-service/approver-holders.ts)). The Flow engine core must **not** depend on the org model; the approval plugin may. So approval cannot live in core.
 - `service-automation` stays lean; approval becomes a well-behaved node provider that rides the engine instead of a parallel engine.
 
 ### D3 — Deprecate `ApprovalProcessSchema` as a top-level authoring type; re-home its concepts

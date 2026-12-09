@@ -34,6 +34,10 @@
  * across every writing package's row of a name: the rollback door refuses a
  * name two packages hold, with its twin `picklist_extension`
  * (`refuseAmbiguousExtensionRollback`, `protocol-extension-rollback-refusal.ts`).
+ * [#40349] Each version records the package whose row it is of
+ * (`sys_metadata_history.package_id`), so the rollback of a name one package
+ * holds restores only that package's versions, and those recorded before the
+ * column was written for the type; another package's answers `404`.
  *
  * The body's SHAPE is judged by the doors' own schema gate
  * (`resolveOverlaySchema` → {@link OBJECT_EXTENSION_ITEM_SCHEMA}), with the

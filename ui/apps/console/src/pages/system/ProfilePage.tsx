@@ -9,6 +9,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   useAuth,
   usePasswordLengthRule,
+  readPasswordLengthRule,
   servedPasswordLengthProblem,
   getUserInitials,
   useWorkspaceAdminStatus,
@@ -484,7 +485,11 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
   // The length rule the server serves (objectstack#40443): stated under the
   // field and checked before submit; absent, the minimum of 8 and its sentence
   // stay as before.
-  const { rule } = usePasswordLengthRule();
+  const { rule: servedRule } = usePasswordLengthRule();
+  // A server length refusal means the rule read is stale: from then on the
+  // form states and checks no number, as when none is served.
+  const [ruleStale, setRuleStale] = useState(false);
+  const rule = ruleStale ? readPasswordLengthRule(null) : servedRule;
   // The check before submit names the served bounds. A server length refusal
   // means the rule moved since the config was read, so it names no number.
   const ruleRefusals = passwordDoorRefusalMessages(t, rule);
@@ -552,6 +557,7 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
       // `RESOURCE_CONFLICT`, whose server text is English in every language.
       // Any other code keeps the server's own message.
       const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
+      if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') setRuleStale(true);
       const localized = code && Object.prototype.hasOwnProperty.call(refusals, code) ? refusals[code] : undefined;
       setError(localized ?? (err instanceof Error ? err.message : String(err)));
     } finally {
