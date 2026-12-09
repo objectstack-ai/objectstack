@@ -3387,6 +3387,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "المخططات",
         description: "المدخلات التي تقبلها الأداة وشكل مخرجاتها."
+      },
+      binding: {
+        label: "الربط",
+        description: "الإجراء أو التدفق من هذه الحزمة الذي تشغّله الأداة (مطلوب). لا شيء يحلّ الربط بعد، لذا لا يعمل أي سجل أداة."
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       outputSchema: {
         label: "مخطط المخرجات",
         helpText: "مخطط المخرجات للتحقق (اختياري)"
+      },
+      binding: {
+        label: "الربط",
+        helpText: "إجراء: {type: \"action\", objectName: \"...\", name: \"...\"} (احذف objectName للإجراء على المستوى الأعلى). تدفق: {type: \"flow\", name: \"...\"}. يربط input الاختياري مدخلًا للهدف بقيمة ثابتة أو {param: \"...\"} أو {context: \"current_user\"}."
       }
     }
   },

@@ -6,7 +6,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * A company the organization works with — a customer, a prospect, a supplier
  * or a partner.
  *
- * The API names carry the package namespace (`biz_`), so a tenant that
+ * The API names carry the package namespace as their prefix, so a tenant that
  * installs this starter beside a CRM package keeps both: the CRM's own account
  * and contact objects use other names.
  *
@@ -15,9 +15,14 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  */
 export const Company = ObjectSchema.create({
   name: 'biz_company',
-  // Shared inside the organization: a starter workspace where everyone sees
-  // every company. An organization that wants owner-only records changes this
-  // after it installs the starter.
+  // Org-wide default (OWD): who can see records they don't own.
+  // `public_read_write` shares every company inside the organization, a
+  // starter workspace where everyone sees every company; `private` makes them
+  // owner-only until a permission grant or a sharing rule widens access.
+  // Declaring it is required, deliberately: the build refuses an object that
+  // declares no OWD, so the baseline is always an authored decision. The other
+  // values, and how to widen access safely:
+  // https://objectstack.ai/docs/permissions/sharing-rules
   sharingModel: 'public_read_write',
   label: 'Company',
   pluralLabel: 'Companies',

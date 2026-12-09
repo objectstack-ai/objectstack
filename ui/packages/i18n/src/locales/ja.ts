@@ -2346,6 +2346,12 @@ const ja = {
       positionsHint: "役職：役職のマシン名の列をマッピングできます（複数は「;」で区切ります）。各役職は Setup と同じルールで割り当てられます。存在しない役職や割り当て権限のない役職はその行にエラーとして表示され、ユーザーは作成されます。",
       managerHint: "上司：各ユーザーの上司を示す列をマッピングできます（メールアドレス、電話番号ログインが有効な場合は電話番号）。上司はすべての行の取り込み後に関連付けられるため、ファイルの後方にいる上司も有効です。見つからない、または関連付けできない上司はその行にエラーとして表示され、ユーザーは作成されます。",
       passwordsDownload: "CSV をダウンロード",
+      deliveryTitle: "作成した各ユーザーのサインイン方法",
+      delivery: {
+        email: "メール招待",
+        sms: "SMS 招待",
+        temporary: "ワンタイムパスワード",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3380,6 +3386,7 @@ const ja = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "電話番号",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "電話番号を入力してください。SMS で確認コードをお送りします。",
       otpCodeLabel: "確認コード",
       otpCodePlaceholder: "6 桁のコード",
       sendOtpButton: "コードを取得",

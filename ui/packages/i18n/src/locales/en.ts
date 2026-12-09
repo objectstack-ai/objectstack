@@ -3505,6 +3505,12 @@ const en = {
       positionsHint: 'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.',
       managerHint: 'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, or cannot be linked, is reported on its row, and the user is still created.',
       passwordsDownload: 'Download CSV',
+      deliveryTitle: 'How each created user signs in',
+      delivery: {
+        email: 'Email invitation',
+        sms: 'SMS invitation',
+        temporary: 'One-time password',
+      },
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -4063,6 +4069,7 @@ const en = {
       // ForgotPasswordForm's own hole (packages/auth/src/ForgotPasswordForm.tsx:367).
       phoneLabel: 'Phone number',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: "Enter your phone number and we'll text you a verification code.",
       otpCodeLabel: 'Verification code',
       otpCodePlaceholder: '6-digit code',
       sendOtpButton: 'Get code',

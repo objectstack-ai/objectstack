@@ -26,6 +26,20 @@ import type { SemanticMigration } from '../../types.js';
 // holder's doc, the row stays at rest, and the boot report names it. The
 // environment's entry beside one holder is now only a doc registered with no
 // package and no stored row; beside two or more holders both forms still are.
+//
+// And when the holder set changes after the hydration (#40387, ruling
+// 7520215027): a late install or enable of the one holder, or the uninstall of
+// one of two, takes the hydrated row's entry down inside that verb, so the
+// plain read on both transports, the in-process item read and the registry's
+// getItem and resolveItem answer the holder's doc at once, not after the next
+// hydration. The metadata facade read follows only the enable: it does not
+// follow a late install or an uninstall (#40488), and no boot report runs
+// between, so neither is claimed for those transitions. While
+// every holder of the name is disabled, the hydrated row is the environment's
+// own entry in the registry, no longer stamped as the disabled holder's doc.
+// A disable that leaves one of two holders is not covered: until the next
+// hydration the registry's getItem and resolveItem still serve the row there,
+// while the doors naming no package answer the remaining holder's doc.
 export const entry: SemanticMigration = {
   id: 'doc-bare-read-environment-entry-first',
   surface:
@@ -41,7 +55,8 @@ export const entry: SemanticMigration = {
     'To read the package\'s doc, name the package: GET /api/v1/meta/doc/NAME?package=PACKAGE (and the in-process '
     + 'reads with packageId) serve that package\'s own doc, beside the environment\'s entry or not. To read the '
     + 'environment\'s entry, name no package. To keep the wording of a package-less stored row beside one enabled '
-    + 'holder, which no read serves, save it as a declared override in the holder\'s paired customization package. '
+    + 'holder, which no read naming no package serves as the doc (the layered read still lists it as its stored '
+    + 'overlay layer, and after a disable that leaves one of two holders the registry\'s getItem and resolveItem serve it until the next hydration), save it as a declared override in the holder\'s paired customization package. '
     + 'An in-process layered read that names no package of a doc two or more '
     + 'enabled packages hold now rejects with 409 RESOURCE_CONFLICT naming each holder in refusal.candidates, as the '
     + 'item read and every HTTP door already did; name the package there too.',
@@ -64,7 +79,11 @@ export const entry: SemanticMigration = {
     + 'For every doc name exactly one enabled package holds and a package-less sys_metadata row also bears: in both '
     + 'hydration orders every read that names no package (the HTTP doors, the registry read and the metadata facade '
     + 'read) answers the holder\'s doc under the holder\'s envelope, the row is not registered and stays at rest, and '
-    + 'the boot report names it. For every doc name two or more enabled packages hold with no such entry: every '
+    + 'the boot report names it. Right after a late install or enable of that holder, or the uninstall of a second '
+    + 'holder, with no hydration between: GET /api/v1/meta/doc/NAME naming no package on both transports, the '
+    + 'in-process item read and the registry\'s getItem and resolveItem answer the holder\'s doc under the holder\'s '
+    + 'envelope and the row stays at rest; the metadata facade read answers it after the enable only, and no boot '
+    + 'report is claimed for these transitions. For every doc name two or more enabled packages hold with no such entry: every '
     + 'read that names no package, the in-process layered read included, answers 409 RESOURCE_CONFLICT naming each '
     + 'holder, and each read naming a holder answers its own doc. The plain read naming no package serves the environment\'s '
     + 'entry under the environment\'s own envelope (no `_packageId`, the entry\'s own `_provenance`), never a holder\'s.',

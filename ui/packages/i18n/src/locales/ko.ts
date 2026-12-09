@@ -2346,6 +2346,12 @@ const ko = {
       positionsHint: "직위: 직위 머신 이름 열을 매핑할 수 있습니다(여러 개는 \";\"로 구분). 각 직위는 Setup과 같은 규칙으로 할당됩니다. 존재하지 않거나 할당 권한이 없는 직위는 해당 행에 오류로 표시되며, 사용자는 그대로 생성됩니다.",
       managerHint: "관리자: 각 사용자의 관리자를 나타내는 열을 매핑할 수 있습니다(이메일 주소, 전화번호 로그인이 켜져 있으면 전화번호). 관리자는 모든 행을 가져온 뒤 연결되므로 파일 뒤쪽에 있는 관리자도 인정됩니다. 찾을 수 없거나 연결할 수 없는 관리자는 해당 행에 오류로 표시되며, 사용자는 그대로 생성됩니다.",
       passwordsDownload: "CSV 다운로드",
+      deliveryTitle: "생성된 각 사용자의 로그인 방법",
+      delivery: {
+        email: "이메일 초대",
+        sms: "SMS 초대",
+        temporary: "일회용 비밀번호",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3378,6 +3384,7 @@ const ko = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "전화번호",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "전화번호를 입력하시면 문자 메시지로 인증 코드를 보내드립니다.",
       otpCodeLabel: "인증 코드",
       otpCodePlaceholder: "6자리 코드",
       sendOtpButton: "코드 받기",

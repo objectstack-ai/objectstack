@@ -2346,6 +2346,12 @@ const de = {
       positionsHint: "Positionen: Ordnen Sie eine Spalte mit Maschinennamen von Positionen zu, mehrere durch Semikolon (;) getrennt. Jede wird wie in Setup zugewiesen; ein Name, den es nicht gibt oder den Sie nicht zuweisen dürfen, wird in seiner Zeile gemeldet, und der Benutzer wird trotzdem angelegt.",
       managerHint: "Vorgesetzte: Ordnen Sie eine Spalte mit der vorgesetzten Person jedes Benutzers zu, per E-Mail-Adresse (oder Telefonnummer, wenn die Telefon-Anmeldung aktiv ist). Vorgesetzte werden verknüpft, wenn alle Zeilen angelegt sind, daher zählt auch eine Person weiter unten in der Datei; eine Person, die nicht gefunden oder nicht verknüpft werden kann, wird in ihrer Zeile gemeldet, und der Benutzer wird trotzdem angelegt.",
       passwordsDownload: "CSV herunterladen",
+      deliveryTitle: "So meldet sich jeder erstellte Benutzer an",
+      delivery: {
+        email: "E-Mail-Einladung",
+        sms: "SMS-Einladung",
+        temporary: "Einmalpasswort",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3378,6 +3384,7 @@ const de = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "Telefonnummer",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "Geben Sie Ihre Telefonnummer ein und wir senden Ihnen einen Bestätigungscode per SMS.",
       otpCodeLabel: "Bestätigungscode",
       otpCodePlaceholder: "6-stelliger Code",
       sendOtpButton: "Code anfordern",

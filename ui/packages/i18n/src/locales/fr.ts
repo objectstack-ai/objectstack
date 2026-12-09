@@ -2406,6 +2406,12 @@ const fr = {
       positionsHint: "Postes : associez une colonne de noms machine de postes, plusieurs séparés par « ; ». Chacun est attribué comme dans Setup ; un nom inexistant, ou que vous ne pouvez pas attribuer, est signalé sur sa ligne, et l’utilisateur est tout de même créé.",
       managerHint: "Responsable : associez une colonne indiquant le responsable de chaque utilisateur, par adresse e-mail (ou numéro de téléphone si la connexion par téléphone est active). Les responsables sont liés une fois toutes les lignes importées, donc un responsable plus bas dans le fichier compte ; un responsable introuvable, ou qui ne peut pas être lié, est signalé sur sa ligne, et l’utilisateur est tout de même créé.",
       passwordsDownload: "Télécharger le CSV",
+      deliveryTitle: "Comment chaque utilisateur créé se connecte",
+      delivery: {
+        email: "Invitation par e-mail",
+        sms: "Invitation par SMS",
+        temporary: "Mot de passe à usage unique",
+      },
     },
     ai: {
       pendingDrafts: {
@@ -3454,6 +3460,7 @@ const fr = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "Numéro de téléphone",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "Entrez votre numéro de téléphone et nous vous enverrons un code de vérification par SMS.",
       otpCodeLabel: "Code de vérification",
       otpCodePlaceholder: "Code à 6 chiffres",
       sendOtpButton: "Obtenir un code",

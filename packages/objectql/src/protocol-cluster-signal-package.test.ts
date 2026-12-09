@@ -261,7 +261,7 @@ describe('[#32663] each package\'s stored row is its own registry slot, on the w
             it(`${type} (${saved[0] === ALPHA ? 'alpha' : 'beta'} saved first): alpha's and beta's slots are their own rows on both replicas, and the exact reads agree`, async () => {
                 vi.spyOn(console, 'warn').mockImplementation(() => {});
                 const c = makeCluster(type);
-                const body = (label: string) => (type === 'tool' ? { name: NAME, label, description: label, parameters: { type: 'object', properties: {} } } : bodyOf(type, label));
+                const body = (label: string) => (type === 'tool' ? { name: NAME, label, description: label, parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: 'probe_flow' } } : bodyOf(type, label));
                 for (const id of saved) {
                     const res = await c.a.protocol.saveMetaItem({ type, name: NAME, packageId: id, item: body(`row-${id.split('.').pop()}`) });
                     expect(res.success).toBe(true);
@@ -280,7 +280,7 @@ describe('[#32663] each package\'s stored row is its own registry slot, on the w
     it('CONTROL — one package\'s row of a name: its slot, its exact read and the read naming no package, on both replicas, as before', async () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const c = makeCluster('tool');
-        const res = await c.a.protocol.saveMetaItem({ type: 'tool', name: NAME, packageId: BETA, item: { name: NAME, label: 'row-beta', description: 'row-beta', parameters: { type: 'object', properties: {} } } });
+        const res = await c.a.protocol.saveMetaItem({ type: 'tool', name: NAME, packageId: BETA, item: { name: NAME, label: 'row-beta', description: 'row-beta', parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: 'probe_flow' } } });
         expect(res.success).toBe(true);
         await settle();
         expect([c.a.serves(), c.b.serves()]).toEqual([[null, 'row-beta', 'row-beta'], [null, 'row-beta', 'row-beta']]);

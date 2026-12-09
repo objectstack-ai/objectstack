@@ -17,11 +17,12 @@
  *  - `auto`       — THE DEFAULT (#3236). Decides PER ROW, preferring the
  *                   invite path and falling back to a temporary password only
  *                   where a row genuinely can't be reached. A row with a
- *                   deliverable channel — a REAL email + a wired EmailService,
+ *                   deliverable channel — a REAL email + an email service that
+ *                   delivers (`isEmailDeliveryLive()`: its own `isConfigured()`),
  *                   or a phone + a wired SMS-invite path — is invited, so no
  *                   shared secret ever leaves the server. A row with no
  *                   deliverable channel (placeholder email, phone-only without
- *                   SMS, or an email row when no email service is wired) falls
+ *                   SMS, or an email row when no email service delivers) falls
  *                   back to `temporary`. This shrinks the temporary-password
  *                   blast radius from "the whole batch" to "only the rows with
  *                   no channel", and — unlike `invite` — it never rejects the
@@ -36,7 +37,7 @@
  *                   creation stays credential-less, and a "set your password"
  *                   invitation goes out — the `auth.account_invitation` email,
  *                   carrying a better-auth reset link, for rows with a
- *                   REAL email (requires a wired EmailService), or — #2780 — an
+ *                   REAL email (requires an email service that delivers), or — #2780 — an
  *                   invitation SMS for phone-only rows (requires a wired,
  *                   deliverable SmsService + the phoneNumber plugin; the user
  *                   first signs in via phone OTP and then sets a password). Rows
@@ -275,6 +276,17 @@ export interface IdentityImportDeps {
    */
   getMetaItem?(ref: { type: string; name: string }): Promise<any>;
   phoneNumberEnabled(): boolean;
+  /**
+   * Can an email row take the invite path — does mail actually LEAVE this
+   * deployment right now? Wire it to `AuthManager.isEmailDeliveryLive()`, the
+   * one deliverability rule the sign-up gate, the served `emailDelivery` flag
+   * and the invitation outcome read: the wired service's own `isConfigured()`,
+   * asked per request. ⛔ Not "is an email service object wired"
+   * (`isEmailServiceAvailable()` / `hasEmailTransport()`): that is true on
+   * every default boot, whose stock transport logs instead of sending, so
+   * `auto` would never fall back to a one-time password and `invite` would
+   * never refuse up front — every row "invited", nobody able to sign in.
+   */
   emailServiceAvailable(): boolean;
   /**
    * #2780 — can phone-only rows take the SMS-invite path? True when the
@@ -398,7 +410,7 @@ function resolveRowIdentity(
       return {
         invalid: {
           code: 'EMAIL_SERVICE_REQUIRED',
-          error: 'This row\'s invitation needs a configured email service — wire an EmailService, or use the "auto" (fallback) or "temporary" policy',
+          error: 'This row\'s invitation needs an email service that delivers: the wired one does not (it only logs, or its isConfigured() is false or missing). Configure a mail transport that delivers, or use the "auto" (one-time password fallback) or "temporary" policy',
         },
       };
     }
@@ -709,13 +721,16 @@ export async function runAdminImportUsers(
   if (matchBy === 'phone' && !deps.phoneNumberEnabled()) {
     return fail(400, 'PHONE_NOT_ENABLED', 'matchBy "phone" requires the phoneNumber auth plugin (auth.plugins.phoneNumber)');
   }
+  // Reachability by email is LIVE delivery (see the dep's doc), so on a
+  // deployment whose mail does not leave, `auto` hands email rows a one-time
+  // password and `invite` is refused below.
   const emailInviteOk = deps.emailServiceAvailable();
   const smsInviteOk = deps.smsInviteAvailable();
   if (policy === 'invite' && !emailInviteOk && !smsInviteOk) {
     // Reject up front — otherwise N accounts get created whose invitations
     // all fail (and outside dev we refuse to log the reset links). With at
     // least one channel wired, per-row validation covers the rest.
-    return fail(400, 'EMAIL_SERVICE_REQUIRED', 'The invite policy requires a configured email service (or SMS delivery for phone-only rows). Use the temporary policy or wire an EmailService / SmsService.');
+    return fail(400, 'EMAIL_SERVICE_REQUIRED', 'The invite policy needs an email service that delivers (or SMS delivery for phone-only rows), and this deployment has neither: a wired email service that only logs, or whose isConfigured() is false or missing, does not deliver. Use the "auto" policy (one-time passwords where mail is not delivered) or the "temporary" policy, or configure a mail transport that delivers.');
   }
   if (body?.async === true) {
     // Async jobs are a persistence surface — they can't carry temporary

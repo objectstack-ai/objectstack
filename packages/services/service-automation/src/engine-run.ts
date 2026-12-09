@@ -378,13 +378,33 @@ export class RunModule {
             // [ADR-0162 Execution item 8] A run that fails before its first
             // node is recorded as a failed run: it started.
             this.noteRunStarted(context, runId);
-            return this.failRunBeforeFirstNode({ runId, flowName, flow, startedAt, startTime, context, error: err.message });
+            // [#40462] Its terminal row records the body it would have run,
+            // as every other terminal exit of this leg does: the caller's
+            // context, shallow-copied and stamped (the caller's object is
+            // not written), as `terminalContext` is below.
+            const failedContext: AutomationContext = { ...(context ?? {}) };
+            stampRunFlowChecksum(failedContext, runId, this.flowChecksumOf(flow));
+            return this.failRunBeforeFirstNode({
+                runId, flowName, flow, startedAt, startTime, context: failedContext, error: err.message,
+            });
         }
         stampFlowRunSlot(runContext, flowName, runPackage);
         // [ADR-0162 item 7] The run's root run: itself, or its parent's.
         stampRootRun(runContext, { runId, flowName, startedAt });
         // The body this run runs, by content: its own, never its parent's.
-        stampRunFlowChecksum(runContext, runId, this.flowChecksumOf(flow));
+        const flowChecksum = this.flowChecksumOf(flow);
+        stampRunFlowChecksum(runContext, runId, flowChecksum);
+        // [#40462] The context this leg's TERMINAL records are written with:
+        // the caller's, carrying the stamp just written on the run's own copy.
+        // The stamp is what the record's `flowChecksum` (and so
+        // `getRunFlowChecksum`) is read from, and the caller's context never
+        // carries it, so a run that ended without pausing recorded no body.
+        // The resume writes from the persisted run context, which does. Only
+        // the stamp is carried: the record's other context-derived columns
+        // (organization fallback, trigger record) keep their caller-context
+        // reading, and the caller's object is not written.
+        const terminalContext: AutomationContext = { ...(context ?? {}) };
+        stampRunFlowChecksum(terminalContext, runId, flowChecksum);
 
         try {
             // Find the start node
@@ -560,7 +580,7 @@ export class RunModule {
                     trigger: buildRunTrigger(context),
                     steps,
                     output,
-                }, context);
+                }, terminalContext);
             } catch (bookkeeping) {
                 // #4632 verdict: DURABILITY, so `error` — the caller is told
                 // the truthful thing (the run completed), which is exactly
@@ -657,7 +677,7 @@ export class RunModule {
                     runId, flowName, flowVersion: flow.version,
                     startedAt, durationMs: Date.now() - startTime, waitMs: 0,
                     steps, flow, variables,
-                    refusalMessage: err.message, context,
+                    refusalMessage: err.message, context: terminalContext,
                 });
             }
             // A node asked to suspend the run (ADR-0019 durable pause). Snapshot
@@ -769,7 +789,7 @@ export class RunModule {
                 trigger: buildRunTrigger(context),
                 steps,
                 error: errorMessage,
-            }, context);
+            }, terminalContext);
             } catch (bookkeeping) {
                 // #4632 verdict: DURABILITY, so `error` — the caller is told a
                 // truthful thing (the run failed, with the node's own text),

@@ -46,14 +46,15 @@ export default defineConfig({
     // Enforced repo-wide by scripts/check-console-intercept-disarm.mjs.
     disableConsoleIntercept: true,
     include: ['test/**/*.test.ts', 'src/**/*.test.ts'],
-    // `src/templates/` is PAYLOAD: copied byte-for-byte into a scaffolded
-    // project and never compiled here (tsconfig.json excludes it too). The
-    // blank template ships its own `starter.test.ts`, which boots THAT project's
+    // `src/templates/` and `src/starter-layer/` are PAYLOAD: copied
+    // byte-for-byte into a scaffolded project and never compiled here
+    // (tsconfig.json excludes them too). Each ships its own `app.test.ts`,
+    // which boots THAT project's
     // stack through `@objectstack/verify` — a dependency of the scaffolded
     // project, not of this package. It runs where it lands: the Scaffold E2E
     // workflow scaffolds a project, installs it from the registry and runs
     // its `test` script.
-    exclude: [...configDefaults.exclude, 'src/templates/**'],
+    exclude: [...configDefaults.exclude, 'src/templates/**', 'src/starter-layer/**'],
     environment: 'node',
     // Every scaffold these tests write lands under `os.tmpdir()`, children
     // included (#27306; scripts/vitest-memory-tmp.mjs). The cost on a loaded

@@ -5268,7 +5268,7 @@ export class AuthPlugin implements Plugin {
                 ? { getMetaItem: (ref: { type: string; name: string }) => metaReader.getMetaItem(ref) }
                 : {}),
               phoneNumberEnabled: () => this.authManager!.isPhoneNumberEnabled(),
-              emailServiceAvailable: () => this.authManager!.isEmailServiceAvailable(),
+              emailServiceAvailable: () => this.authManager!.isEmailDeliveryLive(),
               // #2780 — SMS invites need the phone plugin (the invitee's
               // first sign-in is a phone OTP) plus deliverable SMS.
               smsInviteAvailable: () =>

@@ -583,8 +583,8 @@ Both consumers that need it still terminate in `sys_member.role` only, and neith
 `sys_user_role`:
 
 - **plugin-approvals** — `expandApprovers` dispatches a `role` approver to
-  `expandRoleUsers` (`packages/plugins/plugin-approvals/src/approval-service.ts#sys_member`), which queries `find('sys_member', { filter: { role } })`
- (`packages/plugins/plugin-approvals/src/approval-service.ts#sys_member`; the doc comment at even pins the semantics to
+  `expandRoleUsers` (`packages/plugins/plugin-approvals/src/approval-service/approver-holders.ts#sys_member`), which queries `find('sys_member', { filter: { role } })`
+ (`packages/plugins/plugin-approvals/src/approval-service/approver-holders.ts#sys_member`; the doc comment at even pins the semantics to
   "`sys_member.role = value`"). No `sys_role` / `sys_user_role` read.
 - **plugin-sharing** — a `role` recipient resolves via `teamGraph.expandRoleUsers`
   (`role-graph.ts`, `packages/plugins/plugin-sharing/src/team-graph.ts#expandRoleUsers`), whose terminal query is

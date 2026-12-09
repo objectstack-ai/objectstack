@@ -359,7 +359,11 @@ describe('the confirmation-gate prescriptions match the door that runs', () => {
       '`tool.requiresConfirmation` must still be REFUSED',
     ).toBe(false);
     expect(
-      ToolSchema.safeParse({ name: 'ok_tool', label: 'OK', description: 'd', parameters: {} }).success,
+      ToolSchema.safeParse({
+        name: 'ok_tool', label: 'OK', description: 'd', parameters: {},
+        // A tool record names its target (ADR-0109 amendment A4).
+        binding: { type: 'flow', name: 'ok_flow' },
+      }).success,
       'a minimal tool must still be ACCEPTED',
     ).toBe(true);
 

@@ -9,6 +9,7 @@ import { stampDatasourceEnvCredentialsDefault } from '../utils/datasource-env-cr
 import { loadConfig, bundleConfigModule, stopConfigBundler } from '../utils/config.js';
 import { mergeBootConfig } from '../utils/merge-boot-config.js';
 import { provisionTelemetryDatasource, standaloneTelemetryPrimary } from '../utils/telemetry-datasource.js';
+import { describeLegacyTelemetryMerge, LegacyTelemetryMergeError, mergeLegacyTelemetrySibling } from '../utils/telemetry-merge-back.js';
 import { isHostConfig, shouldBootWithLibrary } from '../utils/plugin-detection.js';
 import { handHostCryptoToAppAuditPlugin } from '../utils/app-audit-plugin-host-crypto.js';
 import { mountsAiServicePlugin, resolveAiServiceLoad, resolveOptionalPluginLoad } from '../utils/ai-service-auto-inject.js';
@@ -3494,10 +3495,25 @@ export default class Serve extends Command {
       // ADR-0057 §3.6 — the `telemetry` sibling datasource, provisioned next to
       // a file-backed SQLite primary by EVERY serving boot through ONE helper
       // (`provisionTelemetryDatasource`, #21733): the config-load fallback in
-      // step 2 below and the standalone stack right after it. Dev default-on;
-      // `OS_TELEMETRY_DB=0` opts out, `OS_TELEMETRY_DB=<path>` opts in anywhere
-      // (incl. serve) — `resolveTelemetryDbPath` is the rule, never restated here.
+      // step 2 below and the standalone stack right after it. Only
+      // `OS_TELEMETRY_DB=<path>` provisions one, in dev and serve alike —
+      // `resolveTelemetryDbPath` is the rule, never restated here.
       const provisionTelemetry = async (primaryPath: string | undefined): Promise<void> => {
+        // The file a development boot used to keep these objects in by default
+        // is merged back into the primary once, HERE: before the kernel boots,
+        // so the schema sync, the rotation read view and the audit sealer all
+        // start on a primary that already holds the rows
+        // (`utils/telemetry-merge-back.ts`). A merge that cannot complete
+        // throws, and the boot stops on its sentence.
+        const merge = await mergeLegacyTelemetrySibling({ primaryPath, env: process.env });
+        const mergeLine = describeLegacyTelemetryMerge(merge);
+        if (mergeLine) {
+          // Straight to stderr on the boot that changes what is read:
+          // `printDiagnostic` is muted for the whole boot-quiet window, which is
+          // open here. Later boots repeat it only to an operator watching the boot.
+          if (merge.kind === 'current') printDiagnostic(chalk.dim(mergeLine));
+          else process.stderr.write(chalk.yellow(mergeLine) + '\n');
+        }
         const telemetryPath = await provisionTelemetryDatasource({
           primaryPath,
           env: process.env,
@@ -3507,7 +3523,7 @@ export default class Serve extends Command {
         });
         if (telemetryPath) {
           trackPlugin('TelemetryDatasource');
-          printDiagnostic(chalk.dim(`  telemetry datasource: ${telemetryPath} (lifecycle-classed system data; OS_TELEMETRY_DB=0 to disable)`));
+          printDiagnostic(chalk.dim(`  telemetry datasource: ${telemetryPath} (lifecycle-classed system data, set by OS_TELEMETRY_DB)`));
         }
       };
 
@@ -3647,6 +3663,9 @@ export default class Serve extends Command {
            //     install command, and there is deliberately no SQLite fallback.
            if (e instanceof UnsupportedDriverError) throw e;
            if (e instanceof MissingDriverPackageError) throw e;
+           // The legacy telemetry file could not be merged back (ADR-0057 §3.6
+           // amendment): booting on would stop reading its rows without a word.
+           if (e instanceof LegacyTelemetryMergeError) throw e;
            // Same class of fatal (#3724): a driver that refuses to run in this
            // deployment's tenancy mode — driver-mongodb has no row-level tenant
            // isolation and rejects a non-`single` posture. Swallowing it would

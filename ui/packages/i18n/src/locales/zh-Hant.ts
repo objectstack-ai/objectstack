@@ -3005,6 +3005,12 @@ const zhHant = {
       positionsHint: '職位：可對映一列職位機器名，多個用“;”分隔。每個職位按 Setup 中指派職位的同樣規則分配；不存在或你無權指派的職位會在該行報錯，使用者照常建立。',
       managerHint: '上級：可對映一列每位使用者的上級，填上級的郵箱(開啟手機號登入時也可填手機號)。所有行匯入後才關聯上級，所以檔案後面的上級也算數；找不到或無法關聯的上級會在該行報錯，使用者照常建立。',
       passwordsDownload: '下載 CSV',
+      deliveryTitle: '每位新建使用者的登入方式',
+      delivery: {
+        email: '郵件邀請',
+        sms: '簡訊邀請',
+        temporary: '一次性密碼',
+      },
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3502,6 +3508,7 @@ const zhHant = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: '手機號',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: '輸入您的手機號，我們將通過簡訊傳送驗證碼。',
       otpCodeLabel: '驗證碼',
       otpCodePlaceholder: '6 位驗證碼',
       sendOtpButton: '獲取驗證碼',
