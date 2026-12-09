@@ -54,10 +54,18 @@
  * built or a hook runs. `index.ts` lists `auth-manager.ts`'s published names
  * one by one, so those exports are not published. The two modules import each
  * other, and that is safe because nothing reads the bindings while they are
- * first evaluated: this module's top level is imports, an interface and a
- * function declaration.
+ * first evaluated: this module's top level is imports, interfaces and
+ * function declarations.
  *
  * Nothing re-exports this module, so the published surface does not move.
+ *
+ * ## The accept-time effects
+ *
+ * The body of the `afterAcceptInvitation` hook (placement, then the host's
+ * `onInvitationAccepted`) is `applyInvitationAcceptedEffects` at the end of
+ * this module, and the hook calls it with the manager's current `config`. The
+ * platform administrator's admit door (`organization-admit-invitation.ts`)
+ * runs the same hook, so acceptance and admission share one follow-up.
  */
 
 import { mintInvitationProof, withInvitationProof } from './invitation-mailbox-proof.js';
@@ -454,49 +462,13 @@ export async function buildOrganizationPlugin(this: OrganizationPluginHost) {
               ?.EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION,
         });
       },
-      // [ADR-0105 D8] Accept-time application + host seam. The placement
-      // the issuance gate approved lands WITH the better-auth membership,
-      // so the invitee arrives already in the right unit and role. The
-      // apply is idempotent (a replayed acceptance converges) and
-      // failure-isolated — a placement miss must not undo a valid
-      // membership; the host seam still fires either way.
-      afterAcceptInvitation: async ({ invitation, member, user, organization }: any) => {
-        const intent = readInvitationPlacementIntent(invitation);
-        if (intent) {
-          try {
-            const svc = await this.config.invitationPlacement?.();
-            if (svc) {
-              await svc.apply({
-                intent,
-                userId: String(user?.id ?? member?.userId),
-                organizationId: organization?.id ?? invitation?.organizationId ?? member?.organizationId,
-                grantedBy: invitation?.inviterId ?? invitation?.inviter_id ?? null,
-              });
-            }
-          } catch (err: any) {
-            console.warn(
-              '[auth] invitation placement failed (membership kept):',
-              err?.message ?? String(err),
-            );
-          }
-        }
-
-        const cb = this.config.onInvitationAccepted;
-        if (typeof cb !== 'function') return;
-        try {
-          await cb({
-            invitationId: invitation?.id,
-            organizationId: organization?.id ?? invitation?.organizationId ?? member?.organizationId,
-            userId: user?.id ?? member?.userId,
-            memberId: member?.id,
-            role: member?.role ?? invitation?.role,
-            email: invitation?.email,
-            invitation,
-            member,
-          });
-        } catch (err: any) {
-          console.warn('[auth] onInvitationAccepted callback failed:', err?.message ?? String(err));
-        }
+      // [ADR-0105 D8] Accept-time application + host seam. The body is
+      // `applyInvitationAcceptedEffects` below, shared with the platform
+      // administrator's admit door (`organization-admit-invitation.ts`), which
+      // reaches it through THIS hook: an invitation that became a membership
+      // gets the same follow-up whichever door produced it.
+      afterAcceptInvitation: async (accepted: InvitationAcceptedEffectsInput) => {
+        await applyInvitationAcceptedEffects(this.config, accepted);
       },
       beforeUpdateOrganization: async ({ organization, member }: any) => {
         const newSlug = organization?.slug;
@@ -811,4 +783,73 @@ function invitationExpiryArg(expiresAt: unknown): { expiresAt?: string } {
   if (!(expiresAt instanceof Date) && typeof expiresAt !== 'string' && typeof expiresAt !== 'number') return {};
   const instant = new Date(expiresAt);
   return Number.isNaN(instant.getTime()) ? {} : { expiresAt: instant.toISOString() };
+}
+
+/**
+ * What an accepted invitation hands its follow-up: the rows better-auth's
+ * `afterAcceptInvitation` receives. Read loosely, as the hook always read
+ * them: the vendor's rows are camelCase, and an `inviter_id` spelling is
+ * still read for a row that arrives in the stored shape.
+ */
+export interface InvitationAcceptedEffectsInput {
+  invitation?: any;
+  member?: any;
+  user?: any;
+  organization?: any;
+}
+
+/**
+ * [ADR-0105 D8] The accept-time effects of an invitation, in ONE place: the
+ * placement the issuance gate approved lands WITH the better-auth membership,
+ * so the invitee arrives already in the right unit and positions, and the
+ * host's `onInvitationAccepted` is told. Run by the accept hook above and, through
+ * that same hook, by the platform administrator's admit door
+ * (`organization-admit-invitation.ts`, ADR-0093 D1 amendment: "or a platform
+ * administrator adds it"), so a later change to acceptance cannot miss the
+ * admit door.
+ *
+ * The apply is idempotent (a replayed acceptance converges) and
+ * failure-isolated: a placement miss must not undo a valid membership, and
+ * the host seam still fires either way. Neither throws to the caller.
+ */
+export async function applyInvitationAcceptedEffects(
+  config: Pick<AuthManager['config'], 'invitationPlacement' | 'onInvitationAccepted'>,
+  { invitation, member, user, organization }: InvitationAcceptedEffectsInput,
+): Promise<void> {
+  const intent = readInvitationPlacementIntent(invitation);
+  if (intent) {
+    try {
+      const svc = await config.invitationPlacement?.();
+      if (svc) {
+        await svc.apply({
+          intent,
+          userId: String(user?.id ?? member?.userId),
+          organizationId: organization?.id ?? invitation?.organizationId ?? member?.organizationId,
+          grantedBy: invitation?.inviterId ?? invitation?.inviter_id ?? null,
+        });
+      }
+    } catch (err: any) {
+      console.warn(
+        '[auth] invitation placement failed (membership kept):',
+        err?.message ?? String(err),
+      );
+    }
+  }
+
+  const cb = config.onInvitationAccepted;
+  if (typeof cb !== 'function') return;
+  try {
+    await cb({
+      invitationId: invitation?.id,
+      organizationId: organization?.id ?? invitation?.organizationId ?? member?.organizationId,
+      userId: user?.id ?? member?.userId,
+      memberId: member?.id,
+      role: member?.role ?? invitation?.role,
+      email: invitation?.email,
+      invitation,
+      member,
+    });
+  } catch (err: any) {
+    console.warn('[auth] onInvitationAccepted callback failed:', err?.message ?? String(err));
+  }
 }

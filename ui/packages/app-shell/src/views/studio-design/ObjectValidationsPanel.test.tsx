@@ -10,6 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import React from 'react';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
+import { tFormat } from '../metadata-admin/i18n';
 import { I18nProvider } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The rule editor's CEL authoring loads these lazily; paid here at collection,
@@ -268,11 +269,13 @@ describe('an installed object: a customer rule’s derived name ends in __c (obj
 });
 
 /**
- * objectstack#39661 (ruling 7411414171, B) — a customer rule under a name a
- * package rule holds does not run: the registry leaves the copy out and runs
- * the package's rule. The panel lists the package's rule as the package's
- * (read-only, its name refused) and lists the customer's copy beside it, named
- * as taken, never as a live rule of the customer's; renaming the copy frees it.
+ * objectstack#39661 (ruling 7411414171, B), objectstack#39738 — a customer rule
+ * under a name a package rule holds does not run: the registry leaves the copy
+ * out and runs the package's rule, and the served object read says so
+ * (`heldRules`). The panel lists the package's rule as the package's
+ * (read-only, its name refused) and lists the customer's copy beside it,
+ * marked as not running and why, never as a live rule of the customer's;
+ * renaming the copy frees it.
  */
 describe('an installed object: a customer copy under a package rule’s name is held (objectstack#39661)', () => {
   const packageRule = {
@@ -285,7 +288,15 @@ describe('an installed object: a customer copy under a package rule’s name is 
   const freeRule = { type: 'script', name: 'no_negative__c', message: '金额不能为负', condition: 'record.amount < 0' };
   const customer = { fields: draft.fields, validations: [heldCopy, freeRule] };
 
-  function HeldHarness({ onPatch }: { onPatch: (p: Record<string, unknown>) => void }) {
+  const HELD = new Map([['credit_check', 'com.acme.billing']]);
+
+  function HeldHarness({
+    onPatch,
+    heldRules = HELD,
+  }: {
+    onPatch: (p: Record<string, unknown>) => void;
+    heldRules?: ReadonlyMap<string, string | undefined>;
+  }) {
     const [d, setD] = React.useState<Record<string, unknown>>(customer);
     return (
       <ObjectValidationsPanel
@@ -295,6 +306,7 @@ describe('an installed object: a customer copy under a package rule’s name is 
           setD((prev) => ({ ...prev, ...p }));
         }}
         packageRules={[packageRule]}
+        heldRules={heldRules}
       />
     );
   }
@@ -306,7 +318,10 @@ describe('an installed object: a customer copy under a package rule’s name is 
     expect(fromPackage[0].closest('button')).toHaveTextContent('Package says no');
     const held = screen.getAllByTestId('rule-held-by-package');
     expect(held).toHaveLength(1);
-    expect(held[0]).toHaveTextContent('credit_check');
+    // It says the rule does not run, and why: the package whose rule runs in its place.
+    expect(held[0]).toHaveTextContent(
+      tFormat('engine.studio.rules.heldDoesNotRun', 'en', { name: 'credit_check', package: 'com.acme.billing' }),
+    );
     expect(held[0].closest('button')).toHaveTextContent('Mine now');
     // CONTROL: the customer's free rule carries neither mark.
     const free = screen.getByText('no_negative__c').closest('button')!;
@@ -321,7 +336,9 @@ describe('an installed object: a customer copy under a package rule’s name is 
     fireEvent.click(screen.getByTestId('rule-held-by-package').closest('button')!);
     expect(screen.getByDisplayValue('Mine now')).toBeEnabled();
     expect(screen.queryByDisplayValue('Package says no')).toBeNull();
-    expect(screen.getByTestId('rule-held-copy')).toHaveTextContent('credit_check');
+    expect(screen.getByTestId('rule-held-copy')).toHaveTextContent(
+      tFormat('engine.studio.rules.heldDoesNotRun', 'en', { name: 'credit_check', package: 'com.acme.billing' }),
+    );
     fireEvent.click(screen.getByTestId('rule-from-package').closest('button')!);
     expect(screen.getByDisplayValue('Package says no')).toBeDisabled();
   });
@@ -344,6 +361,51 @@ describe('an installed object: a customer copy under a package rule’s name is 
     fireEvent.change(screen.getByDisplayValue('credit_check__c'), { target: { value: 'credit_check' } });
     expect(screen.getByTestId('rule-name-taken')).toHaveTextContent('credit_check');
     expect(onPatch.mock.calls.length).toBe(calls);
+  });
+});
+
+describe('the held mark is the server’s word, never the panel’s guess from names (objectstack#39738)', () => {
+  const packageRule = { type: 'script', name: 'credit_check', message: 'Package says no', condition: 'record.amount > 100' };
+  const copy = { ...packageRule, message: 'Mine now' };
+  const freeRule = { type: 'script', name: 'no_negative__c', message: '金额不能为负', condition: 'record.amount < 0' };
+
+  it('a held copy whose holder the server does not name still says it does not run', () => {
+    render(
+      <ObjectValidationsPanel
+        draft={{ fields: draft.fields, validations: [copy] }}
+        onPatch={() => {}}
+        packageRules={[packageRule]}
+        heldRules={new Map([['credit_check', undefined]])}
+      />,
+    );
+    expect(screen.getByTestId('rule-held-by-package')).toHaveTextContent(
+      tFormat('engine.studio.rules.heldDoesNotRunUnnamed', 'en', { name: 'credit_check' }),
+    );
+  });
+
+  it('a customer rule the server holds is marked even when no package rule of its name is listed', () => {
+    render(
+      <ObjectValidationsPanel
+        draft={{ fields: draft.fields, validations: [freeRule] }}
+        onPatch={() => {}}
+        packageRules={[]}
+        heldRules={new Map([['no_negative__c', 'com.partner.ext']])}
+      />,
+    );
+    expect(screen.getByTestId('rule-held-by-package')).toHaveTextContent('com.partner.ext');
+  });
+
+  it('a copy not yet published under a package rule’s name is refused, not marked as held: the server holds nothing unserved', () => {
+    render(
+      <ObjectValidationsPanel
+        draft={{ fields: draft.fields, validations: [copy] }}
+        onPatch={() => {}}
+        packageRules={[packageRule]}
+        heldRules={new Map()}
+      />,
+    );
+    expect(screen.queryByTestId('rule-held-by-package')).toBeNull();
+    expect(screen.getByTestId('rule-name-taken-by-package')).toHaveTextContent('credit_check');
   });
 });
 

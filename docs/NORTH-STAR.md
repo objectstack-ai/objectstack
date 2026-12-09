@@ -142,7 +142,9 @@ Area boundaries, one `area:*` per card:
    - **Impeded**: there is a workaround (same role, same entry point, named by the error or the documentation); a feature that is not core cannot be done; an error that cannot be understood.
    - **Cosmetic**: looks wrong, wording, consistency, small experience.
 
-   Severity is crossed with how often the broken thing is hit (reach). A UX problem is graded by the UX rule below, and the Cosmetic row is that rule written out, so no UX problem is p3:
+   **The edge pre-test comes before the table and the UX rule**: a finding that is reached only by coincidence or invalid input, where a retry or an obvious workaround succeeds, no stored value is wrong or duplicated, and there is no security effect, is not a card: it is fixed in the PR that found it, or closed at first touch with a reopen line.
+
+   Severity is crossed with how often the broken thing is hit (reach). A UX problem met in ordinary use of a supported surface is graded by the UX rule below, and the Cosmetic row is that rule written out, so no such UX problem is p3; an edge that passes the pre-test never reaches this table:
 
    | Severity | End users, daily | Builders, often (on the build, install and upgrade path) | Administrators, often | Rare configuration or developers only |
    |:--|:--|:--|:--|:--|
@@ -160,7 +162,7 @@ Area boundaries, one `area:*` per card:
    | An administrator or the host developer | p2 (still p1 when escalating to platform administrator or crossing tenants) | p3 |
 
    Also:
-   - The UX rule, for `area:ux` and for an experience problem in any other area: a UX problem on a core feature that every user hits every time is p1; every other UX problem is p2. UX has no p3.
+   - The UX rule, for `area:ux` and for an experience problem in any other area, covers a problem met in ordinary use of a supported surface: a UX problem on a core feature that every user hits every time is p1; every other UX problem is p2. UX has no p3 in ordinary use; an edge that passes the pre-test never reaches this rule.
    - A wrong sentence in a shipped skill or document is a Bug, with the reach "builders, often", because AI copies it into what it writes.
    - "Someone is waiting" raises no grade on its own. A card that an open card names in a `Blocked-by:` line takes the highest grade among its own and the open cards it blocks, in this repository or another, a Feature included; a grade the maintainer set by hand is not moved, and the daily scan reports it to him instead. The blocking relation is read from those `Blocked-by:` lines by script, and no label is typed for it.
    - A p3 with no effect on users or on evaluation (review nits, internal comments, wording) is closed at first touch and never queued.

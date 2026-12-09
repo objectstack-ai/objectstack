@@ -293,10 +293,12 @@ serves fresh text without a restart.
 and any server a host installs `registerSkillPrompts` on, offers a skill on
 `prompts/list` and `prompts/get` only when that server lists every tool the
 skill binds (`SkillSchema.tools`), read from the server's own tool registry when
-the prompt request is answered: a plain name by a tool of that name, a trailing
-wildcard by any listed tool it matches, and an action tool entry (`action_<object>__<action>`,
-`action_<action>` or `action_*`) also by `run_action`. A skill that binds no tool is offered as
-before, and `prompts/get` answers a withheld skill as it answers an unknown
+the prompt request is answered: a plain name by a tool of that name, and any
+entry that starts with `action_` (an app skill's `action_<object>__<action>` or
+`action_<action>`) also by `run_action`. A trailing wildcard is a platform-skill
+pattern (`os validate` refuses one in an app skill): where a skill carries one,
+it is served by any listed tool it matches. A skill that binds no tool is offered
+as before, and `prompts/get` answers a withheld skill as it answers an unknown
 prompt name.
 
 ## Extending the server from a host

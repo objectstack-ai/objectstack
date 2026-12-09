@@ -162,6 +162,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a query sent to a deployment\'s metadata list door, never stored in a stack',
   },
+  '19:meta-list-object-filter-read-on-own-key-types': {
+    class: 'deployment',
+    why: 'a query sent to a deployment\'s metadata list door, never stored in a stack',
+  },
   '19:non-pair-custom-arrangement-refused': {
     class: 'deployment',
     why: 'a `.custom` package\'s extension at the save, publish and install doors; `os validate` does not judge it',
