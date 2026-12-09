@@ -8,9 +8,7 @@
 // Each `body` is Markdown in one shape, readable section by section: the
 // title as a `#` heading, then 3 to 6 `##` sections, each with its own text
 // and under 800 characters with its heading; the reference article carries a
-// table followed by a one-line note. `test/help-articles-38372.test.ts` holds
-// every article to that shape, and the blank template in create-objectstack
-// carries the same seed (its parity test compares the two).
+// table followed by a one-line note. Write new articles the same way.
 
 import { defineSeed } from '@objectstack/spec/data';
 import { Article } from '../objects/article.object.js';

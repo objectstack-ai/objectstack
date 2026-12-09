@@ -11,11 +11,11 @@ npm create objectstack@latest my-app
 ## Usage
 
 ```bash
-# Create a project in a new directory (blank template)
+# Create a project in a new directory (asks: Starter app or blank, and languages)
 npx create-objectstack my-app
 
-# Use a specific template
-npx create-objectstack my-app --template todo
+# Name the template and the languages, and nothing is asked
+npx create-objectstack my-app --template blank --locale zh-Hans,en
 
 # Scaffold in the current directory
 npx create-objectstack
@@ -28,10 +28,20 @@ npx create-objectstack my-app --skip-install
 
 | Template | Source | Description |
 | --- | --- | --- |
-| `blank` *(default)* | bundled (offline) | Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend |
+| `starter` *(default, recommended)* | bundled (offline) | Companies, contacts and help articles, with tasks and notes from the platform in the menu — ready to extend |
+| `blank` | bundled (offline) | An empty app, with tasks and notes from the platform in the menu |
 
-`blank` is bundled inside the npm package, so scaffolding never needs network
-access.
+Without `--template`, a terminal run asks which one to start from; a
+non-interactive run (a script, CI, a pipe) gets `starter`. Both are bundled
+inside the npm package, so scaffolding never needs network access. The
+Starter's app is the platform's Starter app (`examples/app-starter` in the
+ObjectStack repository), copied in at build time: a project scaffolded today
+and an environment that installed the Starter hold the same companies,
+contacts and help articles.
+
+> **`-t blank` changed meaning in this release.** It used to scaffold the
+> companies, contacts and help articles; it now scaffolds an empty app. A
+> script that wants the old project passes `-t starter`, or names no template.
 
 The remote content templates (`todo`, `compliance`, `content`, `contracts`,
 `procurement`) have been **retired** — they were delisted from the ObjectStack
@@ -43,7 +53,7 @@ you so rather than failing as an unknown template.
 | Option | Description |
 | --- | --- |
 | `[name]` | Project name (defaults to current directory name) |
-| `-t, --template <name>` | Project template (default: `blank`) |
+| `-t, --template <name>` | `starter` or `blank`. Without it a terminal run asks; a non-interactive run gets `starter` |
 | `--locale <tags>` | Languages to generate, comma-separated (`zh-Hans,en`); the first is the project's default. `all` generates every language the template ships. Without it a terminal run asks, suggesting your system language; a non-interactive run (a script, CI, a pipe) generates every language |
 | `--skip-install` | Skip dependency installation |
 | `--skip-skills` | Skip installing the ObjectStack AI skills bundle |
@@ -57,7 +67,9 @@ you so rather than failing as an unknown template.
    `objectstack.config.ts` manifest literals, and the README title. A
    **namespace** is derived from the project name (`my-app` → `my_app`) and
    every name in the template is re-prefixed to match, the references to
-   them included (`blank_company` → `my_app_company`).
+   them included (`blank_app` → `my_app_app`). The Starter is the blank
+   template with the Starter app's `src/` laid over it, its names moved onto
+   the project's the same way.
    Then only the chosen languages are kept: the other translation files are
    deleted, and `i18n.supportedLocales` / `i18n.defaultLocale` in
    `objectstack.config.ts` and the README's "Languages" section name the
@@ -79,7 +91,7 @@ you so rather than failing as an unknown template.
 4. Writes `AGENTS.md` and `.github/copilot-instructions.md` with the project
    conventions — unless the template ships its own.
 
-## What Gets Generated (blank)
+## What Gets Generated (starter)
 
 ```
 my-app/
@@ -98,17 +110,22 @@ my-app/
     │   └── article.object.ts
     ├── views/                   # a grid and a board for companies and
     │                            # contacts, a grid for articles
-    ├── data/                    # the seed: sample help articles
-    ├── apps/main.app.ts         # the menu: companies, contacts, articles,
-    │                            # and the platform's tasks and notes
+    ├── data/                    # sample companies, contacts and articles
+    ├── datasets/, dashboards/   # company and contact counts, the Overview
+    ├── apps/starter.app.ts      # the menu: companies, contacts, articles,
+    │                            # the platform's tasks and notes, the Overview
+    ├── knowledge/               # the help articles, searchable by meaning
+    ├── security/                # the member and staff permission sets
+    ├── translations/            # one file per chosen language
     ├── actions/index.ts         # an empty barrel for each directory
     ├── flows/index.ts           # `objectstack generate` writes into,
-    ├── dashboards/index.ts      # already wired into objectstack.config.ts
-    ├── skills/index.ts
-    ├── picklists/index.ts
-    ├── security/index.ts        # permission sets
-    └── datasets/index.ts        # analytics datasets
+    ├── skills/index.ts          # already wired into objectstack.config.ts
+    └── picklists/index.ts
 ```
+
+The `blank` template writes the same shell with every `src/` directory an
+empty barrel, except `apps/main.app.ts` (a menu with the platform's tasks and
+notes) and `translations/`.
 
 Next steps inside the project:
 
