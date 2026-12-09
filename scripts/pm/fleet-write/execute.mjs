@@ -2725,7 +2725,7 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
       // The Version Packages runs approval (header): `version-pr-runs.mjs`'s fences on the pull and each run, one POST
       // per fenced run and the read-back — one action, on this file's paced transport.
       if (req.versionPrRuns) {
-        const out = await versionPrRunsAction(req, { payload, call: (path, opts) => rest(api, path, opts, t), ...vr });
+        const out = await versionPrRunsAction(req, { payload, get: (path) => rest(api, path, {}, t), post: (path) => rest(api, path, { method: req.verb }, t), ...vr });
         rows.push({ action: i + 1, op: action.op, call: out.call, status: out.status, result: out.ok ? scrub(out.result, [token]) : `FAILED: ${scrub(out.why, [token])}` });
         if (!out.ok) {
           stoppedAt = { action: i + 1, op: action.op, why: scrub(out.why, [token]) };

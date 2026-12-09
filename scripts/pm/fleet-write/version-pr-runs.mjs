@@ -290,13 +290,14 @@ export function versionPrRunsLandedText(v, pre, pull) {
 
 /**
  * The executor's whole action (header): the judgement, one bodiless POST per fenced run, and the read-back.
- * `call(path, { method })` is the executor's paced transport; `sleep` / `now` its clock. Returns
- * `{ ok, call, status, result?, why? }`; never throws on a status.
+ * `get(path)` and `post(path)` are the executor's transport — its GET, and its bodiless POST paced behind the
+ * shared write gate (`write-pace.mjs`'s roster names the executor, so ⛔ this module spells no write verb of its
+ * own); `sleep` / `now` its clock. Returns `{ ok, call, status, result?, why? }`; never throws on a status.
  */
-export async function versionPrRunsAction(req, { payload, call, sleep, now, windowMs = VERSION_PR_RUNS_WINDOW_MS, pollMs = VERSION_PR_RUNS_POLL_MS }) {
+export async function versionPrRunsAction(req, { payload, get, post, sleep, now, windowMs = VERSION_PR_RUNS_WINDOW_MS, pollMs = VERSION_PR_RUNS_POLL_MS }) {
   const { pull } = req.versionPrRuns;
   const label = `${req.verb} ${req.path}`;
-  const pre = await versionPrRunsPreflight({ repo: payload.repo, pull, read: (path) => call(path, {}) });
+  const pre = await versionPrRunsPreflight({ repo: payload.repo, pull, read: get });
   if (pre.verdict !== 'pass') return { ok: false, call: label, status: 'not sent', why: `REFUSED at the relay's fence on pull #${pull}, nothing sent — ${pre.why}` };
   const legs = pre.plan.approve.map((run) => ({ run, path: versionPrRunsApprovePath(req.path, run.id) }));
   const unfilled = legs.filter((l) => l.path === null);
@@ -304,7 +305,7 @@ export async function versionPrRunsAction(req, { payload, call, sleep, now, wind
   const approved = [];
   let status = null;
   for (const { run, path } of legs) {
-    const r = await call(path, { method: 'POST' });
+    const r = await post(path);
     if (!(r.status >= 200 && r.status < 300)) {
       const before = approved.length ? ` (${approved.map(runLabel).join(', ')})` : '';
       return { ok: false, call: `POST ${path}`, status: r.status, why: `HTTP ${r.status}${r.detail ? ` — ${r.detail}` : ''} on ${runLabel(run)}; ${approved.length} of ${legs.length} run(s) approved before this answer${before} — ⛔ do not re-send blind: read the pull's runs first` };
@@ -315,7 +316,7 @@ export async function versionPrRunsAction(req, { payload, call, sleep, now, wind
   const started = now();
   for (;;) {
     const reads = [];
-    for (const run of approved) reads.push({ run, answer: await call(versionPrRunPath(payload.repo, run.id), {}) });
+    for (const run of approved) reads.push({ run, answer: await get(versionPrRunPath(payload.repo, run.id)) });
     const v = versionPrRunsReadBack(reads);
     if (v.ok) return { ok: true, call: label, status, result: versionPrRunsLandedText(v, pre, pull) };
     if (now() - started >= windowMs) {
