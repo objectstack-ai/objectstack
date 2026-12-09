@@ -54,6 +54,8 @@ const OBJECTS = [CASE, INVOICE, SYS_USER];
 const STANDALONE = [
     { ...scriptAction('crm_case', 'tag_case'), _packageId: PAIR },
     { ...scriptAction('sys_user', 'nudge_user'), _packageId: BASE },
+    // [n4] The pair's own `type: 'flow'` action that starts the base app's flow.
+    { name: 'pair_followup', label: 'Pair follow up', objectName: 'crm_case', type: 'flow', target: 'crm_followup', _packageId: PAIR },
 ];
 const FLOWS = [
     { name: 'crm_followup', type: 'api', _packageId: BASE },
@@ -84,6 +86,16 @@ const TOOLS: ToolRow[] = [
     { pkg: PAIR, record: tool('pair_flow_c', { type: 'flow', name: 'pair_flow' }) },
     { pkg: PAIR, record: tool('locked_flow_c', { type: 'flow', name: 'locked_flow' }) },
     { pkg: PAIR, record: tool('sys_flow_c', { type: 'flow', name: 'sys_flow' }) },
+    // ["Policy fields"] `effect` and the record's own `requiresConfirmation`.
+    { pkg: PAIR, record: tool('pair_flow_read_c', { type: 'flow', name: 'pair_flow' }, { effect: 'read' }) },
+    { pkg: PAIR, record: tool('pair_flow_write_c', { type: 'flow', name: 'pair_flow' }, { effect: 'write' }) },
+    { pkg: PAIR, record: tool('pair_flow_read_confirmed_c', { type: 'flow', name: 'pair_flow' }, { effect: 'read', requiresConfirmation: true }) },
+    { pkg: PAIR, record: tool('pair_flow_unreadable_effect_c', { type: 'flow', name: 'pair_flow' }, { effect: 'readonly' }) },
+    { pkg: PAIR, record: tool('followup_read_c', { type: 'flow', name: 'crm_followup' }, { effect: 'read' }) },
+    { pkg: PAIR, record: tool('tag_confirmed_c', { type: 'action', objectName: 'crm_case', name: 'tag_case' }, { requiresConfirmation: true }) },
+    { pkg: PAIR, record: tool('reopen_confirmed_c', { type: 'action', objectName: 'crm_case', name: 'reopen_case' }, { requiresConfirmation: true }) },
+    { pkg: PAIR, record: tool('pair_followup_c', { type: 'action', objectName: 'crm_case', name: 'pair_followup' }) },
+    { pkg: BASE, record: tool('close_confirmed', { type: 'action', objectName: 'crm_case', name: 'close_case' }, { requiresConfirmation: true }) },
     { pkg: OTHER, record: tool('close_from_billing', { type: 'action', objectName: 'crm_case', name: 'close_case' }) },
     { pkg: PLATFORM, record: tool('platform_tool', { type: 'action', objectName: 'sys_user', name: 'deactivate' }) },
     { pkg: PLATFORM_PAIR, record: tool('sys_flow_pc', { type: 'flow', name: 'sys_flow' }) },
@@ -451,6 +463,101 @@ describe('a flow-bound record: a write until `effect` says otherwise, started th
         expect(res.status).toBe(403);
         expect(res.body.error.code).toBe('PERMISSION_DENIED');
         expect(h.execute).not.toHaveBeenCalled();
+    });
+});
+
+describe('"Policy fields": a flow-bound `effect: \'read\'` skips the effect confirmation only on a flow of the record\'s own package', () => {
+    it('a record on its own package\'s flow declared `read` runs without a confirmation', async () => {
+        const h = harness();
+        const res = await h.call('pair_flow_read_c', PAIR);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(h.execute).toHaveBeenCalledTimes(1);
+        expect(h.execute.mock.calls[0][0]).toBe('pair_flow');
+    });
+
+    it('…and an AI service account may use it: no confirmation is asked, so none is confirmed for itself', async () => {
+        const h = harness();
+        const res = await h.call('pair_flow_read_c', PAIR, { executionContext: ACCOUNT as any });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(h.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('`effect: \'write\'`, and a stored `effect` that is neither value, read as `write`: refused without a confirmation', async () => {
+        for (const name of ['pair_flow_write_c', 'pair_flow_unreadable_effect_c']) {
+            const h = harness();
+            const res = await h.call(name, PAIR);
+            expect(res.status, name).toBe(428);
+            expect(res.body.error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+            expect(res.body.error.details).toMatchObject({ actionName: name, confirmationMember: 'confirm' });
+            expect(h.execute).not.toHaveBeenCalled();
+        }
+    });
+
+    it('the record\'s own `requiresConfirmation: true` confirms a `read` flow call; an account cannot use it', async () => {
+        const h = harness();
+        const refused = await h.call('pair_flow_read_confirmed_c', PAIR);
+        expect(refused.status).toBe(428);
+        expect(refused.body.error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+        expect(refused.body.error.message).toContain('requiresConfirmation');
+        const account = await h.call('pair_flow_read_confirmed_c', PAIR, { executionContext: ACCOUNT as any, confirm: true });
+        expect(account.status).toBe(428);
+        expect(account.body.error.details.reason).toBe('service_account');
+        expect(h.execute).not.toHaveBeenCalled();
+        expect((await h.call('pair_flow_read_confirmed_c', PAIR, { confirm: true })).status).toBe(200);
+        expect(h.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('G-b: a pair record on the base app\'s flow is customer-opened, so `read` skips nothing', async () => {
+        const h = harness();
+        const res = await h.call('followup_read_c', PAIR);
+        expect(res.status).toBe(428);
+        expect(res.body.error.message).toContain('base app');
+        const account = await h.call('followup_read_c', PAIR, { executionContext: ACCOUNT as any, confirm: true });
+        expect(account.status).toBe(428);
+        expect(h.execute).not.toHaveBeenCalled();
+    });
+});
+
+describe('"Policy fields": the record\'s own `requiresConfirmation: true` always confirms an action-bound call', () => {
+    it('on an action that declares no confirmation, in the record\'s own package: refused, then run once confirmed', async () => {
+        const h = harness();
+        const refused = await h.call('close_confirmed', BASE, { arguments: { reason: 'x' } });
+        expect(refused.status).toBe(428);
+        expect(refused.body.error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+        expect(refused.body.error.details).toMatchObject({ actionName: 'close_case', objectName: 'crm_case', confirmationMember: 'confirm' });
+        expect(ran(h)).toBe(0);
+        expect((await h.call('close_confirmed', BASE, { arguments: { reason: 'x' }, confirm: true })).status).toBe(200);
+        expect(ran(h)).toBe(1);
+    });
+
+    it('a pair record on the pair\'s own action: tightened the same way; an AI service account cannot use it', async () => {
+        const h = harness();
+        expect((await h.call('tag_confirmed_c', PAIR)).status).toBe(428);
+        const account = await h.call('tag_confirmed_c', PAIR, { executionContext: ACCOUNT as any, confirm: true });
+        expect(account.status).toBe(428);
+        expect(account.body.error.details.reason).toBe('service_account');
+        expect(ran(h)).toBe(0);
+        expect((await h.call('tag_confirmed_c', PAIR, { confirm: true })).status).toBe(200);
+    });
+
+    it('G-b: on a target the base app exposed, the inherited confirmation is only tightened by the record', async () => {
+        const h = harness();
+        // Without the key the same target asks nothing (the G-b case above); with it, every call is confirmed.
+        expect((await h.call('reopen_confirmed_c', PAIR)).status).toBe(428);
+        expect(ran(h)).toBe(0);
+        expect((await h.call('reopen_confirmed_c', PAIR, { confirm: true })).status).toBe(200);
+    });
+});
+
+describe('design note n4: the door judges the binding\'s own target, and does not follow a flow action to the flow it starts', () => {
+    it('a pair record on the pair\'s own `type: \'flow\'` action that starts a base flow is confirmed by that action\'s rules only', async () => {
+        const h = harness();
+        // The action declares no `ai.requiresConfirmation` and is the pair's own, so it is
+        // not customer-opened (G-b judges the binding's target) and nothing is asked here,
+        // while a record bound to the same base flow directly is always confirmed.
+        const res = await h.call('pair_followup_c', PAIR);
+        expect(res.body?.error?.code).not.toBe('ACTION_CONFIRMATION_REQUIRED');
+        expect((await h.call('followup_read_c', PAIR)).status).toBe(428);
     });
 });
 
