@@ -245,4 +245,12 @@ describe('[#40473] a field:FIELD entry places a long-text field\'s tab, not a ch
     });
     expect(rules(stackOf(parent))).toEqual([[RELATED_LIST_REF_UNKNOWN, 'objects[0].relatedLists[2]']]);
   });
+
+  it('is no unknown child on a whole collection either, where a name the stack does not hold is judged (control: the child beside it is)', () => {
+    const parent = lead({
+      fields: { name: { type: 'text', label: 'Name' }, body: { type: 'markdown', label: 'Body' } },
+      relatedLists: ['field:body', 'rlo_missing'],
+    });
+    expect(rules(stackOf(parent), true)).toEqual([[RELATED_LIST_REF_UNKNOWN, 'objects[0].relatedLists[1]']]);
+  });
 });
