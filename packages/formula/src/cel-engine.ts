@@ -1061,8 +1061,9 @@ const EQUALITY_OPS: ReadonlySet<string> = new Set(['==', '!=']);
  * {@link firstTypeMismatch}): a mismatch it finds stands that check down, so
  * dropping one would refuse a value that registers today. Each operand's
  * type is read off `env` (the date-text typing the caller confirmed against)
- * by checking that operand on its own. [#38959] An operand that reads a variable an enclosing macro binds
- * (`all`, `exists`, `exists_one`, `map`, `filter`) proves nothing on its own
+ * by checking that operand on its own. [#38959] An operand that reads a
+ * variable an enclosing macro binds (`all`, `exists`, `exists_one`, `map`,
+ * `filter`) proves nothing on its own
  * — in a flattened condition it checks as `dyn`, in record scope not at all —
  * so the variable is read as what it ranges over: an element of the macro's
  * receiver, `receiver[0]`, checked in the same env. `[due_date,
@@ -1087,6 +1088,15 @@ const EQUALITY_OPS: ReadonlySet<string> = new Set(['==', '!=']);
  * equality ahead of an ordering is the one reported there
  * (`record.due_date == record.title && record.due_date < record.notes` names
  * `==`); without it no equality is kept, so only orderings are reported.
+ *
+ * [#40520] `counterparts` says which undeclared counterparts are judged. A
+ * NUMBER is no text: a date field's text ordered against one (`record.due_date
+ * > 5`) faults on every row ({@link isDateNumberOrdering}), it is not a text
+ * comparison the run answers. `'text'` keeps every undeclared counterpart but
+ * a number, and `'number'` keeps a number alone, so a caller that serves the
+ * date-number ordering (`options.dateOrdering` of {@link firstTypeMismatch})
+ * asks for each on its own. `'any'` (the default) keeps both, as before, for
+ * the callers that do not serve it (record scope, the flow value envelope).
  */
 function comparesDateTextAgainstUndeclared(
   source: string,
@@ -1094,6 +1104,7 @@ function comparesDateTextAgainstUndeclared(
   macroElements = true,
   scope: 'record' | 'flattened' = 'record',
   keepEqualities = false,
+  counterparts: 'any' | 'text' | 'number' = 'any',
 ): KeptDateTextComparison | null {
   let ast: unknown;
   try {
@@ -1192,20 +1203,28 @@ function comparesDateTextAgainstUndeclared(
       const [ta, tb] = [typeOf(a), typeOf(b)];
       // A macro variable whose element does not check proves nothing: keep the verdict.
       if ((sa.read && ta === undefined) || (sb.read && tb === undefined)) {
+        if (counterparts === 'number') return;
         keep({ operator: v.op, operands: `${spelled(ta)} ${v.op} ${spelled(tb)}` });
         return;
       }
       const dateFirst = ta === DATE_TEXT_CEL_TYPE && !declared(b, tb);
-      if (dateFirst || (tb === DATE_TEXT_CEL_TYPE && !declared(a, ta))) {
+      const otherSide = dateFirst ? tb : ta;
+      // [#40520] A number counterpart is judged only where `counterparts` asks for it.
+      const counted = counterparts === 'any'
+        || (counterparts === 'number') === (otherSide !== undefined && NUMERIC_CEL_TYPES.has(otherSide));
+      if (counted && (dateFirst || (tb === DATE_TEXT_CEL_TYPE && !declared(a, ta)))) {
         const [other, otherType] = dateFirst ? [b, tb] : [a, ta];
         // The counterpart is named only where it is a text field read; a
         // computed text (`isoDate(today())`, `upper(…)`) or a macro's element
         // is no reference to parse.
         const read = otherType === 'string' ? typedFieldRef(other, scope) : null;
+        // [#40520] Against a number, the date side is what the verdict names.
+        const subject = counterparts === 'number' ? typedFieldRef(dateFirst ? a : b, scope) : null;
         keep({
           operator: v.op,
           operands: `${spelled(ta)} ${v.op} ${spelled(tb)}`,
           ...(read ? { counterpart: read.written } : {}),
+          ...(subject ? { subject: subject.written } : {}),
         });
         return;
       }
@@ -1237,6 +1256,12 @@ interface KeptDateTextComparison {
   readonly operator?: string;
   readonly operands?: string;
   readonly counterpart?: string;
+  /**
+   * [#40520] With `counterparts: 'number'`, the date field read ordered
+   * against the number, as its member spelling (`record.due_date`, bare
+   * `due_date`), where the date side is one.
+   */
+  readonly subject?: string;
 }
 
 /**
@@ -1662,6 +1687,8 @@ function typeMismatchIn(
    */
   let keptOrdering = false;
   let kept: KeptDateTextComparison | null = null;
+  /** [#40520] The date field read a date-number ordering found there orders, as written, or `null`. */
+  let numberSubject: string | null = null;
   const confirmAgainstDateText = (
     m: RegExpExecArray,
     recordRoots?: Readonly<Record<string, FieldCelType>>,
@@ -1669,12 +1696,38 @@ function typeMismatchIn(
   ): RegExpExecArray | null => {
     keptOrdering = false;
     kept = null;
+    numberSubject = null;
     if (!DATE_CEL_TYPES.has(m[1]) && !DATE_CEL_TYPES.has(m[3])) return m;
     const dateTextEnv = buildTypedEnv(bareTypes, scope, 'date-text', recordRoots, throughEquality);
     const r = unsoundOverload(dateTextEnv);
     if (r && textOrBool(r)) return r[1] === DATE_TEXT_CEL_TYPE || r[3] === DATE_TEXT_CEL_TYPE ? m : r;
+    const macroElements = options.macroElements ?? true;
+    if (options.dateOrdering) {
+      // [#40520] What the date text leaves standing may be a date ordered
+      // against a number (`record.due_date < '2026-01-01' && record.due_date >
+      // 5`): it faults on every row, so it is that verdict, spelled as the
+      // Timestamp typing spells it alone, never the #32595 text ordering. A
+      // macro variable over the field (`[record.due_date].exists(d, d > 5)`)
+      // checks as `dyn` here, so the walk finds that one.
+      const asTimestamp = (t: string): string => (t === DATE_TEXT_CEL_TYPE ? 'google.protobuf.Timestamp' : t);
+      const ordering = (operands: string | undefined): RegExpExecArray | null => {
+        const n = operands ? UNSOUND_OVERLOAD_RE.exec(`no such overload: ${operands}`) : null;
+        return n && isDateNumberOrdering(n) ? n : null;
+      };
+      const walked = comparesDateTextAgainstUndeclared(
+        source, dateTextEnv, macroElements, scope, !throughEquality, 'number',
+      );
+      const found = ordering(walked?.operands)
+        ?? (r ? ordering(`${asTimestamp(r[1])} ${r[2]} ${asTimestamp(r[3])}`) : null);
+      if (found) {
+        numberSubject = walked?.subject ?? null;
+        return found;
+      }
+    }
     kept = keepUndeclared
-      ? comparesDateTextAgainstUndeclared(source, dateTextEnv, options.macroElements ?? true, scope, !throughEquality)
+      ? comparesDateTextAgainstUndeclared(
+        source, dateTextEnv, macroElements, scope, !throughEquality, options.dateOrdering ? 'text' : 'any',
+      )
       : null;
     keptOrdering = kept !== null;
     return keptOrdering ? m : null;
@@ -1696,9 +1749,13 @@ function typeMismatchIn(
       }
       // A date/duration ORDERED against a number faults on every row too.
       if (options.dateOrdering && isDateNumberOrdering(m)) {
+        // [#40520] Found past what the date text answers: named by the ordering's own date read.
+        // `as`: set inside `confirmAgainstDateText`, which control-flow narrowing does not see.
+        const found = numberSubject as string | null;
+        const subject = found !== null && !found.includes('.') ? found : null;
         return {
           operator, operands, celType: 'timestamp', category: 'date-ordering',
-          field: offendingField(source, bareTypes, 'timestamp', scope),
+          field: subject ?? offendingField(source, bareTypes, 'timestamp', scope),
         };
       }
       // #1928 — text/boolean field in arithmetic/ordering against a number: warning.
@@ -1757,6 +1814,20 @@ function typeMismatchIn(
       };
     }
     const r = rootTyped && textOrBool(rootTyped) ? confirmAgainstDateText(rootTyped, fieldCelTypes, memberRead) : null;
+    // [#40520] The date text answered what masked it, and left a date ordered
+    // against a number standing: that verdict, named as it is alone.
+    if (options.dateOrdering && r && isDateNumberOrdering(r)) {
+      const [root, field] = (numberSubject as string | null)?.split('.') ?? [];
+      const read = (root === 'record' || root === 'previous') && field
+        ? { root, field } as const
+        : offendingRecordRead(source, fieldCelTypes, 'timestamp', true);
+      return {
+        operator: r[2], operands: `${r[1]} ${r[2]} ${r[3]}`,
+        celType: 'timestamp', category: 'date-ordering',
+        field: read?.field ?? null,
+        ...(read ? { root: read.root } : {}),
+      };
+    }
     const celType = r ? textOrBool(r) : null;
     if (!r || !celType) return null;
     // Either spelling is named, also where a member read opened the pass:
