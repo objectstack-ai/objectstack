@@ -3934,7 +3934,6 @@ const es = {
       renameSourceOnly: 'Los nombres de las pestañas se cambian en el idioma de origen de la app',
       builtinFixed: 'La plataforma muestra esta pestaña al final, con su propio nombre.',
       builtinMoves: 'Una pestaña integrada se puede mover, pero no ocultar ni renombrar.',
-      longTextMoves: 'La pestaña de un campo de texto largo se puede mover, pero no ocultar ni renombrar.',
       sourceBase: 'Paquete original',
       sourcePackage: 'De {{name}}',
       sourceEnvironment: 'Este entorno',

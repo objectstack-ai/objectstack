@@ -3854,7 +3854,6 @@ const ja = {
       renameSourceOnly: 'タブ名はアプリのソース言語でのみ変更できます',
       builtinFixed: 'このタブはプラットフォームが最後に固有の名前で表示します。',
       builtinMoves: '組み込みタブは移動できますが、非表示や名前の変更はできません。',
-      longTextMoves: '長文フィールドのタブは移動できますが、非表示や名前の変更はできません。',
       sourceBase: '元のパッケージ',
       sourcePackage: '{{name}} から',
       sourceEnvironment: 'この環境',

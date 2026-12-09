@@ -4588,7 +4588,6 @@ const en = {
       renameSourceOnly: 'Tab names are changed in the app\'s source language',
       builtinFixed: 'The platform draws this tab last, under its own name.',
       builtinMoves: 'A built-in tab can be moved, not hidden or renamed.',
-      longTextMoves: 'A long-text field\'s tab can be moved, not hidden or renamed.',
       sourceBase: 'Original package',
       sourcePackage: 'From {{name}}',
       sourceEnvironment: 'This environment',

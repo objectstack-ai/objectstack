@@ -3930,7 +3930,6 @@ const fr = {
       renameSourceOnly: 'Les noms d\'onglet se modifient dans la langue source de l\'application',
       builtinFixed: 'La plateforme affiche cet onglet en dernier, sous son propre nom.',
       builtinMoves: 'Un onglet intégré peut être déplacé, mais pas masqué ni renommé.',
-      longTextMoves: 'L\'onglet d\'un champ de texte long peut être déplacé, mais pas masqué ni renommé.',
       sourceBase: 'Package d\'origine',
       sourcePackage: 'De {{name}}',
       sourceEnvironment: 'Cet environnement',

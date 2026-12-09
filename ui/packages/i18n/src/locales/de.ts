@@ -3852,7 +3852,6 @@ const de = {
       renameSourceOnly: 'Tab-Namen werden in der Quellsprache der App geändert',
       builtinFixed: 'Die Plattform zeigt diesen Tab zuletzt und unter eigenem Namen.',
       builtinMoves: 'Ein integrierter Tab kann verschoben, aber nicht ausgeblendet oder umbenannt werden.',
-      longTextMoves: 'Der Tab eines Langtextfelds kann verschoben, aber nicht ausgeblendet oder umbenannt werden.',
       sourceBase: 'Ursprüngliches Paket',
       sourcePackage: 'Aus {{name}}',
       sourceEnvironment: 'Diese Umgebung',

@@ -3929,7 +3929,6 @@ const pt = {
       renameSourceOnly: 'Os nomes das abas são alterados no idioma de origem do app',
       builtinFixed: 'A plataforma exibe esta aba por último, com o próprio nome.',
       builtinMoves: 'Uma aba integrada pode ser movida, mas não ocultada nem renomeada.',
-      longTextMoves: 'A aba de um campo de texto longo pode ser movida, mas não ocultada nem renomeada.',
       sourceBase: 'Pacote original',
       sourcePackage: 'De {{name}}',
       sourceEnvironment: 'Este ambiente',
