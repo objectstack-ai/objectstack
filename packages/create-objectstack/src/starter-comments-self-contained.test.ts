@@ -85,7 +85,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const templateRoot = path.resolve(HERE, 'templates');
 // The Starter ships two more trees: the example package's `src/`, its one
-// source (starter-compose.ts), and the project overlay beside the templates.
+// source (starter-compose.ts), and the project's test and README sections
+// beside the templates.
 const ROOTS: Record<string, string> = {
   '': templateRoot,
   'starter-layer/': path.resolve(HERE, 'starter-layer'),
@@ -214,10 +215,8 @@ const MONOREPO_ONLY: MonorepoOnlyPattern[] = [
  * root `AGENTS.md`, copied into each project's root).
  */
 function projectRootOf(rel: string): string {
-  // The example's `src/` lands in the project's `src/`; the overlay's files
-  // land at the project's root.
+  // The example's `src/` lands in the project's `src/`.
   if (rel.startsWith('starter-app/')) return 'starter-app';
-  if (rel.startsWith('starter-layer/overlay/')) return 'starter-layer/overlay';
   if (rel.startsWith('starter-layer/')) return 'starter-layer';
   const first = rel.split('/')[0];
   return rel.includes('/') && fs.statSync(path.join(templateRoot, first)).isDirectory() ? first : '';

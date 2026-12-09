@@ -14,11 +14,14 @@ import { definePermissionSet } from '@objectstack/spec';
  * What every signed-in member may do: read, add and edit companies, contacts
  * and help articles.
  *
- * `isDefault: true` binds this set to every signed-in member when the app
- * boots, so a colleague the owner invites opens the companies and contacts
- * with no grant of their own. Without it a member holds none of these
- * objects: the menu shows only the platform's Tasks and Notes, and opening a
- * company answers that the object does not exist or is not theirs to see.
+ * `isDefault: true` gives this set to every signed-in member, so a colleague
+ * the owner invites opens the companies and contacts with no grant of their
+ * own. A project made from the Starter binds it when the app boots; an
+ * environment that installs the Starter as a package asks the installer once
+ * (on hosted ObjectOS, the install box that is checked by default) and binds
+ * it then. Without it a member holds none of these objects: the menu shows
+ * only the platform's Tasks and Notes, and opening a company answers that the
+ * object does not exist or is not theirs to see.
  *
  * It grants no delete and no export: a set every member holds may not carry
  * either, and the platform refuses one that does. Deleting is left to the
