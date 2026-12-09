@@ -850,6 +850,61 @@ describe('the override write gate — only the base\'s paired .custom declares a
         });
     }
 
+    // [ADR-0109 amendment A9 G-a] The exposure refusal stays, and names the
+    // customer's one route to AI: the pair's tool record bound to the base's
+    // action. The other two clauses are vendor rules the record does not lift,
+    // so their refusal names no record.
+    it('the exposure refusal points at the pair\'s tool record; the other clauses name none (ADR-0109 A9 G-a)', async () => {
+        const exposing = await thrown(gateProtocol().protocol.saveMetaItem({
+            type: 'action', name: 'crm_action', packageId: PAIR,
+            item: actionBody({ requiredPermissions: ['crm_admin'], ai: { exposed: true, description: 'Closes the account.', requiresConfirmation: true } }),
+        }));
+        expect(shape(exposing)).toEqual(REFUSED);
+        expect(String(exposing.message)).toContain('write a tool record in the paired .custom package');
+        expect(String(exposing.message)).toContain("name: 'crm_action' }");
+        const dropping = await thrown(gateProtocol().protocol.saveMetaItem({
+            type: 'action', name: 'crm_action', packageId: PAIR, item: actionBody({ ai: { requiresConfirmation: true } }),
+        }));
+        expect(shape(dropping)).toEqual(REFUSED);
+        expect(String(dropping.message)).not.toContain('tool record');
+    });
+
+    // [ADR-0109 A9 G-f] A pair's tool record publish says what it opens of the base.
+    const toolBody = (name: string, binding: Record<string, unknown>) => ({
+        name, label: name, description: `Runs ${String(binding.name)}.`, parameters: { type: 'object', properties: {} }, binding,
+    });
+    const openings = (result: any) => (result.advisories ?? []).filter((a: any) => a.rule === 'tool-record-opens-base-target');
+
+    it('a pair\'s tool record on the base\'s unexposed action publishes with a verdict naming what it opens (G-f)', async () => {
+        const result = await gateProtocol().protocol.saveMetaItem({
+            type: 'tool', name: 'close_it', packageId: PAIR, item: toolBody('close_it', { type: 'action', name: 'crm_action' }),
+        });
+        const found = openings(result);
+        expect(found, JSON.stringify(result.advisories)).toHaveLength(1);
+        expect(found[0]).toMatchObject({ severity: 'warning', path: 'binding' });
+        expect(found[0].message).toContain("top-level action 'crm_action'");
+        expect(found[0].message).toContain(`'${BASE}'`);
+    });
+
+    it('a pair\'s tool record on a base flow names it; one bound to nothing the base holds names nothing (G-f)', async () => {
+        const flow = await gateProtocol().protocol.saveMetaItem({
+            type: 'tool', name: 'run_flow', packageId: PAIR, item: toolBody('run_flow', { type: 'flow', name: 'crm_flow' }),
+        });
+        expect(openings(flow), JSON.stringify(flow.advisories)).toHaveLength(1);
+        expect(openings(flow)[0].message).toContain("flow 'crm_flow'");
+        const elsewhere = await gateProtocol().protocol.saveMetaItem({
+            type: 'tool', name: 'run_other', packageId: PAIR, item: toolBody('run_other', { type: 'flow', name: 'pair_only_flow' }),
+        });
+        expect(openings(elsewhere)).toEqual([]);
+    });
+
+    it('the same record written by a package that is not the base\'s pair opens nothing to name (G-f)', async () => {
+        const result = await gateProtocol().protocol.saveMetaItem({
+            type: 'tool', name: 'close_it', packageId: PARTNER, item: toolBody('close_it', { type: 'action', name: 'crm_action' }),
+        });
+        expect(openings(result)).toEqual([]);
+    });
+
     it('publishMetaItem refuses a widening action override draft laid down before the gate (#30065)', async () => {
         const { protocol, stored, seedDraft } = gateProtocol();
         seedDraft('action', 'crm_action', PAIR, actionBody({}));
