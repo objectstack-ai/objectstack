@@ -218,3 +218,82 @@ describe('a state machine judges every write from the stored state, a clear incl
     });
   });
 });
+
+// A machine that declares `initialStates` is entered through them on every
+// write that puts a state onto an empty stored state — an update included —
+// not only on insert. Same rig, its own object.
+const ENTRY_OBJ = 'smss_entry';
+
+const ENTRY_TICKET = {
+  name: ENTRY_OBJ,
+  label: 'Entry ticket',
+  fields: TICKET.fields,
+  validations: [{
+    type: 'state_machine',
+    name: 'smss_entry_flow',
+    message: 'That status change is not allowed.',
+    field: 'status',
+    initialStates: ['open'],
+    transitions: { open: ['closed', 'paused'], paused: ['open', ''], closed: [] },
+  }],
+};
+
+const entryRefusal = (allowed: string): Envelope => ({
+  status: 400, code: 'VALIDATION_FAILED', fields: [{ field: 'status', code: 'invalid_initial_state', constraint: { allowed } }],
+});
+
+describe('the state machine judges the first state written onto an empty stored state as an entry', () => {
+  let engine: ObjectQL;
+  let rows: Map<string, Record<string, any>>;
+
+  beforeEach(() => {
+    const store = makeStoreDriver();
+    rows = store.rows;
+    engine = new ObjectQL();
+    engine.registerDriver(store.driver, true);
+    engine.registerApp({ id: 'smss_entry', name: 'State machine entry', objects: [ENTRY_TICKET] } as any);
+  });
+
+  const seed = (status: string | null) => rows.set('t1', { id: 't1', title: 'stored', status });
+  const write = (door: Door, payload: Record<string, unknown>, context: Record<string, unknown> = ALICE) => {
+    if (door === 'update by id') return engine.update(ENTRY_OBJ, payload, { where: { id: 't1' }, context } as any);
+    return engine.update(ENTRY_OBJ, payload, { where: { id: { $in: ['t1'] } }, multi: true, context } as any);
+  };
+  const stored = () => rows.get('t1')?.status;
+
+  describe.each(DOORS)('%s', (door) => {
+    it('after a clear the machine lists, a state outside initialStates is refused as an entry', async () => {
+      seed('paused');
+      await write(door, { status: null });
+      expect(stored() ?? null).toBeNull();
+      const err = await refusalOf(() => write(door, { status: 'closed' }));
+      expect(err).toBeInstanceOf(ValidationError);
+      expect(envelopeOf(err)).toEqual(entryRefusal('open'));
+      expect(stored() ?? null).toBeNull();
+    });
+
+    it.each([['null', null], ['the empty string', '']] as const)(
+      'a stored state of %s is entered only through initialStates, for an elevated caller too',
+      async (_label, empty) => {
+        seed(empty);
+        expect(envelopeOf(await refusalOf(() => write(door, { status: 'paused' })))).toEqual(entryRefusal('open'));
+        expect(envelopeOf(await refusalOf(() => write(door, { status: 'closed' }, SYSTEM)))).toEqual(entryRefusal('open'));
+        expect(stored()).toBe(empty);
+      },
+    );
+
+    it('control: an initial state written onto an empty stored state lands, and the machine runs on from it', async () => {
+      seed(null);
+      await write(door, { status: 'open' });
+      expect(stored()).toBe('open');
+      await write(door, { status: 'closed' });
+      expect(stored()).toBe('closed');
+    });
+
+    it('control: a write that leaves an empty state alone is not judged', async () => {
+      seed(null);
+      await write(door, { title: 'renamed' });
+      expect(rows.get('t1')).toMatchObject({ title: 'renamed', status: null });
+    });
+  });
+});

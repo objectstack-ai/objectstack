@@ -213,7 +213,7 @@ export const PERSON_APPROVER_TYPES: ReadonlySet<string> = new Set(['manager', 'f
  *   - the tenant arm of {@link ApprovalService.isOverrideActor}, over the
  *     acting caller's resolved envelope;
  *   - the administrators' slate an empty `admin_rescue` request opens on
- *     ({@link ApprovalService.organizationAdministrators}), over each
+ *     (`ApproverHolders.organizationAdministrators`), over each
  *     candidate's grants as `resolveUserAuthzGrants` resolves them in the
  *     request's organization.
  * One predicate, so the people a rescue request is routed to and the people
