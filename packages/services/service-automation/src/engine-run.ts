@@ -19,18 +19,20 @@
  * method's docblock on the engine is its contract. A private member's docblock
  * moved here with its body. The module reads what it does not own through a
  * getter thunk or a forwarding arrow the engine hands its constructor, read at
- * call time: the engine's logger and its user-grants resolver; its flow map
- * and the slot readers (`resolveFlowKey`, `flowCallerPackage`,
- * `flowSlotPackage`, `flowKeyNow`); its enablement gate and the disabled
- * flow's message; the body checksum and the node input check of a flow; the
- * run's context, variables, conditions and terminal messages; the run store,
- * the consumed-suspension journal and the suspension members a pause, a
- * cancel and a late branch call; the dispatch module's run-started note; and
- * the extensions module's node execution and vocabulary warning. Two public
- * engine members the bodies call, `cancelRun` and `listRunsPage`, are reached
- * back through the engine, so an instance spy or a subclass override of
- * either is still the one called, as it was from the facet this module
- * replaces.
+ * call time: its flow map and the slot readers (`resolveFlowKey`,
+ * `flowCallerPackage`, `flowSlotPackage`, `flowKeyNow`); its enablement
+ * gate and the disabled flow's message; the body checksum and the node input
+ * check of a flow; the evaluation module's run context, variables and
+ * terminal messages (#38905 item 6); the engine's condition evaluation; the suspension module's run
+ * store, consumed-suspension journal and the members a pause, a cancel and a
+ * late branch call (#38905 item 5); the dispatch module's run-started note;
+ * and the extensions module's node execution and vocabulary warning. The
+ * engine's logger and its user-grants resolver are read off the collaborators
+ * holder the engine hands it by reference (#38905 item 6). Three public engine
+ * members the bodies call, `cancelRun`, `listRunsPage` and
+ * `evaluateCondition`, are reached back through the engine, so an instance
+ * spy or a subclass override of any of them is still the one called, as it
+ * was from the facet this module replaces.
  *
  * The run cluster moved in one step (#38905 item 4), which retired
  * `engine-run-facet.ts` and its host. The bodies the facet held kept their
@@ -85,8 +87,12 @@ import { isSuspendSignal, isRefusalSignal, InputSchemaViolationError } from './e
 import { type SuspendedRun, type RunRecord, activeMsAtPause, isTerminalRunStatus } from './engine-resume.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
 import type { AutomationEngine } from './engine.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { EnablementModule } from './engine-enablement.js';
 
 /** Running a flow, and the run log of one `AutomationEngine`. */
 export class RunModule {
@@ -130,35 +136,35 @@ export class RunModule {
 
     /**
      * @param options the engine's construction options; `maxLogSize` and `runSummaryLog` are read.
+     * @param collaborators the engine's holder of its logger and user-grants resolver, read at call time.
      * The others are the engine members the bodies read and do not own, each a
      * getter thunk (a field) or a forwarding arrow (a method), read at call time.
      */
     constructor(
         options: Pick<AutomationEngineOptions, 'maxLogSize' | 'runSummaryLog'> | undefined,
-        private readonly readLogger: () => Logger,
+        private readonly collaborators: EngineCollaborators,
         private readonly readFlows: () => AutomationEngine['flows'],
-        private readonly readStore: () => AutomationEngine['store'],
-        private readonly readConsumedSuspensions: () => AutomationEngine['consumedSuspensions'],
-        private readonly readUserGrantsResolver: () => AutomationEngine['userGrantsResolver'],
+        private readonly readStore: () => SuspensionModule['store'],
+        private readonly readConsumedSuspensions: () => SuspensionModule['consumedSuspensions'],
         private readonly engineCancelRun: AutomationEngine['cancelRun'],
         private readonly engineListRunsPage: AutomationEngine['listRunsPage'],
         private readonly resolveFlowKey: AutomationEngine['resolveFlowKey'],
         private readonly flowCallerPackage: AutomationEngine['flowCallerPackage'],
         private readonly flowSlotPackage: AutomationEngine['flowSlotPackage'],
         private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
-        private readonly isFlowEnabled: AutomationEngine['isFlowEnabled'],
-        private readonly describeDisabledFlow: AutomationEngine['describeDisabledFlow'],
+        private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
+        private readonly describeDisabledFlow: EnablementModule['describeDisabledFlow'],
         private readonly flowChecksumOf: AutomationEngine['flowChecksumOf'],
         private readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'],
-        private readonly resolveRunContext: AutomationEngine['resolveRunContext'],
-        private readonly seedRunVariables: AutomationEngine['seedRunVariables'],
+        private readonly resolveRunContext: FlowEvaluation['resolveRunContext'],
+        private readonly seedRunVariables: FlowEvaluation['seedRunVariables'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
-        private readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'],
-        private readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'],
-        private readonly watchLateBranches: AutomationEngine['watchLateBranches'],
-        private readonly resolveSuspensionChainForCancel: AutomationEngine['resolveSuspensionChainForCancel'],
-        private readonly loadSuspendedRunStrict: AutomationEngine['loadSuspendedRunStrict'],
-        private readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'],
+        private readonly renderFlowTerminalMessage: FlowEvaluation['renderFlowTerminalMessage'],
+        private readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'],
+        private readonly watchLateBranches: SuspensionModule['watchLateBranches'],
+        private readonly resolveSuspensionChainForCancel: SuspensionModule['resolveSuspensionChainForCancel'],
+        private readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'],
+        private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
         private readonly noteRunStarted: DispatchModule['noteRunStarted'],
         private readonly executeNode: ExtensionsModule['executeNode'],
         private readonly warnIfNodeTypeVocabularyNeverSealed: ExtensionsModule['warnIfNodeTypeVocabularyNeverSealed'],
@@ -169,10 +175,10 @@ export class RunModule {
 
     // The engine fields the bodies read, each read through its getter thunk at
     // the moment the body reads it, as the bodies read them on the engine.
-    private get logger(): Logger { return this.readLogger(); }
+    private get logger(): Logger { return this.collaborators.logger; }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
-    private get store(): AutomationEngine['store'] { return this.readStore(); }
-    private get consumedSuspensions(): AutomationEngine['consumedSuspensions'] { return this.readConsumedSuspensions(); }
+    private get store(): SuspensionModule['store'] { return this.readStore(); }
+    private get consumedSuspensions(): SuspensionModule['consumedSuspensions'] { return this.readConsumedSuspensions(); }
 
     /** The bound of the in-memory run log: what the dispatch module reads as the missed-run bound when the store declares none. */
     readMaxLogSize(): number {
@@ -182,12 +188,12 @@ export class RunModule {
     /** `AutomationEngine#childFlowStartRefusal`: `./child-flow-start-admission.ts`, whose header is its contract. */
     childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<typeof childFlowStartRefusal> {
         const readFlows = this.readFlows;
-        const readUserGrantsResolver = this.readUserGrantsResolver;
+        const collaborators = this.collaborators;
         const host: ChildFlowStartAdmissionHost = {
             resolveFlowKey: this.resolveFlowKey,
             flowCallerPackage: this.flowCallerPackage,
             get flows() { return readFlows(); },
-            get userGrantsResolver() { return readUserGrantsResolver(); },
+            get userGrantsResolver() { return collaborators.userGrantsResolver; },
         };
         return childFlowStartRefusal.call(host, flowName, context);
     }

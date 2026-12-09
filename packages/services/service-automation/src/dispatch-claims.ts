@@ -20,7 +20,9 @@
  * `warnAdvanceClaimDegraded` to the suspensions, `releaseSuspension` to the
  * extensions; each moves with its owner. [#38905 item 3] `releaseSuspension`
  * is now called by `ExtensionsModule` (./engine-extensions.ts), which owns the
- * executor registry it reads.
+ * executor registry it reads. [#38905 item 5] `warnAdvanceClaimDegraded` is
+ * now called by `SuspensionModule` (./engine-suspension.ts), which owns the
+ * warned-once flag it sets.
  */
 
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
@@ -29,25 +31,27 @@ import type {
     SuspendedRun,
     SuspensionReleaseReason,
 } from './engine.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 
 /**
  * The members the moved bodies read, each typed as the member itself, so a
  * renamed or respelled member is a compile error: an engine member off
- * `AutomationEngine`, and `nodeExecutors` off `ExtensionsModule`, which owns it
- * (#38905 item 3). Each function takes the `Pick` of the members its own body
+ * `AutomationEngine`, `nodeExecutors` off `ExtensionsModule`, which owns it
+ * (#38905 item 3), and the warned-once flag and the paused node's type off
+ * `SuspensionModule` (#38905 item 5). Each function takes the `Pick` of the members its own body
  * reads, and its caller passes exactly those. Methods go as late-bound
  * closures, so a spy or test double set on the instance is still the one
  * called. A field its owner assigns only at its declaration or in its
  * constructor goes by value. The warned-once
  * flag `advanceClaimDegradationWarned` goes through a get/set pair (#25508),
- * because `warnAdvanceClaimDegraded` sets it: the write lands on the engine, as
- * it did through `this`.
+ * because `warnAdvanceClaimDegraded` sets it: the write lands on the
+ * suspension module, as it did through `this`.
  */
 export interface DispatchClaimsHost {
     readonly logger: AutomationEngine['logger'];
-    advanceClaimDegradationWarned: AutomationEngine['advanceClaimDegradationWarned'];
-    readonly resolveSuspendedNodeType: AutomationEngine['resolveSuspendedNodeType'];
+    advanceClaimDegradationWarned: SuspensionModule['advanceClaimDegradationWarned'];
+    readonly resolveSuspendedNodeType: SuspensionModule['resolveSuspendedNodeType'];
     readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
 }
 
@@ -60,7 +64,7 @@ export function nextRunId(): string {
     return `run_${rand}`;
 }
 
-/** The body of {@link AutomationEngine.warnAdvanceClaimDegraded}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#warnAdvanceClaimDegraded`, moved unedited; that method's docblock is its contract. */
 export function warnAdvanceClaimDegraded(this: Pick<DispatchClaimsHost, 'advanceClaimDegradationWarned' | 'logger'>, cause: string): void {
     if (this.advanceClaimDegradationWarned) return;
     this.advanceClaimDegradationWarned = true;

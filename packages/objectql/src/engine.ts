@@ -1123,8 +1123,11 @@ export class ObjectQL implements IObjectQLEngine {
    * [ADR-0150 D4, #31673] With `options.packageId`, the handlers a call naming
    * that package dispatches (`executeAction`'s package-keyed answer), one per
    * key, each with the `coordinate` whose slot holds it, so a reader gating
-   * that call judges the handler it runs. Without it,
-   * the unqualified slot, as before.
+   * that call judges the handler it runs. Without it, every key the
+   * unqualified slot holds, each with the handler a call that names no package
+   * runs for it (`executeAction`'s unqualified answer: a disabled package's
+   * handler held there while an enabled owner remains is reported as that
+   * owner's), so a reader gating such a call judges the handler it runs too.
    */
   listRegisteredActions(options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> {
     // [#29986 codemod] The body moved to `engine-actions.ts` (see `ActionsHost`).

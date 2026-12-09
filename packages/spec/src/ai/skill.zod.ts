@@ -212,8 +212,12 @@ export type SkillTriggerCondition = z.input<typeof SkillTriggerConditionSchema>;
  * [ADR-0160 D8] Whether a skill's `tools` binding binds `get_record_context`:
  * an entry that is the name itself, or a trailing wildcard whose stem the name
  * starts with (`get_record*`, `get_*`) — the matching rule `SkillSchema.tools`
- * documents. The one predicate the parse refusal below and the authoring
- * advisory (`@objectstack/lint`, `ai-skill-context-omitted`) both ask.
+ * documents. The wildcard is a platform-skill pattern: this predicate answers
+ * true for one whoever wrote it, and in an app (package) skill `os validate`
+ * then refuses the entry itself (`ai-skill-tool-wildcard`), so an app skill
+ * binds the tool by name. The one predicate the parse refusal below and the
+ * authoring advisory (`@objectstack/lint`, `ai-skill-context-omitted`) both
+ * ask.
  */
 export function skillBindsRecordContextTool(tools: unknown): boolean {
   if (!Array.isArray(tools)) return false;
@@ -225,8 +229,12 @@ export function skillBindsRecordContextTool(tools: unknown): boolean {
 
 /**
  * [ADR-0160 D8] A skill that declares `context` binds `get_record_context` in
- * `tools`, by name or by a wildcard that matches it; one that does not is
- * refused here, at parse.
+ * `tools`; one that does not is refused here, at parse. The refusal tells the
+ * author to add the tool by name, which is the one spelling every skill may
+ * write. A trailing wildcard that matches the name passes this parse too,
+ * because the platform's own skills are written against the same schema; in
+ * an app (package) skill `os validate` refuses it (`ai-skill-tool-wildcard`),
+ * so the refusal does not offer it.
  *
  * The binding is what every reader of `context` relies on. A runtime that
  * filters tools per skill needs it for the first read and for an `anchor`
@@ -249,7 +257,7 @@ function refuseUnboundRecordContext(
     message:
       `A skill with \`context\` names a context pack, and the model reads that pack only through the `
       + `\`${GET_RECORD_CONTEXT_TOOL_NAME}\` tool, which this skill does not bind. Add `
-      + `"${GET_RECORD_CONTEXT_TOOL_NAME}" to \`tools\` (or a wildcard that matches it), or remove \`context\`.`,
+      + `"${GET_RECORD_CONTEXT_TOOL_NAME}" to \`tools\` by name, or remove \`context\`.`,
   });
 }
 
@@ -516,8 +524,11 @@ export const SkillSchema = lazySchema(() => strictObject({
    * [ADR-0160 D8] The context pack (`ai_context`) this skill works from: the
    * pack's machine name, a bare name.
    *
-   * A skill that declares it binds `get_record_context` in `tools`, by name or
-   * by a wildcard that matches it; one that does not is refused at parse.
+   * A skill that declares it binds `get_record_context` in `tools`, by name in
+   * an app (package) skill; one that does not is refused at parse. A trailing
+   * wildcard that matches the name passes the parse too, as the platform-skill
+   * pattern `tools` documents, and `os validate` refuses it in an app skill
+   * (`ai-skill-tool-wildcard`).
    *
    * It is a reference between items (ADR-0150's addendum of 2026-11-25,
    * reader 2): resolved by ADR-0150 D3 from the skill's own package — its own

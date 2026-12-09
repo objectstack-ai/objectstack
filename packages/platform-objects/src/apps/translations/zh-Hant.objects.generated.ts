@@ -158,7 +158,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "依電子郵件地址邀請他人。對方接受邀請後，即以所選角色加入此組織。",
         successMessage: "已向 {{ result.email }} 傳送邀請",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 傳送邀請",
+          sent: "已為 {{ result.email }} 建立邀請，郵件傳送中；傳送結果可在邀請記錄中查看。",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
         notices: {
@@ -732,7 +732,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "依電子郵件地址邀請他人。對方接受邀請後，即以所選角色加入此組織。",
         successMessage: "已向 {{ result.email }} 傳送邀請",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 傳送邀請",
+          sent: "已為 {{ result.email }} 建立邀請，郵件傳送中；傳送結果可在邀請記錄中查看。",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
         notices: {
@@ -844,7 +844,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "依電子郵件地址邀請他人。對方接受邀請後，即以所選角色加入此組織。",
         successMessage: "已向 {{ result.email }} 傳送邀請",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 傳送邀請",
+          sent: "已為 {{ result.email }} 建立邀請，郵件傳送中；傳送結果可在邀請記錄中查看。",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
         notices: {
@@ -957,6 +957,20 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "團隊",
         help: "接受邀請後可選指派的團隊"
       },
+      delivery_status: {
+        label: "郵件傳送狀態",
+        help: "邀請郵件的傳送情況：在郵件伺服器回覆前為「傳送中」，之後為「已傳送」或「傳送失敗」。傳送失敗時，請重新傳送邀請，或複製邀請連結並透過其他方式分享。",
+        options: {
+          sending: "傳送中",
+          sent: "已傳送",
+          failed: "傳送失敗",
+          not_sent: "未傳送（未設定郵件）"
+        }
+      },
+      delivery_error: {
+        label: "傳送失敗原因",
+        help: "郵件伺服器提供的邀請郵件傳送失敗原因。僅當「郵件傳送狀態」為「傳送失敗」時才有內容。"
+      },
       business_unit_id: {
         label: "指派業務單位",
         help: "受邀者接受邀請後被指派到的業務單位。必須位於邀請發起人的委派子樹內。"
@@ -1002,7 +1016,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "依電子郵件地址邀請他人。對方接受邀請後，即以所選角色加入此組織。",
         successMessage: "已向 {{ result.email }} 傳送邀請",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 傳送邀請",
+          sent: "已為 {{ result.email }} 建立邀請，郵件傳送中；傳送結果可在邀請記錄中查看。",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
         notices: {
@@ -1035,7 +1049,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "要重新發送邀請給 {{ record.email }} 嗎？有效期將重新計算；已過期的邀請會被一份新邀請取代。",
         successMessage: "邀請已重新發送",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 重新發送邀請",
+          sent: "已為 {{ result.email }} 續期邀請，郵件傳送中；傳送結果可在邀請記錄中查看。",
           link_only: "已為 {{ result.email }} 續期邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
         notices: {
@@ -1058,7 +1072,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "直接加入組織",
-        confirmText: "適用於已用該電子郵件（{{ record.email }}）註冊了帳號的人。請先確認註冊這個帳號的就是您邀請的人。確認後，對方依邀請中的角色直接加入本組織，這份邀請標記為已接受。對方的電子郵件仍為未驗證；重新登入後即可進入組織。如果這個電子郵件還沒有註冊帳號，請改用「建立使用者」。",
+        confirmText: "適用於已用該電子郵件（{{ record.email }}）註冊了帳號的人。請先確認註冊這個帳號的就是您邀請的人。確認後，對方依邀請中的角色直接加入本組織，這份邀請標記為已接受。加入後，對方電子郵件的驗證狀態不會改變；重新登入後即可進入組織。如果這個電子郵件還沒有註冊帳號，請改用「建立使用者」。",
         successMessage: "已將 {{ result.email }} 加入組織。對方重新登入後即可進入。"
       },
       accept_invitation: {

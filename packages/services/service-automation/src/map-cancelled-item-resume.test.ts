@@ -112,7 +112,7 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
   const launch = () => engine.execute('batch_flow', { params: { items: [{ id: 't1' }, { id: 't2' }] } });
   const parked = (flowName: string) => engine.listSuspendedRuns().filter(r => r.flowName === flowName);
   const mapState = (runId: string) =>
-    (engine as any).suspendedRuns.get(runId)?.variables?.['signoffs.$mapState'];
+    (engine as any).suspension.suspendedRuns.get(runId)?.variables?.['signoffs.$mapState'];
 
   it('records the cancelled item in its slot, outside count, and the map goes on to the next item', async () => {
     const paused = await launch();
@@ -171,7 +171,7 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
     const [item1] = parked('one_item');
     // The suspension is gone but nothing cancelled it: its history still says
     // `paused` (a consumed strand, or a child that completed without bubbling).
-    (engine as any).suspendedRuns.delete(item1!.runId);
+    (engine as any).suspension.suspendedRuns.delete(item1!.runId);
     expect((await engine.getRun(item1!.runId))?.status).toBe('paused');
 
     const refused = await engine.resume(paused.runId!, {});
@@ -219,7 +219,7 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
     const outer = await engine.execute('outer_flow');
     const [map] = parked('batch_flow');
     const [item1] = parked('one_item');
-    (engine as any).suspendedRuns.delete(item1!.runId);
+    (engine as any).suspension.suspendedRuns.delete(item1!.runId);
 
     const refused = await engine.resume(outer.runId!, {});
 
@@ -239,7 +239,7 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
     const [mid] = parked('mid_flow');
     const [map] = parked('batch_flow');
     const [item1] = parked('one_item');
-    (engine as any).suspendedRuns.delete(item1!.runId);
+    (engine as any).suspension.suspendedRuns.delete(item1!.runId);
 
     const refused = await engine.resume(outer.runId!, {});
 

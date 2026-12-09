@@ -37,7 +37,10 @@ import {
     type FlowContender,
     type FlowFunctionRegistration,
 } from './engine.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
+import type { EnablementModule } from './engine-enablement.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
@@ -47,19 +50,28 @@ import type { ExtensionsModule } from './engine-extensions.js';
  * the triggers and bindings as what its two read accessors answer; that module
  * calls {@link getFlowRuntimeStates} and the two provider bodies with its own
  * state, and hands the first the engine's flow map as the read-only view it
- * holds. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those. Methods go as late-bound closures, so a spy or test
- * double set on the instance is still the one called. A field the class assigns
- * only at its declaration or in its constructor goes by value, so the value
- * passed is the field, including where an async body reads it after an
- * `await`. Two fields go through a getter, because a method reassigns each:
- * `functionResolver` (`setFunctionResolver`) and `flowActivationStore`
- * (`setFlowActivationStore`). Each read in the body reads the engine's current
+ * holds. The parked-run read the toggle takes is typed off `SuspensionModule`
+ * (#38905 item 5), which owns the parked runs. The function resolver is typed
+ * off the engine's collaborators holder, and `FlowEvaluation` calls
+ * {@link resolveFunction} (#38905 item 6). The enablement members (the
+ * activation ledger, its projection and store, the policy and decline records,
+ * the gate, the toggle refusals and the re-judging of callers) are typed off
+ * `EnablementModule`, which calls {@link hydrateFlowActivations},
+ * {@link toggleFlow} and {@link describeUnboundReason} with its own state; a
+ * withdrawal drops that module's records of the flow through its
+ * `forgetFlow` (#38905 item 7). Each function takes the `Pick` of
+ * the members its own body reads, and the class passes exactly those. Methods
+ * go as late-bound closures, so a spy or test double set on the instance is
+ * still the one called. A field the class assigns only at its declaration or
+ * in its constructor goes by value, so the value passed is the field,
+ * including where an async body reads it after an `await`. Two fields go
+ * through a getter, because a method reassigns each: `functionResolver`
+ * (`setFunctionResolver`) and `flowActivationStore`
+ * (`setFlowActivationStore`). Each read in the body reads its owner's current
  * value, as it did through `this`.
  */
 export interface FlowDefinitionsHost {
-    readonly functionResolver: AutomationEngine['functionResolver'];
+    readonly functionResolver: EngineCollaborators['functionResolver'];
     readonly connectorProviders: ExtensionsModule['connectorProviders'];
     readonly logger: AutomationEngine['logger'];
     readonly canonicalizeFlow: AutomationEngine['canonicalizeFlow'];
@@ -67,32 +79,33 @@ export interface FlowDefinitionsHost {
     readonly detectCycles: AutomationEngine['detectCycles'];
     readonly flows: AutomationEngine['flows'];
     readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
-    readonly packagedSubflowCallers: AutomationEngine['packagedSubflowCallers'];
-    readonly refuseUnderReachingCallers: AutomationEngine['refuseUnderReachingCallers'];
+    readonly packagedSubflowCallers: EnablementModule['packagedSubflowCallers'];
+    readonly refuseUnderReachingCallers: EnablementModule['refuseUnderReachingCallers'];
     readonly withdrawFlow: AutomationEngine['withdrawFlow'];
+    readonly forgetFlow: EnablementModule['forgetFlow'];
     readonly flowRefusals: AutomationEngine['flowRefusals'];
     readonly resolveTriggerBinding: ExtensionsModule['resolveTriggerBinding'];
     readonly flowShadowing: AutomationEngine['flowShadowing'];
-    readonly describeUnboundReason: AutomationEngine['describeUnboundReason'];
-    readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
+    readonly describeUnboundReason: EnablementModule['describeUnboundReason'];
+    readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
     readonly boundFlowTriggers: ReturnType<ExtensionsModule['readBoundFlowTriggers']>;
-    readonly policyDisabledFlows: AutomationEngine['policyDisabledFlows'];
-    readonly subflowDeclinedFlows: AutomationEngine['subflowDeclinedFlows'];
-    readonly subflowNoticeDeclinedFlows: AutomationEngine['subflowNoticeDeclinedFlows'];
-    readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
-    readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
-    readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
+    readonly policyDisabledFlows: EnablementModule['policyDisabledFlows'];
+    readonly subflowDeclinedFlows: EnablementModule['subflowDeclinedFlows'];
+    readonly subflowNoticeDeclinedFlows: EnablementModule['subflowNoticeDeclinedFlows'];
+    readonly subflowRegionDeclinedFlows: EnablementModule['subflowRegionDeclinedFlows'];
+    readonly subflowBranchDeclinedFlows: EnablementModule['subflowBranchDeclinedFlows'];
+    readonly subflowRetryDeclinedFlows: EnablementModule['subflowRetryDeclinedFlows'];
     readonly triggers: ReturnType<ExtensionsModule['readTriggers']>;
     readonly flowVersionHistory: AutomationEngine['flowVersionHistory'];
     readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
     readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
-    readonly flowActivationStore: AutomationEngine['flowActivationStore'];
-    readonly flowLedgerDisabled: AutomationEngine['flowLedgerDisabled'];
-    readonly rejudgeSubflowCallers: AutomationEngine['rejudgeSubflowCallers'];
-    readonly refuseCustomerAuthoredToggle: AutomationEngine['refuseCustomerAuthoredToggle'];
+    readonly flowActivationStore: EnablementModule['flowActivationStore'];
+    readonly flowLedgerDisabled: EnablementModule['flowLedgerDisabled'];
+    readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'];
+    readonly refuseCustomerAuthoredToggle: EnablementModule['refuseCustomerAuthoredToggle'];
     readonly packagedFlowOwner: AutomationEngine['packagedFlowOwner'];
-    readonly refuseEnableOntoDisabledSubflow: AutomationEngine['refuseEnableOntoDisabledSubflow'];
-    readonly parkedRunsOf: AutomationEngine['parkedRunsOf'];
+    readonly refuseEnableOntoDisabledSubflow: EnablementModule['refuseEnableOntoDisabledSubflow'];
+    readonly parkedRunsOf: SuspensionModule['parkedRunsOf'];
     readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
     readonly flowSlotName: AutomationEngine['flowSlotName'];
     readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
@@ -357,7 +370,7 @@ export function getFlowRuntimeStates(this: Pick<FlowDefinitionsHost, 'resolveTri
     });
 }
 
-/** The body of {@link AutomationEngine.describeUnboundReason}; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.describeUnboundReason}; that method's docblock is its contract. */
 export function describeUnboundReason(
     this: Pick<FlowDefinitionsHost, 'isFlowEnabled' | 'boundFlowTriggers' | 'policyDisabledFlows' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'triggers'>,
     name: string,
@@ -447,7 +460,7 @@ export function unregisterConnectorProvider(this: Pick<FlowDefinitionsHost, 'con
 }
 
 /** The body of {@link AutomationEngine.withdrawFlow}; that method's docblock is its contract. */
-export function withdrawFlow(this: Pick<FlowDefinitionsHost, 'deactivateFlowTrigger' | 'flows' | 'flowStatusDisabled' | 'flowVersionHistory' | 'policyDisabledFlows' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'flowRefusals' | 'logger'>, name: string): void {
+export function withdrawFlow(this: Pick<FlowDefinitionsHost, 'deactivateFlowTrigger' | 'flows' | 'flowStatusDisabled' | 'flowVersionHistory' | 'forgetFlow' | 'flowRefusals' | 'logger'>, name: string): void {
     this.deactivateFlowTrigger(name);
     this.flows.delete(name);
     // [ADR-0126 §7.2] `flowLedgerDisabled` is deliberately NOT cleared. It
@@ -459,15 +472,10 @@ export function withdrawFlow(this: Pick<FlowDefinitionsHost, 'deactivateFlowTrig
     // of names; a genuinely deleted flow leaves one harmless string.
     this.flowStatusDisabled.delete(name);
     this.flowVersionHistory.delete(name);
-    // [#17396] Dropped with the flow, unlike `flowLedgerDisabled` above:
-    // that one mirrors a DURABLE row and must survive, while this records
-    // an in-process bind attempt that no longer has a subject.
-    this.policyDisabledFlows.delete(name);
-    this.subflowDeclinedFlows.delete(name);
-    this.subflowNoticeDeclinedFlows.delete(name);
-    this.subflowRegionDeclinedFlows.delete(name);
-    this.subflowBranchDeclinedFlows.delete(name);
-    this.subflowRetryDeclinedFlows.delete(name);
+    // [#17396] The policy refusal and the arming gate's declines are
+    // dropped with the flow, unlike `flowLedgerDisabled` above; they are the
+    // enablement module's records (#38905 item 7).
+    this.forgetFlow(name);
     // [#23316] A withdrawal ends a refusal as it ends a registration: the
     // record's subject is gone. A host that withdraws BECAUSE it refused
     // records the refusal after this — see {@link recordFlowRefusal}.

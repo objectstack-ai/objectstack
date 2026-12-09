@@ -121,6 +121,19 @@ describe('the invite actions answer by delivery outcome', () => {
     expect(copy.link_only).toContain(INVITEE);
   });
 
+  // The answer leaves before a queued send is delivered, and an inline send
+  // that fails is swallowed by the vendor's callback: the `sent` copy cannot
+  // know the mail went out, so it never says it did, and it sends the admin to
+  // the invitation's own delivery status instead.
+  it.each([
+    ['invite_user', INVITE_USER_OUTCOME_MESSAGES],
+    ['resend_invitation', RESEND_INVITATION_OUTCOME_MESSAGES],
+  ] as const)('%s: the sent copy does not claim delivery before the send result is known', (_name, copy) => {
+    expect(copy.sent).not.toMatch(/^Invitation (re)?sent\b/i);
+    expect(copy.sent).toMatch(/being sent/);
+    expect(copy.sent).toMatch(/delivery status/);
+  });
+
   // Accepting needs a verified address, so without mail the copied link admits
   // the sign-up only: the link_only copy never hands the admin Copy Invite Link
   // as the way in, in English or in any translated bundle.
@@ -244,6 +257,7 @@ describe('the new copy in the translated bundles', () => {
     const invite = (object: string) => bundleAction(bundle, object, 'invite_user')?.outcomeMessages;
     const resend = bundleAction(bundle, 'sys_invitation', 'resend_invitation')?.outcomeMessages;
     const copy = bundleAction(bundle, 'sys_invitation', 'copy_invitation_link');
+    const delivery = (bundle as Record<string, { fields?: Record<string, any> }>)?.sys_invitation?.fields;
     return [
       ...MIRRORS.flatMap(([name]) => [
         [`${name}.invite_user.outcomeMessages.sent`, invite(name)?.sent],
@@ -256,6 +270,9 @@ describe('the new copy in the translated bundles', () => {
       ['copy_invitation_link.resultDialog.description', copy?.resultDialog?.description],
       ['copy_invitation_link.resultDialog.acknowledge', copy?.resultDialog?.acknowledge],
       ['copy_invitation_link.resultDialog.fields.acceptUrl', copy?.resultDialog?.fields?.acceptUrl],
+      ...['label', 'help'].map((k) => [`fields.delivery_status.${k}`, delivery?.delivery_status?.[k]]),
+      ...['sending', 'sent', 'failed', 'not_sent'].map((v) => [`fields.delivery_status.options.${v}`, delivery?.delivery_status?.options?.[v]]),
+      ...['label', 'help'].map((k) => [`fields.delivery_error.${k}`, delivery?.delivery_error?.[k]]),
     ] as Array<[string, unknown]>;
   };
   const english = new Map(leaves(enObjects));
@@ -370,4 +387,34 @@ describe('sys_invitation.admit_invitation', () => {
       expect(got.get('successMessage'), `${locale} successMessage`).toContain('{{ result.email }}');
     });
   }
+});
+
+// ── The invitation's mail delivery: `delivery_status` / `delivery_error`,
+// mirrored by plugin-auth from the invitation mail's `sys_email` row
+// (`invitation-delivery-outcome.ts`; the failed send that reaches them is
+// pinned on a real engine in plugin-auth `invitation-delivery-state.test.ts`).
+describe('sys_invitation shows its mail\'s delivery', () => {
+  const fields = (SysInvitation as unknown as { fields: Record<string, any> }).fields;
+  const views = (SysInvitation as unknown as { listViews: Record<string, any> }).listViews;
+
+  it('declares the delivery state with the four values plugin-auth writes, read-only', () => {
+    expect(fields.delivery_status.type).toBe('select');
+    expect(fields.delivery_status.readonly).toBe(true);
+    expect(fields.delivery_status.options.map((o: { value: string }) => o.value)).toEqual(['sending', 'sent', 'failed', 'not_sent']);
+    expect(fields.delivery_status.options.find((o: { value: string }) => o.value === 'failed').color).toBe('red');
+    expect(fields.delivery_error.readonly).toBe(true);
+  });
+
+  it('the Pending list shows the delivery state, on a desktop row and on a phone card', () => {
+    expect(views.pending.columns).toContain('delivery_status');
+    // A phone draws each row as a card whose subtitle reads `highlightFields`
+    // in order (the email is the title), not the view's columns.
+    const highlights = (SysInvitation as unknown as { highlightFields: string[] }).highlightFields;
+    expect(highlights.slice(0, 2)).toEqual(['email', 'delivery_status']);
+  });
+
+  it('Resend and Copy Invite Link are both offered on the record page', () => {
+    expect(action(SysInvitation, 'resend_invitation').locations).toContain('record');
+    expect(action(SysInvitation, 'copy_invitation_link').locations).toContain('record');
+  });
 });

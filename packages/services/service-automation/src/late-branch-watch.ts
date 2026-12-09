@@ -61,8 +61,9 @@
  * work is lost without a word.
  */
 
-import type { AutomationEngine, SuspendedRun } from './engine.js';
+import type { SuspendedRun } from './engine.js';
 import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import { waitOfPausedRun } from './engine-resume.js';
 import { nestedChildRunId } from './engine-run-log.js';
 import { buildRunTrigger } from './engine-run-trigger.js';
@@ -180,18 +181,18 @@ const MAX_PENDING_ANCESTOR_FAILURES = 1000;
 export interface LateBranchHost extends CancelHost {
     readonly resuming: ResumeGate;
     readonly pendingAncestorFailures: Map<string, PendingAncestorFailure>;
-    readonly loadSuspendedRunStrict: AutomationEngine['loadSuspendedRunStrict'];
-    readonly loadSuspendedRun: AutomationEngine['loadSuspendedRun'];
-    readonly claimAdvance: AutomationEngine['claimAdvance'];
-    readonly evictConsumedSuspension: AutomationEngine['evictConsumedSuspension'];
-    readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'];
-    readonly failSuspendedRun: AutomationEngine['failSuspendedRun'];
-    readonly consumedSuspensions: AutomationEngine['consumedSuspensions'];
+    readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'];
+    readonly loadSuspendedRun: SuspensionModule['loadSuspendedRun'];
+    readonly claimAdvance: SuspensionModule['claimAdvance'];
+    readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'];
+    readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'];
+    readonly failSuspendedRun: SuspensionModule['failSuspendedRun'];
+    readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
     readonly recordLog: RunModule['recordLog'];
 }
 
 /**
- * The body of `AutomationEngine.watchLateBranches`, armed by every place that
+ * The body of `SuspensionModule#watchLateBranches`, armed by every place that
  * stores a pause right after it stored it (see the module docblock).
  *
  * Two things are judged here, both against the pause `signal` just stored:

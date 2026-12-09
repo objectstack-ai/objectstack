@@ -60,6 +60,7 @@ const CONNECTOR_NAV = 'packages/services/service-automation/src/connector-creden
 const CONTRIBUTOR: Record<string, string> = {
   nav_settings_storage: PLATFORM_NAV,
   nav_settings_sms: PLATFORM_NAV,
+  nav_settings_mail: PLATFORM_NAV,
   nav_settings_localization: PLATFORM_NAV,
   nav_settings_auth: PLATFORM_NAV,
   nav_settings_access_policy: PLATFORM_NAV,
@@ -121,6 +122,30 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   { file: 'packages/drivers/driver-odata/README.md', entries: ['nav_connector_credentials'] },
   { file: 'content/docs/deployment/validating-metadata.mdx', entries: ['nav_settings_storage'] },
   { file: 'packages/spec/src/system/sms-config.zod.ts', entries: ['nav_settings_sms'] },
+  // Mail errors, log hints and help name the mail settings page, which left
+  // the retired settings hub ("Settings → Mail") for the Notifications group.
+  ...[
+    'packages/plugins/plugin-email/src/email-plugin.ts',
+    'packages/plugins/plugin-email/src/email-service.ts',
+    'packages/plugins/plugin-email/src/outbox-sweep.ts',
+    'packages/plugins/plugin-email/src/transports/index.ts',
+    'packages/plugins/plugin-email/src/transports/smtp.ts',
+    'packages/plugins/plugin-auth/src/visitor-verification-resend.ts',
+    'packages/services/service-settings/src/manifests/mail.manifest.ts',
+    'packages/spec/src/contracts/email-service.ts',
+    'packages/spec/src/system/email-config.zod.ts',
+    'content/docs/deployment/environment-variables.mdx',
+    // The caller-mail bound's refusal: message text only, no logic.
+    'packages/core/src/security/caller-mail-bounds.ts',
+  ].map((file) => ({
+    file,
+    entries: [
+      'nav_settings_mail',
+      // The same files name two other pages, held to their live paths too.
+      ...(file.endsWith('email-plugin.ts') || file.endsWith('.mdx') ? ['nav_settings_branding'] : []),
+      ...(file.endsWith('.mdx') ? ['nav_settings_ai'] : []),
+    ],
+  })),
   { file: 'packages/spec/src/integration/connector.zod.ts', entries: ['nav_connector_credentials'] },
   { file: 'packages/services/service-automation/src/connector-credentials.ts', entries: ['nav_connector_credentials'] },
   { file: 'packages/services/service-storage/src/multi-replica-local-root.ts', entries: ['nav_settings_storage'] },
@@ -160,6 +185,17 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   { file: 'content/docs/deployment/cli.mdx', entries: ['nav_settings_localization'], only: '`home_currency_unset`' },
   { file: 'content/docs/ui/apps.mdx', entries: ['nav_settings_localization'], only: 'Language & Region → Default' },
   { file: 'examples/app-showcase/.env', entries: ['nav_settings_localization'] },
+  // A knowledge adapter or the knowledge service without an embedder names
+  // where the embedder is configured, as does the embedder service token's doc.
+  // The service plugin is read at that remedy only: a comment there splits a
+  // path this table does not carry across two lines.
+  { file: 'packages/plugins/knowledge-pgvector/src/pgvector-adapter.ts', entries: ['nav_settings_ai'] },
+  {
+    file: 'packages/services/service-knowledge/src/knowledge-service-plugin.ts',
+    entries: ['nav_settings_ai'],
+    only: 'AI Model Service',
+  },
+  { file: 'packages/spec/src/contracts/embedder.ts', entries: ['nav_settings_ai'] },
   // The Studio access refusal names where a permission set is granted; the
   // forgot-password notice of a deployment without mail names where an
   // administrator sets a new password (#39381). Each pack, in its own words.
@@ -408,6 +444,7 @@ describe('runtime text names the Setup path Setup shows', () => {
       '(Settings → SMS Delivery → Provider)',
       "home currency (Localization → Default currency) = Rate",
       'Settings → Branding',
+      '(Settings → Mail → Host, or OS_EMAIL_SMTP_HOST)',
     ]) {
       expect(formerNamePaths(control, former, live), control).toHaveLength(1);
     }

@@ -3387,6 +3387,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "스키마",
         description: "도구가 받는 입력과 출력의 형태."
+      },
+      binding: {
+        label: "바인딩",
+        description: "도구가 실행하는 작업 또는 플로우(필수): 이 패키지가 선언한 것, 또는 앱 사용자 지정 패키지의 도구라면 그 앱이 선언한 것입니다."
       }
     },
     fields: {
@@ -3408,11 +3412,15 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "매개변수",
-        helpText: "입력 매개변수로, {name: {type: \"string\", description: \"...\"}} 같은 속성을 정의합니다"
+        helpText: "모델이 도구를 호출할 때 제공하는 값입니다. 매개변수마다 한 행에 유형, 설명, 필수 여부를 지정합니다"
       },
       outputSchema: {
         label: "출력 스키마",
         helpText: "검증용 출력 스키마(선택 사항)"
+      },
+      binding: {
+        label: "바인딩",
+        helpText: "이 패키지(또는 사용자 지정 패키지가 사용자 지정하는 앱)의 작업(개체 소속 또는 최상위)이나 플로우를 선택한 다음, 각 입력을 상수, 위의 매개변수 또는 현재 사용자에 매핑합니다."
       }
     }
   },
@@ -3464,7 +3472,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "도구",
-        helpText: "도구 이름(와일드카드 지원: action_*)"
+        helpText: "도구 이름, 항목당 하나(객체의 작업은 action_<object>__<action>)"
       },
       context: {
         label: "컨텍스트 팩",

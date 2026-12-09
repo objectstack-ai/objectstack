@@ -126,12 +126,20 @@ beforeAll(() => {
   make('card', stack());
   // `tool.outputSchema` is `experimental` in tree, so it warns by verdict.
   make('control', stack({
+    // The flow the tool binds is declared: an undeclared one is refused by
+    // `ai-tool-binding-target-unknown`, which is not what this CONTROL proves.
+    flows: [{
+      name: 'fx_lookup_flow', label: 'Lookup flow', type: 'autolaunched',
+      nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
+      edges: [{ id: 'e1', source: 'start', target: 'end', type: 'default' }],
+    }],
     tools: [{
       name: 'fx_lookup',
       label: 'Lookup',
       description: 'Look up an account',
       parameters: { type: 'object', properties: {} },
       outputSchema: { type: 'object' },
+      binding: { type: 'flow', name: 'fx_lookup_flow' },
     }],
   }));
 });

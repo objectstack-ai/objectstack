@@ -3387,6 +3387,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       schemas: {
         label: "參數 / 傳回結構",
         description: "工具接收的輸入與輸出形態"
+      },
+      binding: {
+        label: "綁定",
+        description: "工具執行的操作或流程（必填）：本軟體套件宣告的，或者對於應用程式自訂套件中的工具，該應用程式宣告的。"
       }
     },
     fields: {
@@ -3408,11 +3412,15 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       parameters: {
         label: "參數",
-        helpText: "輸入參數——定義形如：{name: {type: \"string\", description: \"...\"}}"
+        helpText: "模型呼叫工具時提供的內容：每個參數一行，包括類型、說明以及是否必填"
       },
       outputSchema: {
         label: "輸出 Schema",
         helpText: "用於驗證的輸出結構（可選）"
+      },
+      binding: {
+        label: "綁定",
+        helpText: "選擇本軟體套件（或自訂套件所自訂的應用程式）的一個操作（屬於物件或頂層）或流程，再把它的每個輸入對應為常數、上方的某個參數或目前使用者。"
       }
     }
   },
@@ -3464,7 +3472,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       tools: {
         label: "工具",
-        helpText: "工具名（支援萬用字元：action_*）"
+        helpText: "工具名，每項一個（物件上的操作寫作 action_<object>__<action>）"
       },
       context: {
         label: "上下文包",

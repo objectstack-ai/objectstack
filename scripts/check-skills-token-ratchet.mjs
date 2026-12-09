@@ -1111,7 +1111,9 @@ export const CEILINGS = new Map([
   // the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and untranslated:
   // 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8958 / 4)
-  ['skills/objectstack-data/SKILL.md', 2240],
+  // 2240 -> 2238 (2026-12-09, #40526): § Object Definition no longer lists RLS among what
+  // widens a `private` object (a read policy only narrows); the row follows the measurement down.
+  ['skills/objectstack-data/SKILL.md', 2238],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -2131,7 +2133,16 @@ export const CEILINGS = new Map([
   // 21383 -> 21496 bytes -> 5374 tokens, zero headroom before, ceiling +28 over 5346, the measured
   // remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21496 / 4)
-  ['skills/objectstack-data/rules/security.md', 5374],
+  // 5374 -> 5409 (2026-12-09, #40526): § Row-Level Security says a `select` policy only
+  // narrows what `sharingModel` gives (others' rows come from `public_read*` narrowed, or
+  // `private` widened by `readScope` / a sharing rule) and that persona scope reads
+  // `current_user.*`, never a literal person id. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST in
+  // this file: the replaced RLS bullet (138 bytes) and 51 bytes of restatement in
+  // § Access depth. 21496 -> 21635 bytes -> 5409 tokens, the measured remainder, pinned AT
+  // the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21635 / 4)
+  ['skills/objectstack-data/rules/security.md', 5409],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -2895,7 +2906,14 @@ export const CEILINGS = new Map([
   // verbatim: +103 bytes of text `main` had already landed in the entry. 14338 -> 14441 bytes ->
   // 3611 tokens, pinned AT the measurement; authority as the block above.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14441 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3611],
+  // 3611 -> 3623 (2026-12-09, #40526): the Quick-Start `sharingModel: 'private'` comment
+  // says when `private` is right instead of `// required in practice` (per-role readers
+  // then need a sharing rule or `readScope`, not a select policy). Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B);
+  // the deletion is the replaced comment itself. 14441 -> 14490 bytes -> 3623 tokens,
+  // pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14490 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3623],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.

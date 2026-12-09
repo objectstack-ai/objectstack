@@ -358,6 +358,7 @@ const FIXTURES: Record<string, Fixture> = {
             label: 'Sweep',
             description: 'Sweep tool',
             parameters: { type: 'object', properties: {} },
+            binding: { type: 'flow', name: 'sweep_flow' },
         },
         invalid: { name: 'sweep_tool', label: 'Sweep' },
         invalidatedField: 'description',

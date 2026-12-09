@@ -1,5 +1,76 @@
 # @objectstack/plugin-mcp-server
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 5a6c3bf: fix(mcp): `query_records` and `aggregate_records` name option values, fields and the object in the caller's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Before this change, an MCP caller whose language is not English got stored option values (`customer`, `prospect`) with no label, and a `source.line` that mixed languages, for example `来源：Companies（smoke_company）；按Type分组`. That line uses the object's and field's authored English labels inside a Chinese sentence.
+  
+  - **Option labels beside the value.** Each `aggregate_records` group keyed by an option field (`select`, `radio`, `multiselect`) carries a new member `<key>__label`. It holds the option's label in the caller's language, and `<key>` is the group column (the key's alias when the call gives one). Each `query_records` record carries `<field>__label` beside every option field's value. A multi-option value gets the list of its labels. The stored value stays where it was, so filters still match on it. A value that no option declares carries no label. A member the row already has is never overwritten. A key whose `<key>__label` is itself a field of the object gets no label. Date-bucketed keys get no label. This is the spelling `aggregate_records` already uses for a lookup group's record name. A `query_records` record therefore has these `__label` members beyond the keys the same record has at the HTTP data door (`GET /data/OBJECT`), so code that compares the two key sets should leave out keys ending in `__label`.
+  - **The source line in the caller's language.** `source.line` names the object (plural label, with its API name in parentheses as before) and each field by the labels the caller reads in the console. An English caller's line is unchanged.
+  - **One translation path.** Both labels come from the object as the caller is served it, translated by the `/meta` object door's own translation. That is the same translation `describe_object` and the console read. `McpDataBridge` gains an optional member `localizedObjectDefinitionOf(name)`, served by the HTTP bridge (`@objectstack/runtime`) and the stdio bridge. A bridge without it, or a read that fails, labels from `servedObjectDefinitionOf` as before. A failed label read never fails the answer. Option order, fixed currencies and every other fact the tools read are still read off the untranslated served definition.
+  
+  The `aggregate_records` and `query_records` descriptions now tell a model to name an option value by its `__label`.
+- fe31742: docs(mcp): the README no longer lists `action_*` among the entries an app skill binds
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **`@objectstack/mcp`: the README's skill-prompt paragraph says who writes a wildcard.** It described how the server decides whether to offer a skill as a prompt, and listed `action_*` beside `action_<object>__<action>` and `action_<action>` as an action tool entry, as if an app skill could write any of the three. `os validate`, `os lint` and `os build` refuse a trailing wildcard in an app (package) skill, so the paragraph now reads as the Connect MCP page does: an entry that starts with `action_` is served by `run_action` as well as by a tool of that name, an app skill writes `action_<object>__<action>` or `action_<action>`, and a trailing wildcard is a pattern of the platform's own skills, served by any listed tool it matches.
+  
+  Only the text changes. The server offers a skill exactly as before, a platform skill that carries a wildcard included. The same wording is in a source comment of the package.
+  
+  Nothing to change in an app.
+- 00347b5: fix(spec, platform-objects, mcp): the skill form help and the `context` refusal tell an app author to name the tool, not to write a wildcard
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **`@objectstack/spec`: the refusal of a skill that sets `context` without binding `get_record_context` no longer offers a wildcard.** Its last sentence read ``Add "get_record_context" to `tools` (or a wildcard that matches it), or remove `context`.`` An app (package) skill that followed the parenthesis and wrote `get_record_*` parsed, and `os validate` then refused that entry (`ai-skill-tool-wildcard`). The sentence now reads ``Add "get_record_context" to `tools` by name, or remove `context`.`` Only the message changes: the same skills are refused and accepted as before, and a platform skill's matching wildcard still passes the parse.
+  
+  **`@objectstack/spec`, `@objectstack/platform-objects`: the help under Tools in the Studio skill form says one tool per entry.** It read `Tool names (supports wildcard: action_*)`. It now reads `Tool names, one per entry (an action on an object as action_<object>__<action>)`, in English and in the ten translated locales the platform ships.
+  
+  **`@objectstack/mcp`: a source comment that ships in the type declarations spells the action tool name as the README does**, `action_<object>__<action>`.
+  
+  Nothing to change in an app. A test or a script that matches the old refusal sentence in full needs the new one; the issue's `code` and `path` (`custom`, on `tools`) are unchanged.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [9353c3f]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @objectstack/rest@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/lint@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Patch Changes

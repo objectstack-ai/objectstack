@@ -1,5 +1,59 @@
 # @objectstack/service-messaging
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 73bb48c: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A notification template's `locale` field now declares the new `locale-tag` widget, which `@object-ui/fields` registers as `field:locale-tag`. On the record form it is a pick-or-type list: it suggests the languages the deployment ships, read from the organization's Localization settings (`GET /api/settings/localization`), each by its own name beside its tag, with the organization's language first. It still stores any tag the field accepts, up to the field's `maxLength` (16 on a template), and a stored tag outside the list is shown as written. It fills nothing in: a new template still defaults to `en`. The settings page is for administrators, so for anyone else, or when the read fails, the field is the plain text box it was. Any `text` field that stores a language tag may declare the widget; a host that does not register it shows the text box. `objectui check` now knows the `field:locale-tag` type.
+- b931a45: feat: a task's assignee is told in-app when someone else assigns the task to them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When a task (`sys_task`) is created for another person, or an update changes its assignee, the new assignee receives an in-app notification under the topic `task.assigned`. Its title is rendered in the assignee's own language and it opens the task. Nobody is told when the writer assigns the task to themselves (a task created without an assignee takes the writer, the field's default), when an update leaves the assignee as it was, when a task is unassigned, or when a package's seed replays its rows. The notice goes through the messaging service's single entry, so a person's notification preferences apply: muting `task.assigned` in My notification preferences stops it. The topic is listed there with its name and description in every shipped language.
+  
+  `task.assigned` is the same topic the showcase's task assignment flow sends under, so one preference row mutes both. A kernel without the messaging service still saves tasks and tells nobody.
+  
+  New exports from `@objectstack/platform-objects`: `TASK_ASSIGNED_NOTIFICATION_TOPIC`, `TASK_ASSIGNED_NOTIFICATION_TEXT`, `TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR`, and the types `TaskAssignedMessaging`, `WorkHookLogger`, `WorkObjectHookOptions`; `installWorkObjectHooks` takes an optional third argument with a messaging getter.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/platform-objects@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Patch Changes

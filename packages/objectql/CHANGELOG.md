@@ -1,5 +1,128 @@
 # @objectstack/objectql
 
+## 19.0.0-next.7
+
+### Minor Changes
+
+- ed32a0a: fix(objectql)!: a `readonlyWhen` lock holds when its predicate is true before the write or after it, and the state machine judges the first state written onto an empty stored state as an entry
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered readonly-when-lock-holds-before-or-after-the-write, state-machine-entry-onto-an-empty-state -->
+  
+  **BREAKING** for an UPDATE (by id or bulk) that writes a `readonlyWhen` field, or that writes the state field of a `state_machine` rule declaring `initialStates`. No switch restores the old behaviour.
+  
+  - **`readonlyWhen`.** A field's lock holds when its predicate is TRUE on the stored record before the write OR on the record the write stores. The before-write view applies to the record's own fields: a predicate that reads the master-detail parent (`parent.…`) keeps being judged against the header the write lands on, on both views, as before. A caller's incoming value for a locked field is ignored (or, under `strictReadonlyWrites`, refused with `ERR_READONLY_FIELD_REJECTED`), as for any locked field. A bulk update keeps the field for the whole batch when it is locked in at least one matched row. A predicate that cannot be evaluated on the stored record refuses the write, as one that cannot be evaluated on the stored-after record already does (ADR-0137 D2). A value a `beforeUpdate` hook writes is still not judged.
+  - **`state_machine`.** On update, a non-empty state written onto an empty stored state (absent, `null` or `''`) is an entry: when the rule declares `initialStates`, it must be one of them, refused otherwise with the existing `invalid_initial_state` field code (its `constraint.allowed` lists the initial states), as on insert. The declared transitions still apply on top. A rule without `initialStates` is unchanged.
+  - **The fix.** Nothing to rewrite in metadata. Write a field that declares `readonlyWhen` once its lock is false on the stored record, and derive a value the server owns in a `beforeUpdate` hook. On a record whose state is empty, write one of the rule's `initialStates` first, or list the state among `initialStates` when it is a legitimate entry. Both rules are in the protocol-19 upgrade guide (`readonly-when-lock-holds-before-or-after-the-write`, `state-machine-entry-onto-an-empty-state`).
+
+### Patch Changes
+
+- 7be1eed: docs(objectql): the `refreshReloadedPackages` docblock says what a re-registered body withdraws
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer reading the published type declarations of the plugin.
+  
+  - **Before:** the comment did not say what a package reload does with the items, claims and extension layers its new body no longer ships.
+  - **Now:** it states that the reload re-registers through `registerApp`, so those are withdrawn at once, while owned objects stay registered until restart. Comment only; no behaviour change.
+- 2affdcd: feat: the served object read reports each validation rule's package and whether it runs, and Studio reads it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an admin editing the validation rules of an installed object in Studio, and any client that reads an object through `GET /api/v1/meta/object/NAME` or the object list.
+  
+  - **New read decoration:** a served object that some package extends carries `_validationRuleProvenance`: each served validation rule with the package the registry fold took it from (`{ name, packageId, state: 'active' }`), then each paired `.custom` copy the fold holds because a package ships a rule under its name (`{ name, packageId, state: 'held', heldBy }`). A held copy does not run; `heldBy` is the package whose rule runs instead. An object no package extends carries no decoration: every served rule is then the owner's. The execution face and every read of a pending draft's body (including `?preview=draft` and the MCP item read's draft preview) carry none.
+  - **Field security:** a caller whose field permissions hide part of the object is served only the entries that match the `validations` they are served: a rule the field mask drops is not named, and held `.custom` copies are not named once any of the object's own fields is denied. The ETag of such a read varies with what was dropped.
+  - `METADATA_READ_DECORATIONS` (`@objectstack/spec/kernel`) lists the new key, so the write path strips it from a body saved back and a re-parse of a served body does not refuse it.
+  - `@objectstack/metadata-protocol` exports `servedValidationRuleProvenanceOf(body)`, the `ValidationRuleProvenance` type and the `SERVED_VALIDATION_RULE_PROVENANCE` symbol under which the registry fold leaves the same list on the object `SchemaRegistry#getObject` serves (non-enumerable: no spread or serialisation of the body carries it).
+  - Studio's Validations tab of an installed object reads this instead of comparing rule bodies, so a customer copy identical to the package's rule, or an extender's rule, is no longer listed as the customer's. A customer rule the server holds is marked "Does not run", naming the package whose rule runs in its place.
+  - Unchanged: which rules run. A rule that runs today runs the same way.
+  
+  Migration: none. A client that saves a served object body back has the new key stripped, as with the other read decorations.
+- 7017e4e: fix(data): weekly data sweep, run 2
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Working-calendar exception dates (`@objectstack/objectql`).** An exception create the write hooks cannot read for (a write that runs in no organization outside `single`, or a record naming an organization other than the one the write runs in, the shape of a seed load that pins no organization in an install with several) is now refused on `calendar` with its own reason: the date's organization could not be determined, so name it on the record and write it under that organization. It used to get the calendar-of-its-own-organization sentence, which sent authors to check the calendar. The foreign-calendar and missing-calendar refusals keep their one shared reason, word for word. Still `400 VALIDATION_FAILED`, field code `invalid_value`.
+  - **Datasource and connector saves (`@objectstack/metadata-protocol`).** The `withheld-key-dropped` advisory's message no longer says nothing at runtime read the dropped value or that the row holds nothing there: after a datasource changes driver the old driver's credential was read at runtime, and the row may hold what the author sent at that position (a new URL). The rule id, path and severity are unchanged.
+  - **Standard unit names (`@objectstack/platform-objects`).** Each translated `messages.standardUnit<CODE>` name records the digest of the English base it was translated from. When `STANDARD_UNIT_NAMES` in `@objectstack/spec` changes a name, the translated bundles serve the new English name for it until that locale is re-translated, instead of the old translation with no flag, the same rule the other hand-authored bundle sections follow.
+  - **Datasource save registration (`@objectstack/service-datasource`).** A code comment now says what the registered datasource holds at each position a save dropped. No behaviour change.
+  - **Kanban swimlanes (`@object-ui/plugin-kanban`).** A swimlane field value stored as an empty text now sits in the `Uncategorized` row with the records that have no value, as the column lanes already put them in one lane. Before, those records got a row of their own and were also counted, unmarked, in `Uncategorized`'s whole count, so on a board holding a window of its query that count read too high (objectstack#38261).
+  - **Unit catalog read (`@object-ui/fields`).** The quantity display's read of the organization's units and decimal places keeps a refusal (`401` / `403`) for the session, but reads again after any other failure, which used to leave every code without its label or decimal places until a reload. A table past one page (2000 rows) is read page after page, where it used to stop at the first page in silence (objectstack#37472).
+- b5b76c3: fix(metadata-protocol)!: a package-less stored doc row is taken down when a late install, enable or uninstall leaves one enabled holder of its name
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (already-registered doc-bare-read-environment-entry-first) that step-19 entry declares this read's answer and is narrowed again in this change, before 19.0.0 is stable, to the holder set changing after the hydration; no key is added, removed or re-shaped and no stored row is converted -->
+  
+  **BREAKING** for an environment that stores a package-less `sys_metadata` doc row under a name a package installed, enabled or left alone after the last hydration ships. No switch restores the old behaviour.
+  
+  - **What a read answers.** Beside exactly one enabled holder, such a row is that holder's unserved leftover, and every read naming no package answers the holder's doc. The boot hydration already judged that; it is now judged again, inside the registry verb and for the reads each transition below names, whenever the holder set changes afterwards: a package that ships the name is installed, the one disabled holder is enabled, or one of two holders is uninstalled. The row is kept at rest, untouched.
+  - **FROM → TO, late install.** FROM: a row hydrated while no package held the name kept the registry's bare slot after a package shipping the name was installed, so `GET /api/v1/meta/doc/NAME`, the in-process item read and the registry's reads answered the row until the next hydration. TO: the row's entry is taken down inside the install, and `GET /api/v1/meta/doc/NAME`, the in-process item read and the registry's `getItem` and `resolveItem` answer the package's doc. The metadata facade read (`metadata.get`) does not follow a late install yet (#40488).
+  - **FROM → TO, late enable.** FROM: a row hydrated while its one holder was disabled was registered stamped with the disabled holder's envelope; after the enable the registry's reads served the row's text as the holder's own doc, and no hydration healed it, only a restart. TO: while every holder is disabled the row is the environment's own entry in the registry (no longer stamped as the disabled holder's doc), and the enable takes it down; the same reads and the metadata facade read then answer the holder's doc.
+  - **FROM → TO, uninstall of one of two holders.** FROM: the environment's entry, served first beside two holders, kept being served beside the one left. TO: the uninstall takes it down, and the same reads answer the remaining holder's doc; the metadata facade read does not follow an uninstall yet (#40488).
+  - **Unchanged.** A doc registered with no package and no stored row is still the environment's entry. Beside two or more enabled holders a package-less stored row is still the environment's entry. A **disable** that leaves one of two holders is not covered: until the next hydration the registry's reads still serve the row there.
+  - **The fix.** To keep the row's wording, save it as a declared override in the holder's paired customization package (`PACKAGE.custom`, with `overrides: { package: 'PACKAGE', basedOn: 'VERSION' }`); the reads then serve it.
+  - **New in `@objectstack/objectql`.** `SchemaRegistry#onPackageInstalled(listener)` tells a listener each time a package body has registered (a first install, an upgrade or a re-install), inside the registration run, and returns the unsubscribe, as `onPackageEnabled` and `onPackageUninstalled` do.
+- 9fd31c7: fix(runtime)!: an addressed action call is judged as the item its resolved owner key names
+  
+  Clause-②: no (narrowing)
+  The admitted call is the removal of a refusal ADR-0066 D4 does not grant: D4 reads "the server rejects the call when the caller lacks the capability" an action declares, and a declaration whose own dispatch never reaches the handler a call runs is not that handler's owner, so its gates do not apply to that call.
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no spec key, authorable spelling, accepted value, export, type or stored shape is added, removed or renamed, and no stored row is read or rewritten, so `objectstack migrate meta` has nothing to rewrite. What changes is which callers an action call admits: the owner gate judges the invoked declaration by the owner key its resolution picked, and counts a declaration as an owner of the dispatched handler only when its own dispatch reaches that handler, so the handler answers with the gates of exactly the other declarations that own it; the engine's unqualified handler listing reports, per key, the handler its unqualified dispatch runs, with the same keys and row shape. The other categories are closed on facts: the package publishes (not unpublished); no ADR-0087 id covers the owner gate (not already-registered or registered); and the change is a runtime gate, not an interface, a type, a member or an export (not runtime-interface-only, type-surface-only, runtime-export-retired or runtime-member-retyped). -->
+  
+  **BREAKING** for a caller of an action call on any route — the bare `POST /api/v1/actions/OBJECT/ACTION`, the addressed `POST /api/v1/actions/_env/OBJECT/ACTION`, the package-addressed form and the MCP `run_action` call — whose call reaches a handler another declared action owns.
+  
+  - **The rule.** An addressed action call is judged as the item its resolved owner key names — identity by owner key, never by a bare name. On every route, the handler a call's dispatch reaches answers with the `requiredPermissions` and activation switch of every other declaration that owns it (ADR-0066 D4), and a declaration owns a handler only when its own dispatch — read in the handler listing that dispatch reads: the unqualified one, or its own package's — reaches that same handler. A call that names no package is therefore also gated by a declaration whose own package's dispatch reaches the handler that call runs.
+  - **What is refused.** A caller that owning declaration refuses gets its `403 PERMISSION_DENIED` (or `409 ACTION_DISABLED`), and the call runs nothing.
+  - **Also admitted.** A call whose handler is reached by no other declaration's own dispatch answers with its resolved item's gates alone, on the addressed routes, the package-addressed routes and the MCP `run_action` qualified call, even where another package's object declares an action of the same name.
+  - **The handler listing.** `ObjectQL#listRegisteredActions()` with no package reports, per key, the handler a call that names no package runs — the engine's own unqualified resolution — so a disabled package's handler held under a key while an enabled owner remains is reported as that owner's. Keys are unchanged.
+  - **Unchanged.** Which handler a call's dispatch runs, and every caller the owning declarations admit.
+  - **The fix.** Grant the caller the owning action's `requiredPermissions`, or address the item that owns the handler.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [f2bc960]
+- Updated dependencies [7b6f234]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [de8d2c3]
+- Updated dependencies [7692477]
+- Updated dependencies [77cffda]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/metadata-protocol@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/metadata@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

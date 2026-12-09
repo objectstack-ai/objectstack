@@ -3387,6 +3387,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "Schemas",
         description: "Eingaben, die das Werkzeug akzeptiert, und die Form seiner Ausgabe."
+      },
+      binding: {
+        label: "Bindung",
+        description: "Die Aktion oder der Flow, den das Werkzeug ausführt (erforderlich): einer, den dieses Paket deklariert, oder bei einem Werkzeug im Anpassungspaket einer App einer, den diese App deklariert."
       }
     },
     fields: {
@@ -3408,11 +3412,15 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Parameter",
-        helpText: "Eingabeparameter – definieren Sie Eigenschaften wie: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "Was das Modell beim Aufruf des Tools übergibt: eine Zeile pro Parameter, mit Typ, Beschreibung und ob er erforderlich ist"
       },
       outputSchema: {
         label: "Ausgabeschema",
         helpText: "Ausgabeschema zur Validierung (optional)"
+      },
+      binding: {
+        label: "Bindung",
+        helpText: "Wählen Sie eine Aktion (objektgebunden oder auf oberster Ebene) oder einen Flow dieses Pakets (oder der App, die ein Anpassungspaket anpasst) und ordnen Sie dann jede seiner Eingaben einer Konstante, einem der obigen Parameter oder dem aktuellen Benutzer zu."
       }
     }
   },
@@ -3464,7 +3472,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "Werkzeuge",
-        helpText: "Werkzeugnamen (unterstützt Platzhalter: action_*)"
+        helpText: "Werkzeugnamen, einer pro Eintrag (eine Aktion an einem Objekt als action_<object>__<action>)"
       },
       context: {
         label: "Kontextpaket",

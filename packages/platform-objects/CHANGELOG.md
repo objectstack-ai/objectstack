@@ -1,5 +1,146 @@
 # @objectstack/platform-objects
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 7017e4e: fix(data): weekly data sweep, run 2
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Working-calendar exception dates (`@objectstack/objectql`).** An exception create the write hooks cannot read for (a write that runs in no organization outside `single`, or a record naming an organization other than the one the write runs in, the shape of a seed load that pins no organization in an install with several) is now refused on `calendar` with its own reason: the date's organization could not be determined, so name it on the record and write it under that organization. It used to get the calendar-of-its-own-organization sentence, which sent authors to check the calendar. The foreign-calendar and missing-calendar refusals keep their one shared reason, word for word. Still `400 VALIDATION_FAILED`, field code `invalid_value`.
+  - **Datasource and connector saves (`@objectstack/metadata-protocol`).** The `withheld-key-dropped` advisory's message no longer says nothing at runtime read the dropped value or that the row holds nothing there: after a datasource changes driver the old driver's credential was read at runtime, and the row may hold what the author sent at that position (a new URL). The rule id, path and severity are unchanged.
+  - **Standard unit names (`@objectstack/platform-objects`).** Each translated `messages.standardUnit<CODE>` name records the digest of the English base it was translated from. When `STANDARD_UNIT_NAMES` in `@objectstack/spec` changes a name, the translated bundles serve the new English name for it until that locale is re-translated, instead of the old translation with no flag, the same rule the other hand-authored bundle sections follow.
+  - **Datasource save registration (`@objectstack/service-datasource`).** A code comment now says what the registered datasource holds at each position a save dropped. No behaviour change.
+  - **Kanban swimlanes (`@object-ui/plugin-kanban`).** A swimlane field value stored as an empty text now sits in the `Uncategorized` row with the records that have no value, as the column lanes already put them in one lane. Before, those records got a row of their own and were also counted, unmarked, in `Uncategorized`'s whole count, so on a board holding a window of its query that count read too high (objectstack#38261).
+  - **Unit catalog read (`@object-ui/fields`).** The quantity display's read of the organization's units and decimal places keeps a refusal (`401` / `403`) for the session, but reads again after any other failure, which used to leave every code without its label or decimal places until a reload. A table past one page (2000 rows) is read page after page, where it used to stop at the first page in silence (objectstack#37472).
+- 8f24289: feat(workbench): the workbench home is a served page of registered blocks
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `@objectstack/platform-objects/pages` exports `WorkbenchHomePage` (`workbench_home`, `type: 'home'`, `kind: 'full'`): a `header` region with the greeting, ask-AI and apps blocks, and a `main` region with today, recent, start, drafts, activity and connect-assistant, in the default order. Its `label` carries a `pages.workbench_home` entry in every shipped locale.
+  - `@objectstack/workbench` registers the page beside the workbench app, so it is served from `com.objectstack.workbench`.
+  - The console's workbench home (`workbench:home`) reads that page by name and draws its regions in order through the workbench's own block registry, from one shared reading. The default arrangement looks as it did; on a phone the apps block still sits right under the greeting. An environment that does not serve `workbench_home` (one that registers the workbench app without `WorkbenchAppPlugin`) draws the page-not-found state on the home instead of the sections.
+- 1265a30: **Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(platform-objects): the Account app no longer lists Notifications and Approvals
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who opens Account (the avatar menu's 「Account Settings」).
+  
+  - **Before.** Account's sidebar had 「Notifications」 (a grid of your inbox messages) and 「Approvals」 (the Approvals Inbox), the same pages the bell and the workbench already open.
+  - **Now.** Each page has one menu home. Notifications are the bell's: its 「View all」 opens the inbox page inside the app you are in. Approvals are the workbench's 「Approvals」 entry; an approval opened from a notification or an e-mail link still lands in an app by the same order as before. Account keeps 「Notification Settings」 and 「My Organizations」 in that group.
+  - Packages that contribute into Account's 「Inbox」 group (`grp_account_inbox`) are unaffected: the group stays.
+- fd4fd3d: fix(platform-objects): the 「直接加入组织」 (Add to Organization Directly) confirmation says joining leaves the address's verification state unchanged
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The confirmation of the invitation row action said the person's address stays unverified, which is wrong for an invitee whose address is already verified. It now says joining does not change the address's verification state (zh-CN 「加入后，对方邮箱的验证状态不会改变」), true for everyone it is offered to. Text only, in every locale bundle that carries it; the action does what it did before.
+- 5c80f89: feat(plugin-auth): a platform administrator can admit the person a pending invitation names — `POST /api/v1/auth/organization/admit-invitation` and the invitation row action 「直接加入组织」 (Add to Organization Directly)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On a deployment that sends no mail, a person who registers from an invitation link cannot verify their address, so they cannot accept the invitation and it stays pending. A platform administrator can now let them in from the invitation: `POST /api/v1/auth/organization/admit-invitation` with `{ invitationId }` adds the account that uses the invitation's address to the invitation's organization, with the invitation's role and team, through better-auth's own `addMember`, and marks the invitation `accepted`. The business-unit placement the invitation carries and the host's `onInvitationAccepted` callback run exactly as they do when the invitee accepts, through the same accept hook. The address stays unverified and no session is changed: the person reaches the organization the next time they sign in.
+  
+  The door sits behind the same platform-administrator gate as `organization/add-member`, and both writes are recorded as the administrator's. It refuses, writing nothing: on a cloud-managed environment (409 `RESOURCE_CONFLICT`, as `accept-invitation` there); an invitation that is not pending or has expired (409 `RESOURCE_CONFLICT`), or names more than one team (409 `RESOURCE_CONFLICT`); an unknown invitation (404 `RECORD_NOT_FOUND`); an address no account uses yet (404 `RESOURCE_NOT_FOUND` — create the user instead). better-auth's own refusals from `addMember` are answered with their code and status; for a person who is already a member (`USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION`) the message says to cancel the invitation instead.
+  
+  The invitations list and the invitation record page now carry the row action `admit_invitation` on `sys_invitation` (label "Add to Organization Directly", zh-CN 「直接加入组织」), which calls the door with the row's id. It is offered to a platform administrator only, on a pending invitation that has not expired, while the organization feature is on and the environment is not cloud-managed — the rows "Copy Invitation Link" is offered on, gated like "Add Member" rather than by membership grade, because the door answers 403 to anyone who is not a platform administrator. It asks for confirmation first (the confirmation names the address and asks the administrator to make sure the account is the person they invited), and on success says which address was added. Label, confirmation and success message are translated in every bundled locale; the door's refusal messages stay English, as every plugin-auth door's.
+  
+  `@objectstack/spec` books the new action in `PUBLIC_AUTH_FEATURES` under `organization` and `cloudManaged`, beside "Copy Invitation Link"; no schema, type or export changes.
+- b931a45: feat: a task's assignee is told in-app when someone else assigns the task to them
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When a task (`sys_task`) is created for another person, or an update changes its assignee, the new assignee receives an in-app notification under the topic `task.assigned`. Its title is rendered in the assignee's own language and it opens the task. Nobody is told when the writer assigns the task to themselves (a task created without an assignee takes the writer, the field's default), when an update leaves the assignee as it was, when a task is unassigned, or when a package's seed replays its rows. The notice goes through the messaging service's single entry, so a person's notification preferences apply: muting `task.assigned` in My notification preferences stops it. The topic is listed there with its name and description in every shipped language.
+  
+  `task.assigned` is the same topic the showcase's task assignment flow sends under, so one preference row mutes both. A kernel without the messaging service still saves tasks and tells nobody.
+  
+  New exports from `@objectstack/platform-objects`: `TASK_ASSIGNED_NOTIFICATION_TOPIC`, `TASK_ASSIGNED_NOTIFICATION_TEXT`, `TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR`, and the types `TaskAssignedMessaging`, `WorkHookLogger`, `WorkObjectHookOptions`; `installWorkObjectHooks` takes an optional third argument with a messaging getter.
+- 00347b5: fix(spec, platform-objects, mcp): the skill form help and the `context` refusal tell an app author to name the tool, not to write a wildcard
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **`@objectstack/spec`: the refusal of a skill that sets `context` without binding `get_record_context` no longer offers a wildcard.** Its last sentence read ``Add "get_record_context" to `tools` (or a wildcard that matches it), or remove `context`.`` An app (package) skill that followed the parenthesis and wrote `get_record_*` parsed, and `os validate` then refused that entry (`ai-skill-tool-wildcard`). The sentence now reads ``Add "get_record_context" to `tools` by name, or remove `context`.`` Only the message changes: the same skills are refused and accepted as before, and a platform skill's matching wildcard still passes the parse.
+  
+  **`@objectstack/spec`, `@objectstack/platform-objects`: the help under Tools in the Studio skill form says one tool per entry.** It read `Tool names (supports wildcard: action_*)`. It now reads `Tool names, one per entry (an action on an object as action_<object>__<action>)`, in English and in the ten translated locales the platform ships.
+  
+  **`@objectstack/mcp`: a source comment that ships in the type declarations spells the action tool name as the README does**, `action_<object>__<action>`.
+  
+  Nothing to change in an app. A test or a script that matches the old refusal sentence in full needs the new one; the issue's `code` and `path` (`custom`, on `tools`) are unchanged.
+- 35d5985: fix(plugin-sharing)!: a business-unit parent change that would make a unit its own ancestor is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) plugin-sharing registers one `beforeInsert` and one `beforeUpdate` hook on `sys_business_unit` that refuse a `parent_business_unit_id` naming the unit itself or a unit below it, and the help text of that one shipped field says so. No spec key, authorable spelling, export, type or stored shape is added, removed or renamed, and no stored row or column is read or rewritten, so `objectstack migrate meta` has nothing to rewrite. What narrows is the accept set of one write: a parent change that closes a loop is refused where it was accepted. The other categories are closed on facts: both packages publish (not unpublished); no ADR-0087 id covers this field (not already-registered or registered); and the change is a runtime hook plus help text on a shipped object, not an interface, a type, a member or an export (not runtime-interface-only, type-surface-only, runtime-export-retired or runtime-member-retyped). -->
+  
+  **BREAKING** (a write that sets a business unit's parent to the unit itself or to a unit below it is refused). It ships as `patch`: this is not a metadata-protocol change (`Metadata-protocol: none`).
+  
+  Who sees it: an administrator moving business units in Setup, and any writer of `sys_business_unit` (REST by id, the bulk routes, import, MCP, flows, seeds loaded after boot).
+  
+  - **FROM:** `parent_business_unit_id` was not checked on write. A parent change that made a unit its own ancestor (the unit itself as parent, or one of its descendants) answered `200` and was saved. The units of that loop were reachable from no top-level unit, so "this unit and the units under it" sharing anchored above them, department approvers, a delegated administrator's subtree and the Setup org chart all stopped reaching them, with no error.
+  - **TO:** such a write answers `400 VALIDATION_FAILED`, one field error on `parent_business_unit_id` (code `invalid_value`) that says which unit sits below which, and the stored tree is left unchanged. Every write shape is judged: an update by id, a predicate (bulk) update that gives several units one parent (refused when that parent sits below any of them, nothing written), a single insert naming its own id as parent, and a batch insert whose new units name each other (judged row by row in the order given, none written). Separate by-id writes in one batch or transaction are judged in the order written, each against the tree the earlier ones left. A parent id sent as a JSON number is judged as its string form; any other parent value that is not an id (an object, a boolean, an array, a non-finite number) answers the same `400`, because where it would put the unit cannot be judged. The field's help now says the parent cannot be the unit itself or a unit below it.
+  - **Unchanged:** a re-parent that keeps the tree a tree saves as before, as does leaving the parent empty. An update that re-sends the parent already stored is not judged, so a unit caught in a loop saved before this release can still be edited, and moving it out of the loop is judged normally; loops already stored are not reported or repaired. The walk stops at a unit in another organization. The check takes no lock: two concurrent writes in separate transactions are each judged against the tree they read, so together they can still close a loop.
+  - **Fix:** re-parent from the top down: choose a parent that is not the unit itself and not below it, or leave the parent empty. To break a loop already stored, write the move that takes one of its units out of the loop first.
+- 8824573: fix(plugin-security, platform-objects)!: a business unit that still anchors a position assignment or a pending invitation is not deleted
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) One shipped object field, `sys_user_position.business_unit_id`, gains `deleteBehavior: 'restrict'`, a key every lookup was always free to set, and plugin-security registers one `beforeDelete` hook on `sys_business_unit`; the help text of that field and of `sys_invitation.business_unit_id` says what blocks the delete. No spec key, authorable spelling, export, type or stored shape is added, removed or renamed, and no stored row or column is read or rewritten, so `objectstack migrate meta` has nothing to rewrite. What narrows is the accept set of one delete: a business unit that still anchors a position assignment or a pending, unexpired invitation is refused where it was accepted. The other categories are closed on facts: both packages publish (not unpublished); no ADR-0087 id covers either field (not already-registered or registered); and the change is metadata on shipped objects plus a runtime hook, not an interface, a type, a member or an export (not runtime-interface-only, type-surface-only, runtime-export-retired or runtime-member-retyped). -->
+  
+  **BREAKING** (the delete of a business unit that anchors position assignments or pending invitations is refused). It ships as `patch`: this is not a metadata-protocol change (`Metadata-protocol: none`).
+  
+  Who sees it: an administrator deleting a business unit (`sys_business_unit`) in Setup or through `DELETE /api/v1/data/sys_business_unit/:id`.
+  
+  - **FROM:** the delete answered `200` and silently cleared the unit from every position assignment anchored on it (`sys_user_position.business_unit_id`) and every invitation placing its invitee in it (`sys_invitation.business_unit_id`). The assignments became unanchored, which only a tenant administrator may then change, so the unit's delegated administrator could no longer revoke them; a pending invitation lost its placement, and its invitee joined with none of the positions the issuer chose.
+  - **TO:** while the unit anchors any position assignment, the delete answers `409 DELETE_RESTRICTED` from the engine, naming the blocking object (`dependentObject: 'sys_user_position'`) and, where the caller may read those rows, how many (`dependentCount`), as a unit with child units already is. While it anchors a pending invitation that has not expired, the new plugin-security `beforeDelete` hook refuses in the same shape (`dependentObject: 'sys_invitation'`, `dependentCount` under the same disclosure rule). The unit, its assignments and its invitations are left exactly as they were. Both fields' help text says what blocks the delete.
+  - **Unchanged:** a unit with no assignments and no pending, unexpired invitations deletes as before. Accepted, declined, canceled and expired invitations do not block the delete, and the delete clears their unit (`set_null`) as before. `organization_id` on all three objects keeps `set_null`.
+  - **Fix:** before deleting a business unit, reassign its position assignments to another unit or end them, and cancel its pending invitations (or move them to another unit, or let them expire), then delete.
+- 24810d7: fix(plugin-auth): an invitation shows whether its email was sent, and the invite toast no longer claims it was
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  With a mail transport configured, an invitation whose email then failed to send still toasted "Invitation sent to …" and showed nothing wrong, so the invitee never heard and nobody knew.
+  
+  - `sys_invitation` gains two read-only fields, `delivery_status` (Sending, Sent, Failed, or Not sent when mail is not configured) and `delivery_error` (the mail server's reason). plugin-auth keeps them in step with the invitation mail's `sys_email` row on every write of that row, inline or by the queue worker, so a send that fails later shows too; only the newest mail of an invitation speaks for it, so a resend that succeeds clears an earlier failure.
+  - The Pending list shows the delivery state (a column on a wide screen, the card subtitle on a phone, through `highlightFields`), and Resend Invitation is offered on the invitation's record page beside Copy Invite Link.
+  - The `sent` copy of the four `invite_user` actions and of `resend_invitation` no longer says the email was sent: "Invitation created for … The email is being sent; its delivery status shows on the invitation." (resend: "Invitation renewed for …"), translated in every bundled locale. The `outcome` member invite-member answers is unchanged.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

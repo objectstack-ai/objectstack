@@ -347,10 +347,15 @@ export async function judgeBareActionRead(
  * name alone, so its copy is a holder's (the one registered last), and it
  * answered first ({@link bareDocServiceCopyDisplacesEntry}).
  *
- * [#34452, ruling 6942962369] Beside ONE enabled holder too: the
- * environment's own item answers first whatever number of packages hold the
- * name, so the bare doors agree with the registry and `MetadataFacade.get`.
- * They served the one holder's doc while those two served the entry.
+ * [#34452, #38952, #40387, rulings 6942962369, 7380913307 (B), 7520215027 (A)]
+ * Beside ONE enabled holder, a stamp-less registration (no stored row) is
+ * still the environment's entry and answers first. A package-less STORED row
+ * is not: it is that holder's unserved leftover, and the registry does not
+ * hold it there. The hydration declines it, and a late install, enable or
+ * uninstall that leaves one enabled holder takes a hydrated copy down inside
+ * the registry verb (`protocol-leftover-doc-heal.ts`; a refused artifact run
+ * puts it back still recorded), so after those transitions this judge never
+ * meets it and the holder's doc answers. A disable is none of them.
  *
  * @returns the environment's entry beside one or more enabled holders, else
  *   `undefined` (no such entry, or a name no enabled package holds).

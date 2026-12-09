@@ -158,7 +158,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         description: "按电子邮件地址邀请他人。对方接受邀请后，即以所选角色加入此组织。",
         successMessage: "已向 {{ result.email }} 发送邀请",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 发送邀请",
+          sent: "已为 {{ result.email }} 创建邀请，邮件发送中；发送结果可在邀请记录中查看。",
           link_only: "已为 {{ result.email }} 创建邀请。此服务器未配置邮件，因此没有发出任何邮件。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
         },
         notices: {
@@ -732,7 +732,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         description: "按电子邮件地址邀请他人。对方接受邀请后，即以所选角色加入此组织。",
         successMessage: "已向 {{ result.email }} 发送邀请",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 发送邀请",
+          sent: "已为 {{ result.email }} 创建邀请，邮件发送中；发送结果可在邀请记录中查看。",
           link_only: "已为 {{ result.email }} 创建邀请。此服务器未配置邮件，因此没有发出任何邮件。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
         },
         notices: {
@@ -844,7 +844,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         description: "按电子邮件地址邀请他人。对方接受邀请后，即以所选角色加入此组织。",
         successMessage: "已向 {{ result.email }} 发送邀请",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 发送邀请",
+          sent: "已为 {{ result.email }} 创建邀请，邮件发送中；发送结果可在邀请记录中查看。",
           link_only: "已为 {{ result.email }} 创建邀请。此服务器未配置邮件，因此没有发出任何邮件。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
         },
         notices: {
@@ -957,6 +957,20 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "团队",
         help: "接受邀请后可选分配的团队"
       },
+      delivery_status: {
+        label: "邮件发送状态",
+        help: "邀请邮件的发送情况：在邮件服务器答复前为「发送中」，之后为「已发送」或「发送失败」。发送失败时，请重新发送邀请，或复制邀请链接通过其他方式分享。",
+        options: {
+          sending: "发送中",
+          sent: "已发送",
+          failed: "发送失败",
+          not_sent: "未发送（未配置邮件）"
+        }
+      },
+      delivery_error: {
+        label: "发送失败原因",
+        help: "邮件服务器给出的邀请邮件发送失败原因。仅当「邮件发送状态」为「发送失败」时才有内容。"
+      },
       business_unit_id: {
         label: "分配业务单元",
         help: "受邀者接受邀请后被分配到的业务单元。必须位于邀请发起人的委派子树内。仍有待接受的邀请分配到某个业务单元时，该业务单元无法删除，需先取消这些邀请或改为分配到其他业务单元；已接受、已拒绝、已取消和已过期的邀请不影响删除。"
@@ -1002,7 +1016,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         description: "按电子邮件地址邀请他人。对方接受邀请后，即以所选角色加入此组织。",
         successMessage: "已向 {{ result.email }} 发送邀请",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 发送邀请",
+          sent: "已为 {{ result.email }} 创建邀请，邮件发送中；发送结果可在邀请记录中查看。",
           link_only: "已为 {{ result.email }} 创建邀请。此服务器未配置邮件，因此没有发出任何邮件。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
         },
         notices: {
@@ -1035,7 +1049,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         description: "要重新发送邀请给 {{ record.email }} 吗？有效期将重新计算；已过期的邀请会被一份新邀请取代。",
         successMessage: "邀请已重新发送",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 重新发送邀请",
+          sent: "已为 {{ result.email }} 续期邀请，邮件发送中；发送结果可在邀请记录中查看。",
           link_only: "已为 {{ result.email }} 续期邀请。此服务器未配置邮件，因此没有发出任何邮件。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
         },
         notices: {
@@ -1058,7 +1072,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "直接加入组织",
-        confirmText: "适用于已用该邮箱（{{ record.email }}）注册了账号的人。请先确认注册这个账号的就是您邀请的人。确认后，对方按邀请中的角色直接加入本组织，这份邀请标记为已接受。对方的邮箱仍为未验证；重新登录后即可进入组织。如果这个邮箱还没有注册账号，请改用“创建用户”。",
+        confirmText: "适用于已用该邮箱（{{ record.email }}）注册了账号的人。请先确认注册这个账号的就是您邀请的人。确认后，对方按邀请中的角色直接加入本组织，这份邀请标记为已接受。加入后，对方邮箱的验证状态不会改变；重新登录后即可进入组织。如果这个邮箱还没有注册账号，请改用“创建用户”。",
         successMessage: "已将 {{ result.email }} 加入组织。对方重新登录后即可进入。"
       },
       accept_invitation: {

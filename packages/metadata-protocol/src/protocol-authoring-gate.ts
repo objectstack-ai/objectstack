@@ -57,6 +57,8 @@ import { withoutPlatformOrigin } from '@objectstack/metadata';
 import { noPendingDraftError } from './protocol-authoring-refusals.js';
 import { memberOption } from './protocol-bundle-members.js';
 import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-authoring-gate.js';
+import { toolRecordPublishOpenings } from './protocol-tool-record-publish-openings.js';
+import { installedManifestsOfEngine } from './installed-manifests.js';
 import { withDisabledExtensionsFolded } from './metadata-diagnostics.js';
 import { unresolvedConnectorSteps, type ProbeAutomation } from './build-probes.js';
 import type { PackagedRuleCopyRefusal, RuntimeAuthoringIssue, RuntimeAuthoringVerdict, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
@@ -763,6 +765,14 @@ export async function judgeRuntimeAuthoringRules(
         // [#33494] With them the extension walk folds the written entry by priority.
         ...(storedObjectExtensions !== undefined ? { storedObjectExtensions } : {}),
     });
+    // [ADR-0109 A9 G-f] A tool write's verdict lists what the publish opens to AI.
+    if (singular === 'tool') {
+        const openings = toolRecordPublishOpenings({
+            name: evt.name, body: evt.body, packageId: evt.packageId,
+            registry: this.engine?.registry, installed: installedManifestsOfEngine(this.engine),
+        });
+        if (openings.length > 0) return { ...verdict, advisories: [...verdict.advisories, ...openings] };
+    }
     return verdict;
 }
 

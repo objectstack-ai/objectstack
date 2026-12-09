@@ -68,7 +68,7 @@ const item = (type: NamespaceUniqueType, name: string, tag: string): Record<stri
     case 'analytics_cube':
       return { name, title: label, sql: 'select 1', measures: {}, dimensions: {} };
     case 'tool':
-      return { name, label, description: 'A tool', parameters: {} };
+      return { name, label, description: 'A tool', parameters: {}, binding: { type: 'flow', name: 'a_flow' } };
     case 'ai_context':
       return { name, label, object: 'crm_account' };
     case 'knowledge_source':

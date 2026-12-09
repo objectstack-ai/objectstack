@@ -99,7 +99,7 @@ const JUDGED_FIXTURES: Record<OwnerStampJudgedCollection, { item: Record<string,
         context: { queues: [probeQueue] },
     },
     agents: { item: { name: 'probe_agent', label: 'Agent', role: 'Assistant', instructions: 'Triage the request.' } },
-    tools: { item: { name: 'probe_tool', label: 'Tool', description: 'tool', parameters: { type: 'object', properties: {} } } },
+    tools: { item: { name: 'probe_tool', label: 'Tool', description: 'tool', parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: 'probe_flow' } } },
     skills: { item: { name: 'probe_skill', label: 'Skill', description: 'skill', instructions: 'x', tools: [] } },
     aiContexts: { item: { name: 'probe_context', label: 'Context', object: 'probe_thing', fields: ['title'] } },
     knowledgeSources: {

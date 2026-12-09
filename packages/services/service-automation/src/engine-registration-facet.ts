@@ -8,7 +8,10 @@
  * `listFlows`, `getFlow`, `getRunFlow`, `flowKeyOfRun`, `getFlowSlot`,
  * `getHeldFlow`, `registrationChecks`, `validateFlowExpressions`,
  * `getValueType`, `validateNodeInputSchemas`
- * moved out of `engine.ts` whole.
+ * moved out of `engine.ts` whole, and `getFlowVersionHistory` and
+ * `rollbackFlow`, which read only the version history this facet's
+ * registrations write, moved here from the retired enablement facet
+ * (#38905 item 7).
  *
  * A MOVE, not a redesign. {@link RegistrationFacet} is a stateless facet of
  * `AutomationEngine`: each static method of it is the body of the
@@ -44,7 +47,7 @@ import {
     type RegistrationCheckRefusal,
 } from './flow-registration-checks.js';
 import { dryRun as dryRunBody, type DryRunHost } from './dry-run.js';
-import { unregisterFlow, recordFlowRefusal, withdrawFlow } from './flow-definitions.js';
+import { unregisterFlow, recordFlowRefusal, withdrawFlow, rollbackFlow } from './flow-definitions.js';
 import { flowRunKey, flowRunPackage, isSlotKeySpelling } from './flow-slots.js';
 import { InputSchemaViolationError, isInputSchemaViolation } from './engine-signals.js';
 import type { FlowContender, FlowShadowingRecord } from './engine-registration.js';
@@ -52,6 +55,9 @@ import type { FlowRegistrationOptions } from './flow-definitions.js';
 import type { AutomationEngine } from './engine.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
+import type { EnablementModule } from './engine-enablement.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link RegistrationFacet} read — every one
@@ -60,7 +66,15 @@ import type { RunModule } from './engine-run.js';
  * too: an engine member is typed off `AutomationEngine`, and a member the
  * extension registries own (#38905 item 3) is typed off `ExtensionsModule`:
  * the registry's executors and its seal flag as what its two read accessors
- * answer, and trigger arming, disarming and binding as its methods.
+ * answer, and trigger arming, disarming and binding as its methods. The timed
+ * executor call is typed off `RunModule` (#38905 item 4); the evaluation
+ * members (the run context and variables, the value type, the envelope
+ * refusals and evaluation, the text slot) off `FlowEvaluation`, and the
+ * object-schema and user-grants resolvers off the engine's collaborators
+ * holder (#38905 item 6). `evaluateCondition` stays typed off the engine,
+ * whose member the host reaches. The enablement members (the gate, the
+ * subflow-caller scan and refusal, the re-judging of callers and dropping a
+ * withdrawn flow's records) are typed off `EnablementModule` (#38905 item 7).
  * `readonly` members are the getters; the others are fields a body assigns.
  */
 export interface RegistrationHost {
@@ -70,7 +84,8 @@ export interface RegistrationHost {
     readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
     readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
-    readonly evaluateValueEnvelope: AutomationEngine['evaluateValueEnvelope'];
+    readonly evaluateValueEnvelope: FlowEvaluation['evaluateValueEnvelope'];
+    readonly forgetFlow: EnablementModule['forgetFlow'];
     readonly executeWithTimeout: RunModule['executeWithTimeout'];
     readonly flowArms: AutomationEngine['flowArms'];
     readonly flowAtRestFindings: AutomationEngine['flowAtRestFindings'];
@@ -84,8 +99,8 @@ export interface RegistrationHost {
     readonly flowVersionHistory: AutomationEngine['flowVersionHistory'];
     readonly flows: AutomationEngine['flows'];
     readonly getActionDescriptor: AutomationEngine['getActionDescriptor'];
-    readonly getValueType: AutomationEngine['getValueType'];
-    readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
+    readonly getValueType: FlowEvaluation['getValueType'];
+    readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
     readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
     readonly judgeFlowRegistration: AutomationEngine['judgeFlowRegistration'];
     readonly knownNodeTypes: ExtensionsModule['knownNodeTypes'];
@@ -94,34 +109,28 @@ export interface RegistrationHost {
     readonly moveFlowRecords: AutomationEngine['moveFlowRecords'];
     readonly nodeExecutors: ReturnType<ExtensionsModule['readNodeExecutors']>;
     readonly nodeTypeVocabularySealed: ReturnType<ExtensionsModule['isNodeTypeVocabularySealed']>;
-    readonly objectSchemaResolver: AutomationEngine['objectSchemaResolver'];
-    readonly packagedSubflowCallers: AutomationEngine['packagedSubflowCallers'];
+    readonly objectSchemaResolver: EngineCollaborators['objectSchemaResolver'];
+    readonly packagedSubflowCallers: EnablementModule['packagedSubflowCallers'];
     readonly placeFlowSlot: AutomationEngine['placeFlowSlot'];
-    readonly policyDisabledFlows: AutomationEngine['policyDisabledFlows'];
-    readonly refuseUnderReachingCallers: AutomationEngine['refuseUnderReachingCallers'];
+    readonly refuseUnderReachingCallers: EnablementModule['refuseUnderReachingCallers'];
     readonly refuseUnpackagedDefaultActive: AutomationEngine['refuseUnpackagedDefaultActive'];
     readonly registrationChecks: AutomationEngine['registrationChecks'];
-    readonly rejudgeSubflowCallers: AutomationEngine['rejudgeSubflowCallers'];
-    readonly renderFlowTextSlot: AutomationEngine['renderFlowTextSlot'];
+    readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'];
+    readonly renderFlowTextSlot: FlowEvaluation['renderFlowTextSlot'];
     readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'];
-    readonly resolveRunContext: AutomationEngine['resolveRunContext'];
-    readonly seedRunVariables: AutomationEngine['seedRunVariables'];
+    readonly resolveRunContext: FlowEvaluation['resolveRunContext'];
+    readonly seedRunVariables: FlowEvaluation['seedRunVariables'];
     readonly servedBareFlowKey: AutomationEngine['servedBareFlowKey'];
     readonly setNodeError: AutomationEngine['setNodeError'];
     readonly sharedSlotTriggerWarned: AutomationEngine['sharedSlotTriggerWarned'];
-    readonly subflowDeclinedFlows: AutomationEngine['subflowDeclinedFlows'];
-    readonly subflowNoticeDeclinedFlows: AutomationEngine['subflowNoticeDeclinedFlows'];
-    readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
-    readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
-    readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
     readonly unknownNodeTypes: ExtensionsModule['unknownNodeTypes'];
-    readonly userGrantsResolver: AutomationEngine['userGrantsResolver'];
+    readonly userGrantsResolver: EngineCollaborators['userGrantsResolver'];
     readonly validateApiTriggerSecret: AutomationEngine['validateApiTriggerSecret'];
     readonly validateDecisionModes: AutomationEngine['validateDecisionModes'];
     readonly validateFlowExpressions: AutomationEngine['validateFlowExpressions'];
     readonly validateNodeConfigKeys: ExtensionsModule['validateNodeConfigKeys'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
-    readonly valueEnvelopeRefusals: AutomationEngine['valueEnvelopeRefusals'];
+    readonly valueEnvelopeRefusals: FlowEvaluation['valueEnvelopeRefusals'];
     readonly warnUnknownNodeTypes: ExtensionsModule['warnUnknownNodeTypes'];
     readonly withdrawFlowKey: AutomationEngine['withdrawFlowKey'];
 }
@@ -278,10 +287,10 @@ export class RegistrationFacet {
         // hence the old `wasStatusDisabled || !flowEnabled.has(name)` arm,
         // whose job was to re-enable on a status flip without clobbering a
         // runtime toggle. With the activation ledger holding the toggle
-        // dimension separately ({@link flowLedgerDisabled}) the two no longer
+        // dimension separately ({@link EnablementModule.flowLedgerDisabled}) the two no longer
         // share a slot, so there is nothing to reconcile: a status flip moves
         // the status bit, a ledger flip moves the ledger bit, and
-        // {@link isFlowEnabled} composes them. That the reconciliation
+        // {@link EnablementModule.isFlowEnabled} composes them. That the reconciliation
         // DISAPPEARS rather than moving is the sign the two were always
         // distinct facts crammed into one map.
         const flowStatus = (parsed as { status?: string }).status;
@@ -357,7 +366,7 @@ export class RegistrationFacet {
         if (key !== undefined) this.withdrawFlowKey(key);
     }
 
-    static withdrawFlowKey(this: Pick<RegistrationHost, 'deactivateFlowTrigger' | 'flowRefusals' | 'flowSlots' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'logger' | 'moveFlowRecords' | 'policyDisabledFlows' | 'sharedSlotTriggerWarned' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows'>, name: string): void {
+    static withdrawFlowKey(this: Pick<RegistrationHost, 'deactivateFlowTrigger' | 'flowRefusals' | 'flowSlots' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'forgetFlow' | 'logger' | 'moveFlowRecords' | 'sharedSlotTriggerWarned'>, name: string): void {
         this.sharedSlotTriggerWarned.delete(name);
         // The body lives in ./flow-definitions.ts (#25222).
         const host: ThisParameterType<typeof withdrawFlow> = {
@@ -365,12 +374,7 @@ export class RegistrationFacet {
             flows: this.flows,
             flowStatusDisabled: this.flowStatusDisabled,
             flowVersionHistory: this.flowVersionHistory,
-            policyDisabledFlows: this.policyDisabledFlows,
-            subflowDeclinedFlows: this.subflowDeclinedFlows,
-            subflowNoticeDeclinedFlows: this.subflowNoticeDeclinedFlows,
-            subflowRegionDeclinedFlows: this.subflowRegionDeclinedFlows,
-            subflowBranchDeclinedFlows: this.subflowBranchDeclinedFlows,
-            subflowRetryDeclinedFlows: this.subflowRetryDeclinedFlows,
+            forgetFlow: (...a) => this.forgetFlow(...a),
             flowRefusals: this.flowRefusals,
             logger: this.logger,
         };
@@ -629,5 +633,24 @@ export class RegistrationFacet {
                 }
             }
         }
+    }
+
+    /** The body of `AutomationEngine#getFlowVersionHistory`; the method's docblock there is its contract. */
+    static getFlowVersionHistory(this: Pick<RegistrationHost, 'bareFlowKey' | 'flowVersionHistory'>, name: string): Array<{ version: number; definition: FlowParsed; createdAt: string }> {
+        const key = this.bareFlowKey(name);
+        return key === undefined ? [] : this.flowVersionHistory.get(key) ?? [];
+    }
+
+    /** The body of `AutomationEngine#rollbackFlow`; the method's docblock there is its contract. */
+    static rollbackFlow(this: Pick<RegistrationHost, 'bareFlowKey' | 'flowVersionHistory' | 'flows' | 'logger'>, name: string, version: number): void {
+        // The body lives in ./flow-definitions.ts (#25222).
+        const host: ThisParameterType<typeof rollbackFlow> = {
+            flowVersionHistory: this.flowVersionHistory,
+            flows: this.flows,
+            logger: this.logger,
+        };
+        const key = this.bareFlowKey(name);
+        if (key === undefined) throw new Error(`Flow '${name}' has no version history`);
+        rollbackFlow.call(host, key, version);
     }
 }

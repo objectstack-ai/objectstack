@@ -17,6 +17,12 @@
  * [#38905 item 3] `settleUnresumableSuspension` reads the node-type
  * vocabulary's seal, so `ExtensionsModule` (./engine-extensions.ts), which
  * owns it, is the one that calls that body.
+ *
+ * [#38905 item 5] The suspension and resume bodies read the suspension state,
+ * so `SuspensionModule` (./engine-suspension.ts), which owns it, is the one
+ * that calls them. The run-context bodies (`resolveRunContext`,
+ * `seedRunGrants`, `resolveDecisionSegmentContext`, `expandDeclaredLookups`)
+ * are still called by the engine.
  */
 
 import { withFlowRunSlot } from './flow-slots.js';
@@ -66,6 +72,9 @@ import {
 } from './engine.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The members the moved bodies read. Each is typed off the class that owns it,
@@ -74,71 +83,80 @@ import type { RunModule } from './engine-run.js';
  * (#38905 item 3) off `ExtensionsModule`, and a run member (the run log writer,
  * the traversal, the refused-run finish and the child-run credit) off
  * `RunModule` (#38905 item 4), which also calls {@link cancelRun} with its own
- * members. Each function takes the `Pick` of the members its own body reads,
- * and its caller passes exactly those. Methods go as late-bound closures, so a spy or test
- * double set on the instance is still the one called. A field the class assigns
- * only at its declaration or in its constructor goes by value, so the value
- * passed is the field, including where an async body reads it after an
- * `await`. Three fields go through a getter, because a method reassigns each:
- * `store` (`setSuspendedRunStore`), `userGrantsResolver`
- * (`setUserGrantsResolver`) and `recordExpander` (`setRecordExpander`). Each
- * read in the body reads the engine's current value, as it did through `this`.
+ * members, and a suspension member (the parked runs, the store, the guards,
+ * the journal, the stranded parents and the suspension bodies) off
+ * `SuspensionModule` (#38905 item 5), and an evaluation member (the run
+ * context, grants, lookups, decision segment and terminal message) off
+ * `FlowEvaluation`, with the resolvers off the engine's collaborators holder
+ * (#38905 item 6); `FlowEvaluation` calls {@link resolveRunContext},
+ * {@link seedRunGrants}, {@link resolveDecisionSegmentContext} and
+ * {@link expandDeclaredLookups} itself. Each function takes the `Pick` of the
+ * members its own body reads, and its caller passes exactly those. Methods go
+ * as late-bound closures, so a spy or test double set on the instance is still
+ * the one called. A field its owner assigns only at its declaration or in its
+ * constructor goes by value, so the value passed is the field, including where
+ * an async body reads it after an `await`. Three fields go through a getter,
+ * because a method reassigns each: `store`
+ * (`SuspensionModule#setSuspendedRunStore`), `userGrantsResolver`
+ * (`FlowEvaluation#setUserGrantsResolver`) and `recordExpander`
+ * (`FlowEvaluation#setRecordExpander`). Each
+ * read in the body reads its owner's current value, as it did through `this`.
  * `nodeTypeVocabularySealed` goes by value: `settleUnresumableSuspension` reads
  * it once, before its first `await`.
  */
 export interface RunResumeHost {
-    readonly seedRunGrants: AutomationEngine['seedRunGrants'];
+    readonly seedRunGrants: FlowEvaluation['seedRunGrants'];
     readonly logger: AutomationEngine['logger'];
-    readonly expandDeclaredLookups: AutomationEngine['expandDeclaredLookups'];
-    readonly userGrantsResolver: AutomationEngine['userGrantsResolver'];
-    readonly tenantCurrencyResolver: AutomationEngine['tenantCurrencyResolver'];
-    readonly recordExpander: AutomationEngine['recordExpander'];
-    readonly refuseGatedResume: AutomationEngine['refuseGatedResume'];
-    readonly resumeInternal: AutomationEngine['resumeInternal'];
-    readonly resolveSuspensionChain: AutomationEngine['resolveSuspensionChain'];
-    readonly resolveSuspendedNodeType: AutomationEngine['resolveSuspendedNodeType'];
-    readonly resolveResumeAuthority: AutomationEngine['resolveResumeAuthority'];
-    readonly resolveDeclaredResumeAuthority: AutomationEngine['resolveDeclaredResumeAuthority'];
+    readonly expandDeclaredLookups: FlowEvaluation['expandDeclaredLookups'];
+    readonly userGrantsResolver: EngineCollaborators['userGrantsResolver'];
+    readonly tenantCurrencyResolver: EngineCollaborators['tenantCurrencyResolver'];
+    readonly recordExpander: EngineCollaborators['recordExpander'];
+    readonly refuseGatedResume: SuspensionModule['refuseGatedResume'];
+    readonly resumeInternal: SuspensionModule['resumeInternal'];
+    readonly resolveSuspensionChain: SuspensionModule['resolveSuspensionChain'];
+    readonly resolveSuspendedNodeType: SuspensionModule['resolveSuspendedNodeType'];
+    readonly resolveResumeAuthority: SuspensionModule['resolveResumeAuthority'];
+    readonly resolveDeclaredResumeAuthority: SuspensionModule['resolveDeclaredResumeAuthority'];
     readonly getRun: AutomationEngine['getRun'];
     readonly resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'];
-    readonly loadSuspendedRunStrict: AutomationEngine['loadSuspendedRunStrict'];
-    readonly store: AutomationEngine['store'];
-    readonly suspendedRuns: AutomationEngine['suspendedRuns'];
-    readonly cacheOnlySuspensions: AutomationEngine['cacheOnlySuspensions'];
-    readonly evictConsumedSuspension: AutomationEngine['evictConsumedSuspension'];
-    readonly journalConsumedSuspension: AutomationEngine['journalConsumedSuspension'];
-    readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'];
+    readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'];
+    readonly store: SuspensionModule['store'];
+    readonly suspendedRuns: SuspensionModule['suspendedRuns'];
+    readonly cacheOnlySuspensions: SuspensionModule['cacheOnlySuspensions'];
+    readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'];
+    readonly journalConsumedSuspension: SuspensionModule['journalConsumedSuspension'];
+    readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'];
     readonly recordLog: RunModule['recordLog'];
     readonly nodeTypeVocabularySealed: ExtensionsModule['nodeTypeVocabularySealed'];
-    readonly claimAdvance: AutomationEngine['claimAdvance'];
-    readonly loadSuspendedRun: AutomationEngine['loadSuspendedRun'];
-    readonly failSuspendedRun: AutomationEngine['failSuspendedRun'];
-    readonly consumedSuspensions: AutomationEngine['consumedSuspensions'];
+    readonly claimAdvance: SuspensionModule['claimAdvance'];
+    readonly loadSuspendedRun: SuspensionModule['loadSuspendedRun'];
+    readonly failSuspendedRun: SuspensionModule['failSuspendedRun'];
+    readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
     readonly releaseSuspension: ExtensionsModule['releaseSuspension'];
-    readonly subflowParentStrands: AutomationEngine['subflowParentStrands'];
-    readonly resuming: AutomationEngine['resuming'];
+    readonly subflowParentStrands: SuspensionModule['subflowParentStrands'];
+    readonly resuming: SuspensionModule['resuming'];
     readonly flows: AutomationEngine['flows'];
     readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'];
     readonly creditChildRun: RunModule['creditChildRun'];
-    readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
-    readonly watchLateBranches: AutomationEngine['watchLateBranches'];
-    readonly buildSubflowResumeSignal: AutomationEngine['buildSubflowResumeSignal'];
-    readonly refuseInvalidScreenInput: AutomationEngine['refuseInvalidScreenInput'];
-    readonly cloneVariablesAtPause: AutomationEngine['cloneVariablesAtPause'];
-    readonly resolveDecisionSegmentContext: AutomationEngine['resolveDecisionSegmentContext'];
+    readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'];
+    readonly watchLateBranches: SuspensionModule['watchLateBranches'];
+    readonly buildSubflowResumeSignal: SuspensionModule['buildSubflowResumeSignal'];
+    readonly refuseInvalidScreenInput: SuspensionModule['refuseInvalidScreenInput'];
+    readonly cloneVariablesAtPause: SuspensionModule['cloneVariablesAtPause'];
+    readonly resolveDecisionSegmentContext: FlowEvaluation['resolveDecisionSegmentContext'];
     readonly executeNode: ExtensionsModule['executeNode'];
     readonly traverseNext: RunModule['traverseNext'];
-    readonly bubbleToParent: AutomationEngine['bubbleToParent'];
+    readonly bubbleToParent: SuspensionModule['bubbleToParent'];
     readonly finishRefusedRun: RunModule['finishRefusedRun'];
-    readonly failAncestors: AutomationEngine['failAncestors'];
+    readonly failAncestors: SuspensionModule['failAncestors'];
     readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
-    readonly recoverStoredFlow: AutomationEngine['recoverStoredFlow'];
-    readonly heldFlowVersion: AutomationEngine['heldFlowVersion'];
-    readonly resolveResumeTarget: AutomationEngine['resolveResumeTarget'];
-    readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'];
+    readonly recoverStoredFlow: SuspensionModule['recoverStoredFlow'];
+    readonly heldFlowVersion: SuspensionModule['heldFlowVersion'];
+    readonly resolveResumeTarget: SuspensionModule['resolveResumeTarget'];
+    readonly renderFlowTerminalMessage: FlowEvaluation['renderFlowTerminalMessage'];
 }
 
-/** The body of {@link AutomationEngine.resolveRunContext}; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.resolveRunContext}; that method's docblock is its contract. */
 export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants' | 'logger' | 'expandDeclaredLookups' | 'tenantCurrencyResolver'>, flow: FlowParsed, context?: AutomationContext, runId?: string): Promise<AutomationContext> {
     // `flowRunId` is stamped alongside `runAs` because it shares that field's
     // lifetime and its single construction point: set once here, copied into
@@ -245,7 +263,7 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
     return runContext;
 }
 
-/** The body of {@link AutomationEngine.seedRunGrants}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.seedRunGrants}, moved unedited; that method's docblock is its contract. */
 export async function seedRunGrants(
     this: Pick<RunResumeHost, 'userGrantsResolver' | 'logger'>,
     flowName: string,
@@ -413,7 +431,7 @@ export async function seedRunGrants(
     }
 }
 
-/** The body of {@link AutomationEngine.resolveDecisionSegmentContext}; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.resolveDecisionSegmentContext}; that method's docblock is its contract. */
 export async function resolveDecisionSegmentContext(
     this: Pick<RunResumeHost, 'seedRunGrants' | 'tenantCurrencyResolver'>,
     run: SuspendedRun,
@@ -547,7 +565,7 @@ function withGraftedRelations(record: Record<string, unknown>, grafts: ReadonlyA
     return out;
 }
 
-/** The body of {@link AutomationEngine.expandDeclaredLookups}; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.expandDeclaredLookups}; that method's docblock is its contract. */
 export async function expandDeclaredLookups(this: Pick<RunResumeHost, 'recordExpander' | 'logger'>, flow: FlowParsed, runContext: AutomationContext): Promise<void> {
     if (!this.recordExpander) return;
     const record = runContext.record as Record<string, unknown> | undefined;
@@ -645,7 +663,7 @@ export interface GatedResumeContinuation {
     readonly continueWith: ResumeSignal;
 }
 
-/** The body of {@link AutomationEngine.refuseGatedResume}; that method's docblock is its contract. */
+/** The body of `SuspensionModule#refuseGatedResume`; that method's docblock is its contract. */
 export async function refuseGatedResume(this: Pick<RunResumeHost, 'resolveSuspensionChain' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'getRun' | 'logger'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult | GatedResumeContinuation | null> {
     const chain = await this.resolveSuspensionChain(runId);
     const run = chain[chain.length - 1];
@@ -815,7 +833,7 @@ function waitingRunsClause(chain: readonly SuspendedRun[]): string {
     return ` and runs ${waiting.slice(0, -1).join(', ')} and ${waiting[waiting.length - 1]}, which wait on it in turn`;
 }
 
-/** The body of {@link AutomationEngine.refuseUndeclaredSuspension}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#refuseUndeclaredSuspension`, moved unedited; that method's docblock is its contract. */
 export function refuseUndeclaredSuspension(this: Pick<RunResumeHost, 'resolveCanonicalDescriptor'>, nodeType: string): NodeExecutionResult | null {
     const descriptor = this.resolveCanonicalDescriptor(nodeType);
     // No descriptor ⇒ no declaration ⇒ nothing to enforce (see above).
@@ -835,7 +853,7 @@ export function refuseUndeclaredSuspension(this: Pick<RunResumeHost, 'resolveCan
     );
 }
 
-/** The body of {@link AutomationEngine.loadSuspendedRun}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#loadSuspendedRun`, moved unedited; that method's docblock is its contract. */
 export async function loadSuspendedRun(this: Pick<RunResumeHost, 'loadSuspendedRunStrict' | 'logger'>, runId: string): Promise<SuspendedRun | null> {
     try {
         return await this.loadSuspendedRunStrict(runId);
@@ -929,7 +947,7 @@ function heldStepLog(steps: SuspendedRun['steps']): SuspendedRun['steps'] {
     return Array.isArray(steps) ? [...steps] : steps;
 }
 
-/** The body of {@link AutomationEngine.loadSuspendedRunStrict}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#loadSuspendedRunStrict`, moved unedited; that method's docblock is its contract. */
 export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension' | 'logger'>, runId: string): Promise<SuspendedRun | null> {
     // With no durable answer the in-memory entry IS the run, and it is handed
     // out as a store hands a row: with variables of its own
@@ -1003,7 +1021,7 @@ export function creditChildRun(
     }
 }
 
-/** The body of {@link AutomationEngine.failSuspendedRun}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#failSuspendedRun`, moved unedited; that method's docblock is its contract. */
 export async function failSuspendedRun(
     this: Pick<RunResumeHost, 'journalConsumedSuspension' | 'forgetSuspendedRun' | 'recordLog'>,
     run: SuspendedRun,
@@ -1218,7 +1236,7 @@ export async function cancelRun(this: Pick<RunResumeHost, 'loadSuspendedRunStric
     return true;
 }
 
-/** The body of {@link AutomationEngine.cloneVariablesAtPause}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#cloneVariablesAtPause`, moved unedited; that method's docblock is its contract. */
 export function cloneVariablesAtPause(this: Pick<RunResumeHost, 'logger'>, run: SuspendedRun, runId: string): SuspendedRun['variables'] {
     try {
         return JSON.parse(JSON.stringify(run.variables)) as SuspendedRun['variables'];
@@ -1235,7 +1253,7 @@ export function cloneVariablesAtPause(this: Pick<RunResumeHost, 'logger'>, run: 
     }
 }
 
-/** The body of {@link AutomationEngine.failAncestors}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#failAncestors`, moved unedited; that method's docblock is its contract. */
 export async function failAncestors(
     this: Pick<RunResumeHost, 'loadSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions'>,
     context: AutomationContext | undefined,
@@ -1273,7 +1291,7 @@ export async function failAncestors(
     }
 }
 
-/** The body of {@link AutomationEngine.persistSuspendedRun}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#persistSuspendedRun`, moved unedited; that method's docblock is its contract. */
 export async function persistSuspendedRun(this: Pick<RunResumeHost, 'suspendedRuns' | 'store' | 'cacheOnlySuspensions' | 'logger'>, run: SuspendedRun): Promise<void> {
     // [#16129] THE MAP WRITE IS FIRST, and `cacheOnlySuspensions` is written
     // only after the save below settles => for the whole duration of that
@@ -1369,7 +1387,7 @@ export async function persistSuspendedRun(this: Pick<RunResumeHost, 'suspendedRu
     }
 }
 
-/** The body of {@link AutomationEngine.forgetSuspendedRun}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#forgetSuspendedRun`, moved unedited; that method's docblock is its contract. */
 export async function forgetSuspendedRun(
     this: Pick<RunResumeHost, 'suspendedRuns' | 'cacheOnlySuspensions' | 'store' | 'logger' | 'releaseSuspension'>,
     run: SuspendedRun,
@@ -1446,7 +1464,7 @@ export async function forgetSuspendedRun(
     await this.releaseSuspension(run, reason);
 }
 
-/** The body of {@link AutomationEngine.evictConsumedSuspension}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#evictConsumedSuspension`, moved unedited; that method's docblock is its contract. */
 export function evictConsumedSuspension(this: Pick<RunResumeHost, 'store' | 'cacheOnlySuspensions' | 'suspendedRuns'>, runId: string): void {
     if (!this.store) return;
     if (this.cacheOnlySuspensions.has(runId)) return;

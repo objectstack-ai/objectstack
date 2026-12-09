@@ -36,7 +36,9 @@ const fieldMeta = (extra: Record<string, unknown> = {}) =>
   ({
     name: 'notes',
     label: 'Notes',
-    type: 'markdown',
+    // `html` keeps the source textarea in both positions; `markdown` draws its
+    // visual editor (objectstack#40474), pinned in `RichTextField.fullscreenDisabled.test.tsx`.
+    type: 'html',
     ...extra,
   }) as unknown as FieldMetadata;
 

@@ -70,8 +70,8 @@ export function holderReadRefusal(scope: string, err: unknown): Error {
  * a fallback, or approve. So the node opens on none of them.
  *
  * An `expression` approver's `resolveAs: 'team' | 'position'` values are read
- * through the same expanders, and refuse the same way ({@link
- * ApprovalService.resolveExpressionApprovers}). The other graph kinds
+ * through the same expanders, and refuse the same way
+ * (`ApproverResolver.resolveExpressionApprovers`). The other graph kinds
  * (`department` and its dialects, `org_membership_level`) are not named by the
  * ruling and keep their literal slot.
  */
@@ -199,7 +199,7 @@ export const GRAPH_APPROVER_TYPES: ReadonlySet<string> = new Set([
  * holder staffed into the position later decides it, on a slate that also
  * names a person. A slate of literals alone names no one, and under the
  * default `admin_rescue` it opens on the organization's administrators
- * instead ({@link ApprovalService.openNodeRequest}).
+ * instead (`ApprovalService.openNodeRequest`).
  */
 export const PERSON_APPROVER_TYPES: ReadonlySet<string> = new Set(['manager', 'field']);
 
@@ -210,10 +210,10 @@ export const PERSON_APPROVER_TYPES: ReadonlySet<string> = new Set(['manager', 'f
  * rung is derived from the {@link ORGANIZATION_ADMIN_GRANTS} capability grants
  * and from nothing else (`derivePosture` in `@objectstack/core`), so the two
  * readers here ask exactly this:
- *   - the tenant arm of {@link ApprovalService.isOverrideActor}, over the
+ *   - the tenant arm of `ApprovalActors.isOverrideActor`, over the
  *     acting caller's resolved envelope;
  *   - the administrators' slate an empty `admin_rescue` request opens on
- *     ({@link ApprovalService.organizationAdministrators}), over each
+ *     (`ApproverHolders.organizationAdministrators`), over each
  *     candidate's grants as `resolveUserAuthzGrants` resolves them in the
  *     request's organization.
  * One predicate, so the people a rescue request is routed to and the people

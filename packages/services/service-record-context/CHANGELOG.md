@@ -1,5 +1,42 @@
 # @objectstack/service-record-context
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 0bfd254: fix(service-record-context): a related list's link field is judged like a `where`/`orderBy` field — queryable for the caller
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In `get_record_context`, the link field of a context pack's `related` entry filters that list's one child query, so it is now judged the way the fields its `where` and `orderBy` name are judged: it must be among the fields the caller can query on (the security service's `getQueryableFields` answer, or, without one, the contract's fallback: served, not withheld by field-level security, and declaring no masking rule). When it is not, that related section is left out with the same not-visible statement a non-queryable `where`/`orderBy` field gives, and the rest of the pack is answered as before; the call is never refused for it. A related list whose link field the caller can query on is read exactly as before. No authorable metadata changes.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Patch Changes

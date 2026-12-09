@@ -252,10 +252,15 @@ export {
 } from './synth/recordPageColumns';
 // objectstack#27069 — the one reading of a related-list entry.
 export { relatedListEntryNames } from './synth/relatedListEntry';
+// objectstack#40473 — each long-text field's own tab (`field:FIELD`).
+export { buildLongTextTabItems, longTextTabFields } from './synth/longTextFieldTabs';
+// objectstack#40473 — 「详情」's tab id, its address where a long-text tab leads the row.
+export { RECORD_TAB_OVERVIEW } from './RecordTabRow';
 export type {
   RecordPageTier,
   DefaultPageColumns,
   RecordPageFieldTab,
+  RecordPageLongTextTab,
 } from './synth/recordPageColumns';
 export { useRecordPageTier } from './useRecordPageTier';
 export type { UseRecordPageTierOptions } from './useRecordPageTier';

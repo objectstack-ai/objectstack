@@ -1,5 +1,204 @@
 # @object-ui/i18n
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- d582996: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `useObjectLabel()` gains two readers for shared picklists: `picklistLabel(picklistName, fallback)` reads `picklists.NAME.label`, and `picklistOptionLabel(picklistName, optionValue, fallback)` reads `picklists.NAME.options.VALUE`. Both index the bundle directly, so an option value that contains dots resolves, and both read the same keys the server's picklist translation reads. A bundle that translates only picklists is now discovered as an app namespace. Nothing existing changes.
+  
+  Studio's picklist page shows the reader's translation beside the list's source label and beside each option's source label, the options other packages add and the customer's own added values included. Where the bundle has no translation, or the translation equals the source, nothing is added.
+  
+  On a read-only package that Studio customizes, the permission-set matrix's locked controls now say that the set stays as installed and that "Save as new" makes an editable copy in this environment's customization. Before, they said to switch to or create a writable package. Elsewhere the reason is unchanged.
+  
+  The toast after granting a package's suggested permission set to the Everyone position now names the position in words ("all signed-in users (the Everyone position)"), as the prompt does, instead of the machine name `everyone`.
+- b92c9b8: feat(console): upload the Branding logo instead of typing its address
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator holding `setup.write` on Setup → Branding (objectstack-ai/objectstack#39547).
+  
+  - **An 「Upload image」 control under the Logo URL row.** It takes a PNG, JPG, WebP or SVG of at most 1 MB, judged by the file name's extension and by the file's content, the two agreeing; any other pick is refused on the row before anything is uploaded. An accepted image is uploaded through the console's storage upload, and the stored file's path (`/api/v1/storage/files/ID`) goes into the row as an unsaved change; Save writes it to `branding.logo_url`, and the sign-in page then shows it through the anonymous logo address. When the server refuses the save (a file another person uploaded, one from another organization, or one the logo address would not serve), its sentence shows on the row, as any refused setting does. Typing an address still works. Without `setup.write` no control is drawn; on a row the environment pins it is disabled.
+  - `@object-ui/i18n`: `console.settingsView.logo*` in every pack.
+- 1224c54: Clause-②: no
+  Metadata-protocol: none
+  
+  Admin pages read in the admin's language in five more places (objectstack#39710):
+  
+  - **Studio create forms** (page, view, hook, action): field names, help lines and select options now come from the Studio catalogue. Under zh-CN, Studio → 页面 → 新建 reads 对象 / 模式 / 类型, and the page type select names 「应用页」 rather than `app`. The page types share the edit form's names, and the view kinds share the view picker's.
+  - **Validation rule cards** name the rule's type as the Type picker does (「条件」, "Condition"). The raw type is kept on the badge's tooltip.
+  - **Form designer**: the bucket for fields placed in no section is named 「其他」 / "Other" everywhere, matching the record page. Before, the designer said "Ungrouped" while the record page said 其他.
+  - **Studio report list**: the dataset column names the dataset by its label in the reader's language, with the machine name on the tooltip. Every row of one list shares a single catalog read.
+  - **Setup settings, an environment-pinned value**: the lock badge's tooltip now says the platform administrator pinned the value, in every Console language. It no longer shows the server's English sentence naming the environment variable. A value locked by its row keeps the reason it was served with.
+- 2affdcd: feat: the served object read reports each validation rule's package and whether it runs, and Studio reads it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an admin editing the validation rules of an installed object in Studio, and any client that reads an object through `GET /api/v1/meta/object/NAME` or the object list.
+  
+  - **New read decoration:** a served object that some package extends carries `_validationRuleProvenance`: each served validation rule with the package the registry fold took it from (`{ name, packageId, state: 'active' }`), then each paired `.custom` copy the fold holds because a package ships a rule under its name (`{ name, packageId, state: 'held', heldBy }`). A held copy does not run; `heldBy` is the package whose rule runs instead. An object no package extends carries no decoration: every served rule is then the owner's. The execution face and every read of a pending draft's body (including `?preview=draft` and the MCP item read's draft preview) carry none.
+  - **Field security:** a caller whose field permissions hide part of the object is served only the entries that match the `validations` they are served: a rule the field mask drops is not named, and held `.custom` copies are not named once any of the object's own fields is denied. The ETag of such a read varies with what was dropped.
+  - `METADATA_READ_DECORATIONS` (`@objectstack/spec/kernel`) lists the new key, so the write path strips it from a body saved back and a re-parse of a served body does not refuse it.
+  - `@objectstack/metadata-protocol` exports `servedValidationRuleProvenanceOf(body)`, the `ValidationRuleProvenance` type and the `SERVED_VALIDATION_RULE_PROVENANCE` symbol under which the registry fold leaves the same list on the object `SchemaRegistry#getObject` serves (non-enumerable: no spread or serialisation of the body carries it).
+  - Studio's Validations tab of an installed object reads this instead of comparing rule bodies, so a customer copy identical to the package's rule, or an extender's rule, is no longer listed as the customer's. A customer rule the server holds is marked "Does not run", naming the package whose rule runs in its place.
+  - Unchanged: which rules run. A rule that runs today runs the same way.
+  
+  Migration: none. A client that saves a served object body back has the new key stripped, as with the other read decorations.
+- 0632f7e: feat(notification templates): the template form names `{{ sender_avatar }}`, the picture of the person who acted, under every topic
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator writing a notification template in Setup.
+  
+  - **Before:** a notification email could already show the sender's picture through `{{ sender_avatar }}`, but nothing on the template form said the hole exists, so an administrator had to know its name.
+  - **Now:** under the chosen topic's values, one more line names `{{ sender_avatar }}` and says where it is filled: in an HTML email, with the picture of the person who acted; empty anywhere else, when no one acted or their picture does not fit, and for a recipient who may not see it. No topic's own list changes. The line is translated in every shipped language.
+- 38dc0b5: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The pgvector knowledge store's no-embedder refusal named "Settings → AI & Embedder", a page that left the Setup menu when Setup was regrouped. It now names the entry as the menu shows it, Setup → Apps & AI → AI Model Service. The error code and status are unchanged.
+  
+  The Console packs gain `setupAssignments.holders.*`, the words of the holders section on a position's Setup page, in every shipped language. The section used to carry its own copy: Simplified Chinese for any Chinese locale and English for the rest, so a Traditional Chinese admin read Simplified text. It now reads the pack the console serves, so Traditional Chinese admins get Traditional Chinese, and the other shipped languages get their own words instead of English. No existing pack key changes. English text is unchanged. In Simplified Chinese, one sentence in the remove dialog now ends 「之后可以再次添加」 instead of 「之后可以重新添加」.
+  
+  On the form designer canvas, a file or image field that declares `multiple: true` now takes the whole row, as it does on the runtime form. Before, it took one cell on the canvas.
+- 1265a30: **Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(app-shell): a phone's app list is one flat list in the desktop switcher's order, and the phone workbench home shows your apps as a grid under the greeting
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: everyone on a phone (below 768 px); on a desktop, the sidebar's app menu moves Setup to the end of its list.
+  
+  - **App list.** The list the top-left app pill opens (and a phone's `/home`) no longer splits into 「Current app」 and 「Other apps」. It is one list in the same order as the desktop app menu: the workbench first when you are offered it, your other apps in their order, Setup last. The app you are in keeps its place and is checked and highlighted there, so a row is always in the same spot whichever app you came from. Search still narrows the list.
+  - **Desktop app menu.** The app menu at the top of the sidebar lists Setup last too, instead of wherever the server listed it, so the desktop menu and the phone list are one order. The top bar's app dropdown already showed Setup as its 「Settings」 row below the apps; it is unchanged.
+  - **Workbench home.** Right under the greeting, the phone now shows the same apps as the desktop's app row, in the same order, as a grid of four columns and two rows: up to seven apps, then 「All apps」 in the last cell. The ask-AI box and the rest of the page follow it. From 768 px up nothing changes: the apps stay one row under the ask-AI box.
+- cf4d9b2: fix(studio): the unknown-section message points at the menu on the left
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Opening a Studio address whose section does not exist said to pick Data, Automations, Interfaces, Access or All metadata above, naming sections the Studio redesign retired. It now says to pick one from the menu on the left, in English and Chinese.
+- 48f8bd4: fix(console): sign-in, sign-up and password forms show a sentence in the reader's language for a refused origin, a disabled account and a password outside the length bounds
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone signing in, registering or changing a password in the console, in every language the console ships.
+  
+  - **Wrong address.** A sign-in or sign-up sent from an address the server does not trust (a second host name or port for the same server) showed 「Invalid origin」. It now says the system does not accept the request from the address the page was opened at, and names the address to open instead (the server's public base URL, `features.publicBaseUrl` on `/auth/config`); a server that does not publish one gets the sentence pointing at the address the administrator gave out.
+  - **Disabled account.** A sign-in by an account an administrator banned showed the vendor's English 「You have been banned from this application…」. It now says the account is disabled and to ask an administrator to enable it again. An account the identity provider deactivated keeps its own sentence.
+  - **Password length.** A password shorter or longer than the server's configured bounds showed 「Password too short」 / 「Password too long」. The profile page's password change, the reset and set-password pages and the sign-up form now say the password is shorter than this system's minimum (choose a longer one, or ask an administrator what the minimum is), or longer than it allows. No number is named: the minimum is configurable and not yet published to the console.
+- c39a23b: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The workbench activity feed no longer lists columns the platform maintains, a person's own preference edits, raw date-time values, or changes joined with an English semicolon. An activity row written by the CRUD mirror leaves out every column declared `hidden`, `readonly` and `system` together, and the `__search` search companion by name: its change, its summary code, its stored sentence and its `changed_fields` stamp no longer name them, so an organization rename reads 「名称：A → B」 without a 「Search Index」 line. The compliance ledger row still records those columns. The bell's Activity tab, Home's activity card and the `ActivityFeed` panel leave out an update a person made to their own user record when every field it changed is their picture or their language; a person renaming themselves still shows, and the row stays at rest for the record page and Setup. A change to a `date` or `datetime` field reads as the record page reads that field, in the display locale (「2026年12月8日 上午2:44」, not 「2026-12-08T02:44:57.206Z」), on the workbench feed, the record page's activity tab and a field's change-history card alike. The changes of one row are joined with the reading language's separator (`layout.activityFeed.changeJoiner`: `；` in Chinese, `; ` in English). Rows written before this change keep what they recorded.
+- c0f7d0e: fix(console): on a deployment that sends no mail, the verify-email page no longer says a mail was sent, and the forgot-password page tells the administrator how to reset their own password
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone signing up, signing in or resetting a password on a deployment with no mail transport (the server reports `features.emailDelivery: false` on `/auth/config`).
+  
+  - **Verify-email page.** Before: it offered "Send verification email" and answered "Verification email sent!" although nothing left the server, and the sign-up arrival said a link and a code had been sent. Now: it reads `features.emailDelivery` the way the forgot-password page does. With no delivery it says this deployment sends no mail and that an administrator has to create or admit the account; it offers no send and no code field, only the way back to sign-in. A server that sends no `emailDelivery` key, or a config read that fails, keeps the page as it was.
+  - **Forgot-password page.** The no-mail screen keeps its line about asking an administrator, and adds one for the administrator, who has no one to ask: run `objectstack user set-password` with your email address on the computer that runs the system.
+  - **`ForgotPasswordForm` labels.** Two new optional labels, `noDeliveryAdminHint` and `noDeliveryAdminCommand`, carry that line; both have English defaults.
+  - **Language packs.** New keys `auth.forgotPassword.noDeliveryAdminHint`, `auth.forgotPassword.noDeliveryAdminCommand`, `auth.verifyEmail.noDeliveryTitle` and `auth.verifyEmail.noDeliveryDescription`, in every shipped locale.
+- b4077a5: fix(plugin-detail): a related tab's Add (link existing) is not offered when the link cannot be saved, and a refused link says why in the reader's language
+  
+  Clause-②: yes (widening) — `@object-ui/i18n` adds the key `detail.addRefusedApiMethod` in every locale pack; nothing removed or renamed
+  Metadata-protocol: none
+  
+  Who sees it: anyone on a record page's related tab.
+  
+  - **Add is withheld where the link would be refused.** The related tab's 「+ Add」 links existing records with one batch write (`POST /api/v1/batch`), which the server allows only when the object it writes serves the `bulk` operation as well as the write itself. When the server's effective operation set for that object leaves `bulk` out (an object whose `enable.apiMethods` does not list `'bulk'`), the tab no longer offers Add; it offers New where New is available. Add is also withheld when the child's relationship field is read-only (`readonly: true` or `uiReadonly: true`), because linking would write that field. An app no longer has to hide Add by hand. Objects with no `apiMethods`, and relationship fields that are not locked, keep Add as before.
+  - **A refused link reads in the reader's language.** When a link is still refused with `405 OBJECT_API_METHOD_NOT_ALLOWED`, the tab shows a sentence in the reader's language that names the object, says the app does not allow that kind of change, and says to ask an administrator. It no longer shows the API's English sentence. Any hint the app marked for the user (`userMessage`) follows the sentence.
+- 58c5982: fix(plugin-auth)!: a user import on a deployment that does not deliver mail hands out one-time passwords
+  
+  Clause-②: yes (narrowing) — narrowing: on a deployment whose email service does not deliver, `POST /admin/import-users` with `passwordPolicy: 'invite'` refuses its email rows `EMAIL_SERVICE_REQUIRED` (the whole request `400` when SMS delivery is not set up either) where it answered `200` and created accounts nobody could sign in to; widening: `@objectstack/plugin-auth` (published) `AuthManager` gains the public method `isEmailDeliveryLive()`, and `@object-ui/i18n` (published) packs gain the four keys below.
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed or renamed, and nothing stored is rewritten: what moved is the runtime answer of one REST door on a deployment that does not deliver mail. A caller that relied on `invite` there switches to `auto` or `temporary`, or configures a mail transport that delivers (a custom service implements `isConfigured()`); that fix is in the refusal's message. -->
+  
+  **BREAKING**: FROM — on a deployment whose wired email service does not report live delivery (the default boot's logging transport; any service whose `isConfigured()` answers false or throws; and any custom service that has no `isConfigured` member, which the `IEmailService` contract allows, even if it does deliver), `POST /api/v1/auth/admin/import-users` with `passwordPolicy: 'invite'` answered `200` and reported email rows as invited (where the transport only logs, nothing was sent and no one could sign in). TO — with no SMS delivery set up either, the same request is refused up front with `400 EMAIL_SERVICE_REQUIRED`, before any row is written; with SMS delivery set up, each email row fails per row with `EMAIL_SERVICE_REQUIRED` and phone-only rows still go by SMS. Fix: use `passwordPolicy: 'auto'` (email rows get a one-time password shown once) or `'temporary'`, or configure a mail transport that delivers; a custom email service implements `isConfigured()`. It ships `patch` because no metadata an author writes changes (`Metadata-protocol: none`). A deployment whose email service reports `isConfigured() === true` is unchanged; a custom service that delivers but has no `isConfigured` member loses `invite` and gets one-time passwords under `auto` until it implements `isConfigured()` (returning `true` when it can send).
+  
+  - `POST /admin/import-users` now judges whether a row can be reached by email by live delivery, the same answer sign-up, the served `emailDelivery` feature and the invitation outcome already use: the wired email service's own `isConfigured()`. Before, it asked only whether an email service object was wired, which is true on every default boot whose transport logs instead of sending. So under the `auto` policy a row with an email address was reported as invited by email and given no password, and nobody could sign in. It now gets a one-time password, shown once on the result screen. Under `invite`, the import is refused with `400 EMAIL_SERVICE_REQUIRED` where mail is not delivered (phone-only rows still go by SMS where SMS delivery is set up).
+  - `AuthManager.isEmailDeliveryLive()` is now public, so the import door is wired to it.
+  - The import wizard's result step lists, per created user, how that person signs in: email invitation, SMS invitation or one-time password, read from each row's `delivery`. New `@object-ui/i18n` keys, in every pack: `console.identityImport.deliveryTitle`, `console.identityImport.delivery.email`, `console.identityImport.delivery.sms`, `console.identityImport.delivery.temporary`.
+- 92fef93: feat(auth): `/auth/config` serves the password length rule, and the console password forms state and check it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: anyone creating, setting, resetting or changing a password in the console on a deployment that changes `auth.password_min_length` or `auth.password_max_length`.
+  
+  - **Served.** `GET /auth/config` now carries `emailPassword.minPasswordLength` and `emailPassword.maxPasswordLength`: the length range the sign-up, reset, set-password and change-password doors enforce (the two settings, otherwise the library defaults of 8 and 128). Both keys are new and optional on `EmailPasswordConfigPublicSchema`; a host that predates them serves neither.
+  - **Stated before submit.** With a served minimum, the reset, set-password, first-run setup and profile password forms show 「Use at least N characters.」 under the new-password field, and the sign-up form's placeholder names N. A deployment that raises the minimum to 12 shows 12, not 8.
+  - **Checked before submit.** A password shorter than the served minimum, or longer than the served maximum, is refused on the form with a sentence that names the bound, before any request. The server's own length refusal names no number: the form has already refused anything outside the rule it read, so the server refuses only when its rule changed after the page read it, and the page's number would be the old one.
+  - **No rule served.** A server that serves neither key keeps today's forms: the minimum of 8, no line under the field, no client-side maximum, and the server's refusal names no number.
+  - **For hosts of `RegisterForm`.** `passwordPlaceholder` and `passwordTooShortError` may carry a `{min}` hole (and `passwordTooLongError`, a new label, a `{max}` hole), filled with the served bound the way `socialButton` fills `{provider}`. The shipped packs' two sign-up labels now carry `{min}`. New `@object-ui/auth` exports: `readPasswordLengthRule`, `usePasswordLengthRule`, `passwordLengthProblem`, `servedPasswordLengthProblem`, `fillPasswordLengthRule`, `DEFAULT_MIN_PASSWORD_LENGTH`, `PasswordLengthRule`. `passwordDoorRefusalMessages` takes the rule as an optional second argument, for the check before submit; a server refusal is read without it.
+- 0ef4264: feat(record-page): each markdown, rich-text or HTML field gets a tab of its own on the default record page
+  
+  Clause-②: yes (widening) — new `@object-ui/plugin-detail` exports (`buildLongTextTabItems`, `longTextTabFields`, `RECORD_TAB_OVERVIEW`, the `RecordPageLongTextTab` type and the optional `longTextTabs` member of `DefaultPageColumns`) and one new key (`detail.longTextTabAdd`) in every published @object-ui/i18n pack; no spec change
+  Metadata-protocol: none
+  
+  Who sees it: anyone opening a record whose object has a `markdown`, `richtext` or `html` field on the standard (synthesized) record page.
+  
+  - **A tab per long-text field.** Each such field leaves the overview and the field tabs and is drawn in a tab of its own, titled with the field's label. These tabs are fixed at the front, as an object's field tabs are: right after the overview, in field-definition order, ahead of the field tabs, related lists and built-in tabs. An object's `relatedLists` does not move or hide them, and the reader's own tab arrangement does not either. On a wide full page the first one is open beside the pinned overview. On a narrow page or a phone the order is the same: the long-text tabs come first, ahead of 「Details」, and the first one is the tab open by default; a link that names another tab still opens that tab. An object with no long-text field, or one that declares `pinOverview: false`, keeps 「Details」 first and open. A `textarea` field and a hidden field stay where they were.
+  - **Only the tabs the reader may see.** A field the reader may not read, or whose own `visibleWhen` hides it on this record, draws no tab.
+  - **Empty state and editing.** An empty field's tab says so and offers 「Add FIELD」 to a reader who may edit it; a filled one offers 「Edit」. Both open the field's existing long-content editor.
+  - **A cited section opens the tab.** An assistant citation (`?section=`) of a heading inside a long-text field opens that field's tab first, then marks the heading. A citation of a field 「Details」 draws opens 「Details」 where a long-text tab leads.
+  - The tab's 「Add FIELD」 action is translated in every shipped language pack.
+- 727ac98: feat(fields): a markdown field is edited visually, with its source one switch away, and still stores Markdown
+  
+  Clause-②: yes (widening) — 14 new `fields.richText.editor.*` keys in every published @object-ui/i18n pack, and new exports plus a new optional `formatted` prop in @object-ui/fields; patch changeset, seat TIER_DEFAULT L2, the seat lands
+  Metadata-protocol: none
+  
+  Who sees it: anyone editing a `markdown` field in a record form, such as a knowledge article's body.
+  
+  - **Before:** a `markdown` field was a bare source textarea, so a person who does not write Markdown could not add a heading or a list.
+  - **Now:** the field opens in a visual editor with a toolbar (bold, italic, strikethrough, section and subsection headings, lists, quote, inline code, code block, link, table, divider). A "Visual | Source" switch above it moves to the Markdown source and back, and both modes edit. The browser remembers the choice for every markdown field. The stored value is still Markdown. A value is rewritten only after a real edit in the visual editor, and that first edit writes one canonical style: `#` headings (never underlined ones), `-` bullets, fenced code, unwrapped paragraphs. Opening and saving without an edit writes the stored bytes unchanged.
+  - **Content the visual editor cannot keep** (images, task lists, raw HTML, footnotes, frontmatter, math, bold around inline code) opens in source mode with a one-line notice, and is saved untouched. The visual mode then says why it is unavailable, and opening it anyway asks for confirmation first, because the first edit rewrites that formatting.
+  - **Paste:** HTML from Word or a web page keeps its headings, lists, tables, links and bold, and loses its styles. A pasted top-level heading becomes a section heading. Plain text that reads as Markdown is parsed as Markdown. A pasted image is left out, with a notice.
+  - The editor's labels, notices and confirmation are translated in every shipped language pack.
+  - The editor loads lazily with the rich text editor, not on the form's first load. `html` fields keep their source editor, and the list grid's cell panel keeps the source editor for every type.
+- 5e48ee7: fix(auth): the SMS reset branch of the forgot-password page states its own subtitle
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On a deployment that serves `features.phoneNumberOtp`, choosing "Reset via SMS code" on the forgot-password page kept the subtitle "Enter your email address and we'll send you a link to reset your password" while the form asked for a phone number and a code. `ForgotPasswordForm` now takes an optional `labels.phoneDescription` (English default "Enter your phone number and we'll text you a verification code.") and shows it in place of `description` while the SMS branch is open; the email branch is unchanged. Every shipped pack gains `auth.forgotPassword.phoneDescription` in its own language, and both forgot-password pages pass it.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [6642e7a]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @object-ui/core@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

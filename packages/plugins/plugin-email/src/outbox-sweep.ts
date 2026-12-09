@@ -268,9 +268,10 @@ export async function sweepStrandedOutbox(
       `EmailServicePlugin: ${result.failed} stranded ${object} row(s) could NOT be delivered by the boot `
       + 'sweep. Those messages were accepted by the platform and have still never reached a recipient; '
       + 'nothing retries them in this process. Fix: read the failures with '
-      + `\`SELECT id, error FROM ${object} WHERE status = 'failed'\`, fix the transport (Settings → Mail), and `
-      + 'turn on Settings → Mail → "Durable queue delivery" so future failures are retried and dead-lettered '
-      + 'instead of depending on the next restart.';
+      + `\`SELECT id, error FROM ${object} WHERE status = 'failed'\`, fix the transport `
+      + '(Setup → Notifications → Email Channel), and turn on '
+      + 'Setup → Notifications → Email Channel → "Durable queue delivery" so future failures are retried '
+      + 'and dead-lettered instead of depending on the next restart.';
     // Same defect as the per-row report above, one scope out (#9748). No
     // `catch` guards this line, so `check:durability-log-level` could not see
     // it and #9657 left it spelled `logger?.error?.(…)` — which printed

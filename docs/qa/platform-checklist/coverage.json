@@ -319,7 +319,8 @@
       "$comment": "Re-audited 2026-10-27 (the checklist-author pass on QA run #26715, framework 43731031): the 2026-09-30 waiver is STALE and is replaced by items, as SWEEP.md asks of every waiver. Its premise was that no runtime reads a picklist, packages/spec/liveness/picklist.json grading every key planned. At 43731031 that ledger grades 10 of its 11 keys live, verified 2026-10-01: the ObjectQL registry resolves a list onto every field that names it and merges picklistExtensions additively (packages/objectql/src/picklist-resolution.ts; the name row's evidence is packages/objectql/src/registry.ts, resolvePicklistOptions), and an ACTIVE item drives that runtime end to end: studio-authoring.picklist-bound-select (since v17.7) reads GET /meta/picklist, the served options with the extension's option, the bound field's PUT round-trip and both objects' forms. What the mapping does NOT claim: that item's fixture is an uncommitted checkout edit (the stock showcase declares no picklist and the kind is code-only, so no runtime door mints one), and QA run #26715 scored it blocked(fixture) because the run did not make the edit; the coverage is real but costs a run that edit. records-forms.picklist-shared-across-objects stays PLANNED and is listed as the map target the waiver named; it contributes zero, and its promotion still needs a passing run of its own.",
       "items": [
         "studio-authoring.picklist-bound-select",
-        "records-forms.picklist-shared-across-objects"
+        "records-forms.picklist-shared-across-objects",
+        "studio-authoring.picklist-extension-add-option"
       ]
     },
     "position": {

@@ -218,6 +218,11 @@ curl -fsS http://localhost:8080/api/v1/health
 Bare Node, Kubernetes, reverse-proxy wiring, and the required secrets are
 covered in [Self-Hosted Deployment](https://objectstack.ai/docs/deployment/self-hosting).
 
+The audit log, the activity feed and notifications live in the project
+database, under `pnpm dev` and under `pnpm start` alike, so a database you move
+from one to the other keeps its history. To keep them in a separate SQLite file
+instead, set `OS_TELEMETRY_DB=<path>`.
+
 ### A Studio change is not in the image
 
 The image carries what `src/` builds into, and nothing else. A change you save
