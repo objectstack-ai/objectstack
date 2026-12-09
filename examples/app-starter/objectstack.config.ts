@@ -19,8 +19,10 @@ import * as knowledge from './src/knowledge/index.js';
  * A small, complete app an organization installs and then makes its own:
  * companies and contacts (`biz_company`, `biz_contact`) with a grid and a
  * board for each and the company's contacts on its record page, help articles
- * (`biz_article`) with a grid, sample rows, and one dashboard, and one role set
- * (`biz_staff`) that may read and export all three.
+ * (`biz_article`) with a grid, sample rows, and one dashboard, and two
+ * permission sets: `biz_member`, which every signed-in member holds, to read,
+ * add and edit all three, and `biz_staff`, a role set that may read and export
+ * them.
  * Tasks and notes are not part of the package: the menu points at the
  * platform's `sys_task` and `sys_note`, so they stay when the package goes.
  */

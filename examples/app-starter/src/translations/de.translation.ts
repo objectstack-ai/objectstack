@@ -176,6 +176,7 @@ export const de: TranslationData = {
     },
   },
   permissions: {
+    biz_member: { label: 'Starter-App-Mitglieder', description: 'Liest, erstellt und bearbeitet Unternehmen, Kontakte und Hilfeartikel.' },
     biz_staff: {
       label: 'Starter-App-Mitarbeitende',
       description: 'Liest und exportiert Unternehmen, Kontakte und Hilfeartikel.',

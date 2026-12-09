@@ -57,13 +57,13 @@ describe('a project namespace that extends the template namespace', () => {
       return [template, ns, `${ns.replace(/_/g, '-')}-probe`, info.source.dir, Boolean(info.starterApp)] as const;
     }),
   )('%s (namespace %s): `%s` scaffolds, every object moved under the new namespace', (template, ns, project, dir, starterApp) => {
-    // The Starter's names are the example package's and the project
-    // overlay's, under the example's namespace, which the scaffold moves onto
-    // the Blank's first (starter-compose.ts).
+    // The Starter's names are the example package's, under the example's
+    // namespace, which the scaffold moves onto the Blank's first
+    // (starter-compose.ts).
     const exampleNs = readTemplateNamespace(STARTER_CONFIG_DIR)!;
     const templateNames = (
       starterApp
-        ? [...nameLiterals(STARTER_SRC), ...nameLiterals(path.join(HERE, 'starter-layer', 'overlay'))]
+        ? nameLiterals(STARTER_SRC)
             .filter((n) => n.startsWith(`${exampleNs}_`))
             .map((n) => `${ns}_${n.slice(exampleNs.length + 1)}`)
         : nameLiterals(path.join(HERE, 'templates', dir, 'src'))

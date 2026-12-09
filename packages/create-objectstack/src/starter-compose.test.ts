@@ -2,7 +2,7 @@
 //
 // The Starter is the Blank's shell with the platform's Starter app laid over
 // it from its one source, the example package (`examples/app-starter`), plus
-// a small project overlay (starter-compose.ts). There is no second copy of the
+// the project's own test (starter-compose.ts). There is no second copy of the
 // Starter app to keep in step, so these tests read what a scaffold writes: the
 // example's files land as they are, under the project's names, with nothing of
 // the Blank's own app left behind.

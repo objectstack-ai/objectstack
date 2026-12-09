@@ -8,10 +8,10 @@
 //   2. the example's `src/` (`examples/app-starter/src/` in the repository,
 //      copied to `dist/starter-app/` by the build): every directory
 //      it has replaces the Blank's directory of the same name;
-//   3. the project overlay (`starter-layer/overlay/`): what a scaffolded
-//      project needs and an installed package does not — the member set every
-//      signed-in member holds and the security barrel that adds it — and the
-//      project's test (`starter-layer/tests/app-test.ts`, landing as `app.test.ts`).
+//   3. the project's own test (`starter-layer/tests/app-test.ts`, landing as
+//      `app.test.ts`). The member set every signed-in member holds is the
+//      example's own (`src/security/member.permission.ts`): an environment that
+//      installs the Starter as a package needs it as much as a project does.
 //
 // Then the example's identity (its namespace prefix and package id) is moved
 // onto the Blank's, so the scaffolder's one identity rewrite turns both into
@@ -38,7 +38,7 @@ import {
  * scripts and tests that walk it.
  */
 export const STARTER_APP_DIR = 'starter-app';
-/** The project overlay and the Starter's README sections, beside the templates directory. */
+/** The project's test and the Starter's README sections, beside the templates directory. */
 export const STARTER_LAYER_DIR = 'starter-layer';
 
 function layerDir(templatesDir: string): string {
@@ -72,13 +72,10 @@ export function starterAppDir(templatesDir: string): string {
 /** Each layer a Starter project is copied from, and where it lands. */
 export function starterLayers(templatesDir: string): { src: string; dest: string }[] {
   const app = starterAppDir(templatesDir);
-  return [
-    ...fs
-      .readdirSync(path.join(app, 'src'), { withFileTypes: true })
-      .filter((e) => e.isDirectory())
-      .map((e) => ({ src: path.join(app, 'src', e.name), dest: path.join('src', e.name) })),
-    { src: path.join(layerDir(templatesDir), 'overlay'), dest: '' },
-  ];
+  return fs
+    .readdirSync(path.join(app, 'src'), { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => ({ src: path.join(app, 'src', e.name), dest: path.join('src', e.name) }));
 }
 
 /**
@@ -112,48 +109,10 @@ export function composeStarter(templatesDir: string, targetDir: string, blankFil
   fs.copyFileSync(path.join(layerDir(templatesDir), STARTER_TEST.from), path.join(targetDir, STARTER_TEST.to));
   written.push(STARTER_TEST.to);
 
-  addMemberTranslations(templatesDir, targetDir);
   untranslatePackageName(app, targetDir);
   moveIdentityOntoTemplate(app, targetDir);
   spliceReadme(templatesDir, targetDir);
   return written;
-}
-
-/** One language's label and description of the member set. */
-type MemberTranslation = { label: string; description: string };
-
-/**
- * The member set is the project's, not the example's, so its translations are
- * too: each language's entry goes into that language's `permissions` block.
- * The source language (`en`) has none: the set's own label is in it.
- */
-function addMemberTranslations(templatesDir: string, targetDir: string) {
-  const file = path.join(layerDir(templatesDir), 'member-translations.json');
-  const byTag: Record<string, MemberTranslation> = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const memberName = readMemberSetName(targetDir);
-  const dir = path.join(targetDir, 'src', 'translations');
-  for (const [tag, t] of Object.entries(byTag)) {
-    const bundle = path.join(dir, `${tag}.translation.ts`);
-    if (!fs.existsSync(bundle)) {
-      throw new Error(`The Starter's translations have no ${tag}.translation.ts for the member set's ${tag} label.`);
-    }
-    const text = fs.readFileSync(bundle, 'utf8');
-    const block = /^  permissions: \{\n/m.exec(text);
-    if (!block) {
-      throw new Error(`${tag}.translation.ts has no \`permissions\` block to add the member set's label to.`);
-    }
-    const at = block.index + block[0].length;
-    const entry =
-      `    ${memberName}: { label: ${quote(t.label)}, description: ${quote(t.description)} },\n`;
-    fs.writeFileSync(bundle, text.slice(0, at) + entry + text.slice(at));
-  }
-}
-
-function readMemberSetName(targetDir: string): string {
-  const file = path.join(targetDir, 'src', 'security', 'member.permission.ts');
-  const name = /\bname:\s*'([a-z0-9_]+)'/.exec(fs.readFileSync(file, 'utf8'))?.[1];
-  if (!name) throw new Error('src/security/member.permission.ts names no permission set.');
-  return name;
 }
 
 function quote(text: string): string {
