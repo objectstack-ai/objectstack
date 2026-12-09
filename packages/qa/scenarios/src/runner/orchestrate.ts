@@ -1416,7 +1416,7 @@ export async function seedApp(
     if (!r.fields) later.delete(`${r.object}/${r.id}`); // nothing to update: the row is not there
   }
   // The rows the app already held under the card's ids, which the door left as they were: bound as a copied row is.
-  const sent = new Map(datasets.flatMap((d) => d.records.map((r) => [`${d.object}/${String(r.id)}`, r] as const)));
+  const sent = new Map<string, Record<string, unknown>>(datasets.flatMap((d) => d.records.map((r) => [`${d.object}/${String(r.id)}`, r])));
   const present = new Set<string>();
   const bound = new Set(seed.bound ?? []);
   for (const { object, id, row } of load.present) {
