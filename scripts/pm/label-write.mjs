@@ -293,11 +293,14 @@
  *             older head carried by a `Regen-provenance:` line is the guard's `regenCarry` to judge: the pair hands
  *             it this checkout's git (`handoffGitReader`, none for another repository) and the pull's `base.sha`.
  *             A `## 维护者速读` comment must be on the thread or be the request itself — H48's brief half.
- *   plan      the approvers not requested, assigned or holding a submitted review (H43's union); the author among
- *             them is ASSIGNED, never requested (a request naming the author is a 422). A covered approver and a
- *             label already on cost no action. ⛔ `fleet-write/execute.mjs`'s `governedReviewPlan` is not called:
- *             its tier half reads the `.claude/**` row path-only, so it would request nobody on the very pulls
- *             `Rule-change:` makes Tier H.
+ *   plan      the approvers not requested, assigned or holding a submitted review (H43's union, over EVERY page of
+ *             the pull's reviews — a thread still full on the last page is exit 3), each login matched EXACTLY, as
+ *             H43 matches it, so the plan and the row read one coverage: a mis-cased `GOVERNED_APPROVERS` entry is
+ *             uncovered in both, never covered here and ✗ there. The author among them is ASSIGNED, never requested
+ *             (a request naming the author, in any case, is a 422). A covered approver and a label already on cost
+ *             no action. ⛔ `fleet-write/execute.mjs`'s `governedReviewPlan` is not called: it requests only when
+ *             its OWN register tier reads H, so it would request nobody on a size-limb or a narrowed pull, the two
+ *             populations this mode admits beside Tier H — the tier here is the spawned reading's alone.
  *   read-back besides the fold's labels, assignees and comment lines: `④ reviewers` against the pull's pending
  *             requests, then `④ H43` and `④ H48` — the patrol rows THEMSELVES (`h43GovernedReviewRequestGap`,
  *             `h48GovernedVerdictWithoutBrief`), asked of the pull as read back, on the tier reading's matched
@@ -1915,6 +1918,8 @@ export const HANDOFF_RULE_PATH = '.claude/skills/pm-dispatch/SKILL.md';
 export const HANDOFF_TIER_TOOL = 'scripts/pm/check-governed-merges.mjs';
 /** How many 100-row pages of the pull's own thread the hand-off reads; a thread still full on the last one is TRUNCATED. */
 export const HANDOFF_COMMENT_PAGE_CAP = 30;
+/** How many 100-row pages of the pull's submitted reviews the hand-off reads; still full on the last one is TRUNCATED. */
+export const HANDOFF_REVIEW_PAGE_CAP = 30;
 /** The spawned tier reading's wall-clock ceiling: it pages the changed files and may read the checkout. */
 export const HANDOFF_TIER_TIMEOUT_MS = 180_000;
 
@@ -1974,15 +1979,17 @@ export function handoffTierVerdict(reading, declarations = null) {
 /**
  * The hand-off's request plan: the approvers NOT requested, assigned or holding a submitted review (H43's union),
  * split into `toAssign` (an uncovered approver who is the pull's author — a request naming the author is a 422) and
- * `toRequest` (the rest). Logins match case-insensitively; the answer keeps `approvers`' spelling and order. Pure.
+ * `toRequest` (the rest). Coverage matches logins EXACTLY, H43's own comparison (`h43GovernedReviewRequestGap`), so
+ * the plan never reads covered where the row reads ✗ (header: plan); the author test alone is case-insensitive, as
+ * GitHub's 422 is. The answer keeps `approvers`' spelling and order. Pure.
  */
 export function handoffReviewPlan({ approvers = GOVERNED_APPROVERS, author = null, requested = [], assigned = [], reviewed = [] } = {}) {
-  const lower = (list) => (Array.isArray(list) ? list : []).map((l) => String(l).toLowerCase());
-  const have = new Set([...lower(requested), ...lower(assigned), ...lower(reviewed)]);
+  const logins = (list) => (Array.isArray(list) ? list : []).map((l) => String(l));
+  const have = new Set([...logins(requested), ...logins(assigned), ...logins(reviewed)]);
   const list = Array.isArray(approvers) ? approvers : [];
-  const missing = list.filter((a) => !have.has(a.toLowerCase()));
+  const missing = list.filter((a) => !have.has(a));
   const isAuthor = (a) => typeof author === 'string' && a.toLowerCase() === author.toLowerCase();
-  return { covered: list.filter((a) => have.has(a.toLowerCase())), toRequest: missing.filter((a) => !isAuthor(a)), toAssign: missing.filter(isAuthor) };
+  return { covered: list.filter((a) => have.has(a)), toRequest: missing.filter((a) => !isAuthor(a)), toAssign: missing.filter(isAuthor) };
 }
 
 /** The guard's `loadRecordRecognisers`, handed this file's static namespaces for its two sources (import note above). */
@@ -1998,6 +2005,22 @@ async function readThreadRows(doCall, repo, number) {
     if (page > HANDOFF_COMMENT_PAGE_CAP) return { unread: `#${number}'s thread is still full after ${HANDOFF_COMMENT_PAGE_CAP} pages — a TRUNCATED thread can hide the newest record` };
     const r = await doCall('comments-list', `/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`, {});
     if (r.verdict !== 'ok' || !Array.isArray(r.json)) return { unread: `${r.call} -> HTTP ${r.status}: #${number}'s thread could not be read` };
+    rows.push(...r.json);
+    if (r.json.length < 100) return { rows };
+  }
+}
+
+/**
+ * The pull's submitted reviews, every page (header: plan): `{ rows }`, or `{ unread }` naming the read that failed or
+ * the cap a full listing reached. One page alone read an approver whose review sits on a later page as uncovered, and
+ * hid a later CHANGES_REQUESTED from the bounce reading.
+ */
+async function readReviewRows(doCall, repo, issue) {
+  const rows = [];
+  for (let page = 1; ; page++) {
+    if (page > HANDOFF_REVIEW_PAGE_CAP) return { unread: `the pull's reviews are still full after ${HANDOFF_REVIEW_PAGE_CAP} pages — a TRUNCATED listing can hide a reviewer` };
+    const r = await doCall('reviews-list', `/repos/${repo}/pulls/${issue}/reviews?per_page=100&page=${page}`, {});
+    if (r.verdict !== 'ok' || !Array.isArray(r.json)) return { unread: `${r.call} -> HTTP ${r.status}: who has already reviewed is unknown` };
     rows.push(...r.json);
     if (r.json.length < 100) return { rows };
   }
@@ -2111,9 +2134,9 @@ async function handoffGate(c) {
     if (!tier.ok) return tier.unread ? unread(tier.why) : refuse(tier.why);
   }
   record(`[${stamp()}] ② hand-off tier ✓ — ${tier.why}`);
-  const reviews = await doCall('reviews-list', `/repos/${repo}/pulls/${issue}/reviews?per_page=100`, {});
-  if (reviews.verdict !== 'ok' || !Array.isArray(reviews.json)) return unread(`${reviews.call} -> HTTP ${reviews.status}: who has already reviewed is unknown`);
-  const reviewed = reviews.json.filter((r) => r?.state !== 'PENDING').map((r) => r?.user?.login).filter(Boolean);
+  const reviews = await readReviewRows(doCall, repo, issue);
+  if (reviews.unread) return unread(reviews.unread);
+  const reviewed = reviews.rows.filter((r) => r?.state !== 'PENDING').map((r) => r?.user?.login).filter(Boolean);
   const own = await readThreadRows(doCall, repo, issue);
   if (own.unread) return unread(own.unread);
   const rows = own.rows;
@@ -2126,8 +2149,8 @@ async function handoffGate(c) {
   const authors = { available: true, admits: (row) => recordAuthorTrusted(row, recognisers.trustedAuthors), reason: null };
 
   const handoffPr = h43HandoffReading(rows, headSha, authors);
-  // The bounce (header: `--handoff`, bounce): the ONE reading H48 asks, on the thread and review page read above.
-  const bounce = h48BounceReading({ rows, reviews: reviews.json, headSha, authors });
+  // The bounce (header: `--handoff`, bounce): the ONE reading H48 asks, on the thread and every review page read above.
+  const bounce = h48BounceReading({ rows, reviews: reviews.rows, headSha, authors });
   const labels = labelNamesOf(c.card?.labels);
   const assigned = loginsOf(c.card?.assignees);
   const slice = handoffSlice(tier, paths);
@@ -4327,7 +4350,7 @@ export async function selfTest() {
       ...over,
     });
     const argv = ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--comment-file', REQ_FILE, '--handoff'];
-    const hand = (b, extra = {}) => driveOffline(extra.argv ?? argv, b, { route, relay: extra.relay ?? 'success', files: { [REQ_FILE]: extra.request ?? REQUEST }, now: NOW, tierReading: extra.tier ?? TIER_H, recognisers, approvers: PAIR, ...(extra.send ? { send: extra.send } : {}), ...(extra.gitReader ? { gitReader: extra.gitReader } : {}) });
+    const hand = (b, extra = {}) => driveOffline(extra.argv ?? argv, b, { route, relay: extra.relay ?? 'success', files: { [REQ_FILE]: extra.request ?? REQUEST }, now: NOW, tierReading: extra.tier ?? TIER_H, recognisers, approvers: extra.approvers ?? PAIR, ...(extra.send ? { send: extra.send } : {}), ...(extra.gitReader ? { gitReader: extra.gitReader } : {}) });
     const writesOf = (run) => run.fake.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
     const RELAY_AUTHORS = { available: true, admits: (r) => r?.user?.login === RELAY_COMMENT_AUTHOR };
     const handoffOf = (b) => h43HandoffReading(b.comments, b.head.sha, RELAY_AUTHORS);
@@ -4361,11 +4384,18 @@ export async function selfTest() {
     ], [true, true, false, false, false, true, true]);
 
     // The plan, pure: H43's union, the author assigned.
-    t('the plan: uncovered approvers requested, the author-approver ASSIGNED, covered ones (requested, assigned, reviewed — any case) cost nothing', [
+    t('the plan: uncovered approvers requested, the author-approver ASSIGNED (the author in any case: the 422 is), covered ones (requested, assigned, reviewed) cost nothing', [
       handoffReviewPlan({ approvers: PAIR, author: 'OS-Zhuang' }),
-      handoffReviewPlan({ approvers: PAIR, author: 'x', requested: ['os-second'], reviewed: ['OS-ZHUANG'] }),
+      handoffReviewPlan({ approvers: PAIR, author: 'x', requested: ['os-second'], reviewed: ['os-zhuang'] }),
       handoffReviewPlan({ approvers: PAIR, author: 'x', assigned: ['os-zhuang'] }).toRequest,
     ], [{ covered: [], toRequest: ['os-second'], toAssign: ['os-zhuang'] }, { covered: ['os-zhuang', 'os-second'], toRequest: [], toAssign: [] }, ['os-second']]);
+    // ⭐ One coverage rule for the plan and H43: logins match EXACTLY, so a mis-cased approver is uncovered in both.
+    const MISCASED = ['os-zhuang', 'OS-Second'];
+    t('⭐ the plan matches logins EXACTLY, as H43 does: a mis-cased approver entry is NOT covered by the canonical login GitHub answers (requested, assigned or reviewed)', [
+      handoffReviewPlan({ approvers: MISCASED, author: 'x', requested: ['os-second'], assigned: ['os-zhuang'] }),
+      handoffReviewPlan({ approvers: MISCASED, author: 'x', reviewed: ['os-second', 'os-zhuang'] }).toRequest,
+      h43GovernedReviewRequestGap({ user: { login: 'x' }, requested_reviewers: [{ login: 'os-second' }], assignees: [{ login: 'os-zhuang' }] }, H_SLICE, MISCASED, [], { ...handoffOf(board()), state: 'due', passed: true }) !== null,
+    ], [{ covered: ['os-zhuang'], toRequest: ['OS-Second'], toAssign: [] }, ['OS-Second'], true]);
 
     // ⭐ The acceptance: all three written in ONE stroke, the author assigned, H43 and H48 pass after.
     const before = board();
@@ -4424,6 +4454,23 @@ export async function selfTest() {
     t('⭐ never the seat\'s own account: a request signed by an uncovered approver (who is not the author) is refused, exit 2, zero sends', [...zero(selfSig), selfSig.text.includes('永不请席位自身账号')], [EXIT_USAGE, 0, 0, true]);
     const reviewedBy = await hand(board({ reviews: [{ state: 'COMMENTED', user: { login: 'os-second' } }] }));
     t('…an approver who has SUBMITTED a review is covered: only the author is assigned', [reviewedBy.exit, reviewedBy.sent[0]?.actions.map((a) => a.op)], [EXIT_OK, ['comment', 'labels_add', 'assign']]);
+    const noDispatch = async () => { throw new Error('a dry run must not dispatch'); };
+    const casedDry = await hand(board({ labels: ['domain:skills', GOVERNED_PR_AWAITING_MERGE_LABEL], assignees: ['os-zhuang'], requested: ['os-second'] }), { approvers: MISCASED, argv: ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--handoff', '--dry-run'], send: noDispatch });
+    t('⭐ …so a dry run with a mis-cased approver entry never takes the "already handed off" exit 0 beside `now H43 ✗`: exit 7, zero writes', [casedDry.exit, casedDry.text.includes('already handed off'), casedDry.text.includes('now H43 ✗'), writesOf(casedDry).length], [EXIT_HANDOFF_OWED, false, true, 0], casedDry.text.slice(-600));
+
+    // ⭐ Every page of the pull's reviews: an approver (or a CHANGES_REQUESTED) on page 2 is read, a failed or
+    // still-full listing is NOT MEASURED. The pages are served in order by the fake's per-op hook queue.
+    const FILLER = Array.from({ length: 100 }, (_, i) => ({ id: 1000 + i, state: 'COMMENTED', user: { login: `someone-${i}` }, submitted_at: '2026-11-08T14:20:00Z', author_association: 'NONE' }));
+    const pages = (...p) => ({ hooks: { 'reviews-list': p.map((json) => ({ status: 200, json })) } });
+    const reviewPaths = (run) => run.fake.calls.filter((c) => c.op === 'reviews-list').map((c) => new URLSearchParams(c.path.slice(c.path.indexOf('?') + 1)).get('page'));
+    const page2 = await hand(board(pages(FILLER, [{ id: 2001, state: 'COMMENTED', user: { login: 'os-second' }, submitted_at: '2026-11-08T14:25:00Z' }])));
+    t('⭐ reviews, every page: an approver whose review sits on PAGE 2 is covered — only the author is assigned, both pages read, exit 0', [page2.exit, page2.sent[0]?.actions.map((a) => a.op), reviewPaths(page2)], [EXIT_OK, ['comment', 'labels_add', 'assign'], ['1', '2']], page2.text.slice(-600));
+    const page2Bounce = await hand(board(pages(FILLER, [{ id: 2002, state: 'CHANGES_REQUESTED', user: { login: 'os-zhuang' }, submitted_at: '2026-11-08T14:30:00Z', author_association: 'CONTRIBUTOR' }])), { argv: ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--handoff', '--dry-run'], send: noDispatch });
+    t('…and a CHANGES_REQUESTED on PAGE 2 reaches the bounce reading: REFUSED, exit 2, zero writes', [page2Bounce.exit, page2Bounce.text.includes('sent back for changes'), writesOf(page2Bounce).length], [EXIT_USAGE, true, 0]);
+    const page2Failed = await hand(board({ hooks: { 'reviews-list': [{ status: 200, json: FILLER }, { status: 502, json: { message: 'bad gateway' } }] } }));
+    t('…a page that fails is PREREQUISITE NOT MET, never a short listing: exit 3, zero sends', [page2Failed.exit, page2Failed.sent.length, page2Failed.text.includes('who has already reviewed is unknown')], [EXIT_PREREQUISITE, 0, true]);
+    const fullToCap = await hand(board(pages(...Array.from({ length: HANDOFF_REVIEW_PAGE_CAP }, () => FILLER))));
+    t('…and a listing still full on the last page it reads is TRUNCATED: exit 3, zero sends', [fullToCap.exit, fullToCap.sent.length, fullToCap.text.includes('TRUNCATED listing'), reviewPaths(fullToCap).length], [EXIT_PREREQUISITE, 0, true, HANDOFF_REVIEW_PAGE_CAP]);
 
     // Read-back: a run that skipped a part is exit 4, never repaired.
     const lied = await hand(board(), { relay: 'lie-pr_request_reviewers' });
