@@ -23,9 +23,12 @@ import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vites
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysEmail } from '@objectstack/platform-objects/audit';
+import type { PluginContext } from '@objectstack/core';
 import { AuthManager } from './auth-manager.js';
+import { AuthPlugin } from './auth-plugin.js';
 import { authIdentityObjects } from './manifest.js';
 import { memoizeScrypt } from './__tests__/scrypt-memo.testkit';
+import { registerInvitationDeliveryStateMirror } from './invitation-delivery-outcome.js';
 
 const BASE = 'http://localhost:3000';
 const AUTH = `${BASE}/api/v1/auth`;
@@ -101,7 +104,11 @@ const singleTenancy = () =>
     defaultOrgId: async () => DEFAULT_ORG,
   }) as never;
 
-async function deployment(register: (engine: ObjectQL) => void = () => {}): Promise<Deployment> {
+/** The production registration (auth-plugin.ts registers the same at `kernel:ready`). */
+const mirror = (engine: ObjectQL) =>
+  registerInvitationDeliveryStateMirror(engine as never, { packageId: 'com.objectstack.plugin-auth.invitation-delivery-state' });
+
+async function deployment(register: (engine: ObjectQL) => void = mirror): Promise<Deployment> {
   const engine = new ObjectQL();
   engines.push(engine);
   engine.registerDriver(
@@ -220,5 +227,100 @@ describe('a failed invitation send shows on the invitation (red-first repro)', (
     expect(mail).toMatchObject({ status: 'failed', error: RELAY_DOWN, related_object: 'sys_invitation' });
     const invitation = await d.invitation(invitationId);
     expect(invitation).toMatchObject({ status: 'pending', delivery_status: 'failed', delivery_error: RELAY_DOWN });
+  });
+});
+
+describe('the invitation mirrors its newest mail', () => {
+  it('queue mode: Sending while the row is queued, then Failed when the worker fails it', async () => {
+    const d = await deployment();
+    d.transport.next = 'queued';
+    const invited = await d.invite('queued@acme.example');
+    expect(invited.status, JSON.stringify(invited.body)).toBe(200);
+    const invitationId = String(invited.body.id);
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sending', delivery_error: null });
+    const [mail] = await d.mails(invitationId);
+    await d.deliverQueued(String(mail.id), 'failed');
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'failed', delivery_error: RELAY_DOWN });
+  });
+
+  it('a delivered send reads Sent, with no reason', async () => {
+    const d = await deployment();
+    const invited = await d.invite('ok@acme.example');
+    expect(await d.invitation(String(invited.body.id))).toMatchObject({ delivery_status: 'sent', delivery_error: null });
+  });
+
+  it('a log-only transport reads Not sent', async () => {
+    const d = await deployment();
+    d.transport.next = 'logged';
+    const invited = await d.invite('logged@acme.example');
+    expect(await d.invitation(String(invited.body.id))).toMatchObject({ delivery_status: 'not_sent', delivery_error: null });
+  });
+
+  it('a resend that succeeds clears the failure, and the earlier mail failing late does not bring it back', async () => {
+    const d = await deployment();
+    d.transport.next = 'queued';
+    const invited = await d.invite('retry@acme.example');
+    const invitationId = String(invited.body.id);
+    const [first] = await d.mails(invitationId);
+    // The resend's row is written strictly after the first one.
+    await new Promise((r) => setTimeout(r, 10));
+    d.transport.next = 'sent';
+    const resent = await d.resend('retry@acme.example');
+    expect(resent.status, JSON.stringify(resent.body)).toBe(200);
+    expect(String(resent.body.id)).toBe(invitationId);
+    expect(await d.mails(invitationId)).toHaveLength(2);
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sent', delivery_error: null });
+    await d.deliverQueued(String(first.id), 'failed');
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sent', delivery_error: null });
+  });
+
+  it('a mail about anything else leaves every invitation as it was', async () => {
+    const d = await deployment();
+    const invited = await d.invite('other@acme.example');
+    const invitationId = String(invited.body.id);
+    await d.engine.insert('sys_email', {
+      id: 'mail_lead', from_address: 'noreply@acme.example', to_addresses: 'lead@acme.example', subject: 'Lead',
+      related_object: 'crm_lead', related_id: invitationId, organization_id: PARTNER_ORG, status: 'queued', attempt_count: 0,
+    } as never, MAIL_SYSTEM_CTX);
+    await d.engine.update('sys_email', { id: 'mail_lead', status: 'failed', error: RELAY_DOWN } as never, MAIL_SYSTEM_CTX);
+    expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sent', delivery_error: null });
+  });
+
+  it('NEGATIVE CONTROL: without the mirror the invitation shows nothing (the defect)', async () => {
+    const d = await deployment(() => {});
+    d.transport.next = 'failed';
+    const invited = await d.invite('unmirrored@acme.example');
+    expect(await d.invitation(String(invited.body.id))).toMatchObject({ delivery_status: null, delivery_error: null });
+  });
+});
+
+describe('AuthPlugin registers the mirror on the engine', () => {
+  it('start() hooks afterInsert and afterUpdate on sys_email under its own package id', async () => {
+    const registerHook = vi.fn();
+    const ql = { registerAction: vi.fn(), registerHook };
+    const ctx = {
+      registerService: vi.fn(),
+      getService: vi.fn((name: string) => {
+        if (name === 'manifest') return { register: vi.fn() };
+        if (name === 'objectql') return ql;
+        return undefined;
+      }),
+      getServices: vi.fn(() => new Map()),
+      hook: vi.fn(),
+      trigger: vi.fn(),
+      logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
+      getKernel: vi.fn(),
+    } as unknown as PluginContext;
+    const plugin = new AuthPlugin({ secret: SECRET, baseUrl: BASE } as never);
+    await plugin.init(ctx);
+    await plugin.start(ctx);
+
+    const mirrored = registerHook.mock.calls
+      .filter(([, , options]) => options?.packageId === 'com.objectstack.plugin-auth.invitation-delivery-state')
+      .map(([event, handler, options]) => [event, typeof handler, options.object]);
+    expect(mirrored).toEqual([
+      ['afterInsert', 'function', 'sys_email'],
+      ['afterUpdate', 'function', 'sys_email'],
+    ]);
   });
 });
