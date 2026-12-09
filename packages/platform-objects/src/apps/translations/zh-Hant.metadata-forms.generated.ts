@@ -3423,8 +3423,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "操作：{type: \"action\", objectName: \"...\", name: \"...\"}（頂層操作省略 objectName）。流程：{type: \"flow\", name: \"...\"}。選填的 input 將目標輸入對應為常數、{param: \"...\"} 或 {context: \"current_user\"}。"
       },
       effect: {
-        label: "Effect",
-        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
+        label: "影響",
+        helpText: "綁定流程時必填，綁定動作時不允許填寫。read：呼叫不會變更任何資料，本套件的流程無需詢問即可執行。write：每次呼叫都要等待當事人確認。"
       }
     }
   },

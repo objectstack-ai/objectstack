@@ -134,8 +134,6 @@ export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.report.fields.exportOptions.formats.label": "193cd91818d64ef7",
   "metadataForms.report.fields.exportOptions.includeHeaders.helpText": "44cbc80015ff051d",
   "metadataForms.report.fields.exportOptions.includeHeaders.label": "f114a4778c9727ae",
-  "metadataForms.tool.fields.effect.helpText": "f8e77841da1ccda2",
-  "metadataForms.tool.fields.effect.label": "abe49589ff702db7",
   "metadataForms.view.fields.gantt.label": "57ffc6ef520edfc5",
   "metadataForms.view.fields.kanban.label": "dd95c452aa71459e",
   "metadataForms.view.fields.requiredPermissions.helpText": "824ea3479e2e607a",

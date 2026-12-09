@@ -3423,8 +3423,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "작업: {type: \"action\", objectName: \"...\", name: \"...\"}(최상위 작업이면 objectName 생략). 플로우: {type: \"flow\", name: \"...\"}. 선택 항목인 input은 대상 입력을 상수, {param: \"...\"} 또는 {context: \"current_user\"}에 매핑합니다."
       },
       effect: {
-        label: "Effect",
-        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
+        label: "영향",
+        helpText: "흐름 바인딩에서는 필수이며 액션 바인딩에서는 사용할 수 없습니다. read: 호출이 아무것도 변경하지 않으므로 이 패키지의 흐름은 묻지 않고 실행됩니다. write: 호출할 때마다 사용자의 확인을 기다립니다."
       }
     }
   },

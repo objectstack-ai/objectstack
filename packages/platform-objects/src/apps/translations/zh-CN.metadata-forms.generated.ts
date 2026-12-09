@@ -3423,8 +3423,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "操作：{type: \"action\", objectName: \"...\", name: \"...\"}（顶层操作省略 objectName）。流程：{type: \"flow\", name: \"...\"}。可选的 input 将目标输入映射为常量、{param: \"...\"} 或 {context: \"current_user\"}。"
       },
       effect: {
-        label: "Effect",
-        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
+        label: "影响",
+        helpText: "绑定流程时必填，绑定动作时不允许填写。read：调用不会改动任何数据，本包的流程无需询问即可运行。write：每次调用都要等待当事人确认。"
       }
     }
   },

@@ -3423,8 +3423,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Eine Aktion: {type: \"action\", objectName: \"...\", name: \"...\"} (objectName bei einer Aktion auf oberster Ebene weglassen). Ein Flow: {type: \"flow\", name: \"...\"}. Das optionale input ordnet einer Zieleingabe eine Konstante, {param: \"...\"} oder {context: \"current_user\"} zu."
       },
       effect: {
-        label: "Effect",
-        helpText: "Flow binding only. read: a call changes nothing, so a flow of this package runs without asking. write (or empty): every call waits for the person's confirmation."
+        label: "Wirkung",
+        helpText: "Bei einer Flow-Bindung erforderlich, bei einer Aktions-Bindung nicht zulässig. read: Ein Aufruf ändert nichts, daher läuft ein Flow dieses Pakets ohne Rückfrage. write: Jeder Aufruf wartet auf die Bestätigung der Person."
       }
     }
   },
