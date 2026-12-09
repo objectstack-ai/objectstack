@@ -3390,7 +3390,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "바인딩",
-        description: "도구가 실행하는 이 패키지의 작업 또는 플로우(필수). 아직 바인딩을 해석하는 기능이 없으므로 도구 레코드는 실행되지 않습니다."
+        description: "도구가 실행하는 작업 또는 플로우(필수): 이 패키지가 선언한 것, 또는 앱 사용자 지정 패키지의 도구라면 그 앱이 선언한 것입니다."
       }
     },
     fields: {
@@ -3420,7 +3420,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "바인딩",
-        helpText: "이 패키지의 작업(개체 소속 또는 최상위)이나 플로우를 선택한 다음, 각 입력을 상수, 위의 매개변수 또는 현재 사용자에 매핑합니다."
+        helpText: "이 패키지(또는 사용자 지정 패키지가 사용자 지정하는 앱)의 작업(개체 소속 또는 최상위)이나 플로우를 선택한 다음, 각 입력을 상수, 위의 매개변수 또는 현재 사용자에 매핑합니다."
       }
     }
   },

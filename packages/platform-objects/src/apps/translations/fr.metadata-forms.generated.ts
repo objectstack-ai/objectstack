@@ -3390,7 +3390,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Liaison",
-        description: "L’action ou le flux de ce package que l’outil exécute (obligatoire). Rien ne résout encore une liaison, donc aucun enregistrement d’outil ne s’exécute."
+        description: "L’action ou le flux que l’outil exécute (obligatoire) : un élément déclaré par ce package ou, pour un outil d’un package de personnalisation d’application, par cette application."
       }
     },
     fields: {
@@ -3420,7 +3420,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Liaison",
-        helpText: "Choisissez une action (liée à un objet ou de premier niveau) ou un flux de ce package, puis associez chacune de ses entrées à une constante, à l’un des paramètres ci-dessus ou à l’utilisateur actuel."
+        helpText: "Choisissez une action (liée à un objet ou de premier niveau) ou un flux de ce package (ou de l’application qu’un package de personnalisation personnalise), puis associez chacune de ses entrées à une constante, à l’un des paramètres ci-dessus ou à l’utilisateur actuel."
       }
     }
   },

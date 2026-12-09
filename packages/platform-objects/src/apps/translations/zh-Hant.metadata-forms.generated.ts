@@ -3390,7 +3390,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       binding: {
         label: "綁定",
-        description: "工具執行的本套件操作或流程（必填）。目前還沒有任何機制解析綁定，因此工具記錄不會執行。"
+        description: "工具執行的操作或流程（必填）：本軟體套件宣告的，或者對於應用程式自訂套件中的工具，該應用程式宣告的。"
       }
     },
     fields: {
@@ -3420,7 +3420,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       binding: {
         label: "綁定",
-        helpText: "選擇本軟體套件的一個操作（屬於物件或頂層）或流程，再把它的每個輸入對應為常數、上方的某個參數或目前使用者。"
+        helpText: "選擇本軟體套件（或自訂套件所自訂的應用程式）的一個操作（屬於物件或頂層）或流程，再把它的每個輸入對應為常數、上方的某個參數或目前使用者。"
       }
     }
   },

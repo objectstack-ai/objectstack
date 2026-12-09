@@ -3390,7 +3390,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "Vinculación",
-        description: "La acción o el flujo de este paquete que ejecuta la herramienta (obligatorio). Todavía nada resuelve una vinculación, así que ningún registro de herramienta se ejecuta."
+        description: "La acción o el flujo que ejecuta la herramienta (obligatorio): uno que declara este paquete o, para una herramienta del paquete de personalización de una aplicación, uno que declara esa aplicación."
       }
     },
     fields: {
@@ -3420,7 +3420,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "Vinculación",
-        helpText: "Elige una acción (de un objeto o de nivel superior) o un flujo de este paquete y asigna cada una de sus entradas a una constante, a uno de los parámetros de arriba o al usuario actual."
+        helpText: "Elige una acción (de un objeto o de nivel superior) o un flujo de este paquete (o de la aplicación que personaliza un paquete de personalización) y asigna cada una de sus entradas a una constante, a uno de los parámetros de arriba o al usuario actual."
       }
     }
   },

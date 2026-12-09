@@ -3390,7 +3390,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "绑定",
-        description: "工具运行的本软件包操作或流程（必填）。目前还没有任何机制解析绑定，因此工具记录不会运行。"
+        description: "工具运行的操作或流程（必填）：本软件包声明的，或者对于应用定制包中的工具，该应用声明的。"
       }
     },
     fields: {
@@ -3420,7 +3420,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "绑定",
-        helpText: "选择本软件包的一个操作（属于对象或顶层）或流程，再把它的每个输入映射为常量、上方的某个参数或当前用户。"
+        helpText: "选择本软件包（或定制包所定制的应用）的一个操作（属于对象或顶层）或流程，再把它的每个输入映射为常量、上方的某个参数或当前用户。"
       }
     }
   },

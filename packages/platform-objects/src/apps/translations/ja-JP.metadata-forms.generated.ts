@@ -3390,7 +3390,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "バインド",
-        description: "ツールが実行する、このパッケージのアクションまたはフロー（必須）。現時点ではバインドを解決する仕組みがないため、ツールレコードは実行されません。"
+        description: "ツールが実行するアクションまたはフロー（必須）。このパッケージが宣言するもの、またはアプリのカスタマイズパッケージ内のツールではそのアプリが宣言するものです。"
       }
     },
     fields: {
@@ -3420,7 +3420,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "バインド",
-        helpText: "このパッケージのアクション（オブジェクト付きまたはトップレベル）かフローを選び、その各入力を定数、上のパラメーター、または現在のユーザーに対応付けます。"
+        helpText: "このパッケージ（またはカスタマイズパッケージがカスタマイズするアプリ）のアクション（オブジェクト付きまたはトップレベル）かフローを選び、その各入力を定数、上のパラメーター、または現在のユーザーに対応付けます。"
       }
     }
   },

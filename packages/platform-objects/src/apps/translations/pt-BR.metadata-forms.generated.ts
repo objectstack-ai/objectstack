@@ -3390,7 +3390,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "Vinculação",
-        description: "A ação ou o fluxo deste pacote que a ferramenta executa (obrigatório). Nada resolve uma vinculação ainda, então nenhum registro de ferramenta é executado."
+        description: "A ação ou o fluxo que a ferramenta executa (obrigatório): um declarado por este pacote ou, para uma ferramenta no pacote de personalização de um aplicativo, um declarado por esse aplicativo."
       }
     },
     fields: {
@@ -3420,7 +3420,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "Vinculação",
-        helpText: "Escolha uma ação (de um objeto ou de nível superior) ou um fluxo deste pacote e mapeie cada uma das entradas para uma constante, um dos parâmetros acima ou o usuário atual."
+        helpText: "Escolha uma ação (de um objeto ou de nível superior) ou um fluxo deste pacote (ou do aplicativo que um pacote de personalização personaliza) e mapeie cada uma das entradas para uma constante, um dos parâmetros acima ou o usuário atual."
       }
     }
   },

@@ -3390,7 +3390,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Binding",
-        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
+        description: "The action or flow the tool runs (required): one this package declares, or, for a tool in an app's customization package, one that app declares."
       }
     },
     fields: {
@@ -3420,7 +3420,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Binding",
-        helpText: "Pick an action (object-bound or top-level) or a flow of this package, then map each of its inputs to a constant, one of the parameters above, or the current user."
+        helpText: "Pick an action (object-bound or top-level) or a flow of this package (or of the app a customization package customizes), then map each of its inputs to a constant, one of the parameters above, or the current user."
       }
     }
   },
