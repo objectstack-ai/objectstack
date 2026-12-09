@@ -60,8 +60,7 @@ describe('ForgotPasswordPage — the SMS branch states its own subtitle (objects
         </AuthProvider>
       </I18nProvider>,
     );
-    // This host passes no phone-switch label, so the link reads the form's English default.
-    const toPhone = await screen.findByRole('button', { name: 'Reset via SMS code' });
+    const toPhone = await screen.findByRole('button', { name: l.usePhoneResetText });
     expect(screen.getByText(l.description)).toBeInTheDocument();
     expect(screen.queryByText(l.phoneDescription)).toBeNull();
 

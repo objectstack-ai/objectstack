@@ -150,13 +150,13 @@ describe('ForgotPasswordPage — the phone reset states and checks the served pa
         </AuthProvider>
       </I18nProvider>,
     );
-    // This host passes no phone-branch labels, so those controls read the form's English defaults.
-    await userEvent.click(await screen.findByRole('button', { name: 'Reset via SMS code' }));
-    await userEvent.type(screen.getByLabelText('Phone number'), '+15550000000');
-    await userEvent.click(screen.getByRole('button', { name: 'Get code' }));
-    await userEvent.type(screen.getByLabelText('Verification code'), '123456');
-    await userEvent.type(screen.getByLabelText('New password'), password);
-    await userEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+    const l = builtInLocales['zh-Hans'].auth.forgotPassword;
+    await userEvent.click(await screen.findByRole('button', { name: l.usePhoneResetText }));
+    await userEvent.type(screen.getByLabelText(l.phoneLabel), '+15550000000');
+    await userEvent.click(screen.getByRole('button', { name: l.sendOtpButton }));
+    await userEvent.type(screen.getByLabelText(l.otpCodeLabel), '123456');
+    await userEvent.type(screen.getByLabelText(l.newPasswordLabel), password);
+    await userEvent.click(screen.getByRole('button', { name: l.resetButton }));
   }
 
   it('states a served minimum of 12 and refuses 11 characters before the reset request', async () => {
