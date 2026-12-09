@@ -159,6 +159,17 @@ describe('defineStack — relatedLists names an inbound relationship', () => {
     expect(twice?.issues?.filter((i) => i.includes("relatedLists[0] 'rlo_note'"))).toHaveLength(1);
   });
 
+  // [#40473] A `field:FIELD` entry places a long-text field's tab: it names
+  // no child, so the inbound-relationship check leaves it to the object's
+  // parse, which judges it against the object's own fields.
+  it('accepts a field:FIELD entry naming one of the object\'s long-text fields', () => {
+    const article = lead({
+      fields: { name: { type: 'text', label: 'Name' }, body: { type: 'markdown', label: 'Body' } },
+      relatedLists: ['field:body', 'rlo_task'],
+    });
+    expect(() => defineStack(stackOf(article))).not.toThrow();
+  });
+
   it('judges a field group relatedList the same way', () => {
     const groups = (relatedList: string) => [{ key: 'lines', label: 'Lines', relatedList }];
     expect(() => defineStack(stackOf(lead({ fieldGroups: groups('rlo_line') })))).not.toThrow();
