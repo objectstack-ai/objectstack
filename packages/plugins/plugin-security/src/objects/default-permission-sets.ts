@@ -1207,13 +1207,17 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       //     so a row the member created could be judged by `created_by` alone.
       //   - `sys_approval_delegation_org_admin` widens organization owners and
       //     administrators back to every row (Layer 0, the tenant wall,
-      //     AND-composes ahead of it), so their Setup grid is unchanged.
+      //     AND-composes ahead of it), so their Setup grid is unchanged; the
+      //     platform administrator of a single-organization deployment holds
+      //     the owner identity, so their grid rests on it too.
       //     `delegated_admin` is deliberately absent.
-      // ⚠ The widener's `check` is `delegator_id != null` ON PURPOSE: the
-      // insert check judges the post-hook write image, where `id` is not yet
-      // assigned (so `id != null` would refuse every administrator create) but
-      // the delegator always is: a required field, and the write guard stamps
-      // an omitted one before the check runs.
+      // The widener's `check`, `delegator_id != null`, holds on every row
+      // that can be stored (the field is required, and the write guard stamps
+      // an omitted one before the check runs). An administrator's own create
+      // passes the self policy's check whatever this one says, and a write
+      // naming another delegator is the guard's refusal, so this check admits
+      // exactly one thing: an administrator's edit of another person's row,
+      // as before.
       // `approval-delegation-own-rows.dogfood.test.ts` (packages/qa/dogfood)
       // pins both policies per persona at the HTTP door.
       {
