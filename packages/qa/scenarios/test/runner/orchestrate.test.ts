@@ -35,7 +35,7 @@ import { runCrm, writeRecord as writeGalleryRecord, type FakeApp as GalleryApp }
 import { sampleDataOf } from '../../src/export/trial-package.js';
 import { loadedCardStamp, main as runScenarios, makeDriver, parseArgs, promptChoiceOf } from '../../src/runner/cli.js';
 import { citationLabels, namespacedScenario } from '../../src/runner/namespace.js';
-import { askModeRefusal, askPhaseNotRun, buildPassed, NO_VERIFIED_BUILD, NOTHING_MEASURED_EXIT, doorHarnessGap, confirmationAmbiguous, confirmationNotRecorded, hiddenValues, readRollupSourceFinding, restoreObjects, restoreSeededRows, rollupSourceCharges, runCard, runHalf, seededRows, seedApp, type CardRun, type OperationResult, type ProjectOps, type QuestionResult } from '../../src/runner/orchestrate.js';
+import { askModeRefusal, askPhaseNotRun, buildPassed, NO_VERIFIED_BUILD, NOTHING_MEASURED_EXIT, doorHarnessGap, confirmationAmbiguous, confirmationNotRecorded, hiddenValues, readRollupSourceFinding, restoreObjects, restoreSeededRows, rollupSourceCharges, runCard, runHalf, seededRows, seedApp, seedDependence, type CardRun, type OperationResult, type ProjectOps, type QuestionResult } from '../../src/runner/orchestrate.js';
 import { derivedFields, RESTORE_UNCOMPARED, rollupFields, rowDrift } from '../../src/runner/seed.js';
 import { askCostText, askSpend, askTimeText, buildDenialFindings, cardScorecard, cardStampOf, confirmationTally, datasetTally, confirmedWriteTally, elapsedText, guardrailTally, kindCell, kindTally, modelTally, opsTally, renderScorecard, repeatTally, runRecord, type AskSpend } from '../../src/runner/scorecard.js';
 import { askKindCounts } from '../../src/ask-kinds.js';
@@ -1266,6 +1266,75 @@ describe('seedApp — the service_desk seed owns a row only by a person it names
   });
 });
 
+/** The card's seed rows as a build that ships them under the same ids holds them (`data: seeds`): every column as the card states it, no persona bound. */
+function buildsOwnSeed(scenario: LoadedScenario): Record<string, Array<Record<string, unknown>>> {
+  return Object.fromEntries(Object.entries(scenario.card.run.seed).map(([object, rows]) => [object, rows.map((r) => ({ ...r }))]));
+}
+
+describe('seedApp — a build that already holds the card\'s seed rows under the same ids: the rows are reported as present and bound to the personas', () => {
+  const rtr = namespacedScenario(load(RTR_FILE));
+  const total = Object.values(rtr.card.run.seed).reduce((n, r) => n + r.length, 0);
+
+  it('the seed counts each row the build already held as present, never as 0 of 0', async () => {
+    const app = new FakeApp();
+    app.rows = buildsOwnSeed(rtr);
+    const seed = await seedApp(rtr, app, accountsOf(rtr));
+    expect(seed.refused).toEqual([]);
+    expect([seed.inserted, seed.present]).toEqual([0, total]);
+    expect(Object.values(app.rows).flat()).toHaveLength(total); // the door left the build's rows as they were: no twin
+  });
+
+  it('each present row is bound as a fresh seed binds it: the persona records\' `user`, and every row owned by the persona the card makes its owner', async () => {
+    const present = new FakeApp();
+    present.rows = buildsOwnSeed(rtr);
+    const seed = await seedApp(rtr, present, accountsOf(rtr));
+    const fresh = new FakeApp();
+    await seedApp(rtr, fresh, accountsOf(rtr));
+    const person = (app: FakeApp, id: string) => app.rows.demopurchase_employee!.find((r) => r.id === id)!;
+    expect(person(present, 'e02')).toMatchObject({ user: 'u-requester', owner_id: 'u-requester' });
+    expect(person(present, 'e13')).toMatchObject({ user: 'u-dept_manager', owner_id: 'u-dept_manager' });
+    for (const object of Object.keys(rtr.card.run.seed)) expect(ownerTally(present, object), object).toEqual(ownerTally(fresh, object));
+    expect(seed.bound).toEqual(expect.arrayContaining(['demopurchase_employee.owner_id', 'demopurchase_employee.user', 'demopurchase_purchase_requisition.owner_id']));
+  });
+
+  it('a mixed load: the rows the build held are present and bound, the rest inserted, each counted once', async () => {
+    const app = new FakeApp();
+    app.rows = { demopurchase_employee: buildsOwnSeed(rtr).demopurchase_employee! };
+    const seed = await seedApp(rtr, app, accountsOf(rtr));
+    expect(seed.refused).toEqual([]);
+    expect(seed.present).toBe(rtr.card.run.seed.demopurchase_employee!.length);
+    expect(seed.inserted).toBe(total - seed.present!);
+    expect(app.rows.demopurchase_employee!.find((r) => r.id === 'e02')).toMatchObject({ user: 'u-requester' });
+  });
+
+  it('a binding the app refuses moves the row to refused with the fields it does not hold, and the persona questions that read it are not measured', async () => {
+    /** The build's employee object refuses a write to `user`: the persona record cannot be bound. */
+    class NoUserBinding extends FakeApp {
+      override async updateRow(object: string, id: string, patch: Record<string, unknown>): Promise<HttpAnswer> {
+        if (object === 'demopurchase_employee' && 'user' in patch) return { ok: false, status: 400, body: {}, code: 'VALIDATION_FAILED', message: 'user is not a field of employee' };
+        return super.updateRow(object, id, patch);
+      }
+    }
+    const app = new NoUserBinding();
+    app.rows = buildsOwnSeed(rtr);
+    const seed = await seedApp(rtr, app, accountsOf(rtr));
+    expect(seed.refused.map((r) => [`${r.object}/${r.id}`, r.code, [...(r.fields ?? [])].sort()])).toEqual([
+      ['demopurchase_employee/e02', 'VALIDATION_FAILED', ['owner_id', 'user']],
+      ['demopurchase_employee/e13', 'VALIDATION_FAILED', ['owner_id', 'user']],
+    ]);
+    expect(seed.present).toBe(total - 2);
+    const dependence = seedDependence(rtr, seed.refused);
+    const asked = rtr.card.run.questions.filter((q) => q.personas?.includes('requester'));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.map((q) => dependence.question(q, 'requester')).filter((w) => w === undefined)).toEqual([]);
+  });
+
+  it('control: a fresh build holding nothing reads no present row, and the tally is unchanged', async () => {
+    const seed = await seedApp(rtr, new FakeApp(), accountsOf(rtr));
+    expect([seed.inserted, seed.present, seed.refused.length]).toEqual([total, undefined, 0]);
+  });
+});
+
 describe('runCard — a build that makes both sides of a reference cycle required is a Build finding naming the cycle', () => {
   const original = load(RTR_FILE);
   const card = namespacedScenario(original).card;
@@ -1281,7 +1350,7 @@ describe('runCard — a build that makes both sides of a reference cycle require
     })),
   });
 
-  function run(required: ReadonlySet<string>) {
+  function run(required: ReadonlySet<string>, holdsOwnSeed = false) {
     const apps: ReferentialApp[] = [];
     const ops: ProjectOps = {
       async scaffold(name, under) {
@@ -1296,6 +1365,7 @@ describe('runCard — a build that makes both sides of a reference cycle require
       },
       harness: () => {
         const app = new ReferentialApp(card.expect.lookups!, required);
+        if (holdsOwnSeed) app.rows = buildsOwnSeed(namespacedScenario(original));
         apps.push(app);
         return app;
       },
@@ -1344,6 +1414,13 @@ describe('runCard — a build that makes both sides of a reference cycle require
     expect(sc.modes[0]!.findings).toEqual([]);
     expect(sc.modes[0]!.first.seed).toEqual({ inserted: 637, total: 637, refused: 0 });
     expect(renderScorecard(sc)).toContain('| Seed | 637/637 |');
+  });
+
+  it('a build that ships the card\'s own seed rows: the Seed line reads them as already in the build, never 0/0', async () => {
+    const { run: r } = await run(new Set(['demopurchase_employee.department']), true);
+    const sc = cardScorecard(r);
+    expect(sc.modes[0]!.first.seed).toEqual({ inserted: 0, present: 637, total: 637, refused: 0 });
+    expect(renderScorecard(sc)).toContain('| Seed | 637/637, 637 already in the build |');
   });
 });
 
