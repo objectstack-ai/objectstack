@@ -6517,11 +6517,16 @@ const PLANE_AUTHORED_HANDLER_PACKAGE = 'metadata-service';
  *
  * ADR-0110 D2 makes a handler KEY an addressing fact, not an identity — so
  * ownership is read at the handler ENTRY the dispatch actually reaches
- * (`object:key`, one snapshot of `listRegisteredActions()`, walked in
- * {@link executeRegisteredAction}'s own rotation), never at every key a
- * declaration names. A declared `script` action owns the entry ITS OWN
- * dispatch would reach. Consequences, each pinned by
- * `domains/action-handler-owner-gates.test.ts`:
+ * (`object:key`, walked in {@link executeRegisteredAction}'s own rotation),
+ * never at every key a declaration names. A declared `script` action owns
+ * the entry ITS OWN dispatch would reach, holding the same handler: that
+ * dispatch is read in the listing it reads — this call's
+ * (`listRegisteredActions(options)` with this call's package), the
+ * unqualified one (a call naming no package, each key's entry resolved the
+ * way that call's dispatch resolves it), or the declaration's own package's
+ * — so ownership spans more than one listing snapshot. Consequences, pinned
+ * by `domains/action-handler-owner-gates.test.ts` and
+ * `action-package-addressing.test.ts`:
  *
  *  - a declaration is one identity — its owning object key and its name — so
  *    the same declaration reaching the population twice (object-embedded and
@@ -6666,7 +6671,10 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     // declaration's package, or a coordinate a declaration of no known package
     // may be attributed to. In a listing other than this call's, the entry it
     // reaches must also hold the same handler (its owner label), so a
-    // same-keyed handler of another holder is not mistaken for this one.
+    // same-keyed handler of another holder is not mistaken for this one. The
+    // engine's unqualified listing reports, per key, the handler a call naming
+    // no package runs (its own unqualified resolution), so that label is the
+    // handler such a call really runs.
     const dispatchedLabel = packageOf.get(entry);
     let unqualified: HandlerListing | undefined;
     const packageListings = new Map<string, HandlerListing>();
