@@ -518,6 +518,15 @@ describe('a stack\'s tool records (ADR-0109 amendment A4)', () => {
     expect(issuesOf({ manifest: manifest('com.acme.crm'), tools: [bound] })).toEqual([]);
   });
 
+  it('the upgrade entry\'s acceptance walk: no binding → `tools.0.binding`; a flow binding alone → `tools.0.effect`; with `effect` it parses', () => {
+    const at = (tool: unknown) => issuesOf({ manifest: manifest('com.acme.crm'), tools: [tool] }).map(([path]) => path);
+    expect(at(record)).toEqual(['tools.0.binding']);
+    const flowOnly = { ...record, binding: { type: 'flow', name: 'lead_qualification' } };
+    expect(at(flowOnly)).toEqual(['tools.0.effect']);
+    expect(issuesOf({ manifest: manifest('com.acme.crm'), tools: [flowOnly] })[0]![1]).toContain("effect: 'write'");
+    expect(at({ ...flowOnly, effect: 'write' })).toEqual([]);
+  });
+
   it('refuses `_provenance: \'platform\'` on a tool record at that key, in the artifact door\'s words', () => {
     // Bindingless and under a platform tool's name: `ToolSchema` alone exempts
     // it, so the stamp's refusal is the only issue the stack raises.
