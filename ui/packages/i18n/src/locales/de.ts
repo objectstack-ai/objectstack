@@ -1893,6 +1893,7 @@ const de = {
     showEmptyFields_other: "{{count}} leere Felder anzeigen",
     hideEmptyFields: "Leere Felder ausblenden",
     noValue: "Kein Wert",
+    longTextTabAdd: '{{field}} hinzufügen',
     unresolvedReference: "Nicht aufgelöste Referenz: {{value}} wurde keinem Benutzer zugeordnet",
     unresolvedLookupReference: "Nicht aufgelöste Referenz: {{value}} wurde auf dieser Ansicht keinem Datensatz zugeordnet",
     restrictedLookupReference: "Eingeschränkter Datensatz",

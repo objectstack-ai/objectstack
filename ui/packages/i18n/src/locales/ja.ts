@@ -1893,6 +1893,7 @@ const ja = {
     showEmptyFields_other: "{{count}} 件の空フィールドを表示",
     hideEmptyFields: "空フィールドを非表示",
     noValue: "値なし",
+    longTextTabAdd: '{{field}}を追加',
     unresolvedReference: "未解決の参照: {{value}} はユーザーとして解決されませんでした",
     unresolvedLookupReference: "未解決の参照: {{value}} はこの画面でレコードとして解決されませんでした",
     restrictedLookupReference: "制限付きレコード",

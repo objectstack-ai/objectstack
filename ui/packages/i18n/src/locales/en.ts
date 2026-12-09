@@ -2256,6 +2256,7 @@ const en = {
     showEmptyFields_other: 'Show {{count}} empty fields',
     hideEmptyFields: 'Hide empty fields',
     noValue: 'No value',
+    longTextTabAdd: 'Add {{field}}',
     unresolvedReference: 'Unresolved reference: {{value}} was not resolved to a user',
     unresolvedLookupReference: 'Unresolved reference: {{value}} was not resolved to a record on this screen',
     restrictedLookupReference: 'Restricted record',

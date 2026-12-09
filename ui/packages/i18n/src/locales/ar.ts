@@ -2121,6 +2121,7 @@ const ar = {
     showEmptyFields_other: "إظهار {{count}} حقل فارغ",
     hideEmptyFields: "إخفاء الحقول الفارغة",
     noValue: "لا قيمة",
+    longTextTabAdd: 'إضافة {{field}}',
     unresolvedReference: "مرجع غير مُحلّل: لم يتم تحويل {{value}} إلى مستخدم",
     unresolvedLookupReference: "مرجع غير مُحلّل: لم يتم تحويل {{value}} إلى سجل في هذه الشاشة",
     restrictedLookupReference: "سجل مقيد",
