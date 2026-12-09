@@ -1,5 +1,63 @@
 # @objectstack/service-knowledge
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 1a6ec92: fix(service-knowledge): the no-embedder answer names Setup → Apps & AI → AI Model Service
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a knowledge search finds no embedder, or the embedder settings are incomplete or not saved, the answer told the operator to save them "under Settings → AI & Embedder". That page left the Setup menu when Setup was regrouped. The answer now names the page as the menu shows it today, Setup → Apps & AI → AI Model Service, and still says the server must restart before a saved change takes effect. No error code, settings key or contract member changes.
+- c881f23: fix(knowledge): a knowledge sync dead letter keeps the error's class, code and status, never the provider's message
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator reading the `knowledge-record-sync` queue's messages (`sys_job_queue`, or `listFailed`).
+  
+  - The error the queue stores for a failed record sync (its `last_error`, on each attempt the worker ran and on the dead letter such an attempt leaves) names the record id (cut to 128 characters), the attempts, and the error's class, `code` and HTTP status, never the error's own text. On the last attempt it is the same sentence the source's sync state keeps; on an earlier attempt it has the same shape and says the queue retries it.
+  - The error's own text is logged on the node that ran the sync: at `error` on the last attempt, a line that is unchanged, and at `warn` on an attempt the queue retries, a line that is new on the batch path. Retries, backoff, the dead letter and the failure count are unchanged.
+  - Upgrading: the shape applies to attempts run after the upgrade. A `knowledge-record-sync` message stored before the upgrade keeps its earlier stored error until the operator purges or replays that queue's dead letters (`purgeFailed` or `replay`), or a completed reconcile of the source removes them; a message that failed and later succeeded keeps its earlier stored error until the queue's retention for completed messages removes it.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/platform-objects@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/service-settings@19.0.0-next.7
+  - @objectstack/embedder-openai@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Patch Changes

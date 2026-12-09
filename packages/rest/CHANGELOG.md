@@ -1,5 +1,111 @@
 # @objectstack/rest
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 2475dac: fix(rest): the metadata list reads `?object=` on every type whose items bind one object, and refuses `?object=` and `?id=` where no value of them could narrow the list
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered meta-list-object-and-id-filter-ruled-per-type -->
+  
+  Who sees it: a script, integration or AI agent listing metadata with `GET /api/v1/meta/TYPE?object=NAME` or `?id=NAME` (and the environment-scoped list), on the REST server and the runtime dispatcher.
+  
+  **BREAKING** for a caller that sends `?object=` to a list whose items reach no object (`capability`, `connector`, `datasource`, `doc`, `email_template`, `external_catalog`, `picklist`, `picklist_extension`), or to the `object` list, whose items are objects themselves, or `?id=` to the list of any type the platform ships but `app`: it answered `200` with every item; it answers `400 VALIDATION_ERROR` naming the parameter, and serves no list. Also for a caller that sends an empty `?object=` to one of the thirteen lists that now narrow by it.
+  
+  - **Before:** the list admitted `object` and `id` on every type and read `id` only on `app` and `object` only on `view` and `form`. Everywhere else both were dropped, so `GET /api/v1/meta/page?object=lead` listed every page and `GET /api/v1/meta/view?id=x` listed every view, with `200`.
+  - **Now narrows:** on `action`, `ai_context`, `assignment_rule`, `data`, `dataset`, `knowledge_source`, `mapping`, `object_extension`, `page`, `seed`, `sharing_rule`, `tool` and `webhook`, `?object=NAME` lists the items bound to that object, read from the key each type binds it by (`objectName` on an action and a tool, `targetObject` on a mapping, `extend` on an object extension, `source.object` on a knowledge source, `object` on the rest; an action that states no `objectName` is read at `object`, as the platform's other readers of an action's owner read it). An item that binds no object is in no object's list. An empty `?object=` (it answered every item with `200`) or a bracketed `?object[]=` is refused, as on the view list.
+  - **Now refused:** `?object=` on the nine lists named above, and `?id=` on every list of a type the platform ships but `app`, answer `400 VALIDATION_ERROR` before the list is read. The sentence names the parameter, why no value of it could narrow that list, the lists that read it and what to send instead.
+  - **Every spelling of a type answers as the type:** `/meta/sharing_rules`, `/meta/sharingRules` and `/meta/sharing_rule` narrow alike; `/meta/fields` and `/meta/translations` answer `?object=` as `/meta/field` and `/meta/translation` do.
+  - **Unchanged:** `?id=` on the app list, `?object=` on the view and form lists, and every list without these parameters. The `agent`, `book`, `dashboard`, `field`, `job`, `package`, `position`, `queue`, `report` and `skill` lists answer `?object=` as before: their items reach objects, but not one at one key of the listed item (a field row's object is on its stored name, which a row whose body states its column name is not listed under; a package's manifest carries seed datasets bound to objects; a pull job reaches one through its mapping, a skill through its context pack, an agent through its skills, a position through its permission sets, a queue through its positions and a book through its audience's permission set). The `analytics_cube`, `api`, `app`, `flow`, `hook`, `permission` and `translation` lists narrow by `?object=` too, by the objects each item states in its own keys: see `.changeset/40386-meta-list-object-filter-own-key-types.md`. The list of a plugin-registered type, which the platform does not ship, answers both parameters as before, and a segment that names no type is refused as before (`400 INVALID_REQUEST`).
+  - **New exports:** `@objectstack/rest` exports `META_LIST_OBJECT_BINDINGS` (each type whose items bind one object, and the key path that binds it) and `META_LIST_OBJECT_FILTER_UNRULED` (the types whose `?object=` is answered as before), and the list's refusal rule `MetaItemQueryRefusal.rule` gains `'filter-not-served'`.
+  
+  Migration: leave `?object=` out on a list that refuses it, and drop `?id=` on every list but `app`. To narrow a list by item name, send `?names=NAME` (several, comma-separated), which every list but `package` reads. A caller that sent `?object=` to a list that now narrows by it, and relied on reading every item, leaves the parameter out; one that sent it empty there leaves it out too.
+- 2c9ddde: fix(rest): the metadata list reads `?object=` on the hook, flow, api, app, permission, translation and analytics_cube lists, by the objects each item states in its own keys
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered meta-list-object-filter-read-on-own-key-types -->
+  
+  Who sees it: a script, integration or AI agent listing metadata with `GET /api/v1/meta/TYPE?object=NAME` (and the environment-scoped list) on the hook, flow, api, app, permission, translation or analytics_cube list, or with `GET /api/v1/meta/action?object=global`, on the REST server and the runtime dispatcher. No client, CLI command or MCP tool of the platform sends it.
+  
+  **BREAKING** for a caller that sends `?object=NAME` to one of these seven lists and relies on reading every item: it answered `200` with every item; it answers `200` with the items that state that object. An empty `?object=` there is now refused with `400 VALIDATION_ERROR`, as on the view list.
+  
+  - **Before:** the seven lists admitted `object` and never read it, so `GET /api/v1/meta/hook?object=lead` listed every hook with `200`.
+  - **Now narrows**, read from the listed item alone:
+    - `hook`: a hook whose target is NAME, a list naming NAME, or `'*'` (a wildcard hook is listed for every object);
+    - `flow`: a flow whose trigger object is NAME (a record-triggered flow's start-node `objectName`, a time-relative sweep's `timeRelative.object`); a flow that only reads or writes NAME in later nodes, and a screen, schedule or api flow, is not listed;
+    - `api`: an `object_operation` endpoint whose `objectParams.object` is NAME; a flow endpoint is not listed;
+    - `app`: an app with an object navigation item for NAME, at any depth, in `navigation` or an area's `navigation`;
+    - `permission`: a permission set with an `objects` entry for NAME, or for `'*'`;
+    - `translation`: a bundle with an `objects` entry for NAME;
+    - `analytics_cube`: a cube whose `sql` is the bare name NAME; a statement base and joined cubes are not read.
+  - **Action placeholder owners:** on the action list, an action whose owner is `global` or `*` (an object-less action) is no object's, as the platform's other readers of an action's owner read it, so `?object=global` and `?object=*` answer the empty list.
+  - **Unchanged:** the `agent`, `book`, `dashboard`, `field`, `job`, `package`, `position`, `queue`, `report` and `skill` lists still answer `?object=` with every item: their items reach objects only through other items (a dataset, a mapping, a context pack, skills, permission sets, positions), a field row's object is on its stored name, and a package's only object key is its seed data. Every list without the parameter, and `?id=` (read on the app list, refused elsewhere), are unchanged.
+  - **New exports:** `@objectstack/rest` exports `META_LIST_OBJECT_STATEMENTS` (each of the seven types and the reader of the objects its items state) and its `MetaListObjectStatement` type; `META_LIST_OBJECT_FILTER_UNRULED` now holds the ten types above.
+  
+  Migration: a caller that sent `?object=` to one of the seven lists and relied on reading every item leaves the parameter out. To list the object-less actions, list actions without `?object=` and keep those that state no owner, or the owner `global`.
+- 98a4b0c: fix(docs): a book's audience claim reaches only the doc it resolves to
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes and no export is removed or retyped; what narrows is which doc a book's audience reaches where two docs share a name, and there is nothing for an author to rewrite -->
+  
+  Who sees it: a reader of package documentation (`/meta/doc`, `/meta/doc/NAME`, `/meta/book/NAME/tree`, and an app's `doc` navigation entries) in an environment where two docs share a name: a package's doc and the environment's own, or two packages' docs.
+  
+  **BREAKING** for a doc that shares its name with another doc: its effective audience is now its own (ADR-0046 §6.7).
+  
+  - A doc's effective audience is the union over the books that claim THAT doc, its owning package and its name. A package book's claim reaches that package's doc; the environment's own doc of the same name keeps `org` unless an environment book claims it, and keeps its own book's gate when one does. No doc's verdict admits a caller that the union over every doc of its name refuses.
+  - A book resolves each name it places to one doc: the doc of the group's package scope, else the doc bound to no package, else the last listed. A pinned page, an `include` rule and a `...` rest resolve the same way, so the book's tree lists the doc its audience claims. A book claims exactly the docs its tree places outside every group keyed `uncategorized`, for every book, two groups sharing a key included.
+  - A book's tree lists an entry, and a book's page counts for an app's `book` navigation entry, only where the caller may read the doc the book resolved it to, judged as that doc's own read judges it, also where the book places that doc without claiming it (a group keyed `uncategorized`, the implicit per-package book).
+  - A package's own doc reads exactly as its books say on every docs door: at its exact address (`?package=`), in the `/meta/doc` list however the list is narrowed (`?package=`, `?names=`), and wherever no other doc shares its name. A listed doc reads exactly as its by-name read.
+  - Beside exactly one package that holds the name, a package-less stored doc row is that package's leftover, not the environment's own doc: once the environment's reads settle, the bare address answers the package's doc under that package's audience.
+  - New in `@objectstack/spec/system`: `resolveDocAudienceReader(books, docs, caller)` (with the `DocAudienceReader` and `DocIdentity` types), the one per-doc verdict every docs door asks: `doc(identity)` for a doc a read serves, a tree entry or a book's page, `address(name)` for a name with no package, `name(name)` for the union over every doc of a name, the cap on both; and `resolveBookPlacement(book, docs, bookPackage?, books?)` (with the `BookPlacement` type), `resolveBookTree`'s tree with the doc each entry stands for and the pages the book claims. `resolveDocAudiences` keeps its name-keyed answer: the names each book claims are unchanged, and a group keyed `uncategorized`, authored or synthetic, still claims nothing.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [de8d2c3]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/platform-objects@19.0.0-next.7
+  - @objectstack/metadata@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/observability@19.0.0-next.7
+  - @objectstack/service-package@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

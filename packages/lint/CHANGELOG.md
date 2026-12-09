@@ -1,5 +1,91 @@
 # @objectstack/lint
 
+## 19.0.0-next.7
+
+### Minor Changes
+
+- 04a5aaf: feat(lint): an app skill's `tools` may no longer hold a trailing wildcard; `os validate`, `os lint` and `os build` refuse it and list the tools it stands for
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #40364
+  
+  <!-- adr-0087: registered package-skill-tool-wildcard-refused -->
+  
+  An app (package) skill names each tool it grants one by one, so an admin can read from the skill what it lets the assistant do. A trailing-wildcard entry in a skill's `tools` (`action_*`, `crm_*`, `describe_*`) is now refused at error as `ai-skill-tool-wildcard`, naming the skill, the entry and the tools it matches today.
+  
+  **BREAKING** for an app whose skill lists a trailing wildcard in `tools`: `os validate`, `os lint` and `os build` passed the stack and now fail it at error. No switch restores the old behaviour; naming the tools one by one does.
+  
+  - **Now:** `os validate`, `os lint` and `os build` fail a stack whose skill lists a wildcard in `tools`. The fix line lists the names the wildcard stands for, in the qualified spelling for an object-bound action; a wildcard on the older prefix (`action_convert_*`) lists the qualified name of each object-bound action it matches. `os explain ai-skill-tool-wildcard` says why.
+  - **Not refused:** the platform's own skills, which are registered in code by the cloud AI runtime and never pass through these commands, keep the wildcard; `SkillSchema.tools` still parses it. A plain tool name, an action's qualified `action_<object>__<action>` name, the older `action_<action>` name and a tool record's name are checked as before.
+  - **Also:** when a skill names a bare action (`triage_case`) or mistypes an action tool, the "Did you mean" suggestion now offers the action's qualified tool name, `action_<object>__<action>` (spec's `actionToolName`), for an action bound to an object, and says how many more there are when they do not all fit on one line.
+  
+  Fix: replace each wildcard with the tools the skill calls, one per entry: `tools: ['action_*']` → `tools: ['action_crm_case__triage_case', 'action_crm_case__escalate']`, or a tool record's name. Run `os validate` to see the names a wildcard stands for in your app.
+- 1fa1195: feat(lint)!: a tool record's binding is judged against its target
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered tool-record-binding-target-checked -->
+  
+  **BREAKING** accept-set narrowing: `os validate`, `os lint` and `os build` refuse a stack whose tool record binds a target it cannot run. `ToolSchema` is unchanged; the stack still parses. No switch restores the old behaviour.
+  
+  - **Refused at error.** A binding naming an action or flow the record's package does not declare (`ai-tool-binding-target-unknown`; a binding with no `objectName` names a top-level action only, and the fix names the `objectName` when only an object-bound action bears the name). A target another package of the artifact declares (`ai-tool-binding-target-out-of-reach`): a record binds its own package's targets, a record in an app's pair (`APP.custom`) also its base app's, and a declared dependency or a platform package widens nothing (a record a platform package holds binds none of its own package's targets either). An action the server cannot run headlessly, such as a `url`, `modal` or `form` action or an `api` action on another origin (`ai-tool-binding-not-headless`). An input the bound action requires with no source in the record: no `binding.input` entry and no parameter of that name (`ai-tool-binding-input-unsourced`).
+  - **Warned.** A record that fixes an input (a constant or `{ context: 'current_user' }`) of an action that also declares `ai.exposed` (`ai-tool-binding-mcp-unnarrowed`): the MCP action tools still run the action itself, un-narrowed.
+  - **Pair base not in the artifact.** For a pair whose base app the artifact does not carry, a target missing from the pair is a warning: the base app's targets cannot be read.
+  - **Not yet at publish.** A tool record saved in an environment is not judged by the publish verdict in this release.
+  - **Who it reaches.** Only stacks that author tool records (`stack.tools`, `*.tool.ts`).
+  
+  Fix: bind an action or flow of the record's own package (`{ type: 'action', objectName: 'OBJECT', name: 'ACTION' }`, or `{ type: 'flow', name: 'FLOW' }`), bind an action the server runs or the flow behind a UI action, and map each required input of the action in `binding.input` or declare a parameter of the same name. `os explain RULE` prints each rule in full; `os migrate meta --from 18` lists the entry `tool-record-binding-target-checked`.
+
+### Patch Changes
+
+- 9353c3f: fix(lint, skills): the refused-wildcard fix line names every tool a legacy action prefix reaches, and the published AI skill stops teaching `action_*` in an app skill
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **`@objectstack/lint`: the fix line of `ai-skill-tool-wildcard` no longer under-lists.** A refused wildcard is answered with the tools it stands for. When the wildcard reached an older `action_<action>` spelling that is also a name of its own, the list named only that one tool and left out the object-bound actions the same spelling reaches at run time:
+  
+  - a top-level action `close` beside `crm_case.close`: `action_close*` listed `action_close`, and now lists `action_close` and `action_crm_case__close`;
+  - a tool record named `action_convert_lead` beside `crm_lead.convert_lead`: `action_convert*` listed the record, and now lists `action_convert_lead` and `action_crm_lead__convert_lead`.
+  
+  Only the advisory list changes. The wildcard is refused at error as before, and an exact claim is judged as before: a near-miss of a name of its own (`action_convert_lea`) is still offered that name, `action_convert_lead`.
+  
+  **`@objectstack/skills`: `skills/objectstack-ai/SKILL.md` names every tool.** Its Skills section listed `action_*` among the names a skill's `tools` may hold. `os validate`, `os lint` and `os build` refuse a trailing wildcard in an app (package) skill, so the bullet now says to name every tool in `tools` (a platform tool, the stack's action tool or a `stack.tools` record), that `os validate` warns on any other name and that it refuses a wildcard. The file's token count is unchanged at its ceiling, 2243: the new clause is paid for by the `action_*` entry and the rule id that stood beside the warning, which `os validate` prints with it.
+  
+  The AI pages of the docs (`tools`, `agents`, `actions-as-tools`, `connect-mcp`) say the same: an app skill names each action tool, in its `action_<object>__<action>` spelling, and the wildcard is a pattern of the platform's own skills.
+  
+  Nothing to change in an app that already names its tools. An app whose skill still lists a wildcard is told the names to write by `os validate`.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/sdui-parser@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

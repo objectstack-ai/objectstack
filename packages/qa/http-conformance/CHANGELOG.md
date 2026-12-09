@@ -1,5 +1,12 @@
 # @objectstack/http-conformance
 
+## 0.1.15-next.7
+
+### Patch Changes
+
+- Updated dependencies [bc3a0ac]
+  - @objectstack/core@19.0.0-next.7
+
 ## 0.1.15-next.6
 
 ### Patch Changes

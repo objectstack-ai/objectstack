@@ -1,5 +1,65 @@
 # @objectstack/plugin-dev
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [7be1eed]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [4251444]
+- Updated dependencies [9ebdf16]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8f24289]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [5a6c3bf]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [58c5982]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [77cffda]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [9fd31c7]
+- Updated dependencies [01e2725]
+- Updated dependencies [72e54d5]
+- Updated dependencies [98a4b0c]
+- Updated dependencies [9d58002]
+- Updated dependencies [ed32a0a]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/runtime@19.0.0-next.7
+  - @objectstack/objectql@19.0.0-next.7
+  - @objectstack/plugin-auth@19.0.0-next.7
+  - @objectstack/plugin-security@19.0.0-next.7
+  - @objectstack/rest@19.0.0-next.7
+  - @objectstack/workbench@19.0.0-next.7
+  - @objectstack/plugin-sharing@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/account@19.0.0-next.7
+  - @objectstack/setup@19.0.0-next.7
+  - @objectstack/driver-memory@19.0.0-next.7
+  - @objectstack/plugin-hono-server@19.0.0-next.7
+  - @objectstack/service-i18n@19.0.0-next.7
+  - @objectstack/service-realtime@19.0.0-next.7
+  - @objectstack/service-storage@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

@@ -1,5 +1,76 @@
 # @objectstack/plugin-security
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 9ebdf16: feat(plugin-security): every member reads, creates and edits their own out-of-office approval delegations, and nobody else's
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: every signed-in member of an organization, and any app that relies on the platform's member baseline (`member_default`).
+  
+  - **Before:** the member baseline did not name `sys_approval_delegation`, so a member (or a delegated administrator) who tried to declare their own out-of-office delegation was refused `403 PERMISSION_DENIED`. Only an organization owner or administrator (and the platform administrator) could reach the object, each for themselves.
+  - **Now:** `member_default` grants read, create and edit on `sys_approval_delegation`, with no delete, and two row policies decide which rows:
+    - `sys_approval_delegation_self` (no `positions`): a holder reads and writes only the rows that name them as delegator (`delegator_id == current_user.id`, on read and as a write check). A colleague's delegation is not listed, not counted and not found by id (`404 RECORD_NOT_FOUND`), and cannot be edited; a member's own row cannot be moved to another delegator (`403 PERMISSION_DENIED`). A delegated administrator is narrowed the same way.
+    - `sys_approval_delegation_org_admin`: organization owners and administrators keep every row of their organization, as before.
+  - **Unchanged:** who may be named as delegator. A write naming someone else is still refused `403 FORBIDDEN` by the approvals plugin's write guard, for administrators too; an omitted delegator is still stamped to the caller. Delete stays out of the member baseline: a member ends a delegation early by editing its end time (`403 PERMISSION_DENIED` on delete). An external member gets nothing. Routing still reads delegations as the system, and the delegate does not read the row that names them.
+  - **Narrowed for some readers:** a holder of another set that reads this object (for example the shipped read-only viewer set) who is not an organization owner or administrator now reads only the rows naming them as delegator, because the own-row policy binds every holder of the member grant.
+- 8824573: fix(plugin-security, platform-objects)!: a business unit that still anchors a position assignment or a pending invitation is not deleted
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) One shipped object field, `sys_user_position.business_unit_id`, gains `deleteBehavior: 'restrict'`, a key every lookup was always free to set, and plugin-security registers one `beforeDelete` hook on `sys_business_unit`; the help text of that field and of `sys_invitation.business_unit_id` says what blocks the delete. No spec key, authorable spelling, export, type or stored shape is added, removed or renamed, and no stored row or column is read or rewritten, so `objectstack migrate meta` has nothing to rewrite. What narrows is the accept set of one delete: a business unit that still anchors a position assignment or a pending, unexpired invitation is refused where it was accepted. The other categories are closed on facts: both packages publish (not unpublished); no ADR-0087 id covers either field (not already-registered or registered); and the change is metadata on shipped objects plus a runtime hook, not an interface, a type, a member or an export (not runtime-interface-only, type-surface-only, runtime-export-retired or runtime-member-retyped). -->
+  
+  **BREAKING** (the delete of a business unit that anchors position assignments or pending invitations is refused). It ships as `patch`: this is not a metadata-protocol change (`Metadata-protocol: none`).
+  
+  Who sees it: an administrator deleting a business unit (`sys_business_unit`) in Setup or through `DELETE /api/v1/data/sys_business_unit/:id`.
+  
+  - **FROM:** the delete answered `200` and silently cleared the unit from every position assignment anchored on it (`sys_user_position.business_unit_id`) and every invitation placing its invitee in it (`sys_invitation.business_unit_id`). The assignments became unanchored, which only a tenant administrator may then change, so the unit's delegated administrator could no longer revoke them; a pending invitation lost its placement, and its invitee joined with none of the positions the issuer chose.
+  - **TO:** while the unit anchors any position assignment, the delete answers `409 DELETE_RESTRICTED` from the engine, naming the blocking object (`dependentObject: 'sys_user_position'`) and, where the caller may read those rows, how many (`dependentCount`), as a unit with child units already is. While it anchors a pending invitation that has not expired, the new plugin-security `beforeDelete` hook refuses in the same shape (`dependentObject: 'sys_invitation'`, `dependentCount` under the same disclosure rule). The unit, its assignments and its invitations are left exactly as they were. Both fields' help text says what blocks the delete.
+  - **Unchanged:** a unit with no assignments and no pending, unexpired invitations deletes as before. Accepted, declined, canceled and expired invitations do not block the delete, and the delete clears their unit (`set_null`) as before. `organization_id` on all three objects keeps `set_null`.
+  - **Fix:** before deleting a business unit, reassign its position assignments to another unit or end them, and cancel its pending invitations (or move them to another unit, or let them expire), then delete.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/platform-objects@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

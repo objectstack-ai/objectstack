@@ -2,6 +2,8 @@
 '@objectstack/platform-objects': patch
 ---
 
+**Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(platform-objects): the Account app no longer lists Notifications and Approvals
 
 Clause-②: no
