@@ -3502,6 +3502,7 @@ const zhHant = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: '手機號',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: '輸入您的手機號，我們將通過簡訊傳送驗證碼。',
       otpCodeLabel: '驗證碼',
       otpCodePlaceholder: '6 位驗證碼',
       sendOtpButton: '獲取驗證碼',

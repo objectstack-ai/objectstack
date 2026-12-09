@@ -28,8 +28,8 @@
  *
  * ## One leg per starter, all three wakers in it
  *
- * Each leg is its own fresh project: the on-ramp's `bin/` for the blank
- * starter, `os init -t <template>` for every `TEMPLATES` entry that renders an
+ * Each leg is its own fresh project: the on-ramp's `bin/` for the Starter
+ * (its default template), `os init -t <template>` for every `TEMPLATES` entry that renders an
  * object (read off the map, so a template added later gets a leg). Then the
  * three generators the triage ruling names, as an author types them. The view
  * and the flow bind an object generated beside the starter's
@@ -44,7 +44,7 @@
  * field then strips every `group` line and every field group's `fields` list
  * (#36945) from its `src/objects/*.object.ts` and
  * runs both commands again — with any view the STARTER ships unwired too, since
- * its columns display the same fields (#32152: the blank starter ships a list of
+ * its columns display the same fields (#32152: the Starter ships a list of
  * its sample object) — : each must now report `field-no-consumers`, and
  * only on fields the stripped files declare. A starter whose object sources
  * place nothing (its only field is the record's title, which the rule exempts)
@@ -57,7 +57,7 @@
  * + tsx cold starts. Projects live under this package's `node_modules`, so the
  * starters' imports resolve to workspace copies without an install, the way
  * `generate-scaffold-gates.e2e.test.ts` runs the same on-ramp. The on-ramp's
- * `bin/` and the blank starter's tree are declared cross-package inputs of
+ * `bin/` and the Starter's tree are declared cross-package inputs of
  * this package (scripts/cross-package-test-inputs.mjs).
  */
 
@@ -75,8 +75,8 @@ const CLI = resolve(HERE, '../bin/run-dev.js');
 // One `resolve(HERE, …)` call per line: `check:cross-package-test-inputs`
 // reconstructs these reads by SOURCE SCAN.
 const ON_RAMP_BIN = resolve(HERE, '../../..', 'packages/create-objectstack/bin/create-objectstack.js');
-const BLANK_OBJECTS = resolve(HERE, '../../create-objectstack/src/templates/blank/src/objects');
-const BLANK_TRANSLATIONS = resolve(HERE, '../../create-objectstack/src/templates/blank/src/translations');
+const STARTER_OBJECTS = resolve(HERE, '../../../examples/app-starter/src/objects');
+const STARTER_TRANSLATIONS = resolve(HERE, '../../../examples/app-starter/src/translations');
 
 /** Three scaffolds and about twenty-five cold starts, sequential. */
 const RUN_TIMEOUT_MS = 900_000;
@@ -102,14 +102,14 @@ type Gate = (typeof GATES)[number];
 const GROUP_LINE = /^[ \t]*group: '[a-z_][a-z0-9_]*',\r?\n/gm;
 /**
  * A field group's own `fields: [...]` list, the other placement ADR-0085 §5
- * allows: how the platform's Starter app, and so the blank starter, places
+ * allows: how the platform's Starter app, and so the Starter, places
  * every field (#36945). Stripped with the `group` lines, so the control
  * un-places the fields whichever way the starter wrote them.
  */
 const FIELD_GROUP_FIELDS = /, fields: \[[^\]\n]*\]/g;
 /**
- * An object's `_views` block in a translation bundle file, as the blank
- * starter writes one: the label of each of its list views, in one language.
+ * An object's `_views` block in a translation bundle file, as the Starter app
+ * writes one: the label of each of its list views, in one language.
  * The block closes on a `},` line at its own indentation.
  */
 const VIEWS_TRANSLATION_BLOCK = /^([ \t]*)_views: \{\r?\n[\s\S]*?^\1\},\r?\n/gm;
@@ -195,9 +195,9 @@ interface Starter {
 const STARTERS: Starter[] = [
   {
     name: 'npm create objectstack',
-    placesFields: readdirSync(BLANK_OBJECTS)
+    placesFields: readdirSync(STARTER_OBJECTS)
       .filter((f) => f.endsWith('.object.ts'))
-      .some((f) => placesAField(readFileSync(join(BLANK_OBJECTS, f), 'utf8'))),
+      .some((f) => placesAField(readFileSync(join(STARTER_OBJECTS, f), 'utf8'))),
     scaffold: async (cwd) => ({
       run: await run(process.execPath, [ON_RAMP_BIN, 'tasks-app', '--skip-install', '--skip-skills'], cwd),
       dir: join(cwd, 'tasks-app'),
@@ -244,7 +244,7 @@ beforeAll(async () => {
     const leg: Leg = { scaffold, steps, gates: {} as Leg['gates'], control: null };
     legs[starter.name] = leg;
     if (scaffold.code !== 0) continue;
-    // [#32152] The views the starter itself ships (the blank starter's list of
+    // [#32152] The views the starter itself ships (the Starter's list of
     // its sample object), read before any waker appends its own export line.
     const viewsBarrel = join(dir, 'src', 'views', 'index.ts');
     const translationsDir = join(dir, 'src', 'translations');
@@ -277,7 +277,7 @@ beforeAll(async () => {
         viewsBarrel,
         before.split('\n').filter((l) => !starterViewExports.includes(l)).join('\n'),
       );
-      // A starter that ships translations (the blank starter: one file per
+      // A starter that ships translations (the Starter: one file per
       // platform language) labels those views in every language under the
       // object's `_views`. With the views unwired those keys translate views
       // the stack no longer has, which both gates refuse
@@ -336,13 +336,13 @@ describe('[#21370] CONTROL — the starter with its `group` placements stripped 
     expect(CONTROLLED.map((s) => s.name)).toEqual(expect.arrayContaining(['npm create objectstack', 'os init -t app']));
   });
 
-  it('the blank starter\'s control drops the `_views` labels of the views it unwires, in every language file that has them', () => {
+  it('the Starter\'s control drops the `_views` labels of the views it unwires, in every language file that has them', () => {
     const control = legs['npm create objectstack'].control;
     expect(control).not.toBeNull();
-    // Every language file of the blank starter that labels a view, and no other.
-    const labelling = readdirSync(BLANK_TRANSLATIONS)
+    // Every language file of the Starter that labels a view, and no other.
+    const labelling = readdirSync(STARTER_TRANSLATIONS)
       .filter((f) => f.endsWith('.translation.ts'))
-      .filter((f) => /^\s+_views: \{$/m.test(readFileSync(join(BLANK_TRANSLATIONS, f), 'utf8')));
+      .filter((f) => /^\s+_views: \{$/m.test(readFileSync(join(STARTER_TRANSLATIONS, f), 'utf8')));
     expect(labelling.length).toBeGreaterThan(1);
     expect(control!.droppedViewLabels).toBe(labelling.length);
   });

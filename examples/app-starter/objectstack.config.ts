@@ -9,8 +9,8 @@ import * as dashboards from './src/dashboards/index.js';
 import * as datasets from './src/datasets/index.js';
 import * as translations from './src/translations/index.js';
 import * as permissionSets from './src/security/index.js';
-import { StarterSeedData } from './src/data/index.js';
-import { ArticlesKnowledge } from './src/knowledge/articles.knowledge-source.js';
+import * as data from './src/data/index.js';
+import * as knowledge from './src/knowledge/index.js';
 
 /**
  * Starter app — companies and the people at them, and help articles, with the
@@ -32,7 +32,7 @@ export default defineStack({
     type: 'app',
     name: 'Starter',
     description: 'Companies, contacts and help articles, with the platform\'s tasks and notes in the menu.',
-    // Protocol major this package is authored against (ADR-0087).
+    // The metadata-protocol major this package is authored against.
     engines: { protocol: '^19' },
     // A starter is taken over by the organization that installs it: an
     // unmanaged install copies every item into the environment, where it is
@@ -50,13 +50,13 @@ export default defineStack({
   // Who may export companies, contacts and articles — no built-in set grants it.
   permissions: Object.values(permissionSets),
 
-  data: StarterSeedData,
+  data: Object.values(data),
 
   // The published help articles as a knowledge source. No `requires:
   // ['knowledge']`: the source itself mounts the knowledge service, which
   // serves it only once the deployment has an embedder; with none, the source
   // is held and nothing is indexed or offered to AI clients.
-  knowledgeSources: [ArticlesKnowledge],
+  knowledgeSources: Object.values(knowledge),
 
   // Every platform locale (`PLATFORM_LOCALE_TAGS`), written out: the Console's
   // language menu offers only the locales an app lists. `zh-Hans` is the write

@@ -99,7 +99,11 @@ const mockClient = {
       : null,
   ),
   get: vi.fn(async (type: string, name: string, opts?: { packageId?: string }) =>
-    type === 'object_extension' && name === OBJECT && opts?.packageId === PAIR ? srv.publishedExt : null,
+    type === 'object_extension' && name === OBJECT && opts?.packageId === PAIR
+      ? srv.publishedExt
+      : type === 'object' && name === OBJECT
+        ? srv.served
+        : null,
   ),
   // objectstack#36511 — the Save's own publish: the pair's extension draft
   // goes live, and the base serves it merged.
@@ -711,7 +715,15 @@ describe('the Validations tab of an installed object writes the customer’s rul
 
   it('a published customer rule shows once, as the customer’s, and its edit replaces it in the extension', async () => {
     srv.publishedExt = { extend: OBJECT, fields: { units__c: units }, validations: [CUSTOMER_RULE], _packageId: PAIR };
-    srv.served = { ...(srv.served as Record<string, unknown>), validations: [PACKAGE_RULE, CUSTOMER_RULE] };
+    // objectstack#39738 — the served read names each rule's package.
+    srv.served = {
+      ...(srv.served as Record<string, unknown>),
+      validations: [PACKAGE_RULE, CUSTOMER_RULE],
+      _validationRuleProvenance: [
+        { name: 'name_present', packageId: BASE, state: 'active' },
+        { name: 'tier_set', packageId: PAIR, state: 'active' },
+      ],
+    };
     await renderBase();
     await openValidations();
     expect(screen.getAllByText('tier_set')).toHaveLength(1);
@@ -724,6 +736,28 @@ describe('the Validations tab of an installed object writes the customer’s rul
     await pressStudioSave();
     await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
     expect(extensionSaves()[0][2].validations).toEqual([{ ...CUSTOMER_RULE, message: 'Units must be set!' }]);
+  });
+
+  it('objectstack#39738 — ownership is the served read’s word: a pair copy identical to the package’s rule is held, says it does not run, and the package’s rule stays the package’s', async () => {
+    // The pair's published extension carries a copy of the package rule, byte for byte (a row from
+    // before the suffix rule). A body comparison read it as the customer's rule and hid the package's.
+    srv.publishedExt = { extend: OBJECT, fields: { units__c: units }, validations: [{ ...PACKAGE_RULE }], _packageId: PAIR };
+    srv.served = {
+      ...(srv.served as Record<string, unknown>),
+      validations: [PACKAGE_RULE],
+      _validationRuleProvenance: [
+        { name: 'name_present', packageId: BASE, state: 'active' },
+        { name: 'name_present', packageId: PAIR, state: 'held', heldBy: BASE },
+      ],
+    };
+    await renderBase();
+    await userEvent.click(screen.getByTestId('data-tabs-advanced'));
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: VALIDATIONS }));
+    const held = await screen.findAllByTestId('rule-held-by-package', undefined, { timeout: 8000 });
+    expect(screen.getAllByTestId('rule-from-package')).toHaveLength(1);
+    expect(held).toHaveLength(1);
+    expect(held[0]).toHaveTextContent(tFormat('engine.studio.rules.heldDoesNotRun', 'en', { name: 'name_present', package: BASE }));
+    expect(mockClient.get).toHaveBeenCalledWith('object', OBJECT, { packageId: BASE });
   });
 
   it('CONTROL: walled, every rule is read-only, no New is offered, and nothing is written', async () => {

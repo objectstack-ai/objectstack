@@ -173,11 +173,9 @@ describe('[#20333] the blank template ships every wired barrel', () => {
       expect(b, file).toBeDefined();
       return readFileSync(join(BLANK, file), 'utf8').slice((b!.init as string).length).split('\n').filter(Boolean);
     };
+    // [#40334] The Blank ships its app and no view: the Starter's views come
+    // from the example package, laid over the Blank at scaffold time.
     expect(appendedTo('src/apps/index.ts')).toEqual(["export { default as main } from './main.app';"]);
-    expect(appendedTo('src/views/index.ts')).toEqual([
-      "export { default as article } from './article.view';",
-      "export { default as company } from './company.view';",
-      "export { default as contact } from './contact.view';",
-    ]);
+    expect(appendedTo('src/views/index.ts')).toEqual([]);
   });
 });
