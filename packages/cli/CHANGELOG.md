@@ -1,5 +1,182 @@
 # @objectstack/cli
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 7be1eed: fix(cli): `os package install` prints the stored-expression fill advisories the install answer carries
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator installing or upgrading a package from the command line, where the version adds or changes a stored computed field over existing rows.
+  
+  - **Before:** the install-local answer's `advisories` (`stored-expression-filled`, `stored-expression-fill-incomplete`, one per field) was dropped; the command printed only that the package was installed.
+  - **Now:** after the install summary, each advisory prints on one line with its rule and message (the field, the rows written and the rows left), a filled field as information and an unfinished fill as a warning, then its hint (for an unfinished fill, the `os migrate stored-expressions` command that fills the rest). An answer without the list prints nothing new, and the exit code is unchanged.
+- a370bb0: fix(create-objectstack): a new project lets an invited member open its companies, contacts and articles, and ships the Starter's export set
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The Starter template (`npm create objectstack`, the default answer) now ships two permission sets, `src/security/member.permission.ts` and the staff set in `src/security/permission-sets.ts`, exported from `src/security/index.ts` the way `objectstack generate permission` adds a set. (The `blank` template is an empty app and ships neither.) The member set, marked `isDefault: true`, grants read, create and edit on the template's companies, contacts and help articles, and is bound to every signed-in member when the app boots. Before, a colleague the owner invited held no grant on them: the menu showed only Tasks and Notes, and the list answered `PERMISSION_DENIED`.
+  - The staff set is the platform Starter app's export set (read and export on the same three objects). Nobody holds it until an administrator grants it in Setup, the owner included: no built-in set grants export, and a set every member holds may not carry it. Before, the owner had to author such a set in Studio to see Export on a list.
+  - Both sets are labelled in every language the template ships, so `pnpm i18n:check` reports nothing new.
+  - `objectstack generate object` now says which permission set must grant the new object: it names the stack's `isDefault` set and prints the entry to add to its `objects` (it never edits the set), lists the stack's other sets when none is `isDefault`, and names `objectstack generate permission` when the stack has no set. Nothing is printed when a set already grants the object.
+  - An existing project is not changed. To get the same grants, copy `src/security/member.permission.ts` and `src/security/permission-sets.ts` from a new Starter project, rename their object names to your namespace, and add both files' export lines to `src/security/index.ts`.
+- 6d69bf1: fix(cli): `os dev` and `os start` keep audit, activity and notifications in the project database
+  
+  Clause-②: no (a behaviour change of the dev default, stated FROM/TO in the changeset; whether it is a declared narrowing is the contract review's call, as ruling 7535247132 says)
+  Metadata-protocol: none
+  
+  **FROM:** `os dev` on a file-backed SQLite database wrote the audit log, the activity feed, notifications and the other lifecycle-classed system objects into a second file, `<db>.telemetry.<ext>`, while `os serve` and `os start` wrote them into the database itself. A project moved from `os dev` to `os start` on one database file stopped showing the history written under dev, and `os audit verify` read the rows sealed under dev as `missing`.
+  
+  **TO:** every boot writes them into the database itself. No boot creates `<db>.telemetry.<ext>`.
+  
+  - An existing `<db>.telemetry.<ext>` is merged back once. A boot (`os dev`, `os serve`, `os start`) with no `OS_TELEMETRY_DB` copies its rows into the database before the server starts, prints one line that names the file, and no longer reads it. A row the database already holds is skipped; a later boot copies nothing twice and does not restore a row retention has deleted since. The file is left on disk, never deleted or renamed: delete it when you no longer need it.
+  - If the merge cannot complete, nothing is written and the boot stops with one sentence that names the file. `OS_TELEMETRY_DB=<that file>` keeps using the file as it is.
+  - `OS_TELEMETRY_DB` is unchanged. `OS_TELEMETRY_DB=<path>` keeps those objects in a separate SQLite file at that path, in every mode; `0`, `false` or `off` never does. A boot with it set merges nothing.
+  - `os db clean` still reclaims an existing `<db>.telemetry.<ext>`, and the development ownership upgrade still copies it into its backup directory.
+  - `os migrate plan` / `apply` and `os migrate organization-ownership` open a `telemetry` database only under `OS_TELEMETRY_DB=<path>`; `--dev` no longer adds one.
+  - Audit seal (ADR-0154): a merged row keeps its id and columns, so rows sealed under `os dev` verify `unmodified` after the merge. A row the old file held unsealed, in a window the database's own sealer has already passed, is a late row: within seven days the sealer seals it as `late`; an older one reads `late` and unsealed, and `os audit verify` exits 1 on it.
+  
+  What to do: nothing for a new project. For a project that has a `<db>.telemetry.<ext>` file, start it once and read the boot line. To keep the two-file layout instead, set `OS_TELEMETRY_DB` to that file before that boot.
+  
+  The scaffold README and the audit plugin README now say where these rows live. ADR-0057 §3.6 carries the amendment.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [7be1eed]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [16f8859]
+- Updated dependencies [24ec8f4]
+- Updated dependencies [434a2a3]
+- Updated dependencies [877e4a8]
+- Updated dependencies [4266f76]
+- Updated dependencies [db0748f]
+- Updated dependencies [61657d9]
+- Updated dependencies [7c38a6e]
+- Updated dependencies [c8afe48]
+- Updated dependencies [de6de6d]
+- Updated dependencies [c69722e]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [aca32d2]
+- Updated dependencies [51a31e0]
+- Updated dependencies [82dfb09]
+- Updated dependencies [951cd61]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [4251444]
+- Updated dependencies [9ebdf16]
+- Updated dependencies [73bb48c]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [1a6ec92]
+- Updated dependencies [38dc0b5]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [a370bb0]
+- Updated dependencies [37fc860]
+- Updated dependencies [c39a23b]
+- Updated dependencies [5a6c3bf]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [df21404]
+- Updated dependencies [16031ad]
+- Updated dependencies [f2bc960]
+- Updated dependencies [7b6f234]
+- Updated dependencies [9353c3f]
+- Updated dependencies [fe31742]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [17aa635]
+- Updated dependencies [58c5982]
+- Updated dependencies [6d69bf1]
+- Updated dependencies [92fef93]
+- Updated dependencies [de8d2c3]
+- Updated dependencies [89c571b]
+- Updated dependencies [7692477]
+- Updated dependencies [77cffda]
+- Updated dependencies [1fa1195]
+- Updated dependencies [2611a72]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [9fd31c7]
+- Updated dependencies [01e2725]
+- Updated dependencies [72e54d5]
+- Updated dependencies [98a4b0c]
+- Updated dependencies [9d58002]
+- Updated dependencies [c881f23]
+- Updated dependencies [6565978]
+- Updated dependencies [ed32a0a]
+- Updated dependencies [0bfd254]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/runtime@19.0.0-next.7
+  - @objectstack/objectql@19.0.0-next.7
+  - @objectstack/plugin-approvals@19.0.0-next.7
+  - @objectstack/service-automation@19.0.0-next.7
+  - @objectstack/metadata-protocol@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @objectstack/plugin-auth@19.0.0-next.7
+  - @objectstack/plugin-security@19.0.0-next.7
+  - @objectstack/service-messaging@19.0.0-next.7
+  - @objectstack/rest@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/platform-objects@19.0.0-next.7
+  - @objectstack/service-datasource@19.0.0-next.7
+  - @objectstack/service-knowledge@19.0.0-next.7
+  - @objectstack/knowledge-pgvector@19.0.0-next.7
+  - @objectstack/workbench@19.0.0-next.7
+  - create-objectstack@19.0.0-next.7
+  - @objectstack/console@19.0.0-next.7
+  - @objectstack/plugin-audit@19.0.0-next.7
+  - @objectstack/mcp@19.0.0-next.7
+  - @objectstack/lint@19.0.0-next.7
+  - @objectstack/plugin-sharing@19.0.0-next.7
+  - @objectstack/metadata@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/plugin-email@19.0.0-next.7
+  - @objectstack/service-settings@19.0.0-next.7
+  - @objectstack/service-analytics@19.0.0-next.7
+  - @objectstack/service-record-context@19.0.0-next.7
+  - @objectstack/account@19.0.0-next.7
+  - @objectstack/setup@19.0.0-next.7
+  - @objectstack/client@19.0.0-next.7
+  - @objectstack/cloud-connection@19.0.0-next.7
+  - @objectstack/driver-memory@19.0.0-next.7
+  - @objectstack/driver-mongodb@19.0.0-next.7
+  - @objectstack/driver-sql@19.0.0-next.7
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.7
+  - @objectstack/driver-turso@19.0.0-next.7
+  - @objectstack/observability@19.0.0-next.7
+  - @objectstack/plugin-hono-server@19.0.0-next.7
+  - @objectstack/plugin-pinyin-search@19.0.0-next.7
+  - @objectstack/plugin-webhooks@19.0.0-next.7
+  - @objectstack/service-cache@19.0.0-next.7
+  - @objectstack/service-job@19.0.0-next.7
+  - @objectstack/service-mailbox@19.0.0-next.7
+  - @objectstack/service-package@19.0.0-next.7
+  - @objectstack/service-push@19.0.0-next.7
+  - @objectstack/service-queue@19.0.0-next.7
+  - @objectstack/service-realtime@19.0.0-next.7
+  - @objectstack/service-segmenter@19.0.0-next.7
+  - @objectstack/service-sms@19.0.0-next.7
+  - @objectstack/service-storage@19.0.0-next.7
+  - @objectstack/trigger-api@19.0.0-next.7
+  - @objectstack/trigger-record-change@19.0.0-next.7
+  - @objectstack/trigger-schedule@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+  - @objectstack/verify@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

@@ -2,6 +2,8 @@
 '@objectstack/service-automation': patch
 ---
 
+**Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 refactor(automation): the engine's node-type registry owns its state
 
 Clause-②: no

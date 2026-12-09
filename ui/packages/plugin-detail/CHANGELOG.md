@@ -1,5 +1,85 @@
 # @object-ui/plugin-detail
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- c39a23b: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The workbench activity feed no longer lists columns the platform maintains, a person's own preference edits, raw date-time values, or changes joined with an English semicolon. An activity row written by the CRUD mirror leaves out every column declared `hidden`, `readonly` and `system` together, and the `__search` search companion by name: its change, its summary code, its stored sentence and its `changed_fields` stamp no longer name them, so an organization rename reads 「名称：A → B」 without a 「Search Index」 line. The compliance ledger row still records those columns. The bell's Activity tab, Home's activity card and the `ActivityFeed` panel leave out an update a person made to their own user record when every field it changed is their picture or their language; a person renaming themselves still shows, and the row stays at rest for the record page and Setup. A change to a `date` or `datetime` field reads as the record page reads that field, in the display locale (「2026年12月8日 上午2:44」, not 「2026-12-08T02:44:57.206Z」), on the workbench feed, the record page's activity tab and a field's change-history card alike. The changes of one row are joined with the reading language's separator (`layout.activityFeed.changeJoiner`: `；` in Chinese, `; ` in English). Rows written before this change keep what they recorded.
+- b4077a5: fix(plugin-detail): a related tab's Add (link existing) is not offered when the link cannot be saved, and a refused link says why in the reader's language
+  
+  Clause-②: yes (widening) — `@object-ui/i18n` adds the key `detail.addRefusedApiMethod` in every locale pack; nothing removed or renamed
+  Metadata-protocol: none
+  
+  Who sees it: anyone on a record page's related tab.
+  
+  - **Add is withheld where the link would be refused.** The related tab's 「+ Add」 links existing records with one batch write (`POST /api/v1/batch`), which the server allows only when the object it writes serves the `bulk` operation as well as the write itself. When the server's effective operation set for that object leaves `bulk` out (an object whose `enable.apiMethods` does not list `'bulk'`), the tab no longer offers Add; it offers New where New is available. Add is also withheld when the child's relationship field is read-only (`readonly: true` or `uiReadonly: true`), because linking would write that field. An app no longer has to hide Add by hand. Objects with no `apiMethods`, and relationship fields that are not locked, keep Add as before.
+  - **A refused link reads in the reader's language.** When a link is still refused with `405 OBJECT_API_METHOD_NOT_ALLOWED`, the tab shows a sentence in the reader's language that names the object, says the app does not allow that kind of change, and says to ask an administrator. It no longer shows the API's English sentence. Any hint the app marked for the user (`userMessage`) follows the sentence.
+- 0ef4264: feat(record-page): each markdown, rich-text or HTML field gets a tab of its own on the default record page
+  
+  Clause-②: yes (widening) — new `@object-ui/plugin-detail` exports (`buildLongTextTabItems`, `longTextTabFields`, `RECORD_TAB_OVERVIEW`, the `RecordPageLongTextTab` type and the optional `longTextTabs` member of `DefaultPageColumns`) and one new key (`detail.longTextTabAdd`) in every published @object-ui/i18n pack; no spec change
+  Metadata-protocol: none
+  
+  Who sees it: anyone opening a record whose object has a `markdown`, `richtext` or `html` field on the standard (synthesized) record page.
+  
+  - **A tab per long-text field.** Each such field leaves the overview and the field tabs and is drawn in a tab of its own, titled with the field's label. These tabs are fixed at the front, as an object's field tabs are: right after the overview, in field-definition order, ahead of the field tabs, related lists and built-in tabs. An object's `relatedLists` does not move or hide them, and the reader's own tab arrangement does not either. On a wide full page the first one is open beside the pinned overview. On a narrow page or a phone the order is the same: the long-text tabs come first, ahead of 「Details」, and the first one is the tab open by default; a link that names another tab still opens that tab. An object with no long-text field, or one that declares `pinOverview: false`, keeps 「Details」 first and open. A `textarea` field and a hidden field stay where they were.
+  - **Only the tabs the reader may see.** A field the reader may not read, or whose own `visibleWhen` hides it on this record, draws no tab.
+  - **Empty state and editing.** An empty field's tab says so and offers 「Add FIELD」 to a reader who may edit it; a filled one offers 「Edit」. Both open the field's existing long-content editor.
+  - **A cited section opens the tab.** An assistant citation (`?section=`) of a heading inside a long-text field opens that field's tab first, then marks the heading. A citation of a field 「Details」 draws opens 「Details」 where a long-text tab leads.
+  - The tab's 「Add FIELD」 action is translated in every shipped language pack.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [d582996]
+- Updated dependencies [b92c9b8]
+- Updated dependencies [73bb48c]
+- Updated dependencies [2475dac]
+- Updated dependencies [1224c54]
+- Updated dependencies [2affdcd]
+- Updated dependencies [0632f7e]
+- Updated dependencies [7017e4e]
+- Updated dependencies [38dc0b5]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [33a4274]
+- Updated dependencies [48f8bd4]
+- Updated dependencies [c39a23b]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [c0f7d0e]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [b4077a5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [6642e7a]
+- Updated dependencies [58c5982]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [809c0d5]
+- Updated dependencies [0ef4264]
+- Updated dependencies [727ac98]
+- Updated dependencies [5e48ee7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @object-ui/i18n@19.0.0-next.7
+  - @object-ui/fields@19.0.0-next.7
+  - @object-ui/core@19.0.0-next.7
+  - @object-ui/components@19.0.0-next.7
+  - @object-ui/react@19.0.0-next.7
+  - @object-ui/permissions@19.0.0-next.7
+  - @object-ui/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

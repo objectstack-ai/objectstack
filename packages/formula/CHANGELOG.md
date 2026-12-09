@@ -1,5 +1,90 @@
 # @objectstack/formula
 
+## 19.0.0-next.7
+
+### Minor Changes
+
+- eec55aa: fix(formula)!: a date equated with text validates beside any other shape, and `date-text-ordering` always names an ordering (#38959)
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered cel-equality-ahead-of-a-mismatch-refused) the shapes this change refuses are bare-name flow conditions where an equality between a date field and a text field comes first, ahead of a shape the run answers and a record.FIELD comparison the check judges; each now takes the finding that comparison takes alone (a type-mismatch code, or date-text-ordering for a date ordered against text), the codes that entry names; a date ordered against a number in that spelling is served date-text-ordering, a pre-existing defect tracked by #40520; the replacement (compare text with text and numbers with numbers) is the fix -->
+  
+  **BREAKING** accept-set narrowing, for one flow-condition spelling only, beside a wider accept-set widening. No switch restores the old behaviour.
+  
+  **Widened.** A date or datetime field equated (`==` / `!=`) with a text field or computed text validated clean on its own. It was refused as `date-text-ordering` when the same expression also held another shape the check looks at and the run answers. Examples are a date ordered against a text literal and a concatenation with a date:
+  
+  - `record.due_date < '2026-01-01' && record.due_date == record.title`, and the `!=` form under `||`
+  - `record.due_date < '2026-01-01' && [record.title].exists(x, record.due_date == x)`
+  - `'Due: ' + record.due_date == 'x' && record.due_date == record.title`
+  - `record.picked_up_at < '2026-01-01' && record.picked_up_at == upper(record.title)`
+  - `record.due_date < '2026-01-01' && record.due_date == 5`
+  
+  The refusal's sentence said the equality "orders" the date and "answers which text sorts first", which is untrue of an equality. The run answers an equality: it compares the date's text with the text. This was an error at a validation rule, a record-triggered flow condition, a time-relative sweep and an unproven bare name, and a warning at a formula field and a flow condition with no declared outcome. `os validate`, `os build` and the metadata publish door now pass these expressions wherever they are written.
+  
+  - An equality of a date with text is never judged. `date-text-ordering` is served only for an ordering (`<`, `<=`, `>`, `>=`) of a date against a text counterpart. That #32595 verdict is unchanged, and it is still served when an equality sits in the same expression: `record.due_date < record.notes && record.due_date == record.title` names `<` and `record.notes`. Where an expression orders a date against text more than once, the first ordering is the one named.
+  
+  **Narrowed.** One flow-condition spelling was masked by the equality and is now judged. It mixes bare names with `record.FIELD` reads: a bare equality of a date with text comes first, then a shape the run answers (a date ordered against a text literal, or a concatenation with a date), then a `record.FIELD` comparison the check judges. The equality no longer ends the check, so the rest of the expression takes the finding it takes alone, at the grade the site gives it. Each of these validated clean before:
+  
+  - a date field ordered against a text field, for example `due_date == title && due_date < '2026-01-01' && record.due_date < record.notes`: now `date-text-ordering` naming `<` and `record.notes`, an error at a record-triggered flow condition, a time-relative sweep and an unproven bare name, and a warning at a flow condition with no declared outcome. The run answers this one: it compares the text. The counterpart `upper(record.notes)`, the `record['due_date']` spelling and a datetime field (`record.picked_up_at >= record.title`) take their alone-finding the same way.
+  - a text field ordered against a number (`record.title > 5`), text arithmetic (`record.title - 5 > 0`), a boolean ordered against a number (`record.done > 5`) and boolean arithmetic (`record.done + 1 > 0`): now the `type-mismatch*` finding the part takes alone. That part fails the run wherever it is reached.
+  
+  With the equality last, the same expressions were served `date-text-ordering` naming `==` at a record-triggered flow condition, a sweep and a flow condition with no declared outcome. They now take the finding listed above, so for a consumer that matches codes, the code or its operator moves there. One further move, at a flow whose bare names are unproven: `due_date < '2026-01-01' && record.due_date + 1 > 0 && due_date == title` moves from `date-arithmetic-run-fails` to `date-text-arithmetic-run-fails`, an error both times. A stored flow with any of these in a condition still registers: conditions are judged as advisories there.
+  
+  - **Not its own finding:** a date ordered against a number in that spelling, for example `due_date == title && due_date < '2026-01-01' && record.due_date > 5`. Alone, `record.due_date > 5` is `date-number-ordering-run-fails`, or `date-number-ordering-run-may-fail` at a flow with no declared outcome. In the mixed spelling it validated clean before, and it is now served `date-text-ordering` naming `>`: an error at a record-triggered flow condition and a sweep, and only a warning at a flow condition with no declared outcome, although the run fails. At an unproven bare name it takes its own `date-number-ordering-run-fails`. This is a pre-existing defect, not one this change adds: with no equality at all, `due_date < '2026-01-01' && record.due_date > 5` is already served `date-text-ordering` naming `>` at a record-triggered flow condition, a sweep and a flow condition with no declared outcome before this change. With the equality last it is served `date-text-ordering` naming `>` at those three flow sites too. It is tracked by #40520.
+  - **Unchanged:** every flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) keeps the answer it had.
+  
+  Fix for the narrowed spelling: compare text with text and numbers with numbers, for example `size(record.title) > 5`.
+- d78a817: fix(formula): an equality between two types no longer hides the type verdict of what follows it
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered cel-equality-ahead-of-a-mismatch-refused -->
+  
+  **BREAKING** accept-set narrowing: an expression that validated clean is now refused (or warned, where the site grades the finding a warning) when the part after an equality between two types is refused on its own. No switch restores the old behaviour.
+  
+  The type check of a CEL expression reported the first fault it met, and an equality between two different types (`record.due_date == record.title`, `record.title == 5`) was such a fault, one it does not report because the run answers the equality. So the rest of the expression went unjudged:
+  
+  - `record.due_date == record.title && record.due_date < record.notes` validated clean, while `record.due_date < record.notes` alone is refused (`date-text-ordering`). The macro spelling `[record.title].exists(x, record.due_date == x) && …` and a bare flow condition `due_date == title && due_date < notes` did the same.
+  - `record.title == 5 && record.title > 5` and `record.due_date == record.title && record.due_date + 1 > 3` validated clean too, while the second part alone is a `type-mismatch*` or `date-arithmetic*` finding; in a flow condition `due_date == 5 && due_date > 5` hid `date-number-ordering*`.
+  - `record.title != 5 && record.due_date - record.borrow_date > duration('1h')` validated clean and fails on every run, while the subtraction alone is `date-text-arithmetic*`. `record.title == 5 && record.due_date - duration('24h') > now()` validated clean too; its run answers false without reaching the subtraction, and it is refused now because the subtraction is refused alone.
+  - A formula field `record.title == 5 ? today() - record.due_date : today() - record.borrow_date` validated clean and read `{}` on every row, while either branch alone is `date-duration-value`: a field cannot hold a duration.
+  
+  - **Now:** `os validate`, `os build` and the metadata publish door reach past such an equality, and the expression takes the finding the rest of it takes alone, with the same code and operator, at the grade the site gives it (a flow condition, a validation rule, a hook condition, a formula field, a visibility or action predicate, a sharing rule condition). The field the finding names is read off the expression as a whole, so it can be the equality's: `record.title == 5 && record.notes > 5` names `record.title`. The equality itself is still never judged.
+  - **Unchanged:** the equality alone; an equality beside a shape the run answers (`record.due_date == record.title && record.due_date < '2026-01-01'`), which keeps its answer; every flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value).
+  - **Stored flows:** a flow stored with the shape in a condition still registers, as conditions are judged as advisories there.
+  
+  Fix: write the rest of the expression as it would pass alone, for a date against text `record.due_date < date(record.notes)`.
+
+### Patch Changes
+
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

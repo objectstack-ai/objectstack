@@ -3,6 +3,8 @@
 '@object-ui/i18n': patch
 ---
 
+**Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(app-shell): a phone's app list is one flat list in the desktop switcher's order, and the phone workbench home shows your apps as a grid under the greeting
 
 Clause-②: no

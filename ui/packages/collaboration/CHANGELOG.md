@@ -1,5 +1,29 @@
 # @object-ui/collaboration
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- Updated dependencies [d582996]
+- Updated dependencies [b92c9b8]
+- Updated dependencies [1224c54]
+- Updated dependencies [2affdcd]
+- Updated dependencies [0632f7e]
+- Updated dependencies [38dc0b5]
+- Updated dependencies [1265a30]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [48f8bd4]
+- Updated dependencies [c39a23b]
+- Updated dependencies [c0f7d0e]
+- Updated dependencies [b4077a5]
+- Updated dependencies [58c5982]
+- Updated dependencies [92fef93]
+- Updated dependencies [0ef4264]
+- Updated dependencies [727ac98]
+- Updated dependencies [5e48ee7]
+  - @object-ui/i18n@19.0.0-next.7
+  - @object-ui/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Patch Changes

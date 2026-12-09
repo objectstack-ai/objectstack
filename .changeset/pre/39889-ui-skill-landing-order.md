@@ -2,6 +2,8 @@
 '@objectstack/skills': patch
 ---
 
+**Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 docs(skills): the navigation page of objectstack-ui teaches the sign-in landing order the Console implements for a `default_on` app
 
 Clause-②: no

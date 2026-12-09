@@ -1,5 +1,51 @@
 # @objectstack/workbench
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 8f24289: feat(workbench): the workbench home is a served page of registered blocks
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `@objectstack/platform-objects/pages` exports `WorkbenchHomePage` (`workbench_home`, `type: 'home'`, `kind: 'full'`): a `header` region with the greeting, ask-AI and apps blocks, and a `main` region with today, recent, start, drafts, activity and connect-assistant, in the default order. Its `label` carries a `pages.workbench_home` entry in every shipped locale.
+  - `@objectstack/workbench` registers the page beside the workbench app, so it is served from `com.objectstack.workbench`.
+  - The console's workbench home (`workbench:home`) reads that page by name and draws its regions in order through the workbench's own block registry, from one shared reading. The default arrangement looks as it did; on a phone the apps block still sits right under the greeting. An environment that does not serve `workbench_home` (one that registers the workbench app without `WorkbenchAppPlugin`) draws the page-not-found state on the home instead of the sections.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/platform-objects@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

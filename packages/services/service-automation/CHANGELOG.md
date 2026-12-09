@@ -1,5 +1,113 @@
 # @objectstack/service-automation
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- c69722e: refactor(automation): flow evaluation reads one collaborators holder
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The engine's logger and the readers a host attaches after the engine is built (named functions, object schemas, user grants, the record lookup expander, the organization's default currency and language, and the `i18n` service) now live in one holder each engine builds and hands to every part of the engine that reads one. The bodies that build a run's context and variables, evaluate conditions and value envelopes, render flow text and terminal messages and resolve a named function now live in one evaluation module over that holder. Each engine still keeps its own readers. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- aca32d2: **Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  refactor(automation): the engine's node-type registry owns its state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor, no behaviour change. The registered node executors and their published action descriptors, the node-type vocabulary seal, and the two once-per-engine warnings about it (a vocabulary never sealed, a pausing node type that declares no resume authority) now live in one module that owns their state; every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 51a31e0: refactor(automation): running a flow and the run log own their state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The in-memory run log and its bound, the per-run summary level, the re-entrancy guard's set of running flow and record pairs, and the body checksum kept beside each finished run now live in one run module with the bodies that run a flow and read runs back; each engine still keeps its own. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+  
+  One fix rides with it: when a second package takes a flow name and the first package's runs move to its qualified key, a finished run the in-memory log still holds kept its run history but `getRunFlowChecksum` answered `undefined` for it. It now answers the checksum of the body the run ran, as it did before the move.
+- 82dfb09: refactor(automation): suspensions and resume own their state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The runs parked at a node and the durable store behind them, the runs that store never accepted, the in-process resume and restore guards, the failed descendants waiting for an ancestor's pause, the consumed-suspension journal, the stranded subflow parents and the once-per-engine advance-claim warning now live in one suspension module with the bodies that persist, claim, load, resume, fail, restore and list suspended runs; each engine still keeps its own. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 951cd61: refactor(automation): the engine's trigger bindings and connector registries own their state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor, no behaviour change. The registered triggers and the flow-to-trigger bindings, the connector instances, the connector provider factories and which of them ask the credential handle, and the once-per-slot notice of a trigger that fired for a disabled package's flow now live in the same module as the node-type registry, which owns their state; each engine still keeps its own. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 89c571b: fix(automation): a run that ends without pausing records the checksum of the flow body it ran
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading which flow version a finished run ran, through `AutomationEngine#getRunFlowChecksum` or the `flow_checksum` column of the run's terminal `sys_automation_run` row (the approvals plugin reads the former).
+  
+  - **Before:** a run that completed, failed (including failing before its first node) or was refused in its first leg recorded no checksum: `getRunFlowChecksum(runId)` answered `undefined` and the terminal row's `flow_checksum` was empty. Only a run that paused and resumed recorded one.
+  - **After:** every run that ends in its first leg records the checksum of the body it ran, the same value a paused-then-resumed run of that body records, on its terminal row and through `getRunFlowChecksum`. A run that fails before its first node, because a value it was handed contains itself, records it too, on its terminal row and through `getRunFlowChecksum`. Rows written before this release stay empty.
+- 2611a72: fix(automation): a run that ends on a retry attempt records the checksum of the flow body it ran
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading which flow version a finished run ran, through `AutomationEngine#getRunFlowChecksum` or the `flow_checksum` column of the run's terminal `sys_automation_run` row (the approvals plugin reads the former), for flows with `errorHandling.strategy: 'retry'`.
+  
+  - **Before:** a retry attempt (attempt 2 and later) that completed, failed or was refused recorded no checksum: `getRunFlowChecksum(runId)` answered `undefined` for that attempt's run and its terminal row's `flow_checksum` was empty.
+  - **After:** every retry attempt that ends completed, failed or refused records the checksum of the body it ran, on its terminal row and through `getRunFlowChecksum`. Rows written before this release stay empty.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [7be1eed]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [4251444]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [f2bc960]
+- Updated dependencies [7b6f234]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [58c5982]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [77cffda]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [9fd31c7]
+- Updated dependencies [01e2725]
+- Updated dependencies [72e54d5]
+- Updated dependencies [98a4b0c]
+- Updated dependencies [9d58002]
+- Updated dependencies [ed32a0a]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/objectql@19.0.0-next.7
+  - @objectstack/metadata-protocol@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @objectstack/plugin-auth@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/platform-objects@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

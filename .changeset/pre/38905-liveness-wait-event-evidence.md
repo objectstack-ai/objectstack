@@ -2,6 +2,8 @@
 '@objectstack/spec': patch
 ---
 
+**Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 chore(spec): the liveness ledger cites the wait node as `waitEventConfig`'s consumer
 
 Clause-②: no
