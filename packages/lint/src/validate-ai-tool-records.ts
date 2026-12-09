@@ -24,7 +24,9 @@
  *   the record's own package (A1), and for a record in an app's pair the pair
  *   together with its base app (A9, the relation `isPairOf` answers). A
  *   declared dependency widens nothing, and a platform package (scope `system`
- *   or `cloud`) is never in reach (G-g).
+ *   or `cloud`) is never in reach (G-g): not from another package, not from
+ *   its own pair, and not from a record the platform package holds itself,
+ *   whose own targets are refused here as out of reach.
  * - {@link AI_TOOL_BINDING_NOT_HEADLESS} (`error`): an `action` target with no
  *   headless invocation path. The tool-record door forwards through the action
  *   door's own admission, whose type and invokability checks run (A10), so a
@@ -56,9 +58,19 @@
  * the authoring rules once per package of an artifact (`packageBodyAsStack`,
  * ADR-0130 D4: the package body as the stack, `manifest` its own, `packages[]`
  * the artifact's) and once over the union of the packages, and report the
- * findings of every pass. The per-package pass is the one that judges reach;
- * the union pass holds every package's targets as its own, so it can only
- * agree with it or say less.
+ * findings of every pass, de-duplicated by `rule`, `where`, `path` and
+ * `message` (severity is not in that key). The per-package pass is the one
+ * that judges reach. The union pass cannot tell which package holds a record:
+ * its `manifest` is the artifact's, and its collections are every package's
+ * folded together. So a record a carried package holds is left to that
+ * package's pass and the union pass says nothing of it; were it judged here,
+ * a pair decided from the artifact's own id could turn the per-package
+ * `warning` into an `error` (or the reverse) and the de-duplication would
+ * keep the union's severity. The union pass judges only a record no carried
+ * package holds, so it can only agree with the per-package pass or say less.
+ * A stack is a package's pass when its `manifest` is one of the entries of
+ * its own `packages[]` (`packageBodyAsStack` hands the entry's body itself),
+ * which an artifact id equal to a package id cannot fake.
  *
  * ## Where else these checks are owed
  *
@@ -166,12 +178,21 @@ interface Reach {
   /** The artifact's other packages, outside the reach. */
   outside: PackageTargets[];
   baseUnread: boolean;
+  /** The stack is a platform package (G-g): its own targets are outside every record's reach too. */
+  ownPlatform: boolean;
+}
+
+function isPlatformPackage(body: AnyRec | undefined): boolean {
+  return typeof body?.scope === 'string' && PLATFORM_PACKAGE_SCOPES.includes(body.scope);
 }
 
 function reachOf(stack: AnyRec): Reach {
   const manifest = isRec(stack.manifest) ? stack.manifest : undefined;
   const ownId = strName(manifest?.id);
   const own = targetsOf(stack, ownId);
+  // G-g: a platform package's targets are in no record's reach, its own
+  // records' included. The door refuses a platform package's record outright.
+  const ownPlatform = isPlatformPackage(manifest);
   const carried = new Map<string, AnyRec>();
   for (const entry of packagesOf(stack)) {
     const body = entry.manifest;
@@ -185,12 +206,39 @@ function reachOf(stack: AnyRec): Reach {
   const base: PackageTargets[] = [];
   const outside: PackageTargets[] = [];
   for (const [id, body] of carried) {
-    const platform = typeof body.scope === 'string' && PLATFORM_PACKAGE_SCOPES.includes(body.scope);
-    if (pair && !platform && isPairOf(ownId, id, installed)) base.push(targetsOf(body, id));
+    const platform = isPlatformPackage(body);
+    if (pair && !ownPlatform && !platform && isPairOf(ownId, id, installed)) base.push(targetsOf(body, id));
     else outside.push(targetsOf(body, id));
   }
   const baseId = pair ? customizationBasePackageId(ownId) : null;
-  return { own, base, outside, baseUnread: pair && (baseId === null || !carried.has(baseId)) };
+  return {
+    own,
+    base,
+    outside,
+    baseUnread: pair && !ownPlatform && (baseId === null || !carried.has(baseId)),
+    ownPlatform,
+  };
+}
+
+/**
+ * The names of the tool records the artifact's carried packages hold, when
+ * the stack is the union pass's (it carries `packages[]` and its `manifest`
+ * is none of their bodies); `undefined` for a package's own pass or a stack
+ * with no `packages[]`. See "Which stack is the record's package".
+ */
+function recordsHeldByCarriedPackages(stack: AnyRec): Set<string> | undefined {
+  const entries = packagesOf(stack);
+  if (entries.length === 0) return undefined;
+  if (entries.some((entry) => entry.manifest === stack.manifest)) return undefined;
+  const held = new Set<string>();
+  for (const entry of entries) {
+    if (!isRec(entry.manifest)) continue;
+    for (const record of recordsOf(entry.manifest.tools)) {
+      const name = strName(record.name);
+      if (name) held.add(name);
+    }
+  }
+  return held;
 }
 
 /** A resolved `action` target: the action and the package that declares it. */
@@ -252,7 +300,9 @@ function notHeadlessReason(action: AnyRec): string {
  * The required inputs of an action, as the action door resolves them
  * (`resolveDeclaredActionParams`, `@objectstack/runtime`): each param's `name`
  * (else its `field`), required when the param says so, and a field-backed
- * param that leaves `required` unset inherits its field's flag. A param's
+ * param that leaves `required` unset inherits the flag of the same-named field
+ * on the action's own object, `objectOverride` or not, as the run door reads
+ * it (`enforceActionParams` passes no object lookup). A param's
  * `defaultValue` is a dialog prefill the headless door never applies, so it
  * is not a source.
  */
@@ -264,8 +314,10 @@ function requiredInputs(target: DeclaredAction, pkg: PackageTargets): string[] {
     if (!name) continue;
     let isRequired = param.required === true;
     if (param.required === undefined && fieldName) {
-      const objectName = strName(param.objectOverride) ?? target.objectName;
-      const obj = pkg.objects.find((o) => strName(o.name) === objectName);
+      // The run door resolves params with no object lookup, so a param's
+      // `objectOverride` is not followed there: the field is the action's own
+      // object's same-named field (`boundParamField`, `@objectstack/runtime`).
+      const obj = pkg.objects.find((o) => strName(o.name) === target.objectName);
       const field = recordsOf(obj?.fields).find((f) => strName(f.name) === fieldName);
       isRequired = field?.required === true;
     }
@@ -302,13 +354,17 @@ export function validateAiToolRecords(stack: AnyRec): AiToolRecordFinding[] {
   const tools = recordsOf(stack.tools);
   if (tools.length === 0) return findings;
   const reach = reachOf(stack);
-  const inReach = [reach.own, ...reach.base];
+  const inReach = reach.ownPlatform ? [] : [reach.own, ...reach.base];
+  const outside = reach.ownPlatform ? [reach.own, ...reach.outside] : reach.outside;
+  const heldElsewhere = recordsHeldByCarriedPackages(stack);
 
   for (let ti = 0; ti < tools.length; ti++) {
     const tool = tools[ti];
     // The platform's own records stand outside the authored-record rules by
     // provenance (A4); a stack refuses the stamp at parse.
     if (tool._provenance === 'platform') continue;
+    // The union pass leaves a carried package's record to that package's pass.
+    if (heldElsewhere?.has(strName(tool.name) ?? '')) continue;
     const binding = isRec(tool.binding) ? tool.binding : undefined;
     if (!binding) continue;
     const toolName = strName(tool.name) ?? `#${ti}`;
@@ -319,7 +375,7 @@ export function validateAiToolRecords(stack: AnyRec): AiToolRecordFinding[] {
 
     if (binding.type === 'flow') {
       if (inReach.some((p) => p.flows.has(name))) continue;
-      const holder = reach.outside.find((p) => p.flows.has(name));
+      const holder = outside.find((p) => p.flows.has(name));
       if (holder) {
         findings.push(outOfReach(where, at, `flow '${name}'`, holder.id, reach));
         continue;
@@ -347,7 +403,7 @@ export function validateAiToolRecords(stack: AnyRec): AiToolRecordFinding[] {
     }
 
     if (resolved.length === 0) {
-      const holder = reach.outside.find((p) => actionsNamed(p, name, objectName).length > 0);
+      const holder = outside.find((p) => actionsNamed(p, name, objectName).length > 0);
       if (holder) {
         findings.push(outOfReach(where, at, targetLabel(name, objectName), holder.id, reach));
         continue;
@@ -426,6 +482,19 @@ function outOfReach(
   reach: Reach,
 ): AiToolRecordFinding {
   const ownId = reach.own.id;
+  if (reach.ownPlatform && holderId === ownId) {
+    return {
+      severity: 'error',
+      rule: AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
+      where,
+      path: `${at}.name`,
+      message:
+        `\`binding\` names ${label} of package "${ownId ?? '?'}", a platform package (scope \`system\` or ` +
+        '`cloud`): no record is given a platform target (G-g), its own package\'s included, and the tool-record ' +
+        'door refuses a platform package\'s record at its every call.',
+      hint: 'Move the tool record into an app package and bind a target that package declares',
+    };
+  }
   return {
     severity: 'error',
     rule: AI_TOOL_BINDING_TARGET_OUT_OF_REACH,

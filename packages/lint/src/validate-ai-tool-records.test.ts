@@ -171,11 +171,76 @@ describe('reach: own package, and the pair\'s base app (A1, A9)', () => {
     ]);
   });
 
+  it('a record a platform package holds is refused even for its own package\'s target (G-g)', () => {
+    const held: AnyRec = { ...platform, flows: [{ name: 'reset_flow', label: 'R', type: 'autolaunched' }], tools: [
+      tool({ type: 'action', name: 'reset' }),
+      tool({ type: 'flow', name: 'reset_flow' }, { name: 'reset_flow_tool' }),
+    ] };
+    const findings = validateAiToolRecords(asPackageStack(held, [held]));
+    expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`)).toEqual([
+      `error:${AI_TOOL_BINDING_TARGET_OUT_OF_REACH}:tools[0].binding.name`,
+      `error:${AI_TOOL_BINDING_TARGET_OUT_OF_REACH}:tools[1].binding.name`,
+    ]);
+    expect(findings[0].message).toContain('platform package');
+    // CONTROL: the same records in an app package resolve clean.
+    const app: AnyRec = { ...held, id: 'com.acme.tools', type: 'app', scope: undefined };
+    expect(rulesOf(asPackageStack(app, [app]))).toEqual([]);
+  });
+
   it('a pair whose base app the artifact does not carry is told so, at warning', () => {
     const pair: AnyRec = { id: 'com.acme.crm.custom', type: 'module', tools: [tool({ type: 'action', objectName: 'crm_lead', name: 'qualify' })] };
     const [finding] = validateAiToolRecords(asPackageStack(pair, [pair]));
     expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_BINDING_TARGET_UNKNOWN}`);
     expect(finding.hint).toContain('does not carry the base app');
+  });
+});
+
+describe('the union pass never says more than the per-package pass', () => {
+  // The union pass's stack as the CLI builds it (`authoringRuleUnionStack`):
+  // the artifact's own manifest, every package's collections folded to the
+  // top level, and the artifact's `packages[]`.
+  const unionOf = (artifactId: string, bodies: AnyRec[]): AnyRec => {
+    const folded: AnyRec = { manifest: { id: artifactId, type: 'app' }, packages: bodies.map((manifest) => ({ manifest })) };
+    for (const key of ['objects', 'actions', 'flows', 'tools']) {
+      const items = bodies.flatMap((b) => (Array.isArray(b[key]) ? (b[key] as unknown[]) : []));
+      if (items.length > 0) folded[key] = items;
+    }
+    return folded;
+  };
+  const asPackageStack = (body: AnyRec, all: AnyRec[]): AnyRec => ({ ...body, manifest: body, packages: all.map((manifest) => ({ manifest })) });
+  const pair: AnyRec = { id: 'com.acme.crm.custom', type: 'module', tools: [tool({ type: 'action', objectName: 'crm_lead', name: 'qualify' })] };
+  const other: AnyRec = { id: 'com.acme.billing', type: 'app', tools: [tool({ type: 'action', name: 'invoice_missing' }, { name: 'bill_tool' })] };
+
+  it('a pair without its base app in an artifact whose own id is another package\'s: the union is silent, the package pass warns', () => {
+    const bodies = [pair, other];
+    expect(rulesOf(unionOf('com.acme.billing', bodies))).toEqual([]);
+    expect(rulesOf(asPackageStack(pair, bodies))).toEqual([`warning:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.objectName`]);
+  });
+
+  it('an artifact whose own id is the pair\'s: another package\'s dangling binding stays the package pass\'s error', () => {
+    const bodies = [pair, other];
+    expect(rulesOf(unionOf('com.acme.crm.custom', bodies))).toEqual([]);
+    expect(rulesOf(asPackageStack(other, bodies))).toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
+  });
+
+  it('A12: the union does not warn from another package\'s same-named exposed action', () => {
+    const exposedHolder: AnyRec = {
+      id: 'com.acme.exposed', type: 'app',
+      actions: [{ name: 'sync_all', label: 'S', type: 'script', target: 'h', ai: { exposed: true, description: 'Syncs' } }],
+    };
+    const quiet: AnyRec = {
+      id: 'com.acme.quiet', type: 'app',
+      actions: [{ name: 'sync_all', label: 'S', type: 'script', target: 'h' }],
+      tools: [tool({ type: 'action', name: 'sync_all', input: { mode: 'full' } }, { name: 'sync_tool' })],
+    };
+    const bodies = [exposedHolder, quiet];
+    expect(rulesOf(unionOf('com.acme.exposed', bodies))).toEqual([]);
+    expect(rulesOf(asPackageStack(quiet, bodies))).toEqual([]);
+  });
+
+  it('a record no carried package holds is still judged in the union pass', () => {
+    const stack = { ...unionOf('com.acme.billing', [other]), tools: [tool({ type: 'flow', name: 'nowhere_flow' }, { name: 'top_tool' })] };
+    expect(rulesOf(stack)).toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
   });
 });
 
@@ -245,6 +310,19 @@ describe('ai-tool-binding-input-unsourced', () => {
     expect(rulesOf(stack([{ field: 'subject', required: false }]))).toEqual([]);
     expect(rulesOf(stack([{ field: 'note' }]))).toEqual([]);
     expect(rulesOf(stack([{ name: 'subject', type: 'text', required: false }]))).toEqual([]);
+  });
+
+  it('a field-backed param with `objectOverride` inherits from the action\'s own object, as the run door reads it', () => {
+    const withOverride = (ownRequired: boolean, overrideRequired: boolean) => stackWith([bind()], {
+      objects: [
+        { name: 'support_case', fields: ownRequired ? { role: { type: 'text', required: true } } : {}, actions: [{ ...openCase, params: [{ field: 'role', objectOverride: 'a_member' }] }] },
+        { name: 'a_member', fields: { role: { type: 'text', required: overrideRequired } } },
+      ],
+    });
+    // The override object's field is required, the own object has no `role`: the door admits every call.
+    expect(rulesOf(withOverride(false, true))).toEqual([]);
+    // The own object's field is required, the override's is optional: the door refuses every call.
+    expect(rulesOf(withOverride(true, false))).toEqual([`error:${AI_TOOL_BINDING_INPUT_UNSOURCED}:tools[0].binding.input`]);
   });
 
   it('a param\'s defaultValue is a dialog prefill, not a source', () => {

@@ -36,7 +36,7 @@ export const AI_TOOL_BINDING_TARGET_OUT_OF_REACH_EXPLANATION: RuleExplanation = 
       'what its own package declares. One relation widens that: a record in an app\'s pair (`<app>.custom`) may ' +
       'bind an action or flow of the base app, including one the base app did not expose to AI. A package that ' +
       'declares a dependency on another binds nothing of it, and no record reaches a platform package\'s action ' +
-      'or flow.',
+      'or flow, a record the platform package holds itself included.',
     'A binding that names a target another package of the artifact declares is refused at error, naming that ' +
       'package. Move the record into the package that declares the target, or bind a target of the record\'s own ' +
       'package.',

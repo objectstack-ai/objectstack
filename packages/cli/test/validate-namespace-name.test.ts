@@ -79,7 +79,15 @@ function packagesStack(betaNs: string): Record<string, unknown> {
     type: 'app',
     namespace: ns,
     pages: [{ name: 'nsn_home', label: `${tag} home`, type: 'app', regions: [] }],
-    tools: [{ name: tool, label: `${tag} lookup`, description: 'Looks a record up', parameters: {}, binding: { type: 'flow', name: 'lookup_flow' } }],
+    // The flow each tool binds is declared in the tool's own package: a tool
+    // record bound to a flow its package does not declare is refused by
+    // `ai-tool-binding-target-unknown`, which is not this file's CONTROL.
+    flows: [{
+      name: `${tool}_flow`, label: `${tag} lookup flow`, type: 'autolaunched',
+      nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
+      edges: [{ id: 'e1', source: 'start', target: 'end', type: 'default' }],
+    }],
+    tools: [{ name: tool, label: `${tag} lookup`, description: 'Looks a record up', parameters: {}, binding: { type: 'flow', name: `${tool}_flow` } }],
   });
   const betaTool = betaNs === 'nsn' ? 'nsn_lookup' : `${betaNs}_lookup`;
   return {
