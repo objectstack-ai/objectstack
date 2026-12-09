@@ -23,10 +23,13 @@ import {
   relatedListIdsIn,
   type DefaultPageColumns,
   type RecordPageFieldTab,
+  type RecordPageLongTextTab,
   type RecordPageTier,
 } from './synth/recordPageColumns';
 import { deriveFieldGroupDetailEntries } from './synth/buildDefaultPageSchema';
-import { fieldGroupPredicateVisible, lazyPredicateRecord } from './fieldPredicateVisibility';
+import { usePermissions } from '@object-ui/permissions';
+import { dropFieldPredicateHidden, fieldGroupPredicateVisible, lazyPredicateRecord } from './fieldPredicateVisibility';
+import { LongTextFieldTabContext } from './LongTextFieldTabFace';
 import { useDetailTranslation } from './useDetailTranslation';
 import { RecordBodyTablesContext, RelatedEnlargeContext, RelatedListEnlargedContext } from './relatedListCompact';
 import { ApprovalBandOnceScope, DefaultRecordPageContext, DetailsColumnCapContext, FieldTabTitledGroupContext } from './defaultRecordPage';
@@ -341,6 +344,56 @@ const FieldTabBody: React.FC<{ tab: RecordPageFieldTab; fieldList: Omit<RecordFi
     </RecordFieldListContext.Provider>
   );
 };
+
+/**
+ * The long-text field tabs (objectstack#40473) the record page draws: a tab
+ * is drawn when its field is one the reader may read and its own
+ * `visibleWhen` admits on this record, judged by the call `record:details`
+ * makes for the same field — the tab would otherwise open on nothing. With no
+ * object definition on the record context every tab is kept, as its body is.
+ */
+function useDrawnLongTextTabs(tabs: readonly RecordPageLongTextTab[]): RecordPageLongTextTab[] {
+  const ctx = useRecordContext();
+  const scope = usePredicateScope();
+  const perms = usePermissions();
+  if (tabs.length === 0) return [];
+  const objSchema = (ctx as { objectSchema?: any } | null)?.objectSchema;
+  const objectName = typeof ctx?.objectName === 'string' ? ctx.objectName : '';
+  const readable = tabs.filter(
+    (tab) => !perms?.isLoaded || !objectName || perms.checkField(objectName, tab.field, 'read'),
+  );
+  if (!objSchema) return readable;
+  return dropFieldPredicateHidden(readable, {
+    objectFields: objSchema?.fields,
+    record: lazyPredicateRecord((ctx as { data?: Record<string, unknown> } | null)?.data, objSchema?.fields),
+    scope,
+    where: (name) => `field '${name}' of its long-text tab on object '${objectName}'`,
+  });
+}
+
+/**
+ * A long-text field's tab body (objectstack#40473): its `record:details`
+ * node, whose one field `DetailSection` draws with the tab's face
+ * (`LongTextFieldTabFace`) — no label, an empty state, the field's own editor.
+ */
+const LongTextTabBody: React.FC<{ tab: RecordPageLongTextTab }> = ({ tab }) => (
+  <LongTextFieldTabContext.Provider value={tab.field}>
+    <div className={COLUMN_STACK} data-record-long-text-tab={tab.id}>
+      {drawNodes(tab.children)}
+    </div>
+  </LongTextFieldTabContext.Provider>
+);
+
+/**
+ * The tab row's id for a synthesized tab `value` (a long-text tab's
+ * `before`): a related tab's relationship id, the built-in tabs' ids, a
+ * field tab's own value.
+ */
+function rowIdOfTabValue(value: string): string {
+  if (value.startsWith('related:')) return value.slice('related:'.length);
+  if (value === 'activity' || value === 'history') return RECORD_PAGE_TIMELINE_PANEL;
+  return value;
+}
 
 const LINE_BUTTON =
   'rounded-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -675,7 +728,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   // declared order, before every related and built-in tab. Fixed: the reader's
   // arrangement neither moves nor hides them (they carry no `arrange`).
   const fieldTabs = useDrawnFieldTabs(columns.fieldTabs ?? []);
-  const { sectionLabel } = useSafeFieldLabel();
+  const { sectionLabel, fieldLabel } = useSafeFieldLabel();
   const { language } = useObjectTranslation();
   const fieldTabTitle = (tab: RecordPageFieldTab): string => {
     const raw = tab.label != null ? pickLocalized(tab.label as any, language) : undefined;
@@ -692,6 +745,25 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   if (attachmentsNode) otherTabs.push({ id: RECORD_TAB_ATTACHMENTS, label: attachmentsTitle, count: attachmentCount });
   if (approvalsNode) otherTabs.push({ id: RECORD_TAB_APPROVALS, label: approvalsTitle, dot: approvalPending });
   if (hasTimeline) otherTabs.push({ id: RECORD_PAGE_TIMELINE_PANEL, label: timelineTitle, count: streamCount });
+  // objectstack#40473 — each long-text field's tab, before the tab that
+  // follows it in the synthesized strip (its `before`): unlisted, ahead of
+  // every other tab, so the first of them is the tab a pinned page opens on;
+  // placed by a `field:FIELD` entry, at that place. Fixed for the reader:
+  // their arrangement neither moves nor hides it (it carries no `arrange`).
+  const longTextTabs = useDrawnLongTextTabs(columns.longTextTabs ?? []);
+  const longTextTabTitle = (tab: RecordPageLongTextTab): string => {
+    const raw = tab.label != null ? pickLocalized(tab.label as any, language) : undefined;
+    const fallback = typeof raw === 'string' && raw ? raw : tab.field;
+    return preferenceObject ? fieldLabel(preferenceObject, tab.field, fallback) : fallback;
+  };
+  // Placed in reverse, so a run of them sharing one place keeps its order.
+  for (let i = longTextTabs.length - 1; i >= 0; i -= 1) {
+    const tab = longTextTabs[i];
+    const next = longTextTabs[i + 1];
+    const anchors = next && next.before.length === tab.before.length ? [next.id] : tab.before.map(rowIdOfTabValue);
+    const anchor = anchors.map((id) => otherTabs.findIndex((row) => row.id === id)).find((at) => at !== -1);
+    otherTabs.splice(anchor ?? otherTabs.length, 0, { id: tab.id, label: longTextTabTitle(tab) });
+  }
   const hiddenTabs = resolved.hidden.map(panelTab);
 
   // ── Pinned or not: the page content's own width decides ────────────────
@@ -741,6 +813,13 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
         <RecordTimelineCountContext.Provider value={reportTimelineCount}>
           {drawNodes(columns.timeline)}
         </RecordTimelineCountContext.Provider>
+      </EnlargedFace>
+    );
+  } else if (openTab && longTextTabs.some((tab) => tab.id === openTab)) {
+    const tab = longTextTabs.find((t) => t.id === openTab)!;
+    face = (
+      <EnlargedFace id={tab.id} title={longTextTabTitle(tab)} onClose={closeFace}>
+        <LongTextTabBody key={tab.id} tab={tab} />
       </EnlargedFace>
     );
   } else if (openTab && fieldTabs.some((tab) => tab.id === openTab)) {
