@@ -16,7 +16,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
+import { readPasswordLengthRule, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { passwordDoorRefusalMessages } from '@object-ui/app-shell';
 import {
@@ -49,7 +49,11 @@ export function SetPasswordPage() {
   const { user, isLoading, setInitialPassword } = useAuth();
   // The length rule the server serves (objectstack#40443): stated under the
   // field and checked before submit; absent, the field keeps the minimum of 8.
-  const { rule } = usePasswordLengthRule();
+  const { rule: servedRule } = usePasswordLengthRule();
+  // A server length refusal means the rule read is stale: from then on the
+  // form states and checks no number, as when none is served.
+  const [ruleStale, setRuleStale] = useState(false);
+  const rule = ruleStale ? readPasswordLengthRule(null) : servedRule;
   // The check before submit names the served bounds. A server length refusal
   // means the rule moved since the config was read, so it names no number.
   const ruleRefusals = passwordDoorRefusalMessages(t, rule);
@@ -89,6 +93,7 @@ export function SetPasswordPage() {
       // cloud-managed runtime refuses this door with 409 RESOURCE_CONFLICT
       // (objectstack#34171). Any other refusal keeps the server's text.
       const code = (err as Error & { code?: string }).code;
+      if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') setRuleStale(true);
       toast.error(
         t('auth.setPassword.failed'),
         { description: (code && refusals[code]) || (err as Error).message },

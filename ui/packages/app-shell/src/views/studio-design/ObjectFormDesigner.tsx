@@ -559,11 +559,16 @@ function SortableField({
   // vocabulary, so the raw object type is normalized to its widget id first
   // (see `toFormFieldType`), and its declaration rule reads the raw type off the
   // stash, as the record form's object-field stash carries it (objectstack#37677:
-  // a repeater maps to the shared JSON editor, which is not wide). `type` itself
-  // stays the spec spelling — that is what `FieldControlPreview` switches on.
+  // a repeater maps to the shared JSON editor, which is not wide). The stash
+  // carries the declared `multiple` too, so a file or image field that holds a
+  // list takes the whole row here as it does on the form. `type` itself stays
+  // the spec spelling — that is what `FieldControlPreview` switches on.
   const spanFull =
     columns > 1 &&
-    resolveColSpan({ name: entry.name, type: toFormFieldType(type), field: { type } }, columns) >= columns;
+    resolveColSpan(
+      { name: entry.name, type: toFormFieldType(type), field: { type, multiple: entry.def.multiple === true } },
+      columns,
+    ) >= columns;
   // objectui#13148 — the type tag names the type the way the type picker and
   // the inspector do (`select` reads "Picklist"), never by its spec id.
   const typeName = fieldTypeName(type, locale);

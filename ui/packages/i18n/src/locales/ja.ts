@@ -6146,6 +6146,23 @@ const ja = {
     notFound: "「{{name}}」はこの一覧にありません。",
     retry: "再試行",
     refresh: "更新",
+    holders: {
+      title: "役職の保持者",
+      add: "保持者を追加",
+      remove: "削除",
+      empty: "この役職の保持者はまだいません。",
+      pickTitle: "この役職を割り当てる組織メンバーを選択してください（すでにこの役職を保持している人は表示されません）",
+      nameColumn: "名前",
+      emailColumn: "メールアドレス",
+      noMembers: "この組織には割り当てられるメンバーがまだいません。",
+      allMembersHold: "この組織のメンバーは全員すでにこの役職を保持しています。",
+      membersFailed: "この組織のメンバーを読み込めませんでした。",
+      removeTitle: "{{name}} をこの役職から削除しますか？",
+      removeBody: "{{name}} はこの役職を保持しなくなり、この役職が付与する権限セットも受け取らなくなります。後で再び追加できます。",
+      addFailed: "割り当てに失敗しました。もう一度お試しください。",
+      removeFailed: "削除に失敗しました。もう一度お試しください。",
+      loadFailed: "この役職の保持者を読み込めませんでした。",
+    },
   },
   element: {
     number: {

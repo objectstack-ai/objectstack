@@ -6192,6 +6192,24 @@ const zh = {
     notFound: '“{{name}}”不在此列表中。',
     retry: '重试',
     refresh: '刷新',
+    // objectstack#39833 — 岗位设置页上的岗位成员区块(PositionHoldersSection)。
+    holders: {
+      title: '岗位成员',
+      add: '添加成员',
+      remove: '移除',
+      empty: '此岗位还没有成员。',
+      pickTitle: '选择要分配此岗位的组织成员（已担任此岗位的人不在列表中）',
+      nameColumn: '姓名',
+      emailColumn: '邮箱',
+      noMembers: '本组织还没有可分配的成员。',
+      allMembersHold: '本组织的成员都已担任此岗位。',
+      membersFailed: '无法读取本组织的成员。',
+      removeTitle: '将 {{name}} 从此岗位移除？',
+      removeBody: '{{name}} 将不再是此岗位的成员，也不再获得它分配的权限集。之后可以再次添加。',
+      addFailed: '分配失败，请重试。',
+      removeFailed: '移除失败，请重试。',
+      loadFailed: '无法读取岗位成员。',
+    },
   },
   element: {
     number: {

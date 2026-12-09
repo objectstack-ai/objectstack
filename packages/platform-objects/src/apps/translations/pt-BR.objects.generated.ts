@@ -1056,6 +1056,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      admit_invitation: {
+        label: "Adicionar diretamente à organização",
+        confirmText: "Para quem já se cadastrou com este endereço ({{ record.email }}). Primeiro, confirme que quem cadastrou esta conta é a pessoa que você convidou. Ela entra nesta organização com a função do convite, e o convite é marcado como aceito. O endereço dela continua não verificado; ela terá acesso depois de entrar novamente. Se ainda não houver conta com este endereço, use “Criar usuário”.",
+        successMessage: "{{ result.email }} foi adicionado à organização. O acesso fica disponível depois de entrar novamente."
+      },
       accept_invitation: {
         label: "Aceitar convite",
         successMessage: "Convite aceito"
