@@ -54,6 +54,12 @@
  * delivered it. The `sys_email` row stays the one record of the send; the
  * invitation carries a projection of the newest one, written by the system.
  *
+ * A send refused before it writes any row (the template missing, a required
+ * template variable missing) has no row to mirror: the invite callback's
+ * catch hands that refusal to {@link projectRefusedInvitationSend}, which
+ * writes `failed` and the refusal's reason through the same writer, unless a
+ * row of this send or a newer one exists.
+ *
  * Runs in the global `after` hook, where `ctx.context.returned` holds the
  * route's answer; a refusal there is an `APIError`, which this leaves alone.
  * The payload is completed in place, the shape `session-envelope-completion.ts`
@@ -204,22 +210,7 @@ export function registerInvitationDeliveryStateMirror(
     })) as Array<Record<string, unknown>> | null;
     if (Array.isArray(mails) && isSupersededBy(row, mails)) return;
 
-    const invitation = await engine.findOne(INVITATION_MAIL_RELATED_OBJECT, {
-      where: { id: invitationId },
-      fields: ['id'],
-      context: MIRROR_SYSTEM_CTX,
-    });
-    if (!invitation) return;
-    const error = column(row, 'error', 'error');
-    await engine.update(
-      INVITATION_MAIL_RELATED_OBJECT,
-      {
-        id: invitationId,
-        delivery_status: state,
-        delivery_error: state === 'failed' && typeof error === 'string' && error !== '' ? error : null,
-      },
-      { context: MIRROR_SYSTEM_CTX },
-    );
+    await writeInvitationDeliveryState(engine, invitationId, state, column(row, 'error', 'error'));
   };
 
   const guarded = async (hookCtx: any): Promise<void> => {
@@ -240,6 +231,118 @@ export function registerInvitationDeliveryStateMirror(
 
   engine.registerHook('afterInsert', guarded, { object: INVITATION_MAIL_LOG_OBJECT, packageId: options.packageId });
   engine.registerHook('afterUpdate', guarded, { object: INVITATION_MAIL_LOG_OBJECT, packageId: options.packageId });
+}
+
+/**
+ * The one writer of the projection: `delivery_status` (and `delivery_error`
+ * while it reads `failed`, cleared otherwise) onto an invitation that still
+ * exists, under the system context. Throws what the engine throws; each
+ * caller decides how a write that did not land is reported.
+ */
+async function writeInvitationDeliveryState(
+  engine: Pick<MirrorEngine, 'findOne' | 'update'>,
+  invitationId: string,
+  state: InvitationDeliveryState,
+  error: unknown,
+): Promise<void> {
+  const invitation = await engine.findOne(INVITATION_MAIL_RELATED_OBJECT, {
+    where: { id: invitationId },
+    fields: ['id'],
+    context: MIRROR_SYSTEM_CTX,
+  });
+  if (!invitation) return;
+  await engine.update(
+    INVITATION_MAIL_RELATED_OBJECT,
+    {
+      id: invitationId,
+      delivery_status: state,
+      delivery_error: state === 'failed' && typeof error === 'string' && error !== '' ? error : null,
+    },
+    { context: MIRROR_SYSTEM_CTX },
+  );
+}
+
+/** The ids of the invitation's mails in the mail log, the mirror's own query. */
+async function invitationMailIds(engine: Pick<MirrorEngine, 'find'>, invitationId: string): Promise<Set<string>> {
+  const mails = (await engine.find(INVITATION_MAIL_LOG_OBJECT, {
+    where: { related_object: INVITATION_MAIL_RELATED_OBJECT, related_id: invitationId },
+    fields: ['id'],
+    context: MIRROR_SYSTEM_CTX,
+  })) as Array<Record<string, unknown>> | null;
+  return new Set((Array.isArray(mails) ? mails : []).map((m) => String(m.id)));
+}
+
+/** The engine members a send refusal is projected through. */
+export type RefusalEngine = Pick<MirrorEngine, 'find' | 'findOne' | 'update'>;
+
+/**
+ * Read, before the invitation mail is sent, which mails the invitation already
+ * has, so a refusal can tell afterwards whether the send wrote a row of its
+ * own. `undefined` when there is no engine or the read failed: the refusal is
+ * then judged on whether the invitation has any mail at all.
+ * Never throws.
+ */
+export async function snapshotInvitationMails(
+  engine: RefusalEngine | undefined,
+  invitationId: string,
+): Promise<ReadonlySet<string> | undefined> {
+  if (!engine || !invitationId) return undefined;
+  try {
+    return await invitationMailIds(engine, invitationId);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A send of the invitation mail that threw. Most throws leave a `sys_email`
+ * row: plugin-email writes one before the transport is called, and one at
+ * `failed` for a message it refuses while normalizing; the mirror above
+ * projects those, so they are left alone here. The template's own refusals
+ * (`TEMPLATE_NOT_FOUND`, `TEMPLATE_INACTIVE`, `MISSING_VARIABLES`, a template
+ * that does not render) come before any row, and before this the invitation
+ * read empty forever while the toast pointed at its delivery status.
+ *
+ * So: when the mail log holds no row this send wrote (no id beyond
+ * `mailsBefore`), the invitation reads `failed`, and `delivery_error` carries
+ * the refusal's own message (`TEMPLATE_NOT_FOUND: auth.invitation …`), cut to
+ * the length plugin-email keeps of a refusal. A row this send wrote, or a newer
+ * send's, always wins: it is never written over.
+ *
+ * Never throws: the invitation row is already persisted, and the request
+ * answers as it did. A projection that does not land is logged at `error`
+ * (AGENTS.md, Degradation log levels): the invitation keeps reading its
+ * previous state while the send failed.
+ */
+export async function projectRefusedInvitationSend(
+  engine: RefusalEngine | undefined,
+  options: {
+    invitationId: string;
+    mailsBefore: ReadonlySet<string> | undefined;
+    error: unknown;
+    logger?: MirrorLogger;
+  },
+): Promise<void> {
+  const { invitationId, mailsBefore } = options;
+  if (!engine || !invitationId) return;
+  try {
+    const mailsNow = await invitationMailIds(engine, invitationId);
+    const wroteRow = mailsBefore ? [...mailsNow].some((id) => !mailsBefore.has(id)) : mailsNow.size > 0;
+    if (wroteRow) return;
+    const raw = options.error;
+    const reason = String((raw as { message?: unknown } | null)?.message ?? raw ?? 'refused').slice(0, 900);
+    await writeInvitationDeliveryState(engine, invitationId, 'failed', reason);
+  } catch (err) {
+    const message =
+      '[auth] an invitation email that was refused before it was sent was NOT recorded on the invitation: '
+      + 'the invitation keeps showing its previous delivery state (or none), so the failed invitation '
+      + 'email reads as Sending, Sent or empty and nothing else looks wrong, and the mail log (sys_email) '
+      + 'has no row for it. Remedy: make sys_invitation writable for the system context (driver '
+      + 'connectivity, schema sync of its delivery_status / delivery_error columns), fix the refusal '
+      + 'logged just before this line (the invitation template or its variables), and resend the invitation.';
+    if (options.logger) options.logger.error(message, err instanceof Error ? err : undefined, { object: INVITATION_MAIL_RELATED_OBJECT, invitationId });
+    else console.error(message, err);
+  }
 }
 
 /**
