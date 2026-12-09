@@ -2216,7 +2216,9 @@ export class ProtocolPackageCommitsFacet {
         refusePackageSelectorOutsideSlottedTypes(singularType, request.packageId);
         // [#39536 L2 S2, #39698] An extension name (`object_extension`,
         // `picklist_extension`) two packages hold: refused, never slotted.
-        await refuseAmbiguousExtensionRollback(host, singularType, request.name);
+        // [#40349] One holder: the version must be that holder's
+        // (`versionOf` below), never a deleted holder's restored into its row.
+        const extensionOwner = await refuseAmbiguousExtensionRollback(host, singularType, request.name);
         if (!host.isOverlayAllowed(singularType)
             && !host.isRuntimeCreateAllowed(singularType)) {
             const err: any = new Error(
@@ -2402,6 +2404,12 @@ export class ProtocolPackageCommitsFacet {
                 packageId: rollbackPackageId,
                 // [#32905] …and only a version of that row's slot.
                 ...(slot?.addressed ? { versionOf: slot.owner } : {}),
+                // [#40349] …and, for an extension name one package holds, only
+                // a version that package wrote (or one recorded before the
+                // writer was), refused with the type's remedy.
+                ...(extensionOwner !== undefined
+                    ? { versionOf: extensionOwner.versionOf, versionOfRemedy: extensionOwner.remedy }
+                    : {}),
                 // [#37130] The platform's own record is never restored: refused
                 // as the metadata service's `rollback` refuses it, nothing written.
                 refusePlatformRecord: true,

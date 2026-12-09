@@ -12,7 +12,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button, Input, Label } from '@object-ui/components';
-import { SocialSignInButtons, useAuth } from '@object-ui/auth';
+import {
+  SocialSignInButtons,
+  readPasswordLengthRule,
+  servedPasswordLengthProblem,
+  useAuth,
+  usePasswordLengthRule,
+} from '@object-ui/auth';
 import type { AuthInvitation, AuthInvitationPreview } from '@object-ui/auth';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Building2, CheckCircle, XCircle } from 'lucide-react';
@@ -24,6 +30,7 @@ import {
   resolveOrgErrorMessage,
 } from '../orgErrorMessage.js';
 import { resolveRootUrl } from '../resolveHomeUrl.js';
+import { passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
 
 type InvitationWithOrg = AuthInvitation & {
   organizationName?: string;
@@ -534,6 +541,14 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // The served length rule: stated under the field and checked before submit.
+  // A server length refusal means the rule moved since it was read, so that
+  // sentence names no number.
+  const { rule: servedRule } = usePasswordLengthRule();
+  // A server length refusal means the rule read is stale: from then on the
+  // form states and checks no number, as when none is served.
+  const [ruleStale, setRuleStale] = useState(false);
+  const rule = ruleStale ? readPasswordLengthRule(null) : servedRule;
 
   useEffect(() => {
     let cancelled = false;
@@ -556,6 +571,11 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting) return;
+    const lengthProblem = servedPasswordLengthProblem(password, rule);
+    if (lengthProblem) {
+      setFailure(passwordLengthRefusalMessages(t, rule)[lengthProblem === 'too_short' ? 'PASSWORD_TOO_SHORT' : 'PASSWORD_TOO_LONG']);
+      return;
+    }
     setSubmitting(true);
     setFailure(null);
     try {
@@ -566,10 +586,14 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
       }
       onSignIn();
     } catch (err) {
+      const code = readCode(err);
+      const lengthRefusal = code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG'
+        ? passwordLengthRefusalMessages(t)[code] : undefined;
+      if (lengthRefusal) setRuleStale(true);
       setFailure(
-        readCode(err) === 'INVALID_TOKEN'
+        code === 'INVALID_TOKEN'
           ? invalidMessage
-          : resolveOrgErrorMessage(err, t, {
+          : lengthRefusal ?? resolveOrgErrorMessage(err, t, {
               key: 'organization.accept.acceptFailed',
               defaultValue: 'Failed to accept invitation',
             }),
@@ -654,7 +678,13 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
+            aria-describedby={rule.served ? 'accept-invitation-password-rule' : undefined}
           />
+          {rule.served ? (
+            <p id="accept-invitation-password-rule" className="text-xs text-muted-foreground">
+              {t('auth.passwordRule.atLeast', { defaultValue: 'Use at least {{min}} characters.', min: rule.min })}
+            </p>
+          ) : null}
         </div>
         <Button type="submit" className="w-full" disabled={submitting || !name.trim() || !password}>
           {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

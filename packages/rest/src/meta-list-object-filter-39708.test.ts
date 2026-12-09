@@ -16,12 +16,16 @@
  *    `?object=` with `400 VALIDATION_ERROR`, before any store read, with a
  *    reason true of the type (`META_LIST_OBJECT_FILTER_REFUSED`, a closed
  *    list); `?id=` is refused so on every ruled type but `app`;
- *  - a type whose items reach objects but not one at one key of the listed
- *    item (`META_LIST_OBJECT_FILTER_UNRULED`: an app's navigation, a field's
- *    stored row name, a cube's `sql`, a package's seed datasets, a pull job's
- *    mapping, a skill's context pack, an agent's skills, a position's
- *    permission sets, a queue's positions, a book's audience) answers as
- *    before;
+ *  - [#40386] a type whose items state none, one or several objects, or the
+ *    `'*'` wildcard, in keys of their own (`META_LIST_OBJECT_STATEMENTS`)
+ *    narrows to the items that state that object or the wildcard (the
+ *    `[#40386]` block below pins each type);
+ *  - a type whose items reach objects only through other items, or whose
+ *    object is not on the listed item (`META_LIST_OBJECT_FILTER_UNRULED`: a
+ *    field's stored row name, a package's seed datasets, a report's or a
+ *    dashboard's datasets, a pull job's mapping, a skill's context pack, an
+ *    agent's skills, a position's permission sets, a queue's positions, a
+ *    book's audience) answers as before;
  *  - a type in none of these tables (a plugin-registered type, a segment that
  *    names no type) answers both parameters as before: nothing is refused by
  *    default;
@@ -48,6 +52,7 @@ import {
     META_LIST_OBJECT_BINDINGS,
     META_LIST_OBJECT_FILTER_REFUSED,
     META_LIST_OBJECT_FILTER_UNRULED,
+    META_LIST_OBJECT_STATEMENTS,
     metaListFilterNotServedRefusal,
     metaListItemObject,
 } from './meta-list-object-filter';
@@ -60,6 +65,9 @@ const STORE: Record<string, any[]> = {
         { name: 'global_help', type: 'url' },
         // A bundle-collected action carries its owner as `object`.
         { name: 'qualify', object: 'lead', type: 'script' },
+        // [#40385] The placeholder owners of an object-less action: the canonical `global`, the legacy `*`.
+        { name: 'global_search', objectName: 'global', type: 'url' },
+        { name: 'legacy_help', object: '*', type: 'url' },
     ],
     ai_context: [{ name: 'lead_brief', object: 'lead' }, { name: 'account_brief', object: 'account' }],
     assignment_rule: [{ name: 'route_leads', object: 'lead' }, { name: 'route_accounts', object: 'account' }],
@@ -86,15 +94,13 @@ const STORE: Record<string, any[]> = {
     email_template: [{ name: 'welcome', subject: 'Hi', bodyHtml: '<p>Hi</p>' }],
     object: [{ name: 'lead', fields: {} }, { name: 'account', fields: {} }],
     picklist: [{ name: 'industry', options: [{ label: 'Tech', value: 'tech' }] }],
-    // Unruled: reach objects, not one at one key of the listed item.
+    // Unruled: reach objects only through other items, or not on the listed item.
     agent: [{ name: 'helper', skills: ['lead_skill'] }],
-    analytics_cube: [{ name: 'lead_cube', sql: 'lead' }, { name: 'won_cube', sql: 'select * from opportunity' }],
     // (A book's `audience.permissionSet` reaches objects; the fixture states none, so the caller is in its audience.)
     book: [{ name: 'sales_handbook', groups: [] }],
     package: [{ id: 'crm', name: 'crm', manifest: { id: 'crm', data: [{ object: 'lead', records: [] }] } }],
     position: [{ name: 'sales_rep', permissionSets: ['lead_editor'] }],
     queue: [{ name: 'intake', members: [{ type: 'position', value: 'sales_rep' }] }],
-    hook: [{ name: 'on_lead', object: 'lead' }, { name: 'on_many', object: ['lead', 'account'] }, { name: 'on_all', object: '*' }],
     report: [{ name: 'by_stage', dataset: 'lead_metrics' }],
     job: [{ name: 'lead_pull', pull: { mapping: 'lead_feed' } }, { name: 'sweep' }],
     skill: [{ name: 'lead_skill', context: 'lead_brief', tools: ['get_record_context'] }],
@@ -103,9 +109,50 @@ const STORE: Record<string, any[]> = {
     // The steps the chain already had.
     view: [{ name: 'lead_all', object: 'lead', viewKind: 'list' }, { name: 'account_all', object: 'account', viewKind: 'list' }],
     form: [{ name: 'lead.intake', object: 'lead' }, { name: 'account.intake', object: 'account' }],
+    // [#40386] Filtered by each item's own statement (`META_LIST_OBJECT_STATEMENTS`): none, one,
+    // several, or the `'*'` wildcard.
+    hook: [
+        { name: 'on_lead', object: 'lead' }, { name: 'on_many', object: ['lead', 'account'] },
+        { name: 'on_all', object: '*' }, { name: 'on_account', object: 'account' }, { name: 'on_some', object: ['account', '*'] },
+    ],
+    flow: [
+        { name: 'lead_created', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', config: { objectName: 'lead', triggerType: 'record-after-create' } }] },
+        { name: 'account_updated', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', config: { objectName: 'account', triggerType: 'record-after-update' } }] },
+        // A time-relative sweep binds `timeRelative.object` (before `objectName`, as the engine binds it).
+        { name: 'lead_expiry', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', config: { objectName: 'account', schedule: { type: 'interval', intervalMs: 3600000 }, timeRelative: { object: 'lead', dateField: 'expires_on', withinDays: 30 } } }] },
+        // No trigger object: a schedule flow and a screen flow whose later nodes read lead.
+        { name: 'nightly', type: 'schedule', nodes: [{ id: 'start', type: 'start', config: { objectName: 'lead', schedule: { type: 'cron', expression: '0 2 * * *' } } }] },
+        { name: 'wizard', type: 'screen', nodes: [{ id: 'start', type: 'start' }, { id: 'get', type: 'get_record', config: { objectName: 'lead' } }] },
+    ],
+    api: [
+        { name: 'lead_feed', path: '/lead-feed', method: 'GET', type: 'object_operation', objectParams: { object: 'lead', operation: 'find' } },
+        { name: 'account_feed', path: '/account-feed', method: 'GET', type: 'object_operation', objectParams: { object: 'account', operation: 'find' } },
+        // A flow endpoint states no object itself (a stray `objectParams` on it is read by nothing).
+        { name: 'lead_hook', path: '/lead-hook', method: 'POST', type: 'flow', target: 'lead_created', objectParams: { object: 'lead' } },
+    ],
     app: [
         { name: 'crm', navigation: [{ id: 'nav_leads', type: 'object', label: 'Leads', objectName: 'lead' }] },
         { name: 'helpdesk', navigation: [{ id: 'nav_accounts', type: 'object', label: 'Accounts', objectName: 'account' }] },
+        // Nested under a group, and under an area.
+        { name: 'sales', navigation: [{ id: 'grp', type: 'group', label: 'Sales', children: [{ id: 'nav_l', type: 'object', label: 'L', objectName: 'lead' }] }] },
+        { name: 'service', areas: [{ id: 'svc', label: 'Service', navigation: [{ id: 'nav_l2', type: 'object', label: 'L', objectName: 'lead' }] }] },
+        // A page item names no object.
+        { name: 'home', navigation: [{ id: 'nav_home', type: 'page', label: 'Home', pageName: 'home' }] },
+    ],
+    permission: [
+        { name: 'lead_editor', objects: { lead: { allowRead: true, allowEdit: true } } },
+        { name: 'account_reader', objects: { account: { allowRead: true } } },
+        { name: 'admin_all', objects: { '*': { allowRead: true }, account: { allowRead: true } } },
+        { name: 'no_objects', objects: {} },
+    ],
+    analytics_cube: [
+        { name: 'lead_cube', sql: 'lead' }, { name: 'account_cube', sql: ' account ' },
+        // A statement base names no object.
+        { name: 'won_cube', sql: 'select * from lead' },
+    ],
+    translation: [
+        { name: 'zh_cn', locale: 'zh-CN', objects: { lead: { label: '线索' } } },
+        { name: 'ja_jp', locale: 'ja-JP', objects: { account: { label: '取引先' } } },
     ],
     // A plugin-registered type (in the live type set, in none of the tables).
     widget: [{ name: 'lead_widget', object: 'lead' }, { name: 'account_widget', object: 'account' }],
@@ -347,7 +394,8 @@ describe('[#39708] a type whose items reach no object refuses ?object=, before a
         };
         const universe = [...new Set([
             ...DEFAULT_METADATA_TYPE_REGISTRY.map((e) => e.type), ...Object.values(PLURAL_TO_SINGULAR),
-            ...Object.keys(META_LIST_OBJECT_BINDINGS), ...META_LIST_OBJECT_FILTER_UNRULED, 'package',
+            ...Object.keys(META_LIST_OBJECT_BINDINGS), ...Object.keys(META_LIST_OBJECT_STATEMENTS),
+            ...META_LIST_OBJECT_FILTER_UNRULED, 'package',
         ])].sort();
         const refused = universe.filter((type) => metaListFilterNotServedRefusal(type, { object: 'lead' }) !== undefined);
 
@@ -385,11 +433,30 @@ describe('[#39708] a type whose items reach no object refuses ?object=, before a
         });
 
         it('the three places are disjoint, and every type the platform ships is in one of them (or is view or form)', () => {
-            const places = [Object.keys(META_LIST_OBJECT_BINDINGS), [...META_LIST_OBJECT_FILTER_UNRULED], [...META_LIST_OBJECT_FILTER_REFUSED], ['view', 'form']];
+            const places = [
+                Object.keys(META_LIST_OBJECT_BINDINGS), Object.keys(META_LIST_OBJECT_STATEMENTS),
+                [...META_LIST_OBJECT_FILTER_UNRULED], [...META_LIST_OBJECT_FILTER_REFUSED], ['view', 'form'],
+            ];
             const all = places.flat();
             expect(all.length).toBe(new Set(all).size);
             const shipped = [...new Set([...DEFAULT_METADATA_TYPE_REGISTRY.map((e) => e.type), ...Object.values(META_URL_TO_SINGULAR)])];
             expect(shipped.filter((type) => !all.includes(type)).sort()).toEqual([]);
+        });
+
+        it('[#40386] each key a statement reader reads is declared on the type\'s schema (no reader reads a key no item carries)', () => {
+            const READS: Record<string, readonly string[]> = {
+                hook: ['object'],
+                flow: ['nodes[].type', 'nodes[].config'],
+                api: ['type', 'objectParams.object'],
+                app: ['navigation[].objectName', 'navigation[].children', 'areas[].navigation[].objectName'],
+                permission: ['objects'],
+                translation: ['objects'],
+                analytics_cube: ['sql'],
+            };
+            expect(Object.keys(READS).sort()).toEqual(Object.keys(META_LIST_OBJECT_STATEMENTS).sort());
+            const undeclared = Object.entries(READS)
+                .flatMap(([type, paths]) => paths.filter((p) => !pathsOf(type).includes(p)).map((p) => `${type}: ${p}`));
+            expect(undeclared).toEqual([]);
         });
 
         it('every unruled type with a schema here reaches an object through the same table (no type is unruled for nothing)', () => {
@@ -434,19 +501,14 @@ describe('[#39708] unruled types answer ?object= as before, and the existing ste
         });
     }
 
-    it('GET /meta/hook?object=lead answers every hook, as it did', async () => {
-        expect((await list('hook', { object: 'lead' })).names).toEqual(['on_lead', 'on_many', 'on_all']);
-    });
-
-    // Each of these items reaches an object, but not at one key of the listed
-    // item, so the list neither narrows nor refuses: an app names one per
-    // navigation item; a field row's object is on the stored row's name, which
-    // a row whose body states its column name is not listed under; a cube
-    // names its base in `sql`, a table or a statement; a package's manifest
-    // carries seed datasets; a pull job, a skill, an agent, a position, a queue
-    // and a book reach theirs through other items (a mapping, a context pack,
-    // skills, permission sets, positions).
-    for (const type of ['agent', 'analytics_cube', 'app', 'book', 'field', 'job', 'package', 'position', 'queue', 'skill']) {
+    // Each of these items reaches an object only through other items, or its
+    // object is not on the listed item, so the list neither narrows nor
+    // refuses: a field row's object is on the stored row's name, which a row
+    // whose body states its column name is not listed under; a package's
+    // manifest carries seed datasets; a report, a pull job, a skill, an agent,
+    // a position, a queue and a book reach theirs through other items (a
+    // dataset, a mapping, a context pack, skills, permission sets, positions).
+    for (const type of ['agent', 'book', 'field', 'job', 'package', 'position', 'queue', 'report', 'skill']) {
         it(`GET /meta/${type}?object=lead answers every ${type}, as it did, and reads the list`, async () => {
             const answer = await list(type, { object: 'lead' });
             expect({ status: answer.status, names: answer.names, storeRead: answer.storeRead })
@@ -522,9 +584,10 @@ describe('[#39708] every spelling the list is read under answers as its canonica
             expect({ status: (await list(spelling, { object: 'lead' })).status, names: (await list(spelling, { object: 'lead' })).names }, spelling)
                 .toEqual({ status: 200, names: wanted });
         }
-        // The fork types answer `?object=` as before.
+        // A fork type answers `?object=` as before.
         expect((await list('fields', { object: 'lead' })).names).toEqual(['lead.score', 'rating']);
-        expect((await list('translations', { object: 'lead' })).status).toBe(200);
+        // [#40386] …and a type read by its items' own statements narrows under its plural too.
+        expect((await list('translations', { object: 'lead' })).names).toEqual(['zh_cn']);
         // A refused type's plural is refused, naming the type.
         const refused = await list('email_templates', { object: 'lead' });
         expect({ status: refused.status, code: refused.code, storeRead: refused.storeRead })
@@ -532,5 +595,121 @@ describe('[#39708] every spelling the list is read under answers as its canonica
         expect(refused.message).toMatch(/^Query parameter 'object' is not served on the 'email_template' list/);
         // `?id=` on a ruled type's plural is refused.
         expect((await list('sharing_rules', { id: 'share_leads' })).status).toBe(400);
+    });
+});
+
+describe('[#40386] a type whose items state their objects in their own keys narrows ?object= to them', () => {
+    // Ruled B (ruling record 7514472108 on the card): each item by the objects
+    // its own keys state, an explicit `'*'` matching every object; read off the
+    // listed item alone. Expected names per object, in the list's order.
+    const EXPECTED: Record<string, Record<string, string[]>> = {
+        hook: {
+            lead: ['on_lead', 'on_many', 'on_all', 'on_some'],
+            account: ['on_many', 'on_all', 'on_account', 'on_some'],
+            // The wildcard is every object's, a name no item states included.
+            nope: ['on_all', 'on_some'],
+        },
+        flow: { lead: ['lead_created', 'lead_expiry'], account: ['account_updated'], nope: [] },
+        api: { lead: ['lead_feed'], account: ['account_feed'], nope: [] },
+        app: { lead: ['crm', 'sales', 'service'], account: ['helpdesk'], nope: [] },
+        permission: { lead: ['lead_editor', 'admin_all'], account: ['account_reader', 'admin_all'], nope: ['admin_all'] },
+        translation: { lead: ['zh_cn'], account: ['ja_jp'], nope: [] },
+        analytics_cube: { lead: ['lead_cube'], account: ['account_cube'], nope: [] },
+    };
+
+    it('the filtered statement types are exactly the ruled seven', () => {
+        expect(Object.keys(META_LIST_OBJECT_STATEMENTS).sort())
+            .toEqual(['analytics_cube', 'api', 'app', 'flow', 'hook', 'permission', 'translation']);
+        expect(Object.keys(EXPECTED).sort()).toEqual(Object.keys(META_LIST_OBJECT_STATEMENTS).sort());
+        for (const type of Object.keys(META_LIST_OBJECT_STATEMENTS)) {
+            expect(META_LIST_OBJECT_FILTER_UNRULED.has(type), type).toBe(false);
+            expect(metaListFilterNotServedRefusal(type, { object: 'lead' }), type).toBeUndefined();
+        }
+    });
+
+    for (const [type, byObject] of Object.entries(EXPECTED)) {
+        it(`GET /meta/${type}?object=NAME keeps the items that state NAME (or the wildcard), read once from the store`, async () => {
+            const all = await list(type);
+            expect({ status: all.status, names: all.names }).toEqual({ status: 200, names: STORE[type].map((i) => i.name) });
+            for (const [object, names] of Object.entries(byObject)) {
+                const answer = await list(type, { object });
+                expect({ status: answer.status, names: answer.names, storeRead: answer.storeRead }, `${type}?object=${object}`)
+                    .toEqual({ status: 200, names, storeRead: true });
+            }
+        });
+
+        it(`GET /meta/${type}?object= (empty) and ?object[]=lead are refused as the view list refuses them`, async () => {
+            for (const query of [{ object: '' }, { 'object[]': 'lead' }, { 'object[0]': 'lead' }] as Record<string, string>[]) {
+                const answer = await list(type, query);
+                expect({ status: answer.status, code: answer.code, names: answer.names }, JSON.stringify(query))
+                    .toEqual({ status: 400, code: 'VALIDATION_ERROR', names: undefined });
+                expect(answer.message).toMatch(new RegExp(`list every ${type} you can see\\.$`));
+            }
+        });
+    }
+
+    it('a refused type\'s sentence names the seven among the lists that serve the filter', async () => {
+        const answer = await list('doc', { object: 'lead' });
+        for (const type of Object.keys(META_LIST_OBJECT_STATEMENTS)) expect(answer.message).toContain(type);
+    });
+
+    it('each reader reads the item\'s own keys, and an item that states nothing is no object\'s', () => {
+        const read = (type: string, item: Record<string, unknown>) => META_LIST_OBJECT_STATEMENTS[type](item);
+        const none = { objects: [], everyObject: false };
+        // hook: a blank target states nothing; `'*'` in an array is the wildcard.
+        expect(read('hook', { object: '' })).toEqual(none);
+        expect(read('hook', { object: [''] })).toEqual(none);
+        expect(read('hook', { object: ['lead', '*'] })).toEqual({ objects: ['lead'], everyObject: true });
+        // flow: the trigger object only. A multi-event record trigger binds no
+        // trigger (the engine refuses it at bind time); a later node's object is not read.
+        expect(read('flow', { nodes: [{ type: 'start', config: { objectName: 'lead', triggerType: ['record-after-create', 'record-after-update'] } }] })).toEqual(none);
+        expect(read('flow', { type: 'api', nodes: [{ type: 'start', config: { objectName: 'lead' } }] })).toEqual(none);
+        expect(read('flow', { nodes: [{ type: 'start', config: { triggerType: 'record-after-create' } }, { type: 'update_record', config: { objectName: 'lead' } }] })).toEqual(none);
+        expect(read('flow', { nodes: [{ type: 'start', config: { objectName: 'account', timeRelative: { dateField: 'due' } } }] })).toEqual({ objects: ['account'], everyObject: false });
+        // api: only an object-operation endpoint states one.
+        expect(read('api', { type: 'object_operation', objectParams: { operation: 'find' } })).toEqual(none);
+        expect(read('api', { type: 'proxy', objectParams: { object: 'lead' } })).toEqual(none);
+        // app: each object navigation item, deduplicated; no other item kind.
+        expect(read('app', { navigation: [
+            { type: 'object', objectName: 'lead' }, { type: 'object', objectName: 'lead' }, { type: 'dashboard', dashboardName: 'lead' },
+        ] })).toEqual({ objects: ['lead'], everyObject: false });
+        // permission / translation: the `objects` record's keys; a non-record states nothing.
+        expect(read('permission', { objects: [{ lead: {} }] })).toEqual(none);
+        expect(read('translation', { objects: { '*': { label: 'x' } } })).toEqual({ objects: ['*'], everyObject: false });
+        // analytics_cube: a bare-name base only.
+        expect(read('analytics_cube', { sql: 'lead l' })).toEqual(none);
+        expect(read('analytics_cube', {})).toEqual(none);
+    });
+
+    it('control: a fork type still answers every item, and ?id= is still refused on the seven', async () => {
+        expect((await list('report', { object: 'lead' })).names).toEqual(STORE.report.map((i) => i.name));
+        for (const type of Object.keys(META_LIST_OBJECT_STATEMENTS).filter((t) => t !== 'app')) {
+            const answer = await list(type, { id: STORE[type][0].name });
+            expect({ status: answer.status, code: answer.code, storeRead: answer.storeRead }, type)
+                .toEqual({ status: 400, code: 'VALIDATION_ERROR', storeRead: false });
+        }
+    });
+});
+
+describe('[#40385] an action\'s placeholder owner (`global`, `*`) is no object, as the platform\'s other owner readers read it', () => {
+    it('metaListItemObject reads `global` and `*` as no object, and the first owner an action states decides', () => {
+        expect(metaListItemObject('action', { objectName: 'global' })).toBeUndefined();
+        expect(metaListItemObject('action', { objectName: '*' })).toBeUndefined();
+        expect(metaListItemObject('action', { object: 'global' })).toBeUndefined();
+        expect(metaListItemObject('action', { object: '*' })).toBeUndefined();
+        // As `actionObjectOf` / `boundObjectOf` read it: a placeholder `objectName` does not fall through to `object`.
+        expect(metaListItemObject('action', { objectName: 'global', object: 'lead' })).toBeUndefined();
+        // Only the action's owner is a placeholder: another type's `object` is read verbatim.
+        expect(metaListItemObject('webhook', { object: 'global' })).toBe('global');
+    });
+
+    it('GET /meta/action?object=global and ?object=* answer the empty list; the placeholder actions stay in the unfiltered list', async () => {
+        for (const object of ['global', '*']) {
+            const answer = await list('action', { object });
+            expect({ status: answer.status, names: answer.names }, object).toEqual({ status: 200, names: [] });
+        }
+        expect((await list('action')).names).toEqual(expect.arrayContaining(['global_search', 'legacy_help', 'global_help']));
+        // control: a real object's list is unchanged.
+        expect((await list('action', { object: 'lead' })).names).toEqual(['convert', 'qualify']);
     });
 });

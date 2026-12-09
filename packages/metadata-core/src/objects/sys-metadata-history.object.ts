@@ -37,9 +37,11 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *    `(package, name)` was taken of (ADR-0150 D3/D4): a package, or the
  *    `sys_metadata` mark for the environment's package-less row. Such a
  *    type's `version` is numbered per name across its rows, so the unique
- *    `(type, name, version)` holds. NULL means "not attributed", never the
- *    environment: every other type's row, and such a type's row written
- *    before a writer recorded the column.
+ *    `(type, name, version)` holds. [#40349] So does a snapshot of the two
+ *    extension types stored one row per writing package (`object_extension`,
+ *    `picklist_extension`), with the row's package and never the mark. NULL
+ *    means "not attributed", never the environment: every other type's row,
+ *    and such a type's row written before a writer recorded the column.
  *
  *  • `metadata` / `checksum` are nullable — DELETE rows have no body or
  *    hash. Readers must tolerate null on both columns.
@@ -109,10 +111,15 @@ export const SysMetadataHistoryObject = ObjectSchema.create({
      * type stored per `(package, name)` (`PACKAGE_SLOTTED_STORE_TYPES`,
      * `@objectstack/metadata`): its versions are numbered per name across the
      * packages' rows, so this column, not the version, says whose version it is.
-     * A package-less row's snapshot carries the `sys_metadata` mark. NULL
-     * means "not attributed", never the environment: every other type's row,
-     * and such a type's row written before the column existed, or before
-     * [#32905] `SysMetadataRepository` (the `/meta` doors) recorded it as
+     * A package-less row's snapshot carries the `sys_metadata` mark.
+     * [#40349] A snapshot of an `object_extension` or `picklist_extension` row
+     * (stored one row per writing package under the target's name, versions
+     * numbered across them) carries the row's package too, written by
+     * `SysMetadataRepository` since that change; such a row is always bound to
+     * a package, so it never carries the mark. NULL means "not attributed",
+     * never the environment: every other type's row, and such a type's row
+     * written before the column existed, or before [#32905]
+     * `SysMetadataRepository` (the `/meta` doors) recorded it as
      * `DatabaseLoader` does. Such a row is read as the package its stored
      * body names (its `_packageId` stamp), if it names one, and else as
      * attributed to none (`historyRowAttribution`, `@objectstack/metadata`):

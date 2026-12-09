@@ -3479,6 +3479,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.rules.fromPackage': '来自软件包',
   'engine.studio.rules.packageRuleReadOnly': '这条规则随软件包安装，只读。你在这里新建的规则会保存到你的定制包。',
   'engine.studio.rules.nameTakenByPackage': '软件包已有名为 {name} 的规则，请换一个名称。',
+  // objectstack#39738 — 服务端判定为不生效的客户规则：不会运行，以及原因。
+  'engine.studio.rules.heldDoesNotRun': '不会运行：软件包 {package} 已有名为 {name} 的规则，生效的始终是软件包的规则。重命名此规则即可保留它。',
+  'engine.studio.rules.heldDoesNotRunUnnamed': '不会运行：某个软件包已有名为 {name} 的规则，生效的始终是软件包的规则。重命名此规则即可保留它。',
   'engine.studio.rules.notSaved': '未保存 —— 需要条件',
   'engine.studio.rules.notSavedField': '未保存 —— 需要字段',
   'engine.studio.rules.notSavedMessage': '未保存 —— 需要消息',

@@ -212,5 +212,7 @@ describe('profile password card — a server length refusal names no number', ()
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText('This password is too short. Use at least 12 characters.')).not.toBeInTheDocument();
+    // The cached minimum is stale now: the field states no number.
+    expect(document.getElementById('new-password')).not.toHaveAccessibleDescription('Use at least 12 characters.');
   });
 });
