@@ -29,6 +29,8 @@ import { AuthPlugin } from './auth-plugin.js';
 import { authIdentityObjects } from './manifest.js';
 import { memoizeScrypt } from './__tests__/scrypt-memo.testkit';
 import { registerInvitationDeliveryStateMirror } from './invitation-delivery-outcome.js';
+// Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 const BASE = 'http://localhost:3000';
 const AUTH = `${BASE}/api/v1/auth`;
