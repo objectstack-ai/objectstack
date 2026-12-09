@@ -70,8 +70,8 @@ export function holderReadRefusal(scope: string, err: unknown): Error {
  * a fallback, or approve. So the node opens on none of them.
  *
  * An `expression` approver's `resolveAs: 'team' | 'position'` values are read
- * through the same expanders, and refuse the same way ({@link
- * ApprovalService.resolveExpressionApprovers}). The other graph kinds
+ * through the same expanders, and refuse the same way
+ * (`ApproverResolver.resolveExpressionApprovers`). The other graph kinds
  * (`department` and its dialects, `org_membership_level`) are not named by the
  * ruling and keep their literal slot.
  */
