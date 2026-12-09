@@ -274,3 +274,100 @@ describe('the new copy in the translated bundles', () => {
     });
   }
 });
+
+// ── sys_invitation.admit_invitation (ADR-0093 D1 amendment, ruling record
+// 7520317234): the row action that posts plugin-auth's
+// `organization/admit-invitation` for a pending invitation whose invitee
+// already has an account. The door runs add-member's platform-admin gate, so
+// the action is offered to that standing alone, on the rows
+// `copy_invitation_link` is offered on.
+
+describe('sys_invitation.admit_invitation', () => {
+  const admit = action(SysInvitation, 'admit_invitation');
+  const slot = (v: unknown) => templateSlotSource(v) ?? v;
+  // The session payload emits `isPlatformAdmin` for every principal (ADR-0095
+  // D3), `false` below the rung, so the refused grades carry it too.
+  const PLATFORM_ADMIN = { ...user([]), isPlatformAdmin: true };
+  const below = (subject: Record<string, unknown>) => ({ ...subject, isPlatformAdmin: false });
+  const pending = () => ({ id: 'inv_1', status: 'pending', expires_at: inADay(), email: 'b@example.com' });
+
+  it('posts the admit door with the row id as invitationId, on the row menu and the record header', () => {
+    expect(admit.type).toBe('api');
+    expect(admit.target).toBe('/api/v1/auth/organization/admit-invitation');
+    expect(admit.recordIdParam).toBe('invitationId');
+    expect(admit.locations).toEqual(['record']);
+    expect(admit.variant).toBe('primary');
+  });
+
+  it('declares the door\'s platform-admin gate where both action doors read it, and no membership reach', () => {
+    expect(admit.requiredPermissions).toEqual(action(SysMember, 'add_member').requiredPermissions);
+    expect(admit.requiresMembershipReach).toBeUndefined();
+  });
+
+  it('asks before running, and its toast reads the address the door answers', () => {
+    expect(slot(admit.confirmText)).toEqual(expect.any(String));
+    expect(slot(admit.confirmText)).toContain('{{ record.email }}');
+    // plugin-auth's door answers `{ success, data: { email, invitation, member } }`
+    // and the console unwraps `data`, so the toast's hole is `result.email`.
+    expect(slot(admit.successMessage)).toContain('{{ result.email }}');
+    expect(admit.refreshAfter).toBe(true);
+  });
+
+  it('declares no ai block: added after the ADR-0011 assessment, human-only until a ruling assesses it', () => {
+    expect(admit.ai).toBeUndefined();
+  });
+
+  it('is offered on a pending, unexpired row to a platform administrator', () => {
+    expect(offered(pending(), PLATFORM_ADMIN, ON, 'admit_invitation')).toBe(true);
+  });
+
+  it.each([
+    ['owner', below(OWNER)],
+    ['admin', below(ADMIN)],
+    ['delegated_admin', below(DELEGATE)],
+    ['member', below(MEMBER)],
+  ])('is not offered to an organization %s without platform-admin standing (the door refuses 403)', (_grade, current) => {
+    expect(offered(pending(), current, ON, 'admit_invitation')).toBe(false);
+  });
+
+  it.each(['accepted', 'rejected', 'canceled', 'expired'])('is not offered on a %s row', (status) => {
+    expect(offered({ ...pending(), status }, PLATFORM_ADMIN, ON, 'admit_invitation')).toBe(false);
+  });
+
+  it('is not offered on a row still pending after its expires_at, or without one', () => {
+    expect(offered({ ...pending(), expires_at: aDayAgo() }, PLATFORM_ADMIN, ON, 'admit_invitation')).toBe(false);
+    expect(offered({ id: 'inv_1', status: 'pending' }, PLATFORM_ADMIN, ON, 'admit_invitation')).toBe(false);
+    expect(offered({ ...pending(), expires_at: null }, PLATFORM_ADMIN, ON, 'admit_invitation')).toBe(false);
+  });
+
+  it('is hidden while cloud-managed and when the organization capability is off', () => {
+    expect(offered(pending(), PLATFORM_ADMIN, { organization: true, cloudManaged: true }, 'admit_invitation')).toBe(false);
+    expect(offered(pending(), PLATFORM_ADMIN, { organization: false, cloudManaged: false }, 'admit_invitation')).toBe(false);
+  });
+
+  const leaves = (bundle: unknown) => {
+    const a = bundleAction(bundle, 'sys_invitation', 'admit_invitation');
+    return [
+      ['label', a?.label],
+      ['confirmText', a?.confirmText],
+      ['successMessage', a?.successMessage],
+    ] as Array<[string, unknown]>;
+  };
+  const english = new Map(leaves(enObjects));
+
+  it('en carries every leaf', () => {
+    for (const [path, value] of english) expect(value, path).toBeTruthy();
+  });
+
+  for (const [locale, bundle] of TRANSLATED) {
+    it(`${locale} translates every leaf, keeping both template holes`, () => {
+      const got = new Map(leaves(bundle));
+      for (const [path, value] of got) {
+        expect(value, `${locale} ${path} missing`).toBeTruthy();
+        expect(value, `${locale} ${path} is the English source`).not.toBe(english.get(path));
+      }
+      expect(got.get('confirmText'), `${locale} confirmText`).toContain('{{ record.email }}');
+      expect(got.get('successMessage'), `${locale} successMessage`).toContain('{{ result.email }}');
+    });
+  }
+});
