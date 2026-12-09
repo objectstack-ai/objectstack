@@ -21,12 +21,15 @@ const BASE = 'crm';
 const PAIR = 'crm.custom';
 const OTHER = 'billing';
 const PLATFORM = 'sys_core';
+/** A customization pair of the platform package: its record reaches only what the platform does not hold. */
+const PLATFORM_PAIR = 'sys_core.custom';
 
 const MANIFESTS: Record<string, Record<string, unknown>> = {
     [BASE]: { id: BASE, type: 'app', namespace: 'crm' },
     [PAIR]: { id: PAIR, type: 'module', namespace: 'crm_custom', dependencies: { [BASE]: '*' } },
     [OTHER]: { id: OTHER, type: 'app', namespace: 'billing', dependencies: { [BASE]: '*' } },
     [PLATFORM]: { id: PLATFORM, type: 'module', scope: 'system', namespace: 'sys' },
+    [PLATFORM_PAIR]: { id: PLATFORM_PAIR, type: 'module', namespace: 'sys_core_custom', dependencies: { [PLATFORM]: '*' } },
 };
 
 const handlerKey = (object: string, action: string) => `${object}__${action}`;
@@ -83,6 +86,7 @@ const TOOLS: ToolRow[] = [
     { pkg: PAIR, record: tool('sys_flow_c', { type: 'flow', name: 'sys_flow' }) },
     { pkg: OTHER, record: tool('close_from_billing', { type: 'action', objectName: 'crm_case', name: 'close_case' }) },
     { pkg: PLATFORM, record: tool('platform_tool', { type: 'action', objectName: 'sys_user', name: 'deactivate' }) },
+    { pkg: PLATFORM_PAIR, record: tool('sys_flow_pc', { type: 'flow', name: 'sys_flow' }) },
     { pkg: '', record: tool('env_only', { type: 'action', objectName: 'crm_case', name: 'close_case' }) },
     { pkg: BASE, record: tool('list_objects', { type: 'action', objectName: 'crm_case', name: 'close_case' }) },
     { pkg: BASE, record: tool('unbound') },
@@ -338,7 +342,16 @@ describe('G-g: the platform opens nothing through a record', () => {
         const h = harness();
         const res = await h.call('platform_tool', PLATFORM);
         expect(res.status).toBe(403);
+        expect(res.body.error.message).toContain(`its package '${PLATFORM}' is the platform's`);
         expect(ran(h)).toBe(0);
+    });
+
+    it('a pair of the platform package does not reach the platform: its record on a platform flow is refused', async () => {
+        const h = harness();
+        const res = await h.call('sys_flow_pc', PLATFORM_PAIR, { confirm: true });
+        expect(res.status).toBe(403);
+        expect(res.body.error.message).toContain('is the platform\'s');
+        expect(h.execute).not.toHaveBeenCalled();
     });
 
     it('a record bound to a platform flow is refused', async () => {
