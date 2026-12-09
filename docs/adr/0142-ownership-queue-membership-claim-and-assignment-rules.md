@@ -172,7 +172,7 @@ flow's two values plus `inherit` (`packages/spec/src/data/hook.zod.ts#HookSchema
 
 | Member | Declared | Enforced | Guarded |
 |:--|:--|:--|:--|
-| approver `queue` (`packages/spec/src/automation/approval.zod.ts#ApproverType`) | still parses; comment: *"Re-admit only together with a real ownership-queue implementation (queue entity + membership + claim)"* | `packages/plugins/plugin-approvals/src/approval-service.ts#resolveApproverSpec` has no queue branch: it warns *"approver type 'queue' is not implemented — the slot resolves to nobody"* and returns the literal `queue:<value>` slot, which no reader addresses | `packages/spec/src/automation/approval.zod.ts#NON_AUTHORABLE_APPROVER_TYPES` (published as `xEnumDeprecated` on `#ApprovalNodeApproverSchema`), `#APPROVER_VALUE_BINDINGS` `queue: { source: 'unsupported' }`, `#APPROVER_ORG_SCOPED` `queue: false`; the `xRef.map` keeps `queue` so stored rows render |
+| approver `queue` (`packages/spec/src/automation/approval.zod.ts#ApproverType`) | still parses; comment: *"Re-admit only together with a real ownership-queue implementation (queue entity + membership + claim)"* | `packages/plugins/plugin-approvals/src/approval-service/approver-resolver.ts#resolveApproverSpec` has no queue branch: it warns *"approver type 'queue' is not implemented — the slot resolves to nobody"* and returns the literal `queue:<value>` slot, which no reader addresses | `packages/spec/src/automation/approval.zod.ts#NON_AUTHORABLE_APPROVER_TYPES` (published as `xEnumDeprecated` on `#ApprovalNodeApproverSchema`), `#APPROVER_VALUE_BINDINGS` `queue: { source: 'unsupported' }`, `#APPROVER_ORG_SCOPED` `queue: false`; the `xRef.map` keeps `queue` so stored rows render |
 | sharing recipient `queue` | absent from the authorable enum `packages/spec/src/security/sharing.zod.ts#ShareRecipientType`; carried by the runtime union `packages/spec/src/contracts/sharing-service.ts#SharingRuleRecipientType` — *"reserved: no `sys_queue` yet, `expandRecipient` returns `[]`, deliberately not authorable"* | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts#expandRecipient` falls through to `return []` ("treat as no-op until queue impl lands"); the recompute modules exclude it by name (`packages/plugins/plugin-sharing/src/bu-tree-recompute.ts#BU_TREE_RECIPIENT_TYPES`; `packages/plugins/plugin-sharing/src/recipient-membership-recompute.ts#RECIPIENT_MEMBERSHIP_SOURCES`) | the lint red-line table says *"If it ever becomes authorable it is a work-distribution list, not a BU node — but this table is the place to re-decide that, in `ShareRecipientType` order"* (`packages/lint/src/validate-org-axis-red-lines.ts#validateOrgAxisRedLines`); migration 17 records it as *"runtime-reserved and deliberately non-authorable"* (`packages/spec/src/migrations/entries/semantic/17.sharing-rule-recipient-reconcile.ts#entry`); the dogfood `sharing-rules` row names it as *"the one runtime `SharingRuleRecipientType` member deliberately absent"* and asks to be re-checked when the enum moves (`packages/qa/dogfood/test/authz-conformance.matrix.ts#AUTHZ_CONFORMANCE`); `packages/plugins/plugin-sharing/src/access-level.ts` still says the recipient *"was removed"* |
 
 No `sys_queue`, no `queue` metadata type and no assignment-rule concept exists anywhere under `packages/spec/src` (zero
@@ -643,7 +643,7 @@ directory reads again. No parked or auto-retry state is part of this decision; o
 ruling puts a `team` or `position` approver whose directory read failed in the same class, so the one node refusal covers
 the three; it replaces the earlier wording of record 6594432222, under which a refused slate followed the approvals
 resolver's existing failure class. The execution point: the directory-failure catch of
-`packages/plugins/plugin-approvals/src/approval-service.ts#resolveApproverSpec` already records the failure
+`packages/plugins/plugin-approvals/src/approval-service/approver-resolver.ts#resolveApproverSpec` already records the failure
 (`directoryFailure`); the `queue` branch's early "expanded to nobody" return must consult it first, and
 `packages/plugins/plugin-approvals/src/approval-service.ts#openNodeRequest` must see it and refuse before
 `packages/plugins/plugin-approvals/src/approver-address.ts#slateNamesAPerson` hands the slate to `onEmptyApprovers`. Item
@@ -926,7 +926,7 @@ objection names the number.
 ## Verification notes
 
 - **The approvals-side site.** The queue fallthrough is in
-  `packages/plugins/plugin-approvals/src/approval-service.ts#resolveApproverSpec`, not in `approver-address.ts`, which
+  `packages/plugins/plugin-approvals/src/approval-service/approver-resolver.ts#resolveApproverSpec`, not in `approver-address.ts`, which
   holds the slot-address readers (`packages/plugins/plugin-approvals/src/approver-address.ts#positionAddresses` and
   siblings) and carries no queue handling. The record cites the service.
 - **"the `owner_id` system field (`registry.ts` `applySystemFields`)"** — the injection site holds; the column
