@@ -369,7 +369,7 @@ describe.each(TRIGGERS)('record sync through the queue — %s', (_label, realtim
     const t = await boot({ realtime });
     const marker = 'PROVIDER-TEXT-7f3a9c';
     vi.mocked(t.adapter.upsert).mockImplementation(async () => {
-      throw Object.assign(new Error(`the provider said ${marker}`), { name: 'ProviderError', code: 'rate_limited', status: 429 });
+      throw Object.assign(new Error(`the provider said ${marker}`), { name: 'ProviderError', code: 'RATE_LIMITED', status: 429 });
     });
     const row = await t.insert({ title: 'Leave policy', body: 'Twenty days of paid leave', status: 'published' });
     await t.drained();
@@ -377,7 +377,7 @@ describe.each(TRIGGERS)('record sync through the queue — %s', (_label, realtim
     expect(stored!.status).toBe('dlq');
     expect(JSON.stringify(stored)).not.toContain(marker);
     expect(String(stored!.last_error)).toContain(`'${String(row.id)}'`);
-    expect(String(stored!.last_error)).toContain('ProviderError, code rate_limited, status 429');
+    expect(String(stored!.last_error)).toContain('ProviderError, code RATE_LIMITED, status 429');
     // The provider's own text is in the server log: each retried attempt, and the dead letter.
     const logged = [...t.logger.warn.mock.calls, ...t.logger.error.mock.calls].map((c) => String(c[0]));
     expect(logged.filter((l) => l.includes(marker))).toHaveLength(FAST_RETRY.maxAttempts);
@@ -790,7 +790,7 @@ describe('record sync through the queue — batches (#38413)', () => {
       expect(t.logger.info.mock.calls.map((c) => String(c[0])).some((l) => l.includes('one message at a time'))).toBe(true);
       const marker = 'PROVIDER-TEXT-51be0d';
       vi.mocked(t.adapter.upsert).mockImplementation(async () => {
-        throw Object.assign(new Error(`the provider said ${marker}`), { name: 'ProviderError', code: 'rate_limited', status: 429 });
+        throw Object.assign(new Error(`the provider said ${marker}`), { name: 'ProviderError', code: 'RATE_LIMITED', status: 429 });
       });
       await t.insert({ title: 'Leave policy', body: 'Twenty days of paid leave', status: 'published' });
       await t.drained();
@@ -798,7 +798,7 @@ describe('record sync through the queue — batches (#38413)', () => {
       expect(stored!.status).toBe('dlq');
       expect(Number(stored!.attempts)).toBe(FAST_RETRY.maxAttempts);
       expect(JSON.stringify(stored)).not.toContain(marker);
-      expect(String(stored!.last_error)).toContain('ProviderError, code rate_limited, status 429');
+      expect(String(stored!.last_error)).toContain('ProviderError, code RATE_LIMITED, status 429');
       const logged = [...t.logger.warn.mock.calls, ...t.logger.error.mock.calls].map((c) => String(c[0]));
       expect(logged.filter((l) => l.includes(marker))).toHaveLength(FAST_RETRY.maxAttempts);
     } finally {
