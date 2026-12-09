@@ -46,10 +46,11 @@
  *      and thread are judged before the two reads are bought, so a card in two kept classes counts under the first
  *      class the reads made so far show;
  *   4. an open pull request references it (close-cards' `prReferences`, `pm:mailbox` PRs not counted);
- *   5. it was REOPENED after a lean close: a `reopened` event on its timeline at or after its newest `Closed-as:`
- *      comment (or, with none, while it carries `lean-close`). R1's safeguard is that the maintainer can reopen; a
- *      reopen is his override, so the same evidence never lists the card again. The resume reopen of a `paused-line`
- *      close is triage's own, not his: its line is off the paused list, or the fleet bot reopened it.
+ *   5. it was REOPENED after a lean close: a `reopened` event on its timeline at or after any `Closed-as:` comment,
+ *      read against the newest one before it (or, with none, while it carries `lean-close`). R1's safeguard is that
+ *      the maintainer can reopen; a reopen is his override, so the same evidence never lists the card again, and a
+ *      later close does not erase it. The resume reopen of a `paused-line` close is triage's own, not his: its line is
+ *      off the paused list (the list alone decides, whoever reopened it).
  *
  * ## The signals — one row per candidate
  *
@@ -298,9 +299,10 @@ export const isFleetSourced = (card, source) =>
 
 /**
  * The reopen that overrides a lean close (header: exclusion 5): the newest `reopened` timeline event at or after the
- * newest `Closed-as:` comment, or any when there is none but the card carries `lean-close`, unless it is the line-resume
- * reopen triage-duties.md orders (线恢复 ⇒ 重开); `"LOGIN reopened it DATE"` or null. `stillPaused`: the card is on a
- * listed paused line now (`pausedLineOf`). Pure.
+ * card's EARLIEST `Closed-as:` comment (or any, when there is none but the card carries `lean-close`) that is not the
+ * line-resume reopen triage-duties.md orders (线恢复 ⇒ 重开); `"LOGIN reopened it DATE"` or null. Each reopen is
+ * judged against the newest `Closed-as:` comment at or before it, so an override of an earlier close is never
+ * forgotten behind a later close. `stillPaused`: the card is on a listed paused line now (`pausedLineOf`). Pure.
  */
 export function reopenAfterLeanClose(card, comments, events, stillPaused = false) {
   const closes = (comments ?? [])
@@ -308,16 +310,19 @@ export function reopenAfterLeanClose(card, comments, events, stillPaused = false
     .filter((c) => c.read.ok)
     .sort((a, b) => a.at - b.at);
   if (closes.length === 0 && !labelNames(card ?? {}).includes(LEAN_CLOSE_LABEL)) return null;
-  const newest = closes.at(-1) ?? null;
-  const since = newest ? newest.at : -Infinity;
-  const ev = (events ?? []).filter((e) => e?.event === 'reopened' && !(Date.parse(e?.created_at ?? '') < since)).at(-1);
+  const since = closes.length ? closes[0].at : -Infinity;
+  // A line resume is not an override. Only a reopen of a `paused-line` close can be one (its sole premise is the
+  // pause; a close of any other class, or a bare label with no class, reopened by anyone stays his override), and the
+  // paused list alone decides it, never the actor: seats write through the fleet bot and a seat on a shared account
+  // reopens under a person's login, so either may be carrying out the maintainer's word. The line off the paused list
+  // is the resume; the line still listed is the override, whoever reopened it.
+  const isResume = (e) => {
+    const t = Date.parse(e?.created_at ?? '');
+    const under = Number.isFinite(t) ? closes.filter((c) => c.at <= t).at(-1) : closes.at(-1);
+    return under?.read.cls === EVIDENCE_CLASSES.pausedLine && !stillPaused;
+  };
+  const ev = (events ?? []).filter((e) => e?.event === 'reopened' && !(Date.parse(e?.created_at ?? '') < since) && !isResume(e)).at(-1);
   if (!ev) return null;
-  // A line resume is not an override. Only a `paused-line` close can be one (its sole premise is the pause; a close
-  // of any other class, or a bare label with no class, reopened by anyone stays his override). Within that class the
-  // actor alone is not enough: a seat on a shared account reopens under a person's login, so a reopen whose line is
-  // off the paused list is the resume whoever did it; a fleet-bot reopen is triage's own even before the post drops
-  // the line. A person reopening while the line is still listed paused is the override.
-  if (newest?.read.cls === EVIDENCE_CLASSES.pausedLine && (!stillPaused || ev.actor?.login === FLEET_BOT_LOGIN)) return null;
   return `${ev.actor?.login ?? 'someone'} reopened it ${String(ev.created_at ?? '').slice(0, 10) || '(no date)'}`;
 }
 
@@ -926,7 +931,7 @@ export const DUTIES_PHRASES = Object.freeze([
 const SELF_TEST_BATTERIES = Object.freeze({
   "the imports and the rule text: close-cards' classes are read, never re-spelled, and the duty names this file": 6,
   'the population: every open p3, and a p2 only when nobody but triage touched it for the idle window': 7,
-  'the exclusions: the first reason met, counted and named, the kept classes from close-cards': 27,
+  'the exclusions: the first reason met, counted and named, the kept classes from close-cards': 28,
   'the signals: parent, Restart-when, merged PRs, paths, If-never-done, Source and gate': 14,
   'evidence: the close class each machine signal points at, listed first': 13,
   'the Paused lines block: read from live triage posts, matched by label or epic, a malformed item named': 11,
@@ -1086,12 +1091,21 @@ export async function selfTest() {
       comments: { [stillPausedBot.number]: [pausedClose], [stillPausedHuman.number]: [pausedClose], [resumedHuman.number]: [pausedClose], [laterDelivered.number]: [{ ...pausedClose, created_at: ago(30) }, closedAs] },
       timeline: { [stillPausedBot.number]: tl(botReopen), [stillPausedHuman.number]: tl(reopened), [resumedHuman.number]: tl(reopened), [laterDelivered.number]: tl(botReopen) },
     }, { seatPosts: devPost });
-    const r4 = await one([resumedBot], { comments: { [resumedBot.number]: [pausedClose] }, timeline: { [resumedBot.number]: tl(botReopen) } });
+    // N5: a person overrode an earlier delivered close; a paused-line close and its resume followed.
+    const earlierOverride = card(['priority:p3', 'area:devedition']);
+    const r4 = await one([resumedBot, earlierOverride], {
+      comments: { [resumedBot.number]: [pausedClose], [earlierOverride.number]: [{ ...closedAs, created_at: ago(40) }, { ...pausedClose, created_at: ago(20) }] },
+      timeline: {
+        [resumedBot.number]: tl(botReopen),
+        [earlierOverride.number]: [{ event: 'closed', created_at: ago(40) }, { ...reopened, created_at: ago(35) }, { event: 'closed', created_at: ago(20) }, { ...botReopen }],
+      },
+    });
     t('⭐ S4: a paused-line close the fleet bot reopened (its line resumed) is not excluded: triage\'s own reopen', reasonOf(r4, resumedBot), 'CANDIDATE');
-    t('⭐ S4: a fleet-bot reopen of a paused-line close is triage\'s own even while the post still lists the line', reasonOf(r3, stillPausedBot), 'CANDIDATE');
+    t('⭐ S5: a fleet-bot reopen of a paused-line close while the post still lists the line is the override (seats write through the bot)', reasonOf(r3, stillPausedBot), REOPENED_REASON);
     t('⭐ S4 edge: a person reopening a paused-line close while its line is still listed paused is the override', reasonOf(r3, stillPausedHuman), REOPENED_REASON);
     t('⭐ S4 edge: a person reopening a paused-line close whose line is off the paused list is the resume (a seat on a shared account)', reasonOf(r3, resumedHuman), 'CANDIDATE');
     t('S4: the NEWEST Closed-as: class decides — a delivered close after a paused-line one, reopened by the fleet bot, is the override', reasonOf(r3, laterDelivered), REOPENED_REASON);
+    t('⭐ N5: an override of an earlier close of another class is not forgotten behind a later paused-line close and its resume', [reasonOf(r4, earlierOverride), r4.excluded.find((e) => e.card.number === earlierOverride.number)?.detail], [REOPENED_REASON, `someone reopened it ${ago(35).slice(0, 10)}`]);
     t('S4: a bare lean-close label (no class) reopened by the fleet bot stays the override', reopenAfterLeanClose(card(['priority:p3', 'lean-close']), [], [botReopen]) !== null, true);
     const groups = exclusionGroups(r);
     t('the groups are printed in the declared order with their cards', [groups[0].reason, groups[0].refs, groups.reduce((s, g) => s + g.refs.length, 0)], ['assigned', [`#${assigned.number}`], r.excluded.length]);
