@@ -141,7 +141,7 @@ async function boot(seeded: 'team' | 'position', n: number, opts: { omit?: strin
 const team = (rig: Rig, value = TEAM) => (rig.svc as any).holders.expandTeamUsers(value, ORG) as Promise<string[]>;
 const position = (rig: Rig, value = POSITION) => (rig.svc as any).holders.expandPositionUsers(value, ORG) as Promise<string[]>;
 const resolveSpec = (rig: Rig, a: { type: string; value: string }, onDirectoryFailure?: 'refuse' | 'literal') =>
-  (rig.svc as any).resolveApproverSpec(a, undefined, ORG, Date.now(), undefined, onDirectoryFailure) as Promise<string[]>;
+  (rig.svc as any).resolver.resolveApproverSpec(a, undefined, ORG, Date.now(), undefined, onDirectoryFailure) as Promise<string[]>;
 const failureWarnings = (rig: Rig) => rig.warn.mock.calls.filter(([, meta]) => typeof meta?.error === 'string');
 
 describe('[#29503] approvals team expansion reads every member (driver-sql, shipped SysTeamMember)', () => {

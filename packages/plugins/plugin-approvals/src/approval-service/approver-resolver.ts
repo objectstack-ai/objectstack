@@ -1,6 +1,8 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-// Who an approver slot resolves to, around the group reads: which
+// Who an approver slot resolves to, around the group reads: a step's slate,
+// expanded spec by spec (`expandApprovers`), each spec resolved to its people
+// (`resolveApproverSpec`); which
 // organization's directory an approver is looked up in (ADR-0105 D9), an
 // `expression` approver's evaluation and expansion, the out-of-office
 // delegation a person's slot is rerouted along, whether an address names an
@@ -13,7 +15,7 @@
 // made with the one system context the host hands it (`systemContext`), so the
 // service's declaration stays the only one.
 
-import { approverTypeIsOrgScoped } from '@objectstack/spec/automation';
+import { approverTypeIsOrgScoped, canonicalApproverType } from '@objectstack/spec/automation';
 import { ExpressionEngine, collectCelRootIdentifiers } from '@objectstack/formula';
 import { isGrantActive } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
@@ -24,16 +26,28 @@ import {
   type ApproverOrgScopeDeps,
   type ApproverOrgScopeEngine,
 } from '../approver-org-scope.js';
-import { readsAsPlatformAdminAddress } from '../approver-address.js';
-import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
+import {
+  PLATFORM_ADMIN_ADDRESS,
+  readsAsPlatformAdminAddress,
+  withoutPlatformAdminAddress,
+} from '../approver-address.js';
+import {
+  approverOriginRef,
+  recordApproverOrigin,
+  recordOriginLabel,
+  resolveQueueOriginLabel,
+} from '../approver-origins.js';
+import type { ApprovalClock, ApprovalEngine, ApprovalServiceOptions } from './options.js';
 import {
   APPROVER_EXPRESSION_ROOTS,
   ApproverDirectoryUnreadableError,
   type ApproverExpressionContext,
   crossOrgFilterReadFailure,
   DIRECTORY_REFUSING_APPROVER_TYPES,
+  GRAPH_APPROVER_TYPES,
   OOO_MAX_CHAIN,
   type OooSubstitution,
+  PERSON_APPROVER_TYPES,
 } from './approver-directory.js';
 import type { ApproverHolders } from './approver-holders.js';
 import { organizationNamed } from './ids.js';
@@ -62,6 +76,12 @@ export interface ApproverResolverDeps {
    * construction.
    */
   readonly tenancyPosture: () => string | undefined;
+  /**
+   * The host's clock, asked on every call for the instant a slate resolved
+   * without one ({@link ApproverResolver.expandApprovers}' `now`) is judged
+   * at. A getter: the host assigns its clock after it builds this module.
+   */
+  readonly clock: () => ApprovalClock;
 }
 
 export class ApproverResolver {
@@ -70,6 +90,7 @@ export class ApproverResolver {
   private readonly systemContext: ExecutionContext;
   private readonly holders: ApproverHolders;
   private readonly tenancyPosture: () => string | undefined;
+  private readonly clock: () => ApprovalClock;
 
   constructor(deps: ApproverResolverDeps) {
     this.engine = deps.engine;
@@ -77,6 +98,7 @@ export class ApproverResolver {
     this.systemContext = deps.systemContext;
     this.holders = deps.holders;
     this.tenancyPosture = deps.tenancyPosture;
+    this.clock = deps.clock;
   }
 
   /** Deps bundle for the ADR-0105 D9 org-scope helpers. */
@@ -117,7 +139,7 @@ export class ApproverResolver {
    * [#29362, #29606] The one warning an approver slot logs when its expansion
    * FAILED — a directory or read-filter lookup threw — rather than came back
    * empty: the slot falls back to its literal, and the line carries the error.
-   * Shared by the static graph types (`ApprovalService.resolveApproverSpec`) and an
+   * Shared by the static graph types ({@link ApproverResolver.resolveApproverSpec}) and an
    * `expression` approver's `resolveAs` values ({@link ApproverResolver.resolveExpressionApprovers},
    * which passes its source as `expression`), so the two cannot drift.
    */
@@ -471,5 +493,461 @@ export class ApproverResolver {
       return au - bu;
     });
     return active[0];
+  }
+
+  /**
+   * Expand the approvers on an Approval node into user IDs by querying the
+   * graph tables for `team:` / `department:` / `position:` /
+   * `org_membership_level:` / `manager:` approver types. A GROUP type whose
+   * lookup produces nothing falls back to a prefixed literal (`type:value`) —
+   * for `position` that literal is the address a holder staffed later decides
+   * under. A PERSON type (`manager`, `field`) that resolves to nobody adds no
+   * slot at all ({@link PERSON_APPROVER_TYPES}, #22558): its literal could be
+   * taken by no one.
+   *
+   * **Graph semantics:**
+   *   - `team`       → flat members of `sys_team` (better-auth; no BFS)
+   *   - `department` → recursive BFS of `sys_business_unit.parent_business_unit_id`
+   *                    → members of every descendant via `sys_business_unit_member`
+   *   - `position`   → holders via `sys_user_position` ∪ `sys_member.role`
+   *                    transition source (ADR-0090 D3 / ADR-0057 D4)
+   *   - `org_membership_level`
+   *                  → users with `sys_member.role = value` in tenant — the
+   *                    better-auth MEMBERSHIP TIER (owner/admin/member), not a
+   *                    position; author `position` for org positions
+   *   - `queue`      → the queue's members at node entry, through the
+   *                    `ownership-queue` service (ADR-0142 D6); an empty
+   *                    expansion adds no slot, like a PERSON type
+   *   - `manager`    → `sys_user.manager_id` of `record[value] ?? record.owner_id`
+   *   - `field`      → literal user id stored in `record[value]`
+   *   - `user`       → literal value
+   *
+   * `role` is accepted as the deprecated spelling of `org_membership_level`
+   * (ADR-0090 D3) for one window: it resolves identically — the empty-lookup
+   * fallback literal included — and logs a warning.
+   *
+   * **Out-of-office (#1322 M1):** individually-routed approvers — the ones that
+   * resolve to a specific person (`user` / `field` / `manager`) — are passed
+   * through {@link ApproverResolver.applyOooDelegation}, which reroutes them onto
+   * an active delegate when the resolved user has declared OOO. Group/graph
+   * approvers (`team` / `department` / `position` / `org_membership_level`) are
+   * left untouched: a group still has its other members, and position-routed
+   * leave is already covered by ADR-0091 job delegation. Pass an `opts.now` /
+   * `opts.substitutions` collector to record the hops for audit + notification.
+   */
+  async expandApprovers(
+    step: any,
+    record?: any,
+    organizationId?: string | null,
+    opts?: {
+      now?: number;
+      substitutions?: OooSubstitution[];
+      groups?: Record<string, string[]>;
+      /**
+       * Collector: the `queue` / `position` reference each expanded slot came
+       * from (`approver-origins.ts`), snapshotted as the request opens.
+       */
+      origins?: Record<string, string[]>;
+      /** Collector: the label each queue origin resolved to for the step (`approver-origins.ts`). */
+      originLabels?: Record<string, string | null>;
+      /** #3447 P2: `trigger`/`vars` roots for `expression` approvers. */
+      exprCtx?: ApproverExpressionContext;
+      /**
+       * #3447 P2 audit collector: what each dynamic spec resolved FROM (the
+       * live field value / the expression's intermediate values), snapshotted
+       * as `__resolvedFrom` so "why these people" stays answerable later.
+       */
+      resolvedFrom?: Record<string, unknown>;
+      /**
+       * [ADR-0142 D6 as amended] What a failed directory read behind a
+       * `queue` / `team` / `position` approver does: `'refuse'` (the default)
+       * throws {@link ApproverDirectoryUnreadableError}, so a node never opens on
+       * a slate it could not read; `'literal'` keeps the slot's `type:value`
+       * literal, for the one reader that re-resolves a slate AFTER a decision
+       * was recorded and must not fail it (`decide`'s pre-snapshot tally).
+       */
+      onDirectoryFailure?: 'refuse' | 'literal';
+      /**
+       * [ADR-0150 D3] The package the step is declared in — its flow's
+       * (`ApprovalService.flowPackageOf`) — which a `queue` approver's name is read
+       * from. `null` / omitted: environment-wide, as before.
+       */
+      callerPackageId?: string | null;
+    },
+  ): Promise<string[]> {
+    if (!step || !Array.isArray(step.approvers)) return [];
+    const onDirectoryFailure = opts?.onDirectoryFailure ?? 'refuse';
+    const now = opts?.now ?? this.clock().now().getTime();
+    const out: string[] = [];
+    // A person is a member of a per_group group once (#28684): the tally sizes
+    // each group and counts each approval by these tags, so a repeated tag let
+    // one signature count twice toward `minApprovals`.
+    const tag = (id: string, group: string): void => {
+      if (!opts?.groups) return;
+      const tags = (opts.groups[id] ??= []);
+      if (!tags.includes(group)) tags.push(group);
+    };
+    const specs: any[] = step.approvers;
+    for (let idx = 0; idx < specs.length; idx++) {
+      const a = specs[idx];
+      if (!a) continue;
+      // #28684: the slate ONE spec builds names each resolved person once, in
+      // first-appearance order, and only AFTER resolution, so out-of-office
+      // delegation is included: an expression yielding `['u2', 'u2']`, a field
+      // holding `'u2,u2'`, two ids delegated to the same delegate, or one
+      // member of two departments a `resolveAs` expression returned, each
+      // opens one slot. Every group the person resolved into is still tagged.
+      // Across specs the slate is unchanged: a person two specs name stands
+      // once per spec, as `pending_approvers` always recorded.
+      const named = new Set<string>();
+      // Approvers without an explicit `group` each form their own group keyed
+      // by position (#3266), so a plain per-approver list behaves predictably.
+      const groupKey = a.group != null && String(a.group) !== '' ? String(a.group) : `#${idx}`;
+
+      // #3447 P2: `expression` approvers resolve OUTSIDE resolveApproverSpec —
+      // a graph-expanded expression (resolveAs: department/…) must key each
+      // intermediate value as its own per_group group, which the flat string[]
+      // contract of resolveApproverSpec cannot carry.
+      if (canonicalApproverType(String(a.type)) === 'expression') {
+        const resolved = await this.resolveExpressionApprovers(
+          a, record, organizationId, now, opts?.substitutions, opts?.exprCtx, onDirectoryFailure,
+        );
+        if (opts?.resolvedFrom) opts.resolvedFrom[`expression#${idx}`] = resolved.raw;
+        const kept = resolved.slots.filter((entry) => !!entry.id);
+        // The platform administrators' slot, judged on the slate as the doors
+        // read it back ({@link withoutPlatformAdminAddress}).
+        const opened = withoutPlatformAdminAddress(kept.map((entry) => entry.id));
+        if (opened.length !== kept.length) this.warnPlatformSlotNotOpened('expression', idx);
+        for (const entry of kept) {
+          if (!opened.includes(entry.id)) continue;
+          tag(entry.id, entry.subGroup ? `${groupKey}:${entry.subGroup}` : groupKey);
+          if (named.has(entry.id)) continue;
+          named.add(entry.id);
+          out.push(entry.id);
+        }
+        continue;
+      }
+
+      if (opts?.resolvedFrom && canonicalApproverType(String(a.type)) === 'field' && a.value != null) {
+        opts.resolvedFrom[`field:${a.value}`] = (record as any)?.[a.value] ?? null;
+      }
+      const resolvedIds = await this.resolveApproverSpec(
+        a, record, organizationId, now, opts?.substitutions, onDirectoryFailure, opts?.callerPackageId ?? null,
+      );
+      // The platform administrators' slot is opened by the approver type that
+      // names them, and by nothing else: the slot is judged on the slate as
+      // every door reads it back once stored ({@link readStoredSlate}), not on
+      // the string a resolution produced. An entry that reads back as the slot
+      // adds nothing. Who may name the type itself is judged at node entry
+      // (`ApprovalService.platformAdminApproverRefusal`).
+      const ids = canonicalApproverType(String(a.type)) === 'platform_admin'
+        ? resolvedIds
+        : withoutPlatformAdminAddress(resolvedIds);
+      if (ids.length !== resolvedIds.length) this.warnPlatformSlotNotOpened(canonicalApproverType(String(a.type)), idx);
+      // per_group (#3266): tag each resolved id with this spec's group.
+      for (const u of ids) {
+        if (!u) continue;
+        tag(u, groupKey);
+        recordApproverOrigin(opts?.origins, canonicalApproverType(String(a.type)), a.value, u);
+        if (named.has(u)) continue;
+        named.add(u);
+        out.push(u);
+      }
+      if (opts?.originLabels && canonicalApproverType(String(a.type)) === 'queue' && ids.some((u) => !!u && !u.includes(':'))) {
+        recordOriginLabel(opts.originLabels, approverOriginRef('queue', a.value), await resolveQueueOriginLabel(
+          this.holders.queueSource(), String(a.value), (await this.directoryOrgFor(a, organizationId)) ?? null, opts.callerPackageId ?? null,
+        ));
+      }
+    }
+    return out.filter(Boolean);
+  }
+
+  /**
+   * Resolve ONE approver spec to concrete approver identities, applying OOO
+   * substitution (#1322) to individually-routed types. Extracted from
+   * {@link ApproverResolver.expandApprovers} so the caller can tag each spec's
+   * resolved ids with a group (#3266) without duplicating the resolution logic.
+   * Returns the `type:value` literal as a single-element fallback when a GROUP
+   * lookup yields nothing, and an empty list when a PERSON type
+   * ({@link PERSON_APPROVER_TYPES}) does (#22558) or a `user` names no
+   * account (#27397).
+   */
+  async resolveApproverSpec(
+    a: any,
+    record: any,
+    organizationId: string | null | undefined,
+    now: number,
+    substitutions?: OooSubstitution[],
+    onDirectoryFailure: 'refuse' | 'literal' = 'refuse',
+    callerPackageId: string | null = null,
+  ): Promise<string[]> {
+    // ADR-0090 D3: `role` is the deprecated spelling of `org_membership_level`.
+    // Resolve on the canonical type, and write the canonical type in the
+    // `type:value` fallback below too: no path writes a `role:` slot, a
+    // spelling no reader addresses (`approver-address.ts`). A slot stored under
+    // it by a 15.x-era request stays as stored, decidable by the privileged
+    // override — no stored slot is rewritten.
+    const type = canonicalApproverType(String(a.type));
+    if (type !== a.type) {
+      this.logger?.warn?.(
+        `[approvals] approver type '${a.type}' is deprecated (ADR-0090 D3) — author '${type}' instead`,
+        { deprecated: a.type, canonical: type },
+      );
+    }
+    // [ADR-0105 D9] WHERE this approver is looked up — the request's own
+    // organization unless the spec targets another one in the same group.
+    //
+    // Resolved HERE, above the `user` / `field` / `manager` early returns,
+    // because refusing a declaration on a directory-less type is one of the
+    // things this resolution DOES (those types name a person outright, so
+    // `organization` on them cannot narrow anything and an author who wrote it
+    // misunderstood the field). Resolving it after those returns made the
+    // refusal unreachable and the declaration silently inert — exactly the
+    // "ignored, not refused" behaviour ADR-0105 D9 rules out, and what the
+    // cloud group-posture dogfood caught.
+    //
+    // Costs nothing on the overwhelmingly common path: with no `organization`
+    // declared, the resolver returns the request org without reading anything.
+    const directoryOrg = await this.directoryOrgFor(a, organizationId);
+    const crossOrg = directoryOrg !== organizationId;
+
+    // The platform administrators: ONE address slot, never the people in it.
+    // Who may name this type is judged once, at node entry, before any slate
+    // is resolved (`ApprovalService.platformAdminApproverRefusal`); who takes the slot
+    // is judged per caller, live, at the inbox and at each decision.
+    if (type === 'platform_admin') return [PLATFORM_ADMIN_ADDRESS];
+
+    if (type === 'user') {
+      // #27397: the value is the slot only when an account carries it — asked
+      // through the ONE "does this address resolve to a person" predicate the
+      // reassign door asks ({@link ApproverHolders.reassignTargetRefusal}): a `sys_user` row
+      // carries the id (or the email, as stored). Asked with NO organization,
+      // so the predicate's tenancy screen does not run: `user` is
+      // directory-less and ADR-0105 D9 leaves it untouched — a person of
+      // another organization's directory named outright stays named. A banned
+      // account still resolves, as a banned team or unit member does (neither
+      // expansion reads the flag). What is asked is the slot the route ENDS
+      // on: an out-of-office hop that carries the request to a delegate has
+      // named someone (a removed account's delegation still routes, #24065;
+      // a delegate no account carries routes back here, #27752).
+      // One that resolves to no one falls through to the graph types'
+      // "expanded to nobody" warning below and adds no slot, so a slate it
+      // leaves empty reaches the node's onEmptyApprovers. A failed read proves
+      // nothing, so the slot stays: this file's addressing-path posture (fail
+      // open, never empty a live slate on a hiccup). A value spelled as a
+      // `type:value` literal is not asked: `slateNamesAPerson` already reads it
+      // as naming no one.
+      const value = String(a.value);
+      const routed = await this.applyOooDelegation(value, now, organizationId, substitutions);
+      if (routed.length !== 1 || routed[0] !== value || value.includes(':')) return routed;
+      if (!await this.namesNoAccount(value)) return routed;
+    }
+    if (type === 'field' && record) {
+      // #3447: a record field can name MANY approvers — a multi-select user
+      // field arrives as an array (or a legacy CSV string). Fan each out into
+      // its own slot and OOO-substitute per person; collapsing to `String(...)`
+      // (→ `'u1,u2'`) would mint one bogus approver id and skip every delegate.
+      //
+      // #27752: each id takes the `user` treatment above — the slot is the id
+      // only when an account carries it. One that resolves to no one warns as
+      // `user` does and adds no slot, so a slate it leaves empty reaches the
+      // node's onEmptyApprovers; a failed read keeps the slot.
+      const out: string[] = [];
+      for (const id of csvSplit((record as any)[a.value])) {
+        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions);
+        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
+          this.logger?.warn?.(
+            `[approvals] approver 'field:${a.value}' id '${id}' expanded to nobody — the slot names no one, so no `
+            + `one is asked through it. Staff it or re-point the approver; a slate left naming no one is decided `
+            + `by the node's onEmptyApprovers.`,
+            { type, value: a.value, id, organizationId: organizationId ?? null },
+          );
+          continue;
+        }
+        out.push(...routed);
+      }
+      return out;
+    }
+    // `directoryOrg` / `crossOrg` were resolved at the TOP of this method, so
+    // the refusal reaches directory-less types too. Resolution failures
+    // propagate: they are routing bugs, and that call sits OUTSIDE the
+    // swallowing try below on purpose (see the catch's comment).
+    //
+    // A cross-org slate is filtered to the people who can actually READ the
+    // request (D2 union); same-org routing is untouched and does no extra read.
+    //
+    // [#29604] A failure of the read filter itself is named as that read, not
+    // as the directory's, so the warning and the node's refusal below say which
+    // read could not be done.
+    const bounded = async (users: string[]): Promise<string[]> => {
+      if (!crossOrg) return users;
+      try {
+        return await filterApproversWhoCanRead(this.orgScopeDeps, users, organizationId, {
+          approverType: type, value: a.value != null ? String(a.value) : undefined,
+          directoryOrgId: directoryOrg,
+        });
+      } catch (err) {
+        throw Object.assign(new Error(crossOrgFilterReadFailure(directoryOrg, organizationId, err)), { cause: err });
+      }
+    };
+
+    // The user a `manager` approver resolved FROM, kept for the warning below
+    // when no manager comes back.
+    let managerSubject: unknown;
+    // [#29362] The directory failure the catch below took, kept so the warning
+    // can say the read FAILED rather than that the slot expanded to nobody.
+    let directoryFailure: string | undefined;
+    try {
+      if (type === 'team') {
+        // #10230: the request's OWN organization, not `directoryOrg`. They are
+        // provably equal on this branch (`team` is not org-scoped, so an
+        // `organization` declaration is refused above), and naming the request
+        // org says what the screen asserts: tenancy of the record being
+        // approved, never an ADR-0105 D9 retarget this type does not have.
+        const users = await this.holders.expandTeamUsers(String(a.value), organizationId);
+        if (users.length) return users;
+      } else if (type === 'department' || type === 'business_unit' || type === 'bu') {
+        const users = await bounded(await this.holders.expandBusinessUnitUsers(String(a.value), directoryOrg));
+        if (users.length) return users;
+      } else if (type === 'position') {
+        const users = await bounded(await this.holders.expandPositionUsers(String(a.value), directoryOrg));
+        if (users.length) return users;
+      } else if (type === 'org_membership_level') {
+        const users = await bounded(await this.holders.expandMembershipTierUsers(String(a.value), directoryOrg));
+        if (users.length) return users;
+      } else if (type === 'queue') {
+        // [ADR-0142 D6] The queue's members at node entry, in the directory
+        // organization (a queue is an organization's: APPROVER_ORG_SCOPED), on
+        // the ADDRESSING purpose — the slate routes work, so the holders of a
+        // switched-off position stay on it (D2).
+        const users = await bounded(await this.holders.expandQueueUsers(String(a.value), directoryOrg, callerPackageId));
+        if (users.length) return users;
+      } else if (type === 'manager' && record) {
+        const subject = (record as any)[a.value] ?? (record as any).owner_id;
+        managerSubject = subject;
+        if (subject) {
+          // #10153: the request's OWN organization, not `directoryOrg`. They are
+          // provably equal on this branch (`manager` is not org-scoped, so a
+          // `organization` declaration is refused above), and naming the request
+          // org says what the screen asserts: tenancy of the request, never an
+          // ADR-0105 D9 retarget this type does not have.
+          const mgr = await this.holders.lookupManager(String(subject), organizationId);
+          if (mgr) return this.applyOooDelegation(mgr, now, organizationId, substitutions);
+        }
+      }
+    } catch (err) {
+      // A directory lookup failed → handled below as resolving to nobody, and
+      // the graph-type warning names the failure (#29362).
+      directoryFailure = err instanceof Error ? err.message : String(err);
+      // [ADR-0142 D6 as amended; ruling record 6599731698, letter B] …unless
+      // the approver names a directory SET: then the node refuses to open,
+      // before any `onEmptyApprovers` policy can act on a slate missing the
+      // people who could not be read. Ahead of the `queue` branch's "expanded to
+      // nobody" return below, which would otherwise answer an unreadable queue
+      // as an empty one.
+      if (onDirectoryFailure === 'refuse' && DIRECTORY_REFUSING_APPROVER_TYPES.has(type)) {
+        throw new ApproverDirectoryUnreadableError({
+          type, value: a.value, organizationId: directoryOrg, failedRead: directoryFailure, cause: err,
+        });
+      }
+    }
+    // #22558: a PERSON type that resolved to nobody contributes NO slot — see
+    // PERSON_APPROVER_TYPES for why its `type:value` literal could never be
+    // taken. With nothing else on the slate, the request reaches the node's
+    // `onEmptyApprovers` policy on an EMPTY `pending_approvers`; beside other
+    // entries, those entries carry it.
+    //
+    // `field` is silent, exactly as it already is when the record is present
+    // and the field is empty (that path returns `[]` above): it reaches here
+    // only without a record. `manager` keeps the warning it had as a graph
+    // type, because an unset `sys_user.manager_id` is the common cause and
+    // nothing else on the request names it.
+    if (PERSON_APPROVER_TYPES.has(type)) {
+      if (type === 'manager') {
+        this.logger?.warn?.(
+          `[approvals] approver 'manager' resolved to nobody, so it adds no slot to this request — no manager `
+          + `could be resolved for the record's subject user (sys_user.manager_id is unset, the manager is outside `
+          + `this organization, or the directory could not be read). The node's onEmptyApprovers policy decides `
+          + `a slate this leaves empty; declare onEmptyApprovers: 'fallback' with fallbackApprovers to route it `
+          + `to named people instead.`,
+          {
+            type, value: a.value ?? null,
+            subject: managerSubject != null ? String(managerSubject) : null,
+            organizationId: organizationId ?? null,
+          },
+        );
+      }
+      return [];
+    }
+    // [ADR-0142 D6] A queue that expanded to nobody warns as the graph types
+    // do and then contributes NO slot, as the person types do — a combination
+    // of its own. The `queue:<name>` literal is never written: no acting path
+    // admits a caller under it (`approver-address.ts`), and the queue's members
+    // are read at node entry, so a member who joins later is not owed this
+    // request. A `queue:` slot a stored request already holds stays as stored,
+    // decidable by the override (the ADR-0090 D3 `role:` precedent).
+    //
+    // A queue whose read FAILED reaches here only on the `'literal'` reader (a
+    // refusing one threw above); it still writes no slot, and its warning says
+    // the read failed rather than that the queue is empty.
+    if (type === 'queue') {
+      if (directoryFailure !== undefined) {
+        this.logger?.warn?.(
+          `[approvals] approver 'queue:${a.value}' could not be expanded — a directory or read-filter lookup failed. `
+          + `It adds no slot to this slate, as an empty queue adds none; fix the read (see error).`,
+          { type, value: a.value ?? null, organizationId: directoryOrg ?? null, error: directoryFailure },
+        );
+        return [];
+      }
+      this.logger?.warn?.(
+        `[approvals] approver 'queue:${a.value}' expanded to nobody — `
+        + (this.holders.queueSource()
+          ? `the queue has no members in this organization, or no queue of that name exists there`
+          : `no ownership-queue service is registered, so no queue can be expanded`)
+        + `. It adds no slot to this request; a slate left naming no one is decided by the node's onEmptyApprovers.`,
+        { type, value: a.value ?? null, organizationId: directoryOrg ?? null },
+      );
+      return [];
+    }
+    if (GRAPH_APPROVER_TYPES.has(type) || type === 'user') {
+      // #3807 follow-up — every OTHER way to land here is a graph type whose
+      // lookup produced nobody, and the literal below is a slot no user can
+      // ever act on. That silence is what let #3807 hide: a `department`
+      // approver pointing at a seeded (env-wide) unit resolved to
+      // `department:<id>` on every request, the request opened with an empty
+      // slate, and nothing in the logs said so — the first symptom was a
+      // permanently stuck approval (#3424). The fallback itself stays (a
+      // literal keeps 15.x slots and substring fixtures working); it just
+      // stops being invisible.
+      //
+      // [#23556] The line states the SLOT, never the request's fate. This
+      // resolver sees one approver entry, not the slate: whether the request
+      // opens on the slate's other people, or the slate names no one and the
+      // node's `onEmptyApprovers` decides (by default `admin_rescue`, which
+      // opens on the organization's administrators, #22824), is only known
+      // to `openNodeRequest`, which logs that decision itself on the line that
+      // follows. The old ending ("the request cannot advance until someone is
+      // added") restated a fate this resolver cannot know, and was false on
+      // the default path.
+      if (directoryFailure !== undefined) {
+        // [#29362] A failed read is not an unstaffed approver: say which one
+        // this is, and carry the error, so an operator does not go staffing a
+        // position whose holders simply could not be read. The try above also
+        // wraps the cross-org read filter (`bounded`), so the line names both.
+        this.warnExpansionFailed(type, a.value, organizationId, directoryFailure);
+      } else {
+        this.logger?.warn?.(
+          `[approvals] approver '${type}:${a.value}' expanded to nobody — the slot names no one, so no one is `
+          + `asked through it. Staff it or re-point the approver; a slate left naming no one is decided by the `
+          + `node's onEmptyApprovers.`,
+          { type, value: a.value, organizationId: organizationId ?? null },
+        );
+      }
+    }
+    // #27397: a `user` that resolved to no one adds no slot — `user:<value>`
+    // is no acting address (`approver-address.ts`), and the bare value is the
+    // phantom slot the existence check above exists to keep off the slate.
+    if (type === 'user') return [];
+    return [`${type}:${a.value}`];
   }
 }

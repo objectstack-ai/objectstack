@@ -113,7 +113,7 @@ export class ApproverHolders {
     if (!teamId) return [];
     if (await this.teamIsProvablyOutsideOrg(teamId, organizationId)) return [];
     // [#29503] Every member, read to completion — or a refusal that
-    // `ApprovalService.resolveApproverSpec`'s directory catch reports as a failed read,
+    // `ApproverResolver.resolveApproverSpec`'s directory catch reports as a failed read,
     // never "expanded to nobody". A stack with no `sys_team_member` has none.
     const users = await this.readHoldersToCompletion(
       'sys_team_member', { team_id: teamId }, `the members of team '${teamId}'`,
@@ -416,7 +416,7 @@ export class ApproverHolders {
       }
     }
     // [#29606] Every member of the subtree, read to completion — or a refusal
-    // that `ApprovalService.resolveApproverSpec`'s directory catch reports as a failed
+    // that `ApproverResolver.resolveApproverSpec`'s directory catch reports as a failed
     // read, never "expanded to nobody". It read once at a 10,000-row bound and
     // answered `[]` on any failure: past the bound the slate silently lost the
     // rest, and a failed read logged as an unstaffed unit. A stack with no
@@ -472,7 +472,7 @@ export class ApproverHolders {
    * resolves nowhere. With no service registered there is nothing to expand.
    *
    * [#29604] `onFailedRead: 'refuse'` (D2 as amended): a failed read behind the
-   * queue rejects instead of answering "nobody", and `ApprovalService.resolveApproverSpec`'s
+   * queue rejects instead of answering "nobody", and `ApproverResolver.resolveApproverSpec`'s
    * catch turns that rejection into the node's {@link ApproverDirectoryUnreadableError},
    * so the slate is never opened without the people who could not be read. An
    * axis of its own beside `purpose`.
@@ -645,7 +645,7 @@ export class ApproverHolders {
    * tier held past the bound routes to every holder rather than the first
    * 10,000 rows. A read that fails, or a walk that cannot vouch for completion
    * (a row without an `id`, a page that did not honour the cursor), THROWS:
-   * `ApprovalService.resolveApproverSpec`'s directory catch then lets the slot fall back
+   * `ApproverResolver.resolveApproverSpec`'s directory catch then lets the slot fall back
    * to its literal and says the read failed. Answering `[]` instead routed a
    * `position` approver to its assignment holders alone — a shrunk slate that
    * looks complete — and logged an `org_membership_level` one as "expanded to
@@ -775,7 +775,7 @@ export class ApproverHolders {
    * carries — or `undefined` when someone can take a slot under it. The ONE
    * predicate behind `ApprovalService.assertReassignTargetResolves` (the door),
    * `ApprovalService.escalateRequest`'s `reassign` (the SLA sweep, #25598) and a `user`
-   * approver's resolution in `ApprovalService.resolveApproverSpec` (#27397); its contract
+   * approver's resolution in `ApproverResolver.resolveApproverSpec` (#27397); its contract
    * is that docblock's.
    */
   async reassignTargetRefusal(to: string, organizationId: string | null): Promise<string | undefined> {
@@ -821,7 +821,7 @@ export class ApproverHolders {
    * the bound routes to every holder rather than the first 10,000 rows. A read
    * that fails, or a walk that cannot vouch for completion (a row without an
    * `id`, a page that did not honour the cursor), THROWS:
-   * `ApprovalService.resolveApproverSpec`'s directory catch then lets the slot fall back
+   * `ApproverResolver.resolveApproverSpec`'s directory catch then lets the slot fall back
    * to its literal and says the read failed. An object that does not exist on
    * this stack is the one failure that IS an answer (no holders through it) and
    * answers `[]` — `isObjectAbsentError` (`@objectstack/types`) decides that,

@@ -127,7 +127,7 @@ async function boot(extra: number, opts: { omit?: string[] } = {}): Promise<Rig>
 const department = (rig: Rig, value = ROOT) =>
   (rig.svc as any).holders.expandBusinessUnitUsers(value, ORG) as Promise<string[]>;
 const resolveSpec = (rig: Rig, a: { type: string; value: string }) =>
-  (rig.svc as any).resolveApproverSpec(a, undefined, ORG, Date.now()) as Promise<string[]>;
+  (rig.svc as any).resolver.resolveApproverSpec(a, undefined, ORG, Date.now()) as Promise<string[]>;
 const failureWarnings = (rig: Rig) => rig.warn.mock.calls.filter(([, meta]) => typeof meta?.error === 'string');
 
 describe('[#29655] approvals business-unit expansion: a failed seed read refuses', () => {
