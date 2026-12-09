@@ -27,8 +27,9 @@ Metadata-protocol: none
   Uncategorized group wherever one of the book's packages (the book's own, or a group's `package`) ships a doc of that
   name, whatever order the groups come in. A page a group pins, by name or as `{ doc }`, still resolves to the group's
   package's doc first, then the environment's, then the last listed. The environment's doc still appears in a book none
-  of whose packages ships that name. A book that names no package resolves as before, and the tree's response shape is
-  unchanged.
+  of whose packages ships that name. For a book that names no package, `resolveBookTree` and the tree route resolve it
+  as before, and the tree's response shape is unchanged; the Console sidebar reads such a book one doc per name, as
+  the next bullet says.
 - The Console docs sidebar now reads a name several docs share as one doc, the way the book tree route does: the
   group's package's doc, else the environment's, else the last listed, so the sidebar and the tree route list the
   same pages.
