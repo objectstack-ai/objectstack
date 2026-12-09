@@ -1,0 +1,304 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+// [ADR-0109 amendment, the M2 lint row] A tool record's binding judged against
+// its target. Each check has a failing fixture and a passing one beside it.
+
+import { describe, expect, it } from 'vitest';
+
+import { ToolSchema } from '@objectstack/spec/ai';
+
+import { AUTHORING_RULES } from './authoring-rules.js';
+import { explainRule } from './rule-explanations.js';
+import {
+  AI_TOOL_BINDING_INPUT_UNSOURCED,
+  AI_TOOL_BINDING_MCP_UNNARROWED,
+  AI_TOOL_BINDING_NOT_HEADLESS,
+  AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
+  AI_TOOL_BINDING_TARGET_UNKNOWN,
+  hasHeadlessInvocationPath,
+  validateAiToolRecords,
+} from './validate-ai-tool-records.js';
+
+type AnyRec = Record<string, unknown>;
+
+function tool(binding: AnyRec, extra: AnyRec = {}): AnyRec {
+  return {
+    name: 'open_case_tool',
+    label: 'Open case',
+    description: 'Opens a support case',
+    parameters: { type: 'object', properties: { subject: { type: 'string' } } },
+    binding,
+    ...extra,
+  };
+}
+
+const openCase: AnyRec = {
+  name: 'open_case',
+  label: 'Open case',
+  type: 'script',
+  target: 'open_case_handler',
+  params: [{ name: 'subject', type: 'text', required: true }],
+};
+
+function stackWith(tools: AnyRec[], extra: AnyRec = {}): AnyRec {
+  return {
+    manifest: { id: 'com.acme.support', type: 'app' },
+    objects: [{ name: 'support_case', fields: { subject: { type: 'text', required: true } }, actions: [openCase] }],
+    actions: [{ name: 'sync_all', label: 'Sync', type: 'script', body: { language: 'js', source: 'return 1;' } }],
+    flows: [{ name: 'triage_flow', label: 'Triage', type: 'autolaunched' }],
+    tools,
+    ...extra,
+  };
+}
+
+const rulesOf = (stack: AnyRec) => validateAiToolRecords(stack).map((f) => `${f.severity}:${f.rule}:${f.path}`);
+
+describe('ai-tool-binding-target-unknown', () => {
+  it('passes an object-bound action, a top-level action and a flow the package declares', () => {
+    expect(rulesOf(stackWith([
+      tool({ type: 'action', objectName: 'support_case', name: 'open_case', input: { subject: { param: 'subject' } } }),
+      tool({ type: 'action', name: 'sync_all' }, { name: 'sync_tool' }),
+      tool({ type: 'flow', name: 'triage_flow' }, { name: 'triage_tool' }),
+    ]))).toEqual([]);
+  });
+
+  it('refuses an action and a flow the package does not declare', () => {
+    const findings = validateAiToolRecords(stackWith([
+      tool({ type: 'action', objectName: 'support_case', name: 'open_cases' }),
+      tool({ type: 'flow', name: 'triage_flows' }, { name: 'triage_tool' }),
+    ]));
+    expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`)).toEqual([
+      `error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.objectName`,
+      `error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[1].binding.name`,
+    ]);
+    expect(findings[0].message).toContain('Did you mean "open_case"?');
+    expect(findings[1].message).toContain('Did you mean "triage_flow"?');
+  });
+
+  it('A8: a binding with no objectName never resolves to an object-bound action, and the fix names the object', () => {
+    const [finding] = validateAiToolRecords(stackWith([tool({ type: 'action', name: 'open_case' })]));
+    expect(finding.rule).toBe(AI_TOOL_BINDING_TARGET_UNKNOWN);
+    expect(finding.severity).toBe('error');
+    expect(finding.hint).toContain("objectName: 'support_case'");
+  });
+
+  it('A8: a binding naming an object for a top-level action is told to drop it', () => {
+    const [finding] = validateAiToolRecords(stackWith([tool({ type: 'action', objectName: 'support_case', name: 'sync_all' })]));
+    expect(finding.rule).toBe(AI_TOOL_BINDING_TARGET_UNKNOWN);
+    expect(finding.hint).toContain('remove `binding.objectName`');
+  });
+
+  it('skips a platform-stamped record and a record with no binding (both are the parse\'s)', () => {
+    expect(rulesOf(stackWith([
+      tool({ type: 'action', name: 'nothing' }, { _provenance: 'platform' }),
+      { name: 'bare', label: 'b', description: 'd', parameters: {} },
+    ]))).toEqual([]);
+  });
+});
+
+describe('reach: own package, and the pair\'s base app (A1, A9)', () => {
+  const base: AnyRec = {
+    id: 'com.acme.crm',
+    type: 'app',
+    objects: [{ name: 'crm_lead', fields: {}, actions: [{ name: 'qualify', label: 'Q', type: 'script', target: 'h' }] }],
+    flows: [{ name: 'lead_flow', label: 'L', type: 'autolaunched' }],
+  };
+  const sibling: AnyRec = {
+    id: 'com.acme.billing',
+    type: 'app',
+    actions: [{ name: 'invoice', label: 'I', type: 'script', target: 'h' }],
+    flows: [{ name: 'bill_flow', label: 'B', type: 'autolaunched' }],
+  };
+  const platform: AnyRec = {
+    id: 'sys.core',
+    type: 'plugin',
+    scope: 'system',
+    actions: [{ name: 'reset', label: 'R', type: 'script', target: 'h' }],
+  };
+  // The CLI's per-package pass: the body as the stack, its own manifest, the artifact's packages.
+  const asPackageStack = (body: AnyRec, all: AnyRec[]): AnyRec => ({
+    ...body,
+    manifest: body,
+    packages: all.map((manifest) => ({ manifest })),
+  });
+
+  it('refuses a target another package of the artifact declares, naming it', () => {
+    const own: AnyRec = { id: 'com.acme.support', type: 'app', tools: [
+      tool({ type: 'action', name: 'invoice' }),
+      tool({ type: 'flow', name: 'bill_flow' }, { name: 'bill_tool' }),
+    ] };
+    const findings = validateAiToolRecords(asPackageStack(own, [own, sibling]));
+    expect(findings.map((f) => `${f.severity}:${f.rule}`)).toEqual([
+      `error:${AI_TOOL_BINDING_TARGET_OUT_OF_REACH}`,
+      `error:${AI_TOOL_BINDING_TARGET_OUT_OF_REACH}`,
+    ]);
+    expect(findings[0].message).toContain('"com.acme.billing"');
+  });
+
+  it('a declared dependency widens nothing', () => {
+    const own: AnyRec = {
+      id: 'com.acme.support', type: 'app', dependencies: { 'com.acme.billing': '^1.0.0' },
+      tools: [tool({ type: 'action', name: 'invoice' })],
+    };
+    expect(rulesOf(asPackageStack(own, [own, sibling]))).toEqual([
+      `error:${AI_TOOL_BINDING_TARGET_OUT_OF_REACH}:tools[0].binding.name`,
+    ]);
+  });
+
+  it('a record in the pair binds an action and a flow of its base app', () => {
+    const pair: AnyRec = { id: 'com.acme.crm.custom', type: 'module', tools: [
+      tool({ type: 'action', objectName: 'crm_lead', name: 'qualify' }),
+      tool({ type: 'flow', name: 'lead_flow' }, { name: 'lead_tool' }),
+    ] };
+    expect(rulesOf(asPackageStack(pair, [base, pair, sibling]))).toEqual([]);
+  });
+
+  it('the pair reaches nothing of another app, and nothing of a platform package (G-g)', () => {
+    const pair: AnyRec = { id: 'com.acme.crm.custom', type: 'module', tools: [
+      tool({ type: 'action', name: 'invoice' }),
+      tool({ type: 'action', name: 'reset' }, { name: 'reset_tool' }),
+    ] };
+    expect(rulesOf(asPackageStack(pair, [base, pair, sibling, platform]))).toEqual([
+      `error:${AI_TOOL_BINDING_TARGET_OUT_OF_REACH}:tools[0].binding.name`,
+      `error:${AI_TOOL_BINDING_TARGET_OUT_OF_REACH}:tools[1].binding.name`,
+    ]);
+  });
+
+  it('a pair whose base app the artifact does not carry is told so, at warning', () => {
+    const pair: AnyRec = { id: 'com.acme.crm.custom', type: 'module', tools: [tool({ type: 'action', objectName: 'crm_lead', name: 'qualify' })] };
+    const [finding] = validateAiToolRecords(asPackageStack(pair, [pair]));
+    expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_BINDING_TARGET_UNKNOWN}`);
+    expect(finding.hint).toContain('does not carry the base app');
+  });
+});
+
+describe('ai-tool-binding-not-headless', () => {
+  const withAction = (action: AnyRec) => stackWith([tool({ type: 'action', name: action.name as string })], { actions: [action] });
+
+  it('passes each headless path the action door runs', () => {
+    for (const action of [
+      { name: 'a', type: 'script', target: 'h' },
+      { name: 'a', type: 'script', body: { language: 'js', source: 'return 1;' } },
+      { name: 'a', target: 'h' },
+      { name: 'a', type: 'flow', target: 'triage_flow' },
+      { name: 'a', type: 'api', target: '/api/v1/things' },
+      { name: 'a', operation: 'update', patch: { status: 'closed' } },
+    ]) {
+      expect(hasHeadlessInvocationPath(action), JSON.stringify(action)).toBe(true);
+      expect(rulesOf(withAction(action)), JSON.stringify(action)).toEqual([]);
+    }
+  });
+
+  it('refuses a UI-only action, an off-origin api action and a script with nothing to run', () => {
+    for (const action of [
+      { name: 'a', type: 'modal', target: 'some_page' },
+      { name: 'a', type: 'url', target: 'https://example.com' },
+      { name: 'a', type: 'form', target: 'f' },
+      { name: 'a', type: 'api', target: 'https://other.example.com/x' },
+      { name: 'a', type: 'api', target: '//other.example.com/x' },
+      { name: 'a', type: 'script' },
+      { name: 'a', type: 'flow' },
+    ]) {
+      expect(hasHeadlessInvocationPath(action), JSON.stringify(action)).toBe(false);
+      expect(rulesOf(withAction(action)), JSON.stringify(action)).toEqual([
+        `error:${AI_TOOL_BINDING_NOT_HEADLESS}:tools[0].binding.name`,
+      ]);
+    }
+  });
+});
+
+describe('ai-tool-binding-input-unsourced', () => {
+  const bind = (input?: AnyRec, parameters?: AnyRec) =>
+    tool(
+      { type: 'action', objectName: 'support_case', name: 'open_case', ...(input ? { input } : {}) },
+      parameters ? { parameters } : { parameters: { type: 'object', properties: {} } },
+    );
+
+  it('passes a required input mapped by a constant, a param, the current user, or a same-name parameter', () => {
+    expect(rulesOf(stackWith([bind({ subject: 'From AI' })]))).toEqual([]);
+    expect(rulesOf(stackWith([bind({ subject: { param: 'title' } }, { type: 'object', properties: { title: {} } })]))).toEqual([]);
+    expect(rulesOf(stackWith([bind({ subject: { context: 'current_user' } })]))).toEqual([]);
+    expect(rulesOf(stackWith([bind(undefined, { type: 'object', properties: { subject: {} } })]))).toEqual([]);
+  });
+
+  it('refuses a required input with no source, naming it', () => {
+    const [finding] = validateAiToolRecords(stackWith([bind()]));
+    expect(`${finding.severity}:${finding.rule}:${finding.path}`).toBe(
+      `error:${AI_TOOL_BINDING_INPUT_UNSOURCED}:tools[0].binding.input`,
+    );
+    expect(finding.message).toContain('subject');
+  });
+
+  it('a field-backed param with `required` unset inherits its field\'s flag; an optional param needs no source', () => {
+    const action = (params: AnyRec[]) => ({ ...openCase, params });
+    const stack = (params: AnyRec[]) => stackWith([bind()], {
+      objects: [{ name: 'support_case', fields: { subject: { type: 'text', required: true }, note: { type: 'text' } }, actions: [action(params)] }],
+    });
+    expect(rulesOf(stack([{ field: 'subject' }]))).toEqual([`error:${AI_TOOL_BINDING_INPUT_UNSOURCED}:tools[0].binding.input`]);
+    expect(rulesOf(stack([{ field: 'subject', required: false }]))).toEqual([]);
+    expect(rulesOf(stack([{ field: 'note' }]))).toEqual([]);
+    expect(rulesOf(stack([{ name: 'subject', type: 'text', required: false }]))).toEqual([]);
+  });
+
+  it('a param\'s defaultValue is a dialog prefill, not a source', () => {
+    const stack = stackWith([bind()], {
+      objects: [{ name: 'support_case', fields: {}, actions: [{ ...openCase, params: [{ name: 'subject', type: 'text', required: true, defaultValue: 'x' }] }] }],
+    });
+    expect(rulesOf(stack)).toEqual([`error:${AI_TOOL_BINDING_INPUT_UNSOURCED}:tools[0].binding.input`]);
+  });
+});
+
+describe('ai-tool-binding-mcp-unnarrowed (advisory, A12)', () => {
+  const exposed: AnyRec = { ...openCase, ai: { exposed: true, description: 'Opens a support case for the caller' } };
+  const stack = (action: AnyRec, input: AnyRec) => stackWith(
+    [tool({ type: 'action', objectName: 'support_case', name: 'open_case', input })],
+    { objects: [{ name: 'support_case', fields: {}, actions: [action] }] },
+  );
+
+  it('warns when a record fixes an input of an action that is also AI-exposed', () => {
+    for (const fixed of ['From AI', { context: 'current_user' }]) {
+      const findings = validateAiToolRecords(stack(exposed, { subject: fixed }));
+      expect(findings.map((f) => `${f.severity}:${f.rule}`)).toEqual([`warning:${AI_TOOL_BINDING_MCP_UNNARROWED}`]);
+      expect(findings[0].hint).toContain('Remove `ai.exposed`');
+    }
+  });
+
+  it('is silent when the action is not exposed, or the record only maps parameters', () => {
+    expect(rulesOf(stack(openCase, { subject: 'From AI' }))).toEqual([]);
+    expect(rulesOf(stack(exposed, { subject: { param: 'subject' } }))).toEqual([]);
+  });
+});
+
+describe('what the parse already refuses is not repeated here', () => {
+  it('a reserved name and a { param } naming no parameter are refused by ToolSchema itself', () => {
+    const reserved = ToolSchema.safeParse(tool({ type: 'action', name: 'sync_all' }, { name: 'action_sync_all' }));
+    expect(reserved.success).toBe(false);
+    expect(reserved.error?.issues.map((i) => i.path.join('.'))).toContain('name');
+    const strayParam = ToolSchema.safeParse(tool({ type: 'action', name: 'sync_all', input: { x: { param: 'nope' } } }));
+    expect(strayParam.success).toBe(false);
+    expect(strayParam.error?.issues.map((i) => i.path.join('.'))).toContain('binding.input.x.param');
+  });
+});
+
+describe('wiring', () => {
+  it('runs on all three commands as a gating rule, and every rule id it emits has an `os explain` entry', () => {
+    const row = AUTHORING_RULES.find((r) => r.name === 'validateAiToolRecords');
+    expect(row?.tier).toBe('gating');
+    expect(row?.commands).toEqual(['validate', 'build', 'lint']);
+    for (const id of [
+      AI_TOOL_BINDING_TARGET_UNKNOWN,
+      AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
+      AI_TOOL_BINDING_NOT_HEADLESS,
+      AI_TOOL_BINDING_INPUT_UNSOURCED,
+      AI_TOOL_BINDING_MCP_UNNARROWED,
+    ]) {
+      expect(explainRule(id)?.rule, id).toBe(id);
+    }
+  });
+
+  it('is not on the runtime publish gate yet, and says why', () => {
+    const row = AUTHORING_RULES.find((r) => r.name === 'validateAiToolRecords');
+    expect(row?.surfaces).toEqual(['cli']);
+    expect(row?.surfaceReason).toContain('per-write snapshot');
+  });
+});
