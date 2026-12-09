@@ -198,13 +198,13 @@ export class ApprovalRuns {
     return slot?.key ?? name;
   }
 
-  /** The engine failure code behind a `ApprovalService.serviceResume` rejection, if any. */
+  /** The engine failure code behind a {@link serviceResume} rejection, if any. */
   static resumeCodeOf(err: unknown): string | undefined {
     return (err as { resumeCode?: string } | undefined)?.resumeCode;
   }
 
   /**
-   * The engine's own run-state discriminator behind a `ApprovalService.serviceResume`
+   * The engine's own run-state discriminator behind a {@link serviceResume}
    * rejection — `AutomationResult.status` — if the engine reported one
    * (#13807).
    *
@@ -221,7 +221,7 @@ export class ApprovalRuns {
   }
 
   /**
-   * The refusal behind a `ApprovalService.serviceResume` rejection — the engine's
+   * The refusal behind a {@link serviceResume} rejection — the engine's
    * `innerRefusal` / `userMessage` — or `{}` when the engine reported none
    * (#34579). A third sibling of {@link resumeCodeOf} and
    * {@link resumeStatusOf}: `code` says why a resume was refused, `status`
@@ -248,7 +248,7 @@ export class ApprovalRuns {
    *
    * A member that fails its read is dropped and the strand is still told.
    * Applied where the pair is built for the success channel:
-   * `ApprovalService.serviceResume` (a rejected resume) and {@link parentStrandReport}.
+   * {@link serviceResume} (a rejected resume) and {@link parentStrandReport}.
    */
   static recognisedRefusal(source: { innerRefusal?: unknown; userMessage?: unknown }): ResumeRefusal {
     const innerRefusal = source.innerRefusal === undefined

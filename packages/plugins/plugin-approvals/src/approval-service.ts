@@ -4898,7 +4898,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             // advance — but the subflow parent it bubbled into did not, so
             // `resumed` stays `true` and the strand rides beside it exactly as
             // `ApprovalRecallResult.resumed`'s own docblock declares. Read
-            // (and cleared) by {@link serviceResume}; #17908 landed the
+            // (and cleared) by `ApprovalRuns.serviceResume`; #17908 landed the
             // producer for the `decide` door and left this door's copy of the
             // value discarded. ⛔ No new log line: `bubbleToParent`'s `error`
             // line in `service-automation` already said this ONCE.
@@ -7101,7 +7101,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * audit row is written. A person decided this once; this replays what they
    * decided onto the pause that was put back, and replays nothing else.
    * ⛔ It does not relax `resumeAuthority: 'service'` — the resume goes through
-   * {@link ApprovalService.serviceResume} like every other, so the marker is
+   * `ApprovalRuns.serviceResume` like every other, so the marker is
    * still stamped in exactly one place.
    * ⛔ It grants no capability that in-process code did not already have:
    * `RESUME_AUTHORITY_SERVICE` is importable by anything in the host, so the
