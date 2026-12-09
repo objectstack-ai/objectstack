@@ -3,42 +3,48 @@
 import type { StandaloneStackConfig } from '@objectstack/runtime';
 
 /**
- * ADR-0057 §3.6 (#2834 ②) — where the dedicated telemetry datasource lives.
+ * ADR-0057 §3.6 — whether the dedicated telemetry datasource exists, and where.
  *
  * When a datasource named `telemetry` is registered, the engine routes every
- * `telemetry`/`event`/`audit`-classed object to it, so platform-generated
- * growth can never again bloat the business DB. This helper decides whether
- * (and where) the CLI should provision that second SQLite file:
+ * `telemetry`/`event`/`audit`-classed object to it. Whether the CLI provisions
+ * that second SQLite file is ONE rule for every boot — `os dev`, `os serve`,
+ * `os start` and the one-shot commands that mirror them:
  *
+ *   - `OS_TELEMETRY_DB` unset        → never: the lifecycle-classed objects
+ *     (audit, activity, notifications, …) live in the primary database
+ *   - `OS_TELEMETRY_DB=<path>`       → always, at that path
  *   - `OS_TELEMETRY_DB=0|false|off`  → never (explicit opt-out)
- *   - `OS_TELEMETRY_DB=<path>`      → always, at that path (dev AND serve)
- *   - dev mode + file-backed primary → default ON, `<primary>.telemetry.<ext>`
- *     (`dev.db` → `dev.telemetry.db`, same directory)
- *   - everything else (prod serve, `:memory:`, non-sqlite) → off
  *
- * Production stays opt-in: a second file appearing next to a prod database
- * is a deployment-topology change an operator should choose, not inherit.
+ * No mode has a default sibling. A development boot used to default one ON
+ * (`<primary>.telemetry.<ext>`) while serve/start kept those objects in the
+ * primary, so a project moved from `os dev` to `os start` on one database file
+ * stopped reading the audit, activity and notification rows dev had written
+ * (ADR-0057 §3.6 amendment). A second file is a deployment-topology choice an
+ * operator makes, in every mode. The file the old default left behind is named
+ * by {@link legacyTelemetrySiblingPath} and merged back once by
+ * `utils/telemetry-merge-back.ts`.
  */
 export function resolveTelemetryDbPath(opts: {
-  /** Primary sqlite file path (already stripped of `file:`/`sqlite:`). */
-  primaryPath: string;
   env: Record<string, string | undefined>;
-  dev: boolean;
 }): string | undefined {
   const raw = opts.env.OS_TELEMETRY_DB?.trim();
-  if (raw) {
-    const lowered = raw.toLowerCase();
-    if (lowered === '0' || lowered === 'false' || lowered === 'off') return undefined;
-    return raw.replace(/^file:/i, '').replace(/^sqlite:/i, '');
-  }
+  if (!raw) return undefined;
+  const lowered = raw.toLowerCase();
+  if (lowered === '0' || lowered === 'false' || lowered === 'off') return undefined;
+  return raw.replace(/^file:/i, '').replace(/^sqlite:/i, '');
+}
 
-  if (!opts.dev) return undefined;
-
-  const primary = opts.primaryPath.trim();
-  // Only a real on-disk primary gets a sibling: separating one `:memory:`
-  // store into another has no reclamation value.
+/**
+ * The file a development boot used to keep lifecycle-classed objects in by
+ * default: `<primary>.telemetry.<ext>`, same directory (`dev.db` →
+ * `dev.telemetry.db`). No boot creates or opens it any more; this is the ONE
+ * spelling of the name for what still has to find the file: the boot's one-shot
+ * merge back into the primary, `os db clean`, and the development ownership
+ * upgrade's backup copy. `undefined` when the primary is not an on-disk file.
+ */
+export function legacyTelemetrySiblingPath(primaryPath: string): string | undefined {
+  const primary = primaryPath.trim();
   if (!primary || primary === ':memory:' || primary.startsWith(':')) return undefined;
-
   if (/\.(db|sqlite3|sqlite)$/i.test(primary)) {
     return primary.replace(/\.(db|sqlite3|sqlite)$/i, '.telemetry.$1');
   }
@@ -64,9 +70,10 @@ export interface ProvisionTelemetryDatasourceOptions {
   env: Record<string, string | undefined>;
   /**
    * The SERVING boot's dev declaration — the same value its primary datasource
-   * was built under. It decides whether and where the sibling exists
-   * ({@link resolveTelemetryDbPath}), so a one-shot boot passes the reading of
-   * the serving boot it mirrors (`isDevelopmentBoot`), never a value of its own.
+   * was built under. It decides how the sibling is OPENED (the dev self-heal),
+   * never whether it exists ({@link resolveTelemetryDbPath} reads the
+   * environment alone), so a one-shot boot passes the reading of the serving
+   * boot it mirrors (`isDevelopmentBoot`), never a value of its own.
    */
   dev: boolean;
   /** Register a plugin with the booting kernel (`kernel.use`). */
@@ -96,8 +103,8 @@ export interface ProvisionTelemetryDatasourceOptions {
  * primary (ADR-0057 §3.6) — the ONE provision every serving boot runs.
  *
  * Returns the telemetry file it registered, or `undefined` when none was:
- * {@link resolveTelemetryDbPath} declined (production without
- * `OS_TELEMETRY_DB`, `OS_TELEMETRY_DB=0`, an in-memory primary), the sqlite
+ * {@link resolveTelemetryDbPath} declined (no `OS_TELEMETRY_DB`, or
+ * `OS_TELEMETRY_DB=0`), the primary is not an on-disk file, the sqlite
  * step-down could only offer an in-memory engine, or the provision failed.
  * Best-effort by design: a failed telemetry provision must never block boot —
  * the lifecycle-classed objects simply stay on the primary datasource.
@@ -105,9 +112,8 @@ export interface ProvisionTelemetryDatasourceOptions {
  * Two serving boots call it (#21733): the config-load fallback
  * (`resolveStorageDefinition`'s `sqliteFilePath`) and the standalone stack every
  * plain `os dev` / `os serve` / `os start` composes (its resolved `default`
- * database). It used to live inline in the first of them, so a plain `os dev`
- * never got a telemetry sibling while `content/docs/deployment/cli.mdx`
- * promised one for every dev boot on a file-backed SQLite database.
+ * database). It used to live inline in the first of them, so the second never
+ * provisioned the sibling the first did.
  *
  * And the one-shot boot `os migrate` runs (`bootSchemaStack`, #22579), keyed on
  * its standalone primary ({@link standaloneTelemetryPrimary}) and opened under
@@ -126,7 +132,7 @@ export async function provisionTelemetryDatasource(
   opts: ProvisionTelemetryDatasourceOptions,
 ): Promise<string | undefined> {
   if (!opts.primaryPath) return undefined;
-  const telemetryPath = resolveTelemetryDbPath({ primaryPath: opts.primaryPath, env: opts.env, dev: opts.dev });
+  const telemetryPath = resolveTelemetryDbPath({ env: opts.env });
   if (!telemetryPath) return undefined;
   try {
     const { resolveSqliteDriver } = await import('@objectstack/service-datasource');
