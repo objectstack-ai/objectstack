@@ -158,7 +158,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "メールアドレスを指定して招待します。招待が承諾されると、選択したロールでこの組織に参加します。",
         successMessage: "{{ result.email }} に招待を送信しました",
         outcomeMessages: {
-          sent: "{{ result.email }} に招待を送信しました",
+          sent: "{{ result.email }} への招待を作成しました。メールを送信中です。送信結果は招待レコードで確認できます。",
           link_only: "{{ result.email }} の招待を作成しました。このサーバーではメールが設定されていないため、メールは配信されていません。招待の承諾には確認済みのメールアドレスが必要です。メールがない場合、承諾できるのはソーシャルまたは SSO サインインでアドレスが確認される招待者だけです。それ以外の方は、プラットフォーム管理者がアカウントを作成してください。"
         },
         notices: {
@@ -732,7 +732,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "メールアドレスを指定して招待します。招待が承諾されると、選択したロールでこの組織に参加します。",
         successMessage: "{{ result.email }} に招待を送信しました",
         outcomeMessages: {
-          sent: "{{ result.email }} に招待を送信しました",
+          sent: "{{ result.email }} への招待を作成しました。メールを送信中です。送信結果は招待レコードで確認できます。",
           link_only: "{{ result.email }} の招待を作成しました。このサーバーではメールが設定されていないため、メールは配信されていません。招待の承諾には確認済みのメールアドレスが必要です。メールがない場合、承諾できるのはソーシャルまたは SSO サインインでアドレスが確認される招待者だけです。それ以外の方は、プラットフォーム管理者がアカウントを作成してください。"
         },
         notices: {
@@ -844,7 +844,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "メールアドレスを指定して招待します。招待が承諾されると、選択したロールでこの組織に参加します。",
         successMessage: "{{ result.email }} に招待を送信しました",
         outcomeMessages: {
-          sent: "{{ result.email }} に招待を送信しました",
+          sent: "{{ result.email }} への招待を作成しました。メールを送信中です。送信結果は招待レコードで確認できます。",
           link_only: "{{ result.email }} の招待を作成しました。このサーバーではメールが設定されていないため、メールは配信されていません。招待の承諾には確認済みのメールアドレスが必要です。メールがない場合、承諾できるのはソーシャルまたは SSO サインインでアドレスが確認される招待者だけです。それ以外の方は、プラットフォーム管理者がアカウントを作成してください。"
         },
         notices: {
@@ -957,6 +957,20 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "チーム",
         help: "承認時に割り当てるオプションのチーム"
       },
+      delivery_status: {
+        label: "メール送信状況",
+        help: "招待メールの送信状況です。メールサーバーが応答するまでは「送信中」、その後「送信済み」または「送信失敗」になります。送信に失敗した場合は、招待を再送信するか、招待リンクをコピーして別の方法で共有してください。",
+        options: {
+          sending: "送信中",
+          sent: "送信済み",
+          failed: "送信失敗",
+          not_sent: "未送信（メール未設定）"
+        }
+      },
+      delivery_error: {
+        label: "送信失敗の理由",
+        help: "招待メールを送信できなかった理由（メールサーバーの応答）です。「メール送信状況」が「送信失敗」の場合のみ値が入ります。"
+      },
       business_unit_id: {
         label: "配属先ビジネスユニット",
         help: "承認時に招待されたユーザーが配属されるビジネスユニット。発行者の委任されたサブツリー内にある必要があります。保留中の招待の配属先になっているビジネスユニットは、その招待を取り消すか別のユニットに変更するまで削除できません。承認済み、辞退済み、取り消し済み、期限切れの招待は削除を妨げません。"
@@ -1002,7 +1016,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "メールアドレスを指定して招待します。招待が承諾されると、選択したロールでこの組織に参加します。",
         successMessage: "{{ result.email }} に招待を送信しました",
         outcomeMessages: {
-          sent: "{{ result.email }} に招待を送信しました",
+          sent: "{{ result.email }} への招待を作成しました。メールを送信中です。送信結果は招待レコードで確認できます。",
           link_only: "{{ result.email }} の招待を作成しました。このサーバーではメールが設定されていないため、メールは配信されていません。招待の承諾には確認済みのメールアドレスが必要です。メールがない場合、承諾できるのはソーシャルまたは SSO サインインでアドレスが確認される招待者だけです。それ以外の方は、プラットフォーム管理者がアカウントを作成してください。"
         },
         notices: {
@@ -1035,7 +1049,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "{{ record.email }} に招待を再送しますか？有効期限は改めて始まります。すでに期限切れの招待は新しい招待に置き換えられます。",
         successMessage: "招待を再送しました",
         outcomeMessages: {
-          sent: "{{ result.email }} に招待を再送しました",
+          sent: "{{ result.email }} への招待を更新しました。メールを送信中です。送信結果は招待レコードで確認できます。",
           link_only: "{{ result.email }} の招待を更新しました。このサーバーではメールが設定されていないため、メールは配信されていません。招待の承諾には確認済みのメールアドレスが必要です。メールがない場合、承諾できるのはソーシャルまたは SSO サインインでアドレスが確認される招待者だけです。それ以外の方は、プラットフォーム管理者がアカウントを作成してください。"
         },
         notices: {

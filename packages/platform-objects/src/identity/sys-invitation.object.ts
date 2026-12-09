@@ -37,6 +37,21 @@ const INVITATION_STATUS_COLORS: Partial<Record<InvitationStatus, string>> = {
 };
 
 /**
+ * What became of the invitation's mail, mirrored from the invitation mail's
+ * `sys_email` row by plugin-auth (`invitation-delivery-outcome.ts`,
+ * `INVITATION_DELIVERY_STATES`): `sending` while the row is `queued`, then
+ * `sent`, `failed` (the row's error lands in `delivery_error`), or `not_sent`
+ * when a log-only transport recorded the mail instead of sending it. Empty
+ * when no mail was attempted (no email service on this server).
+ */
+const INVITATION_DELIVERY_STATE_OPTIONS = [
+  { value: 'sending', label: 'Sending', color: 'blue' },
+  { value: 'sent', label: 'Sent', color: 'green' },
+  { value: 'failed', label: 'Failed', color: 'red' },
+  { value: 'not_sent', label: 'Not sent (mail is not configured)', color: 'gray' },
+];
+
+/**
  * sys_invitation — System Invitation Object
  *
  * Organization invitation tokens for inviting users.
@@ -74,7 +89,10 @@ export const SysInvitation = ObjectSchema.create({
   // Title by invitee email rather than organization_id: the latter is null in
   // single-org mode (renders "Invitation to null"), and the recipient email is
   // the more useful identifier in both modes anyway.
-  highlightFields: ['email', 'organization_id', 'status'],
+  // `delivery_status` second: a phone draws a list row as a card whose
+  // subtitle reads these fields, not the view's columns, so a pending
+  // invitation whose mail failed reads Failed on the phone's Pending list too.
+  highlightFields: ['email', 'delivery_status', 'organization_id', 'status'],
 
   // Custom actions — generic CRUD is suppressed (better-auth-managed).
   // Mirror the `invite_user` toolbar action from sys_user here so admins
@@ -172,7 +190,10 @@ export const SysInvitation = ObjectSchema.create({
         'Resend the invitation to {{ record.email }}? The expiry date starts over, and an invitation that has already expired is replaced by a new one.',
       icon: 'send',
       variant: 'secondary',
-      locations: ['record_row'],
+      // `record`: the record page header as well as the row menu, so an
+      // invitation whose `delivery_status` reads Failed offers the resend
+      // right where the failure shows, beside Copy Invite Link.
+      locations: ['record'],
       type: 'api',
       target: '/api/v1/auth/organization/invite-member',
       bodyExtra: { resend: true },
@@ -366,7 +387,9 @@ export const SysInvitation = ObjectSchema.create({
       name: 'pending',
       label: 'Pending',
       data: { provider: 'object', object: 'sys_invitation' },
-      columns: ['email', 'role', 'organization_id', 'inviter_id', 'expires_at'],
+      // `delivery_status`: a pending invitation whose mail failed reads
+      // Failed here, on the page Setup opens first.
+      columns: ['email', 'delivery_status', 'role', 'organization_id', 'inviter_id', 'expires_at'],
       filter: [{ field: 'status', operator: 'equals', value: 'pending' }],
       sort: [{ field: 'expires_at', order: 'asc' }],
       pagination: { pageSize: 50 },
@@ -506,6 +529,33 @@ export const SysInvitation = ObjectSchema.create({
       label: 'Team',
       required: false,
       description: 'Optional team to assign upon acceptance',
+    }),
+
+    // ── The invitation mail's delivery (ObjectStack extension fields) ──
+    // invite-member answers before the send's own result is known, so the
+    // toast cannot say whether the mail went out. These two say it, on the
+    // record and in the Pending list: plugin-auth mirrors them from the
+    // invitation mail's `sys_email` row (`related_object: 'sys_invitation'`)
+    // on every write of that row, so a queued send that fails later shows too
+    // (`invitation-delivery-outcome.ts`). Written by the server only; the
+    // identity write guard refuses them on a user-context write, as every
+    // field outside the managed update whitelist.
+    delivery_status: Field.select({
+      label: 'Email Delivery',
+      required: false,
+      readonly: true,
+      options: INVITATION_DELIVERY_STATE_OPTIONS,
+      description:
+        'What became of the invitation email: Sending until the mail server answers, then Sent, or Failed. '
+        + 'When it failed, resend the invitation, or copy its invite link and share it another way.',
+    }),
+
+    delivery_error: Field.textarea({
+      label: 'Why the Email Failed',
+      required: false,
+      readonly: true,
+      description:
+        'The mail server\'s reason the invitation email could not be sent. Empty unless Email Delivery reads Failed.',
     }),
 
     // ── [ADR-0105 D8] Placement intent (ObjectStack extension fields) ──
