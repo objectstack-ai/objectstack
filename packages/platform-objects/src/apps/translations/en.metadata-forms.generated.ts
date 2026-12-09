@@ -3472,7 +3472,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "Tools",
-        helpText: "Tool names (supports wildcard: action_*)"
+        helpText: "Tool names, one per entry (an action on an object as action_<object>__<action>)"
       },
       context: {
         label: "Context",
