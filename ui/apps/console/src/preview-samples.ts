@@ -372,7 +372,8 @@ export const SAMPLES: Record<string, Record<string, unknown>> = {
     },
     outputSchema: { type: 'array' },
     // Required since ADR-0109 amendment A4: an authored tool record names the
-    // action or flow it runs; nothing resolves a binding yet.
+    // action or flow it runs; the tool-record door resolves it, and no host
+    // calls that door yet.
     binding: {
       type: 'flow',
       name: 'query_orders_flow',

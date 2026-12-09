@@ -58,7 +58,8 @@ export const entry: SemanticMigration = {
     + 'A record says which action or flow it stands for in its binding; a record without one is upgrade '
     + 'residue. Whether such a record should run something, and what, is its author\'s choice, so the '
     + 'chain does not add a binding or delete the record for you. Binding a record does not make it run '
-    + 'yet: the tool-record door that resolves a binding ships after this change. A flow states no effect of '
+    + 'yet: the tool-record door that resolves a binding has landed, but no host calls it until the cloud '
+    + 'registration ships. A flow states no effect of '
     + 'its own, so a flow-bound record says whether a call can change anything; the chain cannot tell a '
     + 'reading flow from a writing one, so it does not pick effect for you.',
   acceptanceCriteria:

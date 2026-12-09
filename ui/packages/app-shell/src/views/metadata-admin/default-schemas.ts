@@ -372,7 +372,8 @@ export function registerDefaultMetadataSchemas(): void {
   // form asks for the rows a valid record needs, through the served form's
   // `tool-parameters` and `tool-binding` widgets. `effect` follows the
   // binding (objectstack#40564, ADR-0109 "Policy fields"): a record bound to
-  // a flow is refused without it, and one bound to an action leaves it empty.
+  // a flow is refused without it, and one bound to an action leaves it empty
+  // (the served row's `visibleWhen` draws it under a flow binding only).
   registerMetadataResource({
     type: 'tool',
     createFields: ['label', 'name', 'description', 'parameters', 'binding', 'effect'],
