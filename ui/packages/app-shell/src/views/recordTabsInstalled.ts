@@ -286,6 +286,9 @@ export function previewInstalledTabsObject<T extends RecordTabsObjectDef>(
       continue;
     }
     if (isRecordPageBuiltinTab(id)) {
+      relatedLists.push(id);
+      continue;
+    }
     const candidate = byId.get(id);
     if (!candidate) continue;
     const { columns } = entryDetails(namingEntry(servedEntries, candidate.list));
