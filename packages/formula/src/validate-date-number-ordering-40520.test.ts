@@ -128,7 +128,7 @@ describe('a date ordered against a number beside a run-answered shape (#40520)',
     expect(findings('record.due_date > 5', hint)).toEqual({ errors: [], warnings: [] });
     // Beside a run-answered shape it keeps the #32595 answer it had before this change.
     const got = findings("record.due_date < '2026-01-01' && record.due_date > 5", hint);
-    expect([...got.errors, ...got.warnings].map((e) => [e.code, e.params?.operator])).toEqual([['date-text-ordering', '>']]);
+    expect([...got.errors, ...got.warnings]).toEqual([expect.objectContaining({ code: 'date-text-ordering', params: expect.objectContaining({ operator: '>' }) })]);
     expect(hint.faultOutcome === undefined ? got.warnings : got.errors).toHaveLength(1);
   });
 

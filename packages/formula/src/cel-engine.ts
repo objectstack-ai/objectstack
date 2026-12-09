@@ -1750,7 +1750,9 @@ function typeMismatchIn(
       // A date/duration ORDERED against a number faults on every row too.
       if (options.dateOrdering && isDateNumberOrdering(m)) {
         // [#40520] Found past what the date text answers: named by the ordering's own date read.
-        const subject = numberSubject !== null && !numberSubject.includes('.') ? numberSubject : null;
+        // `as`: set inside `confirmAgainstDateText`, which control-flow narrowing does not see.
+        const found = numberSubject as string | null;
+        const subject = found !== null && !found.includes('.') ? found : null;
         return {
           operator, operands, celType: 'timestamp', category: 'date-ordering',
           field: subject ?? offendingField(source, bareTypes, 'timestamp', scope),
@@ -1815,7 +1817,7 @@ function typeMismatchIn(
     // [#40520] The date text answered what masked it, and left a date ordered
     // against a number standing: that verdict, named as it is alone.
     if (options.dateOrdering && r && isDateNumberOrdering(r)) {
-      const [root, field] = numberSubject?.split('.') ?? [];
+      const [root, field] = (numberSubject as string | null)?.split('.') ?? [];
       const read = (root === 'record' || root === 'previous') && field
         ? { root, field } as const
         : offendingRecordRead(source, fieldCelTypes, 'timestamp', true);
