@@ -24,16 +24,18 @@
  * and the method's docblock on the engine is its contract. A private member's
  * docblock moved here with its body. The module reads what it does not own
  * through a getter thunk or a forwarding arrow the engine hands its constructor,
- * read at call time: the engine's logger and its organization-locale resolver;
- * its flow map, refusal and shadowing records; its slot table, the slot
- * readers and the connector-name resolution for a caller's package; its
+ * read at call time: its flow map, refusal and shadowing records; its slot
+ * table, the slot readers and the connector-name resolution for a caller's package; its
  * enablement gate, the five subflow declines and the two records the arming
  * gate writes, whose owners are extracted by later items
  * (`policyDisabledFlows` through three forwarding arrows over the engine's
  * map, `sharedSlotTriggerWarned` through a getter thunk); the dispatch
  * module's scheduled-work policy; the connector doors' hook-secret resolver;
  * and the run, resume and registration members that node execution, a
- * trigger-fired run, a suspension's release and its settle call.
+ * trigger-fired run, a suspension's release and its settle call. The engine's
+ * logger and its organization-locale resolver are read off the collaborators
+ * holder the engine hands it by reference, and the run-variable seed is the
+ * evaluation module's (#38905 item 6).
  *
  * The extensions cluster moved in two halves: the node-type registry first
  * (#38905 item 3a), then the trigger bindings and the connector registries
@@ -55,6 +57,8 @@ import type {
 } from '@objectstack/spec/integration';
 import { scheduledWorkDisabledReason } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { NodeExecutor, SuspensionReleaseReason } from './engine-node-contract.js';
 import type { SuspendedRun } from './engine-resume.js';
@@ -162,7 +166,7 @@ export class ExtensionsModule {
     private readonly credentialHandleProviders = new Set<string>();
 
     /**
-     * @param logger the engine's logger.
+     * @param collaborators the engine's holder of its logger and organization-locale resolver, read by {@link ExtensionsModule.organizationLocale} and every log line.
      * @param flows the engine's registered flows, read by the unknown-node-type audit, trigger binding, the runtime-state rows and the record-update preview.
      * @param isFlowEnabled the engine's enablement gate, read by the same audit, the arming gate, the runtime-state rows and the preview.
      * @param collectUndeclaredConfigKeys the engine's config-key walk, read by {@link ExtensionsModule.validateNodeConfigKeys}.
@@ -184,7 +188,6 @@ export class ExtensionsModule {
      * @param policyDisabledReason the engine's record of the flows the scheduled-work policy refused: the reason recorded for one flow, read by the arming gate.
      * @param recordPolicyDisabled records a flow the policy refused, with its reason (the arming gate).
      * @param clearPolicyDisabled drops a flow's policy refusal once it gets past the gate.
-     * @param organizationLocaleResolver the engine's organization-locale resolver, read by {@link ExtensionsModule.organizationLocale}.
      * @param declineOntoDisabledSubflows the subflow half of the arming gate.
      * @param declineOntoSuspendingSubflowNotice the save-notice half of the arming gate.
      * @param declineOntoRegionSuspendingCall the region half of the arming gate.
@@ -200,14 +203,14 @@ export class ExtensionsModule {
      * @param settleFlowName the engine's fold of a lone qualified slot, called by a trigger-fired run.
      * @param readScheduledWorkPolicy the dispatch module's scheduled-work policy, read by the arming gate.
      * @param describeUnboundReason the engine's unbound-reason sentence, read by the runtime-state rows.
-     * @param seedRunVariables the engine's run-variable seed, read by the record-update preview.
+     * @param seedRunVariables the evaluation module's run-variable seed, read by the record-update preview.
      * @param evaluateCondition the engine's condition evaluator, read by the preview.
      * @param subflowTargets the engine's subflow-call reader, read by the preview.
      * @param resolveConnectorInstanceFor the engine's connector-name resolution for a caller package, called by {@link ExtensionsModule.resolveConnectorInstance}.
      * @param flowCallerPackage the engine's reader of the package that ships a run's flow, read by the same resolution.
      */
     constructor(
-        private readonly logger: () => Logger,
+        private readonly collaborators: EngineCollaborators,
         private readonly flows: () => ReadonlyMap<string, FlowParsed>,
         private readonly isFlowEnabled: AutomationEngine['isFlowEnabled'],
         private readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'],
@@ -229,7 +232,6 @@ export class ExtensionsModule {
         private readonly policyDisabledReason: (flowName: string) => string | undefined,
         private readonly recordPolicyDisabled: (flowName: string, reason: string) => void,
         private readonly clearPolicyDisabled: (flowName: string) => void,
-        private readonly organizationLocaleResolver: () => AutomationEngine['organizationLocaleResolver'],
         private readonly declineOntoDisabledSubflows: AutomationEngine['declineOntoDisabledSubflows'],
         private readonly declineOntoSuspendingSubflowNotice: AutomationEngine['declineOntoSuspendingSubflowNotice'],
         private readonly declineOntoRegionSuspendingCall: AutomationEngine['declineOntoRegionSuspendingCall'],
@@ -245,12 +247,17 @@ export class ExtensionsModule {
         private readonly settleFlowName: AutomationEngine['settleFlowName'],
         private readonly readScheduledWorkPolicy: DispatchModule['readScheduledWorkPolicy'],
         private readonly describeUnboundReason: AutomationEngine['describeUnboundReason'],
-        private readonly seedRunVariables: AutomationEngine['seedRunVariables'],
+        private readonly seedRunVariables: FlowEvaluation['seedRunVariables'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
         private readonly subflowTargets: AutomationEngine['subflowTargets'],
         private readonly resolveConnectorInstanceFor: AutomationEngine['resolveConnectorInstanceFor'],
         private readonly flowCallerPackage: AutomationEngine['flowCallerPackage'],
     ) {}
+
+    /** The engine's logger, off the collaborators holder. */
+    private logger(): Logger {
+        return this.collaborators.logger;
+    }
 
     /** The registered node executors, read-only: what the engine's dry run resolves a node's executor from. */
     readNodeExecutors(): ReadonlyMap<string, NodeExecutor> {
@@ -1278,7 +1285,7 @@ export class ExtensionsModule {
 
     /** `AutomationEngine#organizationLocale`; the method's docblock there is its contract. */
     async organizationLocale(context: AutomationContext): Promise<string | undefined> {
-        const resolver = this.organizationLocaleResolver();
+        const resolver = this.collaborators.organizationLocaleResolver;
         if (!resolver) return undefined;
         const locale = await resolver(context?.tenantId);
         return typeof locale === 'string' && locale.trim() !== '' ? locale.trim() : undefined;

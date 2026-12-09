@@ -12,14 +12,16 @@
  * the engine is a one-line delegation to the method of the same name here, and
  * the method's docblock on the engine is its contract. The module reads four
  * things it does not own, each through a getter thunk or a forwarding arrow the
- * engine hands its constructor, read at call time: the engine's logger, its
- * flow map, its run store and run-log bound, and its run log writer.
+ * engine hands its constructor, read at call time: its flow map, its run store
+ * and run-log bound, and its run log writer; and the engine's logger, off the
+ * collaborators holder the engine hands it by reference (#38905 item 6).
  *
  * {@link slotKeyedRunStore} is not dispatch state: it is the run store's view,
  * kept in this file as a free function until the suspension cluster moves.
  *
  * The module imports `engine.ts` for nothing, so the two modules form no
- * evaluation cycle. `index.ts` re-exports nothing from this module.
+ * evaluation cycle; it imports `./engine-collaborators.ts` for a type only.
+ * `index.ts` re-exports nothing from this module.
  */
 
 import type { AutomationContext, Logger } from '@objectstack/spec/contracts';
@@ -28,6 +30,7 @@ import { resolveScheduledWorkPolicy, type ScheduledWorkPolicy } from '@objectsta
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { qualifiedFlowKey, unfiledFlowKey, type FlowSlotTable } from './flow-slots.js';
 import { flowSlotRunStore } from './flow-slot-run-store.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 import { buildRunTrigger, missedRunId } from './engine-run-trigger.js';
 import type { SuspendedRunStore } from './engine-resume.js';
 import type { AutomationEngineOptions, ExecutionLogEntry } from './engine-run-log.js';
@@ -87,7 +90,7 @@ export class DispatchModule {
 
     /**
      * @param options the engine's construction options; only `scheduledWorkPolicy` is read.
-     * @param logger the engine's logger, read when a claim says something.
+     * @param collaborators the engine's holder of its logger, read when a claim says something.
      * @param flows the engine's registered flows, read when a missed run is recorded.
      * @param store the engine's run store, read when the missed-run bound is asked.
      * @param maxLogSize the engine's run-log bound, read when the store declares no cap.
@@ -95,13 +98,18 @@ export class DispatchModule {
      */
     constructor(
         options: Pick<AutomationEngineOptions, 'scheduledWorkPolicy'> | undefined,
-        private readonly logger: () => Logger,
+        private readonly collaborators: EngineCollaborators,
         private readonly flows: () => ReadonlyMap<string, FlowParsed>,
         private readonly store: () => SuspendedRunStore | undefined,
         private readonly maxLogSize: () => number,
         private readonly recordLog: (entry: ExecutionLogEntry, context?: AutomationContext) => unknown,
     ) {
         this.scheduledWorkPolicy = options?.scheduledWorkPolicy;
+    }
+
+    /** The engine's logger, off the collaborators holder. */
+    private logger(): Logger {
+        return this.collaborators.logger;
     }
 
     /**
