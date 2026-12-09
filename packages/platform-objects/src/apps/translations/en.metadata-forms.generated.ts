@@ -3390,7 +3390,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Binding",
-        description: "The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs."
+        description: "The action or flow the tool runs (required): one this package declares, or, for a tool in an app's customization package, one that app declares."
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Parameters",
-        helpText: "Input parameters — define properties like: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "What the model supplies when it calls the tool: one row per parameter, with its type, description and whether it is required"
       },
       outputSchema: {
         label: "Output Schema",
@@ -3420,7 +3420,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Binding",
-        helpText: "An action: {type: \"action\", objectName: \"...\", name: \"...\"} (omit objectName for a top-level action). A flow: {type: \"flow\", name: \"...\"}. Optional input maps a target input to a constant, {param: \"...\"} or {context: \"current_user\"}."
+        helpText: "Pick an action (object-bound or top-level) or a flow of this package (or of the app a customization package customizes), then map each of its inputs to a constant, one of the parameters above, or the current user."
       }
     }
   },

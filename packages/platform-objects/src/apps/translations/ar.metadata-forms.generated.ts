@@ -3390,7 +3390,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "الربط",
-        description: "الإجراء أو التدفق من هذه الحزمة الذي تشغّله الأداة (مطلوب). لا شيء يحلّ الربط بعد، لذا لا يعمل أي سجل أداة."
+        description: "الإجراء أو التدفق الذي تشغّله الأداة (مطلوب): واحد تعلنه هذه الحزمة، أو لأداة في حزمة تخصيص تطبيق، واحد يعلنه ذلك التطبيق."
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "المعلمات",
-        helpText: "معلمات الإدخال — عرّف خصائص مثل: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "ما يقدّمه النموذج عند استدعاء الأداة: صف لكل معلمة، مع نوعها ووصفها وما إذا كانت مطلوبة"
       },
       outputSchema: {
         label: "مخطط المخرجات",
@@ -3420,7 +3420,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "الربط",
-        helpText: "إجراء: {type: \"action\", objectName: \"...\", name: \"...\"} (احذف objectName للإجراء على المستوى الأعلى). تدفق: {type: \"flow\", name: \"...\"}. يربط input الاختياري مدخلًا للهدف بقيمة ثابتة أو {param: \"...\"} أو {context: \"current_user\"}."
+        helpText: "اختر إجراءً (تابعًا لكائن أو على المستوى الأعلى) أو تدفقًا من هذه الحزمة (أو من التطبيق الذي تخصّصه حزمة تخصيص)، ثم اربط كل مدخل من مدخلاته بقيمة ثابتة أو بإحدى المعلمات أعلاه أو بالمستخدم الحالي."
       }
     }
   },

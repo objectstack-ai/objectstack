@@ -3390,7 +3390,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Liaison",
-        description: "L’action ou le flux de ce package que l’outil exécute (obligatoire). Rien ne résout encore une liaison, donc aucun enregistrement d’outil ne s’exécute."
+        description: "L’action ou le flux que l’outil exécute (obligatoire) : un élément déclaré par ce package ou, pour un outil d’un package de personnalisation d’application, par cette application."
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Paramètres",
-        helpText: "Paramètres d’entrée — définissez des propriétés comme : {name: {type: \"string\", description: \"...\"}}"
+        helpText: "Ce que le modèle fournit lorsqu’il appelle l’outil : une ligne par paramètre, avec son type, sa description et s’il est obligatoire"
       },
       outputSchema: {
         label: "Schéma de sortie",
@@ -3420,7 +3420,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Liaison",
-        helpText: "Une action : {type: \"action\", objectName: \"...\", name: \"...\"} (omettez objectName pour une action de premier niveau). Un flux : {type: \"flow\", name: \"...\"}. L’input facultatif associe une entrée de la cible à une constante, {param: \"...\"} ou {context: \"current_user\"}."
+        helpText: "Choisissez une action (liée à un objet ou de premier niveau) ou un flux de ce package (ou de l’application qu’un package de personnalisation personnalise), puis associez chacune de ses entrées à une constante, à l’un des paramètres ci-dessus ou à l’utilisateur actuel."
       }
     }
   },

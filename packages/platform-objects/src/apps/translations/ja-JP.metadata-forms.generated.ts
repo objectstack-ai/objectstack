@@ -3390,7 +3390,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "バインド",
-        description: "ツールが実行する、このパッケージのアクションまたはフロー（必須）。現時点ではバインドを解決する仕組みがないため、ツールレコードは実行されません。"
+        description: "ツールが実行するアクションまたはフロー（必須）。このパッケージが宣言するもの、またはアプリのカスタマイズパッケージ内のツールではそのアプリが宣言するものです。"
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       parameters: {
         label: "パラメーター",
-        helpText: "入力パラメーター — 次のようなプロパティを定義: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "モデルがツールを呼び出すときに渡す値です。パラメーターごとに 1 行で、型、説明、必須かどうかを指定します"
       },
       outputSchema: {
         label: "出力スキーマ",
@@ -3420,7 +3420,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "バインド",
-        helpText: "アクション: {type: \"action\", objectName: \"...\", name: \"...\"}（トップレベルのアクションでは objectName を省略）。フロー: {type: \"flow\", name: \"...\"}。任意の input は、対象の入力を定数、{param: \"...\"} または {context: \"current_user\"} に対応付けます。"
+        helpText: "このパッケージ（またはカスタマイズパッケージがカスタマイズするアプリ）のアクション（オブジェクト付きまたはトップレベル）かフローを選び、その各入力を定数、上のパラメーター、または現在のユーザーに対応付けます。"
       }
     }
   },
