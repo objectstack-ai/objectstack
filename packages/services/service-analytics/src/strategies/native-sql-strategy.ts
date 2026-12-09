@@ -37,7 +37,13 @@ import {
   numberComparandRefusalMessage,
 } from '@objectstack/spec/data';
 import { findCrossFieldComparand, findUninterpretableTemporalMember } from '../comparand-shape.js';
-import { assertReadScopeCannotVacate, compileScopedFilterToSql, findReadableIdsLeaf, fixedReadLeavesIn } from '../read-scope-sql.js';
+import {
+  assertReadScopeAdmittedByEngine,
+  assertReadScopeCannotVacate,
+  compileScopedFilterToSql,
+  findReadableIdsLeaf,
+  fixedReadLeavesIn,
+} from '../read-scope-sql.js';
 import { nonTextColumnResolver, textOperatorPolarity } from '../non-text-column.js';
 import { declaredValueShapeResolver, whereEmptyLeafSql } from '../empty-operator-sql.js';
 // [#20986] The one resolver of the object a relationship-path hop reads.
@@ -1857,6 +1863,13 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // #13571 messages (door-distinguishable logs), and the guard closes
     // exactly the shapes that compile-but-vacate.
     assertReadScopeCannotVacate(filter, objectName);
+    // [#19995, ruling C] …and the engine's own admission, as at every other
+    // engine-bound merge: the scope ALONE, asked of the host's judge with the
+    // context this statement's placeholders resolved against, refused in the
+    // withheld `READ_SCOPE_COMPILE_FAILED` / 500 before the statement runs.
+    // Last, so a scope the guards above refuse keeps their sentence. A host
+    // that cannot answer is not judged, and keeps the guards above.
+    assertReadScopeAdmittedByEngine(filter, objectName, ctx.context, ctx as DatasetScopedStrategyContext);
     if (!sql) return;
     let i = 0;
     const rendered = sql.replace(/\?/g, () => {
