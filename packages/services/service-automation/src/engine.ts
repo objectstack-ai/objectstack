@@ -8,9 +8,6 @@ import type {
 } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
 import type { FlowRegistration, FlowRegistrationRefusal, RecordUpdateStart } from '@objectstack/spec/api';
-import {
-    screenDeclaresInputContract,
-} from './screen-input-contract.js';
 import type { IPubSub, Logger } from '@objectstack/spec/contracts';
 import type { FlowUnboundCause } from '@objectstack/spec/contracts';
 import { type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
@@ -32,12 +29,6 @@ import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 // provider factory's text), so it renders it as structured `meta` rather than
 // interpolating it into the log message. See ./thrown-cause-diagnostics.ts.
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
-// [#22450] The one bundle-locale negotiation rule (`resolveLocaleAmong`'s five
-// steps: exact → case-insensitive → platform locale table language, so `zh-TW`
-// reaches `zh-Hant` → base language → variant expansion), asked about the
-// locales the i18n service
-// holds — the same question objectql's `negotiatedMessageLocale` asks it.
-import { type FlowTerminalMessageKey } from '@objectstack/spec/system';
 // [#25222] The registration-time checks' bodies, and the declarations only
 // they read. Each `AutomationEngine` method of the same name calls its body.
 import {
@@ -51,68 +42,17 @@ import {
     type RegistrationCheckRefusal,
     type UndeclaredConfigKey,
 } from './flow-registration-checks.js';
-// [#25222] The DAG traversal's bodies: run variables, and condition and value
-// evaluation. Each `AutomationEngine` method of the same name calls its body.
-// [#38905 item 4] Edge traversal, regions and run attempts are the run
-// module's (./engine-run.ts), which calls their bodies itself.
-import {
-    celScope,
-    valueEnvelopeRefusals,
-    evaluateValueEnvelope,
-    evaluateCondition,
-    seedDeclaredVariables,
-    seedRunVariables,
-    type ValueEnvelopeRefusal,
-} from './dag-traversal.js';
-// [#35928] The record-update preview's body.
-// [#25222] The run history's bodies: reading suspended runs back. Each
-// `AutomationEngine` method of the same name calls its body. [#38905 item 4]
-// Recording a run's log entry, finishing a refused run and reading runs back
-// are the run module's (./engine-run.ts).
-import {
-    listSuspendedRuns,
-    readSuspendedRuns,
-} from './run-history.js';
-// [#25222] The run context and resume bodies: resolving a run's context,
-// grants and declared lookups; persisting, loading, gating and resuming a
-// suspended run, and forgetting or evicting one; failing one, along with its
-// ancestors; and taking a subflow child's parent strand. Each
-// `AutomationEngine` method of the same name calls its body. [#38905 item 4]
-// Cancelling a run and crediting a child run are the run module's.
-import {
-    resolveRunContext,
-    seedRunGrants,
-    resolveDecisionSegmentContext,
-    expandDeclaredLookups,
-    resume,
-    refuseGatedResume,
-    refuseUndeclaredSuspension,
-    loadSuspendedRun,
-    loadSuspendedRunStrict,
-    resumeInternal,
-    failSuspendedRun,
-    resolveResumeTarget,
-    cloneVariablesAtPause,
-    failAncestors,
-    persistSuspendedRun,
-    forgetSuspendedRun,
-    evictConsumedSuspension,
-    takeSubflowParentStrand,
-    type GatedResumeContinuation,
-} from './run-resume.js';
-// [#25222] The body of announcing a degraded advance claim; the
-// `AutomationEngine` method of the same name calls it. [#38905 item 4] Minting
-// a run id is the run module's.
-import {
-    warnAdvanceClaimDegraded,
-} from './dispatch-claims.js';
+// [#38905 item 6] Run variables, condition and value evaluation and the run
+// context bodies are the evaluation module's (./engine-evaluation.ts), which
+// calls their bodies itself. [#38905 item 4] Edge traversal, regions and run
+// attempts are the run module's (./engine-run.ts); [#38905 item 5] the
+// suspension bodies are the suspension module's.
 // [#25222] The flow definitions' bodies: canonicalising, unregistering,
 // withdrawing, refusing, toggling and rolling back a flow, hydrating the
 // durable toggles, reporting a flow's runtime states and trigger bindings, and
 // the function, connector and credential surfaces a flow reads. Each
 // `AutomationEngine` method of the same name calls its body.
 import {
-    resolveFunction,
     canonicalizeStoredFlow,
     canonicalizeFlow,
     unregisterFlow,
@@ -134,7 +74,6 @@ import {
 import {
     subflowTargets,
     packagedSubflowCallers,
-    parkedRunsOf,
     refuseUnderReachingCallers,
     disabledPackagedSubflows,
     ledgerDisabledChainReaches,
@@ -151,33 +90,16 @@ import type { PackageScopedRefusal, PackageScopedResolution } from '@objectstack
 import { FlowActivationProjection } from './flow-activation-projection.js';
 // [ADR-0150 D4, #31696] The engine holds flows by `(package, name)` slot.
 import { FlowSlotTable, isSlotKeySpelling, unfiledFlowKey, type FlowKeyMove, type FlowSlot } from './flow-slots.js';
-import { readRecordRun, readRootRun, type RecordRun, type RootRun } from './root-run.js';
+import type { RecordRun, RootRun } from './root-run.js';
 import type { ConnectorInstanceOptions } from './plugin-extension-api.js';
 import { regionSuspendingCall } from './subflow-region-guard.js';
-import { ResumeGate, watchLateBranches, type PendingAncestorFailure } from './late-branch-watch.js';
 import { subflowRetriedCallout } from './subflow-retry-guard.js';
-// [#25222] The consumed-suspension restore's bodies: journaling a consumed
-// suspension, resolving its witnesses, and restoring, peeking at or inspecting
-// one. Each `AutomationEngine` method of the same name calls its body.
-import {
-    rowSupersedesJournal,
-    resolveConsumedSuspensionWitnesses,
-    restoreConsumedSuspension,
-    resolveRestoreChain,
-    peekConsumedSuspension,
-    inspectConsumedSuspension,
-    journalConsumedSuspension,
-    restoreOneConsumedSuspension,
-} from './consumed-suspension-restore.js';
 // [#25222] The DAG traversal's node-level helpers: a failed node's error
 // variable, and rendering refusal messages and flow text slots. Each
 // `AutomationEngine` method of the same name calls its body.
 import {
     setNodeError,
     renderRefusalMessage,
-    renderFlowTerminalMessage,
-    renderFlowTextSlot,
-    translatedFlowTemplate,
 } from './node-text-rendering.js';
 
 // [#38667] The top-level declarations that moved whole to the `engine-*.ts` leaf
@@ -185,8 +107,6 @@ import {
 // before, re-exported by name so every importer of `./engine.js` reads what it read.
 import type {
     NodeExecutor,
-    SuspensionReleaseReason,
-    NodeExecutionResult,
 } from './engine-node-contract.js';
 export {
     DEFAULT_BRANCH_LABEL,
@@ -227,7 +147,6 @@ export {
     type FlowRecordExpander,
 } from './engine-extension-contracts.js';
 import {
-    MAX_CONSUMED_SUSPENSIONS,
     type UnknownNodeTypeAuditEntry,
     type AutomationEngineOptions,
     type StepLogEntry,
@@ -248,15 +167,11 @@ export {
     compactStepLogForHistory,
     type ExecutionLogEntry,
 } from './engine-run-log.js';
-import {
-    buildRunTrigger,
-} from './engine-run-trigger.js';
 export {
     buildRunTrigger,
     missedRunId,
 } from './engine-run-trigger.js';
 import {
-    type FlowSuspendSignal,
     type RefusalI18nService,
     type FlowTextSlotTranslation,
     type ChildRunRefusal,
@@ -276,13 +191,9 @@ export {
 import {
     type SuspendedRun,
     type RunRecord,
-    type ConsumedSuspensionDropNotice,
-    type ConsumedSuspension,
     type SubflowParentStrand,
-    type SuspensionRestoreRefusal,
     type SuspensionRestoreResult,
     type ConsumedSuspensionInspection,
-    type AdvanceClaim,
     type SuspendedRunStore,
 } from './engine-resume.js';
 export {
@@ -346,20 +257,22 @@ import {
 import { FlowSlotsFacet } from './engine-flow-slots-facet.js';
 import { RegistrationFacet } from './engine-registration-facet.js';
 import { EnablementFacet } from './engine-enablement-facet.js';
-import { ResumeFacet } from './engine-resume-facet.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
 import { ConnectorDoorsModule } from './engine-connector-doors.js';
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
-import { DispatchModule, slotKeyedRunStore } from './engine-dispatch.js';
+import { DispatchModule } from './engine-dispatch.js';
 // [#38905 item 3] The plugin extension registries own their state; the engine delegates to them.
 import { ExtensionsModule } from './engine-extensions.js';
 // [#38905 item 4] Running a flow and the run log own their state; the engine delegates to them.
 import { RunModule } from './engine-run.js';
+// [#38905 item 5] Suspensions and resume own their state; the engine delegates to them.
+import { SuspensionModule } from './engine-suspension.js';
+import { EngineCollaborators } from './engine-collaborators.js';
+import { FlowEvaluation } from './engine-evaluation.js';
 import {
     flowSlotsHost,
     registrationHost,
     enablementHost,
-    resumeHost,
 } from './engine-facet-hosts.js';
 export {
     CONVERSIONS_NOT_REPLAYED_AT_REHYDRATION,
@@ -624,8 +537,30 @@ export class AutomationEngine implements IAutomationService {
      * module the run members below delegate to.
      */
     private readonly run: RunModule;
-    /** [#22450] The lazy `i18n` service reader — see {@link setI18nServiceSource}. */
-    private i18nServiceSource?: () => RefusalI18nService | undefined;
+    /**
+     * [#38905 item 5] The runs parked at a node and the durable store behind
+     * them, the runs that store never accepted, the in-process resume and
+     * restore guards, the failed descendants waiting for an ancestor's pause,
+     * the consumed-suspension journal, the stranded subflow parents and the
+     * once-per-engine advance-claim warning: owned by the module the
+     * suspension and resume members below delegate to.
+     */
+    private readonly suspension: SuspensionModule;
+    /**
+     * [#38905 item 6] The engine's logger and the readers the host attaches
+     * late through the setters below (functions, object schemas, user grants,
+     * the record expander, the organization's currency and language, the
+     * `i18n` service): one holder, built here and handed by reference to
+     * every module that reads one.
+     */
+    private readonly collaborators: EngineCollaborators;
+    /**
+     * [#38905 item 6] Flow evaluation over {@link collaborators}: a run's
+     * context and variables, conditions and value envelopes, text slots and
+     * terminal messages, named functions, and the late-set readers' setters.
+     * The evaluation members below delegate to it.
+     */
+    private readonly evaluation: FlowEvaluation;
     /** Flows the persisted deployment `status` currently marks disabled
      *  (`obsolete`/`invalid`), tracked so a status flip back to active/draft
      *  re-enables on the next (re)register even if the flow had been turned off. */
@@ -732,121 +667,50 @@ export class AutomationEngine implements IAutomationService {
      * {@link withdrawFlow}.
      */
     private readonly subflowRetryDeclinedFlows = new Map<string, string>();
-    /** Bridge to the host function registry for `script`-node calls (#1870), if wired. */
-    private functionResolver: FlowFunctionResolver | null = null;
-    /** Bridge to the host object registry for schema-aware condition validation at
-     *  registration (#1928), if wired. Advisory-only — see {@link FlowObjectSchemaResolver}. */
-    private objectSchemaResolver: FlowObjectSchemaResolver | null = null;
-    /** Bridge to the host authz resolver so a `runAs:'user'` run enforces the
-     *  triggering user's real grants (#3356), if wired. See {@link FlowUserGrantsResolver}. */
-    private userGrantsResolver: FlowUserGrantsResolver | null = null;
-    /** Bridge to a host data read that expands declared lookup relations on the
-     *  run record (#3475), if wired. See {@link FlowRecordExpander}. */
-    private recordExpander: FlowRecordExpander | null = null;
-    /** Bridge to the host's localization read so a run carries its organization's
-     *  default currency, if wired. See {@link FlowTenantCurrencyResolver}. */
-    private tenantCurrencyResolver: FlowTenantCurrencyResolver | null = null;
-    /** The run organization's language for text a record write keeps, if wired. See {@link FlowOrganizationLocaleResolver}. */
-    private organizationLocaleResolver: FlowOrganizationLocaleResolver | null = null;
-    private logger: Logger;
-    /**
-     * Runs paused at a node, keyed by runId (ADR-0019). Process-local copy of
-     * the pause — mirrored to {@link store} when one is configured, so a pause
-     * survives a process restart. See {@link SuspendedRun}.
-     *
-     * [#13617] NOT a read-through cache sitting in front of the store. When a
-     * store is configured the STORE is the authority and this map answers only
-     * for the runs it never accepted ({@link cacheOnlySuspensions}). Reading
-     * this map first is what made a multi-replica approval flow re-create every
-     * level — the mechanism is in {@link loadSuspendedRunStrict}.
-     */
-    private suspendedRuns = new Map<string, SuspendedRun>();
-    /**
-     * [#13617] Runs whose durable save FAILED, so {@link store} holds no row
-     * for them and its "no such run" says nothing about them. These are the
-     * only runs {@link loadSuspendedRunStrict} will answer out of
-     * {@link suspendedRuns} while a store is configured — which is what keeps
-     * {@link persistSuspendedRun}'s documented degradation (a save failure
-     * costs cross-restart durability, not in-process resumability) working.
-     *
-     * Written by {@link persistSuspendedRun} — added when a save throws,
-     * cleared when one lands — and dropped alongside the cache entry by
-     * {@link forgetSuspendedRun}, the single choke point every consumption
-     * passes through, so it is bounded by the map it qualifies.
-     */
-    private cacheOnlySuspensions = new Set<string>();
-    /**
-     * Optional durable backing for {@link suspendedRuns}. When set, suspended
-     * runs are persisted on suspend and rehydrated on resume after a restart;
-     * when absent, behaviour is purely in-memory (the historical default).
-     */
-    private store?: SuspendedRunStore;
-    /**
-     * Run ids currently mid-resume — an in-process idempotency guard so a
-     * duplicate `resume(runId)` can't re-enter and double-run side effects.
-     * [#38876] A `Set` that can also be waited on: the late-branch watch
-     * (`late-branch-watch.ts`) takes this same gate, waiting its turn.
-     */
-    private resuming = new ResumeGate();
-    /**
-     * [#38876] Failed descendants handed to an ancestor whose own pause was
-     * not stored yet when the late-branch watch's ancestor walk read it; its
-     * store step takes the entry (`late-branch-watch.ts`).
-     */
-    private pendingAncestorFailures = new Map<string, PendingAncestorFailure>();
-    /**
-     * [#13909] Suspensions this process consumed on a resume that then failed
-     * downstream — the hot half of {@link restoreConsumedSuspension}, mirrored
-     * to the run's terminal history row when a {@link store} is configured
-     * (exactly the {@link suspendedRuns} + {@link store} pairing one field up).
-     *
-     * Bounded by {@link MAX_CONSUMED_SUSPENSIONS}, oldest first: each entry
-     * holds a whole suspension, and the durable copy is the record.
-     */
-    private consumedSuspensions = new Map<string, ConsumedSuspension>();
-    /**
-     * [#15556] The subflow PARENT strand a child's completion bubbled into,
-     * keyed by the CHILD run id — i.e. exactly the run id a caller resuming
-     * the child already holds. {@link bubbleToParent} writes an entry only on
-     * its `'stranded'` exit (never on the tolerated `RESUME_IN_PROGRESS` /
-     * `STORE_UNAVAILABLE` arms, which stay functional per #15556's ruling);
-     * {@link takeSubflowParentStrand} is the one reader, and it deletes on
-     * read so an entry nobody asks for does not accumulate forever.
-     *
-     * Bounded by {@link MAX_CONSUMED_SUSPENSIONS} for the same reason that
-     * bound exists one field up — a caller that never asks (a bare `resume()`
-     * with no subflow-aware consumer) must not leak memory across restarts of
-     * the same long-lived process.
-     */
-    private subflowParentStrands = new Map<string, SubflowParentStrand>();
-    /**
-     * [#13909] Run ids currently mid-RESTORE — the same synchronous in-process
-     * guard shape as {@link resuming}, so two operators racing the verb produce
-     * one restored pause and one refusal instead of two `restored: true`
-     * answers. Across processes the guarantee is carried by the paused row
-     * itself: a suspension is keyed by run id, so a second restore finds one
-     * live and refuses `RUN_SUSPENDED`.
-     */
-    private restoring = new Set<string>();
-    /**
-     * [#14333] Whether this engine has already said that its cross-replica
-     * advance guarantee is missing — the attached {@link SuspendedRunStore}
-     * has no {@link SuspendedRunStore.claimSuspension}, or answered
-     * `'unsupported'`. Once per instance: a silent fallback hides a
-     * permanently weakened guarantee, and repeating it per resume is log spam.
-     */
-    private advanceClaimDegradationWarned = false;
+    /** The engine's logger, off {@link collaborators}. */
+    private get logger(): Logger {
+        return this.collaborators.logger;
+    }
 
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
-        this.logger = logger;
-        this.store = store && this.slotKeyedRunStore(store);
+        this.collaborators = new EngineCollaborators(logger);
+        this.evaluation = new FlowEvaluation(
+            this.collaborators,
+            (...a) => this.flowCallerPackage(...a),
+            (...a) => this.flowSlotName(...a),
+        );
+        this.suspension = new SuspensionModule(
+            store,
+            this.collaborators,
+            () => this.flows,
+            () => this.flowSlots,
+            () => this.flowChecksums,
+            () => this.flowVersionHistory,
+            () => this.flowHistorySource,
+            (...a) => this.resumeInternal(...a),
+            (...a) => this.getRun(...a),
+            (...a) => this.cancelRun(...a),
+            (...a) => this.canonicalizeFlow(...a),
+            (...a) => this.flowChecksumOf(...a),
+            (...a) => this.flowKeyNow(...a),
+            (...a) => this.evaluateCondition(...a),
+            (...a) => this.evaluation.resolveDecisionSegmentContext(...a),
+            (...a) => this.evaluation.renderFlowTerminalMessage(...a),
+            (...a) => this.run.recordLog(...a),
+            (...a) => this.run.creditChildRun(...a),
+            (...a) => this.run.traverseNext(...a),
+            (...a) => this.run.finishRefusedRun(...a),
+            (...a) => this.extensions.resolveCanonicalDescriptor(...a),
+            (...a) => this.extensions.releaseSuspension(...a),
+            (...a) => this.extensions.settleUnresumableSuspension(...a),
+            (...a) => this.extensions.executeNode(...a),
+        );
         this.run = new RunModule(
             options,
-            () => this.logger,
+            this.collaborators,
             () => this.flows,
-            () => this.store,
-            () => this.consumedSuspensions,
-            () => this.userGrantsResolver,
+            () => this.suspension.readStore(),
+            () => this.suspension.readConsumedSuspensions(),
             (...a) => this.cancelRun(...a),
             (...a) => this.listRunsPage(...a),
             (...a) => this.resolveFlowKey(...a),
@@ -857,15 +721,15 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.describeDisabledFlow(...a),
             (...a) => this.flowChecksumOf(...a),
             (...a) => this.validateNodeInputSchemas(...a),
-            (...a) => this.resolveRunContext(...a),
-            (...a) => this.seedRunVariables(...a),
+            (...a) => this.evaluation.resolveRunContext(...a),
+            (...a) => this.evaluation.seedRunVariables(...a),
             (...a) => this.evaluateCondition(...a),
-            (...a) => this.renderFlowTerminalMessage(...a),
-            (...a) => this.persistSuspendedRun(...a),
-            (...a) => this.watchLateBranches(...a),
-            (...a) => this.resolveSuspensionChainForCancel(...a),
-            (...a) => this.loadSuspendedRunStrict(...a),
-            (...a) => this.forgetSuspendedRun(...a),
+            (...a) => this.evaluation.renderFlowTerminalMessage(...a),
+            (...a) => this.suspension.persistSuspendedRun(...a),
+            (...a) => this.suspension.watchLateBranches(...a),
+            (...a) => this.suspension.resolveSuspensionChainForCancel(...a),
+            (...a) => this.suspension.loadSuspendedRunStrict(...a),
+            (...a) => this.suspension.forgetSuspendedRun(...a),
             (...a) => this.dispatch.noteRunStarted(...a),
             (...a) => this.extensions.executeNode(...a),
             (...a) => this.extensions.warnIfNodeTypeVocabularyNeverSealed(...a),
@@ -878,26 +742,26 @@ export class AutomationEngine implements IAutomationService {
         );
         this.dispatch = new DispatchModule(
             options,
-            () => this.logger,
+            this.collaborators,
             () => this.flows,
-            () => this.store,
+            () => this.suspension.readStore(),
             () => this.run.readMaxLogSize(),
             (...a) => this.run.recordLog(...a),
         );
         this.extensions = new ExtensionsModule(
-            () => this.logger,
+            this.collaborators,
             () => this.flows,
             (...a) => this.isFlowEnabled(...a),
             (...a) => this.collectUndeclaredConfigKeys(...a),
-            (...a) => this.resolveSuspendedNodeType(...a),
-            (...a) => this.claimAdvance(...a),
-            (...a) => this.evictConsumedSuspension(...a),
-            (...a) => this.forgetSuspendedRun(...a),
+            (...a) => this.suspension.resolveSuspendedNodeType(...a),
+            (...a) => this.suspension.claimAdvance(...a),
+            (...a) => this.suspension.evictConsumedSuspension(...a),
+            (...a) => this.suspension.forgetSuspendedRun(...a),
             (...a) => this.run.recordLog(...a),
             (...a) => this.renderRefusalMessage(...a),
             (...a) => this.run.executeWithTimeout(...a),
             (...a) => this.setNodeError(...a),
-            (...a) => this.refuseUndeclaredSuspension(...a),
+            (...a) => this.suspension.refuseUndeclaredSuspension(...a),
             (...a) => this.run.traverseNext(...a),
             (...a) => this.connectorDoors.hookSecretResolver(...a),
             () => this.flowRefusals,
@@ -907,7 +771,6 @@ export class AutomationEngine implements IAutomationService {
             (name) => this.policyDisabledFlows.get(name),
             (name, reason) => this.policyDisabledFlows.set(name, reason),
             (name) => this.policyDisabledFlows.delete(name),
-            () => this.organizationLocaleResolver,
             (...a) => this.declineOntoDisabledSubflows(...a),
             (...a) => this.declineOntoSuspendingSubflowNotice(...a),
             (...a) => this.declineOntoRegionSuspendingCall(...a),
@@ -923,7 +786,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.settleFlowName(...a),
             (...a) => this.dispatch.readScheduledWorkPolicy(...a),
             (...a) => this.describeUnboundReason(...a),
-            (...a) => this.seedRunVariables(...a),
+            (...a) => this.evaluation.seedRunVariables(...a),
             (...a) => this.evaluateCondition(...a),
             (...a) => this.subflowTargets(...a),
             (...a) => this.resolveConnectorInstanceFor(...a),
@@ -938,16 +801,7 @@ export class AutomationEngine implements IAutomationService {
      * `init`, before services are wired).
      */
     setSuspendedRunStore(store: SuspendedRunStore): void {
-        this.store = this.slotKeyedRunStore(store);
-    }
-
-    /**
-     * [ADR-0150 D8 row R8, #31696] The attached store as the engine reads and
-     * writes it: records keyed by slot key here, by `(flow name, flow
-     * package)` in the store — see ./flow-slot-run-store.ts.
-     */
-    private slotKeyedRunStore(store: SuspendedRunStore): SuspendedRunStore {
-        return slotKeyedRunStore(store, () => this.flowSlots);
+        return this.suspension.setSuspendedRunStore(store);
     }
 
     /**
@@ -1080,258 +934,6 @@ export class AutomationEngine implements IAutomationService {
      */
     runStartedFor(context: AutomationContext): string | undefined {
         return this.dispatch.runStartedFor(context);
-    }
-
-    /**
-     * Persist a suspended run to the in-memory cache and (best-effort) the
-     * durable store. A store failure does not fail the run — the in-memory copy
-     * still allows in-process resume; only cross-restart durability is lost.
-     *
-     * Logged at ERROR, not warn: a durable pause that silently stayed
-     * in-memory is data-loss-in-waiting. #4420 was exactly this — a store
-     * pointed at a table that was never created, every save failing into a warn
-     * nobody read, and every in-flight approval zombified by the next restart.
-     */
-    private persistSuspendedRun(run: SuspendedRun): Promise<void> {
-        return ResumeFacet.persistSuspendedRun.call(resumeHost.of(this), run);
-    }
-
-    /**
-     * [#38876] Judge the branches still running beside a pause this run has
-     * just stored: when one of them later suspends too, or ends in a branch or
-     * region refusal, the parked run cannot carry it and is failed where it
-     * waited (claimed as a resume claims it, its ancestors failed, every
-     * child run the suspensions parked cancelled), and a failed descendant
-     * left for this run by an ancestor walk that could not read its pause yet
-     * fails it too. Armed by the three places that store a pause, after they
-     * stored it, and never awaited, so it neither delays the pause nor waits
-     * on a branch that never settles; it never rejects: a fault in it is said
-     * at `error`.
-     */
-    private watchLateBranches(runId: string, signal: FlowSuspendSignal): Promise<void> {
-        // The body lives in ./late-branch-watch.ts.
-        const host: ThisParameterType<typeof watchLateBranches> = {
-            resuming: this.resuming,
-            pendingAncestorFailures: this.pendingAncestorFailures,
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
-            claimAdvance: (...a) => this.claimAdvance(...a),
-            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
-            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            failSuspendedRun: (...a) => this.failSuspendedRun(...a),
-            consumedSuspensions: this.consumedSuspensions,
-            recordLog: (...a) => this.run.recordLog(...a),
-            resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
-            cancelRun: (...a) => this.cancelRun(...a),
-            logger: this.logger,
-        };
-        return watchLateBranches.call(host, runId, signal);
-    }
-
-    /**
-     * Drop a suspended run from the in-memory cache and (best-effort) the
-     * durable store. Called once the run is claimed for resume or reaches a
-     * terminal state.
-     *
-     * This is the ONE choke point through which every consumption of a
-     * suspension passes (resume, terminal failure, cancel), which is why it —
-     * and not any individual caller — notifies the paused node's executor that
-     * its pause is over ({@link NodeExecutor.onSuspensionReleased}, #5512). It
-     * therefore takes the whole {@link SuspendedRun}: the notification needs the
-     * node and the correlation the executor minted, not just the id.
-     *
-     * A durable-store `delete` failure does NOT fail the consumption — the run
-     * has already left the node — but it is reported at `error`, not `warn`
-     * (#4632/#6299): the cache entry is gone while the row survives, so the run
-     * reads as terminal now and as still-suspended after a restart. See the
-     * catch below for the full verdict.
-     */
-    private forgetSuspendedRun(
-        run: SuspendedRun,
-        reason: SuspensionReleaseReason,
-        /**
-         * [#14333] Set only by the resume path, and only when
-         * {@link claimAdvance} has ALREADY removed the durable row as its
-         * compare-and-set. The unconditional delete below would then be a
-         * second round-trip that can only re-delete what is gone — while the
-         * rest of this choke point (the cache entry, the cache-only
-         * qualifier, and the executor's release notification) is still owed
-         * exactly once. Nothing else may pass it: for every other consumption
-         * the durable row is still there and this method is what removes it.
-         */
-        durableRecordAlreadyConsumed = false,
-    ): Promise<void> {
-        // The body lives in ./run-resume.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof forgetSuspendedRun> = {
-            suspendedRuns: this.suspendedRuns,
-            cacheOnlySuspensions: this.cacheOnlySuspensions,
-            get store() { return readStore(); },
-            logger: this.logger,
-            releaseSuspension: (...a) => this.extensions.releaseSuspension(...a),
-        };
-        return forgetSuspendedRun.call(host, run, reason, durableRecordAlreadyConsumed);
-    }
-
-    /**
-     * [#15832] Drop a map entry for a run this process has a store-authoritative
-     * per-id "no row" answer for — a run parked HERE and consumed by another
-     * replica.
-     *
-     * ## Why this exists at all, and why not on the `'lost'` branch
-     *
-     * {@link forgetSuspendedRun} is the one eviction site, and it runs in
-     * whichever process CONSUMES the suspension. Put two replicas over one
-     * store and the parking process is routinely not that one: A parks a run
-     * and B resumes it, so A's entry is never removed by anything. The card
-     * that found this located the leak on `resumeInternal`'s `'lost'` branch,
-     * which returns before that choke point — but the NO-RACE shape leaks
-     * identically (A parks, only B ever resumes, A never attempts a claim and
-     * there is no `'lost'` at all), so an eviction hung on `'lost'` alone would
-     * leave the ordinary multi-replica deployment untouched.
-     *
-     * The retained snapshot is not only memory. Two readers hand it back:
-     * {@link listSuspendedRuns} — synchronous, cache-only, and the one listing
-     * on the `AutomationService` spec contract — and
-     * {@link listSuspendedRunsDurable}, which deliberately appends map entries
-     * the durable list lacks. After the other replica COMPLETES the run both
-     * report a phantom: a finished run listed as suspended, whose
-     * {@link getSuspendedScreen} answers `null`, so a consumer that lists and
-     * then opens gets an entry it cannot act on.
-     *
-     * ## What this does NOT do
-     *
-     * ⛔ It does not touch the cache-only listing's contract. The spec says
-     * `listSuspendedRuns()` lists "the currently suspended (paused) runs
-     * awaiting a resume"; this engine's own docblock adds only that it may
-     * OMIT runs (those parked in a previous process lifetime) because it reads
-     * the cache alone. Removing an entry therefore moves nothing: under-
-     * reporting is already inside that declared latitude, and over-reporting
-     * was never inside the promise. Nothing here makes either listing
-     * store-backed.
-     *
-     * ⛔ It does not notify the paused node's executor
-     * ({@link NodeExecutor.onSuspensionReleased}). That notification belongs to
-     * {@link forgetSuspendedRun} because it is the choke point every
-     * CONSUMPTION passes through, and an eviction is not a consumption — this
-     * process consumed nothing, the replica that did fired its own. Firing one
-     * here would tear down a pause twice, once per replica.
-     *
-     * ## The two guards, and why each is load-bearing
-     *
-     *  - **no store** — the map IS the authority (`loadSuspendedRunStrict`
-     *    returns from it directly), so there is no second reader to be wrong
-     *    about and nothing may be dropped.
-     *  - **{@link cacheOnlySuspensions}** — a run whose durable save failed was
-     *    never handed to the store, so the store's "no row" is SILENCE about it
-     *    rather than an answer (#13617). Evicting on that would convert
-     *    {@link persistSuspendedRun}'s documented degradation — a failed save
-     *    costs cross-restart durability, not in-process resumability — into a
-     *    run that vanishes from its own process.
-     *
-     * [#16129] Neither guard covers the MID-PARK WINDOW: `persistSuspendedRun`
-     * writes its map entry BEFORE it awaits the durable save, so an entry can be
-     * live here while the store legitimately has no row for it and the
-     * cache-only qualifier is not yet set. Evicting it is bounded -- the run
-     * stays resumable through the store-first strict load and only the
-     * cache-only listing under-reports -- and
-     * `suspended-run-mid-park-eviction-window.test.ts` pins that window.
-     *
-     * [#16151] The one COMPOUND case that escaped those bounds -- an eviction
-     * here, and then that same save FAILING, leaving the run with neither a
-     * durable row nor a map entry -- no longer does: `persistSuspendedRun`'s
-     * catch re-seats the entry alongside the cache-only marking, so guard 2
-     * above has something to guard again. The same pin file carries it, now at
-     * the intended outcome rather than at the measured loss.
-     *
-     * A store read that THROWS must never reach here: an outage means the
-     * run's existence is UNKNOWN, not "gone". Every caller below is on a path
-     * where the store answered.
-     */
-    private evictConsumedSuspension(runId: string): void {
-        // The body lives in ./run-resume.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof evictConsumedSuspension> = {
-            get store() { return readStore(); },
-            cacheOnlySuspensions: this.cacheOnlySuspensions,
-            suspendedRuns: this.suspendedRuns,
-        };
-        evictConsumedSuspension.call(host, runId);
-    }
-
-    /**
-     * [#14333] Claim the right to advance this run past the node it is parked
-     * at — the CROSS-REPLICA half of the resume idempotency guard.
-     *
-     * {@link resuming} is a per-PROCESS `Set`, which is a complete guard for
-     * exactly one deployment shape: a single process. Put two replicas behind
-     * a load balancer over one store and two decisions on one run arriving in
-     * the same instant each pass their OWN `resuming` check, both read the
-     * same fresh row through {@link loadSuspendedRunStrict}, both consume it,
-     * and both traverse forward — every downstream side effect runs twice.
-     * Measured on the two-engines-over-one-shared-store harness at 25/25
-     * raced runs before this claim existed.
-     *
-     * So the decision is taken where the shared state lives:
-     * {@link SuspendedRunStore.claimSuspension} removes the row only if it is
-     * still parked at the node this replica read, atomically, and the loser is
-     * TOLD. `resuming` stays as the cheap first gate — it is not replaced, and
-     * it still refuses a same-process duplicate without any store round-trip.
-     *
-     * Four cases never reach the store, and each is a deliberate `unguarded`:
-     *  - **no store** — nothing is shared, so there is no second replica to
-     *    race and `resuming` is already the whole guarantee. Not a
-     *    degradation: there is no cross-replica guarantee to weaken.
-     *  - **a run the store never accepted** ({@link cacheOnlySuspensions},
-     *    #13617) — the store holds no row for it, so a compare-and-set would
-     *    answer `lost` for a run that is legitimately resumable in this
-     *    process, converting {@link persistSuspendedRun}'s documented
-     *    degradation (a failed save costs cross-RESTART durability, not
-     *    in-process resumability) into an unresumable run.
-     *  - **a store without the member** — a third-party store predating it.
-     *  - **a store answering `'unsupported'`** — one that cannot express the
-     *    condition against its backing engine.
-     *
-     * The last two are announced once per engine rather than assumed silently,
-     * which is the whole difference between a degradation and a lie.
-     */
-    private claimAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
-        return ResumeFacet.claimAdvance.call(resumeHost.of(this), run);
-    }
-
-    /**
-     * [#14333] Say ONCE, per engine instance, that resume idempotency is
-     * in-process only.
-     *
-     * #4632 verdict: FUNCTIONAL — `warn`, not `error`. Nothing that claims to
-     * be persisted fails to land here; what is smaller than advertised is a
-     * GUARANTEE, and the next person to run two replicas finds out the way
-     * this line says they will. Byte-for-byte the call {@link claim}'s
-     * missing-ledger branch makes one screen up, and for the same reason: a
-     * silent fallback hides a permanently weakened guarantee, while an
-     * `error` here would train everyone to skim `error`.
-     */
-    private warnAdvanceClaimDegraded(cause: string): void {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readAdvanceClaimDegradationWarned = () => this.advanceClaimDegradationWarned;
-        const writeAdvanceClaimDegradationWarned = (v: AutomationEngine['advanceClaimDegradationWarned']) => { this.advanceClaimDegradationWarned = v; };
-        const host: ThisParameterType<typeof warnAdvanceClaimDegraded> = {
-            get advanceClaimDegradationWarned() { return readAdvanceClaimDegradationWarned(); },
-            set advanceClaimDegradationWarned(v) { writeAdvanceClaimDegradationWarned(v); },
-            logger: this.logger,
-        };
-        warnAdvanceClaimDegraded.call(host, cause);
-    }
-
-    /**
-     * The registry type of the node a run is paused at: what the suspension
-     * recorded at pause time, falling back to the live flow definition for rows
-     * persisted before `nodeType` existed. Recorded-first on purpose — a flow
-     * republished mid-pause must not re-type the node out from under a run
-     * (see {@link SuspendedRun.nodeType}).
-     */
-    private resolveSuspendedNodeType(run: SuspendedRun): string | undefined {
-        return ResumeFacet.resolveSuspendedNodeType.call(resumeHost.of(this), run);
     }
 
     // ── Plugin Extension API ──────────────────────────────
@@ -1549,7 +1151,7 @@ export class AutomationEngine implements IAutomationService {
      * invoke an authored function by name. Passing `null` detaches the bridge.
      */
     setFunctionResolver(resolver: FlowFunctionResolver | null): void {
-        this.functionResolver = resolver;
+        return this.evaluation.setFunctionResolver(resolver);
     }
 
     /**
@@ -1558,14 +1160,14 @@ export class AutomationEngine implements IAutomationService {
      * unknown-field refs, likely bare-field typos, and text/boolean fields
      * misused in arithmetic. Everything it adds on a condition is advisory
      * (logged, never thrown); on a flow value envelope it adds one refusal,
-     * the date-text family (#34451, {@link valueEnvelopeRefusals}), where the
+     * the date-text family (#34451, {@link FlowEvaluation.valueEnvelopeRefusals}), where the
      * run's `record` is the typed object's row (a record-triggered flow or a
      * sweep of that object, rebinding neither `record` nor `previous`). Passing
      * `null` detaches the bridge (registration reverts to syntax + bare-ref
      * validation only).
      */
     setObjectSchemaResolver(resolver: FlowObjectSchemaResolver | null): void {
-        this.objectSchemaResolver = resolver;
+        return this.evaluation.setObjectSchemaResolver(resolver);
     }
 
     /**
@@ -1579,7 +1181,7 @@ export class AutomationEngine implements IAutomationService {
      * reverts to whatever the trigger supplied).
      */
     setUserGrantsResolver(resolver: FlowUserGrantsResolver | null): void {
-        this.userGrantsResolver = resolver;
+        return this.evaluation.setUserGrantsResolver(resolver);
     }
 
     /**
@@ -1592,7 +1194,7 @@ export class AutomationEngine implements IAutomationService {
      * without one.
      */
     setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void {
-        this.tenantCurrencyResolver = resolver;
+        return this.evaluation.setTenantCurrencyResolver(resolver);
     }
 
     /**
@@ -1603,7 +1205,7 @@ export class AutomationEngine implements IAutomationService {
      * `null` detaches it: marked text is then written as authored.
      */
     setOrganizationLocaleResolver(resolver: FlowOrganizationLocaleResolver | null): void {
-        this.organizationLocaleResolver = resolver;
+        return this.evaluation.setOrganizationLocaleResolver(resolver);
     }
 
     /**
@@ -1627,7 +1229,7 @@ export class AutomationEngine implements IAutomationService {
      * traversal in templates then stays unresolved).
      */
     setRecordExpander(expander: FlowRecordExpander | null): void {
-        this.recordExpander = expander;
+        return this.evaluation.setRecordExpander(expander);
     }
 
     /**
@@ -1650,12 +1252,7 @@ export class AutomationEngine implements IAutomationService {
      * candidate named) — never one of the candidates.
      */
     resolveFunction(name: string, context?: AutomationContext): FlowFunctionRegistration | undefined {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const readFunctionResolver = () => this.functionResolver;
-        const host: ThisParameterType<typeof resolveFunction> = {
-            get functionResolver() { return readFunctionResolver(); },
-        };
-        return resolveFunction.call(host, name, this.flowCallerPackage(context));
+        return this.evaluation.resolveFunction(name, context);
     }
 
     /** Get all registered connector names. */
@@ -2435,7 +2032,7 @@ export class AutomationEngine implements IAutomationService {
      * executor reads it here, as it reads {@link flowKeyOfRun}. Engine-local.
      */
     rootRunOf(context: AutomationContext | undefined): RootRun | undefined {
-        return readRootRun(context);
+        return this.suspension.rootRunOf(context);
     }
 
     /**
@@ -2446,7 +2043,7 @@ export class AutomationEngine implements IAutomationService {
      * {@link rootRunOf} is. Engine-local.
      */
     recordRunOf(context: AutomationContext | undefined): RecordRun | undefined {
-        return readRecordRun(context);
+        return this.suspension.recordRunOf(context);
     }
 
     /**
@@ -2977,7 +2574,7 @@ export class AutomationEngine implements IAutomationService {
      * refusal renders its authored message.
      */
     setI18nServiceSource(source: (() => RefusalI18nService | undefined) | undefined): void {
-        this.i18nServiceSource = source;
+        return this.evaluation.setI18nServiceSource(source);
     }
 
     /**
@@ -3266,41 +2863,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [ADR-0126 §7.3] The runs each of `flowNames` holds PARKED — suspended
-     * and resumable — read from BOTH run stores: this process's hot cache and
-     * the durable {@link SuspendedRunStore}, including a run a previous
-     * process parked that this one has never loaded.
-     *
-     * The ONE answer the disable direction of the subflow guard takes, for its
-     * verdict and for its refusal text alike
-     * ({@link refuseUnderReachingCallers}), so the runs a refusal names
-     * are exactly the runs that made it refuse.
-     *
-     * Read through {@link readSuspendedRuns}, the same merge
-     * {@link listSuspendedRunsDurable} serves, with one difference: an
-     * enumeration that FAILS throws here instead of degrading to the cache.
-     * The listing is an operability read and says so in a warning; this
-     * answer decides a write, and "the store could not say" is not "no parked
-     * run" — read as one, it would let a disable land under a run a previous
-     * process parked, the exact mid-run failure §7.3 refuses.
-     *
-     * [#20725] And it asks for THESE flows' runs, every one of them, rather
-     * than reading the deployment-wide listing: that listing is one capped page
-     * of paused rows, and a guard deciding on a caller's absence from it would
-     * accept a disable whenever the caller's run fell past the page.
-     *
-     * A run that has ENDED — completed, failed, refused, cancelled — is not in
-     * either store, so it never counts.
-     */
-    private parkedRunsOf(flowNames: ReadonlySet<string>): Promise<Map<string, string[]>> {
-        // The body lives in ./subflow-guards.ts (#25222).
-        const host: ThisParameterType<typeof parkedRunsOf> = {
-            readSuspendedRuns: (...a) => this.readSuspendedRuns(...a),
-        };
-        return parkedRunsOf.call(host, flowNames);
-    }
-
-    /**
      * [ADR-0126 §7.3, the disable direction] Refuse switching `name` off while
      * a packaged flow can still REACH it as a subflow, naming each such caller
      * and the step that lets the disable complete.
@@ -3313,13 +2875,13 @@ export class AutomationEngine implements IAutomationService {
      * subflow node. So a packaged caller guards when:
      *  - it is ENABLED ({@link isFlowEnabled}) — the step is to disable it; or
      *  - it is disabled, by the ledger or by its definition's `status` alike,
-     *    and holds a parked run ({@link parkedRunsOf}) — the step is to cancel
+     *    and holds a parked run (`SuspensionModule#parkedRunsOf`) — the step is to cancel
      *    each named run through the operator cancel door (ADR-0044) or to let
      *    it finish.
      * A disabled caller with no parked run cannot reach the node, and does not
      * guard.
      *
-     * `parked` is {@link parkedRunsOf} over the switched-off `callers`, read by
+     * `parked` is `SuspensionModule#parkedRunsOf` over the switched-off `callers`, read by
      * {@link toggleFlow} only when there is one to judge — so a flow whose
      * callers are all armed never touches the run stores, and awaits nothing
      * it did not await before.
@@ -3328,7 +2890,7 @@ export class AutomationEngine implements IAutomationService {
      *
      * `act: 'remove'` is {@link unregisterFlow} — the `DELETE /automation/:name`
      * door, synchronous by the `IAutomationService.unregisterFlow` contract, so
-     * it cannot await {@link parkedRunsOf} and passes no `parked`. It decides
+     * it cannot await `SuspensionModule#parkedRunsOf` and passes no `parked`. It decides
      * the same reachability without that read:
      *  - an ENABLED caller reaches `name` — the step is to disable it first,
      *    exactly as on the disable door;
@@ -3779,7 +3341,7 @@ export class AutomationEngine implements IAutomationService {
             refuseEnableOntoDisabledSubflow: (...a) => this.refuseEnableOntoDisabledSubflow(...a),
             packagedSubflowCallers: (...a) => this.packagedSubflowCallers(...a),
             isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            parkedRunsOf: (...a) => this.parkedRunsOf(...a),
+            parkedRunsOf: (...a) => this.suspension.parkedRunsOf(...a),
             refuseUnderReachingCallers: (...a) => this.refuseUnderReachingCallers(...a),
             get flowActivationStore() { return readFlowActivationStore(); },
             logger: this.logger,
@@ -3904,190 +3466,6 @@ export class AutomationEngine implements IAutomationService {
         return this.run.getRun(runId, options);
     }
 
-    /**
-     * Build the run's effective {@link AutomationContext} from `flow.runAs` — a
-     * COPY, never mutating the caller's context, so the elevation is scoped to
-     * this run and the caller's identity is restored when the run returns
-     * (ADR-0049 / #1888). The single construction point shared by `execute()` and
-     * `executeWithoutRetry()`.
-     *
-     * Also warns about the user-less case (#1888 follow-up, closed by #3760): a
-     * flow whose effective `runAs` is `'user'` but whose trigger resolved no user
-     * has no identity to scope to, so its data nodes used to run UNSCOPED (the
-     * data security middleware skipped a context with no identity; since
-     * ADR-0096 D5 it refuses one). Those data ops are now
-     * REFUSED at `resolveRunDataContext`; the warning here fires at run SETUP,
-     * before any node executes, so the refusal is diagnosable rather than a
-     * surprise mid-flow. Authors declare `runAs:'system'` to make the elevation
-     * explicit (the build-time lint `flow-runas-unscoped` rejects the
-     * statically-decidable shapes earlier — but NOT the record-change shape, which
-     * is only knowable at run time).
-     *
-     * Also seeds {@link AutomationContext.currency} — the organization's
-     * default currency — through {@link setTenantCurrencyResolver} when the
-     * context carries none, so a text slot's `{{ amount | currency }}` hole
-     * with no argument formats in it; with none it stays unset and such a hole
-     * refuses by name.
-     */
-    private resolveRunContext(flow: FlowParsed, context?: AutomationContext, runId?: string): Promise<AutomationContext> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof resolveRunContext> = {
-            seedRunGrants: (...a) => this.seedRunGrants(...a),
-            logger: this.logger,
-            expandDeclaredLookups: (...a) => this.expandDeclaredLookups(...a),
-            tenantCurrencyResolver: this.tenantCurrencyResolver,
-        };
-        return resolveRunContext.call(host, flow, context, runId);
-    }
-
-    /**
-     * Seed a `runAs:'user'` run context's authorization facts — `positions`,
-     * `permissions` with the posture rung derived from them, the peer list
-     * `org_user_ids` and the user's `email` — for its `userId`, through the wired
-     * grants resolver: the one resolver the request path seeds a request's envelope
-     * through (`resolveUserAuthzGrants`, bridged by the automation plugin). Mutates
-     * `runContext`; a fact it already carries is kept verbatim, so only the missing
-     * ones are resolved (see the setup comment in {@link resolveRunContext} for why
-     * carried positions and permissions are never re-broadened).
-     *
-     * Two callers, one resolution: run setup for the TRIGGER user
-     * ({@link resolveRunContext}), and the decision switch for the DECIDER
-     * ({@link resolveDecisionSegmentContext}), which hands this a context whose
-     * trigger-user facts it has already removed — so the decider's segment carries
-     * the decider's own positions, permission sets, peers and email, resolved exactly
-     * as the decider's own request resolves them, and never a copy of anybody else's.
-     *
-     * A `runAs:'system'` run, a user-less run, a context carrying every fact, and an
-     * engine with no resolver wired resolve nothing. A `runAs:'system'` run
-     * therefore keeps the `principalKind` its launch door forwarded: no resolution
-     * here would re-seed it (ADR-0151 Non-goals). [ADR-0090 D10] A run carrying
-     * `onBehalfOf` is the agent principal on the ceiling its launch door forwarded
-     * as `permissions`: it is never resolved from the person's grants, and a
-     * delegated run whose door forwarded no ceiling runs on an empty one.
-     */
-    private seedRunGrants(
-        flowName: string,
-        runContext: AutomationContext,
-        whose: 'triggering' | 'deciding',
-    ): Promise<void> {
-        // The body lives in ./run-resume.ts (#25222).
-        const readUserGrantsResolver = () => this.userGrantsResolver;
-        const host: ThisParameterType<typeof seedRunGrants> = {
-            get userGrantsResolver() { return readUserGrantsResolver(); },
-            logger: this.logger,
-        };
-        return seedRunGrants.call(host, flowName, runContext, whose);
-    }
-
-    /**
-     * The context the nodes after a resumed pause run with (ruling A on
-     * `FlowSchema.runAs`: 「the human whose act is running this segment: the
-     * trigger user until a human decision, the decider after it」).
-     *
-     * When the signal names the decider of an approval
-     * ({@link ResumeSignal.resumedBy}) AND carries the owning service's
-     * {@link RESUME_AUTHORITY_SERVICE} marker, a `runAs:'user'` run continues
-     * as that decider — identity and permissions together. The answer is a
-     * COPY of the persisted context with the trigger user's authorization facts
-     * REMOVED, `userId` set to the decider, and the decider's own positions,
-     * permission sets, peers and email resolved by {@link seedRunGrants}, the
-     * trigger setup's own resolver. Nothing of the trigger user's survives into the
-     * segment: copying the decision request's envelope by hand, or keeping the
-     * submitter's grants under the decider's name, would be two identities in
-     * one context — the reading ruling A rejected.
-     *
-     * The trigger is not forgotten: {@link SeededRunContext.triggerUserId}
-     * records who started the run (`null` when its trigger resolved no user),
-     * set on the first switch and kept by every later one, so the run's
-     * history still names its trigger ({@link buildRunTrigger}). The switched
-     * context is what a later pause in the same run persists, so a second
-     * decision, a cold resume or a repair replay continues from the decider's
-     * segment and never falls back to the submitter.
-     *
-     * A `runAs:'system'` run moves its ATTRIBUTION user and nothing else (ruling
-     * 6267719791 Q1 A: 「`'system'` flows keep system privileges; after the
-     * decision their attribution user is the decider」). Its nodes after the
-     * decision run as `{ isSystem: true, userId: DECIDER }` — the shape the
-     * approvals verdict mirror already writes with — so `updated_by`, the audit
-     * row and `ctx.user` in the hooks those writes fire name the decider, while
-     * elevation is untouched and no grant is resolved for the run. Its data
-     * context carries no positions or permission sets
-     * ({@link resolveRunDataContext}'s system arm), so a `runAs:'user'` hook a
-     * post-decision write fires resolves the decider's own grants. The
-     * trigger user's positions, permission sets, peers and email are removed
-     * here too, so `current_user` in the segment is the decider and never the
-     * decider's id over the submitter's grants.
-     *
-     * Unchanged:
-     *  - a signal with no decider — an SLA auto-decision, a screen, a wait
-     *    timer, every engine-built continuation (a subflow parent's own nodes
-     *    included: the parent declares no decision node of its own);
-     *  - a decider the signal names WITHOUT the service marker: only the
-     *    service that authenticated and recorded the decision may name its
-     *    decider, and an HTTP body cannot carry the symbol;
-     *  - a decider who is already the run's acting user, but for the
-     *    impersonation stamp below.
-     *
-     * Whoever decides, the decider's segment carries exactly the decision's
-     * own {@link ResumeSignal.impersonatedBy} as its
-     * {@link AutomationContext.impersonatedBy} — the administrator who decided
-     * while impersonating the decider, as the owning service read it off the
-     * decision request's session — and none when the decider acted in their
-     * own name. The stamp of the write that started the run never survives
-     * into a human decider's segment. Attribution only, like the stamp it
-     * replaces.
-     *
-     * On a resolution failure the decider's segment carries no positions or
-     * permission sets, so its data operations fall back to the baseline member
-     * set — narrower, never the trigger user's grants (see the warning in
-     * {@link seedRunGrants}).
-     *
-     * A segment whose persisted context carries no
-     * {@link AutomationContext.currency} — a run parked before run setup
-     * seeded one — is seeded here the way {@link resolveRunContext} seeds a
-     * new run, on a copy: the persisted `run.context` is left as it parked.
-     */
-    private resolveDecisionSegmentContext(
-        run: SuspendedRun,
-        signal: ResumeSignal,
-    ): Promise<AutomationContext> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof resolveDecisionSegmentContext> = {
-            seedRunGrants: (...a) => this.seedRunGrants(...a),
-            tenantCurrencyResolver: this.tenantCurrencyResolver,
-        };
-        return resolveDecisionSegmentContext.call(host, run, signal);
-    }
-
-    /**
-     * Enrich `runContext.record` with opt-in single-hop lookup expansions the
-     * start node declares as `config.expand: string[]` (#3475). Re-reads just
-     * those relations through the injected {@link setRecordExpander} — which the
-     * host wires to a data-engine read scoped by {@link resolveRunDataContext},
-     * so the referenced object's RLS/FLS are enforced as the RUN's identity (the
-     * triggering user for `runAs:'user'`, elevated for `runAs:'system'`). Grafts
-     * ONLY the declared relation keys, and only when the re-read actually returned
-     * an object/array, so bare lookup ids and #1872 multi-lookup arrays on other
-     * relations — and the formula fields the trigger already hydrated — stay
-     * untouched. Never writes into `record`: a graft sets a NEW top-level
-     * record as `runContext.record` — the own enumerable properties of the one
-     * it replaces, then the grafted relations — so neither the caller's object
-     * nor the run context's copy of it ({@link resolveRunContext} takes it
-     * first, and the run's variables are seeded after) is changed, a record
-     * that is not a plain object included. Best-effort: any failure leaves
-     * `record` unexpanded (the template then renders the scalar id) —
-     * expansion must never break the flow it feeds.
-     */
-    private expandDeclaredLookups(flow: FlowParsed, runContext: AutomationContext): Promise<void> {
-        // The body lives in ./run-resume.ts (#25222).
-        const readRecordExpander = () => this.recordExpander;
-        const host: ThisParameterType<typeof expandDeclaredLookups> = {
-            get recordExpander() { return readRecordExpander(); },
-            logger: this.logger,
-        };
-        return expandDeclaredLookups.call(host, flow, runContext);
-    }
-
     execute(flowName: string, context?: AutomationContext): Promise<AutomationResult> {
         return this.run.execute(flowName, context);
     }
@@ -4123,7 +3501,7 @@ export class AutomationEngine implements IAutomationService {
      * which advances past the in-flight item — so a run whose item child is
      * still suspended answers a coded refusal naming that child's run id, and
      * nothing moves. Resuming the child is the door; the map continues when it
-     * completes. See {@link refuseGatedResume}.
+     * completes. See `SuspensionModule#refuseGatedResume`.
      *
      * **A cancelled item is recorded, never skipped (#27971).** When the item's
      * run was cancelled (`cancelRun`, which leaves the parent parked), resuming
@@ -4133,348 +3511,26 @@ export class AutomationEngine implements IAutomationService {
      * same code: the map has nothing true to record for it.
      */
     resume(runId: string, signal?: ResumeSignal): Promise<AutomationResult> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof resume> = {
-            refuseGatedResume: (...a) => this.refuseGatedResume(...a),
-            resumeInternal: (...a) => this.resumeInternal(...a),
-        };
-        return resume.call(host, runId, signal);
+        return this.suspension.resume(runId, signal);
     }
 
     /**
-     * The resume gate (#3801): decide whether `signal` may continue the run
-     * `runId` is parked on, returning a refusal result or `null` to allow.
-     *
-     * Keyed on the SUSPENDED NODE, not the caller or the route — an `approval`
-     * pause continues only through `ApprovalService` (which records the
-     * decision and enforces the slate), while a `screen` pause stays open to
-     * the flow-runner that owns it. The service-side resume proves itself with
-     * an in-process symbol the transport cannot mint from a JSON body.
-     *
-     * Resolves the EFFECTIVE suspension first: a run parked on a `subflow` or
-     * `map` node is really waiting on a CHILD run, so the gate follows that
-     * chain and judges the node the signal lands on (subflow) or would advance
-     * past (map) — see {@link LINKED_RUN_PREFIXES}. A run it cannot resolve at
-     * all (unknown run id, nothing suspended, no resolvable node type) is left to
-     * `resumeInternal`, which reports the machine-state error — the gate speaks
-     * to authorization, and to the one machine-state fact only its chain walk
-     * can see.
-     *
-     * **That fact is a skip (#27877).** When the chain passes a `map` link
-     * whose item child is still suspended, continuing the id the caller holds
-     * would re-run the map and advance it PAST that item without running it —
-     * the parent completes and the item's suspension is left behind, orphaned.
-     * Authority is judged first, so a service-owned item keeps its 403; an item
-     * open to this route is refused with a coded 409 naming the child run id to
-     * resume instead, before any state is touched. A `subflow` link is not a
-     * skip — the signal is delegated to the child — and is unchanged. A map
-     * whose item row is gone answers by that item's run history (#27971):
-     * `cancelled` hands {@link resume} a continuation that records the item's
-     * marker; anything else is refused with the same code.
-     *
-     * **An UNDECLARED node type is refused, not deferred** (#5561 step two). It
-     * used to be let through on the schema default's inherited `'any'`; a pause
-     * whose type never stated who may continue it is now closed until its author
-     * states it. The refusal says WHICH of the two reasons applies, because they
-     * ask opposite things of the reader: a declared `'service'` node is working
-     * exactly as designed and the caller must go through the owning service,
-     * while an undeclared one is a missing one-line declaration on a descriptor
-     * and the fix belongs to whoever registered it. Emitting the `'service'`
-     * wording for both would tell an author their node declares something it
-     * never declared — the failure mode this whole issue is about, restated as a
-     * log line.
+     * The continuation of a parked run, past the public door's gate: the
+     * body is `SuspensionModule#resumeInternal`, whose docblock is its
+     * contract. It stays a member of the engine because the suspension
+     * module's own continuations (the subflow delegation and up-bubble, the
+     * resume door) reach it back through the engine, so a patched instance
+     * member is still the one called.
      */
-    private refuseGatedResume(runId: string, signal?: ResumeSignal): Promise<AutomationResult | GatedResumeContinuation | null> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof refuseGatedResume> = {
-            resolveSuspensionChain: (...a) => this.resolveSuspensionChain(...a),
-            resolveSuspendedNodeType: (...a) => this.resolveSuspendedNodeType(...a),
-            resolveResumeAuthority: (...a) => this.resolveResumeAuthority(...a),
-            resolveDeclaredResumeAuthority: (...a) => this.resolveDeclaredResumeAuthority(...a),
-            getRun: (...a) => this.getRun(...a),
-            logger: this.logger,
-        };
-        return refuseGatedResume.call(host, runId, signal);
-    }
-
-    /**
-     * The authority a node type **declared**, following a deprecated ADR-0018
-     * alias to its canonical type — `undefined` when nothing declared one.
-     *
-     * An alias's descriptor is synthesized by {@link registerNodeAlias} and does
-     * NOT copy the canonical's capabilities, so reading it directly would hand
-     * anyone who authors the old type name an ungated pause — the gate is
-     * declared and not enforced, one rename away. Resolving live (rather than
-     * snapshotting at alias-registration time) also keeps it correct whichever
-     * order the two register in. No alias of a pausing type exists today; this
-     * keeps it from becoming a hole the day one does.
-     *
-     * Split out from {@link resolveResumeAuthority} because since #5561 step two
-     * the two facts differ: a type that declared `'service'` and a type that
-     * declared nothing are both refused, but for opposite reasons, and the
-     * refusal has to say which (one is working as designed, the other is a
-     * missing one-line declaration). One walk, so the alias hop can never be
-     * implemented twice and drift.
-     */
-    private resolveDeclaredResumeAuthority(nodeType: string): ActionDescriptor['resumeAuthority'] {
-        return ResumeFacet.resolveDeclaredResumeAuthority.call(resumeHost.of(this), nodeType);
-    }
-
-    /**
-     * Refuse a suspension the node type never declared it could produce — the
-     * runtime half of `supportsPause` (#6667, from #5703).
-     *
-     * Returns a guard refusal when the node type publishes a descriptor whose
-     * (alias-resolved) `supportsPause` is not `true` and its executor just
-     * returned `suspend: true`; `null` when there is nothing to refuse.
-     *
-     * ## Why refuse rather than pause-and-log
-     *
-     * Honouring the pause and logging `error` was the alternative, and it loses
-     * on consequence. A type that leaves `supportsPause` false is, in the same
-     * breath, a type `check:resume-authority-declared` does not gate and
-     * {@link ExtensionsModule.warnIfResumeAuthorityUndeclared} does not warn about — both key on
-     * `supportsPause: true` — so it almost certainly declares no
-     * `resumeAuthority` either, and since #5561 step two an undeclared authority
-     * resolves to `'service'`: the generic resume route REFUSES every pause it
-     * creates. Honouring the suspension therefore writes a durable continuation
-     * for a run that nothing can continue, and the `error` line is printed in the
-     * process that paused — hours or a restart before anyone tries to resume and
-     * gets a `PERMISSION_DENIED` that names `resumeAuthority`, not the
-     * `supportsPause` that actually caused it. That is Prime Directive #10
-     * exactly: advertising a capability (a resumable pause) the runtime does not
-     * deliver, discovered by someone who cannot connect it back.
-     *
-     * Refusing fails the run at the moment of the mistake, in the process that
-     * made it, with the failure handed to the run's own caller and NOTHING
-     * durable written — and the message names the one-line fix. It is the same
-     * direction #5561 chose for the neighbouring guess: the loud mistake is
-     * discoverable by the person who made it; the silent one is not.
-     *
-     * No log line is emitted here, deliberately. This is AGENTS.md's third legal
-     * answer under "Degradation log levels" — a failure handed to the CALLER is
-     * not a degradation, and the run's own `failed` history row already carries
-     * the message. A `logger.error` on top would fire once per execution of a
-     * mis-declared node, which is what makes `error` unreadable.
-     *
-     * ## What it does NOT judge
-     *
-     *  - **The inverse.** `supportsPause: true` on a type that never suspends is
-     *    not a mismatch: the declaration is a capability, not an obligation, and
-     *    `wait` legitimately returns without suspending when its condition is
-     *    already met.
-     *  - **Silence.** A node type that publishes NO descriptor declares nothing —
-     *    not even `false` — so there is no declaration for this gate to enforce,
-     *    and `NodeExecutor.descriptor` is optional by contract. Its pauses are
-     *    already fail-closed at the other end (#5561: an absent descriptor means
-     *    an absent `resumeAuthority`, so the generic route refuses them and says
-     *    so). Refusing here as well would delete that behaviour, which
-     *    `resume-authority-gate.test.ts`'s `bare_pause` case pins on purpose.
-     */
-    private refuseUndeclaredSuspension(nodeType: string): NodeExecutionResult | null {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof refuseUndeclaredSuspension> = {
-            resolveCanonicalDescriptor: (...a) => this.extensions.resolveCanonicalDescriptor(...a),
-        };
-        return refuseUndeclaredSuspension.call(host, nodeType);
-    }
-
-    /**
-     * The `resumeAuthority` in force for a node type: what it declared, or
-     * {@link RESUME_AUTHORITY_WHEN_UNDECLARED} when it declared nothing.
-     *
-     * **The fallback is the whole of #5561 step two.** With no schema default on
-     * `resumeAuthority` (step one), an undeclared descriptor arrives with the key
-     * absent and this is the ONE place that resolves it — so this single
-     * expression is where "a pause nobody claimed" is either open to the world or
-     * closed to everyone. It used to resolve `'any'`, inherited from the schema
-     * default step one removed; it now resolves `'service'`, and a pause whose
-     * node type never stated who may continue it is refused on the generic route
-     * until its author says otherwise.
-     *
-     * That is the direction #3823 was decided in: ADR-0044 pointed a revise edge
-     * at a generic `wait`, `wait` is legitimately `'any'`, and the pause standing
-     * in a service-owned position inherited a fail-open value nobody chose. The
-     * cost of guessing wrong is asymmetric — guessing `'any'` walks past a
-     * decision nothing recorded, guessing `'service'` returns a refusal that names
-     * the one-line fix — so the guess is made in the direction that is loud
-     * instead of the direction that is silent.
-     */
-    private resolveResumeAuthority(nodeType: string): NonNullable<ActionDescriptor['resumeAuthority']> {
-        return this.resolveDeclaredResumeAuthority(nodeType) ?? AutomationEngine.RESUME_AUTHORITY_WHEN_UNDECLARED;
-    }
-
-    /**
-     * What an UNDECLARED `resumeAuthority` resolves to (#5561 step two).
-     *
-     * The single source of truth for the fail-closed default — the registration
-     * warning, the refusal message and {@link resolveResumeAuthority} all speak
-     * about the same constant rather than three copies of a string literal.
-     * `ActionDescriptorSchema.resumeAuthority` deliberately carries no Zod
-     * `.default()` (that is what makes an omission observable at all), so this is
-     * the default in every sense that matters at run time.
-     */
-    private static readonly RESUME_AUTHORITY_WHEN_UNDECLARED = 'service' as const;
-
-    /** Depth bound for the subflow chain walk — a corrupt correlation cycle
-     *  must not spin the gate. Far above any real nesting. */
-    private static readonly MAX_SUSPENSION_CHAIN_DEPTH = 32;
-
-    /**
-     * Linked-run correlation prefixes the gate walks (#3853). Both park a
-     * parent on a child run, so in both the pending work — and therefore the
-     * authority that governs continuing it — belongs to the CHILD, even though
-     * `resumeInternal` handles the two oppositely:
-     *
-     *  - `subflow:` — the signal is DELEGATED down to the child, so the child's
-     *    node is literally where it lands.
-     *  - `map:` — the signal is not delegated; the `map` node RE-RUNS, and since
-     *    `$mapState.started` was advanced past the in-flight item before the
-     *    suspend, continuing here would advance the map *past* the item whose
-     *    child is still parked. Judging the parent's own `map` node (always
-     *    `resumeAuthority: 'any'`) let a raw resume skip a pending approval in a
-     *    batch-approval flow — the gate has to read the item, not the loop. And
-     *    since #27877 the gate does not let that advance happen at all: a
-     *    resume that reaches a `map:` link whose child is still suspended is
-     *    refused with a code naming the child run id, whatever the item's
-     *    authority — so no parent completes past an item that never ran, and no
-     *    item suspension is left orphaned. The engine's own up-bubble from the
-     *    completed child goes through `resumeInternal` and is not gated.
-     */
-    private static readonly LINKED_RUN_PREFIXES = ['subflow:', 'map:'] as const;
-
-    /**
-     * Follow the linked-run chain from `runId` to the suspension whose node
-     * actually governs a resume — see {@link LINKED_RUN_PREFIXES}. Returns every
-     * suspension the walk loaded, the caller's own first: the LAST one, not the
-     * id the caller holds, is what a resume really continues (or skips past),
-     * and each `map:` link with a successor is an item still parked under it
-     * (#27877). Empty when nothing is suspended under that id; stops at the
-     * last resolvable link when a child row is gone (that run is where
-     * `resumeInternal` will continue). The caller's own id is seen before the
-     * walk starts, so a corrupt correlation cycle back to it ends the chain
-     * there instead of listing the caller's run again as its own child.
-     */
-    private resolveSuspensionChain(runId: string): Promise<SuspendedRun[]> {
-        return this.walkSuspensionChain(runId, (id) => this.loadSuspendedRun(id));
-    }
-
-    /**
-     * [#29333] {@link resolveSuspensionChain} for a caller that is about to
-     * CANCEL the chain, read through the STRICT loader
-     * ({@link loadSuspendedRunStrict}, the read {@link cancelRun} itself takes).
-     *
-     * The degrading walk answers a link it cannot read as "nothing suspended
-     * there" and stops, which is right for the incidental readers (the resume
-     * gate) and wrong for a cancel: the runs below that link are left parked
-     * and nothing at `error` says so. This walk stops at the same place but
-     * says WHY: `unreadable` names the link whose read threw, with the cause,
-     * so the caller can still cancel what it read and record the rest. A link
-     * that is simply not found ends the chain as it does in the degrading walk.
-     *
-     * Same walk, same bounds: only the loader differs.
-     */
-    private resolveSuspensionChainForCancel(
+    private resumeInternal(
         runId: string,
-    ): Promise<{ chain: SuspendedRun[]; unreadable?: { runId: string; cause: unknown } }> {
-        return ResumeFacet.resolveSuspensionChainForCancel.call(resumeHost.of(this), runId);
-    }
-
-    /** The one chain walk behind {@link resolveSuspensionChain} and
-     *  {@link resolveSuspensionChainForCancel}; `load` answers `null` to stop. */
-    private async walkSuspensionChain(
-        runId: string,
-        load: (runId: string) => Promise<SuspendedRun | null>,
-    ): Promise<SuspendedRun[]> {
-        const seen = new Set<string>([runId]);
-        const chain: SuspendedRun[] = [];
-        let run = await load(runId);
-        for (let depth = 0; run && depth < AutomationEngine.MAX_SUSPENSION_CHAIN_DEPTH; depth++) {
-            chain.push(run);
-            const correlation = run.correlation;
-            const prefix = typeof correlation === 'string'
-                ? AutomationEngine.LINKED_RUN_PREFIXES.find(p => correlation.startsWith(p))
-                : undefined;
-            if (!prefix) return chain;
-            const childRunId = correlation!.slice(prefix.length);
-            if (!childRunId || seen.has(childRunId)) return chain;
-            seen.add(childRunId);
-            run = await load(childRunId);
-        }
-        // The depth bound stopped the walk on a run it loaded but never read.
-        if (run) chain.push(run);
-        return chain;
-    }
-
-    /** Read a suspended run from the hot cache, falling back to the durable
-     *  store. Read-only — never consumes the suspension.
-     *
-     *  Degrading form: a store read failure becomes `null`, i.e. "no such run".
-     *  Correct for the incidental readers (a gate lookup, a screen fetch) that
-     *  only need a best-effort answer. NOT correct for {@link resumeInternal},
-     *  which must tell a dead run from an unreachable store — it uses
-     *  {@link loadSuspendedRunStrict}. */
-    private loadSuspendedRun(runId: string): Promise<SuspendedRun | null> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof loadSuspendedRun> = {
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            logger: this.logger,
-        };
-        return loadSuspendedRun.call(host, runId);
-    }
-
-    /** {@link loadSuspendedRun} without the degradation: a store read failure
-     *  THROWS instead of reading as "no such run".
-     *
-     *  [#13617] STORE-AUTHORITATIVE. When a {@link SuspendedRunStore} is
-     *  configured, the store answers and {@link suspendedRuns} answers only for
-     *  a run the store never accepted ({@link cacheOnlySuspensions}). It used
-     *  to be the other way round — this process's map first, the store only on
-     *  a miss — which is a correct read for exactly one deployment shape: a
-     *  single process. Put several replicas behind a load balancer over one
-     *  database and that map is a per-replica snapshot of the node a run was
-     *  parked at THE LAST TIME THIS REPLICA TOUCHED IT, and nothing invalidates
-     *  it, because there is no invalidation channel to it at all.
-     *
-     *  The measured shape, a multi-level approval flow: replica A parks the run
-     *  at `lv1` and keeps it in its map. The `lv1` decision round-robins to
-     *  replica B, which advances the run to `lv2` in the store and in B's map;
-     *  A's map still says `lv1`. The `lv2` decision lands back on A, which read
-     *  its own map, resumed from `lv1`, and traversed to `lv2` a SECOND time —
-     *  the same level re-created as a fresh pending request tens of
-     *  milliseconds after the first one completed, so one approver approves
-     *  every level twice. Land the same one-beat-stale read on the FINAL level
-     *  and the run rolls back to the previous one instead of terminating. A
-     *  single replica shows zero duplicates because there is one map and it is
-     *  never behind.
-     *
-     *  Both callers that must not be wrong funnel through here: `resumeInternal`
-     *  (which node does this resume continue from) and {@link hasSuspendedRun}
-     *  (the approvals pre-flight that decides whether to record a decision at
-     *  all), so one seam settles both.
-     *
-     *  ⛔ NOT a re-ordering of the resume path. The suspension is still consumed
-     *  before `traverseNext` and {@link forgetSuspendedRun} is untouched —
-     *  the #13937 shape-4 ruling (maintainer 2026-09-01) keeps that order, for
-     *  exactly-once across a crash. This changes only WHICH suspension is
-     *  read, never when it is consumed.
-     *
-     *  A run read out of {@link suspendedRuns} (no store, or a run the store
-     *  never accepted) is handed out as a store hands a row: the same record
-     *  with its own copy of `variables`. So a resume that writes into its
-     *  values changes neither the held pause nor a value the parked run
-     *  shares (the trigger's record, the paused log entry). */
-    private loadSuspendedRunStrict(runId: string): Promise<SuspendedRun | null> {
-        // The body lives in ./run-resume.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof loadSuspendedRunStrict> = {
-            get store() { return readStore(); },
-            suspendedRuns: this.suspendedRuns,
-            cacheOnlySuspensions: this.cacheOnlySuspensions,
-            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
-            logger: this.logger,
-        };
-        return loadSuspendedRunStrict.call(host, runId);
+        signal: ResumeSignal,
+        skipBubble: boolean,
+        childSummary?: FlowRunSummary,
+        childRefusal?: ChildRunRefusal,
+        childDroppedFields?: readonly DroppedFieldsEvent[],
+    ): Promise<AutomationResult> {
+        return this.suspension.resumeInternal(runId, signal, skipBubble, childSummary, childRefusal, childDroppedFields);
     }
 
     /**
@@ -4493,9 +3549,9 @@ export class AutomationEngine implements IAutomationService {
      * one before writing anything of your own; use `getRun` to display.
      */
     hasSuspendedRun(runId: string): Promise<boolean> {
-        return ResumeFacet.hasSuspendedRun.call(resumeHost.of(this), runId);
+        return this.suspension.hasSuspendedRun(runId);
     }
-    /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return ResumeFacet.suspendedRunDelegation.call(resumeHost.of(this), runId); }
+    /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); }
 
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its
@@ -4511,7 +3567,7 @@ export class AutomationEngine implements IAutomationService {
      * flow and leaves the parked row — so {@link hasSuspendedRun} still
      * answers `true`, the decision used to be recorded, and only the resume
      * after it found the run could not continue. The classification is
-     * {@link resolveResumeTarget}, the one the resume's own never-dispatched
+     * `SuspensionModule#resolveResumeTarget`, the one the resume's own never-dispatched
      * exits use, so the two cannot disagree.
      *
      * Read-only: it settles nothing and records nothing; settling a
@@ -4526,49 +3582,7 @@ export class AutomationEngine implements IAutomationService {
      * does: an outage means "unknown", never "can continue".
      */
     unresumableSuspensionCause(runId: string): Promise<string | undefined> {
-        return ResumeFacet.unresumableSuspensionCause.call(resumeHost.of(this), runId);
-    }
-
-    /**
-     * [#26477, #28405] The one classification the resume and its pre-flight
-     * share — the body the run resumes on and its parked node, or the cause it
-     * can never continue. The body lives in ./run-resume.ts; its docblock is
-     * the contract.
-     */
-    private resolveResumeTarget(
-        runId: string,
-        run: Pick<SuspendedRun, 'flowName' | 'nodeId' | 'flowChecksum'>,
-    ): ReturnType<typeof resolveResumeTarget> {
-        const host: ThisParameterType<typeof resolveResumeTarget> = {
-            flows: this.flows,
-            flowChecksumOf: (...a) => this.flowChecksumOf(...a),
-            recoverStoredFlow: (...a) => this.recoverStoredFlow(...a),
-            heldFlowVersion: (...a) => this.heldFlowVersion(...a),
-        };
-        return resolveResumeTarget.call(host, runId, run);
-    }
-
-    /**
-     * [#28405] The stored version of flow `name` whose identity is `checksum`,
-     * read back through {@link setFlowHistorySource} and parsed the way
-     * {@link registerFlow} parses (the shared canonicalization, no arming and
-     * no registration checks: it executes one waiting run, it is not armed).
-     * `undefined` when no source is attached, nothing is stored under that
-     * identity, or the stored body no longer parses. REJECTS when the source
-     * does — see {@link FlowHistorySource}.
-     */
-    private recoverStoredFlow(name: string, checksum: string): Promise<FlowParsed | undefined> {
-        return ResumeFacet.recoverStoredFlow.call(resumeHost.of(this), name, checksum);
-    }
-
-    /**
-     * [#28405] A body this process registered under `name` whose identity is
-     * `checksum` — a code-loaded version, which has no history row (ADR-0009
-     * §2.4) — or `undefined`. Read from {@link flowVersionHistory}, so it is
-     * lost on restart and on {@link withdrawFlow}.
-     */
-    private heldFlowVersion(name: string, checksum: string): FlowParsed | undefined {
-        return ResumeFacet.heldFlowVersion.call(resumeHost.of(this), name, checksum);
+        return this.suspension.unresumableSuspensionCause(runId);
     }
 
     /**
@@ -4592,7 +3606,7 @@ export class AutomationEngine implements IAutomationService {
     suspendedMapParentOf(
         itemRunId: string,
     ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string } | undefined> {
-        return ResumeFacet.suspendedMapParentOf.call(resumeHost.of(this), itemRunId);
+        return this.suspension.suspendedMapParentOf(itemRunId);
     }
 
     /**
@@ -4610,187 +3624,12 @@ export class AutomationEngine implements IAutomationService {
     suspensionOf(
         runId: string,
     ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string; clientId?: string; impersonatedBy?: string } | undefined> {
-        return ResumeFacet.suspensionOf.call(resumeHost.of(this), runId);
-    }
-
-    /**
-     * @param skipBubble - Set when the caller is the subflow DELEGATION path,
-     *   which continues the parent itself after the child completes — the
-     *   child's own up-bubble must stay off so the parent isn't resumed twice.
-     * @param childSummary - #4354: totals of the child run whose completion
-     *   triggered this resume (the up-bubble path), credited to the awaiting step.
-     * @param childRefusal - [#18714] Set ONLY by {@link bubbleToParent}'s
-     *   refusal arm: the child this run is parked on finished `refused`, so
-     *   this run must refuse too instead of continuing past its `subflow` /
-     *   `map` node. Carried as a parameter rather than on the resume signal
-     *   because it is engine-internal control flow, not data the parent's
-     *   variable map should ever see — the reserved-name guard
-     *   (`applyResumeSignal`) polices that map, and a refusal is not a variable.
-     * @param childDroppedFields - #33019: the drop events of the child run
-     *   whose completion triggered this resume (the up-bubble path), folded
-     *   onto the awaiting step beside `childSummary`. A parameter for the same
-     *   reason: the parent's answer reads them from its steps, never from its
-     *   variable map.
-     */
-    private resumeInternal(
-        runId: string,
-        // Never `undefined` past the public door: `resume` normalises an
-        // absent caller signal to `{}` (commit 7307191db), and the engine's own
-        // continuations (subflow delegation / up-bubble, `map` re-entry)
-        // always hand over a built signal. Typed so, the chokepoints below
-        // cannot grow a falsy-signal branch again.
-        signal: ResumeSignal,
-        skipBubble: boolean,
-        childSummary?: FlowRunSummary,
-        childRefusal?: ChildRunRefusal,
-        childDroppedFields?: readonly DroppedFieldsEvent[],
-    ): Promise<AutomationResult> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof resumeInternal> = {
-            resuming: this.resuming,
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            logger: this.logger,
-            resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),
-            flowChecksumOf: (...a) => this.flowChecksumOf(...a),
-            settleUnresumableSuspension: (...a) => this.extensions.settleUnresumableSuspension(...a),
-            creditChildRun: (...a) => this.run.creditChildRun(...a),
-            loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
-            resumeInternal: (...a) => this.resumeInternal(...a),
-            persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
-            watchLateBranches: (...a) => this.watchLateBranches(...a),
-            failSuspendedRun: (...a) => this.failSuspendedRun(...a),
-            consumedSuspensions: this.consumedSuspensions,
-            buildSubflowResumeSignal: (...a) => this.buildSubflowResumeSignal(...a),
-            refuseInvalidScreenInput: (...a) => this.refuseInvalidScreenInput(...a),
-            cloneVariablesAtPause: (...a) => this.cloneVariablesAtPause(...a),
-            resolveDecisionSegmentContext: (...a) => this.resolveDecisionSegmentContext(...a),
-            claimAdvance: (...a) => this.claimAdvance(...a),
-            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
-            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            executeNode: (...a) => this.extensions.executeNode(...a),
-            traverseNext: (...a) => this.run.traverseNext(...a),
-            recordLog: (...a) => this.run.recordLog(...a),
-            bubbleToParent: (...a) => this.bubbleToParent(...a),
-            finishRefusedRun: (...a) => this.run.finishRefusedRun(...a),
-            journalConsumedSuspension: (...a) => this.journalConsumedSuspension(...a),
-            failAncestors: (...a) => this.failAncestors(...a),
-            renderFlowTerminalMessage: (...a) => this.renderFlowTerminalMessage(...a),
-        };
-        return resumeInternal.call(host, runId, signal, skipBubble, childSummary, childRefusal, childDroppedFields);
-    }
-
-    /**
-     * Enforce a suspended `screen` node's declared field contract against the
-     * submitted bag, returning a refusal or `null` to allow (#4477).
-     *
-     * The render half of `screen` always worked — the trigger response and
-     * `GET …/runs/:runId/screen` carry `required` and `visibleWhen` intact, so
-     * a renderer had everything it needed. There was no validation half:
-     * `resume` accepted `{}` on a screen with an unconditional `required`
-     * field, accepted a visible conditional field's value being absent, and
-     * accepted keys the screen never declared — every one of them completing
-     * the run. A client that skipped the dialog and posted here directly was
-     * unconstrained by anything the flow author wrote.
-     *
-     * Scope, and the reasons for each edge:
-     *
-     *  - **Only `signal.variables`.** That is the screen's collected-values
-     *    channel (the executor surfaces `fields`, the runner posts `inputs`).
-     *    `signal.output` is the node-OUTPUT namespace, lands under
-     *    `${nodeId}.${key}`, and belongs to the approval-style resume envelope
-     *    — a different contract, not this one's to police.
-     *  - **Only a screen that declares fields** — see
-     *    {@link screenDeclaresInputContract}. An object-form screen and a
-     *    message-only screen declare no keys, so they constrain none (the same
-     *    pass-through `enforceActionParams` gives a param-less action).
-     *  - **Never an engine-built signal.** The subflow output mapping and the
-     *    `map` item handoff are the engine's own continuations; they carry
-     *    author-named output variables, not a screen submission. This is the
-     *    ONLY exemption, and it is spelled once: an absent signal is not a
-     *    case here — `resume` normalises it to `{}` (commit 7307191db) — because a bare
-     *    `if (!signal)` beside the flag was a second, unnamed spelling of the
-     *    same exemption that let `resume(runId)` skip every `required` the
-     *    author wrote.
-     *
-     * `visibleWhen` is evaluated against the SUBMITTED values first (layered
-     * over the run's variables, so a predicate may reference a prior node),
-     * because a hidden field's `required` must not fire — that is #3528's
-     * dead-end reproduced server-side. An unevaluable predicate is reported and
-     * treated as hidden: the client decides what the user saw, and a broken
-     * predicate is not evidence a field was shown.
-     */
-    private refuseInvalidScreenInput(
-        run: SuspendedRun,
-        runId: string,
-        signal: ResumeSignal,
-    ): AutomationResult | null {
-        return ResumeFacet.refuseInvalidScreenInput.call(resumeHost.of(this), run, runId, signal);
-    }
-
-    /**
-     * Build the resume signal that maps a completed subflow child's output
-     * into its parent — mirroring the synchronous path exactly: the engine's
-     * standard `signal.output` merge lands it under `${subflowNodeId}.output`,
-     * and `signal.variables` writes the bare `config.outputVariable` when the
-     * child's context carries one (`$parentOutputVariable`).
-     */
-    private buildSubflowResumeSignal(childContext: AutomationContext | undefined, childOutput: unknown): ResumeSignal {
-        return ResumeFacet.buildSubflowResumeSignal(childContext, childOutput);
-    }
-
-    /**
-     * Up-bubble for the subflow chain: when a TERMINAL run carries
-     * `$parentRunId`, resume that parent with this run's output. Recursion via
-     * the parent's own terminal exit bubbles multi-level chains. Best-effort —
-     * a failed parent continuation is logged, never thrown back at the
-     * caller who resumed the child.
-     *
-     * [#18714] "Terminal" is two outcomes, not one. The completion path was the
-     * only caller until this card, so a child that resumed to a REFUSAL left
-     * its parent parked at the awaiting node forever — visible in
-     * `listSuspendedRuns()`, resumable by nobody, because the child it waits on
-     * no longer exists. The refusal arm calls this with `refusal` set; every
-     * other thing this method does is identical on both outcomes.
-     *
-     * [#15556] Best-effort at the ENGINE layer only, since this call never
-     * throws either way: on the `'stranded'` exit — the one #15556's ruling
-     * names — it also records a {@link SubflowParentStrand} under the CHILD's
-     * own run id in {@link subflowParentStrands}, so the caller who resumed
-     * that child (`resumeInternal` returns before this method's caller sees
-     * anything beyond `success: true`) can retrieve it via
-     * {@link takeSubflowParentStrand} and tell its OWN caller the truth. The
-     * two tolerated arms below (`RESUME_IN_PROGRESS` / `STORE_UNAVAILABLE`)
-     * record nothing — #15556's ruling is scoped to the strand, and those two
-     * stay the functional degradation the old verdict already had right.
-     */
-    private bubbleToParent(
-        run: SuspendedRun,
-        output: Record<string, unknown>,
-        /** #4354 — this child's totals, credited to the parent's awaiting step. */
-        summary?: FlowRunSummary,
-        /**
-         * [#18714] Set when this child finished `refused` rather than
-         * `completed`. Everything about the bubble is unchanged — the same
-         * mapped signal, the same best-effort contract, the same per-outcome
-         * #4632 grading below — except that the parent ends on the child's
-         * refusal instead of continuing past its awaiting node. Carried to
-         * {@link resumeInternal} as its own argument, ⛔ never folded into
-         * `sig`: the signal is the parent's variable map, and a refusal is
-         * control flow, not a variable.
-         */
-        refusal?: ChildRunRefusal,
-        /**
-         * #33019 — this child's drop events (the ones its own terminal answer
-         * carries), credited to the parent's awaiting step beside `summary`.
-         */
-        droppedFields?: readonly DroppedFieldsEvent[], endingContext?: AutomationContext, // [ADR-0090 D10] ./run-parent-delegation.ts
-    ): Promise<void> {
-        return ResumeFacet.bubbleToParent.call(resumeHost.of(this), run, output, summary, refusal, droppedFields, endingContext);
+        return this.suspension.suspensionOf(runId);
     }
 
     /**
      * [#15556] Read — and clear — the {@link SubflowParentStrand}
-     * {@link bubbleToParent} recorded for `childRunId`'s most recent
+     * `SuspensionModule#bubbleToParent` recorded for `childRunId`'s most recent
      * completion, if any. `undefined` on every other outcome: no parent, a
      * parent that resumed cleanly, or a parent bubble that hit the tolerated
      * `RESUME_IN_PROGRESS` / `STORE_UNAVAILABLE` arms (#15556's ruling leaves
@@ -4809,59 +3648,7 @@ export class AutomationEngine implements IAutomationService {
      * reported on `childRunId`'s own {@link AutomationResult}, unchanged.
      */
     takeSubflowParentStrand(childRunId: string): SubflowParentStrand | undefined {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof takeSubflowParentStrand> = {
-            subflowParentStrands: this.subflowParentStrands,
-        };
-        return takeSubflowParentStrand.call(host, childRunId);
-    }
-
-    /**
-     * Terminally fail a suspended run: consume its continuation and record a
-     * `failed` log so it stops surfacing as resumable. Used when a subflow
-     * descendant fails — the ancestor awaiting it can never be resumed.
-     *
-     * [#15222] **And journal the pause it consumes, when the descendant whose
-     * failure got us here is itself repairable.** This consumption is exactly
-     * as terminal as the one `resumeInternal`'s catch arm makes — the paused
-     * row is deleted, `resume` then answers `RUN_NOT_FOUND` and `cancelRun` is
-     * a no-op — so leaving no snapshot left the operator exit reaching the
-     * stranded leaf and NOTHING above it: restoring the leaf completed it into
-     * an ancestor that never continues. The journal is written from the same
-     * one producer ({@link journalConsumedSuspension}) and carried into the
-     * durable terminal row by the same third argument to
-     * `RunModule#recordLog` as the strand's own, so a chain is repairable from any
-     * replica and across a restart, not only from this process's memory.
-     *
-     * @param repairableDescendant - The descendant run whose failure consumed
-     *   this pause, and ONLY when a consumed-suspension snapshot is held for
-     *   it. `undefined` journals nothing, which is the honest answer for a
-     *   cascade nothing can re-arm from below: re-arming an ancestor whose
-     *   descendant is beyond repair promises a chain repair that cannot be
-     *   completed, and an operator acting on that promise resumes the ancestor
-     *   past a nested node whose child never ran.
-     *
-     * ⛔ The snapshot is taken BEFORE `forgetSuspendedRun`, from a `run` no
-     * traversal has touched: this seam is reached with the pause still live
-     * (the ancestor never resumed at all, or — on the delegation path — its
-     * own resume has not passed the consumption point yet), so `run.steps` is
-     * the pause's own step log and `run.variables` the pause's own scope. That
-     * is why there is no {@link cloneVariablesAtPause} here: the #15660
-     * aliasing hazard is a FAILED ATTEMPT writing through a shared scope
-     * object, and no attempt has run against this run.
-     */
-    private failSuspendedRun(
-        run: SuspendedRun,
-        error: string,
-        repairableDescendant?: string,
-    ): Promise<void> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof failSuspendedRun> = {
-            journalConsumedSuspension: (...a) => this.journalConsumedSuspension(...a),
-            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            recordLog: (...a) => this.run.recordLog(...a),
-        };
-        return failSuspendedRun.call(host, run, error, repairableDescendant);
+        return this.suspension.takeSubflowParentStrand(childRunId);
     }
 
     /**
@@ -4878,10 +3665,10 @@ export class AutomationEngine implements IAutomationService {
      * resumable. That path is reported at `error` (#4632/#6299) precisely
      * because nothing above it can tell the difference; see the catch below.
      *
-     * [#14332] WHERE THE RUN IS READ FROM: {@link loadSuspendedRunStrict} —
+     * [#14332] WHERE THE RUN IS READ FROM: `SuspensionModule#loadSuspendedRunStrict` —
      * the same store-authoritative read `resumeInternal` takes, and the STRICT
      * loader by deliberate choice rather than the degrading
-     * {@link loadSuspendedRun}. NOT FOUND (the store answered and holds no row
+     * `SuspensionModule#loadSuspendedRun`. NOT FOUND (the store answered and holds no row
      * for this id) reads as "already terminal / unknown" and returns `false`,
      * exactly as before; a store that cannot be READ throws out of the loader
      * into the catch below, which keeps this site's own #4632 DURABILITY record
@@ -4895,187 +3682,12 @@ export class AutomationEngine implements IAutomationService {
      * for a run THIS replica is holding — where the old cache-first read
      * cancelled from the local snapshot instead. That snapshot is the defect:
      * the row delete is by id and is therefore right either way, but
-     * {@link forgetSuspendedRun} notifies the executor of the node recorded on
+     * `SuspensionModule#forgetSuspendedRun` notifies the executor of the node recorded on
      * the SNAPSHOT, so a stale replica tore down the pause of a node the run had
      * already left and left the live one's armed.
      */
     cancelRun(runId: string, reason?: string): Promise<boolean> {
         return this.run.cancelRun(runId, reason);
-    }
-
-    /**
-     * [#15660] The pause's variables, decoupled from the scope the resume is
-     * about to hand the downstream nodes.
-     *
-     * Called once per resume of a suspended run, BEFORE the failed attempt can
-     * run — see the call site for why no later placement works and for the
-     * measured cost. A JSON clone specifically, not `structuredClone`: the
-     * durable row for this same pause was written through `JSON` by the store,
-     * so this keeps the hot journal and the durable row the same shape. A
-     * `Date` that survived here as a `Date` while the row held a string would
-     * make `restoreConsumedSuspension`'s two sources disagree about the pause
-     * they both claim to describe.
-     *
-     * A value JSON cannot carry (a cycle) costs the copy, never the repair: the
-     * fallback is the aliased object this method exists to replace, which is
-     * exactly the behaviour that shipped before, so the operator exit is no
-     * worse than it was. It is reported at `warn` — the exit still works, and
-     * what it puts back may name post-resume state.
-     */
-    private cloneVariablesAtPause(run: SuspendedRun, runId: string): SuspendedRun['variables'] {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof cloneVariablesAtPause> = {
-            logger: this.logger,
-        };
-        return cloneVariablesAtPause.call(host, run, runId);
-    }
-
-    /**
-     * Record the suspension a resume consumed before its downstream node threw
-     * (#13909) — the one and only producer of a {@link ConsumedSuspension}.
-     *
-     * VERBATIM, and that word is load-bearing:
-     *
-     *  - `variablesAtPause` is the pause's OWN snapshot, deep-copied by
-     *    {@link cloneVariablesAtPause} before the failed attempt ran. The
-     *    resume's signal was folded into a separate `Map` built from
-     *    `run.variables`, never into this object, so what is journalled is the
-     *    state at the pause, not the state the failed attempt was working from.
-     *
-     *    ⚠️ [#15660] That last sentence used to be written against
-     *    `run.variables` itself, and was true only of its TOP-LEVEL keys. The
-     *    scope the downstream nodes run against is `new Map(Object.entries(
-     *    run.variables))` — the keys are copied, every value object is SHARED —
-     *    so an executor that keeps state in the scope and updates it in place
-     *    (`map`'s `<nodeId>.$mapState`) wrote through into this snapshot, and
-     *    the operator exit handed back post-resume state stamped as the pause.
-     *    Measured end to end in `consumed-suspension-snapshot-aliasing.test.ts`.
-     *    ⛔ Do not route the copy back to this method: by the time this runs the
-     *    mutation has already landed (the node mutates, THEN throws), so a copy
-     *    taken here copies the corruption. It has to be taken before the failed
-     *    attempt runs, which is where the caller takes it.
-     *  - `run.steps` is the live array `traverseNext` appended to, so it is
-     *    trimmed back to `stepCountAtPause` — the failed attempt's steps are
-     *    NOT part of the thing an operator puts back.
-     *  - Everything else (`nodeId`, `nodeType`, `context`, `correlation`,
-     *    `screen`, `startedAt`, `startTime`) is carried across untouched.
-     *
-     * Still shallow HERE, and for the reason it always was: a JSON clone in
-     * this method could throw on a circular value inside a catch arm that is
-     * already handling a failure. The one field that needed copying is copied
-     * by the caller instead, on the happy path, where a throw costs nothing.
-     */
-    private journalConsumedSuspension(
-        run: SuspendedRun,
-        stepCountAtPause: number,
-        error: string,
-        variablesAtPause: SuspendedRun['variables'],
-    ): ConsumedSuspension {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof journalConsumedSuspension> = {
-            get store() { return readStore(); },
-            consumedSuspensions: this.consumedSuspensions,
-        };
-        return journalConsumedSuspension.call(host, run, stepCountAtPause, error, variablesAtPause);
-    }
-
-    /**
-     * [#13937] Does the durable row describe a LATER strand than this
-     * process's hot copy? True only when the two name different pauses AND the
-     * hot copy's own history write landed — then the row can only be a later
-     * strand another replica recorded. Same pause: never (the hot copy is the
-     * more faithful witness of it). Different pause but the hot copy's write
-     * never reached the store (`persisted` not `'landed'`): never — the row
-     * predates this strand and says nothing about it (the #13617 exception).
-     * The pause identity is the pair {@link SuspendedRunStore.claimSuspension}
-     * compares: the node, and the correlation when one was minted.
-     */
-    private rowSupersedesJournal(
-        hot: ConsumedSuspension,
-        rowPause: { nodeId?: string; correlation?: string },
-    ): boolean {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        return rowSupersedesJournal(hot, rowPause);
-    }
-
-    /**
-     * [#15358] The two-witness READ of a run's consumed suspension — this
-     * process's hot journal against the durable terminal row — factored out of
-     * {@link restoreConsumedSuspension} so that {@link inspectConsumedSuspension}
-     * answers from the same reading and the two cannot disagree. PURE: it
-     * mutates nothing. A hot copy the row proves stale is REPORTED
-     * (`staleHot`) for the restore verb to drop; the read-only verb leaves it.
-     *
-     * [#13937] Two witnesses of one strand, and neither is trusted alone —
-     * the contract review of that ruling's services half measured both
-     * single-witness readings wrong, one store class apart:
-     *
-     *  - This process's HOT copy is the verbatim object the failure was
-     *    journalled from: the pause's own node, variables, step log as of the
-     *    pause. It is a per-process cache. The replica that stranded a run
-     *    keeps it after another replica restored, resumed and FINISHED the
-     *    run, and re-arming it then re-runs every node after the pause —
-     *    shape 2's silent double-run, through the restore verb's side door
-     *    (pinned in `stranded-run-status.test.ts`, red on the hot-only tree).
-     *  - The DURABLE row is the record every replica can read, and a
-     *    flattened, column-bounded copy of the same snapshot: the object
-     *    store rebuilds it from columns, DROPS it over a byte budget — and
-     *    says so in the row, `consumedSuspensionDropped` — and receives it
-     *    fire-and-forget. Read alone, a snapshot-less row sent a run the
-     *    store could not persist into NO_CONSUMED_SUSPENSION on the very
-     *    replica holding its copy (pinned in `stranded-run-object-store.test.ts`,
-     *    red on the durable-first tree).
-     *
-     * So: the hot copy is preferred whenever both describe the SAME pause
-     * ({@link rowSupersedesJournal}). When they describe different pauses,
-     * the newest strand wins — a hot copy whose own write never landed
-     * (`persisted` is not `'landed'`: the #13617 exception, a row the store
-     * was never handed says nothing) beats the older row, and a landed hot
-     * copy yields to the later strand another replica recorded. A row with
-     * neither a snapshot nor a drop notice is "the run moved on" only for a
-     * hot copy whose write did land — that copy is then stale rather than
-     * honoured. A hot copy answers alone where there is no row to ask: no
-     * store, no run history, a write that never landed or is still in flight.
-     *
-     * ⚠️ Sampling instant (#15358 contract review): the hot copy is read HERE,
-     * i.e. AFTER the caller's `await loadTerminal(...)`, where the inline read
-     * this replaced took it BEFORE that await. The decision table is the same;
-     * the sample time is later. With {@link MAX_CONSUMED_SUSPENSIONS} bounding
-     * the journal, an eviction that lands during that await now answers a
-     * refusal (`NO_CONSUMED_SUSPENSION`) where the old read would have restored
-     * from the copy it had already captured. The direction is refusal, never a
-     * double-run — the copy is gone either way; only which of the two verbs
-     * notices moved.
-     *
-     * @param terminal - The durable terminal row, already loaded by the
-     *   caller (each caller owns its own outage posture for that read).
-     */
-    private resolveConsumedSuspensionWitnesses(
-        runId: string,
-        terminal: RunRecord | null,
-    ): {
-        consumed?: ConsumedSuspension;
-        witness?: 'journal' | 'durable';
-        dropped?: ConsumedSuspensionDropNotice;
-        /** The hot copy describes a pause the run has since LEFT. */
-        staleHot: boolean;
-    } {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const host: ThisParameterType<typeof resolveConsumedSuspensionWitnesses> = {
-            consumedSuspensions: this.consumedSuspensions,
-            rowSupersedesJournal: (...a) => this.rowSupersedesJournal(...a),
-        };
-        return resolveConsumedSuspensionWitnesses.call(host, runId, terminal);
-    }
-
-    /** Build a refusal from {@link restoreConsumedSuspension}. */
-    private refuseRestore(
-        runId: string,
-        refusal: SuspensionRestoreRefusal,
-        reason: string,
-    ): SuspensionRestoreResult {
-        return ResumeFacet.refuseRestore(runId, refusal, reason);
     }
 
     /**
@@ -5099,7 +3711,7 @@ export class AutomationEngine implements IAutomationService {
      * it exits from is `AutomationResult.status: 'stranded'`, stamped by the
      * resume that consumed the pause and then failed downstream. This method
      * changes no resume semantics for any pausing node type — the ordering,
-     * {@link forgetSuspendedRun} and `traverseNext` are all exactly as they
+     * `SuspensionModule#forgetSuspendedRun` and `traverseNext` are all exactly as they
      * were.
      *
      * ## Deliberate — never automatic
@@ -5138,7 +3750,7 @@ export class AutomationEngine implements IAutomationService {
      * A suspension is keyed by run id, so a restore cannot produce two
      * resumable pauses however many operators ask: the second call finds one
      * live and answers `RUN_SUSPENDED`. That holds across processes and across
-     * a restart, because the paused row is durable. {@link restoring} adds the
+     * a restart, because the paused row is durable. `SuspensionModule#restoring` adds the
      * in-process half — two callers racing in one process get one
      * `restored: true` and one `RESTORE_IN_PROGRESS`, rather than two calls
      * both claiming the restore.
@@ -5181,113 +3793,16 @@ export class AutomationEngine implements IAutomationService {
         runId: string,
         options?: { requestedBy?: string; reason?: string },
     ): Promise<SuspensionRestoreResult> {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const host: ThisParameterType<typeof restoreConsumedSuspension> = {
-            resolveRestoreChain: (...a) => this.resolveRestoreChain(...a),
-            restoreOneConsumedSuspension: (...a) => this.restoreOneConsumedSuspension(...a),
-        };
-        return restoreConsumedSuspension.call(host, runId, options);
-    }
-
-    /**
-     * [#15222] The runs a chain restore of `runId` must re-arm besides it:
-     * `below` deepest-first (the descendants it is parked awaiting) and
-     * `above` nearest-first (the ancestors whose pauses its cascade consumed).
-     *
-     * READ-ONLY, and bounded in both directions by
-     * {@link MAX_RESTORE_CHAIN_HOPS}. A run joins the chain only when it is
-     * BOTH not currently suspended and holds a consumed-suspension snapshot —
-     * which is what makes a second restore of an already-repaired chain
-     * resolve to nothing and answer the flat `RUN_SUSPENDED`.
-     *
-     * The links are ones the engine already persists: a parent parked at a
-     * nested node carries `<kind>:<childRunId>` as its correlation
-     * ({@link nestedChildRunId}) and a child carries `$parentRunId` in its
-     * context. ⛔ No new column and no new marker on the journal — a durable
-     * marker would be a store change, and a hot-only one would make a chain
-     * resolvable in the process that stranded it and not in the replica that
-     * has to repair it after a restart, which is the one place this has to
-     * work.
-     */
-    private resolveRestoreChain(runId: string): Promise<{ below: string[]; above: string[] }> {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const host: ThisParameterType<typeof resolveRestoreChain> = {
-            peekConsumedSuspension: (...a) => this.peekConsumedSuspension(...a),
-        };
-        return resolveRestoreChain.call(host, runId);
-    }
-
-    /**
-     * [#15222] Is there a consumed suspension to put back for `runId` — without
-     * putting anything back, and without evicting the stale hot copy the
-     * restore verb would drop? The read-only step of a chain walk, taking the
-     * same two witnesses {@link resolveConsumedSuspensionWitnesses} reconciles
-     * for every other reader.
-     *
-     * A run that is still SUSPENDED answers `undefined`: it is not a member to
-     * re-arm, and treating it as one would turn an idempotent second call into
-     * a chain of `RUN_SUSPENDED`s where the flat answer is the truthful one.
-     *
-     * @param chainOf - The run whose chain is being walked. Present only for a
-     *   HOP, and only so that an unreadable store is reported: the walk stops
-     *   there, and a chain silently truncated by an outage would read to an
-     *   operator as a complete repair. The named run's own read is not
-     *   reported here because {@link restoreOneConsumedSuspension} takes the
-     *   identical read immediately afterwards and refuses `STORE_UNAVAILABLE`
-     *   on it — one degradation, said once.
-     */
-    private peekConsumedSuspension(runId: string, chainOf?: string): Promise<ConsumedSuspension | undefined> {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof peekConsumedSuspension> = {
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            get store() { return readStore(); },
-            resolveConsumedSuspensionWitnesses: (...a) => this.resolveConsumedSuspensionWitnesses(...a),
-            logger: this.logger,
-        };
-        return peekConsumedSuspension.call(host, runId, chainOf);
-    }
-
-    /**
-     * One run's half of {@link restoreConsumedSuspension}: every guard, both
-     * witnesses, the re-arm and the trace, for exactly one run id. The public
-     * verb is this call for a flat run, and this call per member — in a fixed
-     * order — for a nested chain (#15222).
-     *
-     * @param chainRestoreOf - Set when this run is being re-armed as a member
-     *   of another run's chain. It shapes the trace only; every guard above is
-     *   taken identically either way.
-     */
-    private restoreOneConsumedSuspension(
-        runId: string,
-        options?: { requestedBy?: string; reason?: string },
-        chainRestoreOf?: string,
-    ): Promise<SuspensionRestoreResult> {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof restoreOneConsumedSuspension> = {
-            restoring: this.restoring,
-            refuseRestore: (...a) => this.refuseRestore(...a),
-            resuming: this.resuming,
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            logger: this.logger,
-            get store() { return readStore(); },
-            resolveConsumedSuspensionWitnesses: (...a) => this.resolveConsumedSuspensionWitnesses(...a),
-            consumedSuspensions: this.consumedSuspensions,
-            getRun: (...a) => this.getRun(...a),
-            persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
-            recordLog: (...a) => this.run.recordLog(...a),
-        };
-        return restoreOneConsumedSuspension.call(host, runId, options, chainRestoreOf);
+        return this.suspension.restoreConsumedSuspension(runId, options);
     }
 
     /**
      * [#15358] **Read-only**: would {@link restoreConsumedSuspension} have a
      * consumed suspension to put back for `runId`? Answers from the SAME two
      * witnesses that verb reads — this process's hot journal and the durable
-     * terminal row, reconciled by {@link resolveConsumedSuspensionWitnesses}
+     * terminal row, reconciled by `SuspensionModule#resolveConsumedSuspensionWitnesses`
      * — and re-arms nothing and writes nothing. The one incidental mutation is
-     * the strict suspension read's own: {@link loadSuspendedRunStrict} may
+     * the strict suspension read's own: `SuspensionModule#loadSuspendedRunStrict` may
      * evict a phantom `suspendedRuns` entry the store has already answered
      * "no row" for (#15832; `evictConsumedSuspension` touches `suspendedRuns`
      * only, never the consumed-suspension journal) — identical to
@@ -5332,43 +3847,7 @@ export class AutomationEngine implements IAutomationService {
      *   for the same observation.
      */
     inspectConsumedSuspension(runId: string): Promise<ConsumedSuspensionInspection> {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof inspectConsumedSuspension> = {
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            get store() { return readStore(); },
-            resolveConsumedSuspensionWitnesses: (...a) => this.resolveConsumedSuspensionWitnesses(...a),
-        };
-        return inspectConsumedSuspension.call(host, runId);
-    }
-
-    /**
-     * Walk a failed run's `$parentRunId` chain and fail each suspended
-     * ancestor (see {@link failSuspendedRun}). Bounded so a corrupt context
-     * can't loop forever.
-     *
-     * [#15222] Each hop carries the run BELOW it, so every ancestor's pause is
-     * journalled for as long as the thing under it is repairable — the leaf on
-     * the first hop, the ancestor this walk just journalled on every hop after
-     * it. The chain therefore stays restorable to its full depth by induction,
-     * and stops being journalled at the exact hop where re-arming would stop
-     * being honest (an evicted journal, a store that dropped the snapshot).
-     *
-     * @param strandedRunId - The run that stranded and started this cascade.
-     *   Omitted by a caller that has no repairable run below the walk.
-     */
-    private failAncestors(
-        context: AutomationContext | undefined,
-        error: string,
-        strandedRunId?: string,
-    ): Promise<void> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof failAncestors> = {
-            loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
-            failSuspendedRun: (...a) => this.failSuspendedRun(...a),
-            consumedSuspensions: this.consumedSuspensions,
-        };
-        return failAncestors.call(host, context, error, strandedRunId);
+        return this.suspension.inspectConsumedSuspension(runId);
     }
 
     /**
@@ -5381,11 +3860,7 @@ export class AutomationEngine implements IAutomationService {
      * {@link listSuspendedRunsDurable} to include those.
      */
     listSuspendedRuns(): Array<{ runId: string; flowName: string; nodeId: string; correlation?: string }> {
-        // The body lives in ./run-history.ts (#25222).
-        const host: ThisParameterType<typeof listSuspendedRuns> = {
-            suspendedRuns: this.suspendedRuns,
-        };
-        return listSuspendedRuns.call(host);
+        return this.suspension.listSuspendedRuns();
     }
 
     /**
@@ -5400,44 +3875,7 @@ export class AutomationEngine implements IAutomationService {
      * the per-id "no row" the strict loader rests on; see the merge below.
      */
     async listSuspendedRunsDurable(): Promise<Array<{ runId: string; flowName: string; nodeId: string; correlation?: string }>> {
-        return this.readSuspendedRuns('degrade');
-    }
-
-    /**
-     * The ONE reader of "which runs are parked" over BOTH run stores — the
-     * body of {@link listSuspendedRunsDurable}, and the read the §7.3 disable
-     * guard takes through {@link parkedRunsOf}, so the listing and the guard
-     * can never disagree about a run the store answered for.
-     *
-     * They differ in ONE thing, the posture on an enumeration that FAILS:
-     *  - `'degrade'` — the listing: warn, and answer from the cache alone.
-     *  - `'throw'` — a caller that decides a WRITE on what is ABSENT from the
-     *    answer: an outage is "unknown", never "not parked", so the store's
-     *    own failure propagates and nothing is decided on a short list.
-     *
-     * [#20725] And in WHAT it asks, through `flowNames`. Absent, it is the
-     * deployment-wide listing — `store.list()`, which a DB-backed store serves
-     * as one capped page. Given, it asks only for those flows' runs, and asks
-     * the durable store for ALL of them ({@link SuspendedRunStore.listByFlow},
-     * complete by contract, or `list()` filtered where a store offers only
-     * that): a guard deciding on a caller's absence from the answer must not
-     * read a page in which that caller's run could be row 1001. ⛔ Raising the
-     * listing's cap would not have been this: a bigger page is still a page.
-     */
-    private readSuspendedRuns(
-        onEnumerationFailure: 'degrade' | 'throw',
-        flowNames?: ReadonlySet<string>,
-    ): Promise<Array<{ runId: string; flowName: string; nodeId: string; correlation?: string }>> {
-        // The body lives in ./run-history.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof readSuspendedRuns> = {
-            get store() { return readStore(); },
-            logger: this.logger,
-            suspendedRuns: this.suspendedRuns,
-            cacheOnlySuspensions: this.cacheOnlySuspensions,
-            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
-        };
-        return readSuspendedRuns.call(host, onEnumerationFailure, flowNames);
+        return this.suspension.listSuspendedRunsDurable();
     }
 
     /**
@@ -5446,7 +3884,7 @@ export class AutomationEngine implements IAutomationService {
      * UI flow-runner re-fetch the form after a refresh.
      *
      * Durable (#4515): the hot cache is the fast path, and a miss falls through
-     * to the {@link SuspendedRunStore} via the same {@link loadSuspendedRun}
+     * to the {@link SuspendedRunStore} via the same `SuspensionModule#loadSuspendedRun`
      * that {@link resume} rehydrates from — one loader, two callers. Without
      * that fallback a screen run that survived a restart could be *resumed* but
      * not *rendered*, which is precisely when a refresh-safe re-fetch matters.
@@ -5457,7 +3895,7 @@ export class AutomationEngine implements IAutomationService {
      * throws instead.
      */
     getSuspendedScreen(runId: string): Promise<ScreenSpec | null> {
-        return ResumeFacet.getSuspendedScreen.call(resumeHost.of(this), runId);
+        return this.suspension.getSuspendedScreen(runId);
     }
 
     // ── DAG Traversal Core ──────────────────────────────────
@@ -5702,7 +4140,7 @@ export class AutomationEngine implements IAutomationService {
      * envelope is typed with the same object where the run's `record` is that
      * object's row — a record-triggered flow, or a time-relative sweep of the
      * typed object, that rebinds neither `record` nor `previous` — and the date-text
-     * family it fails (#34451, {@link valueEnvelopeRefusals}) is thrown — in
+     * family it fails (#34451, {@link FlowEvaluation.valueEnvelopeRefusals}) is thrown — in
      * both modes, so the stored pass previews it. Any other flow's envelopes
      * are judged untyped, as before. `advisory: false` skips the advisory pass: the stored pass
      * previews refusals ({@link registrationCheckRefusals}), and an advisory
@@ -5735,13 +4173,6 @@ export class AutomationEngine implements IAutomationService {
     private detectCycles(flow: FlowParsed): void {
         // The body lives in ./flow-registration-checks.ts (#25222).
         detectCycles(flow);
-    }
-
-    /**
-     * Get the runtime type name of a value for schema validation.
-     */
-    private getValueType(value: unknown): string {
-        return RegistrationFacet.getValueType(value);
     }
 
     /**
@@ -5808,42 +4239,9 @@ export class AutomationEngine implements IAutomationService {
     ): string | undefined {
         // The body lives in ./node-text-rendering.ts (#25222).
         const host: ThisParameterType<typeof renderRefusalMessage> = {
-            renderFlowTextSlot: (...a) => this.renderFlowTextSlot(...a),
+            renderFlowTextSlot: (...a) => this.evaluation.renderFlowTextSlot(...a),
         };
         return renderRefusalMessage.call(host, flowName, nodeId, authored, variables, context);
-    }
-
-    /**
-     * [#28054] A flow's terminal text — `successMessage` or `errorMessage` —
-     * rendered in the run's language, the way {@link renderRefusalMessage}
-     * renders a refusing `end` node's message: the translated TEMPLATE at
-     * `flowTerminalMessageKey` (`@objectstack/spec/system`) is picked in the
-     * run's locale, then its `{{ }}` holes are filled over `variables` through
-     * {@link renderFlowTextSlot}, the one text renderer. Every terminal exit
-     * calls it: a success exit over the variables the run finished with, a
-     * failure exit over the variables at the failure point. A hole over a
-     * variable the run never bound renders nothing, as in every text slot, and
-     * a message with no hole renders as written.
-     *
-     * `undefined` when the flow authors none, when the text renders empty, and
-     * when the authored template refuses to render (the doors compile it, so
-     * only a `{{ amount | currency }}` hole meeting no tenant default currency
-     * gets there): the run has already ended, so its verdict stands and the
-     * caller shows its own sentence, never raw holes; the warning names why.
-     */
-    private renderFlowTerminalMessage(
-        flowName: string,
-        key: FlowTerminalMessageKey,
-        authored: string | undefined,
-        variables: Map<string, unknown>,
-        context: AutomationContext,
-    ): string | undefined {
-        // The body lives in ./node-text-rendering.ts.
-        const host: ThisParameterType<typeof renderFlowTerminalMessage> = {
-            renderFlowTextSlot: (...a) => this.renderFlowTextSlot(...a),
-            logger: this.logger,
-        };
-        return renderFlowTerminalMessage.call(host, flowName, key, authored, variables, context);
     }
 
     /**
@@ -5888,30 +4286,7 @@ export class AutomationEngine implements IAutomationService {
         variables: Map<string, unknown>,
         context: AutomationContext,
     ): string | undefined {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        const host: ThisParameterType<typeof renderFlowTextSlot> = {
-            translatedFlowTemplate: (...a) => this.translatedFlowTemplate(...a),
-            logger: this.logger,
-        };
-        return renderFlowTextSlot.call(host, slot, variables, context);
-    }
-
-    /**
-     * [#22450, #22507] The translated TEMPLATE at `slot.key` for `requested`, or
-     * `undefined` when none is picked — see {@link renderFlowTextSlot} for
-     * every reason.
-     */
-    private translatedFlowTemplate(
-        slot: FlowTextSlotTranslation,
-        requested: string | undefined,
-    ): { template: string; locale: string } | undefined {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        const readI18nServiceSource = () => this.i18nServiceSource;
-        const host: ThisParameterType<typeof translatedFlowTemplate> = {
-            get i18nServiceSource() { return readI18nServiceSource(); },
-            logger: this.logger,
-        };
-        return translatedFlowTemplate.call(host, slot, requested);
+        return this.evaluation.renderFlowTextSlot(slot, variables, context);
     }
 
     /**
@@ -5988,154 +4363,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * The CEL scope a flow expression is evaluated in — ONE builder, shared by
-     * the predicate path ({@link evaluateCondition}) and the `value` path
-     * ({@link evaluateValueEnvelope}), extracted from the former in #15137.
-     *
-     * Flat variable keys carrying dots (`step.result`) become nested object
-     * paths, and the result is exposed two ways under `extra`: as a `vars`
-     * namespace (so `vars.step.result` keeps working) AND spread to top level
-     * (so bare identifiers like `status` / `previous.status` resolve — the
-     * natural authoring style for record-change start conditions, and what lets
-     * an assignment envelope write `joinNonEmpty(rows.map(r, r.subject), "\n")`
-     * against a `rows` variable).
-     *
-     * Shared deliberately: a predicate and a value expression that disagreed
-     * about what `rows` means would be two dialects wearing one name.
-     *
-     * ## No variable key reaches a prototype
-     *
-     * Every container the builder creates has no prototype, and a key with a
-     * `__proto__` segment binds nothing here — skipped, not refused;
-     * `./scope-key-segments.ts` states the rule and why `constructor` and
-     * `prototype` stay ordinary keys in the scope (the doors refuse them as
-     * names a flow or a resume signal writes). The text-hole scope
-     * (`textTemplateScope`) follows the same rule.
-     *
-     * ## No variable key writes into a value the run holds
-     *
-     * A dotted tail whose head names a value the run holds (`cfg.mode` over a
-     * declared `cfg`, `record.x` over the trigger record) is written into a
-     * copy the scope owns, never into the value: the expression reads the
-     * write, and the value — a flow's default, the trigger's record, the
-     * object `record` and `$record` share — keeps what it was.
-     *
-     * ## `current_user` — the run's user, or `null` (#19939)
-     *
-     * The scope also binds `current_user`, ADR-0068's canonical user root, from
-     * the run context the caller passes ({@link runUserOf}): the run's
-     * `EvalUser` when the run has a user, and `null` when it has none — never
-     * a pseudo-user (ADR-0118 D1, D4). It carries `id`, `positions`,
-     * `organizationId` and the `isPlatformAdmin` flag derived from them, and no
-     * email or name: the run context's email is for row policies only (see
-     * {@link runUserOf}). This is what the
-     * retired `{$User.Id}` value-slot token is refused in favour of, so it
-     * reads the same context the 17.x interpolator's `$User.Id` branch read.
-     *
-     * `vars` and `current_user` are bound AFTER the variables are spread, so
-     * each wins over a flow variable of the same name — which is then read as
-     * `vars["vars"]` / `vars["current_user"]` (the spec's
-     * `FLOW_SCOPE_CLAIMED_IDENTIFIERS`, measured from here).
-     *
-     * ## `record` — the record the run was handed, or unbound (#22642)
-     *
-     * This builder binds no `record` of its own. `record` resolves through the
-     * spread like any other name, so it is bound exactly when the variable map
-     * holds a `record` key:
-     *
-     *  - an entrance handed the run a record. {@link seedRunVariables} binds
-     *    `context.record` as `record` (and `$record`), and every entrance hands
-     *    its record there: a record-change trigger's row, a time-relative
-     *    sweep's row, the inbound hook's request body (`trigger-api`), a
-     *    `type: 'flow'` action's record (the row it loaded, or an empty record
-     *    carrying at most the `id` it was given), a parent's (`subflow` and
-     *    `map` spread the parent's context into the child's) and a `map` item
-     *    that carries a string `id`. The REST trigger route, a declared
-     *    endpoint and a cron schedule hand none;
-     *  - or the flow binds a variable named `record` itself: a declared
-     *    variable that has a value, or an assignment target.
-     *
-     * With neither, `record.X` faults `Unknown variable: record`, as every
-     * other unbound root does. It used to be bound to the variables map
-     * (`record: vars`, the formula engine's `record` slot, which `extra`
-     * overrides only when a `record` variable exists), so with no record in
-     * hand `record.assignee` silently read a variable named `assignee`. A
-     * variable is read by its name (`assignee`) or through `vars`
-     * (`vars.assignee`). ⛔ Never bind `record` to the variable map again: a
-     * record root that answers when the run holds no record is a second
-     * spelling of every variable, and it hides the author's mistake instead
-     * of naming it.
-     */
-    private celScope(
-        variables: Map<string, unknown>,
-        context?: AutomationContext,
-    ): { extra: Record<string, unknown> } {
-        // The body lives in ./dag-traversal.ts (#25222).
-        return celScope(variables, context);
-    }
-
-    /**
-     * Why a `value`-role envelope argument is malformed — the SINGLE notion of
-     * "malformed" this package has (#15137), composed of the two published
-     * primitives plus the one presence rule neither of them can state:
-     *
-     *  0. **Presence** (#16439) — a `null` / `undefined` argument. Neither
-     *     primitive judges it: the shape rule is a no-op on anything not
-     *     `isExpressionEnvelopeShaped` (neither shape is), and
-     *     `validateExpression` reads an absent `source` as "not authored"
-     *     (`ok: true`). Both therefore returned NO findings, and
-     *     {@link evaluateValueEnvelope} went on to read `envelope.source` off
-     *     nothing — a bare `TypeError` with no `where`, no source and no rule,
-     *     the one shape in that method's sweep that failed unattributed.
-     *  1. **Shape** — `FlowValueSlotSchema` (spec, #14149; the slot-neutral
-     *     name since #19938 — `AssignmentValueSchema` is the same rule). It is a no-op on
-     *     anything not `isExpressionEnvelopeShaped`, and on an envelope it
-     *     requires `ExpressionSchema` narrowed to `dialect: 'cel'`: a `template`
-     *     or `cron` envelope is refused, and so is `{ dialect: 'cel' }` with no
-     *     `source` — the one shape `validateExpression` lets through, because an
-     *     empty source reads as "not authored" (`ok: true`) there.
-     *  2. **CEL** — `validateExpression('value', …)` (formula), the same parse
-     *     the `predicate` role gets, minus the boolean expectation.
-     *
-     * Both messages lead with the published `VALUE_ENVELOPE_REFUSAL` sentence
-     * (slot-neutral since #19938 — `ASSIGNMENT_VALUE_ENVELOPE_REFUSAL` is the
-     * same string), so an author meets the rule before the detail however the
-     * envelope is wrong and whichever value slot it sits in. Neither string is
-     * re-spelled here.
-     *
-     * `registerFlow` turns the result into a throw and `objectstack validate`
-     * into a located finding (`@objectstack/lint` composes the same two calls) —
-     * the severity split the `predicate` role already uses. The RUN-TIME
-     * evaluator calls this too, which is the property that matters: the reject
-     * set of registration and the reject set of evaluation are one set, derived
-     * once. Two independently-derived notions of "malformed" is how a flow comes
-     * to register cleanly and then fault, or to be refused for a shape the
-     * executor would have run.
-     *
-     * [#34451] `fieldTypes` — handed ONLY by `registerFlow`'s pass (and the
-     * stored pass that previews it), as the field types of the object the
-     * run binds as `record`, read through {@link setObjectSchemaResolver} and
-     * handed only where that binding holds (a record-triggered flow or a sweep
-     * of the typed object, rebinding neither `record` nor `previous`) —
-     * adds one more refusal: the date-text verdict family over the
-     * envelope's `record.<field>` / `previous.<field>` reads
-     * (`ExprSchemaHint.flowValueEnvelope`, `@objectstack/formula`), the
-     * same call `objectstack validate` makes. `timestamp(record.<date
-     * field>)` checks clean as CEL and faults on the `YYYY-MM-DD` text on
-     * every run, so a flow carrying it is refused at registration rather
-     * than at each run. The evaluator never passes it, so registration's
-     * set is evaluation's plus that one family, never less: an envelope
-     * that registered is evaluated exactly as before.
-     */
-    private valueEnvelopeRefusals(
-        value: unknown,
-        fieldTypes?: Readonly<Record<string, string>>,
-    ): ValueEnvelopeRefusal[] {
-        // The body lives in ./dag-traversal.ts (#25222).
-        return valueEnvelopeRefusals(value, fieldTypes);
-    }
-
-    /**
      * Evaluate a `value`-role CEL envelope to the value a variable takes
      * (#15137 — the executor half of the 2026-09-02 ruling on #14149).
      *
@@ -6179,7 +4406,7 @@ export class AutomationEngine implements IAutomationService {
      * envelope-shaped object there stays the literal object it always was.
      *
      * `context` is the run's: it decides what `current_user` is in the scope
-     * ({@link celScope}) — the run's user, or `null` when the run has none or
+     * ({@link FlowEvaluation.celScope}) — the run's user, or `null` when the run has none or
      * no context is passed. Every executor passes the one it was handed.
      */
     evaluateValueEnvelope(
@@ -6188,12 +4415,7 @@ export class AutomationEngine implements IAutomationService {
         where: string,
         context?: AutomationContext,
     ): unknown {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof evaluateValueEnvelope> = {
-            valueEnvelopeRefusals: (...a) => this.valueEnvelopeRefusals(...a),
-            celScope: (...a) => this.celScope(...a),
-        };
-        return evaluateValueEnvelope.call(host, envelope, variables, where, context);
+        return this.evaluation.evaluateValueEnvelope(envelope, variables, where, context);
     }
 
     /**
@@ -6257,7 +4479,7 @@ export class AutomationEngine implements IAutomationService {
      * shared constructor rather than a second rule.
      *
      * `context` is the run's: it decides what `current_user` is in a CEL
-     * predicate's scope ({@link celScope}) — the run's user, or `null` when
+     * predicate's scope ({@link FlowEvaluation.celScope}) — the run's user, or `null` when
      * the run has none or no context is passed. Every engine site and the
      * `decision` executor pass the run's.
      */
@@ -6266,124 +4488,7 @@ export class AutomationEngine implements IAutomationService {
         variables: Map<string, unknown>,
         context?: AutomationContext,
     ): boolean {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof evaluateCondition> = {
-            celScope: (...a) => this.celScope(...a),
-        };
-        return evaluateCondition.call(host, expression, variables, context);
-    }
-
-    /**
-     * Seed a run's variable map from the flow's DECLARED variables — the one
-     * place `declared` is turned into `bound` (#4697).
-     *
-     * Two sources, in this precedence:
-     *
-     * 1. `context.params[name]`, for an `isInput` variable, when the caller
-     *    supplied it. The boundary is `!== undefined`, so an explicit `false`,
-     *    `null`, `0` or `''` is a supplied value and wins over the default —
-     *    only *absence* falls through.
-     * 2. `defaultValue`, when the declaration carries one. This is the half
-     *    that did not exist before #4697: a declared variable the caller left
-     *    out stayed **unbound**, and conditions are strict CEL, where reading
-     *    an unbound name ABORTS the predicate (`Unknown variable: X`) instead
-     *    of yielding `false`. A screen flow collecting an optional checkbox hit
-     *    exactly that — the runner returns only the fields the user touched, so
-     *    the untouched path aborted the outgoing edge and the run stopped
-     *    (hotcrm#643). The workaround was an `assignment` node per screen,
-     *    mirroring the screen field's own `defaultValue`.
-     *
-     * `defaultValue` is honoured for a NON-input variable too: params are not
-     * readable there by definition, so the default is the only thing that can
-     * bind it, and "declared means bound" would otherwise hold for half the
-     * declarations. A declaration with no `defaultValue` behaves exactly as
-     * before — existing flows are untouched.
-     *
-     * Each run binds its OWN copy of an object or list default (arrays and
-     * plain objects copied at every depth): the default is the registered
-     * flow's, and a run that changed it in place would change it for the flow
-     * and for every later run in the process.
-     *
-     * Seeding happens BEFORE the trigger record is flattened to top-level
-     * names, and that flattening skips names already present. So a declared
-     * variable — bound from a param or from its default — shadows a record
-     * field of the same name, which is the rule params already followed; a
-     * default cannot make the same name resolve from a different source
-     * depending on whether the caller passed it.
-     */
-    private seedDeclaredVariables(
-        flow: FlowParsed,
-        context?: AutomationContext,
-    ): Map<string, unknown> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        return seedDeclaredVariables(flow, context);
-    }
-
-    /**
-     * Seed a run's COMPLETE variable environment — the one chokepoint every
-     * attempt of every run goes through (#9704).
-     *
-     * `seedDeclaredVariables` above turns the flow's own DECLARATIONS into
-     * bindings; this adds everything the ENGINE owns on top of them, in the
-     * order the precedence rules require:
-     *
-     *  1. declared variables (params, then `defaultValue`) — seeded first, so
-     *     the record flattening below cannot shadow a flow input;
-     *  2. the trigger record: `$record` is the canonical handle, `record` a
-     *     friendlier alias so templates and conditions can write
-     *     `{record.title}` / `record.status`, plus the record's own fields
-     *     flattened to top-level names so bare references (`status`, `budget`)
-     *     resolve in start conditions and edge predicates — WITHOUT clobbering
-     *     anything already bound. All three read the run's OWN copy of the
-     *     record (arrays and plain objects at every depth), so nothing the run
-     *     does to it reaches the object the trigger handed over;
-     *  3. `previous`, bound ALWAYS — to `null` on the create/insert leg, since
-     *     there is no prior row — so a start condition can DISCRIMINATE create
-     *     from update on a `record-after-write` flow: `previous == null` is the
-     *     create leg (#3427). Binding it only when truthy left `previous` an
-     *     unknown CEL variable on insert, so ANY reference to it (even
-     *     `previous == null`) threw "Unknown variable: previous" and failed the
-     *     whole condition. Like the record, it is the run's OWN copy;
-     *  4. `$runId`, so a pausing node (e.g. Approval) can map its external
-     *     state back to this run for resume (ADR-0019), and `$flowName` /
-     *     `$flowLabel`, so externalized state carries a human-readable origin.
-     *     All three are captured in the variable snapshot, so they survive a
-     *     suspend/resume.
-     *
-     * ⚠️ It is ONE method because the two callers drifting apart is the defect
-     * it repairs, not a tidiness preference. `execute()` seeded all of the
-     * above and `executeWithoutRetry()` — the method `retryExecution` re-runs
-     * the flow through on EVERY retry attempt — seeded only (1) and `$record`,
-     * so a retry attempt ran in a strictly smaller environment than the first
-     * one: conditions are strict CEL, where reading an unbound name ABORTS the
-     * predicate instead of yielding `false` (#4697), so the retry failed for a
-     * reason attempt 1 never hit, which reads as a flaky flow rather than a
-     * defect. The two methods had already drifted once per card on four
-     * separate exits (#9378, #9415, #9414, #9510) before this one, always in
-     * the same direction — the copy that is not `execute()` is the one a repair
-     * forgets. `buildRunTrigger` is the same chokepoint pattern, for the same
-     * reason. ⛔ So a change here belongs here: re-inlining either caller's copy
-     * re-opens the drift, and `retry-attempt-pause.test.ts` pins the two
-     * snapshots against EACH OTHER precisely so it cannot happen silently.
-     *
-     * The caller mints `runId` and passes it in rather than this helper minting
-     * one, because the run id is the caller's own bookkeeping: it keys the log
-     * row, the continuation and the returned envelope, and a helper that
-     * produced a second one would put a `$runId` in the snapshot that names no
-     * run anybody can resume.
-     */
-    private seedRunVariables(
-        flow: FlowParsed,
-        flowName: string,
-        context: AutomationContext | undefined,
-        runId: string,
-    ): Map<string, unknown> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof seedRunVariables> = {
-            seedDeclaredVariables: (...a) => this.seedDeclaredVariables(...a),
-        };
-        // [#31696] `$flowName` is the flow's own name, never a slot key.
-        return seedRunVariables.call(host, flow, this.flowSlotName(flowName), context, runId);
+        return this.evaluation.evaluateCondition(expression, variables, context);
     }
 
     static {
@@ -6436,6 +4541,7 @@ export class AutomationEngine implements IAutomationService {
             get policyDisabledFlows() { return engine.policyDisabledFlows; },
             rejudgeSubflowCallers: (...a) => engine.rejudgeSubflowCallers(...a),
             rekeyFlow: (...a) => engine.run.rekeyFlow(...a),
+            rekeySuspensions: (...a) => engine.suspension.rekeyFlow(...a),
             resolveConnectorInstanceFor: (...a) => engine.resolveConnectorInstanceFor(...a),
             resolveFlowKey: (...a) => engine.resolveFlowKey(...a),
             settleFlowName: (...a) => engine.settleFlowName(...a),
@@ -6446,7 +4552,6 @@ export class AutomationEngine implements IAutomationService {
             get subflowRegionDeclinedFlows() { return engine.subflowRegionDeclinedFlows; },
             get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
             get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
-            get suspendedRuns() { return engine.suspendedRuns; },
         }));
         registrationHost.install((engine) => ({
             activateFlowTrigger: (...a) => engine.extensions.activateFlowTrigger(...a),
@@ -6455,7 +4560,7 @@ export class AutomationEngine implements IAutomationService {
             deactivateFlowTrigger: (...a) => engine.extensions.deactivateFlowTrigger(...a),
             deriveTriggerBinding: (...a) => engine.extensions.deriveTriggerBinding(...a),
             evaluateCondition: (...a) => engine.evaluateCondition(...a),
-            evaluateValueEnvelope: (...a) => engine.evaluateValueEnvelope(...a),
+            evaluateValueEnvelope: (...a) => engine.evaluation.evaluateValueEnvelope(...a),
             executeWithTimeout: (...a) => engine.run.executeWithTimeout(...a),
             get flowArms() { return engine.flowArms; },
             get flowAtRestFindings() { return engine.flowAtRestFindings; },
@@ -6469,7 +4574,7 @@ export class AutomationEngine implements IAutomationService {
             get flowVersionHistory() { return engine.flowVersionHistory; },
             get flows() { return engine.flows; },
             getActionDescriptor: (...a) => engine.getActionDescriptor(...a),
-            getValueType: (...a) => engine.getValueType(...a),
+            getValueType: (...a) => engine.evaluation.getValueType(...a),
             isFlowEnabled: (...a) => engine.isFlowEnabled(...a),
             isPackagedFlow: (...a) => engine.isPackagedFlow(...a),
             judgeFlowRegistration: (...a) => engine.judgeFlowRegistration(...a),
@@ -6479,7 +4584,7 @@ export class AutomationEngine implements IAutomationService {
             moveFlowRecords: (...a) => engine.moveFlowRecords(...a),
             get nodeExecutors() { return engine.extensions.readNodeExecutors(); },
             get nodeTypeVocabularySealed() { return engine.extensions.isNodeTypeVocabularySealed(); },
-            get objectSchemaResolver() { return engine.objectSchemaResolver; },
+            get objectSchemaResolver() { return engine.collaborators.objectSchemaResolver; },
             packagedSubflowCallers: (...a) => engine.packagedSubflowCallers(...a),
             placeFlowSlot: (...a) => engine.placeFlowSlot(...a),
             get policyDisabledFlows() { return engine.policyDisabledFlows; },
@@ -6487,10 +4592,10 @@ export class AutomationEngine implements IAutomationService {
             refuseUnpackagedDefaultActive: (...a) => engine.refuseUnpackagedDefaultActive(...a),
             registrationChecks: (...a) => engine.registrationChecks(...a),
             rejudgeSubflowCallers: (...a) => engine.rejudgeSubflowCallers(...a),
-            renderFlowTextSlot: (...a) => engine.renderFlowTextSlot(...a),
+            renderFlowTextSlot: (...a) => engine.evaluation.renderFlowTextSlot(...a),
             renderRefusalMessage: (...a) => engine.renderRefusalMessage(...a),
-            resolveRunContext: (...a) => engine.resolveRunContext(...a),
-            seedRunVariables: (...a) => engine.seedRunVariables(...a),
+            resolveRunContext: (...a) => engine.evaluation.resolveRunContext(...a),
+            seedRunVariables: (...a) => engine.evaluation.seedRunVariables(...a),
             servedBareFlowKey: (...a) => engine.servedBareFlowKey(...a),
             setNodeError: (...a) => engine.setNodeError(...a),
             get sharedSlotTriggerWarned() { return engine.sharedSlotTriggerWarned; },
@@ -6500,13 +4605,13 @@ export class AutomationEngine implements IAutomationService {
             get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
             get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
             unknownNodeTypes: (...a) => engine.extensions.unknownNodeTypes(...a),
-            get userGrantsResolver() { return engine.userGrantsResolver; },
+            get userGrantsResolver() { return engine.collaborators.userGrantsResolver; },
             validateApiTriggerSecret: (...a) => engine.validateApiTriggerSecret(...a),
             validateDecisionModes: (...a) => engine.validateDecisionModes(...a),
             validateFlowExpressions: (...a) => engine.validateFlowExpressions(...a),
             validateNodeConfigKeys: (...a) => engine.extensions.validateNodeConfigKeys(...a),
             validateNodeInputSchemas: (...a) => engine.validateNodeInputSchemas(...a),
-            valueEnvelopeRefusals: (...a) => engine.valueEnvelopeRefusals(...a),
+            valueEnvelopeRefusals: (...a) => engine.evaluation.valueEnvelopeRefusals(...a),
             warnUnknownNodeTypes: (...a) => engine.extensions.warnUnknownNodeTypes(...a),
             withdrawFlowKey: (...a) => engine.withdrawFlowKey(...a),
         }));
@@ -6532,28 +4637,6 @@ export class AutomationEngine implements IAutomationService {
             get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
             get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
             toggleFlowKey: (...a) => engine.toggleFlowKey(...a),
-        }));
-        resumeHost.install((engine) => ({
-            buildSubflowResumeSignal: (...a) => engine.buildSubflowResumeSignal(...a),
-            get cacheOnlySuspensions() { return engine.cacheOnlySuspensions; },
-            canonicalizeFlow: (...a) => engine.canonicalizeFlow(...a),
-            evaluateCondition: (...a) => engine.evaluateCondition(...a),
-            get flowChecksums() { return engine.flowChecksums; },
-            get flowHistorySource() { return engine.flowHistorySource; },
-            flowKeyNow: (...a) => engine.flowKeyNow(...a),
-            get flowVersionHistory() { return engine.flowVersionHistory; },
-            get flows() { return engine.flows; },
-            loadSuspendedRun: (...a) => engine.loadSuspendedRun(...a),
-            loadSuspendedRunStrict: (...a) => engine.loadSuspendedRunStrict(...a),
-            get logger() { return engine.logger; },
-            resolveCanonicalDescriptor: (...a) => engine.extensions.resolveCanonicalDescriptor(...a),
-            resolveResumeTarget: (...a) => engine.resolveResumeTarget(...a),
-            resumeInternal: (...a) => engine.resumeInternal(...a),
-            get store() { return engine.store; },
-            get subflowParentStrands() { return engine.subflowParentStrands; },
-            get suspendedRuns() { return engine.suspendedRuns; },
-            walkSuspensionChain: (...a) => engine.walkSuspensionChain(...a),
-            warnAdvanceClaimDegraded: (...a) => engine.warnAdvanceClaimDegraded(...a),
         }));
     }
 }

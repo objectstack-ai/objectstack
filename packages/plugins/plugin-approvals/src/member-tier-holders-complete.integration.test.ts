@@ -116,7 +116,7 @@ async function boot(n: number, opts: { registerMember?: boolean } = {}): Promise
 const tier = (rig: Rig, value: string) => (rig.svc as any).holders.expandMembershipTierUsers(value, ORG) as Promise<string[]>;
 const position = (rig: Rig, value: string) => (rig.svc as any).holders.expandPositionUsers(value, ORG) as Promise<string[]>;
 const resolveSpec = (rig: Rig, a: { type: string; value: string }, onDirectoryFailure?: 'refuse' | 'literal') =>
-  (rig.svc as any).resolveApproverSpec(a, undefined, ORG, Date.now(), undefined, onDirectoryFailure) as Promise<string[]>;
+  (rig.svc as any).resolver.resolveApproverSpec(a, undefined, ORG, Date.now(), undefined, onDirectoryFailure) as Promise<string[]>;
 
 const failMemberReads = (rig: Rig, fault: Error) => {
   const memberDriver = (rig.engine as any).getDriverForObject('sys_member');

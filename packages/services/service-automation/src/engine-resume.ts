@@ -577,7 +577,7 @@ export interface ConsumedSuspension {
 }
 
 /**
- * [#15556] What {@link AutomationEngine.bubbleToParent} records — under the
+ * [#15556] What `SuspensionModule#bubbleToParent` records — under the
  * CHILD's own run id — when resuming that child's completion up-bubbles into
  * a PARENT that consumed its suspension and then failed downstream. Read once
  * via {@link AutomationEngine.takeSubflowParentStrand}: exported only so the
@@ -815,7 +815,7 @@ export type SuspensionClaimOutcome =
     | 'unsupported';
 
 /**
- * [#14333] What {@link AutomationEngine.claimAdvance} concluded — the engine's
+ * [#14333] What `SuspensionModule#claimAdvance` concluded — the engine's
  * reading of a {@link SuspensionClaimOutcome} once the cases a store never
  * sees are folded in (no store attached, a run the store never accepted, a
  * store that cannot express the condition, a store that could not be reached).

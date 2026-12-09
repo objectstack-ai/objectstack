@@ -198,7 +198,7 @@ export function registerLogicNodes(engine: AutomationEngine, ctx: PluginContext)
                         // A malformed envelope throws here rather than degrading
                         // to a literal — but it cannot normally get this far:
                         // `registerFlow` refuses the same set, derived from the
-                        // same call (`AutomationEngine.valueEnvelopeRefusals`).
+                        // same call (`FlowEvaluation#valueEnvelopeRefusals`).
                         variables.set(key, engine.evaluateValueEnvelope(value, variables, `assignments.${key}`, context));
                         continue;
                     }

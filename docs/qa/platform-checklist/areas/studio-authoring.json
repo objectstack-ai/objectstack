@@ -1889,7 +1889,7 @@
       "title": "A picklist authored in a package is used by two objects' select fields from the designer: both forms offer its options, the bound field refuses inline options, and a GET → edit → PUT of an object with a bound field saves",
       "since": "v17.7",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -1961,16 +1961,16 @@
           "evidence": "the two option lists"
         },
         {
-          "clause": "the picklist page shows label, name, owning package, each option with its label and value, and each extension under its declaring package — and offers no create, edit or delete (no New on the list; every control on the detail page disabled or read-only; no write request)",
+          "clause": "the picklist page shows label, name, owning package, each option with its label and value, and each extension under its declaring package — and offers no create, edit or delete of the list itself: no New on the list, the Options section carries no write control, the only write control on the detail page is Add option in the Extensions section, and loading the page sends no write request",
           "oracle": "dom",
-          "verify": "list + detail page, network log",
+          "verify": "list + detail page, network log; Add option is the customer's door to the list (studio-authoring.picklist-extension-add-option), so this item only checks that it is the one write control and that it sits in the Extensions section, and does not press it",
           "evidence": "screenshots + the empty write log"
         }
       ],
       "negative": [
         "a designer PUT of an object with a bound field (the console's GET → edit → PUT, which sends a bound field without its served options, acceptance[0]) answered 422 INVALID_METADATA at fields.FIELD.options — FAIL (the served-options producer obligation). A raw REST GET → PUT that sends the served options back is refused 422 'picklist and options cannot both be declared' by contract (packages/spec/src/data/field.zod.ts), so that refusal is not this FAIL",
         "an inline options editor, or a free-text name box, offered on a bound field — FAIL",
-        "a New / Save / Delete on the picklist list or detail page — FAIL (the kind is package-owned, allowRuntimeCreate false)",
+        "a New / Save / Delete on the picklist list or detail page, or any write control in its Options section — FAIL (the kind is package-owned, allowRuntimeCreate false); Add option in the Extensions section is the one write control the page offers (ruling 7406020670 term (3)) and is not this FAIL",
         "the picklist page saying 'no package extends this picklist' when the package read failed — FAIL"
       ],
       "traps": ["stale-console-bundle", "cache-staleness"],
@@ -2004,6 +2004,78 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the package leg opens the object designer on the object's own address; the save model changed under the item and the steps follow it — the object designer does not autosave; the item header's Save (studio-save, drawn while an edit is unsaved) writes the draft and publishes it in one stroke (PUT …?mode=draft, then POST …/publish; measured on the showcase at 54f3450e), so there is no Publish button or review sheet on this path. The cross-package editor of steps[3] saves by its own Save (resource-save) too. acceptance[5] reads 'Save' where it read 'autosave'; what it requires of the PUT is unchanged. Not re-driven in this round.",
           "ref": "#40018"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-08",
+          "change": "acceptance[7] and negative[2] narrowed to the page as ruled: ruling 7406020670 term (3) on #39536 (landed by PR #40144) gave the picklist page Add option in its Extensions section, the customer's door to add a value through the customization pair's picklist_extension item, so 'every control on the detail page disabled or read-only' would score a FAIL against shipped, ruled behaviour. The clause now reads: no New on the list, no write control in the Options section, Add option in the Extensions section the only write control, no write request on load. Pressing Add option is studio-authoring.picklist-extension-add-option's, not this item's. Not re-driven in this edit",
+          "ref": "#39536"
+        }
+      ]
+    },
+    {
+      "id": "studio-authoring.picklist-extension-add-option",
+      "title": "A customer adds a value to an installed package's shared picklist from Studio: Add option saves it into the package's customization pair as a picklist_extension item, both bound objects' forms offer it, a value without __c is refused, and the pair's export carries it",
+      "since": "v19",
+      "status": "planned",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "seeded admin (a customer administrator of an environment where a package that declares a shared picklist is installed; adds the value in Studio)",
+        "a member who fills in a record on each object bound to the list"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "an installed, non-writable package that declares a picklist bound by select fields on two of its objects (the fixture of studio-authoring.picklist-bound-select fixtures.requires[0], installed rather than run as the writable project); its customization pair need not exist, the ensure door creates it on first use"
+        ]
+      },
+      "acceptance": [
+        {
+          "clause": "on the list's page in Studio, Add option in the Extensions section takes a label and a value; a value without the __c suffix is refused before anything is sent, and the server refuses one too, naming the value",
+          "oracle": "network",
+          "verify": "the network log while entering a value without __c (no write request), then the same body sent straight to the draft door into the pair (after acceptance[1] has created it): VALIDATION_ERROR 400, the issue at options.0.value",
+          "evidence": "the empty write log and the refusal body"
+        },
+        {
+          "clause": "a value ending in __c is saved as a draft of the picklist_extension item named after the target list in the package's customization pair, then published; the pair's earlier values for the list are kept, and the new one is appended",
+          "oracle": "api",
+          "verify": "the captured draft PUT and publish requests, then GET the picklist_extension item in the pair",
+          "evidence": "both requests and the item read"
+        },
+        {
+          "clause": "after publish, both bound objects' new-record forms offer the new value with its label, beside the list's own values, and a record saved with it keeps it",
+          "oracle": "dom",
+          "verify": "open the bound select on each object's form; save one record with the new value and read it back",
+          "evidence": "the two option lists and the saved record"
+        },
+        {
+          "clause": "the pair's export carries the value under picklistExtensions, and the pair re-installed from that export still adds it",
+          "oracle": "api",
+          "verify": "export the customization pair and read its manifest; re-install it into a clean environment with the same base package and read the list's served options",
+          "evidence": "the manifest excerpt and the served options"
+        }
+      ],
+      "negative": [
+        "Add option writing into the installed package itself, or into any package other than its customization pair — FAIL",
+        "a value without __c that persists anywhere — FAIL (the rider of ruling 7406020670)",
+        "an organization-scoped append outside the customization pair — not this item: records-forms.picklist-org-append stays retired, ruled out by #22869"
+      ],
+      "source": [
+        "#39536, ruling 7406020670 (option A and its __c rider; terms (2) and (3)), analysis 7404705104 §6; terms (1) to (3) landed by #39636, #39668 and #40144",
+        "packages/metadata-protocol/src/protocol-picklist-extension-item.ts#picklistExtensionItemRefusal (the doors' gate, the __c rule)",
+        "packages/runtime/src/domains/packages.ts#assemblePackageManifest (the export writes the collection picklistExtensions)",
+        "packages/cloud-connection/src/marketplace-install-local-customization-pair.ts#PAIR_PICKLIST_EXTENSIONS_KEY (the pair's re-install reads it)",
+        "ui/packages/app-shell/src/views/metadata-admin/previews/PicklistAddOption.tsx#PicklistAddOption",
+        "ui/packages/app-shell/src/views/metadata-admin/previews/picklistOptionSave.ts#addPicklistExtensionOption (ensure the pair, draft, publish pinned to that draft)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-08",
+          "change": "initial — planned. Term (4) of ruling 7406020670 on #39536: the checklist item for a customer adding a value to an installed package's picklist through the customization pair's picklist_extension item. The server item and the Studio control have landed (#39668, #40144) but no run has driven them, so the item is planned until a run in which it passes; steps arrive in that promoting edit. Read from source at 8d8ceada",
+          "ref": "#39536"
         }
       ]
     },

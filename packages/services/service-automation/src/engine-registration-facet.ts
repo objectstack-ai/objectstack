@@ -52,6 +52,8 @@ import type { FlowRegistrationOptions } from './flow-definitions.js';
 import type { AutomationEngine } from './engine.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link RegistrationFacet} read — every one
@@ -60,7 +62,13 @@ import type { RunModule } from './engine-run.js';
  * too: an engine member is typed off `AutomationEngine`, and a member the
  * extension registries own (#38905 item 3) is typed off `ExtensionsModule`:
  * the registry's executors and its seal flag as what its two read accessors
- * answer, and trigger arming, disarming and binding as its methods.
+ * answer, and trigger arming, disarming and binding as its methods. The timed
+ * executor call is typed off `RunModule` (#38905 item 4); the evaluation
+ * members (the run context and variables, the value type, the envelope
+ * refusals and evaluation, the text slot) off `FlowEvaluation`, and the
+ * object-schema and user-grants resolvers off the engine's collaborators
+ * holder (#38905 item 6). `evaluateCondition` stays typed off the engine,
+ * whose member the host reaches.
  * `readonly` members are the getters; the others are fields a body assigns.
  */
 export interface RegistrationHost {
@@ -70,7 +78,7 @@ export interface RegistrationHost {
     readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
     readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
-    readonly evaluateValueEnvelope: AutomationEngine['evaluateValueEnvelope'];
+    readonly evaluateValueEnvelope: FlowEvaluation['evaluateValueEnvelope'];
     readonly executeWithTimeout: RunModule['executeWithTimeout'];
     readonly flowArms: AutomationEngine['flowArms'];
     readonly flowAtRestFindings: AutomationEngine['flowAtRestFindings'];
@@ -84,7 +92,7 @@ export interface RegistrationHost {
     readonly flowVersionHistory: AutomationEngine['flowVersionHistory'];
     readonly flows: AutomationEngine['flows'];
     readonly getActionDescriptor: AutomationEngine['getActionDescriptor'];
-    readonly getValueType: AutomationEngine['getValueType'];
+    readonly getValueType: FlowEvaluation['getValueType'];
     readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
     readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
     readonly judgeFlowRegistration: AutomationEngine['judgeFlowRegistration'];
@@ -94,7 +102,7 @@ export interface RegistrationHost {
     readonly moveFlowRecords: AutomationEngine['moveFlowRecords'];
     readonly nodeExecutors: ReturnType<ExtensionsModule['readNodeExecutors']>;
     readonly nodeTypeVocabularySealed: ReturnType<ExtensionsModule['isNodeTypeVocabularySealed']>;
-    readonly objectSchemaResolver: AutomationEngine['objectSchemaResolver'];
+    readonly objectSchemaResolver: EngineCollaborators['objectSchemaResolver'];
     readonly packagedSubflowCallers: AutomationEngine['packagedSubflowCallers'];
     readonly placeFlowSlot: AutomationEngine['placeFlowSlot'];
     readonly policyDisabledFlows: AutomationEngine['policyDisabledFlows'];
@@ -102,10 +110,10 @@ export interface RegistrationHost {
     readonly refuseUnpackagedDefaultActive: AutomationEngine['refuseUnpackagedDefaultActive'];
     readonly registrationChecks: AutomationEngine['registrationChecks'];
     readonly rejudgeSubflowCallers: AutomationEngine['rejudgeSubflowCallers'];
-    readonly renderFlowTextSlot: AutomationEngine['renderFlowTextSlot'];
+    readonly renderFlowTextSlot: FlowEvaluation['renderFlowTextSlot'];
     readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'];
-    readonly resolveRunContext: AutomationEngine['resolveRunContext'];
-    readonly seedRunVariables: AutomationEngine['seedRunVariables'];
+    readonly resolveRunContext: FlowEvaluation['resolveRunContext'];
+    readonly seedRunVariables: FlowEvaluation['seedRunVariables'];
     readonly servedBareFlowKey: AutomationEngine['servedBareFlowKey'];
     readonly setNodeError: AutomationEngine['setNodeError'];
     readonly sharedSlotTriggerWarned: AutomationEngine['sharedSlotTriggerWarned'];
@@ -115,13 +123,13 @@ export interface RegistrationHost {
     readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
     readonly unknownNodeTypes: ExtensionsModule['unknownNodeTypes'];
-    readonly userGrantsResolver: AutomationEngine['userGrantsResolver'];
+    readonly userGrantsResolver: EngineCollaborators['userGrantsResolver'];
     readonly validateApiTriggerSecret: AutomationEngine['validateApiTriggerSecret'];
     readonly validateDecisionModes: AutomationEngine['validateDecisionModes'];
     readonly validateFlowExpressions: AutomationEngine['validateFlowExpressions'];
     readonly validateNodeConfigKeys: ExtensionsModule['validateNodeConfigKeys'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
-    readonly valueEnvelopeRefusals: AutomationEngine['valueEnvelopeRefusals'];
+    readonly valueEnvelopeRefusals: FlowEvaluation['valueEnvelopeRefusals'];
     readonly warnUnknownNodeTypes: ExtensionsModule['warnUnknownNodeTypes'];
     readonly withdrawFlowKey: AutomationEngine['withdrawFlowKey'];
 }

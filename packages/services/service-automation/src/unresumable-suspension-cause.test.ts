@@ -126,7 +126,7 @@ describe('unresumableSuspensionCause: the resume\'s never-dispatched question, a
         const row = (await store.load(runId))!;
         delete row.flowChecksum;
         await store.save(row);
-        (engine as unknown as { suspendedRuns: Map<string, unknown> }).suspendedRuns.delete(runId);
+        (engine as unknown as { suspension: { suspendedRuns: Map<string, unknown> } }).suspension.suspendedRuns.delete(runId);
 
         engine.registerFlow('edited_flow', holdFlow('edited_flow', { withHold: false }) as never);
 

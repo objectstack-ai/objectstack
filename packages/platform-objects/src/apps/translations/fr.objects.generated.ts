@@ -158,7 +158,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Invitez une personne par adresse e-mail. Elle rejoint cette organisation avec le rôle choisi lorsqu’elle accepte l’invitation.",
         successMessage: "Invitation envoyée à {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation envoyée à {{ result.email }}",
+          sent: "Invitation créée pour {{ result.email }}. L'e-mail est en cours d'envoi ; son état de distribution s'affiche sur l'invitation.",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
         notices: {
@@ -732,7 +732,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Invitez une personne par adresse e-mail. Elle rejoint cette organisation avec le rôle choisi lorsqu’elle accepte l’invitation.",
         successMessage: "Invitation envoyée à {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation envoyée à {{ result.email }}",
+          sent: "Invitation créée pour {{ result.email }}. L'e-mail est en cours d'envoi ; son état de distribution s'affiche sur l'invitation.",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
         notices: {
@@ -844,7 +844,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Invitez une personne par adresse e-mail. Elle rejoint cette organisation avec le rôle choisi lorsqu’elle accepte l’invitation.",
         successMessage: "Invitation envoyée à {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation envoyée à {{ result.email }}",
+          sent: "Invitation créée pour {{ result.email }}. L'e-mail est en cours d'envoi ; son état de distribution s'affiche sur l'invitation.",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
         notices: {
@@ -957,6 +957,20 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Équipe",
         help: "Équipe facultative à attribuer lors de l’acceptation"
       },
+      delivery_status: {
+        label: "Distribution de l'e-mail",
+        help: "Ce qu'il est advenu de l'e-mail d'invitation : « Envoi en cours » jusqu'à la réponse du serveur de messagerie, puis « Envoyé » ou « Échec ». En cas d'échec, renvoyez l'invitation, ou copiez son lien d'invitation et partagez-le autrement.",
+        options: {
+          sending: "Envoi en cours",
+          sent: "Envoyé",
+          failed: "Échec",
+          not_sent: "Non envoyé (messagerie non configurée)"
+        }
+      },
+      delivery_error: {
+        label: "Raison de l'échec de l'envoi",
+        help: "La raison donnée par le serveur de messagerie pour laquelle l'e-mail d'invitation n'a pas pu être envoyé. Vide sauf si « Distribution de l'e-mail » indique « Échec »."
+      },
       business_unit_id: {
         label: "Unité commerciale d’affectation",
         help: "Unité commerciale sous laquelle la personne invitée est placée lors de l’acceptation. Doit se trouver dans la sous-arborescence déléguée à l’émetteur."
@@ -1002,7 +1016,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Invitez une personne par adresse e-mail. Elle rejoint cette organisation avec le rôle choisi lorsqu’elle accepte l’invitation.",
         successMessage: "Invitation envoyée à {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation envoyée à {{ result.email }}",
+          sent: "Invitation créée pour {{ result.email }}. L'e-mail est en cours d'envoi ; son état de distribution s'affiche sur l'invitation.",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
         notices: {
@@ -1035,7 +1049,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Renvoyer l’invitation à {{ record.email }} ? La date d’expiration repart de zéro, et une invitation déjà expirée est remplacée par une nouvelle.",
         successMessage: "Invitation renvoyée",
         outcomeMessages: {
-          sent: "Invitation renvoyée à {{ result.email }}",
+          sent: "Invitation renouvelée pour {{ result.email }}. L'e-mail est en cours d'envoi ; son état de distribution s'affiche sur l'invitation.",
           link_only: "Invitation renouvelée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
         notices: {
@@ -1058,7 +1072,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Ajouter directement à l’organisation",
-        confirmText: "Pour une personne qui s’est déjà inscrite avec cette adresse ({{ record.email }}). Vérifiez d’abord que la personne qui a créé ce compte est bien celle que vous avez invitée. Elle rejoint cette organisation avec le rôle de l’invitation, et l’invitation est marquée comme acceptée. Son adresse reste non vérifiée ; elle accède à l’organisation après s’être reconnectée. Si aucun compte n’utilise encore cette adresse, utilisez plutôt « Créer un utilisateur ».",
+        confirmText: "Pour une personne qui s’est déjà inscrite avec cette adresse ({{ record.email }}). Vérifiez d’abord que la personne qui a créé ce compte est bien celle que vous avez invitée. Elle rejoint cette organisation avec le rôle de l’invitation, et l’invitation est marquée comme acceptée. L’ajout ne change pas l’état de vérification de son adresse ; elle accède à l’organisation après s’être reconnectée. Si aucun compte n’utilise encore cette adresse, utilisez plutôt « Créer un utilisateur ».",
         successMessage: "{{ result.email }} a été ajouté à l’organisation. L’accès est possible après une nouvelle connexion."
       },
       accept_invitation: {

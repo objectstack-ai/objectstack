@@ -362,7 +362,7 @@ describe('#31696 two packages\' flows of one name — both armed, each its own',
         const legacy = new InMemorySuspendedRunStore();
         await legacy.save({ runId: 'legacy', flowName: 'f', nodeId: 'hold', steps: [] } as unknown as SuspendedRun);
         engine.setSuspendedRunStore(legacy);
-        expect((await (engine as unknown as { store: InMemorySuspendedRunStore }).store.load('legacy'))?.flowName).not.toBe('f');
+        expect((await (engine as unknown as { suspension: { store: InMemorySuspendedRunStore } }).suspension.store.load('legacy'))?.flowName).not.toBe('f');
         await engine.cancelRun('legacy');
         // [N8] Written back under its name and no package: the lone slot's package is not stamped on it.
         expect((await legacy.listHistory('f', 10)).map((r) => [r.flowName, r.flowPackage])).toEqual([['f', undefined]]);

@@ -181,7 +181,7 @@ describe('the resume door refuses a signal key with a reserved segment', () => {
         const paused = await engine.execute('vk_screen');
         expect(paused.status).toBe('paused');
         const runId = paused.runId!;
-        const before = JSON.stringify(((await (engine as any).loadSuspendedRun(runId)) as { variables: unknown }).variables);
+        const before = JSON.stringify(((await (engine as any).suspension.loadSuspendedRun(runId)) as { variables: unknown }).variables);
 
         const evaluate = vi.spyOn(engine as any, 'evaluateCondition');
         const base = field === 'output' ? { variables: { full_name: 'show', note: 'n' } } : {};
@@ -195,7 +195,7 @@ describe('the resume door refuses a signal key with a reserved segment', () => {
 
         // Nothing folded, and the pause is still live for the real submission.
         expect(await engine.hasSuspendedRun(runId)).toBe(true);
-        const after = JSON.stringify(((await (engine as any).loadSuspendedRun(runId)) as { variables: unknown }).variables);
+        const after = JSON.stringify(((await (engine as any).suspension.loadSuspendedRun(runId)) as { variables: unknown }).variables);
         expect(after).toBe(before);
         const done = await engine.resume(runId, { variables: { full_name: 'show', note: 'n' } });
         expect(done.success, JSON.stringify(done)).toBe(true);

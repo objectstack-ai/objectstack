@@ -186,13 +186,6 @@
     {
       "file": "packages/services/service-automation/src/engine.ts",
       "class": "AutomationEngine",
-      "member": "constructor",
-      "card": "#38667",
-      "reason": "state-owning: the constructor writes the engine's own fields from its arguments (the logger and the run store wrapped slot-keyed) and builds the connector-doors module (#38905 item 1), the dispatch module (#38905 item 2), the plugin extension registries module (#38905 item 3) and the run module (#38905 item 4), which reads the execution-log bound and the run-summary log level from the options; the facade keeps the fields and the constructor"
-    },
-    {
-      "file": "packages/services/service-automation/src/engine.ts",
-      "class": "AutomationEngine",
       "member": "flowSlots",
       "card": "#38667",
       "reason": "state-owning: a field whose initializer builds the engine's slot table and hands it two arrow predicates over the engine's flow holders; it runs while the instance is constructed, so there is no stub to forward from"
@@ -210,20 +203,6 @@
       "member": "flowCallKey",
       "card": "#38667",
       "reason": "state-owning: a field holding the arrow the subflow guards are handed as the caller-to-flow key function; its identity is the field's value, so it stays a field"
-    },
-    {
-      "file": "packages/services/service-automation/src/engine.ts",
-      "class": "AutomationEngine",
-      "member": "resolveResumeAuthority",
-      "card": "#38667",
-      "reason": "private static: the body reads `AutomationEngine.RESUME_AUTHORITY_WHEN_UNDECLARED`, a private static of the class, which a facet module outside the class cannot read"
-    },
-    {
-      "file": "packages/services/service-automation/src/engine.ts",
-      "class": "AutomationEngine",
-      "member": "walkSuspensionChain",
-      "card": "#38667",
-      "reason": "private static: the body reads `AutomationEngine.MAX_SUSPENSION_CHAIN_DEPTH` and `AutomationEngine.LINKED_RUN_PREFIXES`, private statics of the class, which a facet module outside the class cannot read"
     }
   ],
   "ceilings": [
@@ -264,9 +243,9 @@
     },
     {
       "file": "packages/services/service-automation/src/engine.ts",
-      "baseLines": 6559,
-      "baseCommit": "f006e33d57",
-      "maxLines": 6559,
+      "baseLines": 4642,
+      "baseCommit": "ebff65f0d4",
+      "maxLines": 4642,
       "ruling": "6897467376"
     }
   ]

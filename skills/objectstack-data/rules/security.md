@@ -152,8 +152,11 @@ traversal or subqueries: a compile error (ADR-0055), never silently dropped.
 | `current_user.queues` | the ownership queues the caller sits in (ADR-0142 D3) |
 | `current_user.KEY` | the set an object's `membershipKeys.KEY` declares |
 
-- Prefer `member_default` owner scoping (`owner_only_writes`) and the object's
-  `sharingModel` (ADR-0056 D1) over hand-written policies.
+- ⚠️ A `select` policy only narrows the rows `sharingModel` gives: on
+  `private`, a caller's own and shared rows. For others' rows choose
+  `public_read` / `public_read_write` and narrow it, or widen `private` by
+  `readScope` or a sharing rule. ⛔ Never a literal person id (`rep == 'e03'`):
+  scope by `current_user.*`.
 
 ## Membership keys — a `current_user.KEY` set the roster object declares
 
@@ -384,8 +387,7 @@ switched off, or a disabled claimant.
 
 ## Access depth — `readScope` / `writeScope`
 
-Beyond `SKILL.md` § Access depth: a scope
-widens the owner match declaratively instead of a hand-written RLS policy
+Beyond `SKILL.md` § Access depth: a scope widens the owner match
 (ADR-0057 D1): it resolves at request time into an `owner_id IN (…)` set and
 AND-injects like RLS. Open-core boundary ADR-0016: the plugin goes in
 `plugins[]`, and `defineStack` errors unless the stack declares

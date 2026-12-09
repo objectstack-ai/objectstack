@@ -4,7 +4,7 @@
  * [#22642] Flow CEL `record` is the record the run was handed, or unbound —
  * never the run's variables map.
  *
- * `AutomationEngine.celScope` used to hand the formula engine `record: vars`,
+ * `FlowEvaluation#celScope` used to hand the formula engine `record: vars`,
  * and `extra` overrides that slot only when a `record` variable exists. So a
  * run with no record in hand bound `record` to its own variables, and
  * `record.assignee` silently read a variable named `assignee` instead of
