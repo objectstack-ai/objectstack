@@ -99,14 +99,16 @@ export interface ClientAddressInput {
 
 /**
  * The refusal {@link readTrustProxy} answers `true` with: `server.trustProxy`
- * names the trusted proxy networks, and the bare `true` named none.
+ * names the trusted proxy networks, and the bare `true` named none. It names
+ * no `os migrate meta` command, as the schema's refusal names none: the
+ * migration entry carries no edit for the tool to list.
  * ⛔ Runtime text — no tracker numbers (`check:doc-authoring`).
  */
 const TRUST_PROXY_TRUE_REFUSED =
   '[server.trustProxy] `true` is refused: `server.trustProxy` names the trusted proxy networks. Declare '
   + "`{ networks: ['10.20.0.0/28'] }` listing the addresses or CIDR ranges of the reverse proxies this deployment "
   + "runs (with `header: 'x-real-ip'` when they set that header instead of X-Forwarded-For), or leave it out to "
-  + "identify every caller by the connection's own peer address. `os migrate meta --from 18` lists the edit.";
+  + "identify every caller by the connection's own peer address.";
 
 /**
  * Read an authored `server.trustProxy` (or the option a host hands a consumer

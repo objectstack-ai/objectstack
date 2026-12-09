@@ -229,7 +229,10 @@ export type TrustedProxyNetworksParsed = z.infer<typeof TrustedProxyNetworksSche
  * named none, so it leaves the vocabulary; `false` (believe no forwarded
  * header, the default) stays. There is no mechanical rewrite: which addresses
  * the deployment's proxies have is the operator's to state, and no range
- * written on their behalf could be right.
+ * written on their behalf could be right. So the sentence names no
+ * `os migrate meta` command: the entry carries no edit for the tool to list
+ * (the `precision: 0` refusal in `data/field.zod.ts` is the same shape), and
+ * the runtime's boot refusal (`readTrustProxy`) says the same.
  *
  * ⛔ Runtime text — no tracker numbers (`check:doc-authoring`).
  */
@@ -237,8 +240,7 @@ const TRUST_PROXY_TRUE_REFUSED =
   '`server.trustProxy: true` was removed in @objectstack/spec 19.0.0: `server.trustProxy` names the trusted proxy '
   + 'networks. Write `{ networks: [\'10.20.0.0/28\'] }` listing the addresses or CIDR ranges of the reverse proxies '
   + 'this deployment runs (with `header: \'x-real-ip\'` when they set that header instead of X-Forwarded-For), or '
-  + 'leave the key out to identify every caller by the connection\'s own peer address. '
-  + 'Run `os migrate meta --from 18` to list the edits for existing sources.';
+  + 'leave the key out to identify every caller by the connection\'s own peer address.';
 
 /**
  * The `server:` block of a stack definition.
