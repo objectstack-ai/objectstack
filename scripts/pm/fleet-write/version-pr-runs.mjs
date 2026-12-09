@@ -51,9 +51,10 @@
  *   - `head-repo`   its `head_repository.full_name` is the target repository: the listing is by commit, and any
  *                   fork or other branch pointed at that commit raises runs with the same `head_sha`, so these two
  *                   bind each run to the Version Packages pull's own branch;
- *   - `pull`        its `pull_requests` lists the pull the payload names — fail closed on an empty or missing list
- *                   (a fork run's is empty). Branch and repository alone would pass a second open pull from
- *                   `changeset-release/main` to another base. Measured on #40416's head: each of its 13 runs lists
+ *   - `pull`        its `pull_requests` is exactly the pull the payload names, one entry and no other — fail
+ *                   closed on an empty or missing list (a fork run's is empty) and on any second entry. Branch and
+ *                   repository alone would pass a second open pull from `changeset-release/main` to another base,
+ *                   and GitHub may list both pulls on such a run. Measured on #40416's head: each of its 13 runs lists
  *                   `[40416]`; if a bot-pushed head's runs ever carry no entry, the first live use reads FAILED,
  *                   and that is a finding, never a retry;
  *   - `id`          a positive integer id, the only thing the approve path is filled with.
@@ -208,9 +209,9 @@ export const VERSION_PR_RUN_FENCES = Object.freeze([
   }),
   Object.freeze({
     fence: 'pull',
-    wants: "a run whose pull_requests lists the pull the payload names — an empty or missing list never binds",
+    wants: "a run whose pull_requests is exactly the pull the payload names — an empty or missing list, or any other entry beside it, never binds",
     reads: (r) => (Array.isArray(r?.pull_requests) ? r.pull_requests.map((x) => x?.number ?? null) : null),
-    holds: (r, head, repo, pull) => Number.isSafeInteger(pull) && Array.isArray(r?.pull_requests) && r.pull_requests.some((x) => x?.number === pull),
+    holds: (r, head, repo, pull) => Number.isSafeInteger(pull) && Array.isArray(r?.pull_requests) && r.pull_requests.length === 1 && r.pull_requests[0]?.number === pull,
   }),
   Object.freeze({
     fence: 'id',
@@ -441,7 +442,7 @@ export function versionPrRunsTableBattery({ t, battery, OPS, REFUSED_PATH_FAMILI
   const runFenced = (patch) => versionPrRunFenceFailures(fixtureRun(5, patch), FIX_HEAD, FIX_REPO, FIX_NUMBER).map((f) => f.fence);
   t("⛔ each run fence refuses by name: an older head, a workflow_dispatch run, a run already finished, one waiting on a deployment review, one with no id; a run held as status passes as one held as conclusion", [runFenced({}), runFenced({ head_sha: FIX_OLD }), runFenced({ event: 'workflow_dispatch' }), runFenced({ conclusion: 'success' }), runFenced({ status: 'waiting', conclusion: null }), runFenced({ id: null }), runFenced({ status: 'action_required', conclusion: null })], [[], ['head'], ['event'], ['held'], ['held'], ['id'], []]);
   t("⛔ a run on the same commit but not the Version Packages pull's own is refused by name: a fork's run, another branch's run, a run that carries neither field — the listing is by commit, so the sha alone never binds a run to the pull", [runFenced({ head_repository: { full_name: 'someone/objectstack' }, head_branch: 'patch-1' }), runFenced({ head_branch: 'claude/issue-1-x' }), runFenced({ head_repository: { full_name: 'someone/objectstack' } }), runFenced({ head_branch: undefined, head_repository: undefined }), versionPrRunFenceFailures(fixtureRun(5), FIX_HEAD, undefined, FIX_NUMBER).map((f) => f.fence)], [['head-branch', 'head-repo'], ['head-branch'], ['head-repo'], ['head-branch', 'head-repo'], ['head-repo']]);
-  t("⛔ a run not bound to the pull the payload names is refused by name: an empty pull_requests (a fork's, or a bot push that lists none), a missing one, another pull's number from the same branch; one listing the pull beside another passes", [runFenced({ pull_requests: [] }), runFenced({ pull_requests: undefined }), runFenced({ pull_requests: [{ number: 7 }] }), runFenced({ pull_requests: [{ number: 7 }, { number: FIX_NUMBER }] }), versionPrRunFenceFailures(fixtureRun(5), FIX_HEAD, FIX_REPO, undefined).map((f) => f.fence)], [['pull'], ['pull'], ['pull'], [], ['pull']]);
+  t("⛔ a run not bound to the pull the payload names is refused by name: an empty pull_requests (a fork's, or a bot push that lists none), a missing one, another pull's number from the same branch, the pull listed beside another (GitHub may list both pulls from one branch on a run); only exactly [pull] passes", [runFenced({ pull_requests: [] }), runFenced({ pull_requests: undefined }), runFenced({ pull_requests: [{ number: 7 }] }), runFenced({ pull_requests: [{ number: 7 }, { number: FIX_NUMBER }] }), runFenced({ pull_requests: [{ number: FIX_NUMBER }, { number: 7 }] }), runFenced({ pull_requests: [{ number: FIX_NUMBER }] }), versionPrRunFenceFailures(fixtureRun(5), FIX_HEAD, FIX_REPO, undefined).map((f) => f.fence)], [['pull'], ['pull'], ['pull'], ['pull'], ['pull'], [], ['pull']]);
   const plan = versionPrRunsPlan(fixtureRuns(), FIX_HEAD, FIX_REPO, FIX_NUMBER);
   t('the plan approves exactly the held pull_request runs on the current head, in the listing order, and leaves every other run by name with its fences', [plan.approve.map((r) => r.id), plan.left.map((r) => [r.id, r.failures.map((f) => f.fence)])], [APPROVED_IDS, [[9001, ['head']], [9002, ['event']], [9003, ['held']], [9004, ['held']], [9005, ['head-branch', 'head-repo', 'pull']], [9006, ['head-branch', 'pull']], [9007, ['pull']]]]);
   const run = (id) => ({ id, name: `Workflow ${id}` });
@@ -509,8 +510,8 @@ export async function versionPrRunsExecuteBattery({ t, battery, run, writes, bas
   t('⛔ a head whose runs are an older head\'s, a workflow_dispatch run and a finished run: nothing to approve, ZERO writes, each run named', [nothing[0], nothing[1], nothing[3].includes('nothing to approve') && ['run 9001', 'run 9002', 'run 9003'].every((n) => nothing[3].includes(n))], [EXIT_ACTION_FAILED, 0, true]);
   const forkOnly = await refusedWith(happy({ [RUNS]: listing([forkRun(9005), fixtureRun(9006, { head_branch: 'claude/issue-1-x' })]) }));
   t("⛔ a head whose only held runs are a fork's and another branch's on the same commit: nothing to approve, ZERO writes, each named with its fence", [forkOnly[0], forkOnly[1], forkOnly[3].includes('nothing to approve') && forkOnly[3].includes('run 9005') && forkOnly[3].includes('`head-repo`') && forkOnly[3].includes('run 9006') && forkOnly[3].includes('`head-branch`')], [EXIT_ACTION_FAILED, 0, true]);
-  const notBound = await refusedWith(happy({ [RUNS]: listing([secondPullRun(9007), fixtureRun(9008, { name: 'Lists no pull', pull_requests: [] })]) }));
-  t("⛔ a head whose only held runs are a second pull's from the version branch and one listing no pull: nothing to approve, ZERO writes, each named with the `pull` fence", [notBound[0], notBound[1], notBound[3].includes('nothing to approve') && notBound[3].includes('run 9007') && notBound[3].includes('run 9008') && notBound[3].includes('`pull`')], [EXIT_ACTION_FAILED, 0, true]);
+  const notBound = await refusedWith(happy({ [RUNS]: listing([secondPullRun(9007), fixtureRun(9008, { name: 'Lists no pull', pull_requests: [] }), fixtureRun(9009, { name: 'Lists the pull beside another', pull_requests: [{ number: FIX_NUMBER }, { number: 7 }] })]) }));
+  t("⛔ a head whose only held runs are a second pull's from the version branch, one listing no pull and one listing the pull beside another: nothing to approve, ZERO writes, each named with the `pull` fence", [notBound[0], notBound[1], notBound[3].includes('nothing to approve') && ['run 9007', 'run 9008', 'run 9009'].every((n) => notBound[3].includes(n)) && notBound[3].includes('`pull`')], [EXIT_ACTION_FAILED, 0, true]);
   const unreadPull = await refusedWith(happy({ [PULL]: { status: 404, json: { message: 'Not Found' } } }));
   const truncated = await refusedWith(happy({ [RUNS]: listing(fixtureRuns(), 250) }));
   t('⛔ an unread pull and a truncated listing: ZERO writes, the read named', [unreadPull[0], unreadPull[1], unreadPull[3].includes('HTTP 404'), truncated[0], truncated[1], truncated[3].includes('SUBSET')], [EXIT_ACTION_FAILED, 0, true, EXIT_ACTION_FAILED, 0, true]);
@@ -581,8 +582,8 @@ export async function versionPrRunsSeatBattery({ t, battery, main, packRequest, 
   t('⛔ a head with nothing held for release — only an older head\'s run listed — is refused (2), the run named', [nothing.code, nothing.err.includes('nothing to approve') && nothing.err.includes('run 9001'), nothing.out.includes('"event_type"')], [EXIT_USAGE, true, false]);
   const forkOnly = await cli(store({ [RUNS]: { status: 200, json: { total_count: 2, workflow_runs: [forkRun(9005), fixtureRun(9006, { head_branch: 'claude/issue-1-x' })] } } }));
   t("⛔ a head whose only held runs are a fork's and another branch's on the same commit is refused (2), each run and its fence named, no payload printed", [forkOnly.code, forkOnly.err.includes('nothing to approve') && forkOnly.err.includes('run 9005') && forkOnly.err.includes('`head-repo`') && forkOnly.err.includes('run 9006') && forkOnly.err.includes('`head-branch`'), forkOnly.out.includes('"event_type"')], [EXIT_USAGE, true, false]);
-  const notBound = await cli(store({ [RUNS]: { status: 200, json: { total_count: 2, workflow_runs: [secondPullRun(9007), fixtureRun(9008, { name: 'Lists no pull', pull_requests: [] })] } } }));
-  t("⛔ a head whose only held runs are a second pull's from the version branch and one listing no pull is refused (2), each named with the `pull` fence, no payload printed", [notBound.code, notBound.err.includes('nothing to approve') && notBound.err.includes('run 9007') && notBound.err.includes('run 9008') && notBound.err.includes('`pull`'), notBound.out.includes('"event_type"')], [EXIT_USAGE, true, false]);
+  const notBound = await cli(store({ [RUNS]: { status: 200, json: { total_count: 3, workflow_runs: [secondPullRun(9007), fixtureRun(9008, { name: 'Lists no pull', pull_requests: [] }), fixtureRun(9009, { name: 'Lists the pull beside another', pull_requests: [{ number: FIX_NUMBER }, { number: 7 }] })] } } }));
+  t("⛔ a head whose only held runs are a second pull's from the version branch, one listing no pull and one listing the pull beside another is refused (2), each named with the `pull` fence, no payload printed", [notBound.code, notBound.err.includes('nothing to approve') && ['run 9007', 'run 9008', 'run 9009'].every((n) => notBound.err.includes(n)) && notBound.err.includes('`pull`'), notBound.out.includes('"event_type"')], [EXIT_USAGE, true, false]);
   const unread = await cli(store({ [PULL]: { status: 503, json: { message: 'down' } } }));
   t('⛔ an unread pull is PREREQUISITE NOT MET (3), never a pass', [unread.code, unread.err.includes('PREREQUISITE NOT MET') && unread.err.includes('HTTP 503'), unread.out.includes('"event_type"')], [EXIT_PREREQUISITE, true, false]);
   const noToken = await cli(store(), { GITHUB_TOKEN: '', GH_TOKEN: '' });
