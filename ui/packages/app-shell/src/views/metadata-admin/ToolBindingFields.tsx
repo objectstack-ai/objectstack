@@ -266,7 +266,7 @@ export function ToolBindingWidget({ ariaLabelledBy, value, onChange, readOnly, f
   const targetLabel = (tg: Pick<BindingTarget, 'type' | 'objectName' | 'name' | 'label' | 'fromBase'>) => {
     const id = tg.type === 'action' && tg.objectName ? `${tg.objectName}.${tg.name}` : tg.name;
     const scope = tg.type === 'action' && !tg.objectName ? ` ${t('engine.form.toolBinding.topLevel', locale)}` : '';
-    const base = tg.fromBase ? ` ${tFormat('engine.form.toolBinding.fromBase', locale, { base: tg.fromBase })}` : '';
+    const base = tg.fromBase ? ` ${tFormat('engine.form.toolBinding.fromBase', locale, { pkg: tg.fromBase })}` : '';
     return `${tg.label ? `${tg.label} (${id})` : id}${scope}${base}`;
   };
 

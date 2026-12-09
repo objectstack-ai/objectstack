@@ -1632,7 +1632,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.form.toolBinding.pickAction': '选择本软件包的动作',
   'engine.form.toolBinding.pickFlow': '选择本软件包的流程',
   'engine.form.toolBinding.topLevel': '· 顶层',
-  'engine.form.toolBinding.fromBase': '· 来自 {base}',
+  'engine.form.toolBinding.fromBase': '· 来自 {pkg}',
   'engine.form.toolBinding.notInPackage': '（本软件包未声明）',
   'engine.form.toolBinding.noActions': '本软件包还没有声明动作。请先添加一个，或改为绑定流程。',
   'engine.form.toolBinding.noFlows': '本软件包还没有声明流程。请先添加一个，或改为绑定动作。',
