@@ -14,6 +14,13 @@
 // shapes. Reads the ACTUAL create config from the registry so it cannot drift
 // from what the designer emits.
 
+// The registry's module graph reaches four dynamic imports (`anchors.ts`,
+// `celAuthoring.ts`); their first load is paid at collection, never inside a
+// clocked case (`check:test-source-alias`).
+import '@object-ui/core';
+import '@object-ui/plugin-detail';
+import '@objectstack/formula';
+import '@objectstack/lint';
 import { describe, it, expect } from 'vitest';
 import { registerBuiltinAnchors } from './anchors';
 import { listMetadataResources, type MetadataResourceConfig } from './registry';
