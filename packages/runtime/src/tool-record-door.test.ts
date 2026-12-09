@@ -4,7 +4,7 @@
 // record runs through the target's own door, and each guard refuses what it
 // names. One harness: a base app (`crm`), its customization pair
 // (`crm.custom`), an unrelated package (`billing`) and a platform package
-// (`sys_core`, scope `system`), with the record, action and flow
+// (`com.objectstack.system`, scope `system`, and its `.custom` pair), with the record, action and flow
 // declarations each holds, behind a fake kernel the real dispatcher runs on.
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
@@ -20,16 +20,16 @@ import { mapToolRecordInput, toolRecordBindingOf } from './tool-record-binding.j
 const BASE = 'crm';
 const PAIR = 'crm.custom';
 const OTHER = 'billing';
-const PLATFORM = 'sys_core';
+const PLATFORM = 'com.objectstack.system';
 /** A customization pair of the platform package: its record reaches only what the platform does not hold. */
-const PLATFORM_PAIR = 'sys_core.custom';
+const PLATFORM_PAIR = `${PLATFORM}.custom`;
 
 const MANIFESTS: Record<string, Record<string, unknown>> = {
     [BASE]: { id: BASE, type: 'app', namespace: 'crm' },
     [PAIR]: { id: PAIR, type: 'module', namespace: 'crm_custom', dependencies: { [BASE]: '*' } },
     [OTHER]: { id: OTHER, type: 'app', namespace: 'billing', dependencies: { [BASE]: '*' } },
     [PLATFORM]: { id: PLATFORM, type: 'module', scope: 'system', namespace: 'sys' },
-    [PLATFORM_PAIR]: { id: PLATFORM_PAIR, type: 'module', namespace: 'sys_core_custom', dependencies: { [PLATFORM]: '*' } },
+    [PLATFORM_PAIR]: { id: PLATFORM_PAIR, type: 'module', namespace: 'sys_custom', dependencies: { [PLATFORM]: '*' } },
 };
 
 const handlerKey = (object: string, action: string) => `${object}__${action}`;
