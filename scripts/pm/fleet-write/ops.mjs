@@ -38,6 +38,9 @@
  * table's one `PUT` (`pr_update_branch`, below) reaches no whole-set replace
  * of labels or assignees. The one re-run the table has re-runs a run's FAILED
  * jobs alone, once, on a closed list of workflows (`run_rerun_failed`, below).
+ * The one run approval it has releases the Version Packages pull's own held
+ * `pull_request` runs on its current head (`version_pr_runs_approve`, below);
+ * a deployment review (`pending_deployments`) is reached by no row.
  * Nor is there a row that locks or unlocks a conversation: a locked mailbox
  * refuses the relay's own comment, so it would hear no knock (measured;
  * `mailbox-open.mjs` 〈Never locked — measured〉).
@@ -191,8 +194,9 @@
  * the maintainer's own ruling, comment 6104822731 (「22708 A」), so this grant
  * is not a drift. The grant also reaches workflow-file writes through
  * `/contents/**` and `/git/**`; `REFUSED_PATH_FAMILIES` refuses both for every
- * row, the one mailbox ref DELETE aside (above). The workflow-run dispatch (`workflow_dispatch`) and the failed-jobs
- * re-run (`run_rerun_failed`), both below, are `actions: write`, the two rows
+ * row, the one mailbox ref DELETE aside (above). The workflow-run dispatch (`workflow_dispatch`), the failed-jobs
+ * re-run (`run_rerun_failed`) and the Version Packages runs approval
+ * (`version_pr_runs_approve`), all below, are `actions: write`, the three rows
  * spending it; the eight advisory rows that write (`advisory_report`,
  * `advisory_create`, `advisory_collaborators_add`, `advisory_versions`,
  * `advisory_state`, `advisory_note`, `advisory_rewrite` and
@@ -234,8 +238,9 @@
  * value for every other stroke, and the mint action skips an empty
  * `permission-*` input, so every other stroke's token is what it was before
  * this row. `REFUSED_PATH_FAMILIES` refuses every other `actions/*` path, and
- * `validate.mjs --self-test` pins that the dispatch call and
- * `run_rerun_failed`'s re-run call (below) are the only two the table reaches.
+ * `validate.mjs --self-test` pins that the dispatch call,
+ * `run_rerun_failed`'s re-run call and `version_pr_runs_approve`'s approve
+ * call (below) are the only three the table reaches.
  * The dispatch answers 204 with no body, so the run it starts
  * is read back by the SEAT (`dispatch.mjs`): the newest `workflow_dispatch`
  * run of that file created since the dispatch.
@@ -304,6 +309,43 @@
  * `runs/{digits}/rerun-failed-jobs`; the whole-run `rerun`, a job's `rerun`,
  * cancel, delete, logs, caches, artifacts, secrets and variables all stay
  * refused, and `validate.mjs --self-test` pins each.
+ *
+ * ## The third row whose token carries `actions: write` — `version_pr_runs_approve`
+ *
+ * `POST /repos/{repo}/actions/runs/{run_id}/approve` releases a run GitHub
+ * holds at `action_required` (GitHub's permission ledger: `actions` write,
+ * server-to-server, no additional permission). The Version Packages pull is
+ * opened and force-pushed by `release.yml`'s `version-pr` job as
+ * `github-actions[bot]`, and each fresh head's `pull_request` runs are held
+ * there until someone with write releases them (measured on the open pull's
+ * head: 13 runs, each `status` completed with `conclusion` action_required).
+ * The maintainer's ruling, quoted in the card that added the row:
+ * 「座席加一个只能用在版本 PR 上的"批准检查"工具。合并和发布仍然只能由您操作。」
+ * So the row releases those runs and nothing else, and it decides nothing
+ * about a release: merge, queue, auto-merge, the `release` environment's
+ * deployment review and every publish stay AGENTS.md Prime Directive #15's.
+ *
+ * The payload is `pull` and nothing else. The fences, the request builder,
+ * the read-back judge and the batteries live in `version-pr-runs.mjs`, whose
+ * header is the authority; in short:
+ *
+ *   - the PULL, read with its own `GET /repos/{repo}/pulls/{n}`: open, head ref
+ *     `changeset-release/main` on the target repository itself (never a fork),
+ *     title opening `chore: version packages`, authored by `github-actions[bot]`;
+ *   - each RUN, listed by the pull's current head: held at `action_required`,
+ *     `event` `pull_request`, `head_sha` that head;
+ *   - every other pull, run, event and approval is refused by name, with zero
+ *     requests sent — at the seat (`dispatch.mjs`) and again at the executor;
+ *   - ALONE, and the GRANT: `actions: write`, minted for that stroke alone
+ *     through `STROKE_SCOPED_PERMISSIONS` as for the two rows above, so the
+ *     workflow names no op;
+ *   - LANDED: every approved run reads back off `action_required`.
+ *
+ * The row's descriptor spells the approve path with `VERSION_PR_RUNS_RUN_SLOT`
+ * where the run id goes; the executor fills it once per run it fenced, and
+ * `REFUSED_PATH_FAMILIES` carves out exactly `runs/{digits}/approve` (and that
+ * slot), so the whole-run `rerun`, cancel, delete and `pending_deployments`
+ * stay refused.
  *
  * ## The one row that reorders the merge queue — `pr_enqueue_front`
  *
@@ -1246,13 +1288,15 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, createPrivate
 import { GOVERNED_REPOS, HUMAN_MERGE_LINE_THRESHOLD } from '../check-governed-merges.mjs';
 
 /**
- * The relay's five files, repo-relative — the population a card touching any
+ * The relay's six files, repo-relative — the population a card touching any
  * of them implicates (the dispatch derivation reads these literals as path
  * leads, so a bare `fleet-write/…` spelling would name nothing from the repo
  * root). `validate.mjs --self-test` checks each one is on disk. The fifth,
  * `dependabot.mjs`, is the Dependabot alerts listing's own module (header:
  * "The one row that LISTS Dependabot alerts"), imported by the executor and
- * the seat and tested by their self-tests and the validator's.
+ * the seat and tested by their self-tests and the validator's; the sixth,
+ * `version-pr-runs.mjs`, is the Version Packages runs approval's (header:
+ * "The third row whose token carries `actions: write`"), wired the same way.
  */
 export const RELAY_FILES = Object.freeze([
   'scripts/pm/fleet-write/ops.mjs',
@@ -1260,6 +1304,7 @@ export const RELAY_FILES = Object.freeze([
   'scripts/pm/fleet-write/execute.mjs',
   'scripts/pm/fleet-write/dispatch.mjs',
   'scripts/pm/fleet-write/dependabot.mjs',
+  'scripts/pm/fleet-write/version-pr-runs.mjs',
 ]);
 
 /** The board repository every relay lands on; `payload.repo` names the TARGET. */
@@ -1408,6 +1453,14 @@ export const RERUN_FAILED_CONCLUSION = 'failure';
 export const RERUN_FAILED_RERUN_STATES = Object.freeze(['queued', 'in_progress']);
 /** The shape of the re-run call — the other `actions/*` path the table reaches; the run id is digits alone. */
 export const RERUN_FAILED_PATH_SHAPE = /\/actions\/runs\/\d+\/rerun-failed-jobs$/;
+
+/**
+ * Where `version_pr_runs_approve`'s descriptor spells the run id (header: "The third row whose token carries
+ * `actions: write`") — the executor fills it once per run `version-pr-runs.mjs` fenced, ⛔ never from the payload.
+ */
+export const VERSION_PR_RUNS_RUN_SLOT = '{run_id}';
+/** The approve call's path, filled (`runs/{digits}/approve`) or as the row spells it (the run slot). */
+export const VERSION_PR_RUNS_APPROVE_PATH_SHAPE = /\/actions\/runs\/(?:\d+|\{run_id\})\/approve$/;
 
 /**
  * The pull request a run's `head` fence reads: the run's `pull_requests[0].number`, or `null` when the run names
@@ -3856,8 +3909,9 @@ export const FIELDS = Object.freeze({
  * alone (`alsoSpends`: a pull changing `.github/workflows/**` is enqueued only
  * by a token carrying it), a literal grant on every stroke by the
  * maintainer's ruling, comment 6104822731 (header). `actions: write` is spent
- * by the `workflow_dispatch` and `run_rerun_failed` rows alone, and minted
- * only for a stroke carrying one of them (`STROKE_SCOPED_PERMISSIONS`).
+ * by the `workflow_dispatch`, `run_rerun_failed` and `version_pr_runs_approve`
+ * rows alone, and minted only for a stroke carrying one of them
+ * (`STROKE_SCOPED_PERMISSIONS`).
  * `repository-advisories: write` is spent by the six advisory rows that
  * write alone, and minted only for a stroke carrying one of them, the same
  * way; `advisory_read` and `advisory_list` spend that grant at `read` (each
@@ -3874,8 +3928,8 @@ export const PERMISSIONS = Object.freeze({ issues: 'write', 'pull-requests': 'wr
 
 /**
  * The permissions minted ONLY for a stroke carrying an op that spends them —
- * `actions: write`, the `workflow_dispatch` and `run_rerun_failed` rows'
- * alone, `repository-advisories`, the eight advisory rows' alone,
+ * `actions: write`, the `workflow_dispatch`, `run_rerun_failed` and
+ * `version_pr_runs_approve` rows' alone, `repository-advisories`, the eight advisory rows' alone,
  * `merge-queues`, the `pr_enqueue_front` and `pr_dequeue` rows' alone, and
  * `vulnerability-alerts`, the `dependabot_list` row's alone — at
  * write, or at the row's `grant` (`advisory_read`'s, `advisory_list`'s and `dependabot_list`'s `read`); each of those
@@ -3996,8 +4050,9 @@ export function transferRemedy(source, target) {
  *   `secondRepo`  (optional) the key naming a SECOND repository the token
  *                 must reach — `transfer`'s alone (header above);
  *   `alone`       (optional) true for a row whose stroke carries exactly that
- *                 one action — `workflow_dispatch`'s and `run_rerun_failed`'s,
- *                 the two rows spending `actions: write`, and
+ *                 one action — `workflow_dispatch`'s, `run_rerun_failed`'s and
+ *                 `version_pr_runs_approve`'s, the three rows spending
+ *                 `actions: write`, and
  *                 the eight advisory rows', the ones spending
  *                 `repository-advisories`, and `pr_enqueue_front`'s and
  *                 `pr_dequeue`'s, the two spending `merge-queues` (header above);
@@ -4028,7 +4083,7 @@ export function transferRemedy(source, target) {
  *                 row's `drop` and `versions`: a package is dropped or set,
  *                 never both (`advisoryDropOverlap`, header above);
  *   `requests`    the request descriptors the executor issues, in order:
- *                 `{ verb, path, body?, idempotent404?, graphql?, updateBranch?, rerunFailed?, enqueueFront?, subIssue?, advisoryRead?, advisoryNote?, advisoryRewrite?, fromAnswer?, assigned?, labelled? }`
+ *                 `{ verb, path, body?, idempotent404?, graphql?, updateBranch?, rerunFailed?, versionPrRuns?, enqueueFront?, subIssue?, advisoryRead?, advisoryNote?, advisoryRewrite?, fromAnswer?, assigned?, labelled? }`
  *                 — a `graphql` descriptor names the mutation and the pull (or
  *                 the issue and target) whose node ids it needs; a pull's
  *                 descriptor also carries `landed`, its `PR_LANDED_STATE`
@@ -4307,6 +4362,16 @@ export const OPS = Object.freeze({
     alone: true,
     requests: (a, repo) => [{ verb: 'POST', path: `/repos/${repo}/actions/runs/${a.run_id}/rerun-failed-jobs`, rerunFailed: { runId: a.run_id } }],
   }),
+  // The third row whose token carries `actions: write`, minted for a stroke carrying this op alone — see the header.
+  // `pull` is its one key. The pull's fences and each run's are judged by `version-pr-runs.mjs` on their own answers,
+  // at the seat and again at the executor, which fills the run slot once per fenced run; each POST carries NO body.
+  version_pr_runs_approve: Object.freeze({
+    permission: 'actions',
+    required: Object.freeze(['pull']),
+    optional: Object.freeze([]),
+    alone: true,
+    requests: (a, repo) => [{ verb: 'POST', path: `/repos/${repo}/actions/runs/${VERSION_PR_RUNS_RUN_SLOT}/approve`, versionPrRuns: { pull: a.pull } }],
+  }),
   // The five rows that write a security advisory — see the header. Each travels alone, and its token alone carries
   // `repository-advisories: write`, minted for that stroke only. The sender gate is unchanged, by the maintainer's
   // ruling (the body of issue 29160): 「所有车队账户都能发这个操作」 — so any fleet account with write on the target
@@ -4514,13 +4579,15 @@ export const REFUSED_PATH_FAMILIES = Object.freeze([
   new RegExp(`/git/(?!refs/heads/${MAILBOX_BRANCH_SHAPE.source.slice(1, -1)}$)`),
   /\/branches\//,
   /\/contents\//,
-  // Every `actions/*` path but the dispatch call (`WORKFLOW_DISPATCH_PATH_SHAPE`) and the failed-jobs
-  // re-run (`RERUN_FAILED_PATH_SHAPE`), then the run, job, cache, artifact, secret / variable / runner
+  // Every `actions/*` path but the dispatch call (`WORKFLOW_DISPATCH_PATH_SHAPE`), the failed-jobs
+  // re-run (`RERUN_FAILED_PATH_SHAPE`) and the Version Packages runs approval
+  // (`VERSION_PR_RUNS_APPROVE_PATH_SHAPE`), then the run, job, cache, artifact, secret / variable / runner
   // and workflow enable / disable endpoints `actions: write` would otherwise reach, each named — a
   // loosened catch-all still reds on them. The run family refuses every run path but exactly
-  // `runs/{digits}/rerun-failed-jobs`: the whole-run `rerun`, cancel, delete, logs and attempts stay refused.
-  /\/actions\/(?!workflows\/[^/]+\/dispatches$|runs\/\d+\/rerun-failed-jobs$)/,
-  /\/actions\/runs\/(?!\d+\/rerun-failed-jobs$)/,
+  // `runs/{digits}/rerun-failed-jobs` and `runs/{digits}/approve` (or the approve row's run slot): the whole-run
+  // `rerun`, cancel, delete, logs, attempts and `pending_deployments` stay refused.
+  /\/actions\/(?!workflows\/[^/]+\/dispatches$|runs\/\d+\/rerun-failed-jobs$|runs\/(?:\d+|\{run_id\})\/approve$)/,
+  /\/actions\/runs\/(?!\d+\/rerun-failed-jobs$|(?:\d+|\{run_id\})\/approve$)/,
   /\/actions\/jobs\//,
   /\/actions\/caches/,
   /\/actions\/artifacts/,

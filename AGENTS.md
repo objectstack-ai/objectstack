@@ -316,10 +316,10 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
     without a PASS record is a seat violation, filed and rolled back. No seat judges this.
 
 15. **⛔ A version release is performed by the maintainer, by hand — no AI seat publishes, tags, cuts a Release, or
-    triggers a release, and none merges the Version Packages PR.** A rule that binds every seat lives here,
-    not only in a lane-specific skill file. **Release-adjacent work stays open to every seat**: the release board,
-    version reconciliation, writing changesets, compiling release notes when asked, and
-    *verifying* release state (`npm view`, `git ls-remote --tags`) are ordinary tasks. What is reserved is the
+    triggers a release, and none merges the Version Packages PR.** **Release-adjacent work stays open to every
+    seat**: the release board, version reconciliation, writing changesets, compiling release notes when asked,
+    *verifying* release state (`npm view`, `git ls-remote --tags`) and the relay's `version_pr_runs_approve` stroke
+    on that PR's held runs are ordinary tasks. What is reserved is the
     **release act itself**: ⛔ running `changeset publish` / `pnpm run release`, ⛔ pushing a version tag, ⛔
     cutting a GitHub Release, ⛔ pushing a runtime image, ⛔ `workflow_dispatch`-ing `release.yml` in any lane but
     the fleet-write relay's refresh stroke (`refresh_version_pr: true` alone), or any other publish-capable workflow,
