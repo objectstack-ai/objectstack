@@ -22,6 +22,9 @@
  *   "Add FIELD" action where the reader may edit, none where they may not;
  * - Add and Edit open the field's own in-place editor (the long-content
  *   panel), editing that one field;
+ * - a declared `relatedLists` does not move it: it stays first, ahead of the
+ *   object's field tabs (ruling 7535965032, fixed at the front as field tabs
+ *   are);
  * - a field its own `visibleWhen` hides on this record draws no tab.
  */
 
@@ -115,6 +118,24 @@ describe('RecordPageColumns — a long-text field\'s own tab (objectstack#40473)
     expect(tabIds()).toEqual(['overview', 'field:body', 'task.article_id']);
     expect(selectedTab()).toBe('overview');
     expect(face(container)).toBeNull();
+  });
+
+  it('a declared relatedLists does not move it: first, ahead of the field tabs, pinned and narrow', () => {
+    const def = {
+      ...article,
+      fieldGroups: [{ key: 'basic', label: 'Basic' }, { key: 'more', label: 'More' }],
+      fields: { ...article.fields, lede: { name: 'lede', label: 'Lede', type: 'text', group: 'more' } },
+      fieldTabs: [{ key: 'more', groups: ['more'] }],
+      relatedLists: ['task'],
+    };
+    width = 1600;
+    draw(def, { data: { ...RECORD, lede: 'Short' } });
+    expect(tabIds()).toEqual(['field:body', 'fields:more', 'task.article_id']);
+    expect(selectedTab()).toBe('field:body');
+    cleanup();
+    width = 0;
+    draw(def, { data: { ...RECORD, lede: 'Short' } });
+    expect(tabIds()).toEqual(['overview', 'field:body', 'fields:more', 'task.article_id']);
   });
 
   it('draws no field label, and its title is the field\'s label', () => {

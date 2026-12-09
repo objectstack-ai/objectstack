@@ -80,8 +80,8 @@ const FIELD_GROUPS = [
   { key: 'body', label: 'Body' },
 ];
 /** The policy as served: its body group drawn as a field tab, or (CONTROL) in the overview. */
-const objectsWith = (fieldTabs?: unknown) => [
-  { name: OBJECT_NAME, label: 'Policy', fields: FIELDS, fieldGroups: FIELD_GROUPS, enable: { feeds: false }, ...(fieldTabs ? { fieldTabs } : {}) },
+const objectsWith = (fieldTabs?: unknown, extra: Record<string, unknown> = {}) => [
+  { name: OBJECT_NAME, label: 'Policy', fields: FIELDS, fieldGroups: FIELD_GROUPS, enable: { feeds: false }, ...(fieldTabs ? { fieldTabs } : {}), ...extra },
 ];
 let OBJECTS = objectsWith();
 
@@ -206,9 +206,13 @@ describe('a cited section inside a field tab (objectstack#37802)', () => {
   });
 
   it("a long-text field of the field tab's group opens its own tab, and its heading is marked there (objectstack#40473)", async () => {
-    OBJECTS = objectsWith([{ key: 'body', groups: ['body'] }]);
+    // A declared relatedLists does not move the long-text tab: it stays first,
+    // ahead of the field tab (ruling 7535965032).
+    OBJECTS = objectsWith([{ key: 'body', groups: ['body'] }], { relatedLists: ['sys_activity'] });
     const { container } = await mount('?section=scope');
     await waitFor(() => expect(openTab()).toBe('field:content'), { timeout: 4000 });
+    const row = Array.from(container.querySelectorAll('[role="tab"]')).map((tab) => tab.getAttribute('data-record-tab'));
+    expect(row.slice(0, 3)).toEqual(['overview', 'field:content', 'fields:body']);
     expect(citedSection()).toBe('scope');
     await waitFor(() => expect(marked(container)).toHaveLength(1), { timeout: 4000 });
     const heading = marked(container)[0];

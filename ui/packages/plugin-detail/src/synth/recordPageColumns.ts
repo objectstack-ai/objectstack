@@ -287,17 +287,15 @@ export interface RecordPageFieldTab {
 /**
  * One long-text field's tab of the synthesized page (objectstack#40473): its
  * `field:FIELD` id, the field, its title (the field's label as the page item
- * carries it, untranslated), its body (one `record:details` node), and
- * `before`, the `value`s of the tabs after it in the strip that are not
- * long-text tabs, in order: the tab row draws it before the first of them it
- * draws, and at its end when it draws none.
+ * carries it, untranslated) and its body (one `record:details` node). The
+ * tab row draws these tabs first, ahead of every other tab, in the strip's
+ * order (ruling 7535965032).
  */
 export interface RecordPageLongTextTab {
   id: string;
   field: string;
   label: unknown;
   children: any[];
-  before: string[];
 }
 
 /** The synthesized record page, partitioned for its layout. */
@@ -392,17 +390,9 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
     if (!column) return null;
     const children = nodeList(item.children);
     if (column === 'longText') {
-      const tab: RecordPageLongTextTab = {
-        id: item.value,
-        field: longTextTabFieldOf(item.value)!,
-        label: item.label,
-        children,
-        before: [],
-      };
-      longTextTabs.push(tab);
+      longTextTabs.push({ id: item.value, field: longTextTabFieldOf(item.value)!, label: item.label, children });
       continue;
     }
-    if (column !== 'details') for (const tab of longTextTabs) tab.before.push(item.value);
     if (column === 'details') details.push(...children);
     else if (column === 'timeline') timelineTabs.push(...children);
     else if (column === 'fields') {

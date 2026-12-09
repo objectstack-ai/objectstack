@@ -30,7 +30,7 @@ import { detectStatusField } from '@object-ui/types';
 import { resolveNameField } from '@object-ui/core';
 import { inferDetailColumns } from '../autoLayout';
 import { relatedListEntryNames } from './relatedListEntry';
-import { buildLongTextTabItems, longTextTabFields, longTextTabRank } from './longTextFieldTabs';
+import { buildLongTextTabItems, longTextTabFieldOf, longTextTabFields } from './longTextFieldTabs';
 
 /** Minimal shape of an object definition we read here. We deliberately
  *  duck-type so this helper has zero hard dependency on a specific
@@ -1291,10 +1291,10 @@ function arrangeDeclaredTabs(declared: readonly unknown[] | undefined, items: an
   const unlistedRelated = tail < names.length ? tail - 0.5 : unlisted;
   const rank = (tab: any): number | null => {
     const value = typeof tab?.value === 'string' ? tab.value : '';
-    // objectstack#40473 — a long-text tab sits at the `field:FIELD` entry
-    // naming it, and leads the tabs when none does.
-    const longText = longTextTabRank(value, names);
-    if (longText !== undefined) return longText;
+    // objectstack#40473 — a long-text field's tab is fixed at the front, as a
+    // field tab is (ruling 7535965032): no entry places it, and it leads
+    // every other tab, in field-definition order.
+    if (longTextTabFieldOf(value) !== undefined) return -2;
     // objectstack#37802 — a field tab is not a related list: no entry places
     // it, and it stays right after the overview, in declared order.
     if (value.startsWith(RECORD_PAGE_FIELD_TAB_PREFIX)) return -1;

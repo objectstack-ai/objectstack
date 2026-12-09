@@ -14,16 +14,17 @@
  * strip in field-definition order, labelled with the field's label; no field
  * body draws the field (the overview and a field tab hide it, even where a
  * group names it, and the group keeps its other fields); a declared
- * `field:FIELD` entry places the tab; the partition lays each out as a column
- * of its own and a long-text tab is a tab to pin the details beside. Each
- * fact sits beside its control.
+ * `relatedLists` never moves them (ruling 7535965032: fixed at the front, as
+ * field tabs are); the partition lays each out as a column of its own and a
+ * long-text tab is a tab to pin the details beside. Each fact sits beside its
+ * control.
  */
 
 import { describe, it, expect } from 'vitest';
 import { PageSchema } from '@objectstack/spec/ui';
 import { buildDefaultPageSchema, type ObjectDefLike } from '../buildDefaultPageSchema';
 import { buildDefaultPageColumns, fieldTabIdOfField, recordPageColumnOfTab, recordPagePinsDetails } from '../recordPageColumns';
-import { buildLongTextTabItems, longTextTabFields, longTextTabRank } from '../longTextFieldTabs';
+import { buildLongTextTabItems, longTextTabFieldOf, longTextTabFields } from '../longTextFieldTabs';
 
 const article: ObjectDefLike = {
   name: 'article',
@@ -99,23 +100,30 @@ describe('long-text field tabs — the synthesized page (objectstack#40473)', ()
     expect(hideFieldsOf(itemsOf(page)[2])).toEqual([['body']]);
   });
 
-  it('a declared field:FIELD entry places the tab; an unlisted one still leads', () => {
+  it('a declared relatedLists does not move them: they stay first, in field-definition order, ahead of the field tabs', () => {
     const def = {
       ...article,
-      fields: { ...article.fields, notes: { name: 'notes', label: 'Notes', type: 'richtext' } },
-      relatedLists: ['task', 'field:body'],
+      fieldGroups: [{ key: 'basic', label: 'Basic' }, { key: 'more', label: 'More' }],
+      fields: {
+        ...article.fields,
+        notes: { name: 'notes', label: 'Notes', type: 'richtext' },
+        lede: { name: 'lede', label: 'Lede', type: 'text', group: 'more' },
+      },
+      fieldTabs: [{ key: 'more', groups: ['more'] }],
+      relatedLists: ['sys_activity', 'task'],
     } as ObjectDefLike;
     const page = buildDefaultPageSchema(def, { related });
-    expect(values(page)).toEqual(['details', 'field:notes', 'related:task.article_id', 'field:body', 'timeline']);
-    // CONTROL: unlisted, both lead in field-definition order.
-    const control = buildDefaultPageSchema({ ...def, relatedLists: ['task'] }, { related });
-    expect(values(control)).toEqual(['details', 'field:body', 'field:notes', 'related:task.article_id', 'timeline']);
+    expect(values(page)).toEqual(['details', 'field:body', 'field:notes', 'fields:more', 'timeline', 'related:task.article_id']);
+    // CONTROL: the declared list does arrange the tabs it names.
+    const control = buildDefaultPageSchema({ ...def, relatedLists: ['task', 'sys_activity'] }, { related });
+    expect(values(control)).toEqual(['details', 'field:body', 'field:notes', 'fields:more', 'related:task.article_id', 'timeline']);
   });
 
-  it('ranks a long-text tab by its entry, ahead of every placed tab when unlisted, and leaves other tabs alone', () => {
-    expect(longTextTabRank('field:body', ['task', 'field:body'])).toBe(1);
-    expect(longTextTabRank('field:body', ['task'])).toBeLessThan(-1);
-    expect(longTextTabRank('related:task.article_id', ['task'])).toBeUndefined();
+  it('reads the field off a long-text tab value, and nothing off any other tab', () => {
+    expect(longTextTabFieldOf('field:body')).toBe('body');
+    expect(longTextTabFieldOf('field:')).toBeUndefined();
+    expect(longTextTabFieldOf('fields:basic')).toBeUndefined();
+    expect(longTextTabFieldOf('related:task.article_id')).toBeUndefined();
     expect(buildLongTextTabItems(undefined)).toEqual([]);
   });
 
@@ -128,14 +136,12 @@ describe('long-text field tabs — the synthesized page (objectstack#40473)', ()
 });
 
 describe('long-text field tabs — the partition (objectstack#40473)', () => {
-  it('lays a field:FIELD tab out as a column of its own, placed before the tabs that follow it', () => {
+  it('lays a field:FIELD tab out as a column of its own', () => {
     expect(recordPageColumnOfTab('field:body')).toBe('longText');
     expect(recordPageColumnOfTab('field:')).toBeNull();
     const columns = buildDefaultPageColumns(buildDefaultPageSchema({ ...article, enable: { files: true } }, { related }))!;
     expect(columns).not.toBeNull();
-    expect(columns.longTextTabs?.map((t) => [t.id, t.field, t.label, t.before])).toEqual([
-      ['field:body', 'body', 'Body', ['related:task.article_id', 'attachments', 'timeline']],
-    ]);
+    expect(columns.longTextTabs?.map((t) => [t.id, t.field, t.label])).toEqual([['field:body', 'body', 'Body']]);
     expect(columns.related.map((n: any) => n.type)).toEqual(['record:related_list', 'record:attachments']);
   });
 

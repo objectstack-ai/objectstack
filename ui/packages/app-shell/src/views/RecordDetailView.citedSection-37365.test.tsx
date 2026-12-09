@@ -208,7 +208,8 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   HTMLElement.prototype.scrollIntoView = originalScroll;
   vi.unstubAllGlobals();
-  vi.clearAllMocks();  window.history.replaceState(null, '', '/');
+  vi.clearAllMocks();
+  window.history.replaceState(null, '', '/');
 });
 
 const marked = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>(`[${RECORD_SECTION_TARGET_ATTR}]`));

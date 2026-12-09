@@ -384,17 +384,6 @@ const LongTextTabBody: React.FC<{ tab: RecordPageLongTextTab }> = ({ tab }) => (
   </LongTextFieldTabContext.Provider>
 );
 
-/**
- * The tab row's id for a synthesized tab `value` (a long-text tab's
- * `before`): a related tab's relationship id, the built-in tabs' ids, a
- * field tab's own value.
- */
-function rowIdOfTabValue(value: string): string {
-  if (value.startsWith('related:')) return value.slice('related:'.length);
-  if (value === 'activity' || value === 'history') return RECORD_PAGE_TIMELINE_PANEL;
-  return value;
-}
-
 const LINE_BUTTON =
   'rounded-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
@@ -724,8 +713,9 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     enlargedRelated && !panelNodes.has(enlargedRelated)
       ? columns.details.find((n) => relatedNodeId(n) === enlargedRelated)
       : undefined;
-  // objectstack#37802 — the object's field tabs, right after the overview, in
-  // declared order, before every related and built-in tab. Fixed: the reader's
+  // objectstack#37802 — the object's field tabs, right after the overview
+  // (and its long-text tabs, below), in declared order, before every related
+  // and built-in tab. Fixed: the reader's
   // arrangement neither moves nor hides them (they carry no `arrange`).
   const fieldTabs = useDrawnFieldTabs(columns.fieldTabs ?? []);
   const { sectionLabel, fieldLabel } = useSafeFieldLabel();
@@ -735,35 +725,28 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
     const fallback = typeof raw === 'string' && raw ? raw : tab.groups[0] ?? tab.id;
     return preferenceObject && tab.groups[0] ? sectionLabel(preferenceObject, tab.groups[0], fallback) : fallback;
   };
-  const otherTabs: RecordTab[] = fieldTabs.map((tab) => ({
-    id: tab.id,
-    label: fieldTabTitle(tab),
-    ...(tab.icon ? { icon: tab.icon } : {}),
-  }));
-  otherTabs.push(...resolved.order.map(arrangedTab));
-  if (bodyTableNode) otherTabs.push({ id: enlargedRelated!, label: relatedNodeTitle(bodyTableNode) });
-  if (attachmentsNode) otherTabs.push({ id: RECORD_TAB_ATTACHMENTS, label: attachmentsTitle, count: attachmentCount });
-  if (approvalsNode) otherTabs.push({ id: RECORD_TAB_APPROVALS, label: approvalsTitle, dot: approvalPending });
-  if (hasTimeline) otherTabs.push({ id: RECORD_PAGE_TIMELINE_PANEL, label: timelineTitle, count: streamCount });
-  // objectstack#40473 — each long-text field's tab, before the tab that
-  // follows it in the synthesized strip (its `before`): unlisted, ahead of
-  // every other tab, so the first of them is the tab a pinned page opens on;
-  // placed by a `field:FIELD` entry, at that place. Fixed for the reader:
-  // their arrangement neither moves nor hides it (it carries no `arrange`).
+  // objectstack#40473 — each long-text field's tab, first of all, in
+  // field-definition order, ahead of the field tabs (ruling 7535965032:
+  // fixed at the front, as the field tabs are), so the first of them is the
+  // tab a pinned page opens on. Fixed for the reader: their arrangement
+  // neither moves nor hides it (it carries no `arrange`).
   const longTextTabs = useDrawnLongTextTabs(columns.longTextTabs ?? []);
   const longTextTabTitle = (tab: RecordPageLongTextTab): string => {
     const raw = tab.label != null ? pickLocalized(tab.label as any, language) : undefined;
     const fallback = typeof raw === 'string' && raw ? raw : tab.field;
     return preferenceObject ? fieldLabel(preferenceObject, tab.field, fallback) : fallback;
   };
-  // Placed in reverse, so a run of them sharing one place keeps its order.
-  for (let i = longTextTabs.length - 1; i >= 0; i -= 1) {
-    const tab = longTextTabs[i];
-    const next = longTextTabs[i + 1];
-    const anchors = next && next.before.length === tab.before.length ? [next.id] : tab.before.map(rowIdOfTabValue);
-    const anchor = anchors.map((id) => otherTabs.findIndex((row) => row.id === id)).find((at) => at !== -1);
-    otherTabs.splice(anchor ?? otherTabs.length, 0, { id: tab.id, label: longTextTabTitle(tab) });
-  }
+  const otherTabs: RecordTab[] = longTextTabs.map((tab) => ({ id: tab.id, label: longTextTabTitle(tab) }));
+  otherTabs.push(...fieldTabs.map((tab) => ({
+    id: tab.id,
+    label: fieldTabTitle(tab),
+    ...(tab.icon ? { icon: tab.icon } : {}),
+  })));
+  otherTabs.push(...resolved.order.map(arrangedTab));
+  if (bodyTableNode) otherTabs.push({ id: enlargedRelated!, label: relatedNodeTitle(bodyTableNode) });
+  if (attachmentsNode) otherTabs.push({ id: RECORD_TAB_ATTACHMENTS, label: attachmentsTitle, count: attachmentCount });
+  if (approvalsNode) otherTabs.push({ id: RECORD_TAB_APPROVALS, label: approvalsTitle, dot: approvalPending });
+  if (hasTimeline) otherTabs.push({ id: RECORD_PAGE_TIMELINE_PANEL, label: timelineTitle, count: streamCount });
   const hiddenTabs = resolved.hidden.map(panelTab);
 
   // ── Pinned or not: the page content's own width decides ────────────────
