@@ -310,9 +310,10 @@
  *   bounce    a pull sent back for changes is REFUSED (exit 2, zero writes, under `--dry-run` too, so never exit 7):
  *             `h48BounceReading` (`bounce-reading.mjs`, wired in check-half-states) reads a red merge-queue build (the
  *             triage workflow's comment), a newest `## Contract review` reading FAIL or carrying an open must-fix or
- *             should-fix, or a trusted reviewer's CHANGES_REQUESTED, with no PASS on the current head newer than it. H48 asks
- *             the same reading and stays quiet on such a pull, so the per-round reader and the patrol never ask for
- *             `pm:awaiting-merge` back before the re-review (「复审过再挂、入队,其间不补四件」).
+ *             should-fix, or a trusted reviewer's CHANGES_REQUESTED, with no PASS on the current head newer than it. H43 and
+ *             H48 ask the same reading and stay quiet on such a pull — the `now` rows are handed it as the patrol hands
+ *             it — so the per-round reader and the patrol never ask for `pm:awaiting-merge` or an approver back before
+ *             the re-review (「复审过再挂、入队,其间不补四件」).
  *   once      a pull already whole — the label on, every approver covered, a `## 维护者速读` brief on the thread —
  *             sends nothing and exits 0: ⛔ no second request comment. Short of the brief, the request is owed. A request whose signature names an uncovered approver is refused: a seat never
  *             requests its own account (「⛔ 永不请席位自身账号」).
@@ -2064,10 +2065,11 @@ function handoffPullView(pull, labels, assignees) {
 
 /**
  * The `now H43` / `④ H43` and `H48` lines: each row's own finding sentence, or ✓ when it has none. `bounce` is
- * `h48BounceReading`'s answer, handed to H48 exactly as the patrol hands it (header: `--handoff`, bounce). Pure.
+ * `h48BounceReading`'s answer, handed to H43 AND H48 exactly as the patrol hands it (header: `--handoff`, bounce), so a
+ * pull sent back for changes never prints the approver request the patrol stays quiet on. Pure.
  */
 export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows, bounce }) {
-  const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff);
+  const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff, bounce);
   const h48 = h48GovernedVerdictWithoutBrief(pull, matched, rows, bounce);
   return { h43, h48, clean: h43 === null && h48 === null };
 }
@@ -4617,6 +4619,9 @@ export async function selfTest() {
     const CR = [{ id: 901, state: 'CHANGES_REQUESTED', user: { login: 'os-zhuang' }, submitted_at: '2026-11-08T14:30:00Z', author_association: 'CONTRIBUTOR' }];
     const bounced = (run) => [run.exit, run.sent.length, writesOf(run).length, run.text.includes('sent back for changes'), run.text.includes('now H48 ✓')];
     const BOUNCED = [EXIT_USAGE, 0, 0, true, true];
+    // The `now H43` line on a bounced pull: quiet, as the patrol's H43 is (the bounce handed as its sixth argument).
+    const quiet43 = (run) => [run.exit, run.text.includes('sent back for changes'), run.text.includes('② now H43 ✓ · now H48 ✓'), run.text.includes('H43: ')];
+    const QUIET43 = [EXIT_USAGE, true, true, false];
     const owedAgain = (run) => [run.exit, run.text.includes('sent back for changes'), run.text.includes('now H48 ✗')];
     const OWED_AGAIN = [EXIT_HANDOFF_OWED, false, true];
     const unbounced = await hand(board(), { argv: DRY, send: neverSend });
@@ -4635,6 +4640,12 @@ export async function selfTest() {
     t('⭐ bounce ③ the approver\'s CHANGES_REQUESTED review: REFUSED, exit 2, zero sends', bounced(await hand(board({ reviews: CR }), { argv: DRY, send: neverSend })), BOUNCED);
     t('⭐ bounce ③ exit: a NEWER PASS on the current head clears it — exit 7 again', owedAgain(await hand(board({ reviews: CR, comments: [...board().comments, RE_PASS] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
     t('bounce ③ control: a later APPROVED by the same reviewer supersedes the request — exit 7', owedAgain(await hand(board({ reviews: [...CR, { ...CR[0], id: 902, state: 'APPROVED', submitted_at: '2026-11-08T14:40:00Z' }] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
+    t('⭐ bounce, the `now H43` line: a red build on the same head prints `now H43 ✓` — no approver request prescribed for a pull sent back for changes, as the patrol\'s H43 stays quiet', quiet43(await hand(red(), { argv: DRY, send: neverSend })), QUIET43);
+    t('⭐ …a newest FAIL record: `now H43 ✓`, no request prescribed', quiet43(await hand(failNewest(), { argv: DRY, send: neverSend })), QUIET43);
+    t('⭐ …the approver\'s CHANGES_REQUESTED: `now H43 ✓`, no request prescribed', quiet43(await hand(board({ reviews: CR }), { argv: DRY, send: neverSend })), QUIET43);
+    const unbouncedH43 = await hand(board(), { argv: DRY, send: neverSend });
+    t('bounce, the `now H43` control: the same pull UNBOUNCED still prints `now H43 ✗` with its request sentence', [unbouncedH43.text.includes('② now H43 ✗'), unbouncedH43.text.includes('H43: ')], [true, true]);
+    t('…and the row function itself, handed the bounce, answers null where the bare call (no sixth argument) prescribes the request', [handoffRowLines({ pull: { user: { login: 'os-zhuang' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], bounce: { state: 'bounced' } }).h43, typeof h43GovernedReviewRequestGap({ user: { login: 'os-zhuang' } }, H_SLICE, PAIR, [], { ...handoffOf(board()), state: 'due' })], [null, 'string']);
     t('bounce ③ control: a CHANGES_REQUESTED by a reviewer the queue guard does not trust is no bounce — exit 7', owedAgain(await hand(board({ reviews: [{ ...CR[0], user: { login: 'someone' }, author_association: 'MEMBER' }] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
 
     // The rule this mode writes is the skill's, pinned as substrings so a reworded rule reds here.
