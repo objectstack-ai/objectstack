@@ -371,6 +371,13 @@ export const SAMPLES: Record<string, Record<string, unknown>> = {
       },
     },
     outputSchema: { type: 'array' },
+    // Required since ADR-0109 amendment A4: an authored tool record names the
+    // action or flow it runs; nothing resolves a binding yet.
+    binding: {
+      type: 'flow',
+      name: 'query_orders_flow',
+      input: { status: { param: 'status' }, limit: { param: 'limit' } },
+    },
   },
 
   skill: {

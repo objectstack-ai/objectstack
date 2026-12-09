@@ -467,6 +467,11 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { skills: [{ name: 's', label: 'S', tools: [] }] },
     entries: ['app-skill-text-over-cap-refused', 'package-skill-tool-wildcard-refused'],
   },
+  {
+    site: 'tools[]',
+    stack: { tools: [{ name: 't', label: 'T', description: 'd', parameters: {}, binding: { type: 'flow', name: 'f' } }] },
+    entries: ['tool-record-binding-required'],
+  },
 ];
 
 const BY_KEY = new Map(COVERED.map(({ key, entry }) => [key, entry]));

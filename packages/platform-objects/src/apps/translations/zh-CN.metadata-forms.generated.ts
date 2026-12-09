@@ -3387,6 +3387,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       schemas: {
         label: "参数 / 返回结构",
         description: "工具接收的输入与输出形态"
+      },
+      binding: {
+        label: "绑定",
+        description: "工具运行的本软件包操作或流程（必填）。目前还没有任何机制解析绑定，因此工具记录不会运行。"
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       outputSchema: {
         label: "输出 Schema",
         helpText: "用于校验的输出结构（可选）"
+      },
+      binding: {
+        label: "绑定",
+        helpText: "操作：{type: \"action\", objectName: \"...\", name: \"...\"}（顶层操作省略 objectName）。流程：{type: \"flow\", name: \"...\"}。可选的 input 将目标输入映射为常量、{param: \"...\"} 或 {context: \"current_user\"}。"
       }
     }
   },

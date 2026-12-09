@@ -125,6 +125,7 @@ export default defineStack({
     description: 'Look up a ticket',
     parameters: { type: 'object', properties: {} },
     outputSchema: { type: 'object' },
+    binding: { type: 'flow', name: 'parity_flow' },
   }],
 }, { strict: false });
 `,

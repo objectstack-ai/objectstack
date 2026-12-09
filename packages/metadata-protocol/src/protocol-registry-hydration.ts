@@ -65,6 +65,7 @@ import type { ViewContainerWrite } from './protocol-package-bindings.js';
 import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
+import { declinesLeftoverDocRow, recordPackagelessDocRow } from './protocol-leftover-doc-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
 
@@ -903,22 +904,22 @@ export class ProtocolRegistryHydrationFacet {
         // package-less `doc` row beside exactly ONE enabled holder of its name:
         // it is that holder's unserved leftover (a vendor doc edited in place
         // before the seal), never the environment's own item, so it is declined
-        // by the same judgment. Registered, it took the bare slot under the
-        // holder's envelope, and every read naming no package served its body
-        // as the holder's doc. A `doc` is no type ADR-0150 addresses by
-        // `(package, name)`, so the guard above never reached it. ⛔ One
-        // enabled holder only: beside two or more, the row is the environment's
-        // own item (ruling 6942962369, kept for that cell, `environmentDoc`
-        // below); a stamp-less registration with no stored row never reaches
-        // this hydrator.
-        const leftoverDocRow = canonicalType === 'doc'
-            && (registry.packageScopedHoldersOf?.('doc', rowName) ?? []).length === 1;
+        // by the same judgment ({@link declinesLeftoverDocRow}, which the heal
+        // at a late install, enable or uninstall asks too, #40387). Registered,
+        // it took the bare slot under the holder's envelope, and the registry's
+        // reads served its body as the holder's doc. A `doc` is no type ADR-0150
+        // addresses by `(package, name)`, so the guard above never reached it.
+        // ⛔ One enabled holder only: beside two or more, the row is the
+        // environment's own item (`environmentDoc` below); a stamp-less
+        // registration with no stored row never reaches this hydrator.
+        const leftoverDocRow = canonicalType === 'doc' && !options.packageId
+            && declinesLeftoverDocRow(host, registry, rowName, data);
         // A copy of it registered before the package arrived (the write-through
         // of a save the seal did not refuse yet) is healed by the one heal walk
         // (#23198), so the registry answers the package's item whichever came
         // first. The walk re-hydrates the stored rows, and this row then meets
         // the package's item, not a tenant-authored one, so it stops there.
-        if (((scoped && canonicalType !== 'flow') || leftoverDocRow) && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data })) {
+        if (leftoverDocRow || (scoped && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data }))) {
             if (isTenantAuthored(registry.getItem?.(type, rowName))) {
                 await host.restoreArtifactRegistryView(type, rowName, null, null, bundleMemberOf(type, data));
             }
@@ -959,6 +960,18 @@ export class ProtocolRegistryHydrationFacet {
         // refused naming both.
         const environmentDoc = canonicalType === 'doc' && !options.packageId
             && [...shippingPackageIds(host.shippedArtifactsOf(type, rowName))].length > 1;
+        // [#40387, ruling 7520215027 (A)] …and a package-less `doc` row of a
+        // name no ENABLED package holds wears none either, whether no package
+        // ships the name or every holder is disabled (ADR-0150 D3: a disabled
+        // package holds no name). The lookup naming no package answered the
+        // disabled holder's artifact, and the row registered under that
+        // holder's envelope: after the enable the registry's reads served the
+        // row's body as the holder's own doc, and no hydration healed it, since
+        // the entry no longer read as tenant-authored. It registers as the
+        // environment's tenant row and is recorded below, so the enable or
+        // install that serves one holder takes it down.
+        const noDocHolderServed = canonicalType === 'doc' && !options.packageId
+            && (registry.packageScopedHoldersOf?.('doc', rowName) ?? []).length === 0;
         // [#33127 heal 2, #32354] …and a package-less row of a healed overlay
         // type ({@link HEALED_OVERLAY_TYPES}) whose every holder is disabled
         // wears none: a disabled package holds no name, so no holder is served
@@ -974,7 +987,7 @@ export class ProtocolRegistryHydrationFacet {
         // [ADR-0150 D2] A stored permission row wears its own package's
         // envelope only ({@link ownPermissionEnvelope}), never the envelope of
         // another namespace's set the lookup falls back to.
-        const artifact = envelopePackage === null || environmentDoc || noHolderServed ? undefined : ownPermissionEnvelope(registry, canonicalType, boundPackageOf(options.packageId), host.lookupArtifactItem(
+        const artifact = envelopePackage === null || environmentDoc || noHolderServed || noDocHolderServed ? undefined : ownPermissionEnvelope(registry, canonicalType, boundPackageOf(options.packageId), host.lookupArtifactItem(
             type, (data as any).name, envelopePackage ?? undefined, bundleMemberOf(type, data),
         ));
         // [#29600] See the header: a dashboard, report or email-template row
@@ -1050,6 +1063,14 @@ export class ProtocolRegistryHydrationFacet {
         // it again ({@link healSoleHolderEnvelopes}); any other registration
         // of the key forgets it. [#33127] A package overlay slot is another key.
         const member = bundleMemberOf(type, data);
+        // [#40387, ruling 7520215027 (A)] …and a package-less `doc` row in the
+        // bare slot, so a later install, enable or uninstall that leaves one
+        // enabled holder of its name takes it down
+        // ({@link recordPackagelessDocRow}); any other registration of the
+        // name forgets it.
+        if (canonicalType === 'doc' && !overlaySlot) {
+            recordPackagelessDocRow(registry, rowName, !options.packageId ? { host, data, registered } : undefined);
+        }
         if (!overlaySlot) recordSoleHolderEnvelope(registry, envelopeKey(type, rowName, member),
             !options.packageId && HEALED_OVERLAY_TYPES.has(canonicalType)
                 && ((typeof envelopePackage === 'string' && envelope) || noHolderServed)

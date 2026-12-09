@@ -70,7 +70,7 @@ const REPRESENTATIVE: Record<string, Record<string, unknown>> = {
   capability: { name: 'manage_accounts', label: 'Manage accounts' },
   position: { name: 'sales_rep', label: 'Sales rep' },
   agent: { name: 'support_agent', label: 'Support', role: 'Support', instructions: 'Help users.', skills: ['case_management'] },
-  tool: { name: 'list_records', label: 'List records', description: 'Lists records', parameters: {} },
+  tool: { name: 'list_records', label: 'List records', description: 'Lists records', parameters: {}, binding: { type: 'flow', name: 'list_records' } },
   skill: { name: 'case_management', label: 'Case management', tools: [] },
   connector: { name: 'status_api', label: 'Status API', type: 'api', authentication: { type: 'none' } },
 };

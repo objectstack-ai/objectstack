@@ -99,7 +99,7 @@ describe('a parent-id resume of a map whose item is still parked (#27877)', () =
   const launch = () => engine.execute('batch_flow', { params: { items: [{ id: 't1' }, { id: 't2' }] } });
   const parked = (flowName: string) => engine.listSuspendedRuns().filter(r => r.flowName === flowName);
   const mapState = (runId: string) =>
-    (engine as any).suspendedRuns.get(runId)?.variables?.['signoffs.$mapState'];
+    (engine as any).suspension.suspendedRuns.get(runId)?.variables?.['signoffs.$mapState'];
 
   it('refuses with a code naming the item run, and nothing advances', async () => {
     const paused = await launch();
@@ -173,7 +173,7 @@ describe('a parent-id resume of a map whose item is still parked (#27877)', () =
     const paused = await launch();
     const [item1] = parked('one_item');
     // Corrupt the item's row so it points back at its parent: map:A → map:B → A.
-    (engine as any).suspendedRuns.get(item1!.runId).correlation = `map:${paused.runId}`;
+    (engine as any).suspension.suspendedRuns.get(item1!.runId).correlation = `map:${paused.runId}`;
 
     const refused = await engine.resume(paused.runId!, {});
 

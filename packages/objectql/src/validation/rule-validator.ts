@@ -19,7 +19,9 @@
  *    changed and the new value is not in `transitions[oldValue]`, the write
  *    is rejected. Needs the **prior** record (see plumbing note below). On
  *    insert, if the rule declares `initialStates`, the created value must be one
- *    of them (the FSM entry point, #3165); otherwise insert is a no-op.
+ *    of them (the FSM entry point, #3165); otherwise insert is a no-op. The
+ *    same entry check judges an update that writes a state onto an empty
+ *    stored state.
  *  - `script` / `cross_field` — CEL predicates. If the predicate evaluates
  *    TRUE the rule is violated. These share the prior-record gap with
  *    `state_machine` (a PATCH carries only changed fields), so they are
@@ -1120,7 +1122,8 @@ function isCallerSuppliedValue(
 
 /**
  * Strip fields whose `readonlyWhen` CEL predicate is TRUE for the (merged)
- * record from an UPDATE payload — the field is locked, so an incoming change is
+ * record, or for the stored record before the write ({@link isReadonlyWhenLocked}),
+ * from an UPDATE payload — the field is locked, so an incoming change is
  * ignored (the persisted value is kept) rather than rejected. Returns the same
  * object when nothing is locked, else a shallow copy with the locked keys
  * removed.
@@ -1609,6 +1612,18 @@ function applyReadonlyWhenDrops(
  * `@objectstack/lint` rejects a `parent`-scoped `readonlyWhen` on an object with
  * no master-detail relation at build time, so the common authoring mistake never
  * reaches a runtime this branch has to judge.
+ *
+ * ## Before OR after the write
+ *
+ * The lock holds when its predicate is TRUE on the row the write stores
+ * (`merged`) OR on the stored row before the write (`previous`, bound as
+ * `record` and as `previous`). The stored row is judged only when it is in
+ * hand and the row the write stores leaves the field unlocked, so every
+ * verdict the stored-after view reaches stands as it was. Each view is judged
+ * by the same two faults above: a fault on the stored row refuses the write
+ * (ADR-0137 D2) and an unbound root on it holds the lock. The stored row does
+ * not move with the settlement's drops ({@link settleReadonlyWhenDrops}), so a
+ * key it locks is locked on every view the settlement asks about.
  */
 function isReadonlyWhenLocked(
   def: ConditionalFieldDef,
@@ -1619,8 +1634,22 @@ function isReadonlyWhenLocked(
   parent?: ParentBinding,
   fields?: Record<string, ConditionalFieldDef>,
 ): boolean {
+  if (readonlyWhenHolds(def, merged, previous, name, logger, parent, fields)) return true;
+  return previous !== undefined && readonlyWhenHolds(def, previous, previous, name, logger, parent, fields);
+}
+
+/** One view's verdict for {@link isReadonlyWhenLocked}: `record` is the row judged. */
+function readonlyWhenHolds(
+  def: ConditionalFieldDef,
+  record: Record<string, unknown>,
+  previous: Record<string, unknown> | undefined,
+  name: string,
+  logger?: EvaluateRulesOptions['logger'],
+  parent?: ParentBinding,
+  fields?: Record<string, ConditionalFieldDef>,
+): boolean {
   const res = ExpressionEngine.evaluate<boolean>(toExpression(def.readonlyWhen!), ruleScope(
-    merged,
+    record,
     previous,
     // Bound ONLY when resolved. An absent binding is what makes the unbound-root
     // fault below reachable, and that fault is the signal — binding `null` here
@@ -4195,9 +4224,11 @@ function evaluateRule(rule: BaseRule, ctx: RuleContext): FieldValidationError | 
  * must appear in `transitions[oldValue]`, where `oldValue` is the STORED state.
  * Clearing the field is a transition to the empty value `''`, judged the same
  * way, so no sequence of writes leaves a state the machine would refuse to
- * leave in one write. Lenient where it cannot reason (no prior record,
- * unchanged value, or a prior state with no declared transitions) so it never
- * blocks legitimate or legacy data.
+ * leave in one write. A non-empty state written onto an EMPTY stored state is
+ * an entry: when the rule declares `initialStates` it must be one of them, as
+ * on insert (`invalid_initial_state`). Lenient where it cannot reason (no
+ * prior record, unchanged value, or a prior state with no declared
+ * transitions) so it never blocks legitimate or legacy data.
  *
  * On INSERT: if the rule declares `initialStates` (#3165), the state field's
  * (defaulted) value must be one of them — the FSM entry point, since a `select`
@@ -4283,6 +4314,15 @@ function checkStateMachine(
   // in one write. A state meant to be clearable lists `''` among its targets.
   if (from === to) return null; // no change
   const cleared = isEmptyStateValue(to);
+
+  // The first state written onto an EMPTY stored state is an entry, on update
+  // as on insert: when the machine declares `initialStates`, it must be one of
+  // them. The transition check below still runs over it.
+  const initial = rule.initialStates;
+  if (isEmptyStateValue(from) && !cleared && Array.isArray(initial) && initial.length > 0
+    && !initial.includes(String(to))) {
+    return fallback('invalid_initial_state', { allowed: initial.join(', ') }, String(to));
+  }
 
   const fromKey = String(from);
   const allowed = rule.transitions[fromKey];

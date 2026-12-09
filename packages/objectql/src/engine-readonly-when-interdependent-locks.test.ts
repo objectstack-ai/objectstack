@@ -172,12 +172,13 @@ describe('a value one readonlyWhen lock drops no longer unlocks another (#19911)
         a: { type: 'number', readonlyWhen: "record.b == 'x'" },
       },
     } as any);
-    // Two locks reading each other: no drop set agrees with its row.
+    // Two locks reading each other: no drop set agrees with its row. `b` also
+    // reads its own incoming value, so neither lock is TRUE on the stored row.
     engine.registry.registerObject({
       name: 'cycle',
       fields: {
         a: { type: 'text', readonlyWhen: "record.b == 'x'" },
-        b: { type: 'text', readonlyWhen: "record.a == 'old_a'" },
+        b: { type: 'text', readonlyWhen: "record.a == 'old_a' && record.b == 'x'" },
       },
     } as any);
     // `requiredWhen` runs on the stripped payload, so it answers for the
@@ -368,20 +369,22 @@ describe('a value one readonlyWhen lock drops no longer unlocks another (#19911)
 
   // ── Hook-written values are not the strip's: they land, and are read ──
 
+  // On an OPEN case, so the amount's lock is FALSE on the stored row and only
+  // the status the write stores can lock it.
   it('a hook-written status is not judged, lands, and the amount\'s lock reads it', async () => {
     engine.registerHook('beforeUpdate', async (ctx: any) => {
-      if ('amount' in ctx.input.data) ctx.input.data.status = 'open';
+      if ('amount' in ctx.input.data) ctx.input.data.status = 'closed';
     }, { object: 'case_x', priority: 50 });
-    await engine.update('case_x', { id: 'c1', amount: 999 });
-    expect(row('case_x', 'c1')).toMatchObject({ status: 'open', amount: 999 });
+    await engine.update('case_x', { id: 'o1', amount: 999 });
+    expect(row('case_x', 'o1')).toMatchObject({ status: 'closed', amount: 100 });
   });
 
   it('a hook overwriting the caller\'s status lands, and the amount\'s lock reads the hook\'s value', async () => {
     engine.registerHook('beforeUpdate', async (ctx: any) => {
-      ctx.input.data.status = 'reopened';
+      ctx.input.data.status = 'closed';
     }, { object: 'case_x', priority: 50 });
-    await engine.update('case_x', { id: 'c1', status: 'open', amount: 999 });
-    expect(row('case_x', 'c1')).toMatchObject({ status: 'reopened', amount: 999 });
+    await engine.update('case_x', { id: 'o1', status: 'reviewed', amount: 999 });
+    expect(row('case_x', 'o1')).toMatchObject({ status: 'closed', amount: 100 });
   });
 
   it('a hook echoing the caller\'s own status is still the caller\'s (#14259), so both drop', async () => {
@@ -402,15 +405,24 @@ describe('a value one readonlyWhen lock drops no longer unlocks another (#19911)
 
   // ── Interacting locks where nothing, or less, should drop ─────────────
 
-  it('LEGITIMATE REOPEN: two interacting locks, neither locked, and both fields land', async () => {
+  // A lock TRUE on the stored row holds for the write that reopens the case:
+  // the reopen lands, and the amount is writable from the next write on.
+  it('REOPEN: the reopen lands, the amount locked on the stored row holds, and the next write edits it', async () => {
     const { events, options } = dropEvents();
     await engine.update('case_reopen', { id: 'r1', status: 'open', amount: 999 }, options);
+    expect(row('case_reopen', 'r1')).toMatchObject({ status: 'open', amount: 100 });
+    expect(events).toEqual([{ object: 'case_reopen', fields: ['amount'], reason: 'readonly_when' }]);
+    await engine.update('case_reopen', { id: 'r1', amount: 999 });
     expect(row('case_reopen', 'r1')).toMatchObject({ status: 'open', amount: 999 });
-    expect(events).toEqual([]);
   });
 
-  it('LEGITIMATE REOPEN in BULK, and under strictReadonlyWrites: nothing dropped, nothing refused', async () => {
-    await engine.update('case_reopen', { status: 'open', amount: 999 }, { where: { archived: false }, multi: true, strictReadonlyWrites: true } as any);
+  it('REOPEN in BULK, and under strictReadonlyWrites: the amount locked on the stored row is refused', async () => {
+    const err = await rejection(engine.update('case_reopen', { status: 'open', amount: 999 }, { where: { archived: false }, multi: true, strictReadonlyWrites: true } as any));
+    expect(err.code).toBe('ERR_READONLY_FIELD_REJECTED');
+    expect(err.fields).toEqual(['amount']);
+    expect(row('case_reopen', 'r1')).toMatchObject({ status: 'closed', amount: 100 });
+    await engine.update('case_reopen', { status: 'open' }, { where: { archived: false }, multi: true, strictReadonlyWrites: true } as any);
+    await engine.update('case_reopen', { amount: 999 }, { where: { archived: false }, multi: true, strictReadonlyWrites: true } as any);
     expect(row('case_reopen', 'r1')).toMatchObject({ status: 'open', amount: 999 });
   });
 

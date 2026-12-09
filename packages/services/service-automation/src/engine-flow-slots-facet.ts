@@ -55,6 +55,7 @@ import type {
     ConnectorInstanceResolution,
 } from './engine-registration.js';
 import type { AutomationEngine } from './engine.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
 
@@ -115,6 +116,7 @@ export interface FlowSlotsHost {
     readonly policyDisabledFlows: AutomationEngine['policyDisabledFlows'];
     readonly rejudgeSubflowCallers: AutomationEngine['rejudgeSubflowCallers'];
     readonly rekeyFlow: RunModule['rekeyFlow'];
+    readonly rekeySuspensions: SuspensionModule['rekeyFlow'];
     readonly resolveConnectorInstanceFor: AutomationEngine['resolveConnectorInstanceFor'];
     readonly resolveFlowKey: AutomationEngine['resolveFlowKey'];
     readonly settleFlowName: AutomationEngine['settleFlowName'];
@@ -125,7 +127,6 @@ export interface FlowSlotsHost {
     readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
     readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
-    readonly suspendedRuns: AutomationEngine['suspendedRuns'];
 }
 
 /** The bodies of the "Flow slots and holders" members of `AutomationEngine`: a stateless facet, called by the class's stubs. */
@@ -271,7 +272,7 @@ export class FlowSlotsFacet {
      * under the old key first and armed under the new one after, through the
      * one arming gate.
      */
-    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flowShadowing' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'movedFlowKeys' | 'policyDisabledFlows' | 'rekeyFlow' | 'sharedSlotTriggerWarned' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'suspendedRuns'>, moved: readonly FlowKeyMove[]): void {
+    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flowShadowing' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'movedFlowKeys' | 'policyDisabledFlows' | 'rekeyFlow' | 'rekeySuspensions' | 'sharedSlotTriggerWarned' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows'>, moved: readonly FlowKeyMove[]): void {
         if (moved.length === 0) return;
         for (const { from } of moved) {
             this.deactivateFlowTrigger(from);
@@ -298,9 +299,10 @@ export class FlowSlotsFacet {
                 records.set(to, records.get(from));
                 records.delete(from);
             }
-            for (const [runId, run] of this.suspendedRuns) {
-                if (run.flowName === from) this.suspendedRuns.set(runId, { ...run, flowName: to });
-            }
+            // Every run parked under the key moves with it; the parked runs
+            // are the suspension module's, so it moves its own entries
+            // (#38905 item 5).
+            this.rekeySuspensions(from, to);
             // Every run the ring holds moves with it, finished runs included;
             // a run still in flight, or a consumed pause put back later, is
             // filed where it lands ({@link flowKeyNow}). The ring is the run

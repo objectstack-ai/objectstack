@@ -82,6 +82,7 @@
 - 审计必带行首 `If-never-done:`,值闭集 `customer-visible`·`wrong-data`·`security`·`eval`·`shipped-text`·`blocks #N`·`nothing`,除 `nothing` 外写证据(入口与所见);p3 带 `pm:queue`/`pm:blocked` 而缺、或答 `nothing` 无 `kept:` 类,`label-write.mjs` 拒收;`fleet-decision` 只认 `area:fleet` 卡;fleet 源 p3 新卡 `issue-create.mjs` 同问。
 - size:XS 一句、常量或标签;S 一文件或一机制连其 pin;M 一模块内多文件,或模块连其测试与文档;L 跨模块或包,或需设计裁定。
 - XS/S 合清扫卡准入(`filing-gate.md`)⇒ 首触与日巡写成本车道周清扫卡一行、照折叠关卡;M 留单卡;L 派发前拆分或入专题/决策箱。size 是批次与派发 effort 的参考;认领改须 Container & model 行带 `size-override: <理由>`,⛔ 永不改级。
+- 首触与日巡并入清扫卡一律走 `scripts/pm/fold-card.mjs`:一笔加行、折叠评论、关 `duplicate` 并回读;`--return` 划行重开。
 - 分诊开下周清扫卡时把未做行移入,旧卡关卡评论点名新卡。
 - 审计评论可另带 `Fold-with: #N` 行提议折叠。
 - 改作者可写面(种类非 `none` 或带 `(narrowing)`)的卡,首触 done-when 写 skills+docs+eval。

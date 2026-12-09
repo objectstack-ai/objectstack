@@ -3387,6 +3387,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "스키마",
         description: "도구가 받는 입력과 출력의 형태."
+      },
+      binding: {
+        label: "바인딩",
+        description: "도구가 실행하는 이 패키지의 작업 또는 플로우(필수). 아직 바인딩을 해석하는 기능이 없으므로 도구 레코드는 실행되지 않습니다."
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       outputSchema: {
         label: "출력 스키마",
         helpText: "검증용 출력 스키마(선택 사항)"
+      },
+      binding: {
+        label: "바인딩",
+        helpText: "작업: {type: \"action\", objectName: \"...\", name: \"...\"}(최상위 작업이면 objectName 생략). 플로우: {type: \"flow\", name: \"...\"}. 선택 항목인 input은 대상 입력을 상수, {param: \"...\"} 또는 {context: \"current_user\"}에 매핑합니다."
       }
     }
   },

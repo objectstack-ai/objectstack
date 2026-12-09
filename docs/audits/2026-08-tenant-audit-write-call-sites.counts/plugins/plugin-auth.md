@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 114 |
+| Write call sites | 113 |
 | Object name statically decidable | 61 |
-| Object name chosen at run time | 53 |
+| Object name chosen at run time | 52 |
 | Object name spelled inline | 47 |
 | Object name spelled through a `const` | 14 |
 | Object name is an `object: string` parameter | 4 |
-| Object name is some other run-time expression | 49 |
+| Object name is some other run-time expression | 48 |
 | Against a tenancy-enabled object | 59 |
 | Against an object declaring tenancy off | 2 |
-| Threading a tenant context | 68 |
+| Threading a tenant context | 67 |
 | Provably carrying none (options read, no context key) | 17 |
 | …and decidably tenancy-enabled | 3 |
 | Options argument unreadable | 29 |
 | …and decidably tenancy-enabled | 16 |
-| Threading a decidably elevated (`isSystem`) context | 49 |
+| Threading a decidably elevated (`isSystem`) context | 48 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 48 |
-| Receiver carried a readable engine type | 85 |
+| Receiver carried a readable engine type | 84 |
 | Receiver erased, placed by the object NAME | 26 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
@@ -75,7 +75,6 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/demo-staff.ts` | `insert` | `sys_user_permission_set` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/demo-staff.ts` | `insert` | `sys_user_position` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/dev-seed-credential-retirement.ts` | `delete` | `object` | undecidable | elevated | 1 |
-| `packages/plugins/plugin-auth/src/dev-seed-credential-retirement.ts` | `update` | `SystemObjectName.SESSION` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-auth/src/dev-seed-credential.ts` | `update` | `SystemObjectName.USER` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-auth/src/ensure-default-organization.ts` | `insert` | `object` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-auth/src/ensure-default-organization.ts` | `update` | `sys_member` | enabled | elevated | 1 |
