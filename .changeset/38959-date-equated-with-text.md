@@ -7,7 +7,7 @@ fix(formula)!: a date equated with text validates beside any other shape, and `d
 Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 
-<!-- adr-0087: not-required (already-registered cel-equality-ahead-of-a-mismatch-refused) the shapes this change refuses are bare-name flow conditions where an equality between a date field and a text field comes first, ahead of a shape the run answers and a record.FIELD comparison the check judges; each now takes the finding that comparison takes alone (a type-mismatch code, or date-text-ordering for a date ordered against text), the codes that entry names; a date ordered against a number in that spelling is served date-text-ordering, a pre-existing defect tracked by #40520; the replacement (compare text with text and numbers with numbers) is the fix -->
+<!-- adr-0087: not-required (already-registered cel-equality-ahead-of-a-mismatch-refused) the shapes this change refuses are bare-name flow conditions where an equality between a date field and a text field comes first, ahead of a shape the run answers and a record.FIELD comparison the check judges; each now takes the finding that comparison takes alone (a type-mismatch code, or date-text-ordering for a date ordered against text), the codes that entry names; at the flow sites a date ordered against a number in that spelling takes its own date-number-ordering-* finding (as of #40541), and the record scope is tracked by #40542; the replacement (compare text with text and numbers with numbers) is the fix -->
 
 **BREAKING** accept-set narrowing, for one flow-condition spelling only, beside a wider accept-set widening. No switch restores the old behaviour.
 
