@@ -20,6 +20,7 @@ describe('ToolSchema', () => {
         required: ['objectName'],
       },
       binding: { type: 'flow', name: 'list_records_flow' },
+      effect: 'read',
     };
 
     const result = ToolSchema.parse(tool);
@@ -69,6 +70,7 @@ describe('ToolSchema', () => {
         description: 'Test',
         parameters: {},
         binding: { type: 'flow', name: 'some_flow' },
+        effect: 'write',
       })).not.toThrow();
     });
 
@@ -118,6 +120,7 @@ describe('defineTool', () => {
         },
       },
       binding: { type: 'flow', name: 'search_orders', input: { status: { param: 'status' } } },
+      effect: 'read',
     });
 
     expect(tool.name).toBe('search_orders');
@@ -310,7 +313,7 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
   });
 
   it('parses a flow binding', () => {
-    expect(ToolSchema.safeParse({ ...base, binding: { type: 'flow', name: 'lead_qualification' } }).success).toBe(true);
+    expect(ToolSchema.safeParse({ ...base, binding: { type: 'flow', name: 'lead_qualification' }, effect: 'write' }).success).toBe(true);
   });
 
   it('refuses a bindingless record at `binding`, naming both forms and the delete route', () => {
@@ -346,7 +349,7 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
     ['a parameter reference', { param: 'reason' }],
     ['the current user', { context: 'current_user' }],
   ])('accepts %s as an input value', (_label, value) => {
-    expect(ToolSchema.safeParse({ ...base, binding: { type: 'flow', name: 'f', input: { target: value } } }).success).toBe(true);
+    expect(ToolSchema.safeParse({ ...base, binding: { type: 'flow', name: 'f', input: { target: value } }, effect: 'write' }).success).toBe(true);
   });
 
   it.each([
@@ -354,7 +357,7 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
     ['an array constant', ['a', 'b']],
     ['an unknown context value', { context: 'current_org' }],
   ])('refuses %s as an input value, at that input', (_label, value) => {
-    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: value } } });
+    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: value } }, effect: 'write' });
     expect(issues.map((i) => i.path.join('.'))).toEqual(['binding.input.target']);
     expect(issues[0]!.message).toMatch(/scalar constant/);
   });
@@ -362,14 +365,14 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
   it('refuses a reference with an extra key, naming the key', () => {
     // The union answers with its closest member's issue here: the reference
     // form is recognised, and the key it does not take is the one named.
-    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: { param: 'reason', fallback: 'x' } } } });
+    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: { param: 'reason', fallback: 'x' } } }, effect: 'write' });
     expect(issues).toHaveLength(1);
     expect(issues[0]!.path.slice(0, 3)).toEqual(['binding', 'input', 'target']);
     expect(issues[0]!.message).toContain('fallback');
   });
 
   it('refuses `{ param }` naming a parameter the record does not declare', () => {
-    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: { param: 'missing' } } } });
+    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: { param: 'missing' } } }, effect: 'write' });
     expect(issues.map((i) => i.path.join('.'))).toEqual(['binding.input.target.param']);
     expect(issues[0]!.message).toContain("'missing'");
     expect(issues[0]!.message).toContain("'reason'");
@@ -380,7 +383,7 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
     ['an MCP door tool', 'run_action'],
     ['the action tool family', 'action_lead__qualify'],
   ])('refuses a record named as %s', (_label, name) => {
-    const issues = issuesOf({ ...base, name, binding: { type: 'flow', name: 'f' } });
+    const issues = issuesOf({ ...base, name, binding: { type: 'flow', name: 'f' }, effect: 'write' });
     expect(issues.map((i) => i.path.join('.'))).toEqual(['name']);
   });
 
@@ -393,17 +396,19 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
     expect(ToolSchema.safeParse({ ...base, objectName: 'lead', binding: { type: 'action', objectName: 'lead', name: 'qualify' } }).success)
       .toBe(true);
     // A flow binding names no object, so the record-level key only labels the tool.
-    expect(ToolSchema.safeParse({ ...base, objectName: 'lead', binding: { type: 'flow', name: 'f' } }).success).toBe(true);
+    expect(ToolSchema.safeParse({ ...base, objectName: 'lead', binding: { type: 'flow', name: 'f' }, effect: 'write' }).success).toBe(true);
   });
 });
 
 // ── ADR-0109 amendment, "Policy fields" (M2): `effect` and the record's own
 // `requiresConfirmation` join `ToolSchema` with the tool-record door that reads
 // them (ADR-0049: a policy key ships with its enforcement). `effect` is read on
-// a `flow` binding; on an `action` binding no rule reads it, so it is refused
-// there. `requiresConfirmation: true` asks the person on every call, on either
-// binding; it only ever tightens, so `false` is refused rather than parsed and
-// ignored ("Not decided by this amendment" point 5).
+// a `flow` binding, and required there (the amendment: "`effect` is required on
+// a record whose binding is of type `flow`"); on an `action` binding no rule
+// reads it, so it is refused there. `requiresConfirmation: true` asks the
+// person on every call, on either binding; it only ever tightens, so `false`
+// is refused rather than parsed and ignored ("Not decided by this amendment"
+// point 5).
 
 describe('ToolSchema policy fields (ADR-0109 amendment, "Policy fields")', () => {
   const base = {
@@ -427,6 +432,16 @@ describe('ToolSchema policy fields (ADR-0109 amendment, "Policy fields")', () =>
       expect(parsed.success, effect).toBe(true);
       expect(parsed.success && parsed.data.effect).toBe(effect);
     }
+  });
+
+  it('refuses a flow binding without `effect`, at `effect`, naming both values (required, never a silent default)', () => {
+    const issues = issuesOf({ ...base, binding: flow });
+    expect(issues.map((i) => i.path.join('.'))).toEqual(['effect']);
+    expect(issues[0]!.code).toBe('custom');
+    expect(issues[0]!.message).toContain("effect: 'write'");
+    expect(issues[0]!.message).toContain("effect: 'read'");
+    // CONTROL: an action binding needs no `effect` (and refuses one, below).
+    expect(ToolSchema.safeParse({ ...base, binding: action }).success).toBe(true);
   });
 
   it('refuses an `effect` that is neither value, at `effect`', () => {
@@ -465,7 +480,7 @@ describe('ToolSchema policy fields (ADR-0109 amendment, "Policy fields")', () =>
   });
 
   it('the strict parse still refuses the removed keys, each with its prescription', () => {
-    const issues = issuesOf({ ...base, binding: flow, permissions: ['x'] });
+    const issues = issuesOf({ ...base, binding: flow, effect: 'write', permissions: ['x'] });
     expect(issues[0]!.code).toBe('unrecognized_keys');
     expect(issues[0]!.message).toContain('`tool.permissions` was removed');
   });
@@ -488,7 +503,7 @@ describe('a stack\'s tool records (ADR-0109 amendment A4)', () => {
     description: 'Qualifies a lead',
     parameters: { type: 'object', properties: {} },
   };
-  const bound = { ...record, binding: { type: 'flow', name: 'lead_qualification' } };
+  const bound = { ...record, binding: { type: 'flow', name: 'lead_qualification' }, effect: 'write' };
   const issuesOf = (stack: unknown) => {
     const result = ObjectStackDefinitionSchema.safeParse(stack);
     return result.success ? [] : result.error.issues.map((i) => [i.path.join('.'), i.message] as const);

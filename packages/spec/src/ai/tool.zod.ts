@@ -215,8 +215,10 @@ const BINDINGLESS_TOOL_PRESCRIPTION =
  * tool-record door on a `flow` binding, where a flow declares neither an AI
  * opt-in nor an effect of its own, so the record's key is the confirmation
  * rule's only input: a `write` call waits for the asking person's
- * confirmation, and a reader that meets no `effect` treats the call as
- * `write`.
+ * confirmation. Required on a `flow` binding (ADR-0109 amendment, "Policy
+ * fields": "`effect` is required on a record whose binding is of type
+ * `flow`"); a reader that still meets a flow-bound record without it (a row
+ * stored before the requirement) treats the call as `write`.
  */
 const TOOL_EFFECT_VALUES = ['read', 'write'] as const;
 
@@ -235,6 +237,17 @@ const EFFECT_ON_ACTION_BINDING =
   + "the action's own `ai.requiresConfirmation` on every call, and a call a customization opened is "
   + 'confirmed whatever the record says. Delete the key. To have every call of this tool confirmed by a '
   + "person, set the record's own `requiresConfirmation: true` (or the action's `ai.requiresConfirmation: true`).";
+
+/**
+ * [ADR-0109 amendment, "Policy fields"] `effect` is required on a record whose
+ * binding is of type `flow`: a flow declares no effect of its own, so the
+ * author says whether a call can change anything, never a silent default.
+ */
+const EFFECT_REQUIRED_ON_FLOW_BINDING =
+  "A tool record bound to a flow declares `effect`: a flow states no effect of its own, so the record's "
+  + "key decides whether a call waits for the asking person's confirmation. Add `effect: 'write'` when the "
+  + "flow can change anything (every call is confirmed), or `effect: 'read'` when it only reads (a flow of "
+  + "the record's own package then runs without asking).";
 
 const POLICY_KEY_WITHOUT_BINDING = (key: string) =>
   `\`${key}\` is read by the tool-record door, which runs a record through its \`binding\`, and this record `
@@ -352,9 +365,12 @@ function refineToolRecord(
     }
   }
 
-  // ["Policy fields"] `effect` is read on a flow binding only; the record's own
-  // `requiresConfirmation` on either binding. Neither is read on a record with
-  // no binding, which the door never runs.
+  // ["Policy fields"] `effect` is read on a flow binding only, and required
+  // there; the record's own `requiresConfirmation` on either binding. Neither
+  // is read on a record with no binding, which the door never runs.
+  if (record.effect === undefined && binding?.type === 'flow') {
+    ctx.addIssue({ code: 'custom', path: ['effect'], message: EFFECT_REQUIRED_ON_FLOW_BINDING });
+  }
   if (record.effect !== undefined && binding?.type !== 'flow') {
     ctx.addIssue({
       code: 'custom',
@@ -420,9 +436,10 @@ function refineToolRecord(
  *
  * `effect` and the record's own `requiresConfirmation` ship with the code that
  * enforces them (ADR-0049), the tool-record door
- * (`packages/runtime/src/tool-record-door.ts`). `effect` is read on a `flow`
- * binding and refused on an `action` binding, where nothing reads it; a
- * flow-bound record without it is read as `write`. `requiresConfirmation:
+ * (`packages/runtime/src/tool-record-door.ts`). `effect` is required on a
+ * `flow` binding and refused on an `action` binding, where nothing reads it;
+ * the door still reads a flow-bound record without it (a row stored before
+ * the requirement) as `write`. `requiresConfirmation:
  * true` has the asking person confirm every call, on either binding; it only
  * tightens, so `false` is refused. Neither is read on a record with no binding.
  */
@@ -480,12 +497,13 @@ export const ToolSchema = lazySchema(() => strictObject({
    * Whether a call can change anything (ADR-0109 amendment, "Policy fields").
    * Read on a `flow` binding by the tool-record door: a `write` call waits for
    * the asking person's confirmation, a `read` call of a flow of the record's
-   * own package runs without asking. A flow-bound record without it is read
-   * as `write`. Refused on an `action` binding, where nothing reads it
-   * ({@link refineToolRecord}).
+   * own package runs without asking. Required on a `flow` binding, refused on
+   * an `action` binding, where nothing reads it ({@link refineToolRecord});
+   * optional in the shape only because which of the two applies is the
+   * binding's to say.
    */
   effect: z.enum(TOOL_EFFECT_VALUES, { error: () => TOOL_EFFECT_VALUE_RULE }).optional().describe(
-    "[PLANNED — no tool record runs yet] Flow binding only: 'read' (a call changes nothing; a flow of the record's own package runs without asking) or 'write' (every call waits for the asking person's confirmation). Absent reads as 'write'. Refused on an action binding.",
+    "[PLANNED — no tool record runs yet] Flow binding only: 'read' (a call changes nothing; a flow of the record's own package runs without asking) or 'write' (every call waits for the asking person's confirmation). Required on a flow binding; refused on an action binding.",
   ),
 
   /**
@@ -558,6 +576,7 @@ export type Tool = z.input<typeof ToolSchema>;
  *     name: 'search_orders',
  *     input: { customer_id: { param: 'customerId' }, status: { param: 'status' } },
  *   },
+ *   effect: 'read',
  * });
  * ```
  */

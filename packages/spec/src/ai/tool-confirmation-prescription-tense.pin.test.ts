@@ -371,6 +371,7 @@ describe('the confirmation-gate prescriptions match the door that runs', () => {
         name: 'ok_tool', label: 'OK', description: 'd', parameters: {},
         // A tool record names its target (ADR-0109 amendment A4).
         binding: { type: 'flow', name: 'ok_flow' },
+        effect: 'write',
       }).success,
       'a minimal tool must still be ACCEPTED',
     ).toBe(true);
