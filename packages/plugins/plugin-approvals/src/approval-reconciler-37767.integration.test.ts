@@ -552,9 +552,9 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
     });
     /** The decision is recorded, and the process stops before the run is resumed. */
     const withoutResume = async <T>(fn: () => Promise<T>): Promise<T> => {
-      const resume = (svc as any).resumeRecordedOutcome;
-      (svc as any).resumeRecordedOutcome = async () => { throw new Error('the process stopped'); };
-      try { return await fn(); } finally { (svc as any).resumeRecordedOutcome = resume; }
+      const resume = (svc as any).runs.resumeRecordedOutcome;
+      (svc as any).runs.resumeRecordedOutcome = async () => { throw new Error('the process stopped'); };
+      try { return await fn(); } finally { (svc as any).runs.resumeRecordedOutcome = resume; }
     };
     const kept = (r: any) => JSON.parse(String(r.node_config_json ?? '{}')).__runsRead;
     const notified = (topic: string) => notices.filter((n) => n.topic === topic).map((n) => n.audience);
