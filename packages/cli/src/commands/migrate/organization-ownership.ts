@@ -61,8 +61,8 @@ const CEREMONY_ACTOR = 'os migrate organization-ownership';
 
 /**
  * The databases beside the primary this boot provisioned — the `telemetry`
- * sibling a development boot (`--dev`) or an `OS_TELEMETRY_DB` deployment
- * keeps its lifecycle-classed objects in, exactly as the serving boot does —
+ * sibling an `OS_TELEMETRY_DB` deployment keeps its lifecycle-classed objects
+ * in, exactly as the serving boot does —
  * each with its raw-SQL seam, and the booted engine's routing of an object to
  * its database. The ceremony plans, attributes and drops columns in each
  * object's own database: the boot refusal reads every object's columns where
@@ -352,9 +352,8 @@ export default class OrganizationOwnershipCeremony extends Command {
     }),
     json: Flags.boolean({ description: 'Also print the plan (or, with --apply, the apply report) on stdout' }),
     dev: Flags.boolean({
-      description: 'Compose as `os serve --dev` does: the config\'s devPlugins, the development .env files, a '
-        + 'development boot for the auth secret\'s fallback, and the `telemetry` sibling database a development '
-        + 'boot keeps its lifecycle objects in. Pass it when the deployment boots with --dev (`os dev`).',
+      description: 'Compose as `os serve --dev` does: the config\'s devPlugins, the development .env files and a '
+        + 'development boot for the auth secret\'s fallback. Pass it when the deployment boots with --dev (`os dev`).',
       default: false,
     }),
     apply: Flags.boolean({

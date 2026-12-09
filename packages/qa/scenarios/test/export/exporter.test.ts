@@ -521,8 +521,9 @@ export default defineStack({
 
 /**
  * create-objectstack's `blank` template config, read from the tree as a fresh
- * scaffold starts from it (its own `data: [articles]` sample rows included),
- * so a change to the template's `data:` moves this suite's verdict.
+ * scaffold starts from it — the shell both its templates share, the Starter's
+ * sample rows reaching `data:` through the `src/data/` barrel — so a change to
+ * the template's `data:` moves this suite's verdict.
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BLANK_TEMPLATE_CONFIG = resolve(HERE, '../../../../create-objectstack/src/templates/blank/objectstack.config.ts');
@@ -621,15 +622,15 @@ describe('exportGallery — the trial package: listing text, facet and sample da
     expect(edited).toBe(text.replace(declared, merged).replace("from './src/data';", `from './src/data';\nimport ${SAMPLE_DATA_BINDING} from './${SAMPLE_DATA_FILE}';`));
   });
 
-  it("a fresh `blank` scaffold's config, read from the template: its `data: [articles]` is kept and the card's seed rows are spread in", async () => {
+  it("a fresh scaffold's config, read from the template: its `data:` list is kept and the card's seed rows are spread in", async () => {
     const scaffold = readFileSync(BLANK_TEMPLATE_CONFIG, 'utf8');
-    expect(stackShape(scaffold).data).toBe('[articles]');
+    expect(stackShape(scaffold).data).toBe('[...exportsOf(data)]');
     const card = loadCrm().card;
     const files = new Map([['objectstack.config.ts', Buffer.from(scaffold)]]);
     const ok = await trialPackageSource(files, card, new Set(['democrm_account', 'democrm_contact']));
     const config = ok.files.get('objectstack.config.ts')!.toString('utf8');
     const shape = stackShape(config);
-    expect(shape.data).toBe(`[articles, ...${SAMPLE_DATA_BINDING}]`);
+    expect(shape.data).toBe(`[...exportsOf(data), ...${SAMPLE_DATA_BINDING}]`);
     expect(shape.keys.filter((k) => k === 'data')).toHaveLength(1);
     expect(shape.imports).toEqual([...stackShape(scaffold).imports, `./${SAMPLE_DATA_FILE}`]);
     expect(declaredInstallModes(ts, config)).toEqual({ modes: ['unmanaged'], declared: true });
@@ -640,14 +641,14 @@ describe('exportGallery — the trial package: listing text, facet and sample da
     ]);
   });
 
-  it("an export of a build that kept the `blank` scaffold's `data:` succeeds, and its config lists the scaffold's rows and the card's", async () => {
+  it("an export of a build that kept the scaffold's `data:` succeeds, and its config lists the scaffold's rows and the card's", async () => {
     const { out, fx, opts } = await setup();
     const config = join(scratchProjectDir(fx.work, fx.scenario.card), 'objectstack.config.ts');
     writeFileSync(config, readFileSync(BLANK_TEMPLATE_CONFIG, 'utf8'));
     const s = await exportGallery(opts());
     expect(s.refused).toEqual([]);
     const source = join(out, 'apps', CARD_ID, 'source');
-    expect(stackShape(readFileSync(join(source, 'objectstack.config.ts'), 'utf8')).data).toBe(`[articles, ...${SAMPLE_DATA_BINDING}]`);
+    expect(stackShape(readFileSync(join(source, 'objectstack.config.ts'), 'utf8')).data).toBe(`[...exportsOf(data), ...${SAMPLE_DATA_BINDING}]`);
     const data = JSON.parse(readFileSync(join(source, SAMPLE_DATA_FILE), 'utf8')) as Array<{ object: string }>;
     expect(data.map((d) => d.object)).toEqual(['democrm_account', 'democrm_contact']);
   });
