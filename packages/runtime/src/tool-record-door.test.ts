@@ -63,7 +63,7 @@ const FLOWS = [
 ];
 
 type ToolRow = { pkg: string; record: Record<string, unknown> };
-const tool = (name: string, binding: unknown, extra: Record<string, unknown> = {}) => ({
+const tool = (name: string, binding?: unknown, extra: Record<string, unknown> = {}) => ({
     name, label: name, description: `${name} tool`,
     parameters: { type: 'object', properties: { reason: { type: 'string' }, note: { type: 'string' } } },
     binding, ...extra,
