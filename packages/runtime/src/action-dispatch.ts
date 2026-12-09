@@ -727,10 +727,24 @@ async function admitResolvedAction(
             });
         }
         handOff = step.kind === 'hand-off';
+    } else if (opening && (posture === 'ai' || actionExec.isAiServiceAccountCaller(wiring.ec))) {
+        // [A9 G-b] Same condition as the arm below; the door's gate is the
+        // action's own flag, then G-b. The arm below keeps the statement the
+        // spec-side pin (`tool-confirmation-prescription-tense.pin.test.ts`) reads.
+        const toolRecordRefusal = toolRecordConfirmationRefusal(
+            deps, opening, actionDef, call.confirmation ?? {}, objectName, wiring.ec,
+        );
+        if (toolRecordRefusal) {
+            return refuse({
+                message: toolRecordRefusal.message,
+                status: toolRecordRefusal.status,
+                details: { code: toolRecordRefusal.code, ...(toolRecordRefusal.details as unknown as Record<string, unknown>) },
+            });
+        }
     } else if (posture === 'ai' || actionExec.isAiServiceAccountCaller(wiring.ec)) {
-        const confirmationRefusal = opening
-            ? toolRecordConfirmationRefusal(deps, opening, actionDef, call.confirmation ?? {}, objectName, wiring.ec)
-            : actionExec.actionConfirmationRefusal(deps, actionDef, call.confirmation ?? {}, objectName, wiring.ec);
+        const confirmationRefusal = actionExec.actionConfirmationRefusal(
+            deps, actionDef, call.confirmation ?? {}, objectName, wiring.ec,
+        );
         if (confirmationRefusal) {
             return refuse({
                 message: confirmationRefusal.message,

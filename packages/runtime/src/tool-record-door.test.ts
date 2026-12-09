@@ -312,7 +312,7 @@ describe('A9 reach: own package, and for a pair record its base app — nothing 
     });
 });
 
-describe('the reviewer\'s n1 cases: top-level only, a foreign stamp, a confirmation that is not `true`', () => {
+describe('A8 top-level-only targets, G-c foreign record stamp, confirmation member must be literal `true`', () => {
     it('A8: a binding without `objectName` names a top-level action only, never an object\'s action of the same name', async () => {
         const h = harness({ tools: [{ pkg: BASE, record: tool('close_top', { type: 'action', name: 'close_case' }) }] });
         const res = await h.call('close_top', BASE);
