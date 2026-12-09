@@ -19,7 +19,7 @@ import {
   type ObjectSchemaReadDelegate,
   type RecordOrganizationResolver,
 } from '@objectstack/metadata-core';
-import { keysetWalk, strandedDecisionFailure } from '@objectstack/types';
+import { keysetWalk } from '@objectstack/types';
 import type {
   IApprovalService,
   ApprovalRequestRow,
@@ -53,10 +53,8 @@ import {
   refuseDelegatedMoveOfAnotherPersonsRun,
   refuseDelegatedSendBack,
   requestDelegationOf,
-  type ApprovalDecisionDelegation,
   type DeletionWake,
 } from './approval-service/decision-delegation.js';
-import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { DecisionAdmissions } from './decision-admission.js';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
 import {
@@ -175,8 +173,6 @@ import type {
   BatchLookup,
   ObjectReadAdmission,
   ObjectReadAdmissionSource,
-  ResumeRefusal,
-  SubflowParentStrandReport,
 } from './approval-service/options.js';
 import {
   ESCALATION_ENABLED_FLIP_CUTOFF_MS,
@@ -523,8 +519,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /**
    * The automation engine's reads around a request's run (its flow's slot,
    * body and package, the armed-body witness, the revise edge and pause a
-   * continuation needs, how a refused resume is read): the one
-   * `ApprovalRuns` every door asks. One instance per service, over the
+   * continuation needs, how a refused resume is read) and the resume itself
+   * (its pre-flight, the one service-authority resume, the resume of a
+   * recorded outcome): the one `ApprovalRuns` every door asks. One instance per service, over the
    * service's own automation slot.
    */
   private readonly runs: ApprovalRuns;
@@ -562,8 +559,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       clock: () => this.clock,
     });
     // The automation slot is asked on every read, so an engine attached after
-    // construction (`attachAutomation`) is the one the module reads.
-    this.runs = new ApprovalRuns({ automation: () => this.automation });
+    // construction (`attachAutomation`) is the one the module reads. The
+    // stranded-continuation journal writes under the host's system context, so
+    // it stays the host's and the module calls back into it.
+    this.runs = new ApprovalRuns({
+      automation: () => this.automation,
+      logger: opts.logger,
+      journalStrandedContinuation: (requestId, signal) => this.journalStrandedContinuation(requestId, signal),
+    });
     this.recordOrgResolver = createRecordOrganizationResolver(opts.engine);
     this.pendingApproverReads = new PendingApproverReadGrantSource({
       engine: opts.engine,
@@ -4282,7 +4285,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     //
     // Non-finalizing votes are checked too — a co-sign that can never reach a
     // resume is just as stuck, and catching it here keeps the tally honest.
-    await this.assertRunResumable(runId, requestId);
+    await this.runs.assertRunResumable(runId, requestId);
 
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, decisionWhat);
@@ -4409,69 +4412,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * Continue the owning flow run after an outcome this service has already
-   * authorized and written down (#3801).
-   *
-   * The `approval` node declares `resumeAuthority: 'service'`, so the engine
-   * refuses any resume of an approval suspension that does not carry
-   * {@link RESUME_AUTHORITY_SERVICE}. Every approvals-side resume goes through
-   * here so the marker is stamped in ONE place — a new outcome path cannot
-   * quietly ship a resume that the gate then rejects at runtime, and nothing
-   * in this file hands the marker to a caller-supplied signal.
-   *
-   * Callers still guard on `typeof this.automation?.resume === 'function'`
-   * (approvals runs fine with no automation attached) and keep their own
-   * try/catch, because what a failed resume means differs per path.
-   *
-   * Throws when the engine REPORTS failure, not only when it throws one. The
-   * engine answers a lost run with `{ success: false, code: 'RUN_NOT_FOUND' }`
-   * — a plain return value that every caller here used to discard, which is
-   * how an approval could be recorded, reported as resumed, and leave its flow
-   * stranded forever (#4420). The thrown error carries `ApprovalRuns.resumeCodeOf`'s
-   * `resumeCode` so callers can tell a benign duplicate from a dead run.
-   *
-   * [#15556; the #16472 family ruling] On the SUCCESS path this also asks
-   * {@link ApprovalResumeSurface.takeSubflowParentStrand} whether resuming
-   * `runId` bubbled into a parent that then stranded — a fact the engine's
-   * own `resume()` answer never carries (its `AutomationResult` is unchanged
-   * by this card, on purpose: that value can also reach a raw REST resume
-   * caller verbatim, and this is not a wire member). `undefined` on every
-   * other outcome, exactly like the surface member itself.
-   */
-  private async serviceResume(
-    runId: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string } & Partial<ApprovalDecisionDelegation>,
-  ): Promise<SubflowParentStrandReport | undefined> {
-    const result = await this.automation!.resume!(runId, { ...signal, [RESUME_AUTHORITY_SERVICE]: true });
-    const reported = result as
-      | ({ success?: boolean; code?: string; error?: string; status?: string } & ResumeRefusal)
-      | undefined;
-    // Only an explicit `success: false` is a failure. An engine (or a test
-    // double) that returns nothing is reporting nothing, and has always meant
-    // "it ran".
-    if (reported && typeof reported === 'object' && reported.success === false) {
-      const err = new Error(
-        `resume of run '${runId}' failed${reported.code ? ` [${reported.code}]` : ''}: ${reported.error ?? 'unknown error'}`,
-      ) as Error & { resumeCode?: string; resumeStatus?: string; resumeRefusal?: ResumeRefusal };
-      err.resumeCode = reported.code;
-      err.resumeStatus = reported.status;
-      // [#34579] The refusal the continuation met, as the engine reported it
-      // (`AutomationResult.innerRefusal` / `.userMessage`, ruling B′ on
-      // #24914) — kept beside the code and status instead of being dropped
-      // here, one line before the envelope is built, which is where #13807
-      // found `status` too. [#34638] Read here, once, through
-      // `ApprovalRuns.recognisedRefusal`: two channels read this value — the thrown
-      // envelope (whose recogniser in `@objectstack/types` reads it again)
-      // and the success channel's own strand reports (`recall`,
-      // `resumeBatchOfRecalledItem`), which have no recogniser after this line.
-      const refusal = ApprovalRuns.recognisedRefusal(reported);
-      if (refusal.innerRefusal !== undefined || refusal.userMessage !== undefined) err.resumeRefusal = refusal;
-      throw err;
-    }
-    return this.automation?.takeSubflowParentStrand?.(runId);
-  }
-
-  /**
    * A decision or a comment attaches only files its caller uploaded.
    *
    * Every id in `attachments` must name a `sys_file` of the request's
@@ -4524,255 +4464,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       rows.filter((r) => r?.owner_id != null && String(r.owner_id) === userId).map((r) => String(r.id)),
     );
     if (!wanted.every((id) => uploadedByCaller.has(id))) refuse();
-  }
-
-  /**
-   * Refuse an operation whose whole point is to advance a flow run when that
-   * run no longer exists — BEFORE anything is written down (#4420).
-   *
-   * The half-state this prevents is the one the issue reported: a request
-   * flipped to `approved`, a success toast, and a flow that never moves. Once
-   * the decision row is written there is nothing left to fail cleanly.
-   *
-   * Two questions, both the resume's own (#26477): does a suspension exist
-   * for the run at all, and can it be dispatched — is its flow still
-   * registered and the node it parked on still there? A parked row outlives
-   * its flow (a `DELETE /automation/:name`, an uninstall), so the first alone
-   * passed a run whose flow was deleted, and the decision was recorded before
-   * the resume failed with 500 `RESUME_FAILED`. Both answer the same 409
-   * `RESUME_TARGET_LOST`, with nothing written.
-   *
-   * Deliberately permissive at the edges:
-   *  - no automation attached, or an engine without `hasSuspendedRun` → no
-   *    pre-flight at all (standalone approvals compositions are unaffected);
-   *    an engine without `unresumableSuspensionCause` gets the first question
-   *    alone;
-   *  - the store cannot be READ → fail OPEN. A transient outage must not block
-   *    every decision in the tenant; the post-resume check still catches a real
-   *    failure and reports it loudly.
-   */
-  private async assertRunResumable(runId: string | null | undefined, requestId: string): Promise<void> {
-    if (!runId) return;
-    if (typeof this.automation?.resume !== 'function') return;
-    if (typeof this.automation?.hasSuspendedRun !== 'function') return;
-    let alive: boolean;
-    let lostCause: string | undefined;
-    try {
-      alive = await this.automation.hasSuspendedRun(runId);
-      if (alive && typeof this.automation.unresumableSuspensionCause === 'function') {
-        lostCause = await this.automation.unresumableSuspensionCause(runId);
-      }
-    } catch (err: any) {
-      this.logger?.warn?.('[approvals] could not verify the flow run is resumable — proceeding', {
-        request: requestId, run: runId, error: err?.message ?? String(err),
-      });
-      return;
-    }
-    if (!alive) {
-      throw new Error(
-        `RESUME_TARGET_LOST: the flow run '${runId}' behind request ${requestId} no longer exists ` +
-        `(it was cancelled, or it paused in a process that did not persist suspended runs). ` +
-        `Nothing was recorded. An administrator can recall the request to release the record.`,
-      );
-    }
-    if (lostCause !== undefined) {
-      throw new Error(
-        `RESUME_TARGET_LOST: the flow run '${runId}' behind request ${requestId} can never be resumed: ` +
-        `${lostCause} (the flow was deleted or edited while the run was paused). ` +
-        `Nothing was recorded. An administrator can recall the request to release the record.`,
-      );
-    }
-  }
-
-  /**
-   * The run named by a recorded outcome cannot be advanced at all, because no
-   * automation engine in THIS process implements the capability it needs
-   * (#4420). Returns the reason, or `undefined` when the capability is there
-   * and the caller should proceed.
-   *
-   * **Why this is not simply "not our problem".** Approvals is legitimately
-   * usable with no engine attached, and {@link assertRunResumable} deliberately
-   * stays out of the way for that reason. But "no engine is attached" and "no
-   * run is waiting" are different facts, and only the second is benign: a
-   * `flow_run_id` on the row is the request's OWN declaration that a run is
-   * parked on this decision. Deciding it in a process that cannot resume it
-   * reproduces #4420's reported half-state exactly — a durable decision, a
-   * mirrored status field frozen mid-workflow, a flow parked forever — while
-   * the caller is answered HTTP 200. The engine-less composition is the one
-   * path the #4420 fix left silent, because every guard it added hangs off an
-   * engine that is not there.
-   *
-   * **So the outcome stands, but it is never silent.** Rolling the decision
-   * back is not on the table (a human really did decide, and the row is
-   * already durable), and refusing every such call would break the standalone
-   * compositions the pre-flight protects. What is owed is the report: `error`
-   * level per AGENTS.md's durability rule — persisted state and runtime state
-   * disagree and nothing looks broken from the outside — plus a `resumeError`
-   * on the response, so `resumed: false` carries its reason instead of leaving
-   * the caller to guess whether a resume was even attempted.
-   *
-   * Reuses the registered `RESUME_FAILED` code (ADR-0112 ledger) and
-   * {@link serviceResume}'s message shape: the fact being reported — an
-   * outcome recorded whose run did not advance — is the same one, and this
-   * needs no new vocabulary of its own.
-   */
-  private missingRunCapability(
-    runId: string,
-    requestId: string,
-    what: string,
-    capability: 'resume' | 'cancelRun',
-  ): string | undefined {
-    const fn = capability === 'resume' ? this.automation?.resume : this.automation?.cancelRun;
-    if (typeof fn === 'function') return undefined;
-    this.logger?.error?.(
-      '[approvals] no automation engine to advance the recorded outcome — the run is stranded',
-      { request: requestId, run: runId, outcome: what, capability },
-    );
-    return (
-      `${capability} of run '${runId}' failed [RESUME_FAILED]: ${what} was recorded on request ${requestId}, ` +
-      `but no automation engine in this process can ${capability} its flow run — the run stays parked and the ` +
-      `record's mirrored status will not advance. Compose the automation service in this host, or recall the ` +
-      `request to release the record.`
-    );
-  }
-
-  /**
-   * Resume the run behind an outcome that has ALREADY been written down, and
-   * fail loudly when it cannot be (#4420).
-   *
-   * For the operations whose product is the resume — a finalised decision, a
-   * send-back, a resubmit. Their rows are durable by the time this runs, so a
-   * failure here cannot be undone; the one thing left worth doing is refusing
-   * to call it success. {@link assertRunResumable} is what keeps this rare:
-   * everything it catches never reaches a write.
-   *
-   * `RESUME_IN_PROGRESS` is the exception — a concurrent resume is already
-   * advancing the run, so the outcome stands and only `resumed` is false. So
-   * is a composition with no engine at all ({@link missingRunCapability}),
-   * which cannot throw without breaking every standalone deployment — it
-   * reports through `resumeError` instead.
-   *
-   * ## The throw is truthful, not merely loud (#13807)
-   *
-   * Maintainer ruling 2026-09-04 (decision batch #37, option B): this door
-   * KEEPS its status code — the effect landing while the run strands is still
-   * a failure and must still be reported as one — and stops discarding what
-   * the engine said. ⛔ Not "return 200", which the card forbids; ⛔ not
-   * atomic, because rolling a real human decision back is excluded by the
-   * #13937 shape-4 ruling, which binds this door's own writes too (a machine
-   * that re-armed strandings by itself would re-run the node that threw,
-   * forever, with nobody deciding it should).
-   *
-   * So the error carries {@link StrandedDecisionDetails} beside its prose:
-   * `finalized` (the decision stands), `decision`, `runId`, and `repairable`
-   * derived from the engine's `'stranded'` discriminator. Before this a caller
-   * had a 500 and a sentence — and 500 alone reads as "the rejection did not
-   * happen", which is the misreading that makes a caller retry or escalate
-   * against a decision that IS durable.
-   *
-   * ## A resume that SUCCEEDED can still carry a strand (#15556)
-   *
-   * #13807 above is about THIS run failing to resume. A DIFFERENT run can
-   * strand as a side effect of this one succeeding: `runId` parks inside a
-   * subflow, so resuming it can bubble into a PARENT that consumed ITS OWN
-   * suspension and then failed downstream (`AutomationEngine.bubbleToParent`,
-   * `service-automation`). Before the #16472 family ruling that fact reached
-   * nobody — `resumed: true`, no `resumeError`, and the `runId` this method
-   * returns names the run that is genuinely fine, never the stranded parent.
-   * The ruling (option A): the door's status code still does not move — this
-   * method still returns normally — but `resumeFailure` on the return value
-   * carries the PARENT's `runId` and `repairable`, read via
-   * {@link serviceResume}'s post-success
-   * {@link ApprovalResumeSurface.takeSubflowParentStrand} check, and
-   * `resumeError` carries the same event in prose. Absent on every OTHER
-   * success — a plain resume, or one whose subflow parent (if any) advanced
-   * cleanly — so a caller reading this member sees a report only when there
-   * is one to make, exactly {@link ApprovalDecisionResult.resumeFailure}'s
-   * absence rule.
-   *
-   * @param what - how the recorded outcome reads in the error, e.g.
-   *   `"the approve decision"`.
-   * @param decision - the outcome label for the machine-readable envelope
-   *   (`'approve'` / `'reject'` / `'revise'` / `'resubmit'`). Passed
-   *   explicitly rather than parsed back out of `what` or the signal: the
-   *   prose is for humans and `output` is the flow's, and neither is a place
-   *   to keep a wire value.
-   */
-  private async resumeRecordedOutcome(
-    runId: string,
-    requestId: string,
-    what: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string } & Partial<ApprovalDecisionDelegation>,
-    decision: string,
-  ): Promise<{ resumed: boolean; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
-    const missing = this.missingRunCapability(runId, requestId, what, 'resume');
-    if (missing) return { resumed: false, resumeError: missing };
-    try {
-      const bubbleStrand = await this.serviceResume(runId, signal);
-      if (bubbleStrand) {
-        // #15556: this door's OWN resume succeeded — `runId` really did
-        // advance — but the subflow parent it bubbled into did not. Told on
-        // BOTH halves of the ONE telling (spec docblock, `ApprovalDecisionResult`):
-        // `resumeFailure` for a machine, `resumeError` for a human, never
-        // gated on `resumed`, which stays `true` here. ⛔ No NEW log line: the
-        // #16472 ruling left logging alone — `bubbleToParent`'s own `error`
-        // line (`service-automation`) already said this ONCE, with the
-        // consequence and the fix, per AGENTS.md's "say it once" durability
-        // rule; a second statement here would be the same event twice.
-        return {
-          resumed: true,
-          resumeError:
-            `RESUME_FAILED: ${what} was recorded on request ${requestId} and its own flow run '${runId}' ` +
-            `resumed, but the subflow parent above it — run '${bubbleStrand.runId}' — consumed its ` +
-            `suspension and is now stranded: ${bubbleStrand.error}`,
-          resumeFailure: ApprovalRuns.parentStrandReport(bubbleStrand),
-        };
-      }
-      return { resumed: true };
-    } catch (err: any) {
-      const reason = err?.message ?? String(err);
-      if (ApprovalRuns.resumeCodeOf(err) === 'RESUME_IN_PROGRESS') {
-        this.logger?.warn?.('[approvals] resume skipped — already in progress', {
-          request: requestId, run: runId, outcome: what,
-        });
-        return { resumed: false, resumeError: reason };
-      }
-      // #13807: the engine's own discriminator decides `repairable`, never
-      // this door and never the message text. `'stranded'` is the ONE exit
-      // that journalled a repair snapshot, so it is the one exit an operator
-      // can act on; every other failure (a lost run, an engine too old to
-      // report a status) is honestly `false`.
-      const status = ApprovalRuns.resumeStatusOf(err);
-      const repairable = status === 'stranded';
-      this.logger?.error?.('[approvals] resume failed — the run is stranded', {
-        request: requestId, run: runId, outcome: what, error: reason, status, repairable,
-      });
-      // #15389: keep the continuation this resume was carrying, so
-      // `continueRestoredRun` can re-issue it EXACTLY once an operator re-arms
-      // the pause. Only on the repairable exit — the one whose suspension the
-      // engine journalled a snapshot for; on any other failure there is no
-      // pause to put back and a stash would be recovery bookkeeping for a
-      // repair that cannot happen. Awaited (the row must carry it before the
-      // caller can act on the throw) but never allowed to replace the throw.
-      if (repairable) {
-        await this.journalStrandedContinuation(requestId, {
-          branchLabel: signal.branchLabel, output: signal.output, decision, what,
-          ...(signal.resumedBy ? { resumedBy: signal.resumedBy } : {}),
-          ...(signal.resumedBy && signal.impersonatedBy ? { impersonatedBy: signal.impersonatedBy } : {}),
-          // [ADR-0090 D10] The decider's delegation, so a replay bounds the segment as the decision did.
-          ...(signal.resumedBy && signal.onBehalfOf ? delegationMembersOf(signal) : {}),
-        });
-      }
-      // [#34579] The refusal the continuation met rides the same envelope —
-      // the status code still does not move (#13807 B), but an approver whose
-      // decision stranded on a record hook's refusal is told WHICH refusal.
-      // The recogniser drops anything not in the declared shape.
-      throw strandedDecisionFailure(
-        `RESUME_FAILED: ${what} was recorded on request ${requestId}, but its flow run '${runId}' ` +
-        `could not be resumed and is now stranded: ${reason}`,
-        { finalized: true, decision, runId, repairable, ...ApprovalRuns.resumeRefusalOf(err) },
-      );
-    }
   }
 
   /**
@@ -4870,9 +4561,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // segment bounded as that delegation: the decider's delegation, off the
       // decision request's own context, only beside a decider.
       const delegation = decider ? decisionDelegationOf(context) : undefined;
-      let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
+      let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
       try {
-        outcome = await this.resumeRecordedOutcome(
+        outcome = await this.runs.resumeRecordedOutcome(
           result.runId, requestId, `the ${result.decision} decision`,
           {
             branchLabel,
@@ -5173,7 +4864,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // ADR-0044: the run is paused at the revise-window node, which has no
       // reject out-edge to resume down — terminally cancel it instead.
       if (runId) {
-        resumeError = this.missingRunCapability(runId, requestId, 'the recall', 'cancelRun');
+        resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'cancelRun');
         if (!resumeError) {
           // [#28230] Read the batch above the item while the item's
           // suspension still carries the linkage: `cancelRun` removes it.
@@ -5193,10 +4884,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         }
       }
     } else if (runId) {
-      resumeError = this.missingRunCapability(runId, requestId, 'the recall', 'resume');
+      resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'resume');
       if (!resumeError) {
         try {
-          const bubbleStrand = await this.serviceResume(runId, {
+          const bubbleStrand = await this.runs.serviceResume(runId, {
             branchLabel: APPROVAL_BRANCH_LABELS.reject,
             output: { decision: 'recall', requestId },
             ...delegated,
@@ -5368,7 +5059,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         );
         return {};
       }
-      const bubbleStrand = await this.serviceResume(batchRunId, { ...delegated });
+      const bubbleStrand = await this.runs.serviceResume(batchRunId, { ...delegated });
       if (!bubbleStrand) return {};
       // The batch advanced; a run above it (a subflow parent) did not.
       return {
@@ -5775,7 +5466,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // A send-back exists to move the run to its revise window. If the run
     // is gone there is nothing to send back TO, so refuse before writing —
     // same reasoning as decideNode's pre-flight (#4420).
-    await this.assertRunResumable(runId, requestId);
+    await this.runs.assertRunResumable(runId, requestId);
 
     const now = this.clock.now().toISOString();
     const maxRevisions = typeof (config as any).maxRevisions === 'number' ? (config as any).maxRevisions : 3;
@@ -5831,9 +5522,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       let resumed = false;
       let resumeError: string | undefined;
       if (runId) {
-        let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
+        let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
         try {
-          outcome = await this.resumeRecordedOutcome(
+          outcome = await this.runs.resumeRecordedOutcome(
             runId, requestId, 'the auto-rejection',
             {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
@@ -5883,9 +5574,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let resumed = false;
     let resumeError: string | undefined;
     if (runId) {
-      let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
+      let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
       try {
-        outcome = await this.resumeRecordedOutcome(
+        outcome = await this.runs.resumeRecordedOutcome(
           runId, requestId, 'the send-back',
           {
             branchLabel: APPROVAL_BRANCH_LABELS.revise,
@@ -5983,7 +5674,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The next round only exists if the resume lands, so a run that is already
     // gone fails the resubmit outright rather than recording a round that can
     // never open (#4420).
-    await this.assertRunResumable(runId, requestId);
+    await this.runs.assertRunResumable(runId, requestId);
 
     await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: org,
@@ -5994,9 +5685,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let resumed = false;
     let resumeError: string | undefined;
     if (runId) {
-      let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
+      let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
       try {
-        outcome = await this.resumeRecordedOutcome(
+        outcome = await this.runs.resumeRecordedOutcome(
           runId, requestId, 'the resubmit',
           {
             branchLabel: APPROVAL_BRANCH_LABELS.resubmit,
@@ -7565,9 +7256,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `RESUME_IN_PROGRESS` tolerance, the same stranded envelope with the
     // engine's own `repairable` discriminator, and the same re-journalling —
     // so a continuation that strands AGAIN is repairable exactly like the first.
-    let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
+    let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
     try {
-      outcome = await this.resumeRecordedOutcome(
+      outcome = await this.runs.resumeRecordedOutcome(
         runId, requestId, signal.what,
         {
           branchLabel: signal.branchLabel, output: signal.output,
