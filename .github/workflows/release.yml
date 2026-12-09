@@ -371,9 +371,13 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.refresh_version_pr)
     runs-on: ubuntu-latest
     # Run wall of the 23 schedule and dispatch runs among the 400 most recent
-    # (2026-10-22..27), the only events this job runs on: p99 2.4 min, max 2.4. The bound
-    # leaves room for a cold pnpm store on the install step.
-    timeout-minutes: 20
+    # (2026-10-22..27), the only events this job runs on: p99 2.4 min, max 2.4.
+    # Those are prerelease cuts. A GA cut (pre.json `"mode": "exit"`) re-reads
+    # every changeset the cycle consumed: on 19.0.0 (2,186 changesets) one
+    # full-history `pnpm run version` took 3 min 47 s locally, and this job runs
+    # the version pass twice (the render step, then changesets/action). 45
+    # minutes covers both passes on a slower runner plus a cold pnpm store.
+    timeout-minutes: 45
     # Serialise against itself so two refreshes cannot race the force-push to
     # `changeset-release/main`; never cancel in progress. The races it covers
     # changed with the trigger (#11233) but did not go away: a scheduled tick can
@@ -389,8 +393,16 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # `fetch-depth: 0` is load-bearing: `changeset version` finds the commit
+      # that added each changeset, and on a shallow clone it deepens 50 commits
+      # per round until it does. On the 19.0.0 GA cut the oldest changeset sat
+      # 1,561 commits back, about 1.5 min per round, so the job hit its bound
+      # inside the render step (release run 48370025179). One full fetch takes
+      # under a minute.
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
