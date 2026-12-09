@@ -48,7 +48,8 @@
  *   4. an open pull request references it (close-cards' `prReferences`, `pm:mailbox` PRs not counted);
  *   5. it was REOPENED after a lean close: a `reopened` event on its timeline at or after its newest `Closed-as:`
  *      comment (or, with none, while it carries `lean-close`). R1's safeguard is that the maintainer can reopen; a
- *      reopen is his override, so the same evidence never lists the card again.
+ *      reopen is his override, so the same evidence never lists the card again. The resume reopen of a `paused-line`
+ *      close is triage's own, not his: its line is off the paused list, or the fleet bot reopened it.
  *
  * ## The signals — one row per candidate
  *
@@ -297,15 +298,27 @@ export const isFleetSourced = (card, source) =>
 
 /**
  * The reopen that overrides a lean close (header: exclusion 5): the newest `reopened` timeline event at or after the
- * newest `Closed-as:` comment, or any when there is none but the card carries `lean-close`; `"LOGIN reopened it DATE"`
- * or null. Pure.
+ * newest `Closed-as:` comment, or any when there is none but the card carries `lean-close`, unless it is the line-resume
+ * reopen triage-duties.md orders (线恢复 ⇒ 重开); `"LOGIN reopened it DATE"` or null. `stillPaused`: the card is on a
+ * listed paused line now (`pausedLineOf`). Pure.
  */
-export function reopenAfterLeanClose(card, comments, events) {
-  const closes = (comments ?? []).filter((c) => readClosedAs(c?.body).ok).map((c) => Date.parse(c?.created_at ?? '') || -Infinity);
+export function reopenAfterLeanClose(card, comments, events, stillPaused = false) {
+  const closes = (comments ?? [])
+    .map((c) => ({ read: readClosedAs(c?.body), at: Date.parse(c?.created_at ?? '') || -Infinity }))
+    .filter((c) => c.read.ok)
+    .sort((a, b) => a.at - b.at);
   if (closes.length === 0 && !labelNames(card ?? {}).includes(LEAN_CLOSE_LABEL)) return null;
-  const since = closes.length ? Math.max(...closes) : -Infinity;
+  const newest = closes.at(-1) ?? null;
+  const since = newest ? newest.at : -Infinity;
   const ev = (events ?? []).filter((e) => e?.event === 'reopened' && !(Date.parse(e?.created_at ?? '') < since)).at(-1);
-  return ev ? `${ev.actor?.login ?? 'someone'} reopened it ${String(ev.created_at ?? '').slice(0, 10) || '(no date)'}` : null;
+  if (!ev) return null;
+  // A line resume is not an override. Only a `paused-line` close can be one (its sole premise is the pause; a close
+  // of any other class, or a bare label with no class, reopened by anyone stays his override). Within that class the
+  // actor alone is not enough: a seat on a shared account reopens under a person's login, so a reopen whose line is
+  // off the paused list is the resume whoever did it; a fleet-bot reopen is triage's own even before the post drops
+  // the line. A person reopening while the line is still listed paused is the override.
+  if (newest?.read.cls === EVIDENCE_CLASSES.pausedLine && (!stillPaused || ev.actor?.login === FLEET_BOT_LOGIN)) return null;
+  return `${ev.actor?.login ?? 'someone'} reopened it ${String(ev.created_at ?? '').slice(0, 10) || '(no date)'}`;
 }
 
 /** Was this comment written by a triage seat (its first line is a `triage` lane signature)? Pure. */
@@ -564,21 +577,21 @@ export async function reviewRepo({ repo, nowMs, get, paused, trees }) {
       exclude('an open PR references it', prs.open.map((n) => `#${n}`).join(', '));
       continue;
     }
-    const reopen = reopenAfterLeanClose(card, comments, timeline.events);
+    const parent = signals.parent;
+    const parentKey = parent && Number.isInteger(parent.number) ? `${repoOfRow(parent, repo)}#${parent.number}` : null;
+    const line = pausedLineOf(card, parentKey, paused);
+    const reopen = reopenAfterLeanClose(card, comments, timeline.events, line !== null);
     if (reopen) {
       exclude(REOPENED_REASON, reopen);
       continue;
     }
 
-    const parent = signals.parent;
-    const parentKey = parent && Number.isInteger(parent.number) ? `${repoOfRow(parent, repo)}#${parent.number}` : null;
     const restartLine = newestKeyed(card.body, comments, 'Restart-when');
     const restartTargets = restartLine ? cardRefs(restartLine, repo).map(readTarget) : [];
     for (const t of restartTargets) if (t.state === 'unread') gaps.push(`${ref}'s Restart-when: target ${t.key} could not be read (${t.error ?? 'no detail'})`);
     const paths = tree.ok ? judgePaths(namedPaths(card.body, tree.index.top), repo, trees) : { named: [], absent: [], moved: [], elsewhere: [], judged: false };
     paths.created = createIntentPaths(card.body, paths.named);
     const sg = sourceAndGate(card.body);
-    const line = pausedLineOf(card, parentKey, paused);
     const row = {
       card,
       ref,
@@ -913,7 +926,7 @@ export const DUTIES_PHRASES = Object.freeze([
 const SELF_TEST_BATTERIES = Object.freeze({
   "the imports and the rule text: close-cards' classes are read, never re-spelled, and the duty names this file": 6,
   'the population: every open p3, and a p2 only when nobody but triage touched it for the idle window': 7,
-  'the exclusions: the first reason met, counted and named, the kept classes from close-cards': 21,
+  'the exclusions: the first reason met, counted and named, the kept classes from close-cards': 27,
   'the signals: parent, Restart-when, merged PRs, paths, If-never-done, Source and gate': 14,
   'evidence: the close class each machine signal points at, listed first': 13,
   'the Paused lines block: read from live triage posts, matched by label or epic, a malformed item named': 11,
@@ -1048,7 +1061,7 @@ export async function selfTest() {
     t('⭐ an open PR referencing it excludes; a pm:mailbox PR does not', [reasonOf(r, openPr), reasonOf(r, mailbox)], ['an open PR references it', 'CANDIDATE']);
     const bodyKept = await one([card(['priority:p3'], { body: 'Source: maintainer — 「做」' })]);
     t('a kept class the body or thread shows is judged before the timeline and keep reads are bought', [bodyKept.excluded[0]?.reason, bodyKept.reads.timelines, bodyKept.reads.keepSignals], ['kept: maintainer-source', 0, 0]);
-    const closedAs = { body: `${TRIAGE}\n\nClosed-as: paused-line · Reopen-when: Starter resumes`, created_at: ago(10) };
+    const closedAs = { body: `${TRIAGE}\n\nClosed-as: delivered · Reopen-when: the fix regresses`, created_at: ago(10) };
     const reopened = { event: 'reopened', actor: HUMAN, created_at: ago(5) };
     const [ro, roLabel, halfClose, oldReopen, prAndHand] = [card(['priority:p3']), card(['priority:p3', 'lean-close']), card(['priority:p3']), card(['priority:p3']), card(['priority:p3'])];
     const r2 = await one([ro, roLabel, halfClose, oldReopen, prAndHand], {
@@ -1056,11 +1069,30 @@ export async function selfTest() {
       timeline: { [ro.number]: [{ event: 'closed', created_at: ago(10) }, reopened], [roLabel.number]: [reopened], [oldReopen.number]: [{ ...reopened, created_at: ago(20) }], [prAndHand.number]: [xref(503)] },
       events: { [prAndHand.number]: [{ event: 'labeled', label: { name: 'priority:p3' }, actor: HUMAN, created_at: ago(50) }] },
     });
-    t('⭐ a card reopened after its Closed-as: comment is excluded under its own reason, naming who reopened it', [reasonOf(r2, ro), r2.excluded.find((e) => e.card.number === ro.number)?.detail], [REOPENED_REASON, `someone reopened it ${ago(5).slice(0, 10)}`]);
+    t('⭐ a card reopened by a person after a Closed-as: comment of another class than paused-line is excluded under its own reason, naming who reopened it', [reasonOf(r2, ro), r2.excluded.find((e) => e.card.number === ro.number)?.detail], [REOPENED_REASON, `someone reopened it ${ago(5).slice(0, 10)}`]);
     t('⭐ a reopened card still carrying `lean-close` is excluded the same way', reasonOf(r2, roLabel), REOPENED_REASON);
     t('a Closed-as: comment with no reopen after it (a half-written close) is not a reopen', [reasonOf(r2, halfClose), reasonOf(r2, oldReopen)], ['CANDIDATE', 'CANDIDATE']);
     t('⭐ the order printed is the order judged: a kept class from the paid reads counts before an open PR', reasonOf(r2, prAndHand), 'kept: hand-set-grade');
     t('reopenAfterLeanClose: no Closed-as: comment and no lean-close label is never a reopen', reopenAfterLeanClose(card(['priority:p3']), [], [reopened]), null);
+    // The line-resume reopen (triage-duties.md: 线恢复 ⇒ 重开) is triage's own, not the maintainer's override.
+    const pausedClose = { body: `${TRIAGE}\n\nClosed-as: paused-line · Reopen-when: Developer Edition resumes`, created_at: ago(10) };
+    const botReopen = { event: 'reopened', actor: BOT, created_at: ago(5) };
+    const devPost = [{ number: 39279, title: '[PM seat] triage@hotlong — 🟢 hotlong', body: '## Paused lines\n- Developer Edition · 「暂停」 cloud#5155 · labels: `area:devedition` · paused' }];
+    const [resumedBot, stillPausedBot, stillPausedHuman, resumedHuman, laterDelivered] = [
+      card(['priority:p3', 'area:devedition']), card(['priority:p3', 'area:devedition']), card(['priority:p3', 'area:devedition']), card(['priority:p3']), card(['priority:p3']),
+    ];
+    const tl = (ev) => [{ event: 'closed', created_at: ago(10) }, { ...ev }];
+    const r3 = await one([stillPausedBot, stillPausedHuman, resumedHuman, laterDelivered], {
+      comments: { [stillPausedBot.number]: [pausedClose], [stillPausedHuman.number]: [pausedClose], [resumedHuman.number]: [pausedClose], [laterDelivered.number]: [{ ...pausedClose, created_at: ago(30) }, closedAs] },
+      timeline: { [stillPausedBot.number]: tl(botReopen), [stillPausedHuman.number]: tl(reopened), [resumedHuman.number]: tl(reopened), [laterDelivered.number]: tl(botReopen) },
+    }, { seatPosts: devPost });
+    const r4 = await one([resumedBot], { comments: { [resumedBot.number]: [pausedClose] }, timeline: { [resumedBot.number]: tl(botReopen) } });
+    t('⭐ S4: a paused-line close the fleet bot reopened (its line resumed) is not excluded: triage\'s own reopen', reasonOf(r4, resumedBot), 'CANDIDATE');
+    t('⭐ S4: a fleet-bot reopen of a paused-line close is triage\'s own even while the post still lists the line', reasonOf(r3, stillPausedBot), 'CANDIDATE');
+    t('⭐ S4 edge: a person reopening a paused-line close while its line is still listed paused is the override', reasonOf(r3, stillPausedHuman), REOPENED_REASON);
+    t('⭐ S4 edge: a person reopening a paused-line close whose line is off the paused list is the resume (a seat on a shared account)', reasonOf(r3, resumedHuman), 'CANDIDATE');
+    t('S4: the NEWEST Closed-as: class decides — a delivered close after a paused-line one, reopened by the fleet bot, is the override', reasonOf(r3, laterDelivered), REOPENED_REASON);
+    t('S4: a bare lean-close label (no class) reopened by the fleet bot stays the override', reopenAfterLeanClose(card(['priority:p3', 'lean-close']), [], [botReopen]) !== null, true);
     const groups = exclusionGroups(r);
     t('the groups are printed in the declared order with their cards', [groups[0].reason, groups[0].refs, groups.reduce((s, g) => s + g.refs.length, 0)], ['assigned', [`#${assigned.number}`], r.excluded.length]);
   }
