@@ -29,12 +29,23 @@ registerBuiltinAnchors();
 // Enum createFields the create form forces the user to pick (rendered as a
 // required <select>) that carry NO createDefault — the guard supplies a valid
 // option to simulate the choice, exactly as the form requires one before save.
-// Currently empty: `flow.type` now ships a createDefault ('autolaunched',
+// `flow.type` is not here: it ships a createDefault ('autolaunched',
 // objectui#2326), so its default create output is spec-valid WITHOUT a
 // simulated pick — the fall-through below reads it from `createDefaults`, which
 // is what actually keeps the guard honest about a create→save that never
 // touches the type picker.
-const REQUIRED_PICKS: Record<string, Record<string, unknown>> = {};
+//
+// `tool` (objectstack#40519): the create form asks for `parameters` and
+// `binding`, two rows the author must fill before the save is let through (the
+// required-row hold), and no default can stand in for them — a seeded binding
+// would be a placeholder reference. The picks are what the two widgets write
+// for "takes no parameters" and a picked flow.
+const REQUIRED_PICKS: Record<string, Record<string, unknown>> = {
+  tool: {
+    parameters: { type: 'object', properties: {} },
+    binding: { type: 'flow', name: 'conf_flow' },
+  },
+};
 
 function placeholderFor(field: string, cfg: MetadataResourceConfig): unknown {
   const pick = REQUIRED_PICKS[cfg.type]?.[field];
