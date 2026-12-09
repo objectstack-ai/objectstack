@@ -193,7 +193,7 @@ membership objects: `packages/plugins/plugin-security/src/objects/sys-user-posit
 `packages/platform-objects/src/identity/sys-team-member.object.ts#SysTeamMember`, and
 `packages/platform-objects/src/identity/sys-business-unit.object.ts#SysBusinessUnit` with
 `packages/platform-objects/src/identity/sys-business-unit-member.object.ts#SysBusinessUnitMember`. The approvals engine
-carries a **second** position expander (`packages/plugins/plugin-approvals/src/approval-service.ts#expandPositionUsers`),
+carries a **second** position expander (`packages/plugins/plugin-approvals/src/approval-service/approver-holders.ts#expandPositionUsers`),
 which `position-graph.ts`'s header says is "deliberately NOT identical" — a duplication this record does not add to.
 
 **`sharing_rule` is the precedent for a thing with two sources.** The metadata type is code-only in the registry
