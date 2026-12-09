@@ -135,7 +135,15 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
     'packages/spec/src/contracts/email-service.ts',
     'packages/spec/src/system/email-config.zod.ts',
     'content/docs/deployment/environment-variables.mdx',
-  ].map((file) => ({ file, entries: ['nav_settings_mail'] })),
+  ].map((file) => ({
+    file,
+    entries: [
+      'nav_settings_mail',
+      // The same files name two other pages, held to their live paths too.
+      ...(file.endsWith('email-plugin.ts') || file.endsWith('.mdx') ? ['nav_settings_branding'] : []),
+      ...(file.endsWith('.mdx') ? ['nav_settings_ai'] : []),
+    ],
+  })),
   { file: 'packages/spec/src/integration/connector.zod.ts', entries: ['nav_connector_credentials'] },
   { file: 'packages/services/service-automation/src/connector-credentials.ts', entries: ['nav_connector_credentials'] },
   { file: 'packages/services/service-storage/src/multi-replica-local-root.ts', entries: ['nav_settings_storage'] },

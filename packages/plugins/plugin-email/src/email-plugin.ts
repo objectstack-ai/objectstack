@@ -182,7 +182,10 @@ interface MailSettingsSurface {
       locale?: string;
     }) => Promise<unknown>,
   ): void;
-  /** State the live transport at the top of Setup → Email (service-settings' `registerLiveStatus`). */
+  /**
+   * State the live transport at the top of Setup → Notifications → Email Channel
+   * (service-settings' `registerLiveStatus`).
+   */
   registerLiveStatus?(
     namespace: string,
     provider: (input?: {
@@ -458,8 +461,8 @@ export class EmailServicePlugin implements Plugin {
    */
   private queueDeliveryFromSettings?: boolean;
   /**
-   * The Setup → Branding product name an administrator SET
-   * (`branding.workspace_name`), bound on `kernel:ready` where the settings
+   * The product name an administrator SET in
+   * Setup → Company Settings → Branding (`branding.workspace_name`), bound on `kernel:ready` where the settings
    * service offers that namespace. `undefined` ⇒ none is set, and the
    * deployment's own name applies ({@link senderBrandName}).
    */
@@ -487,7 +490,8 @@ export class EmailServicePlugin implements Plugin {
 
   /**
    * The product name a sender with no display name of its own goes out under:
-   * the Setup → Branding product name when an administrator set one, else the
+   * the product name an administrator set (in Setup → Company Settings → Branding),
+   * when there is one, else the
    * deployment's name (`defaultTemplateContext.appName`, which `os serve`
    * resolves from `OS_APP_NAME` > `config.email.appName` > … > top-level
    * `config.appName`), else `'ObjectStack'`. It is the chain the auth mails'
@@ -831,7 +835,7 @@ export class EmailServicePlugin implements Plugin {
           }
 
           // A sender with no display name of its own goes out under the
-          // product name (`senderBrandName`), and the Setup → Branding
+          // product name (`senderBrandName`), and the Setup → Company Settings → Branding
           // product name is its first rung: read here, and again on every
           // Branding save, so a rename reaches the next mail with no restart.
           // Only an explicitly SET value counts — a manifest default is no
@@ -847,7 +851,7 @@ export class EmailServicePlugin implements Plugin {
           } catch (err: any) {
             ctx.logger.warn(
               'EmailServicePlugin: could not list settings namespaces, so the sender name does not follow '
-              + 'Setup → Branding: ' + (err?.message ?? err),
+              + 'Setup → Company Settings → Branding: ' + (err?.message ?? err),
             );
           }
           if (brandingOffered) {
@@ -876,7 +880,8 @@ export class EmailServicePlugin implements Plugin {
             }
           }
 
-          // Setup → Email states which transport is LIVE. The form shows what
+          // The Email Channel page (Setup → Notifications → Email Channel)
+          // states which transport is LIVE. The form shows what
           // is stored, and the stored default (provider `smtp`, no host) reads
           // as SMTP while every message goes to the development log. Asked on
           // each page read, after any re-apply still running, so it follows a
