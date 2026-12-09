@@ -30,8 +30,24 @@ export function ForgotPasswordPage() {
           submittingButton: t('auth.forgotPassword.submittingButton'),
           successTitle: t('auth.forgotPassword.successTitle'),
           successDescription: t('auth.forgotPassword.successDescription'),
-          // The SMS code branch's own subtitle, in place of `description`.
+          // The SMS code branch: its switch links, controls and success screen.
+          usePhoneResetText: t('auth.forgotPassword.usePhoneResetText'),
+          useEmailResetText: t('auth.forgotPassword.useEmailResetText'),
+          phoneLabel: t('auth.forgotPassword.phoneLabel'),
+          phonePlaceholder: t('auth.forgotPassword.phonePlaceholder'),
+          // Its own subtitle, in place of `description`.
           phoneDescription: t('auth.forgotPassword.phoneDescription'),
+          otpCodeLabel: t('auth.forgotPassword.otpCodeLabel'),
+          otpCodePlaceholder: t('auth.forgotPassword.otpCodePlaceholder'),
+          sendOtpButton: t('auth.forgotPassword.sendOtpButton'),
+          // The countdown, with the form's own `{seconds}` hole put back for it
+          // to fill, whichever brace style a pack writes it in.
+          resendOtpCountdownText: t('auth.forgotPassword.resendOtpCountdownText', { seconds: '{seconds}' }),
+          newPasswordLabel: t('auth.forgotPassword.newPasswordLabel'),
+          newPasswordPlaceholder: t('auth.forgotPassword.newPasswordPlaceholder'),
+          resetButton: t('auth.forgotPassword.resetButton'),
+          phoneSuccessTitle: t('auth.forgotPassword.phoneSuccessTitle'),
+          phoneSuccessDescription: t('auth.forgotPassword.phoneSuccessDescription'),
           // The served length rule's sentences, with the form's own `{min}` /
           // `{max}` holes put back for it to fill.
           newPasswordRuleHint: t('auth.passwordRule.atLeast', { min: '{min}' }),
