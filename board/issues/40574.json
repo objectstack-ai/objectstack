@@ -1,0 +1,37 @@
+{
+  "number": 40574,
+  "kind": "pull_request",
+  "title": "fix(knowledge): a knowledge sync dead letter keeps the error's class, code and status, never the provider's message",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T11:40:46Z",
+  "updated_at": "2026-12-09T12:59:11Z",
+  "closed_at": "2026-12-09T12:59:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-09T12:59:09Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40574",
+  "body": "Clause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：管理员查看知识库同步失败的排队记录时，只会看到记录编号、重试次数和错误种类；外部服务的原话只在服务器日志里。\n- 让失败排队记录与知识库同步状态、以及文档里的说法保持一致：外部服务原话只写进服务器日志。\n- 出错时同步失败仍照旧重试、照旧进入失败队列；本改动只换存下来的那句错误文字，可直接撤回。\n- 无\n\n## What changes\n\nA knowledge sync dead letter keeps the error's class, code and status, never the provider's message.\n\n- `packages/services/service-knowledge/src/knowledge-sync-state.ts`: new `syncAttemptError(recordId, attempt, maxAttempts, err)`. On the last attempt its message is exactly `syncFailureText` (the sentence the source's sync state already stores); on an earlier attempt it is the same shape with \"failed attempt N of M ... The queue retries it.\" Record id cut to 128 characters, then the error's class, `code` and HTTP status; never the message.\n- `packages/services/service-knowledge/src/knowledge-service-plugin.ts` (`startRecordSyncQueue`): both worker paths (batch outcomes and per-message throw) hand the queue that error, so `sys_job_queue.last_error` holds it on each attempt the worker ran and on the dead letter such an attempt leaves (an attempt the queue reclaims on lease expiry keeps the queue's own lease sentence). The raw text is logged on the node: `warn` for a retried attempt (new on the batch path), and the existing `error` line for the last attempt. Retry budget, backoff, dead-lettering, `recordSyncFailure` counting and its order are unchanged.\n- `content/docs/ai/knowledge-rag.mdx`: the failed-sync paragraph now says the queue's stored error has the same shape for attempts the worker ran; a lease-expiry reclaim carries the queue's own sentence.\n- `.changeset/knowledge-sync-dead-letter-error-shape.md`: states the rule and the upgrade boundary: the shape applies to attempts run after the upgrade; earlier stored messages keep their stored error until the operator purges or replays that queue's dead letters, a completed reconcile of the source removes them, or the completed-message retention removes a message that later succeeded.\n\nRead first (by risk):\n1. `knowledge-service-plugin.ts` `failed` closure: the per-message path now throws the replacement error; check the queue still retries and dead-letters on it.\n2. `knowledge-sync-state.ts` `syncAttemptError`: last-attempt text equals `syncFailureText`.\n\nTwo-minute check: `pnpm --filter @objectstack/service-knowledge exec vitest run --maxWorkers=2 src/__tests__/record-sync-queue.test.ts -t \"dead letter keeps\"` shows 3 passing tests.\n\n## Tests\n\n<details><summary>Red before, green after (head 051be38c)</summary>\n\nNew: `a knowledge sync dead letter keeps the error's class, code and status, never the provider's message` (both triggers, batch path) and `... on the per-message path too`; the existing poisoned-batch test also asserts the dead letter row carries no provider text. The provider error carries a unique marker plus `name`, `code`, `status`; the test asserts the marker appears nowhere in the stored `sys_job_queue` row, that `last_error` names the record and `ProviderError, code RATE_LIMITED, status 429`, and that the marker is in the server log once per attempt.\n\n- Before (fix reverted, tests kept): `Tests 3 failed | 40 passed (43)` ; the per-message test alone also failed.\n- After: `pnpm --filter @objectstack/service-knowledge test` — `Test Files 35 passed (35)`, `Tests 953 passed (953)`; `typecheck` exit 0.\n\n</details>\n\n## Acceptance notes\n\n- Scope is the knowledge record-sync job kind only; the shared queue adapter is unchanged.\n\n## Verification\n\nLocal: dependency closure build, package test and typecheck, and the derived gate list for this diff (`dispatch-gates.mjs --commands`); repo-wide families are CI's.\n\n<details><summary>Prose-only rework (head 89fa73b0): changeset and docs gates</summary>\n\nNo code or test changed since 051be38c. At 89fa73b0: `check-changeset-no-major` exit 0 (no `major` bump); `check-empty-changeset` exit 0; `check-adr-0087-registration --base origin/main` exit 0 (no declared-breaking changeset); `check:doc-authoring` exit 0 (self-test and scan); `docs-audit/check-affected-docs` exit 0 (607 cases pass); `check-nul-bytes` exit 0.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAnsex3ha5vTjmwcAZQ\n\n<!-- signed: security@huangyiirene · huangyiirene · session_01J8VVAnsex3ha5vTjmwcAZQ -->\n\n\n"
+}

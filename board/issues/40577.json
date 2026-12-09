@@ -1,0 +1,39 @@
+{
+  "number": 40577,
+  "kind": "pull_request",
+  "title": "fix(email): admin guidance names the live mail settings path (Setup → Notifications → Email Channel)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T12:03:50Z",
+  "updated_at": "2026-12-09T13:19:18Z",
+  "closed_at": "2026-12-09T13:19:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-09T13:19:16Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40577",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBAyE7k4WF3kY316hkhM89jF)_\nFixes #40559\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在邮件报错、日志提示和环境变量文档里看到的设置入口，从已撤掉的「设置 → 邮件」改成现在真实存在的「设置 → 通知 → 邮件渠道」及其字段名。\n- 为什么做：属于管理员体验整改，替管理员解决「照着提示找不到邮件设置」的问题。\n- 出错会怎样：只改提示文字，不改任何行为；万一措辞不对，管理员看到的仍是一句旧式提示，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nEvery admin-facing mail message, log hint, spec doc comment and doc line that named the retired \"Settings → Mail\" hub now names the live path, read off the shipped Setup navigation:\n\n- App `Setup`, group `Notifications` (`group_notifications` in `platform-objects` `translations/en.ts`), entry `Email Channel` (`nav_settings_mail`, `setup-nav.contributions.ts`; page title `settings.mail.title` in `service-settings` `translations/en.ts`).\n- Field labels on that page, from the same en pack and the manifest: `Provider`, `Host`, `Port`, `API key`, `Durable queue delivery`, all unchanged. The old \"→ From address\" pointed at a section title; the field itself is `From email` (section `From address`), so the sender fixes now name `→ From email`.\n\nSites: `plugin-email` (`email-plugin.ts` x4, `email-service.ts`, `outbox-sweep.ts` x2, `transports/index.ts` x2, `transports/smtp.ts`), `plugin-auth` `visitor-verification-resend.ts`, `service-settings` `mail.manifest.ts`, `spec` `contracts/email-service.ts` and `system/email-config.zod.ts` (doc comments only), `content/docs/deployment/environment-variables.mdx`, and `core` `security/caller-mail-bounds.ts` (one refusal string; see Acceptance notes).\n\n**The pin** is a row group in the existing Setup-paths harness `packages/spec/src/ui/setup-paths-in-runtime-text.pin.test.ts` (shared-harness rule: a new pin goes into the component's existing harness file), not a new file. That harness already reads `packages/**` and `content/**` as text from spec's `repo` project, so one pin covers all three packages and the doc with no new cross-package test input. Each of the ten files must name `Setup → Notifications → Email Channel` whole, and the harness's existing rules refuse any retired hub name (\"Settings → …\") or the entry's former name (\"Mail Delivery\") on either side of an arrow. One negative control (`(Settings → Mail → Host, …)`) is added to the rule-3 control list.\n\n**Bounded in-place fixes the pin forced (same defect class, same files, same gate):** once the files were in the harness, it read three more retired paths in them. They are fixed here, and the rows now hold them too:\n- `email-plugin.ts`: two comments named the mail page `Setup → Email`; four places (one a `logger.warn` line) named `Setup → Branding` without its group. They now say `Setup → Notifications → Email Channel` and `Setup → Company Settings → Branding`.\n- `environment-variables.mdx`: `Setup → Branding` (x2) and `Settings → AI` now say `Setup → Company Settings → Branding` and `Setup → Apps & AI → AI Model Service`.\n\n**Spec:** only doc comments change. `check:generated` reports all 14 generated artifacts up to date (authorable-surface + JSON schemas, api-surface, `content/docs/references/**` among them), and the tree stays clean after it. Nothing moves.\n\n## Tests\n\n<details><summary>Setup-paths pin (spec repo project), with ablation</summary>\n\n- `pnpm --filter @objectstack/spec exec vitest run --project repo --maxWorkers=2 src/ui/setup-paths-in-runtime-text.pin.test.ts`: `Tests 109 passed (109)`, VERDICT command-exit 0.\n- Ablation: put `Settings → Mail → Host` back into `transports/smtp.ts` on disk. The pin turns red: `packages/plugins/plugin-email/src/transports/smtp.ts must name Setup → Notifications → Email Channel`, `1 failed | 108 passed`. Then restored with `git checkout HEAD --`, tree clean.\n- Before the extra fixes the same pin was red on `email-plugin.ts` (`Setup → Email`, `Setup → Branding`) and the mdx (`Settings → AI`). That is the reading that put them in scope.\n</details>\n\n<details><summary>Package tests and typecheck</summary>\n\n- `turbo run test typecheck --filter=@objectstack/plugin-email --filter=@objectstack/service-settings`: plugin-email `58 files / 1118 passed`, service-settings `82 files / 1641 passed`, `Tasks: 22 successful`.\n- `turbo run test typecheck --filter=@objectstack/plugin-auth`: `310 files / 6544 passed | 10 skipped`, `Tasks: 38 successful`.\n- `pnpm --filter @objectstack/spec typecheck && pnpm --filter @objectstack/spec check:generated`: exit 0, \"All 14 generated artifacts are up to date\".\n- The updated old-wording assertion in `email-plugin.mail-settings.test.ts` is now strict: it was `/Settings → Mail → Host|OS_MAIL_SMTP_HOST/`, an alternation the env-var name alone satisfied, and it is now `toContain('Setup → Notifications → Email Channel → Host')`.\n</details>\n\n## Acceptance notes\n\n- `packages/core/src/security/caller-mail-bounds.ts:146` rides here on the seat's routing (claim amendment 2): its no-sender refusal now says `Setup → Notifications → Email Channel → From email`, and the file joins the pin rows. Ablation: with the old string put back, the pin goes 1 failed / 109 passed.\n\nSecurity-touching: yes. The path is `packages/core/src/security/`, but only the text of one refusal message changes; the caller-mail bound's check, its trigger and its outcome are unchanged (precedent #38890).\n- Overlap: #40576 also edits the Setup-paths harness. `overlap-check` reports that it merges cleanly.\n- Screenshots: see below.\n\n## Screenshots\n\nn/a — no UI change (server and log copy, spec doc comments and one docs page).\n\n## Verification\n\nRead these first, by risk:\n1. `packages/spec/src/ui/setup-paths-in-runtime-text.pin.test.ts`: the new row group and the `CONTRIBUTOR` entry.\n2. `packages/plugins/plugin-email/src/email-plugin.ts`: the rewrapped log lines and the Branding comments.\n3. `content/docs/deployment/environment-variables.mdx`: three path lines.\n\nTwo-minute check: `git grep -n \"Settings → Mail\" -- packages content ':!**/CHANGELOG.md'`. Expected hits: only the pin's own comment and negative control in `setup-paths-in-runtime-text.pin.test.ts`.\n\n<details><summary>Gates (local subset, head 30723b32ac)</summary>\n\n`dispatch-gates --commands` derived 126 commands. 124 exited 0. Two refused with PREREQUISITE NOT MET (exit 3, nothing measured: unbuilt `dist` of packages this diff does not touch), and CI runs them: `pnpm --filter @objectstack/spec run check:skill-examples` and `pnpm check:dual-build-cjs-loads`. `dispatch-gates --ran`: `126 derived famil(ies) accounted for — 124 run, 2 NOT-MEASURED`. `overlap-check --branch=HEAD`: VERDICT clean.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziZNfSSTQr9Wp42DXQ\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufziZNfSSTQr9Wp42DXQ -->\n\n"
+}

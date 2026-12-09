@@ -1,0 +1,36 @@
+{
+  "number": 40570,
+  "kind": "pull_request",
+  "title": "test(cli): the nightly scaffold gates answer the Starter's permission sets, dashboard and named view exports",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T11:21:03Z",
+  "updated_at": "2026-12-09T12:42:15Z",
+  "closed_at": "2026-12-09T12:42:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-09T12:42:12Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40570",
+  "body": "Fixes #40549\n\nClause-②: no\nMetadata-protocol: none\n\n## Cause\n\nThe nightly tier went red on `main` (run 48237365344, at `85c3a4cc`) in two e2e files. Both runs below are on the commit before #40513 (`eec55aa9`).\n\n- **`generate-scaffold-gates.e2e.test.ts`: the extra `nav-object-ungranted@apps[0].navigation[0].objectName`.** Caused by #40413, not #40513. On `eec55aa9`, the same 19 tests fail. #40413 gave the starter permission sets (the member set, with `isDefault: true`, and the staff set). The file's app-shell answer adds a navigation entry for the object a leg generates, and the starter's sets do not grant that object. The rule is right to say so. `os g object` prints the entry to add to the `isDefault` member set, by design (#40295 ruling, \"`os g` never edits a permission set\"), and the member set's own comment repeats it. Its `os g permission` pin was also stale: that leg no longer gives the starter its *first* set.\n- **`generate-scaffold-gates.e2e.test.ts`: the `dashboard-without-widgets` advisory.** Caused by #40513. The Starter now ships its Overview dashboard, so the dashboard a leg generates sits at `dashboards[1]`, not at the hard-coded `dashboards[0]`.\n- **`starter-field-consumers.e2e.test.ts`: the control dropped 0 of 10 `_views` blocks.** Caused by #40513. On `eec55aa9` it passes 16/16. The Starter's views barrel is now `examples/app-starter`'s own, which re-exports views by name (`export { CompanyViews } from './company.view.js'`). The control recognised only `os g view`'s `export { default as … }` lines, so it unwired nothing.\n\n## Fix\n\nBoth files' own headers say the PR that changes the starter must update their pins, so the pins now follow the starter as it is. The starter and the rule do not change. `STARTER_LATENT_FINDINGS` stays empty, and no test is skipped, renamed or deleted.\n\n- **The app-shell answer** now also answers `nav-object-ungranted` the way the product tells the author to. It takes the entry `os g object` printed for the object (for example `tasks_app_gate_target: { allowRead: true, allowCreate: true, allowEdit: true, readScope: 'own' },`) and adds it to the `isDefault` set's `objects`, so every member can open the object. If a stack ships sets but none is `isDefault`, the answer falls back to `os g permission NAME --object`. Neither scaffold reaches that branch today, and the `isDefault`-set pin would go red first. A stack with no set at all is not judged by the rule. The tests pin that:\n  - the bare starter needs no grant;\n  - an answered object is never a starter object;\n  - the `object` leg grants exactly `tasks_app_gate_probe`, and the member set then holds its printed entry;\n  - the `os init` app leg, which has no set, needs no grant.\n- **The `#32393` pin** reads off the bare starter's build that its sets grant read on every object its app lists. It counts `allowRead`, `viewAllRecords` or `modifyAllRecords`, as the rule does. It then asserts that `os g permission`'s new set wakes the rule on none of the starter app's entries. The extra grant steps for the starter's own objects are removed, because they now grant nothing new.\n- **The dashboard advisory** is located on the generated item. Its index is the bare starter's dashboard count, read off its build. The `os init` app leg, which has no starter dashboard, still expects `[0]`.\n- **The field-consumer control's view-export pattern** also matches the Starter's named re-exports.\n\nBoth files are test-only (`packages/cli` ships `dist` only), so this PR carries `skip-changeset`.\n\n## Verification\n\n- `OS_TEST_TIERS=nightly vitest run test/generate-scaffold-gates.e2e.test.ts`:\n  - on `eec55aa9`: 19 failed, 44 passed;\n  - on `main` plus this fix: 64/64 pass;\n  - the first run of the fix without the dashboard change: 60/64, and the 4 failures were the dashboard index.\n  - after L1 round 1 (the grant now goes into the member set): 64/64 pass.\n- `OS_TEST_TIERS=nightly vitest run test/starter-field-consumers.e2e.test.ts`:\n  - on `eec55aa9`: 16/16 pass;\n  - on `main` plus this fix: 16/16 pass.\n- `tsc -p packages/cli/tsconfig.test.json` reports no error in either file. The file has errors that already exist elsewhere, in `data-model-rules.test.ts`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYkhPafzdqrh7Q3Fe4s\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYkhPafzdqrh7Q3Fe4s -->\n"
+}

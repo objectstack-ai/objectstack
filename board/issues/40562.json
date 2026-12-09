@@ -1,0 +1,31 @@
+{
+  "number": 40562,
+  "kind": "issue",
+  "title": "Docs: teach the AI tool-record binding and its authoring checks in content/docs/ai/tools.mdx (ADR-0109 M2)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-09T10:23:18Z",
+  "updated_at": "2026-12-09T12:02:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40562",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01TsNV8DuNPYng6Z3ngyswxk\n\n## 维护者速读\n- 文档 `content/docs/ai/tools.mdx` 还写着「Nothing resolves a binding yet」，没教 #40547 新加的 `ai-tool-binding-*` 校验；本卡补上。\n\n## What\nPR #40547 (card #40471) ships the lint rule `validateAiToolRecords` (rule ids `ai-tool-binding-target-unknown`, `-target-out-of-reach`, `-not-headless`, `-input-unsourced`, and the A12 warning). Its `Skills-docs:` line owes this follow-up. `content/docs/ai/tools.mdx` still says nothing resolves a binding.\n\nScope: rewrite the tool-record section of `content/docs/ai/tools.mdx` to describe the binding shape (action with optional `objectName`, flow; `input` as scalar, `{param}` or `{context:'current_user'}`), the four refusals and the warning with their `os explain` ids, reach (own package; a `.custom` pair may reach its base app; the platform never), and that the door (#40470) refuses a dead binding at call time. Do not teach authors to write tool records in `skills/objectstack-ai` yet: that skill still says write no tool record until the docs/skill card cut after the door ships.\n\nPremise re-check: `grep -n \"Nothing resolves a binding\" content/docs/ai/tools.mdx` (expect 1 hit before the fix).\nBlocked-by: none (the lint rule merged as PR #40547)\nFile surface: `content/docs/ai/tools.mdx`\nParent: #38951\n"
+}

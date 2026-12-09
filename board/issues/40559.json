@@ -1,0 +1,33 @@
+{
+  "number": 40559,
+  "kind": "issue",
+  "title": "Mail settings path: 20 messages and docs still send admins to the retired \"Settings → Mail\" hub; the live path is Setup → Notifications → Email Channel",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-09T10:04:37Z",
+  "updated_at": "2026-12-09T13:20:30Z",
+  "closed_at": "2026-12-09T13:19:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40559",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ① product defect (stale admin-facing guidance) · Source: fleet (zone osa-ux-b, ux sweep #39768 run 3 reading 7547366271)\nGrading: area:ux · Bug · Suggested-grade: p3 · reach: every admin who reads a mail error, log line or the environment-variables doc and looks for the mail settings — left for triage to grade.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open \"Settings → Mail\"` (no hit); words: 'retired mail hub', 'Email Channel setup path'\n\n## 维护者速读\n- 是什么：邮件相关的报错、日志和文档里还有 20 处让管理员去「设置 → 邮件」，这个入口已经撤掉了，现在的位置是「设置 → 通知 → 邮件渠道」。\n- 为什么：管理员照着提示找不到地方，邮件发不出去时就卡住了。\n- 要你做什么：无。\n\n## What happens\nAt `main`, the retired hub is still named in 20 places across 14 files, per zone osa-ux-b's reading:\n- `packages/plugins/plugin-email`: `email-plugin.ts`, `email-service.ts`, `outbox-sweep.ts`, `transports/*`\n- `packages/plugins/plugin-auth`: `visitor-verification-resend.ts`\n- `packages/services/service-settings`: `mail.manifest.ts`\n- `packages/spec`: `contracts/email-service.ts` and the `system/email-config.zod.ts` describe text\n- `content/docs/.../environment-variables.mdx`\n\n## Expected\n- [ ] Every admin-facing message, log hint, describe text and doc line that points at mail settings names the live path (Setup → Notifications → Email Channel), and a pin keeps the retired wording out.\n- [ ] The spec describe change is handled as the spec path requires (contract-tier review).\n\n## Business reason\nA failed mail send is when an admin most needs the right place to fix it; a dead path turns a two-minute fix into a support ticket.\n\n## Who acts\nThe area:ux zones of seat repo:objectstack@os-support-ai after triage grades it."
+}

@@ -1,0 +1,35 @@
+{
+  "number": 40566,
+  "kind": "pull_request",
+  "title": "fix(pm): label-write --handoff pages reviews, matches logins as H43 does, and hands H43 the bounce (fleet sweep r3)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T10:44:23Z",
+  "updated_at": "2026-12-09T11:24:47Z",
+  "closed_at": "2026-12-09T11:24:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-09T11:24:45Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40566",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB4oAQceMJ3qcerm5CFoXk4J)_\n\nPart of #39766\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感；只改团队内部交接工具的读数，两处小毛病修好。\n- 为什么做：开发团队工具每周扫尾卡的两行（请审名单读漏后几页、被打回的 PR 仍提示去请审）。\n- 出错会怎样：最坏是工具多请一次审或少提示一行，不碰任何产品数据，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nSweep round 3 of #39766, two rows, one commit each, all inside `scripts/pm/label-write.mjs`'s `--handoff` path.\n\n**Row #36356** (commit 1): label-write --handoff review paging, login case, ACCEPT author, exit-2 reading, stale header.\n- Item 1 (fixed): the pull's reviews are read every page (`readReviewRows`, `HANDOFF_REVIEW_PAGE_CAP` = 30). A page that fails, or a listing still full on the last page, is exit 3 (NOT MEASURED). An approver on page 2 is now covered, and a later CHANGES_REQUESTED reaches the bounce reading.\n- Item 2 (fixed): `handoffReviewPlan` matches approver logins exactly, the comparison `h43GovernedReviewRequestGap` uses. A mis-cased `GOVERNED_APPROVERS` entry is now uncovered in both, so a dry run can no longer take the \"already handed off\" exit 0 beside a `now H43` cross. The author test stays case-insensitive, because GitHub's 422 is.\n- Item 3 (returned, not changed): binding the ACCEPT to an author is a rule decision, and the reading (`h43HandoffReading`) lives in `check-half-states.mjs`, outside this claim's file surface. The patrol shares that reading, so binding it in the hand-off alone would split the one reading.\n- Item 4 (returned, not changed): both remedies the card names reach governed `.claude/skills/pm-dispatch/references/execution-duties.md`: rewording the per-round line, or naming a new exit there if the exit were split. The card says this part takes the skill-face review. It needs a claim amendment.\n- Item 5 (fixed): the header sentence on `governedReviewPlan` described main before b78b14cc. It now gives the reason that still holds: that plan requests only when its own register tier reads H, so it would request nobody on a size-limb or narrowed pull.\n\n**Row #39678** (commit 2): `handoffRowLines` passes the bounce reading as the sixth argument to `h43GovernedReviewRequestGap`, as the patrol does. On a pull sent back for changes, the `now` line now reads `now H43 ✓ · now H48 ✓` and no longer prescribes the approver request. The refusal itself is unchanged: exit 2, zero writes.\n\n## Tests\n\nThe new cases sit inside the existing handoff battery. No new `SELF_TEST_BATTERIES` entry, and the battery's floor pin is untouched (81 is a minimum).\n\n<details><summary>Self-test counts and ablations</summary>\n\n- `node scripts/pm/label-write.mjs --self-test`: main 531 cases, after row 1 537, after row 2 542, exit 0.\n- Ablation row 1, login: put the case-insensitive coverage back ⇒ 2 of 537 red (the exact-match plan case, and the mis-cased dry run that took exit 0).\n- Ablation row 1, paging: put the single-page read back ⇒ 4 of 537 red (page-2 approver, page-2 CHANGES_REQUESTED, failed page, truncated listing).\n- Ablation row 2: drop the sixth argument ⇒ 4 of 542 red (three bounce triggers print `now H43` cross, and the row function case). The unbounced control stays green by design.\n</details>\n\n## Acceptance notes\n\n- Item 2 direction: the plan adopts H43's exact match because H43 is the read-back judge and lives outside this surface. The other direction would make H43 case-insensitive, as `fleet-write/execute.mjs`'s `governedReviewPlan` and GitHub already are, but that edits `check-half-states.mjs`. With either direction a mis-cased register entry now reads the same in both readings. Under exact match it surfaces as a cross in both, which points at the register.\n- The paging case is served through the fake board's existing per-op `hooks` queue, so the fake board's routes are untouched.\n- Serial overlap: `overlap-check` names #40425 (conflicts in `scripts/pm/label-write.mjs`). Both conflict regions (the import block and `SELF_TEST_BATTERIES`) conflict between #40425 and `origin/main` already. Neither is a hunk of this PR. This PR lands after #40425 and merges main first.\n\n## Verification\n\nRead first: the `handoffReviewPlan` hunk (the coverage rule) and the `readReviewRows` hunk (the cap and the exit-3 paths).\n\nTwo-minute check: `node scripts/pm/label-write.mjs --self-test` should print `✓ label-write self-test: 542 cases pass across 23 batteries`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj3GTv4Rs5i18r8Q7S\n"
+}

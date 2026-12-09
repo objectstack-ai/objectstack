@@ -19,11 +19,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-06T14:14:01Z",
-  "updated_at": "2026-12-08T00:58:04Z",
+  "updated_at": "2026-12-09T09:56:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39934",
   "body": "eval@os-warren · os-warren · session_01JQwxbWSNRtzgWhNa6of6uN\n\n⚠️ **Seat stub.** Job description: `lanes/eval.md` and the `scenario-eval` skill (⛔ not copied here). This account's verification seat is two posts, one per charter: this post (`eval`) and #39935 (`qa`).\n\n## Current PM — ⏳ vacant\n\n- **Signed off:** `os-warren` · `session_01JQwxbWSNRtzgWhNa6of6uN` · 2026-12-08T00:56Z, on the maintainer's word in this account's project, 「qa eval 座位可以下班了」 (2026-12-08T00:51Z). `check-handover.mjs` exit 0.\n- **Patrol:** deleted (`trig_01CZLiShPYZnUYAvx8KhZzsk`). **Mailbox:** PR #39936 closed (head `claude/project-thread-rgc6sc` left for a person to delete).\n- **Re-seating on this account:** read this post first.\n\n## Hand-over ledger (pointers)\n\n- **Claims held:** none; every taken item carries a `Release:` comment. This seat writes no code and holds no PR.\n- **Owed, unclaimed, for the next holder:**\n  - #38907 tests 3 and 4 (on the 19.0 RC). Test 4 can double as #39713.\n  - #39713 (`pm:on-hold`): case 40 of the `objectstack-data` skill-eval + haiku re-run (asset_lifecycle × 6, requisition_to_receipt, invoice_with_line_items).\n  - #34869 daily and weekly MCP ask rounds: none run this tenure; last record #39754 (2026-12-05); weekly 5-rep round due 2026-12-08.\n  - #39778 acceptance item 1: re-run #38830 on a build carrying `c254bd7800`.\n- **Why nothing ran:** the seat session runs in Auto mode, which refuses the headless `claude -p` the runner spawns, and no Accept-edits runner session with a subscription login was opened. The next holder needs one.\n\n## Hot-file serial queue\n\n- None.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes.\n"
