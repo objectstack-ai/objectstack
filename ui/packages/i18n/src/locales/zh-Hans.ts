@@ -3005,6 +3005,12 @@ const zh = {
       positionsHint: '岗位：可映射一列岗位机器名，多个用“;”分隔。每个岗位按 Setup 中指派岗位的同样规则分配；不存在或你无权指派的岗位会在该行报错，用户照常创建。',
       managerHint: '上级：可映射一列每位用户的上级，填上级的邮箱(开启手机号登录时也可填手机号)。所有行导入后才关联上级，所以文件后面的上级也算数；找不到或无法关联的上级会在该行报错，用户照常创建。',
       passwordsDownload: '下载 CSV',
+      deliveryTitle: '每位新建用户的登录方式',
+      delivery: {
+        email: '邮件邀请',
+        sms: '短信邀请',
+        temporary: '一次性密码',
+      },
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {

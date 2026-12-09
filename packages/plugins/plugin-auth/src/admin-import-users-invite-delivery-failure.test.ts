@@ -37,6 +37,9 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 import { Hono } from 'hono';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -98,6 +101,8 @@ beforeAll(async () => {
     plugins: { admin: true },
   } as never);
   manager.setEmailService({
+    // Mail leaves this deployment: the import invites only where delivery is live.
+    isConfigured: () => true,
     sendTemplate: async (input: SentMail) => {
       attempts.push(input);
       const answer = answers.get(input.to.address) ?? 'sent';
@@ -254,7 +259,7 @@ describe('[#23598] the import reports an invitation the email transport did not 
         getAuthContext: () => manager.getAuthContext(),
         getDataEngine: () => manager.getDataEngine() as never,
         phoneNumberEnabled: () => false,
-        emailServiceAvailable: () => manager.isEmailServiceAvailable(),
+        emailServiceAvailable: () => manager.isEmailDeliveryLive(),
         smsInviteAvailable: () => false,
         sendInviteSms: async () => {},
         noteMustChangePasswordIssued: () => {},
