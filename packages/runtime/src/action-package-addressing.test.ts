@@ -2366,12 +2366,16 @@ describe('an addressed action call is judged as the item its resolved owner key 
     };
     /** Package A's `account`, declaring `approve` gated on `owner_gate`, and A's handler for it. */
     const packagedObject = () => {
+        packagedObjectDeclaration();
+        engine.registerAction('account', 'approve', () => { ran.push('alpha'); return 'ran alpha'; }, `app:${A}`);
+    };
+    /** {@link packagedObject}'s declaration alone: A binds no handler of its own for it. */
+    const packagedObjectDeclaration = () => {
         install(A);
         engine.registry.registerObject({
             name: 'account', label: 'Account', fields: { name: { name: 'name', type: 'text', label: 'Name' } },
             actions: [{ name: 'approve', label: 'alpha', type: 'script', target: 'approve', requiredPermissions: ['owner_gate'], body }],
         } as never, A);
-        engine.registerAction('account', 'approve', () => { ran.push('alpha'); return 'ran alpha'; }, `app:${A}`);
     };
     /** The environment's own object-less `approve`: registered and stored. */
     const environmentItem = (shape: 'body' | 'target') => {
@@ -2485,5 +2489,58 @@ describe('an addressed action call is judged as the item its resolved owner key 
         expect(ran).toEqual([]);
         const admitted = await post('/actions/account/approve', ownerGate);
         expect([admitted.status, admitted.body?.data], JSON.stringify(admitted.body)).toEqual([200, 'ran alpha']);
+    });
+
+    it('a call that names no package answers with the gates of a declaration whose own package\'s dispatch reaches the handler it runs', async () => {
+        const ZETA = 'com.acme.zeta';
+        /** Host code's object-less `approve` handler: no package owns it. */
+        const hostHandler = () => engine.registerAction('global', 'approve', () => { ran.push('host'); return 'ran host'; });
+        /** Another package's handler under A's object key, held in the unqualified slot. */
+        const otherPackageHandler = () => {
+            install(ZETA);
+            engine.registerAction('account', 'approve', () => { ran.push('zeta'); return 'ran zeta'; }, `app:${ZETA}`);
+        };
+        /** B's object-less `approve`, with no handler of B's own. */
+        const objectLessDeclaration = () => {
+            install(B);
+            engine.registry.registerItem('action', { name: 'approve', label: 'beta', type: 'script', target: 'approve', body } as never, 'name' as never, B);
+        };
+        for (const [order, register] of bothOrders([packagedObjectDeclaration, otherPackageHandler, hostHandler, objectLessDeclaration])) {
+            freshEngine();
+            register();
+            // A's declaration, called naming its package, reaches host code's handler.
+            const own = await executeRegisteredAction(deps, engine, 'account', ['approve'], {}, A);
+            expect(own, order).toEqual({ dispatched: true, result: 'ran host' });
+            ran = [];
+            const refused = await post('/actions/global/approve', noGate);
+            expect([refused.status, refused.body?.error?.code], `${order}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+            expect(ran, order).toEqual([]);
+            const admitted = await post('/actions/global/approve', ownerGate);
+            expect([admitted.status, admitted.body?.data], `${order}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran host']);
+        }
+    });
+
+    it('a declaration owns the handler its own call naming no package runs, resolved the way that dispatch resolves it, also where a disabled package bound the key last', async () => {
+        const GAMMA = 'com.acme.gamma';
+        /** A disabled package's handler under the object-less key, registered after every other one. */
+        const disabledLastHandler = () => {
+            install(GAMMA);
+            engine.registerAction('global', 'approve', () => { ran.push('gamma'); return 'ran gamma'; }, `app:${GAMMA}`);
+            engine.registry.disablePackage(GAMMA);
+        };
+        for (const [order, register] of bothOrders([packagedObjectDeclaration, packagedObjectLess])) {
+            freshEngine();
+            register();
+            disabledLastHandler();
+            // A's declaration, called naming no package, rotates to the object-less key and runs B's handler.
+            const own = await executeRegisteredAction(deps, engine, 'account', ['approve'], {}, undefined);
+            expect(own, order).toEqual({ dispatched: true, result: 'ran beta' });
+            ran = [];
+            const refused = await post('/actions/beta/global/approve', noGate);
+            expect([refused.status, refused.body?.error?.code], `${order}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+            expect(ran, order).toEqual([]);
+            const admitted = await post('/actions/beta/global/approve', ownerGate);
+            expect([admitted.status, admitted.body?.data], `${order}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran beta']);
+        }
     });
 });
