@@ -73,6 +73,8 @@ import {
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspensionModule } from './engine-suspension.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The members the moved bodies read. Each is typed off the class that owns it,
@@ -83,7 +85,12 @@ import type { SuspensionModule } from './engine-suspension.js';
  * `RunModule` (#38905 item 4), which also calls {@link cancelRun} with its own
  * members, and a suspension member (the parked runs, the store, the guards,
  * the journal, the stranded parents and the suspension bodies) off
- * `SuspensionModule` (#38905 item 5). Each function takes the `Pick` of the
+ * `SuspensionModule` (#38905 item 5), and an evaluation member (the run
+ * context, grants, lookups, decision segment and terminal message) off
+ * `FlowEvaluation`, with the resolvers off the engine's collaborators holder
+ * (#38905 item 6); `FlowEvaluation` calls {@link resolveRunContext},
+ * {@link seedRunGrants}, {@link resolveDecisionSegmentContext} and
+ * {@link expandDeclaredLookups} itself. Each function takes the `Pick` of the
  * members its own body reads, and its caller passes exactly those. Methods go
  * as late-bound closures, so a spy or test double set on the instance is still
  * the one called. A field its owner assigns only at its declaration or in its
@@ -91,18 +98,19 @@ import type { SuspensionModule } from './engine-suspension.js';
  * an async body reads it after an `await`. Three fields go through a getter,
  * because a method reassigns each: `store`
  * (`SuspensionModule#setSuspendedRunStore`), `userGrantsResolver`
- * (`setUserGrantsResolver`) and `recordExpander` (`setRecordExpander`). Each
+ * (`FlowEvaluation#setUserGrantsResolver`) and `recordExpander`
+ * (`FlowEvaluation#setRecordExpander`). Each
  * read in the body reads its owner's current value, as it did through `this`.
  * `nodeTypeVocabularySealed` goes by value: `settleUnresumableSuspension` reads
  * it once, before its first `await`.
  */
 export interface RunResumeHost {
-    readonly seedRunGrants: AutomationEngine['seedRunGrants'];
+    readonly seedRunGrants: FlowEvaluation['seedRunGrants'];
     readonly logger: AutomationEngine['logger'];
-    readonly expandDeclaredLookups: AutomationEngine['expandDeclaredLookups'];
-    readonly userGrantsResolver: AutomationEngine['userGrantsResolver'];
-    readonly tenantCurrencyResolver: AutomationEngine['tenantCurrencyResolver'];
-    readonly recordExpander: AutomationEngine['recordExpander'];
+    readonly expandDeclaredLookups: FlowEvaluation['expandDeclaredLookups'];
+    readonly userGrantsResolver: EngineCollaborators['userGrantsResolver'];
+    readonly tenantCurrencyResolver: EngineCollaborators['tenantCurrencyResolver'];
+    readonly recordExpander: EngineCollaborators['recordExpander'];
     readonly refuseGatedResume: SuspensionModule['refuseGatedResume'];
     readonly resumeInternal: SuspensionModule['resumeInternal'];
     readonly resolveSuspensionChain: SuspensionModule['resolveSuspensionChain'];
@@ -135,7 +143,7 @@ export interface RunResumeHost {
     readonly buildSubflowResumeSignal: SuspensionModule['buildSubflowResumeSignal'];
     readonly refuseInvalidScreenInput: SuspensionModule['refuseInvalidScreenInput'];
     readonly cloneVariablesAtPause: SuspensionModule['cloneVariablesAtPause'];
-    readonly resolveDecisionSegmentContext: AutomationEngine['resolveDecisionSegmentContext'];
+    readonly resolveDecisionSegmentContext: FlowEvaluation['resolveDecisionSegmentContext'];
     readonly executeNode: ExtensionsModule['executeNode'];
     readonly traverseNext: RunModule['traverseNext'];
     readonly bubbleToParent: SuspensionModule['bubbleToParent'];
@@ -145,10 +153,10 @@ export interface RunResumeHost {
     readonly recoverStoredFlow: SuspensionModule['recoverStoredFlow'];
     readonly heldFlowVersion: SuspensionModule['heldFlowVersion'];
     readonly resolveResumeTarget: SuspensionModule['resolveResumeTarget'];
-    readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'];
+    readonly renderFlowTerminalMessage: FlowEvaluation['renderFlowTerminalMessage'];
 }
 
-/** The body of {@link AutomationEngine.resolveRunContext}; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.resolveRunContext}; that method's docblock is its contract. */
 export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants' | 'logger' | 'expandDeclaredLookups' | 'tenantCurrencyResolver'>, flow: FlowParsed, context?: AutomationContext, runId?: string): Promise<AutomationContext> {
     // `flowRunId` is stamped alongside `runAs` because it shares that field's
     // lifetime and its single construction point: set once here, copied into
@@ -255,7 +263,7 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
     return runContext;
 }
 
-/** The body of {@link AutomationEngine.seedRunGrants}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.seedRunGrants}, moved unedited; that method's docblock is its contract. */
 export async function seedRunGrants(
     this: Pick<RunResumeHost, 'userGrantsResolver' | 'logger'>,
     flowName: string,
@@ -423,7 +431,7 @@ export async function seedRunGrants(
     }
 }
 
-/** The body of {@link AutomationEngine.resolveDecisionSegmentContext}; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.resolveDecisionSegmentContext}; that method's docblock is its contract. */
 export async function resolveDecisionSegmentContext(
     this: Pick<RunResumeHost, 'seedRunGrants' | 'tenantCurrencyResolver'>,
     run: SuspendedRun,
@@ -557,7 +565,7 @@ function withGraftedRelations(record: Record<string, unknown>, grafts: ReadonlyA
     return out;
 }
 
-/** The body of {@link AutomationEngine.expandDeclaredLookups}; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.expandDeclaredLookups}; that method's docblock is its contract. */
 export async function expandDeclaredLookups(this: Pick<RunResumeHost, 'recordExpander' | 'logger'>, flow: FlowParsed, runContext: AutomationContext): Promise<void> {
     if (!this.recordExpander) return;
     const record = runContext.record as Record<string, unknown> | undefined;

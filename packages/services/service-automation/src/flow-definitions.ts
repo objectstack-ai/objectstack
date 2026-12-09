@@ -39,6 +39,7 @@ import {
 } from './engine.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
@@ -49,18 +50,21 @@ import type { ExtensionsModule } from './engine-extensions.js';
  * calls {@link getFlowRuntimeStates} and the two provider bodies with its own
  * state, and hands the first the engine's flow map as the read-only view it
  * holds. The parked-run read the toggle takes is typed off `SuspensionModule`
- * (#38905 item 5), which owns the parked runs. Each function takes the `Pick`
- * of the members its own body reads, and the class passes exactly those. Methods go as late-bound closures, so a spy or test
- * double set on the instance is still the one called. A field the class assigns
- * only at its declaration or in its constructor goes by value, so the value
- * passed is the field, including where an async body reads it after an
- * `await`. Two fields go through a getter, because a method reassigns each:
- * `functionResolver` (`setFunctionResolver`) and `flowActivationStore`
- * (`setFlowActivationStore`). Each read in the body reads the engine's current
+ * (#38905 item 5), which owns the parked runs. The function resolver is typed
+ * off the engine's collaborators holder, and `FlowEvaluation` calls
+ * {@link resolveFunction} (#38905 item 6). Each function takes the `Pick` of
+ * the members its own body reads, and the class passes exactly those. Methods
+ * go as late-bound closures, so a spy or test double set on the instance is
+ * still the one called. A field the class assigns only at its declaration or
+ * in its constructor goes by value, so the value passed is the field,
+ * including where an async body reads it after an `await`. Two fields go
+ * through a getter, because a method reassigns each: `functionResolver`
+ * (`setFunctionResolver`) and `flowActivationStore`
+ * (`setFlowActivationStore`). Each read in the body reads its owner's current
  * value, as it did through `this`.
  */
 export interface FlowDefinitionsHost {
-    readonly functionResolver: AutomationEngine['functionResolver'];
+    readonly functionResolver: EngineCollaborators['functionResolver'];
     readonly connectorProviders: ExtensionsModule['connectorProviders'];
     readonly logger: AutomationEngine['logger'];
     readonly canonicalizeFlow: AutomationEngine['canonicalizeFlow'];

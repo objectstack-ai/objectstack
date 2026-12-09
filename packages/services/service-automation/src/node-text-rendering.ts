@@ -16,6 +16,11 @@
  * (./engine-extensions.ts), and the body of
  * `warnIfNodeTypeVocabularyNeverSealed`, which writes that module's
  * once-per-engine flag, moved into it.
+ *
+ * [#38905 item 6] `renderFlowTerminalMessage`, `renderFlowTextSlot` and
+ * `translatedFlowTemplate` are called by `FlowEvaluation`
+ * (./engine-evaluation.ts); `setNodeError` and `renderRefusalMessage` are
+ * still called by the engine.
  */
 
 import type { AutomationContext } from '@objectstack/spec/contracts';
@@ -35,27 +40,30 @@ import { flowRefusalMessageKey, flowTerminalMessageKey, type FlowTerminalMessage
 // and has no cycle.
 import {
     negotiatedServiceLocale,
-    type AutomationEngine,
     type FlowTextSlotTranslation,
     type RefusalI18nService,
 } from './engine.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those. Methods go as late-bound closures, so a spy or test
- * double set on the instance is still the one called. A field the class assigns
- * only at its declaration or in its constructor goes by value, so the value
- * passed is the field. One field goes through a getter, because a method
- * reassigns it: `i18nServiceSource` (`setI18nServiceSource`). Each read in the
- * body reads the engine's current value, as it did through `this`.
+ * The members the moved bodies read, each typed off its owner, so a renamed or
+ * respelled member is a compile error: the text renderers off `FlowEvaluation`
+ * and the logger and the `i18n` reader off the engine's collaborators holder
+ * (#38905 item 6). Each function takes the `Pick` of the members its own body
+ * reads, and its caller passes exactly those. Methods go as late-bound
+ * closures, so a spy or test double set on the instance is still the one
+ * called. A field its owner assigns only at its declaration or in its
+ * constructor goes by value, so the value passed is the field. One field goes
+ * through a getter, because a method reassigns it: `i18nServiceSource`
+ * (`FlowEvaluation#setI18nServiceSource`). Each read in the body reads the
+ * holder's current value, as it did through `this`.
  */
 export interface NodeTextRenderingHost {
-    readonly logger: AutomationEngine['logger'];
-    readonly renderFlowTextSlot: AutomationEngine['renderFlowTextSlot'];
-    readonly translatedFlowTemplate: AutomationEngine['translatedFlowTemplate'];
-    readonly i18nServiceSource: AutomationEngine['i18nServiceSource'];
+    readonly logger: EngineCollaborators['logger'];
+    readonly renderFlowTextSlot: FlowEvaluation['renderFlowTextSlot'];
+    readonly translatedFlowTemplate: FlowEvaluation['translatedFlowTemplate'];
+    readonly i18nServiceSource: EngineCollaborators['i18nServiceSource'];
 }
 
 /** The body of `ExtensionsModule#unknownNodeTypes`, moved unedited; that method's docblock is its contract. */
@@ -97,7 +105,7 @@ export function renderRefusalMessage(
     );
 }
 
-/** The body of {@link AutomationEngine.renderFlowTerminalMessage}; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.renderFlowTerminalMessage}; that method's docblock is its contract. */
 export function renderFlowTerminalMessage(
     this: Pick<NodeTextRenderingHost, 'renderFlowTextSlot' | 'logger'>,
     flowName: string,
@@ -169,7 +177,7 @@ export function renderFlowTextSlot(
     return authored;
 }
 
-/** The body of {@link AutomationEngine.translatedFlowTemplate}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.translatedFlowTemplate}, moved unedited; that method's docblock is its contract. */
 export function translatedFlowTemplate(
     this: Pick<NodeTextRenderingHost, 'i18nServiceSource' | 'logger'>,
     slot: FlowTextSlotTranslation,
