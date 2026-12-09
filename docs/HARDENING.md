@@ -13,6 +13,7 @@ adapter layer for a production deployment.
 | -------------------------------------- | --------------------- | ------------------------------ |
 | Security response headers (CSP/XCTO/…) | **On**                | `@objectstack/runtime`         |
 | HSTS                                   | Off (opt-in)          | `securityHeaders.hsts: true`   |
+| Authenticated answers private to caller | **On**               | `@objectstack/plugin-hono-server`, `@objectstack/hono` |
 | Inbound rate limit (token bucket)      | Off (opt-in)          | `server.security.rateLimit`    |
 | CSRF                                   | Adapter-layer concern | `hono/secure-headers` / `hono/csrf` |
 | Auth (better-auth)                     | On                    | `@objectstack/plugin-auth`     |
@@ -56,6 +57,22 @@ kernel.use(createDispatcherPlugin({
 Pass `securityHeaders: false` to disable entirely (only sensible when
 an upstream reverse proxy is already setting them — verify with
 `curl -I`).
+
+## Authenticated answers are private to the caller
+
+An answer under `/api` to a request that carries a credential (`Cookie`,
+`Authorization`, `X-Api-Key`) is private to that caller. Both HTTP doors
+(`HonoServerPlugin` and `createHonoApp`) send it with:
+
+```
+Cache-Control: private, no-store
+Vary:          Cookie, Authorization   (merged with the answer's own Vary values)
+```
+
+Error answers to such a request (`401`, `403`, `404`, …) carry the same
+policy. A route that sets its own private policy (`private, …` or
+`no-store`) keeps it; a route that declares its answer `public` is left
+as it is. Anonymous answers and paths outside `/api` are unchanged.
 
 ## Rate limiting
 
