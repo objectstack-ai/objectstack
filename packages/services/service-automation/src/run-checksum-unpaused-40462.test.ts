@@ -14,16 +14,20 @@
  * Pinned on each terminal exit of the initial leg — completed, failed,
  * refused — through both reads (the in-memory entry and the durable row,
  * read again by a second engine over the same store), and on the exit that
- * fails before the first node through the in-memory entry (that run's row
- * does not land; see its case), beside the paused-then-resumed control
+ * fails before the first node: through the in-memory entry over the dev/test
+ * store, and through the durable row over the production store
+ * (`ObjectStoreSuspendedRunStore`), beside the paused-then-resumed control
  * that was already right.
  */
 
 import { describe, it, expect } from 'vitest';
+import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 
 import { AutomationEngine } from './engine.js';
-import { InMemorySuspendedRunStore } from './suspended-run-store.js';
+import type { SuspendedRunStore } from './engine.js';
+import { InMemorySuspendedRunStore, ObjectStoreSuspendedRunStore } from './suspended-run-store.js';
+import type { SuspendedRunStoreEngine } from './suspended-run-store.js';
 
 /** `resumeAuthority: 'any'` is required of a pausing fixture since #5561. */
 const HOLD_DESCRIPTOR = defineActionDescriptor({
@@ -37,7 +41,53 @@ function quietLogger(): never {
     return logger as never;
 }
 
-function engineOver(store: InMemorySuspendedRunStore): AutomationEngine {
+/**
+ * Minimal in-memory ObjectQL-like engine standing in for the
+ * `sys_automation_run` table, so the production store
+ * ({@link ObjectStoreSuspendedRunStore}) runs here without a driver: the same
+ * double `suspended-run-store.test.ts` drives it with, copied rather than
+ * shared (as `stranded-run-object-store.test.ts` does). `update` and `delete`
+ * route through the real engine's dispatch predicates
+ * (`check:engine-double-contract`).
+ */
+function createFakeEngine(): SuspendedRunStoreEngine & { rows: Map<string, any> } {
+    const rows = new Map<string, any>();
+    const matches = (row: any, where: any) =>
+        !where || Object.entries(where).every(([k, v]) => {
+            if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
+            if (v !== null && typeof v === 'object') throw new Error(`fake driver: unsupported field operator on ${k}`);
+            return row[k] === v;
+        });
+    return {
+        rows,
+        async find(_object, options) {
+            const out = [...rows.values()].filter(r => matches(r, options?.where));
+            return typeof options?.limit === 'number' ? out.slice(0, options.limit) : out;
+        },
+        async insert(_object, data) {
+            rows.set(String(data.id), { ...data });
+            return data;
+        },
+        async update(_object, data, options) {
+            assertEngineUpdateDispatch(data, options as any);
+            const id = options?.where?.id ?? data.id;
+            rows.set(String(id), { ...(rows.get(String(id)) ?? { id }), ...data });
+            return rows.get(String(id));
+        },
+        async delete(_object, options) {
+            const dispatch = assertEngineDeleteDispatch(options as any);
+            if (dispatch.kind === 'multi') {
+                const doomed = [...rows.values()].filter(r => matches(r, options?.where));
+                for (const r of doomed) rows.delete(String(r.id));
+                return doomed.length;
+            }
+            rows.delete(String(dispatch.id));
+            return true;
+        },
+    };
+}
+
+function engineOver(store: SuspendedRunStore): AutomationEngine {
     const engine = new AutomationEngine(quietLogger(), store);
     engine.registerNodeExecutor({
         type: 'hold',
@@ -164,14 +214,36 @@ describe('#40462 — a run that never pauses records the body it ran', () => {
         const run = await newestRun(engine, 'ring');
         expect(run.status).toBe('failed');
 
-        // The in-memory read only. The durable row of this run does not land
-        // at all: the row carries the caller's trigger record, which holds
-        // itself, and the store cannot serialise it (a separate defect, not
-        // this card's; it is not pinned here either way).
+        // The in-memory read only. Over THIS store, the dev/test
+        // `InMemorySuspendedRunStore`, the durable row does not land: that
+        // store JSON-clones the whole record, trigger record included, and a
+        // record that holds itself cannot be cloned. The production store
+        // writes no trigger record, so its row lands; the next case pins it.
         await settle();
         expect(await engine.getRunFlowChecksum(run.id)).toBe(armed);
         // The stamp rode a copy: the caller's object is not written.
         expect(Object.keys(callerContext)).toEqual(['record']);
+    });
+
+    it('over the production store, a run that fails before its first node lands a terminal row carrying the body checksum', async () => {
+        const table = createFakeEngine();
+        const store = new ObjectStoreSuspendedRunStore(table, quietLogger());
+        const engine = engineOver(store);
+        engine.registerFlow('ring', oneNodeFlow('ring') as never);
+        const armed = engine.getFlowBodyChecksum(await engine.getFlow('ring'));
+        const ring: Record<string, unknown> = { id: 'r1' };
+        ring.self = ring;
+
+        const result = await engine.execute('ring', { record: ring } as never);
+        expect(result, JSON.stringify({ ...result, summary: undefined })).toMatchObject({ success: false, status: 'failed' });
+        const run = await newestRun(engine, 'ring');
+        await settle();
+
+        const row = table.rows.get(`run_${run.id}`);
+        expect(row, 'the terminal row landed').toBeDefined();
+        expect(row.status).toBe('failed');
+        expect(row.flow_checksum).toBe(armed);
+        expect((await store.loadTerminal(run.id))?.flowChecksum).toBe(armed);
     });
 
     it('the caller\'s context is left without the run\'s stamp', async () => {
