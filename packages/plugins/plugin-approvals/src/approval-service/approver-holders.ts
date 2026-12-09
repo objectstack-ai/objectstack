@@ -537,8 +537,8 @@ export class ApproverHolders {
    *     ruling gives it no counterpart on this path.
    *
    * The omission is per-READ, not a missing dependency: `isGrantActive` is
-   * imported in this file and IS applied to `sys_approval_delegation` in
-   * `ApprovalService.lookupActiveDelegation`. ⛔ So do not "fix" this by adding the window
+   * imported by the sibling `approver-resolver.ts` and IS applied to `sys_approval_delegation` in
+   * `ApproverResolver.lookupActiveDelegation`. ⛔ So do not "fix" this by adding the window
    * filter here — that is the option the ruling (commit 04d03c3a0) rejected, on the reasoning above.
    */
   async expandPositionUsers(positionName: string, organizationId?: string | null): Promise<string[]> {
@@ -731,7 +731,7 @@ export class ApproverHolders {
    * Screening the MANAGER only, before OOO delegation, is deliberate too: the
    * delegate arrives from `sys_approval_delegation`, whose rows already carry
    * (and are already filtered by) an `organization_id` in
-   * `ApprovalService.lookupActiveDelegation`. This card is about `sys_user.manager_id`.
+   * `ApproverResolver.lookupActiveDelegation`. This card is about `sys_user.manager_id`.
    */
   async managerIsProvablyOutsideOrg(
     managerId: string,

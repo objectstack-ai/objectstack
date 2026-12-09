@@ -59,7 +59,7 @@ export const MAX_PERSISTED_HISTORY_STEPS = 200;
 export const MAX_STEP_CHILD_RUN_IDS = 200;
 
 /**
- * Cap on the in-memory {@link AutomationEngine.consumedSuspensions} journal —
+ * Cap on the in-memory `SuspensionModule#consumedSuspensions` journal —
  * the hot half of the operator restore path (#13909).
  *
  * Bounded because each entry holds a whole suspension (variables, steps,
@@ -416,7 +416,7 @@ export interface ExecutionLogEntry {
     /**
      * #7639: the run's variable map, written at the two `paused` sites only —
      * the point-in-time snapshot the run suspended holding, and the SAME object
-     * handed to {@link AutomationEngine.persistSuspendedRun}.
+     * handed to `SuspensionModule#persistSuspendedRun`.
      *
      * Not new vocabulary. `ExecutionLogSchema` has declared
      * `variables` ("Final state of flow variables") since the schema was

@@ -18,6 +18,18 @@ const FormattedRichTextEditor = recoverableLazy(() =>
   import('./rich-text-editor/RichTextEditor.js').then((m) => ({ default: m.RichTextEditor })),
 );
 
+/**
+ * The `markdown` field's visual / source editor (objectstack#40474), LAZY in
+ * the same chunk: the Markdown codec and the table extension load with it.
+ */
+const FormattedMarkdownEditor = recoverableLazy(() =>
+  import('./rich-text-editor/MarkdownEditor.js').then((m) => ({ default: m.MarkdownEditor })),
+);
+
+/** The field types edited in a formatted editor, and the editor each one gets. */
+const FORMATTED_EDITORS = { richtext: FormattedRichTextEditor, markdown: FormattedMarkdownEditor } as const;
+type FormattedType = keyof typeof FORMATTED_EDITORS;
+
 /** Holds the editor's place while its chunk loads: the same box, no tags. */
 function FormattedEditorLoading({ fullHeight }: { fullHeight?: boolean }) {
   return (
@@ -186,11 +198,12 @@ function RichTextEditorSurface({
    */
   editorAria?: FullscreenEditorAria;
   /**
-   * Draw the formatted editor (`richtext`) instead of the source textarea.
-   * The textarea is still built: it is what the editor falls back to for a
-   * value it cannot keep, so both modes carry the same wiring.
+   * Draw the formatted editor for this type (`richtext`, or `markdown`'s
+   * visual / source editor) instead of the source textarea. The textarea is
+   * still built: it is what the editor falls back to for a value it cannot
+   * keep (and `markdown`'s source mode), so both carry the same wiring.
    */
-  formatted?: boolean;
+  formatted?: FormattedType;
   /** The field's label: the formatted editor's accessible name. */
   label?: string;
 }) {
@@ -248,12 +261,13 @@ function RichTextEditorSurface({
           {...editorAria}
         />
   );
+  const FormattedEditor = formatted ? FORMATTED_EDITORS[formatted] : null;
   return (
     <div className={cn(fullHeight && 'flex flex-col h-full')}>
       <div className={cn('relative', fullHeight && 'flex-1 min-h-0')}>
-        {formatted ? (
+        {FormattedEditor ? (
           <Suspense fallback={<FormattedEditorLoading fullHeight={fullHeight} />}>
-            <FormattedRichTextEditor
+            <FormattedEditor
               value={value || ''}
               onChange={onChange}
               placeholder={placeholder}
@@ -321,11 +335,13 @@ function resolveRichTextFieldType(field: unknown): string {
 /**
  * Rich text field: `markdown`, `html` and `richtext`.
  *
- * `markdown` and `html` are edited as their source in a textarea. `richtext`
- * is edited as formatted text in the lazily loaded TipTap editor
- * (`./rich-text-editor/`, objectstack#40012), which falls back to the same
- * textarea for a stored value it cannot keep. {@link RichTextSourceField} is
- * the source editor for all three, for the list grid's cell panel.
+ * `html` is edited as its source in a textarea. `richtext` is edited as
+ * formatted text in the lazily loaded TipTap editor (`./rich-text-editor/`,
+ * objectstack#40012), which falls back to the same textarea for a stored
+ * value it cannot keep. `markdown` gets a visual / source editor on the same
+ * core (objectstack#40474): visual by default, the textarea on a switch, the
+ * stored value always Markdown. {@link RichTextSourceField} is the source
+ * editor for all three, for the list grid's cell panel.
  *
  * Reached by forms as `field:markdown`, `field:html` and `field:richtext`.
  *
@@ -515,9 +531,12 @@ function RichTextFieldBody({
   // Same single read as `TextAreaField`: the field metadata is the only
   // carrier, and this widget is the second consumer the flag always had.
   const showFullscreenButton = Boolean(richField?.mobile_fullscreen);
-  // `richtext` is edited as formatted text (objectstack#40012); `markdown`
-  // and `html` keep the source editor, whose syntax is the point of them.
-  const formatted = formattedEditor && resolveRichTextFieldType(field) === 'richtext';
+  // `richtext` is edited as formatted text (objectstack#40012) and `markdown`
+  // visually with its source a switch away (objectstack#40474); `html` keeps
+  // the source editor, whose syntax is the point of it.
+  const fieldType = resolveRichTextFieldType(field);
+  const formatted: FormattedType | undefined =
+    formattedEditor && (fieldType === 'richtext' || fieldType === 'markdown') ? fieldType : undefined;
 
   // The host plumbing, filtered by the declared whitelist (objectui#3291) so
   // renderer-only props and authored field-config keys cannot become DOM

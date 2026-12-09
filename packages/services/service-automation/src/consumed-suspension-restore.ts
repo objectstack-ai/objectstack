@@ -13,6 +13,10 @@
  * ConsumedSuspensionRestoreHost} literal holding exactly the members the body
  * reads. An async method's stub is no longer `async`: it returns the promise
  * the moved function makes.
+ *
+ * [#38905 item 5] Every body here reads the suspension state, so
+ * `SuspensionModule` (./engine-suspension.ts), which owns it, is the one that
+ * calls them; the engine keeps one-line delegations for the two public ones.
  */
 
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
@@ -38,38 +42,42 @@ import {
     type SuspensionRestoreResult,
 } from './engine.js';
 import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those. Methods go as late-bound closures, so a spy or test
- * double set on the instance is still the one called. A field the class assigns
- * only at its declaration or in its constructor goes by value, so the value
- * passed is the field, including where an async body reads it after an `await`.
- * `store` goes through a getter, because `setSuspendedRunStore` reassigns it:
- * each read in the body reads the engine's current value, as it did through
- * `this`.
+ * The members the moved bodies read. Each is typed off the class that owns it,
+ * by an indexed access, so a renamed or respelled member is a compile error: a
+ * suspension member (the journal, the guards, the store and the suspension
+ * bodies) off `SuspensionModule` (#38905 item 5), the run log writer off
+ * `RunModule` (#38905 item 4), and `getRun` and `logger` off
+ * `AutomationEngine`. Each function takes the `Pick` of the members its own
+ * body reads, and its caller passes exactly those. Methods go as late-bound
+ * closures, so a spy or test double set on the instance is still the one
+ * called. A field its owner assigns only at its declaration or in its
+ * constructor goes by value, so the value passed is the field, including where
+ * an async body reads it after an `await`. `store` goes through a getter,
+ * because `SuspensionModule#setSuspendedRunStore` reassigns it: each read in
+ * the body reads the module's current value, as it did through `this`.
  */
 export interface ConsumedSuspensionRestoreHost {
-    readonly consumedSuspensions: AutomationEngine['consumedSuspensions'];
-    readonly rowSupersedesJournal: AutomationEngine['rowSupersedesJournal'];
-    readonly resolveRestoreChain: AutomationEngine['resolveRestoreChain'];
-    readonly restoreOneConsumedSuspension: AutomationEngine['restoreOneConsumedSuspension'];
-    readonly peekConsumedSuspension: AutomationEngine['peekConsumedSuspension'];
-    readonly loadSuspendedRunStrict: AutomationEngine['loadSuspendedRunStrict'];
-    readonly store: AutomationEngine['store'];
-    readonly resolveConsumedSuspensionWitnesses: AutomationEngine['resolveConsumedSuspensionWitnesses'];
+    readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
+    readonly rowSupersedesJournal: SuspensionModule['rowSupersedesJournal'];
+    readonly resolveRestoreChain: SuspensionModule['resolveRestoreChain'];
+    readonly restoreOneConsumedSuspension: SuspensionModule['restoreOneConsumedSuspension'];
+    readonly peekConsumedSuspension: SuspensionModule['peekConsumedSuspension'];
+    readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'];
+    readonly store: SuspensionModule['store'];
+    readonly resolveConsumedSuspensionWitnesses: SuspensionModule['resolveConsumedSuspensionWitnesses'];
     readonly logger: AutomationEngine['logger'];
-    readonly restoring: AutomationEngine['restoring'];
-    readonly refuseRestore: AutomationEngine['refuseRestore'];
-    readonly resuming: AutomationEngine['resuming'];
+    readonly restoring: SuspensionModule['restoring'];
+    readonly refuseRestore: SuspensionModule['refuseRestore'];
+    readonly resuming: SuspensionModule['resuming'];
     readonly getRun: AutomationEngine['getRun'];
-    readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
+    readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'];
     readonly recordLog: RunModule['recordLog'];
 }
 
-/** The body of {@link AutomationEngine.rowSupersedesJournal}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#rowSupersedesJournal`, moved unedited; that method's docblock is its contract. */
 export function rowSupersedesJournal(
     hot: ConsumedSuspension,
     rowPause: { nodeId?: string; correlation?: string },
@@ -81,7 +89,7 @@ export function rowSupersedesJournal(
     return hot.persisted === 'landed';
 }
 
-/** The body of {@link AutomationEngine.resolveConsumedSuspensionWitnesses}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#resolveConsumedSuspensionWitnesses`, moved unedited; that method's docblock is its contract. */
 export function resolveConsumedSuspensionWitnesses(
     this: Pick<ConsumedSuspensionRestoreHost, 'consumedSuspensions' | 'rowSupersedesJournal'>,
     runId: string,
@@ -175,7 +183,7 @@ export async function restoreConsumedSuspension(
     return { ...own, chain };
 }
 
-/** The body of {@link AutomationEngine.resolveRestoreChain}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#resolveRestoreChain`, moved unedited; that method's docblock is its contract. */
 export async function resolveRestoreChain(this: Pick<ConsumedSuspensionRestoreHost, 'peekConsumedSuspension'>, runId: string): Promise<{ below: string[]; above: string[] }> {
     const below: string[] = [];
     const above: string[] = [];
@@ -205,7 +213,7 @@ export async function resolveRestoreChain(this: Pick<ConsumedSuspensionRestoreHo
     return { below, above };
 }
 
-/** The body of {@link AutomationEngine.peekConsumedSuspension}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#peekConsumedSuspension`, moved unedited; that method's docblock is its contract. */
 export async function peekConsumedSuspension(this: Pick<ConsumedSuspensionRestoreHost, 'loadSuspendedRunStrict' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'logger'>, runId: string, chainOf?: string): Promise<ConsumedSuspension | undefined> {
     try {
         if (await this.loadSuspendedRunStrict(runId)) return undefined;
@@ -255,7 +263,7 @@ export async function inspectConsumedSuspension(this: Pick<ConsumedSuspensionRes
     return { repairable: false, runId, reason: 'NO_CONSUMED_SUSPENSION' };
 }
 
-/** The body of {@link AutomationEngine.journalConsumedSuspension}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#journalConsumedSuspension`, moved unedited; that method's docblock is its contract. */
 export function journalConsumedSuspension(
     this: Pick<ConsumedSuspensionRestoreHost, 'store' | 'consumedSuspensions'>,
     run: SuspendedRun,
@@ -283,7 +291,7 @@ export function journalConsumedSuspension(
     return consumed;
 }
 
-/** The body of {@link AutomationEngine.restoreOneConsumedSuspension}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#restoreOneConsumedSuspension`, moved unedited; that method's docblock is its contract. */
 export async function restoreOneConsumedSuspension(
     this: Pick<ConsumedSuspensionRestoreHost, 'restoring' | 'refuseRestore' | 'resuming' | 'loadSuspendedRunStrict' | 'logger' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'consumedSuspensions' | 'getRun' | 'persistSuspendedRun' | 'recordLog'>,
     runId: string,

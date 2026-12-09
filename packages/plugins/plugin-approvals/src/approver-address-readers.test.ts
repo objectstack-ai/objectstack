@@ -262,7 +262,7 @@ const TYPE_VALUE_TEMPLATES: Readonly<Record<string, { role: TemplateRole; why: s
     why: 'the empty-lookup fallback; `type` is canonicalApproverType(a.type), so the deprecated `role` type writes '
       + '`org_membership_level:<v>` (ADR-0090 D3)',
   },
-  'approval-service.ts · resolveExpressionApprovers · `${resolveAs}:${key}`': {
+  'approval-service/approver-resolver.ts · resolveExpressionApprovers · `${resolveAs}:${key}`': {
     role: 'slot-writer',
     why: 'an expression approver\'s empty expansion; `resolveAs` is one of department / position / team here — any '
       + 'other value threw VALIDATION_FAILED above',

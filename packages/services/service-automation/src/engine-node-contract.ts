@@ -79,7 +79,7 @@ export interface NodeExecutor {
      * `flow-wait` one-shot still `active` in `sys_job` a day after its run had
      * completed, pointed at a run that no longer existed.
      *
-     * Called by {@link AutomationEngine.forgetSuspendedRun}, the single choke
+     * Called by `SuspensionModule#forgetSuspendedRun`, the single choke
      * point every consumption goes through, so an executor that implements this
      * disarms on **all** of them and never needs to know which one fired. It
      * runs after the suspension is gone from the cache and the durable store:

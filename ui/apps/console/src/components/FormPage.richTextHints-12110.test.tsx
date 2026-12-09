@@ -24,8 +24,8 @@
  *   the page.
  * - `AUTHORED_GUIDANCE_STAYS` — the control the ruling names ("the field's own
  *   help text and placeholder stay where authored guidance lives"): the
- *   authored `placeholder` reaches the editor and the authored help text
- *   renders under the row. A change that took the guidance channel away along
+ *   authored `placeholder` reaches the editor, in the markdown editor's visual
+ *   and source modes both, and the authored help text renders under the row. A change that took the guidance channel away along
  *   with the chrome fails here, not in the leg above.
  *
  * Both legs first wait for every rich-text editor to be on screen by its label
@@ -40,7 +40,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createI18n } from '@object-ui/i18n';
 import { FormPage } from './FormPage';
@@ -162,8 +162,9 @@ function renderSurface(surface: Surface) {
  * as a hint line found or missed.
  */
 async function liveEditors(): Promise<HTMLElement[]> {
-  // `markdown` / `html` edit as a source textarea; `richtext` in the
-  // formatted editor, whose control is an editable element (objectstack#40012).
+  // `html` edits as a source textarea; `richtext` (objectstack#40012) and
+  // `markdown`'s visual mode (objectstack#40474) in the formatted editor,
+  // whose control is an editable element.
   const editor = (label: string) =>
     screen.getAllByLabelText(label).find((el) => el.tagName === 'TEXTAREA' || el.getAttribute('contenteditable') === 'true');
   await waitFor(() => {
@@ -178,6 +179,25 @@ async function liveEditors(): Promise<HTMLElement[]> {
   return EDITOR_LABELS.map((label) => editor(label)!);
 }
 
+/**
+ * Where the authored placeholder lives on an editor control. A textarea
+ * carries the native `placeholder`. The formatted editor's editable element
+ * has no such attribute: it carries the text as `aria-placeholder` and draws
+ * it, `aria-hidden`, inside its own frame while the document is empty
+ * (`FormattedEditor`). Both halves are read, so a placeholder only announced
+ * or only drawn fails.
+ */
+function expectPlaceholder(control: HTMLElement, text: string) {
+  if (control.tagName === 'TEXTAREA') {
+    expect(control).toHaveAttribute('placeholder', text);
+    return;
+  }
+  expect(control).toHaveAttribute('aria-placeholder', text);
+  const frame = control.closest('[data-testid="richtext-editor"]');
+  expect(frame, 'the formatted editor frame around the editable element').not.toBeNull();
+  expect(Array.from(frame!.querySelectorAll('[aria-hidden="true"]')).map((el) => el.textContent)).toContain(text);
+}
+
 beforeEach(() => {
   // The console mounts the `en` catalogue above both routes; the hint lines
   // were catalogue strings, so the page is read through the same catalogue.
@@ -188,6 +208,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // The markdown editor remembers the mode per browser; a switch in one test
+  // must not open the next one in source mode.
+  localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -207,7 +230,17 @@ describe.each<Surface>(['public', 'internal'])('objectui#12110 — rich-text edi
     renderSurface(surface);
     const [details] = await liveEditors();
 
-    expect(details).toHaveAttribute('placeholder', PLACEHOLDER);
+    // A `markdown` row opens in the visual editor; its source mode is the
+    // other half of the same field and carries the same placeholder.
+    expect(details.getAttribute('contenteditable'), 'the markdown row opens in the visual editor').toBe('true');
+    expectPlaceholder(details, PLACEHOLDER);
+    fireEvent.click(screen.getByTestId('markdown-mode-source'));
+    const source = await waitFor(() => {
+      const textarea = screen.getAllByLabelText('Details').find((el) => el.tagName === 'TEXTAREA');
+      expect(textarea).toBeDefined();
+      return textarea!;
+    });
+    expectPlaceholder(source, PLACEHOLDER);
     expect(screen.getByText(HELP_TEXT)).toBeInTheDocument();
   });
 });

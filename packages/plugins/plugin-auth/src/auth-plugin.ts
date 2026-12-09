@@ -181,6 +181,7 @@ import { cloudManagedRefusal } from './cloud-managed.js';
 import { identitySourceUnreadable, judgeSsoOnlyLocalPassword, readUserSource, ssoOnlyPasswordRefusal } from './sso-only-local-password.js';
 import { isPendingSsoSource, pendingSsoPasswordRefusal } from './pending-sso-marker.js';
 import { registerCopyInvitationLinkAction } from './invitation-link-action.js';
+import { registerInvitationDeliveryStateMirror } from './invitation-delivery-outcome.js';
 import { ACCEPT_INVITATION_ONE_STEP_PATH } from './invitation-mailbox-proof.js';
 import {
   ALLOWED_IP_RANGES_ENV,
@@ -1332,6 +1333,22 @@ export class AuthPlugin implements Plugin {
         registerCopyInvitationLinkAction(ql, {
           engine: ql,
           consoleUrl: (path) => authManager.getConsoleUrl(path),
+        });
+      }
+    } catch {
+      // No `objectql` service (mock mode): nothing to register on.
+    }
+
+    // An invitation shows what became of its mail: the invitation mail's
+    // `sys_email` row, as the delivery moves it (inline or by the queue worker),
+    // is mirrored onto `sys_invitation.delivery_status` / `delivery_error`
+    // (`invitation-delivery-outcome.ts`). Same engine, same place, as above.
+    try {
+      const ql = ctx.getService<IObjectQLEngine>('objectql');
+      if (ql && typeof ql.registerHook === 'function') {
+        registerInvitationDeliveryStateMirror(ql as never, {
+          packageId: 'com.objectstack.plugin-auth.invitation-delivery-state',
+          logger: ctx.logger as never,
         });
       }
     } catch {

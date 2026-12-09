@@ -113,6 +113,7 @@ import { PasswordField } from '../widgets/PasswordField';
 import { RichTextField } from '../widgets/RichTextField';
 // Module scope: `richtext`'s formatted editor sits behind `import()` (objectstack#40012).
 import '../widgets/rich-text-editor/RichTextEditor.js';
+import '../widgets/rich-text-editor/MarkdownEditor.js';
 import { LookupField } from '../widgets/LookupField';
 import { FileField } from '../widgets/FileField';
 import { ImageField } from '../widgets/ImageField';

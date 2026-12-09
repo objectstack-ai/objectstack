@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#16129] The MID-PARK WINDOW in {@link AutomationEngine.persistSuspendedRun}:
+ * [#16129] The MID-PARK WINDOW in `SuspensionModule#persistSuspendedRun`:
  * a concurrent per-id read can evict a LIVE map entry while the durable save is
  * still in flight.
  *
@@ -25,7 +25,7 @@
  *      on failure: `cacheOnlySuspensions.add(runId)`
  *
  * Between 1 and the resolution of 2 the entry is in the map and is NOT yet in
- * {@link AutomationEngine.cacheOnlySuspensions}. A concurrent
+ * `SuspensionModule#cacheOnlySuspensions`. A concurrent
  * `loadSuspendedRunStrict` for that same id therefore reads a store that
  * truthfully answers "no row" (the save has not landed), finds no cache-only
  * qualifier, and takes the eviction path #16031 added — deleting an entry for a
@@ -46,7 +46,7 @@
  *
  * ## The two bounds this pin exists to keep standing
  *
- *  - {@link AutomationEngine.loadSuspendedRunStrict} is STORE-FIRST while a
+ *  - `SuspensionModule#loadSuspendedRunStrict` is STORE-FIRST while a
  *    store is attached, so once the save lands the run is resumable from the
  *    store. The evicted entry was a cache, not the authority.
  *  - {@link AutomationEngine.listSuspendedRuns} merely OMITS the run.
