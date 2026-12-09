@@ -7,7 +7,7 @@ import { toolForm } from '@objectstack/spec/ai';
 // (celAuthoring.ts); pay that load during collection, not inside a case's
 // clock (check-test-source-alias).
 import '@objectstack/lint';
-import { SchemaForm } from './SchemaForm';
+import { SchemaForm, type FormFieldSpec, type FormViewSpec } from './SchemaForm';
 import { t } from './i18n';
 
 afterEach(cleanup);
@@ -31,7 +31,7 @@ afterEach(cleanup);
 
 const effectRow = toolForm.sections!.flatMap((s) => s.fields ?? []).find(
   (f) => typeof f === 'object' && f.field === 'effect',
-) as { field: string; visibleWhen?: unknown };
+) as FormFieldSpec;
 
 const schema = {
   type: 'object',
@@ -39,7 +39,7 @@ const schema = {
     effect: { type: 'string', enum: ['read', 'write'], title: 'Effect' },
   },
 };
-const form = { type: 'simple' as const, sections: [{ label: 'Binding', fields: [effectRow] }] };
+const form: FormViewSpec = { type: 'simple', sections: [{ label: 'Binding', fields: [effectRow] }] };
 const effectLabel = () => screen.queryByText('Effect', { selector: 'label' });
 
 describe('tool form effect row (objectstack#40564)', () => {
