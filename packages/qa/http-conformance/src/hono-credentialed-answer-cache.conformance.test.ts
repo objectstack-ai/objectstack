@@ -107,7 +107,7 @@ async function boot(opts: { hosted: boolean; moved?: MovedBases }): Promise<Door
     if (!opts.hosted) {
         // The `objectstack serve` composition: the REST data routes and the
         // dispatcher mount on the kernel's own server.
-        await kernel.use(createRestApiPlugin(opts.moved ? { api: { basePath: opts.moved.rest } } as never : {}));
+        await kernel.use(createRestApiPlugin(opts.moved ? { api: { api: { basePath: opts.moved.rest } } } as never : {}));
         await kernel.use(createDispatcherPlugin({ prefix: api }));
     }
     await kernel.bootstrap();
@@ -261,12 +261,15 @@ describe('authenticated answers are private to the caller — self-hosted with t
         expectPrivateToCaller(res, 'moved base GET by id', true);
     });
 
-    it('the session read under the moved auth base: private, no-store', async () => {
+    it('the session read under the moved auth base keeps its own no-store, and Vary names the credential', async () => {
         const res = await door.send(`${MOVED.auth}/get-session`, {
             headers: { origin: ORIGIN, cookie: door.cookie, 'accept-encoding': 'gzip' },
         });
         expect(res.status, await res.clone().text()).toBe(200);
-        expectPrivateToCaller(res, 'moved auth base get-session', true);
+        // The auth service sets `no-store` itself, which is kept; the credential
+        // `Vary` is the lane's, so it says the moved auth base is covered.
+        expect(res.headers.get('cache-control')).toBe('no-store');
+        expect(varyOf(res)).toEqual(expect.arrayContaining(['cookie', 'authorization', 'origin']));
     });
 
     it('an anonymous answer under the moved base keeps its headers', async () => {
