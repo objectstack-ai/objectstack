@@ -13,18 +13,20 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T05:23:28Z",
-  "updated_at": "2026-12-09T13:23:31Z",
+  "updated_at": "2026-12-09T19:41:59Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40328",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed. Ruling-ref: the maintainer, 2026-12-08, verbatim 「同意」, in the triage seat's session `session_01Q4EjjMnyLqJdzuktEmRPXH`, to the three choices of an at-tier analysis of the sweep-card operating model: **1B, 2B, 3A** (below). It amends the sweep mechanism of #35765 (2026-11-20 「同意」), keeps the 2026-12-05 fold ruling 「同意，14 个专题都开，内部卡并清扫卡」, and keeps every sweep card at p2. ⛔ Not a claim.\n\n## 维护者速读\n- 是什么：扫尾卡的新做法，你 12 月 8 日已同意。每个区一张常驻扫尾卡，攒够 5 行或最老一行超过 7 天就出一个 PR，每个最多 10 行；只收不碰受管文件、不改公开接口、不用你拍板的改动；挂满 4 周没做的行默认关掉。\n- 为什么：调到 p2 后扫尾 PR 才开始出，但每个 PR 平均只做到约 4 行，三分之一以上的行到动手时才发现不适合；每周换卡那一步也丢过行。\n- 要你做什么：这张卡改的是受管的规则文件，PR 出来后照常由你批。\n\n## The ruling (1B · 2B · 3A)\n1. **Cadence — B.** One standing sweep card per area, no weekly rollover. The lane ships a sweep PR when ≥5 rows are ready **or** the oldest open row is older than 7 days; at most 10 rows per PR; one open sweep PR per card at a time.\n2. **Rows that never ship — B.** A row unshipped 4 weeks after it was folded is closed as not planned by default. Triage re-judges before closing; a row with a customer-visible effect becomes its own p2 card instead. Rows barred from `not_planned` by `triage-duties.md` (eval-affecting) keep that bar: the wording needs that exemption.\n3. **When source cards close — A.** Keep closing the source card as `duplicate` at fold time. Add the whole-row rule: every row a seat examines ends the round **shipped**, **returned** (the source card is reopened with the reason) or **closed**, never half-done.\n\n## Also settled in the same analysis (no ruling needed)\n- Sweep PRs are clean-only: no governed file, no contract face, no narrowing, nothing needing a ruling, so they land on the lane's own L1.\n- Intake is stricter and uses the same test the seat applies at claim. Never fold: ADR or rule text (it goes to the ADR revisions card), dependency upgrades, rows blocked behind another PR, multi-item follow-up bundles, p1, wrong data, security, daily-path breakage, size M+, topic children, claimed cards.\n- A row goes to the sweep card of the repo where the fix lands. cloud#5586 is the cloud repo's card; hotcrm has none yet.\n- Bookkeeping: triage appends rows and never rewrites the existing body; the landing seat ticks its rows on the card in the same round as the merge.\n- Re-measure throughput two weeks after this lands, before tuning the 5-row, 7-day and 4-week numbers.\n\n## What to change\n- `.claude/skills/pm-dispatch/references/filing-gate.md` (sweep intake, ~:47), `triage-duties.md` (fold and rollover, ~:75-76; the age-out with its eval exemption), `execution-duties.md` (cadence, clean-only, whole-row rule, ticking).\n- Resolve the conflict: `dispatch-runbook.md:18` says member cards keep their labels and only stop being candidates, while `filing-gate.md:47` and `triage-duties.md:75` say fold and close. Per ruling 3A, fold and close wins; align the runbook.\n- Rename the open sweep cards from \"week of …\" to standing titles when this lands.\n\n## Measured basis (triage's analysis, 2026-12-08)\n- While the first-generation cards were p3 (#35765–#35768), no sweep PR shipped in 15 days. After the p2 regrade, 8 sweep PRs merged in about 31 h, carrying 30 rows (about 3.75 per PR). Roughly 35–40% of examined rows were turned away at claim.\n- Inflow is about 40–45 rows a week. Median row age is 9.8 days, and the oldest is 30.\n- Sweep PRs are under 2% of the 623 PRs merged 12-01..12-07, so merge-queue capacity is not the constraint.\n- The one rollover lost rows (#35765–#35768 closed as \"never received a row\" with rows in comments). Triage recovers them on the current cards in the same stroke as this filing."

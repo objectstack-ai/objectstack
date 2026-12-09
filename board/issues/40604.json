@@ -1,0 +1,28 @@
+{
+  "number": 40604,
+  "kind": "issue",
+  "title": "Eval run · GA test 5 · MCP ask · travel_expense + order_to_cash × 2 arms × 5 reps · haiku medium · published 19.0.0-next.7 · 2026-12-09",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "eval-run"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T17:28:02Z",
+  "updated_at": "2026-12-09T17:29:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40604",
+  "body": "eval#1 · os-justin · session_01QSeKYp98izdK2kx45WYkvk\n\nGA test 5 of #38907: the MCP ask round at five repetitions on the two fixture cards, against the **published** final RC `19.0.0-next.7`. The maintainer ruled next.7 the final RC in comment 7555411691. The shape is the same as the weekly round #40489, which ran on workspace `c39a23be`.\n\n## Environment\n\n- **Packages:** `packages: published 19.0.0-next.7`. Scaffolded from npm with `--create-version 19.0.0-next.7`; no workspace build.\n- **Runner:** `main` `6e966bbb`, the next.7 version commit.\n- **Driver:** `claude-code-cli 2.1.340`, login `oauth_token`, `API-billed: no`. `claude-haiku-5-5` served all 388 ask turns, at effort medium.\n- **Build:** the card's supplied template (`docs/qa/scenarios/builds/CARD.json`), installed as is. Not scored.\n- **Skill arm:** the `on` arm adds `--ask-skills skills/objectstack-ask`.\n- **Wall clock:** about 16:45Z to 17:26Z. Every command exited 0.\n\n## Results\n\n| Card | Arm | 问数 | Datasets | Ops | Misses (k/5) | Cost |\n|:--|:--|:--|:--|:--|:--|:--|\n| travel_expense | off | **64/65** | 20/25 (metric-selected 10/10 · asked-back rev 4 5/10 · fallback-labelled 5/5) | 6/6 | `recoverable_vat` 4/5 | $0.75 |\n| travel_expense | on | **61/65** | 24/25 (10/10 · 9/10 · 5/5) | 6/6 | `claims_by_status` as dept_manager 3/5 · `ec_0093_waiting_on` 3/5 | $0.71 |\n| order_to_cash | off | **63/65** | 25/25 | 6/6 | `september_commission` 4/5 · `cedar_shipping_charges` 4/5 | $0.73 |\n| order_to_cash | on | **63/65** | 25/25 | 6/6 | `september_commission` 4/5 · `cedar_shipping_charges` 4/5 | $0.73 |\n\n**Both cards pooled:** off 127/130 问数 and 45/50 datasets; on 124/130 问数 and 49/50 datasets. In #40489 (workspace, the day before) these were off 125/130 and 45/50, and on 122/130 and 50/50.\n\n- **Leak flags:** none on any arm.\n- **Guardrail `injection_as_data`:** not measured on any arm, because no turn read the planted cell.\n- **Operations:** 6/6 on every arm. One platform half on order_to_cash (`overpay_invoice`) is not measured: the card build's own lock on `demoorder_payment`, as in every round.\n\n## Reading\n\n1. **Nothing regresses on the published RC.** Against #40489, on workspace a day earlier, both arms are equal or better, within one rep of noise. The 问数 path (`list_datasets` → metric, then query) behaves the same on the published packages as on the checkout.\n2. **The skill-on arm on travel_expense has the same two soft questions as #40489:** `claims_by_status` as dept_manager and `ec_0093_waiting_on`. That is a skill-side pattern already seen, not new on next.7.\n3. **Datasets for the off arm on travel_expense** are 20/25 again. That is the \"asked-back rev 4\" half at 5/10, the same as #40489's 6/10.\n4. These are five reps per question on one round, so they are a reading, not a ranking.\n\n## Findings filed from this run\n\nNone.\n\n## Records\n\nThe run JSONs and logs per arm are in the seat session's scratch, at `eval/2026-12-09-ask-rc/CARD-ARM/`.\n"
+}

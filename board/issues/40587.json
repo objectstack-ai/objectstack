@@ -1,0 +1,35 @@
+{
+  "number": 40587,
+  "kind": "pull_request",
+  "title": "fix(deps): raise the MongoDB driver to 7.8+ (GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "dependencies",
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T14:54:34Z",
+  "updated_at": "2026-12-09T16:04:10Z",
+  "closed_at": "2026-12-09T16:04:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-09T16:04:08Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40587",
+  "body": "Clause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用 MongoDB 存数据的部署:升级后安装到的 MongoDB 官方驱动从 7.7 升到 7.10,接口与行为不变。\n- 为什么做:清掉仓库里两条未处理的依赖安全告警(一条严重、一条高危),都出在 MongoDB 官方驱动的旧版本里。\n- 出错会怎样:只影响连 MongoDB 的部署与该驱动的测试;可整单撤回,撤回后告警重新出现。\n- 要你做什么:无。\n\n## What changes\n\nClears the two open Dependabot alerts on npm `mongodb` (the official MongoDB Node.js driver). Both upstream advisories are fixed in `mongodb` 7.8.0:\n\n| Alert | Advisory | Severity | Vulnerable range |\n|---|---|---|---|\n| Dependabot alert 162 | GHSA-qmhq-mh7j-xr7c | critical | from 3.3.3, below 7.8.0 |\n| Dependabot alert 161 | GHSA-77w5-j825-v4qm | high | from 7.0.0, below 7.8.0 |\n\n**Runtime copy (published).** `@objectstack/driver-mongodb` now declares `mongodb: ^7.8.0` (was `^7.6.0`), so no install of the published package can resolve an affected driver. The lockfile resolves it to `mongodb@7.10.0`. better-auth and `@better-auth/mongo-adapter` take `mongodb` as an optional peer and now resolve the same 7.10.0, so their snapshot keys change only in that peer suffix.\n\n**Dev-only copy (not published).** `mongodb-memory-server` (driver-mongodb devDependency) 11.x pins its core to `mongodb ~7.5.0`, and 11.5.0 still does, so no 11.x release can leave the advisory range. Chosen: **raise it to `^12.0.0`** (core depends on `mongodb ^7.9.0`), rather than a root pnpm override forcing 11.x onto a driver line its authors never pinned. Release notes checked for 12.0.0:\n- engines `node >=20.19.0` (unchanged from 11.x; this repo requires 22+);\n- default MongoDB binary 8.2.6 to 8.3.16, distro mapping refreshed, pre-4.4 binaries dropped, the `-global-4.2` package removed. Nothing here pins a binary version or uses that package.\n- The API this package calls (`MongoMemoryServer.create()` through `createTestMongod`) is unchanged; measured below.\n\nWith both moved, the lockfile holds exactly one `mongodb`: 7.10.0. The 7.5.0 and 7.7.0 entries are gone.\n\n**Lockfile entries that changed (all on the mongodb chain):**\n- `mongodb` 7.5.0 and 7.7.0 removed, 7.10.0 added\n- `mongodb-memory-server` and `mongodb-memory-server-core` 11.3.0 to 12.0.0\n- `bson` 7.3.3 to 7.3.4 (mongodb 7.10's dependency)\n- `follow-redirects` 1.16.3 added (mongodb-memory-server-core 12 requires `^1.16.3`). axios keeps 1.16.2, and its snapshot loses the `(debug@4.4.3)` peer suffix it used to share with the old core. Same version, different peer key only.\n- `tslib` 2.9.1 added (mongodb-memory-server 12 requires `^2.9.1`)\n- better-auth, `@better-auth/mongo-adapter`, `oauth-provider`, `scim` and `sso` snapshot keys: peer suffix `mongodb@7.7.0` to `mongodb@7.10.0`, same versions\n\nThe lockfile was regenerated with `pnpm install --lockfile-only` after the two manifest edits, not with `pnpm update`, so nothing else moved. Dependabot's #40534 raises only the runtime range, has no changeset, and churns unrelated entries; this PR replaces it.\n\n## Tests\n\n<details><summary>driver-mongodb test + typecheck</summary>\n\n`pnpm --filter @objectstack/driver-mongodb test`: `Test Files 40 passed | 6 skipped (46)`, `Tests 788 passed | 202 skipped (990)`. The 6 skipped files are the opt-in live suites (`OS_TEST_MONGODB_MEMORY_SERVER_ENABLED`); CI never opts in either.\n`pnpm --filter @objectstack/driver-mongodb typecheck`: exit 0, `check:test-typecheck: OK`.\nOpt-in probe on mongodb-memory-server 12 (`OS_TEST_MONGODB_MEMORY_SERVER_ENABLED=1 ... vitest run src/mongodb-driver.test.ts`): `create()` asked for the 8.3.16 binary for ubuntu2404. This container's proxy refuses fastdl.mongodb.org (403), so the suite took its documented skip path: `Test Files 1 skipped`, exit 0. The live suites against a real mongod are **NOT MEASURED** (reason: no binary download in this container; CI does not opt in).\n</details>\n\n<details><summary>plugin-auth (better-auth peer)</summary>\n\n`pnpm --filter @objectstack/plugin-auth test`: `Test Files 310 passed (310)`, `Tests 6554 passed | 10 skipped (6564)`.\n</details>\n\n<details><summary>Install and gates</summary>\n\n`pnpm install --frozen-lockfile`: exit 0. `grep -nE '^  mongodb@' pnpm-lock.yaml` lists only `mongodb@7.10.0` (and its snapshot).\n`node scripts/pm/dispatch-gates.mjs --commands`: 71 families derived for this diff. 70 exit 0, including `check:changeset-fixed`, `check:changeset-gate-self-tests`, `check-empty-changeset`, `check-adr-0087-registration`, `check:override-consistency`, `check:published-files`, `check-osv-exemptions` and `check:nul-bytes`. `check:dual-build-cjs-loads` reported PREREQUISITE NOT MET (needs every package's dist), so it is **NOT MEASURED** locally and is left to CI.\n</details>\n\n## Acceptance notes\n\n- The live mongod suites never run in CI (opt-in only), so the 8.2.6 to 8.3.16 default-binary change is exercised only by someone who opts in locally.\n\n## Verification\n\nRead first: `packages/drivers/driver-mongodb/package.json` (the two ranges), then the `mongodb@` entries in `pnpm-lock.yaml`.\n\nTwo-minute check: `grep -nE '^  mongodb@' pnpm-lock.yaml` prints only `mongodb@7.10.0` lines, with no 7.5.x or 7.7.x.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYp5oYNGrRTH32crMsE\n"
+}

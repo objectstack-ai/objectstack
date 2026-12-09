@@ -1,0 +1,33 @@
+{
+  "number": 40600,
+  "kind": "issue",
+  "title": "Studio tool form: show the `effect` row only on a flow binding (visibleWhen), plus four stale comments left by PR #40582",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-09T17:09:48Z",
+  "updated_at": "2026-12-09T20:02:45Z",
+  "closed_at": "2026-12-09T19:59:48Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40600",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfzdcuceMW619uMaVT\n\n**Carried in full by PR #40582** (head `9b18caec08`, at the seat's request after the queue guard dequeued it): S1 (`visibleWhen` on the `effect` row, pinned by `SchemaForm.toolEffectRow-40564.test.tsx`) and nits n2 to n4 are in that PR; n1 is moot (`.changeset/40469-tool-record-binding.md` was consumed by Version Packages and its text is already in `packages/spec/CHANGELOG.md`). Nothing is left for this card once #40582 merges; the backup branch `claude/issue-40600-effect-row-flow-only` can be deleted then.\n\n\nFollow-up of PR #40582 (Fixes #40564), named in the seat's contract review 7559405862 (VERDICT: PASS) as S1 \"may land as a follow-up card named on the PR\", with its nits n1 to n4.\n\n## S1 (should-fix): the `effect` row is offered on every binding\n\n`packages/spec/src/ai/tool.metadata-form.ts` offers the `effect` row unconditionally, and `ui/packages/app-shell/src/views/metadata-admin/default-schemas.ts` puts `effect` in the New AI Tool `createFields`. Under an action binding (the create form's default) every value the control offers is refused at parse; under a flow binding nothing marks the row as needed until the save is refused. The form file's own header states the rule this breaks (\"A form input for a rejected key would author parse errors\"). The sibling idiom is `packages/spec/src/data/field.metadata-form.ts`: a row with `visibleWhen` on the key that decides it, here the binding's type being `flow`.\n\nOwed:\n- [ ] the `effect` row shows only when `binding.type` is `flow` (edit form and create form);\n- [ ] switching the binding from flow to action clears a set `effect` (the review did not read whether the renderer clears a hidden row's value; the fix covers that case, with a test);\n- [ ] screenshots of both forms under an action binding (row hidden) and a flow binding (row shown), 1280 and 390, light.\n\n## Nits (text only)\n\n- n1: `.changeset/40469-tool-record-binding.md` (unreleased) still says `effect` and `requiresConfirmation` \"are not part of the tool record yet\"; it will publish in the same release notes as #40582 and contradict it.\n- n2: `packages/runtime/src/action-dispatch.ts`, the comment on the tool-record door's arm still reads \"(the action's own flag, then G-b)\"; the record's own flag is now a third step.\n- n3: the `tool-record-binding-required` entry's `reason` still says the tool-record door \"ships after this change\", and `ToolSchema`'s describe still ends \"nothing resolves a binding yet\". The door has landed; what is missing is a host that calls it.\n- n4: `packages/lint/src/validate-ai-tool-records.ts` header still says the policy keys are refused at parse (may ride with the M2 lint card the seat names or files, see the review's ③).\n\nLands after #40582 merges. Area: ai. Not graded by the filer (triage grades it).\n"
+}

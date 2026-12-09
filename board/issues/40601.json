@@ -1,0 +1,30 @@
+{
+  "number": 40601,
+  "kind": "issue",
+  "title": "Reserve namespace `sys`, manifest scope `system` and the `com.objectstack.` id prefix for platform packages at install and publish",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-09T17:19:54Z",
+  "updated_at": "2026-12-09T18:15:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40601",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFiling gate: ① out-of-scope finding of the contract review of objectstack-ai/cloud PR #5626 (card cloud#5594, record on that PR, S5). The cloud seat files it and releases it to the framework lane queue. ⛔ Not a claim.\n\n## What happens\n- cloud#5594 scopes an ask turn's action tools to the active app. A platform package's actions stay in scope everywhere, per ruling 3 of objectstack#38951. Cloud recognises a platform package by namespace `sys`, manifest scope `system`, or an id under `com.objectstack.`.\n- The PR's reading of the current pin is that nothing reserves those three markers. A tenant or marketplace package can declare `namespace: 'sys'` or `scope: 'system'`, or take a `com.objectstack.` id, at install or publish.\n- Such a package's actions would then be offered in every app's ask turn. Every call still passes the action door with the caller's permissions, so today this is a relevance leak, not an authority leak. But the framework already trusts `namespace: 'sys'` elsewhere (permission-set holders), and that raises the stakes.\n\n## Expected\n- Install, publish and marketplace submission refuse a non-platform package that declares namespace `sys`, scope `system` or a `com.objectstack.` id prefix, with a named error.\n- Any already-installed package carrying one of these is reported, for example by an at-rest diagnostic.\n- Tests for each marker.\n\n## Acceptance\n- A tenant package with any of the three markers is refused at install and publish. Platform packages still load."
+}

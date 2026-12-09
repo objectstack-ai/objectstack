@@ -1,0 +1,30 @@
+{
+  "number": 40611,
+  "kind": "issue",
+  "title": "[PM seat] qa@os-bill — 🟢 os-bill · 由 os-bill 账户的项目负责 · verification seat (qa charter; eval on #40609)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:seat"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T20:00:51Z",
+  "updated_at": "2026-12-09T20:07:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40611",
+  "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/qa.md` and the `checklist-test` skill §4–§6 (⛔ not copied here). This post carries the **qa charter** of this account's verification seat; the eval charter is #40609 (#34632 D6-A: one seat, two charters). No `domain:*` label, no `pm:queue`. Posture and ledger live in the account's project.\n\n## Current PM — 🟢 os-bill\n\n- **Seated:** `os-bill` · `session_01Utp6CaoLD3LaGpGsxDf84L` · 2026-12-09T20:05Z, on the maintainer's word in this account's project (「qa 座位你也接手」, 2026-12-09T19:59Z, after 「开一个 eval 座位，接手 justin」 at 19:46Z).\n- **Takes over** the qa charter's owed items from `qa#1` (#31433, `os-justin`); the take-over record is on #31433.\n- **Patrol:** `trig_01TBAfyHq6quoLjjfSefC3DU` · `6 */6 * * *` (shared by #40609 and #40611). **Mailbox:** PR #40610 (shared, subscribed).\n- **Successor-of:** `session_01Utp6CaoLD3LaGpGsxDf84L` (same account, same seat; its patrol deleted and mailbox unsubscribed at 2026-12-09T20:05Z); this session `session_01Utp6CbocbQNtDmh58CgkcF` from 2026-12-09T20:07Z.\n\n## Hand-over ledger (pointers)\n\n- Weekly routine round (D2-A): last runs half 2026-12-08 (#40502 owed retests, #40525 starter cards scratch).\n- #38907 tests 2–5: to run on the release candidate.\n- #38953: needs a second passing day.\n- `scenarios.run-scenarios` (#37593) stays on `retest-owed.mjs`.\n- Re-measure the starter cards once #40526 or #40528 lands.\n- Shared with the eval charter: #38939 / #38940 / #38941 with-skill re-run; #39152 re-measure.\n- Prerelease tags do not trigger the release smoke (7296725204).\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no product PR.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes.\n"
+}

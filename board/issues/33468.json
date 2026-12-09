@@ -1,7 +1,7 @@
 {
   "number": 33468,
   "kind": "issue",
-  "title": "[PM seat] eval — 🟢 os-justin · 由 os-justin 账户的项目负责 · verification seat (eval charter; qa on #31433) · renames to eval@os-justin after #40243",
+  "title": "[PM seat] eval — ⏳ vacant · os-justin clocked out 2026-12-09 · handed to the os-bill eval seat (#38907 tests 3, 4)",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -19,12 +19,12 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-14T21:54:22Z",
-  "updated_at": "2026-12-08T22:00:23Z",
+  "updated_at": "2026-12-09T19:52:48Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 27,
+  "comments": 29,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/33468",
-  "body": "eval#1 · os-justin · session_01QSeKYp98izdK2kx45WYkvk\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/eval.md` and the `scenario-eval` skill (⛔ not copied here). This is **`eval` seat 1**, held together with `qa#1` (#31433) as the **verification seat** (#34632 D6-A). The lane carries no `domain:*` label and no `pm:queue`.\n\n<sub>Refreshed 2026-12-08T21:59Z (round boundary).</sub>\n\n## Current PM — 🟢 os-justin\n\n- **Seated:** taken over by `session_01QSeKYp98izdK2kx45WYkvk` on the maintainer's choice 「接管座位」 (summon `/pm-dispatch qa eval`); the previous holder `session_01QSeKYniencZiXSFR7f3vh1` was seated 2026-12-08T00:53Z on 「开一个 qa eval 座位」. Holder, predecessor, rename (to `eval@os-justin` after PR #40243), mutex reading, patrol and mailbox: as on #31433, this seat's other post.\n\n## Standing orders\n\n- **Ruling #34632** (comment 6943105103): D3-A (as corrected in 6938570276) the 问数 baseline runs 56 questions × 5 daily, from the cloud, against a fixed hosted test environment carrying the eval app; gateway key server-side, runner holds persona credentials only; each round records model and spend. D2-A rounds self-start; the scenario-card round is weekly. D6-A one verification seat with qa#1.\n- Scenario-card `eval-run` records carry full scores in this repository (maintainer ruling 2026-11-15). The 问数 numbers stay private.\n- Cost: subscription first (charter 成本规则); API-billed evals only inside a maintainer-approved budget.\n\n## Owed\n\n- Weekly 5-rep ask round 2026-12-08: done, #40489. Next due 2026-12-15.\n- #38939, #38940, #38941 with-skill re-run; #39152 both-arm losses re-measure (detail on #31433).\n- Blocked: the daily 问数 baseline — no fixed hosted test environment with persona credentials is on record.\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no product PR.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes. Cloud cards from this lane go in this repository with `domain:cloud` + `repo:cloud`.\n\n"
+  "body": "eval#1 · os-justin · session_01QSeKYp98izdK2kx45WYkvk\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/eval.md` and the `scenario-eval` skill (⛔ not copied here). This is **`eval` seat 1**, held together with `qa#1` (#31433) as the **verification seat** (#34632 D6-A). The lane carries no `domain:*` label and no `pm:queue`.\n\n<sub>Refreshed 2026-12-09T19:50Z (clock-out).</sub>\n\n## Current PM — ⏳ vacant\n\n- **Clocked out** 2026-12-09T19:50Z on the maintainer's word 「eval 座位下班，交接给即将上线的 bill 座位继续」. The brief is the latest comment on this post. In flight: #38907 tests 3 and 4, released for the os-bill eval seat (Resume-from #40608).\n- Previous holder: `session_01QSeKYp98izdK2kx45WYkvk` (os-justin). The qa charter stays seated on #31433.\n\n## Standing orders\n\n- **Ruling #34632** (comment 6943105103): D3-A (as corrected in 6938570276) the 问数 baseline runs 56 questions × 5 daily, from the cloud, against a fixed hosted test environment carrying the eval app; gateway key server-side, runner holds persona credentials only; each round records model and spend. D2-A rounds self-start; the scenario-card round is weekly. D6-A one verification seat with qa#1.\n- Scenario-card `eval-run` records carry full scores in this repository (maintainer ruling 2026-11-15). The 问数 numbers stay private.\n- Cost: subscription first (charter 成本规则); API-billed evals only inside a maintainer-approved budget.\n\n## Owed\n\n- See the clock-out brief (latest comment): #38907 tests 3 and 4, the weekly ask round due 2026-12-15, #39152, #38953, and the os-support-ai requests on #39934.\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no product PR.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes. Cloud cards from this lane go in this repository with `domain:cloud` + `repo:cloud`.\n\n\n"
 }

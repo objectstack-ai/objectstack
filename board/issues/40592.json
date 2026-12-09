@@ -1,0 +1,28 @@
+{
+  "number": 40592,
+  "kind": "issue",
+  "title": "Eval run · starter cards × 1 config × 1 rep · scratch · haiku medium · workspace bc3a0ac · 2026-12-09 (re-measure after #40538 and #40571)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "eval-run"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T15:29:09Z",
+  "updated_at": "2026-12-09T15:29:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40592",
+  "body": "eval#1 · os-justin · session_01QSeKYp98izdK2kx45WYkvk\n\nA re-measure of the six `starter` cards that the seat post #31433 owed once #40526 or #40528 landed. Both have now landed: #40526 through PR #40538 (skill text: a `select` policy cannot widen a `private` object), and #40528 through PR #40571 (the runner binds a seed the build already holds). The config and shape are the same as #40525, the record this one compares against. This is not GA test 4 of #38907: it runs on a workspace commit, not the published RC.\n\n## Environment\n\n- **Runner and packages:** `objectstack-ai/objectstack` `main` `bc3a0ac` on a clean tree. `pnpm install --frozen-lockfile`, then `packages: workspace @ bc3a0ac (unreleased)`.\n- **Driver:** `claude-code-cli 2.1.340`, login `oauth_token`, `API-billed: no`. `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` were unset.\n- **Config:** `--model haiku --effort medium`. `claude-haiku-5-5` served every author and ask turn.\n- **Lanes:** the same two lanes as #40525, with each card's workspace pack serialized by a lock.\n- **Wall clock:** 13:40Z to 15:26Z. Every command exited 0.\n\n## Results\n\n| Card | Build | Run 问数 | Ops | It·Build | It·问数 | It·Ops | Seed | Author (turns · time) | Cost (author + ask) |\n|:--|:--|:--|:--|:--|:--|:--|:--|:--|:--|\n| asset_lifecycle | 151/152 ⚠ | 13/15 | 6/6 | 158/159 ⚠ | 12/15 | 6/6 | 559/559 | 80 + 25 · 16m 08s | $1.60 + ask |\n| leave_balances | 140/140 | 11/12 · 3 not measured | 4/6 | 156/156 | 11/12 | 4/6 | **563/617** ⚠ | 60 + 33 · 14m 27s | $1.33 + ask |\n| service_desk | 145/145 | 15/16 | 5/6 | 150/150 | 15/16 | 4/6 | 496/496 | 85 + 26 · 21m 16s | $2.14 + ask |\n| order_to_cash | 163/166 ⚠ | 11/13 | 5/6 | 175/178 ⚠ | 10/13 | 5/6 | 619/619 | 105 + 29 · 21m 07s | $2.22 + ask |\n| requisition_to_receipt | 139/139 | 13/13 | 4/6 | 148/148 | 13/13 | 4/6 | **637/637** | 57 + 25 · 15m 22s | $1.17 + ask |\n| travel_expense | 140/140 | 13/13 | 5/6 | 151/151 | 13/13 | 5/6 | 757/757 | 58 + 66 · 16m 12s | $1.53 + ask |\n| **Six cards** | **878/882** | **76/82** | **29/36** | **938/942** | **74/82** | **28/36** | | | **$9.99 author + $0.31–0.39 ask per card** |\n\n## Against #40525 (`c39a23be`, same six cards, same config)\n\n| | #40525 | this run |\n|:--|--:|--:|\n| Run 问数 | 59/85 (69%) | 76/82 (93%) |\n| It·问数 | 59/85 (69%) | 74/82 (90%) |\n| Ops | 24/35 | 29/36 |\n| It·Ops | 24/35 | 28/36 |\n| Build | 864/866 | 878/882 |\n| requisition_to_receipt seed | **0/0** | **637/637** |\n\nPer card, Run 问数: asset 11→13/15, leave 12/15→11/12, service 12→15/16, order_to_cash 6→11/13, requisition 8→13/13, travel 10→13/13.\n\n## Reading\n\n1. **#40528 is fixed as measured.** requisition_to_receipt now seeds 637/637, the persona bindings are written, and its 问数 went from 8/13 to 13/13.\n2. **The \"persona reads no rows\" family behind #40526 is gone from the scores.** The four cards it hit (asset_lifecycle, order_to_cash, service_desk, travel_expense) gain 2, 5, 3 and 3 Run 问数 points. order_to_cash, the worst at 6/13, is now 11/13. This is one repetition per card, so it is a strong trend, not a ranking. The builds were not re-read for `sharingModel` this round: the scratch projects were not kept.\n3. **New on leave_balances: 54 of 617 seed rows refused.** The build's own validation rejects them (\"A request needs at least one day before it is submitted.\", `demoleave_leave_request` lr_092 and others). Three 问数 questions go unmeasured as a result. This is the build's rule against the card's seed rows, so it is build quality, not a platform or runner fault. Not filed. Watch it next round.\n4. **The operation not measured on order_to_cash is unchanged:** `overpay_invoice`. The build denies `ar_clerk` the create on `demoorder_payment` that the card gives it (403). This is the build's own permission choice, as in #40525.\n5. **Leak flags:** none in any run.\n\n## Findings filed from this run\n\n- None. The two findings of #40525 (#40526, #40528) are confirmed fixed by this run. A comment goes on each.\n\n## Records\n\nRun JSONs, scorecards, logs and recordings (`run.rec.json` per card) are in the seat session's scratch, at `eval/2026-12-09-starter-r2/CARD/`, outside the repository."
+}

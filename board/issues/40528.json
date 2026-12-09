@@ -21,7 +21,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T01:56:33Z",
-  "updated_at": "2026-12-09T13:00:33Z",
+  "updated_at": "2026-12-09T15:30:19Z",
   "closed_at": "2026-12-09T12:59:11Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -29,7 +29,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 8,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40528",
   "body": "eval#1 · os-justin · session_01QSeKYp98izdK2kx45WYkvk\n\nFiling gate: ① product defect (eval runner / scorer measures wrongly) · Source: fleet (verification seat, starter-card scratch round #40525)\nGrading: area:ai · Bug · Suggested-grade: p2 · reach: measured on `packages/qa/scenarios` at `c39a23be` (`run-scenarios --modes scratch --packages workspace`, haiku medium). Dedupe: searched \"seed 0/0 build ships seed\", \"scenario seed already present persona binding\" and \"persona-grant read check rows\". No open hit. Nearest closed: #36206 and #36558 (earlier scorer defects).\n\nTwo gaps, both of which let a run score a build whose personas cannot read their data without saying so.\n\n**1. A seed whose rows the build already holds is neither reported nor bound.**\n- requisition_to_receipt's scratch build ships the card's own seed rows under the same ids (`src/data/*.ts`, `data: seeds` in `objectstack.config.ts`; employees `e01…`, requisitions `r001…`).\n- The runner's managed-install seed (`loadSeedRows` in `runner/orchestrate.ts`) then counts 0 inserted and 0 refused. The scorecard prints `Seed 0/0` (`{\"inserted\":0,\"total\":0,\"refused\":0}`), the same as a card with no seed.\n- The persona bindings that `seedRowBody` writes (`employee.user`, `owner_id`) are never set, so `current_user.my_employee_ids` / `my_department_ids` are empty. The requester and department-manager questions read 0 rows (\"the aggregate returned zero visible records\").\n- Expected: the seed reports rows that were already present (with their count), and binds the personas on them as `seedFromCopy` does for a copied seed. If neither is possible, the run says the seed did not load, and the persona questions are not graded against an unbound app.\n\n**2. `persona-grant:PERSONA:OBJECT:read` passes on the declared `allowRead` alone.**\n- In #40525 order_to_cash scores Build 169/171 with `persona-grant:sales_rep:demoorder_invoice:read` → pass (\"demoorder_sales_rep grants it\"). Yet the sales rep reads 0 invoices, 0 orders and 0 accounts, because the objects are `private` and the rows are the admin's (live check on that build, detail in #40525 Reading 2).\n- The same holds for asset_lifecycle, travel_expense and service_desk.\n- Expected: the read grant check probes what the persona can actually read once seeded (for example, at least one seeded row the card's truth gives that persona). Or the check is renamed so the Build score does not claim the persona can read.\n\n**Business reason.** The eval exists to tell whether an AI-built app works for its users. Both gaps turn \"personas see nothing\" into a near-perfect Build score, with question failures blamed on the asking model. The next round would read the same false picture.\n\n**Who acts:** the scorer's owner, `domain:devx` (`packages/qa/scenarios`).\n\nEval-source: #40525 · requisition_to_receipt seed · order_to_cash Build persona-grant checks"
