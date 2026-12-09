@@ -451,7 +451,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
    * does not resolve a count that made the refusal a LIE about its own effect:
    * the conditional delete had been performed against the shared row and its
    * verdict discarded, so a replica that ACTUALLY LOST (0 rows affected) was
-   * told `'unsupported'`, which {@link AutomationEngine.claimAdvance} reads as
+   * told `'unsupported'`, which `SuspensionModule#claimAdvance` reads as
    * `unguarded`, and it resumed. That is the doubled side effect #14333 exists
    * to prevent, occurring on the one composition that declares itself unable
    * to prevent it. (The extra round-trip `forgetSuspendedRun` then issues is
@@ -485,7 +485,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
    * winner and a loser both see the row gone, so no follow-up read can tell
    * them apart. That is not "no guarantee was offered"; it is UNKNOWN, which
    * this store says the way every other unknown is said here: it THROWS.
-   * {@link AutomationEngine.claimAdvance} already catches exactly that and
+   * `SuspensionModule#claimAdvance` already catches exactly that and
    * answers `STORE_UNAVAILABLE`, whose text is already written for this fact
    * ("a failure can arrive after a committed delete"), and the resume is
    * REFUSED rather than continued. ⇒ A replica that lost is never told it is
@@ -1215,7 +1215,7 @@ function readActiveMs(row: any): { activeMs?: number } {
  * and covers the WHOLE run — the steps before the pause and the failed
  * attempt's after it. Only the JOURNAL copy is as of the pause: the engine
  * slices `run.steps` back to the step count at the pause when it journals a
- * strand (`AutomationEngine.journalConsumedSuspension`), and that trimmed array
+ * strand (`SuspensionModule#journalConsumedSuspension`), and that trimmed array
  * never reaches this column — `recordTerminal` writes `record.steps`, the
  * compacted log of the whole run, and compaction keeps every FAILURE on purpose
  * while {@link serializeStepsBounded} trims the HEAD when the row is over

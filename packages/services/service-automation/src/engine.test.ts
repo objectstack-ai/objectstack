@@ -4107,3 +4107,95 @@ describe('#38905 item 3b — each engine owns its trigger bindings and connector
         expect(a.providerAppliesCredentialHandle('iso_provider')).toBe(false);
     });
 });
+
+describe('#38905 item 5 — each engine owns its suspensions', () => {
+    /** start → hold (pauses) → end. */
+    const pausingFlow = (name: string) => ({
+        name,
+        label: `Label ${name}`,
+        type: 'autolaunched' as const,
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start' },
+            { id: 'hold', type: 'iso_hold', label: 'Hold' },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'hold' },
+            { id: 'e2', source: 'hold', target: 'end' },
+        ],
+    });
+
+    /** An engine with the pausing node type and the pausing flow, over `store` when given. */
+    function pausingEngine(logger = createTestLogger(), store?: InMemorySuspendedRunStore) {
+        const engine = new AutomationEngine(logger, store);
+        engine.registerNodeExecutor({
+            type: 'iso_hold',
+            descriptor: openPauser('iso_hold'),
+            async execute() { return { success: true, suspend: true, correlation: 'iso' }; },
+        } as unknown as NodeExecutor);
+        engine.registerFlow('iso_pause', pausingFlow('iso_pause'));
+        return engine;
+    }
+
+    /** A store without `claimSuspension`: the advance claim degrades to in-process. */
+    function storeWithoutClaim() {
+        const store = new InMemorySuspendedRunStore();
+        (store as { claimSuspension?: unknown }).claimSuspension = undefined;
+        return store;
+    }
+
+    it('a run parked on one engine is parked on that engine only', async () => {
+        const a = pausingEngine();
+        const b = pausingEngine();
+        const paused = await a.execute('iso_pause');
+        expect(paused.status).toBe('paused');
+        const runId = paused.runId!;
+
+        expect(a.listSuspendedRuns().map((run) => run.runId)).toEqual([runId]);
+        expect(b.listSuspendedRuns()).toEqual([]);
+        expect(await a.hasSuspendedRun(runId)).toBe(true);
+        expect(await b.hasSuspendedRun(runId)).toBe(false);
+        expect((await b.resume(runId)).code).toBe('RUN_NOT_FOUND');
+
+        expect((await a.resume(runId)).success).toBe(true);
+        expect(a.listSuspendedRuns()).toEqual([]);
+    });
+
+    it('the store each engine is constructed with, or later attached, is that engine\'s alone', async () => {
+        const storeA = new InMemorySuspendedRunStore();
+        const storeB = new InMemorySuspendedRunStore();
+        const a = pausingEngine(createTestLogger(), storeA);
+        const b = pausingEngine();
+        b.setSuspendedRunStore(storeB);
+
+        const onA = (await a.execute('iso_pause')).runId!;
+        const onB = (await b.execute('iso_pause')).runId!;
+
+        expect((await storeA.list()).map((run) => run.runId)).toEqual([onA]);
+        expect((await storeB.list()).map((run) => run.runId)).toEqual([onB]);
+        // Read back through each engine's own durable listing, which reads its own store.
+        expect((await a.listSuspendedRunsDurable()).map((run) => run.runId)).toEqual([onA]);
+        expect((await b.listSuspendedRunsDurable()).map((run) => run.runId)).toEqual([onB]);
+    });
+
+    it('each engine says once that its advance claim is in-process only', async () => {
+        const warnsOf = (logger: { warn: ReturnType<typeof vi.fn> }) =>
+            logger.warn.mock.calls.filter((call) => String(call[0]).includes('no cross-replica advance guarantee')).length;
+        const loggerA = { ...createTestLogger(), warn: vi.fn() };
+        const loggerB = { ...createTestLogger(), warn: vi.fn() };
+        const a = pausingEngine(loggerA, storeWithoutClaim());
+        const b = pausingEngine(loggerB, storeWithoutClaim());
+
+        for (let i = 0; i < 2; i++) {
+            const runId = (await a.execute('iso_pause')).runId!;
+            expect((await a.resume(runId)).success).toBe(true);
+        }
+        expect(warnsOf(loggerA), 'said once on the first engine, not once per resume').toBe(1);
+        expect(warnsOf(loggerB), 'nothing said yet on the second engine').toBe(0);
+
+        const runId = (await b.execute('iso_pause')).runId!;
+        expect((await b.resume(runId)).success).toBe(true);
+        expect(warnsOf(loggerB), 'the second engine says it for itself').toBe(1);
+        expect(warnsOf(loggerA)).toBe(1);
+    });
+});
