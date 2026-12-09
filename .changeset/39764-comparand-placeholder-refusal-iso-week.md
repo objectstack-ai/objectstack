@@ -1,5 +1,6 @@
 ---
 '@objectstack/spec': patch
+'@objectstack/objectql': patch
 ---
 
 fix(spec): the number and boolean comparand refusals name the ISO week key among what a `{placeholder}` resolves to
@@ -13,3 +14,5 @@ A `{placeholder}` comparand on a `number` or `boolean` field is still refused `I
 - Boolean door, FROM: `a {placeholder} resolves to an id or a date, never to a boolean.` TO: `a {placeholder} resolves to an id, a date or an ISO week key, never to a boolean.`
 
 Nothing to change in metadata or code: no behaviour moves.
+
+`@objectstack/objectql`: comments only — the number door's docblock and the engine comment at the door's call site now say the same; nothing it publishes changes.
