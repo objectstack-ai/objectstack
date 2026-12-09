@@ -989,7 +989,7 @@
       "traps": ["wrong-persona", "seed-data-thin"],
       "source": [
         "packages/plugins/plugin-approvals/src/sys-approval-delegation.object.ts (#1322 M1 — self-service OOO rule, half-open UTC window, resolution-time enforcement)",
-        "packages/plugins/plugin-approvals/src/approval-service.ts#applyOooDelegation (applyOooDelegation + lookupActiveDelegation — individually-routed only; M4 ooo_substitute audit row + approval.ooo_substituted / approval.ooo_skipped notifications)",
+        "packages/plugins/plugin-approvals/src/approval-service/approver-resolver.ts#applyOooDelegation (applyOooDelegation + lookupActiveDelegation — individually-routed only; M4 ooo_substitute audit row + approval.ooo_substituted / approval.ooo_skipped notifications)",
         "@objectstack/core isGrantActive (ADR-0091 D2 half-open validity predicate)",
         "examples/app-showcase/src/automation/flows/approver-bindings.flow.ts (the {type:'user'|'manager'|'field'} approver specimens the scratch flow is shaped after)",
         "packages/plugins/plugin-approvals/src/lifecycle-hooks.ts#bindDelegationWriteGuard (bindDelegationWriteGuard — self-service-only, no admin exemption since #4839; the reason the old third-party persona shape was unconstructible)",
