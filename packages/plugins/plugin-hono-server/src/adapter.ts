@@ -57,7 +57,7 @@ import {
 } from './body-limit';
 import { compressResponse } from './response-compression';
 import { installApiNoindex } from './api-noindex';
-import { installCredentialedAnswerCache } from './credentialed-answer-cache';
+import { installCredentialedAnswerCache, type ApiNamespaceReach } from './credentialed-answer-cache';
 // The ADR-0112 wire vocabulary, read as DATA rather than restated: `ErrorCode`
 // is the closed union (`StandardErrorCode` ∪ `ERROR_CODE_LEDGER`) a registered
 // code must be a member of, and `HttpStatusErrorCodeMap` IS the set of statuses
@@ -802,6 +802,8 @@ export class HonoHttpServer implements IHttpServer {
      * {@link setMaxRequestBodyBytes}. Read per request.
      */
     private maxRequestBodyBytes: number = resolveMaxRequestBodyBytes();
+    /** The reach of the credentialed-answer lane, fed by {@link addApiNamespace}. */
+    private readonly credentialedAnswerReach: ApiNamespaceReach;
 
     constructor(
         private port: number = 3000,
@@ -834,11 +836,24 @@ export class HonoHttpServer implements IHttpServer {
         // raw-app mounts, the dispatcher and the not-found sink all pass
         // through it.
         installApiNoindex(this.app);
-        // An `/api/` answer to a credentialed request is private to the caller:
+        // An API answer to a credentialed request is private to the caller:
         // `Cache-Control: private, no-store` and `Vary` on the credential
         // (`./credentialed-answer-cache.ts`). Installed beside the noindex
-        // lane, for the same reach.
-        installCredentialedAnswerCache(this.app);
+        // lane; it covers `/api` and every mount point
+        // {@link addApiNamespace} is told about.
+        this.credentialedAnswerReach = installCredentialedAnswerCache(this.app);
+    }
+
+    /**
+     * Tell the credentialed-answer lane (`./credentialed-answer-cache.ts`)
+     * about an API mount point outside `/api` (a moved REST base, dispatcher
+     * prefix or auth base), so an answer under it to a credentialed request
+     * is private to the caller too. `HonoServerPlugin` calls it with the bases
+     * it is configured with; a host serving a bare `HonoHttpServer` calls it
+     * for the bases it mounts.
+     */
+    addApiNamespace(prefix: string): void {
+        this.credentialedAnswerReach.add(prefix);
     }
 
     /**

@@ -52,6 +52,13 @@ describe('authenticated answers are private to the caller (HonoHttpServer)', () 
             res.header('Cache-Control', 'no-cache');
             res.json({ ok: true });
         });
+        server.get('/api/v1/hmr/events', (_req: any, res: any) => {
+            res.header('Cache-Control', 'no-cache, no-transform');
+            res.json({ events: 'x'.repeat(4096) });
+        });
+        server.get('/api/v1/large', (_req: any, res: any) => {
+            res.json({ events: 'x'.repeat(4096) });
+        });
         server.get('/api/v1/branding/logo', (_req: any, res: any) => {
             res.header('Cache-Control', 'public, max-age=300');
             res.json({ logo: true });
@@ -129,6 +136,25 @@ describe('authenticated answers are private to the caller (HonoHttpServer)', () 
         expect(res.headers.get('cache-control')).toBe('private, no-store');
     });
 
+    it('a replaced policy keeps no-transform, and the answer is sent unencoded', async () => {
+        const res = await fetchPath('/api/v1/hmr/events', { headers: { ...COOKIE, 'accept-encoding': 'gzip' } });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('cache-control')).toBe('private, no-store, no-transform');
+        expect(res.headers.get('content-encoding')).toBeNull();
+        expect(((await res.json()) as { events: string }).events).toHaveLength(4096);
+
+        // Control: the same size without no-transform is encoded by the same door.
+        const encoded = await fetchPath('/api/v1/large', { headers: { ...COOKIE, 'accept-encoding': 'gzip' } });
+        expect(encoded.headers.get('cache-control')).toBe('private, no-store');
+        expect(encoded.headers.get('content-encoding')).toBe('gzip');
+    });
+
+    it('an X-Admin-Session-Token-credentialed read: the same policy, and Vary names that header too', async () => {
+        const res = await fetchPath('/api/v1/data/note/n1', { headers: { 'x-admin-session-token': 'adm_abc' } });
+        expect(res.headers.get('cache-control')).toBe('private, no-store');
+        expect(varyOf(res)).toEqual(expect.arrayContaining(['cookie', 'authorization', 'x-admin-session-token']));
+    });
+
     it('an answer its handler declared public keeps its headers', async () => {
         const res = await fetchPath('/api/v1/branding/logo', { headers: COOKIE });
         expect(res.headers.get('cache-control')).toBe('public, max-age=300');
@@ -157,6 +183,37 @@ describe('authenticated answers are private to the caller (HonoHttpServer)', () 
         expect(res.status).toBe(200);
         expect(res.headers.get('cache-control')).toBeNull();
         expect(varyOf(res)).not.toContain('cookie');
+    });
+});
+
+describe('a moved API base on HonoHttpServer', () => {
+    it('covers the mount points it is told about, and nothing beside them', async () => {
+        const server = new HonoHttpServer(0);
+        server.installNotFoundSeam();
+        server.get('/v2api/v1/data/note/:id', (_req: any, res: any) => res.json({ id: 'n1' }));
+        server.get('/v2apix/data', (_req: any, res: any) => res.json({ id: 'n1' }));
+        server.getRawApp().get('/v2auth/get-session', (c: any) => c.json({ user: { id: 'u1' } }));
+        const fetchPath = (p: string, init?: RequestInit) =>
+            server.getRawApp().fetch(new Request(`${ORIGIN}${p}`, init));
+        const COOKIE = { headers: { cookie: 's=1' } };
+
+        // Before it is told: the moved base is outside the namespace.
+        expect((await fetchPath('/v2api/v1/data/note/n1', COOKIE)).headers.get('cache-control')).toBeNull();
+
+        server.addApiNamespace('/v2api/');
+        server.addApiNamespace('v2auth');
+        server.addApiNamespace('/');
+        const data = await fetchPath('/v2api/v1/data/note/n1', COOKIE);
+        expect(data.headers.get('cache-control')).toBe('private, no-store');
+        expect(varyOf(data)).toEqual(expect.arrayContaining(['cookie', 'authorization']));
+        expect((await fetchPath('/v2auth/get-session', COOKIE)).headers.get('cache-control')).toBe('private, no-store');
+        // The unmatched answer under the moved base too.
+        const missing = await fetchPath('/v2api/v1/nothing-here', COOKIE);
+        expect(missing.status).toBe(404);
+        expect(missing.headers.get('cache-control')).toBe('private, no-store');
+        // A sibling path is not under it, and the root never becomes a namespace.
+        expect((await fetchPath('/v2apix/data', COOKIE)).headers.get('cache-control')).toBeNull();
+        expect((await fetchPath('/elsewhere', COOKIE)).headers.get('cache-control')).toBeNull();
     });
 });
 

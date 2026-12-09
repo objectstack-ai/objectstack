@@ -12,6 +12,7 @@ export {
     CREDENTIAL_REQUEST_HEADERS,
     CREDENTIAL_VARY_HEADERS,
     installCredentialedAnswerCache,
+    type ApiNamespaceReach,
 } from './credentialed-answer-cache';
 export {
     DEFAULT_MAX_REQUEST_BODY_BYTES,
