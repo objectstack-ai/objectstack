@@ -8,6 +8,12 @@ export * from './cors-admission';
 export * from './route-pattern';
 export { installApiNoindex } from './api-noindex';
 export {
+    CREDENTIALED_ANSWER_CACHE_CONTROL,
+    CREDENTIAL_REQUEST_HEADERS,
+    CREDENTIAL_VARY_HEADERS,
+    installCredentialedAnswerCache,
+} from './credentialed-answer-cache';
+export {
     DEFAULT_MAX_REQUEST_BODY_BYTES,
     MAX_REQUEST_BODY_BYTES_ENV,
     RequestBodyTooLarge,

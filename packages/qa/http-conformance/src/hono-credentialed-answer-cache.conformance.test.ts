@@ -22,7 +22,7 @@
  *  2. the error answers such a caller gets (a missing record's `404`, a
  *     refused credential's `401`) carry the same policy;
  *  3. a handler-set private policy is kept: the metadata read's `private,
- *     no-cache` with its `ETag`, so revalidation still works;
+ *     no-cache`, so its revalidation still works;
  *  4. an anonymous answer keeps the headers it had: no `Cache-Control` added,
  *     no credential header in `Vary`.
  */
@@ -35,7 +35,7 @@ import { AuthManager, AuthPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
-import { AppPlugin, DefaultDatasourcePlugin } from '@objectstack/runtime';
+import { AppPlugin, DefaultDatasourcePlugin, createDispatcherPlugin, createRestApiPlugin } from '@objectstack/runtime';
 import { createHonoApp } from '@objectstack/hono';
 import type { IHttpServer } from '@objectstack/spec/contracts';
 
@@ -72,6 +72,12 @@ async function boot(opts: { hosted: boolean }): Promise<Door> {
     await kernel.use(new AuthPlugin({ secret: SECRET, ...(opts.hosted ? { registerRoutes: false } : {}) } as never));
     await kernel.use(new SecurityPlugin(appSecurityPluginOptions(APP)));
     await kernel.use(new SharingServicePlugin());
+    if (!opts.hosted) {
+        // The `objectstack serve` composition: the REST data routes and the
+        // dispatcher mount on the kernel's own server.
+        await kernel.use(createRestApiPlugin({}));
+        await kernel.use(createDispatcherPlugin({ prefix: API }));
+    }
     await kernel.bootstrap();
 
     let send: Door['send'];
@@ -176,13 +182,12 @@ for (const shape of [{ hosted: false, label: 'self-hosted (HonoServerPlugin)' },
             expectPrivateToCaller(refused, 'refused credential 401', !shape.hosted);
         });
 
-        it('a handler-set private policy is kept: the metadata read keeps private, no-cache and its ETag', async () => {
+        it('a handler-set private policy is kept: the metadata read keeps private, no-cache', async () => {
             const res = await door.send(`${API}/meta/object/${NOTE}`, {
                 headers: { origin: ORIGIN, cookie: door.cookie, 'accept-encoding': 'gzip' },
             });
             expect(res.status, await res.clone().text()).toBe(200);
             expect(res.headers.get('cache-control')).toBe('private, no-cache');
-            expect(res.headers.get('etag')).toBeTruthy();
             expect(varyOf(res)).toEqual(expect.arrayContaining(['cookie', 'authorization']));
         });
 

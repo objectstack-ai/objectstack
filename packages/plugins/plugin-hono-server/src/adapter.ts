@@ -57,6 +57,7 @@ import {
 } from './body-limit';
 import { compressResponse } from './response-compression';
 import { installApiNoindex } from './api-noindex';
+import { installCredentialedAnswerCache } from './credentialed-answer-cache';
 // The ADR-0112 wire vocabulary, read as DATA rather than restated: `ErrorCode`
 // is the closed union (`StandardErrorCode` ∪ `ERROR_CODE_LEDGER`) a registered
 // code must be a member of, and `HttpStatusErrorCodeMap` IS the set of statuses
@@ -833,6 +834,11 @@ export class HonoHttpServer implements IHttpServer {
         // raw-app mounts, the dispatcher and the not-found sink all pass
         // through it.
         installApiNoindex(this.app);
+        // An `/api/` answer to a credentialed request is private to the caller:
+        // `Cache-Control: private, no-store` and `Vary` on the credential
+        // (`./credentialed-answer-cache.ts`). Installed beside the noindex
+        // lane, for the same reach.
+        installCredentialedAnswerCache(this.app);
     }
 
     /**
