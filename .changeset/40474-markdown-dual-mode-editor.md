@@ -4,7 +4,7 @@
 
 feat(fields): a markdown field is edited visually, with its source one switch away, and still stores Markdown
 
-Clause-②: yes (widening)
+Clause-②: yes (widening) — new `fields.richText.editor.*` keys in the published @object-ui/i18n zh/en packs (item 13); patch changeset, seat TIER_DEFAULT L2, the seat lands
 Metadata-protocol: none
 
 Who sees it: anyone editing a `markdown` field in a record form, such as a knowledge article's body.
