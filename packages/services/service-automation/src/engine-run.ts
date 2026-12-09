@@ -92,6 +92,7 @@ import type { FlowEvaluation } from './engine-evaluation.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { EnablementModule } from './engine-enablement.js';
 
 /** Running a flow, and the run log of one `AutomationEngine`. */
 export class RunModule {
@@ -151,8 +152,8 @@ export class RunModule {
         private readonly flowCallerPackage: AutomationEngine['flowCallerPackage'],
         private readonly flowSlotPackage: AutomationEngine['flowSlotPackage'],
         private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
-        private readonly isFlowEnabled: AutomationEngine['isFlowEnabled'],
-        private readonly describeDisabledFlow: AutomationEngine['describeDisabledFlow'],
+        private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
+        private readonly describeDisabledFlow: EnablementModule['describeDisabledFlow'],
         private readonly flowChecksumOf: AutomationEngine['flowChecksumOf'],
         private readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'],
         private readonly resolveRunContext: FlowEvaluation['resolveRunContext'],

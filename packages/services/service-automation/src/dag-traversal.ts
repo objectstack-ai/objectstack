@@ -46,6 +46,7 @@ import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EnablementModule } from './engine-enablement.js';
 import { createEvalUser, type EvalUserParsed } from '@objectstack/spec/identity';
 import { DroppedFieldsEventSchema, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import { structuralConditionRefusal } from '@objectstack/spec/automation';
@@ -196,8 +197,9 @@ function decisionTakesEveryBranch(node: FlowNodeParsed): boolean {
  * scope, the envelope refusals and the terminal message) off
  * `FlowEvaluation` (#38905 item 6), which calls {@link celScope},
  * {@link evaluateCondition}, {@link evaluateValueEnvelope},
- * {@link seedDeclaredVariables} and {@link seedRunVariables} itself. Each
- * function takes the `Pick` of the members its own body reads, and its caller
+ * {@link seedDeclaredVariables} and {@link seedRunVariables} itself, and the
+ * enablement gate and its refusal message off `EnablementModule` (#38905
+ * item 7). Each function takes the `Pick` of the members its own body reads, and its caller
  * passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. Fields go by value: each
  * is assigned once, at construction, and never reassigned, so the value passed
@@ -218,8 +220,8 @@ export interface DagTraversalHost {
     readonly celScope: FlowEvaluation['celScope'];
     readonly seedDeclaredVariables: FlowEvaluation['seedDeclaredVariables'];
     readonly flows: AutomationEngine['flows'];
-    readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
-    readonly describeDisabledFlow: AutomationEngine['describeDisabledFlow'];
+    readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
+    readonly describeDisabledFlow: EnablementModule['describeDisabledFlow'];
     readonly nextRunId: RunModule['nextRunId'];
     readonly noteRunStarted: DispatchModule['noteRunStarted'];
     readonly seedRunVariables: FlowEvaluation['seedRunVariables'];
