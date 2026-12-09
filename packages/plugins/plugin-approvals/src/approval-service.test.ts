@@ -7840,11 +7840,47 @@ describe('ApproverHolders — the service\'s one holders module', () => {
     expect(holderReads.map((f) => f.object)).toEqual(
       expect.arrayContaining(['sys_team', 'sys_team_member', 'sys_member', 'sys_business_unit', 'sys_business_unit_member']),
     );
-    // A read the service still makes itself with its system context: the manager lookup.
+    // A read the service still makes itself with its system context: the delegation lookup.
     const before = engine._finds.length;
-    await (svc as any).lookupManager('alice', null);
-    const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
+    await (svc as any).lookupActiveDelegation('alice', Date.parse('2026-01-15T10:00:00Z'), 't1');
+    const own = engine._finds.slice(before).find((f) => f.object === 'sys_approval_delegation')!.options.context;
+    expect(own).toBeDefined();
     for (const read of holderReads) expect(read.options.context).toBe(own);
+  });
+
+  it('the position, tier, manager, administrator and reassign-target reads carry that same context', async () => {
+    const { engine, svc, holders } = build();
+    putAccounts(engine, { id: 'carol', manager_id: 'alice' });
+    engine._tables['sys_member'] = [
+      { id: 's1', user_id: 'alice', organization_id: 't1', role: 'admin' },
+      { id: 's2', user_id: 'bob', organization_id: 't1', role: 'member' },
+    ];
+    engine._tables['sys_user_position'] = [{ id: 'up1', position: 'cfo', user_id: 'bob', organization_id: 't1' }];
+    const readsOf = async (call: () => Promise<unknown>, expected: unknown) => {
+      const at = engine._finds.length;
+      expect(await call()).toEqual(expected);
+      return engine._finds.slice(at);
+    };
+    const moved = [
+      ...await readsOf(() => holders.lookupManager('carol', 't1'), 'alice'),
+      ...await readsOf(() => holders.expandPositionUsers('cfo', 't1'), ['bob']),
+      ...await readsOf(() => holders.expandMembershipTierUsers('admin', 't1'), ['alice']),
+      ...await readsOf(() => holders.reassignTargetRefusal('bob', 't1'), undefined),
+      // The membership read the administrator probe makes itself; the grant
+      // resolution it then asks per member reads through its own door.
+      ...(await readsOf(() => holders.organizationAdministrators('t1'), { ids: [] })).slice(0, 1),
+    ];
+    expect(moved.map((f) => f.object)).toEqual([
+      'sys_user', 'sys_member',
+      'sys_user_position', 'sys_member',
+      'sys_member',
+      'sys_user', 'sys_member',
+      'sys_member',
+    ]);
+    const before = engine._finds.length;
+    await (svc as any).lookupActiveDelegation('alice', Date.parse('2026-01-15T10:00:00Z'), 't1');
+    const own = engine._finds.slice(before).find((f) => f.object === 'sys_approval_delegation')!.options.context;
+    for (const read of moved) expect(read.options.context).toBe(own);
   });
 
   describe('the queue service is read when the module asks', () => {
@@ -7888,14 +7924,73 @@ describe('ApproverHolders — the service\'s one holders module', () => {
       expect(planted.pending_approvers).toEqual(['carol']);
     });
 
-    it('readHoldersToCompletion: the position expansion that stays on the service reads its holders through the module', async () => {
+    it('readHoldersToCompletion: a position approver\'s slate is read through the module\'s one walk, assignments then tier', async () => {
       const { engine, svc, holders } = build();
       engine._tables['sys_user_position'] = [{ id: 'up1', position: 'sales_manager', user_id: 'alice', organization_id: 't1' }];
-      expect(await (svc as any).expandPositionUsers('sales_manager', 't1')).toEqual(['alice']);
+      const real = await svc.openNodeRequest(open([{ type: 'position', value: 'sales_manager' }], 'opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['alice']);
       const asked: string[] = [];
       (holders as any).readHoldersToCompletion = async (object: string) => { asked.push(object); return ['dave']; };
-      expect(await (svc as any).expandPositionUsers('sales_manager', 't1')).toEqual(['dave']);
+      const planted = await svc.openNodeRequest(open([{ type: 'position', value: 'sales_manager' }], 'opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['dave']);
       expect(asked).toEqual(['sys_user_position', 'sys_member']);
+    });
+
+    it('expandPositionUsers and expandMembershipTierUsers: slates planted on the module are the position and tier approvers\' slates', async () => {
+      const { svc, holders } = build();
+      const tier = await svc.openNodeRequest(open([{ type: 'org_membership_level', value: 'admin' }], 'opp_tier_real'), CTX) as any;
+      expect(tier.pending_approvers).toEqual(['org_membership_level:admin']);
+      // The position expansion's tier limb is the module's own method: one
+      // planted there reaches a position approver too.
+      (holders as any).expandMembershipTierUsers = async () => ['carol'];
+      const viaTier = await svc.openNodeRequest(open([{ type: 'position', value: 'cfo' }], 'opp_tier_limb'), CTX) as any;
+      expect(viaTier.pending_approvers).toEqual(['carol']);
+      const tierPlanted = await svc.openNodeRequest(open([{ type: 'org_membership_level', value: 'admin' }], 'opp_tier_planted'), CTX) as any;
+      expect(tierPlanted.pending_approvers).toEqual(['carol']);
+      (holders as any).expandPositionUsers = async () => ['bob'];
+      const position = await svc.openNodeRequest(open([{ type: 'position', value: 'cfo' }], 'opp_position_planted'), CTX) as any;
+      expect(position.pending_approvers).toEqual(['bob']);
+      expect(await (svc as any).decisionOutputValueRefusal('position', 'cfo', 't1')).toBeUndefined();
+    });
+
+    it('lookupManager and managerIsProvablyOutsideOrg: a manager approver\'s slate is decided by the module', async () => {
+      const { engine, svc, holders } = build();
+      putAccounts(engine, { id: 'carol', manager_id: 'alice' });
+      const manager = (recordId: string) => ({
+        ...open([{ type: 'manager', value: 'owner_id' }], recordId),
+        record: { id: recordId, owner_id: 'carol' },
+      });
+      const real = await svc.openNodeRequest(manager('opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['alice']);
+      // The screen the lookup asks is the module's own method.
+      (holders as any).managerIsProvablyOutsideOrg = async () => true;
+      const screened = await svc.openNodeRequest(manager('opp_screened'), CTX) as any;
+      expect(screened.pending_approvers).not.toContain('alice');
+      (holders as any).lookupManager = async () => 'bob';
+      const planted = await svc.openNodeRequest(manager('opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['bob']);
+    });
+
+    it('organizationAdministrators: an empty slate under admin_rescue opens on the administrators the module names', async () => {
+      const { svc, holders } = build();
+      const empty = (recordId: string) => ({ ...open([{ type: 'position', value: 'nobody_holds' }], recordId), organizationId: 't1' });
+      const real = await svc.openNodeRequest(empty('opp_real'), CTX) as any;
+      expect(real.pending_approvers).not.toContain('u2');
+      const asked: unknown[] = [];
+      (holders as any).organizationAdministrators = async (org: unknown) => { asked.push(org); return { ids: ['u2'] }; };
+      const planted = await svc.openNodeRequest(empty('opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['u2']);
+      expect(asked).toEqual(['t1']);
+    });
+
+    it('reassignTargetRefusal: a user decision output and a reassign target are judged by the module', async () => {
+      const { svc, holders } = build();
+      const refusal = (value: string) => (svc as any).decisionOutputValueRefusal('user', value, 't1');
+      expect(await refusal('ghost')).toBe('names no user');
+      await expect((svc as any).assertReassignTargetResolves('ghost', 't1')).rejects.toThrow(/^VALIDATION_FAILED:/);
+      (holders as any).reassignTargetRefusal = async () => undefined;
+      expect(await refusal('ghost')).toBeUndefined();
+      await expect((svc as any).assertReassignTargetResolves('ghost', 't1')).resolves.toBeUndefined();
     });
 
     it('readTeamRow and businessUnitIsLive: a decision output\'s team and department are checked through the module', async () => {
