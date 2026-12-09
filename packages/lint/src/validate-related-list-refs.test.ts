@@ -236,3 +236,13 @@ describe('[#35901] an object extension\'s list placement: its columns are judged
     expect(findings(placing([{ list: 'rlo_elsewhere', columns: ['nope'] }]))).toEqual([]);
   });
 });
+
+describe('[#40473] a field:FIELD entry places a long-text field\'s tab, not a child', () => {
+  it('leaves field:FIELD to the object parse, and still judges a child named beside it (control)', () => {
+    const parent = lead({
+      fields: { name: { type: 'text', label: 'Name' }, body: { type: 'markdown', label: 'Body' } },
+      relatedLists: ['field:body', 'rlo_task', 'rlo_note'],
+    });
+    expect(rules(stackOf(parent))).toEqual([[RELATED_LIST_REF_UNKNOWN, 'objects[0].relatedLists[2]']]);
+  });
+});

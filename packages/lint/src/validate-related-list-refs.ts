@@ -74,6 +74,10 @@
  *    `sys_attachment` on an object that does not enable files draws nothing:
  *    `related-list-attachments-off` at `warning`, since turning files on
  *    later makes the entry live, and the entry is not wrong in itself.
+ *  - [#40473] `field:FIELD` (`RECORD_PAGE_FIELD_TAB_ENTRY_PREFIX`) places the
+ *    tab of one of the object's own long-text fields: it names no child, and
+ *    the object's parse judges it against the object's fields, so it is not
+ *    judged as a relationship.
  *  - `sys_comment` and `sys_audit_log` are parts of the activity stream
  *    (`RELATED_LIST_BUILTIN_PART_OF`), not tabs: `related-list-stream-part`
  *    at `warning`, prescribing `sys_activity`, in place of the unknown-name
@@ -98,6 +102,7 @@
 import {
   fieldGroupBodyTableRefusal,
   isRecordPageBuiltinTab,
+  recordPageFieldTabEntryField,
   relatedListEntryName,
   RELATED_LIST_BUILTIN_PART_OF,
   type NamedInboundRelationship,
@@ -316,6 +321,10 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
           }
           return;
         }
+        // [#40473] `field:FIELD` places a long-text field's own tab: it names
+        // no child, and the object's parse judges it against the object's
+        // own fields, so it is not judged as a relationship here.
+        if (recordPageFieldTabEntryField(name) !== undefined) return;
         const partOf = RELATED_LIST_BUILTIN_PART_OF[name];
         if (partOf !== undefined) {
           findings.push({
