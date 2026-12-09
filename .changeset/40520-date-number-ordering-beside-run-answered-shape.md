@@ -34,3 +34,10 @@ A flow condition that orders a `date` or `datetime` field against a number fault
 **Record scope is not fixed here.** At a formula field, a fail-closed validation rule and an advisory (fail-open) validation rule, nothing in this change moves. Alone, `record.due_date > 5` validates clean at those three sites, although the run faults on it. Beside a run-answered shape, `record.due_date < '2026-01-01' && record.due_date > 5` is still served `date-text-ordering` naming `>`: a warning at a formula field, and an error at a fail-closed rule and an advisory rule. Its message still says the ordering is against a text value, which is wrong: the counterpart is a number, and the run faults. Record scope is tracked by #40542.
 
 Fix: write the date side as a span in days or compare a date with a date: `daysBetween(record.due_date, today()) > 5`, `record.due_date < daysFromNow(5)`.
+
+**Correction to the released `@objectstack/formula` 19.0.0-next.7 note** for #40483 ("a date equated with text validates beside any other shape"). That note is release history and stays as shipped; these facts replace the parts this change makes untrue or that were wrong when written:
+
+- Its "Not its own finding" item, `due_date == title && due_date < '2026-01-01' && record.due_date > 5`, now takes `date-number-ordering-run-fails`, an error, at a record-triggered flow condition, a time-relative sweep and an unproven bare name, and `date-number-ordering-run-may-fail`, an error, at a flow condition with no declared outcome. It is no longer served `date-text-ordering`.
+- Its **Widened** lead names a text field or computed text, but its example list also holds an equality with a number, `record.due_date < '2026-01-01' && record.due_date == 5`. The lead should read "a text field, computed text or a number".
+- That number example was a warning, not an error, at an unproven bare name before #40483. Every other example in that list was an error there.
+- At a record-scoped site (a formula field or a validation rule), a date ordered against a number is not judged as one; that is tracked by #40542.
