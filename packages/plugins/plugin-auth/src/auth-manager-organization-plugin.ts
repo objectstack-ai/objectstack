@@ -90,6 +90,7 @@ import { buildOrganizationPluginSchema } from './auth-schema-config.js';
 import { CLOUD_MANAGED_REFUSAL_CODE, CLOUD_MANAGED_REFUSAL_MESSAGES } from './cloud-managed.js';
 import { resolveInvitationLimitOption } from './invitation-limit.js';
 import { refuseUnverifiedInvitationAnswer } from './invitation-accept-verified-email.js';
+import { projectRefusedInvitationSend, snapshotInvitationMails, type RefusalEngine } from './invitation-delivery-outcome.js';
 import { invitationAcceptPath } from './invitation-link-action.js';
 import { invitationRoleCapFailure, isPlainMemberInvitation } from './invitation-role-cap.js';
 import { blankInvitationRoleRefusal } from './invite-role-not-found-code.js';
@@ -660,6 +661,10 @@ export async function buildOrganizationPlugin(this: OrganizationPluginHost) {
             { id: String(invitation.id), email: recipientEmail, expiresAt: invitation.expiresAt },
             () => this.getAuthContext(),
           );
+      // The invitation's mails before this send, so a refusal below can tell
+      // whether the send wrote a mail row of its own (`invitation-delivery-outcome.ts`).
+      const engine = this.getDataEngine() as unknown as RefusalEngine | undefined;
+      const mailsBefore = await snapshotInvitationMails(engine, String(invitation.id));
       try {
         await emailService.sendTemplate({
           template: 'auth.invitation',
@@ -698,6 +703,15 @@ export async function buildOrganizationPlugin(this: OrganizationPluginHost) {
         // better-auth; an email-transport failure must not turn the
         // invite request into a 500. The admin can resend the invite.
         console.error(`[AuthManager] sendInvitationEmail failed (swallowed): ${err?.message ?? err}`);
+        // …but never silently: a send refused before any mail row (the
+        // template missing, a required variable missing) leaves the
+        // invitation reading Failed with the refusal's reason. A send that
+        // wrote its row is the mirror's, and is left alone.
+        await projectRefusedInvitationSend(engine, {
+          invitationId: String(invitation.id),
+          mailsBefore,
+          error: err,
+        });
       }
     },
   } satisfies OrganizationOptions;
