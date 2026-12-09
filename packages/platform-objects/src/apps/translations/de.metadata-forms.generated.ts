@@ -3387,6 +3387,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "Schemas",
         description: "Eingaben, die das Werkzeug akzeptiert, und die Form seiner Ausgabe."
+      },
+      binding: {
+        label: "Bindung",
+        description: "Welche Aktion oder welcher Flow dieses Pakets vom Werkzeug ausgeführt wird (erforderlich). Noch löst nichts eine Bindung auf, daher wird kein Werkzeug-Datensatz ausgeführt."
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       outputSchema: {
         label: "Ausgabeschema",
         helpText: "Ausgabeschema zur Validierung (optional)"
+      },
+      binding: {
+        label: "Bindung",
+        helpText: "Eine Aktion: {type: \"action\", objectName: \"...\", name: \"...\"} (objectName bei einer Aktion auf oberster Ebene weglassen). Ein Flow: {type: \"flow\", name: \"...\"}. Das optionale input ordnet einer Zieleingabe eine Konstante, {param: \"...\"} oder {context: \"current_user\"} zu."
       }
     }
   },

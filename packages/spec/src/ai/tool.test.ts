@@ -4,6 +4,7 @@ import {
   defineTool,
   type Tool,
 } from './tool.zod';
+import { composeStacks, defineStack, ObjectStackDefinitionSchema } from '../stack.zod';
 
 describe('ToolSchema', () => {
   it('should accept minimal tool', () => {
@@ -18,6 +19,7 @@ describe('ToolSchema', () => {
         },
         required: ['objectName'],
       },
+      binding: { type: 'flow', name: 'list_records_flow' },
     };
 
     const result = ToolSchema.parse(tool);
@@ -45,6 +47,12 @@ describe('ToolSchema', () => {
         },
       },
       objectName: 'support_case',
+      binding: {
+        type: 'action',
+        objectName: 'support_case',
+        name: 'open_case',
+        input: { subject: { param: 'subject' }, origin: 'ai' },
+      },
     };
 
     const result = ToolSchema.parse(tool);
@@ -60,6 +68,7 @@ describe('ToolSchema', () => {
         label: 'Test',
         description: 'Test',
         parameters: {},
+        binding: { type: 'flow', name: 'some_flow' },
       })).not.toThrow();
     });
 
@@ -90,27 +99,28 @@ describe('ToolSchema', () => {
       description: 'Test',
       parameters: {},
       objectName: 'support_case',
+      binding: { type: 'action', objectName: 'support_case', name: 'open_case' },
     })).not.toThrow();
   });
 });
 
 describe('defineTool', () => {
   it('should return a parsed tool', () => {
+    // Not `query_records`: that name is the platform's own tool, reserved.
     const tool = defineTool({
-      name: 'query_records',
-      label: 'Query Records',
-      description: 'Search and filter records',
+      name: 'search_orders',
+      label: 'Search Orders',
+      description: 'Search and filter orders',
       parameters: {
         type: 'object',
         properties: {
-          objectName: { type: 'string' },
-          filters: { type: 'object' },
+          status: { type: 'string' },
         },
-        required: ['objectName'],
       },
+      binding: { type: 'flow', name: 'search_orders', input: { status: { param: 'status' } } },
     });
 
-    expect(tool.name).toBe('query_records');
+    expect(tool.name).toBe('search_orders');
   });
 
   it('should throw on invalid tool name', () => {
@@ -282,5 +292,190 @@ describe('defineTool', () => {
       + 'runtime branches on it; it never affected registration, selection or execution. Delete '
       + 'the key.',
     );
+  });
+});
+
+// ── ADR-0109 amendment (M2, first): `binding`, and the bindingless refusal ──
+// A tool record names the action or flow it runs (A4, A8, "The `binding`
+// shape"); a record without one is refused at parse with the ruled
+// prescription, "delete it or add `binding`". The platform's own boot-mirror
+// records stand outside the rule by provenance.
+
+describe('ToolSchema binding (ADR-0109 amendment)', () => {
+  const base = {
+    name: 'qualify_lead',
+    label: 'Qualify Lead',
+    description: 'Qualifies a lead',
+    parameters: { type: 'object', properties: { reason: { type: 'string' } } },
+  };
+
+  const issuesOf = (value: unknown) => {
+    const result = ToolSchema.safeParse(value);
+    expect(result.success).toBe(false);
+    return result.success ? [] : result.error.issues;
+  };
+
+  it('parses an action binding, object-bound or top-level', () => {
+    expect(ToolSchema.safeParse({ ...base, binding: { type: 'action', objectName: 'lead', name: 'qualify' } }).success).toBe(true);
+    expect(ToolSchema.safeParse({ ...base, binding: { type: 'action', name: 'qualify' } }).success).toBe(true);
+  });
+
+  it('parses a flow binding', () => {
+    expect(ToolSchema.safeParse({ ...base, binding: { type: 'flow', name: 'lead_qualification' } }).success).toBe(true);
+  });
+
+  it('refuses a bindingless record at `binding`, naming both forms and the delete route', () => {
+    const issues = issuesOf(base);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.path).toEqual(['binding']);
+    expect(issues[0]!.message).toContain("type: 'action'");
+    expect(issues[0]!.message).toContain("type: 'flow'");
+    expect(issues[0]!.message).toMatch(/delete the record/);
+  });
+
+  it('a platform record (the boot mirror, `_provenance: platform`) stands outside the binding and reserved-name rules', () => {
+    expect(ToolSchema.safeParse({ ...base, name: 'query_records', _provenance: 'platform' }).success).toBe(true);
+    // Any other provenance is an authored record and is judged.
+    expect(issuesOf({ ...base, _provenance: 'org' }).map((i) => i.path.join('.'))).toEqual(['binding']);
+  });
+
+  it('refuses a binding type other than action or flow (no connector form in this release)', () => {
+    const issues = issuesOf({ ...base, binding: { type: 'connector', connector: 'erp', action: 'lookup' } });
+    expect(issues.map((i) => i.path.join('.'))).toEqual(['binding.type']);
+    expect(issues[0]!.message).toContain("'action' or 'flow'");
+  });
+
+  it('refuses an unknown key on a binding', () => {
+    expect(issuesOf({ ...base, binding: { type: 'flow', name: 'f', objectName: 'lead' } })[0]!.code).toBe('unrecognized_keys');
+  });
+
+  it.each([
+    ['a string', 'ai'],
+    ['a number', 3],
+    ['a boolean', false],
+    ['null', null],
+    ['a parameter reference', { param: 'reason' }],
+    ['the current user', { context: 'current_user' }],
+  ])('accepts %s as an input value', (_label, value) => {
+    expect(ToolSchema.safeParse({ ...base, binding: { type: 'flow', name: 'f', input: { target: value } } }).success).toBe(true);
+  });
+
+  it.each([
+    ['an object constant', { tier: 'gold' }],
+    ['an array constant', ['a', 'b']],
+    ['an unknown context value', { context: 'current_org' }],
+  ])('refuses %s as an input value, at that input', (_label, value) => {
+    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: value } } });
+    expect(issues.map((i) => i.path.join('.'))).toEqual(['binding.input.target']);
+    expect(issues[0]!.message).toMatch(/scalar constant/);
+  });
+
+  it('refuses a reference with an extra key, naming the key', () => {
+    // The union answers with its closest member's issue here: the reference
+    // form is recognised, and the key it does not take is the one named.
+    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: { param: 'reason', fallback: 'x' } } } });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.path.slice(0, 3)).toEqual(['binding', 'input', 'target']);
+    expect(issues[0]!.message).toContain('fallback');
+  });
+
+  it('refuses `{ param }` naming a parameter the record does not declare', () => {
+    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: { param: 'missing' } } } });
+    expect(issues.map((i) => i.path.join('.'))).toEqual(['binding.input.target.param']);
+    expect(issues[0]!.message).toContain("'missing'");
+    expect(issues[0]!.message).toContain("'reason'");
+  });
+
+  it.each([
+    ['a platform tool', 'query_records'],
+    ['an MCP door tool', 'run_action'],
+    ['the action tool family', 'action_lead__qualify'],
+  ])('refuses a record named as %s', (_label, name) => {
+    const issues = issuesOf({ ...base, name, binding: { type: 'flow', name: 'f' } });
+    expect(issues.map((i) => i.path.join('.'))).toEqual(['name']);
+  });
+
+  it('refuses a record-level `objectName` that the action binding does not carry (point 1)', () => {
+    // Absent on the binding means a top-level action: the silent mismatch the rule closes.
+    expect(issuesOf({ ...base, objectName: 'lead', binding: { type: 'action', name: 'qualify' } })
+      .map((i) => i.path.join('.'))).toEqual(['objectName']);
+    expect(issuesOf({ ...base, objectName: 'lead', binding: { type: 'action', objectName: 'account', name: 'qualify' } })
+      .map((i) => i.path.join('.'))).toEqual(['objectName']);
+    expect(ToolSchema.safeParse({ ...base, objectName: 'lead', binding: { type: 'action', objectName: 'lead', name: 'qualify' } }).success)
+      .toBe(true);
+    // A flow binding names no object, so the record-level key only labels the tool.
+    expect(ToolSchema.safeParse({ ...base, objectName: 'lead', binding: { type: 'flow', name: 'f' } }).success).toBe(true);
+  });
+
+  it.each(['effect', 'requiresConfirmation'])('`%s` is not parsed: no reader ships with this release (ADR-0049)', (key) => {
+    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f' }, [key]: key === 'effect' ? 'read' : true });
+    expect(issues[0]!.code).toBe('unrecognized_keys');
+    expect(issues[0]!.message).toContain(`\`tool.${key}\``);
+  });
+});
+
+// ── The same rules through the stack parse (`defineStack`, `os validate`,
+// `os build`) ── A stack's `tools` are judged by `ToolSchema`, so a bindingless
+// record is refused at its position in the stack. And the stack refuses a tool
+// record that carries `_provenance: 'platform'` (`tool-platform-stamp.ts`): the
+// exemption that stamp buys in `ToolSchema` is the platform registration's
+// alone, so an authored stack never validates green on it.
+
+describe('a stack\'s tool records (ADR-0109 amendment A4)', () => {
+  const manifest = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, name: id, namespace: 'crm', version: '1.0.0', type: 'app' as const, ...extra,
+  });
+  const record = {
+    name: 'qualify_lead',
+    label: 'Qualify Lead',
+    description: 'Qualifies a lead',
+    parameters: { type: 'object', properties: {} },
+  };
+  const bound = { ...record, binding: { type: 'flow', name: 'lead_qualification' } };
+  const issuesOf = (stack: unknown) => {
+    const result = ObjectStackDefinitionSchema.safeParse(stack);
+    return result.success ? [] : result.error.issues.map((i) => [i.path.join('.'), i.message] as const);
+  };
+
+  it('refuses a bindingless record at `tools[0].binding`, naming both forms', () => {
+    const issues = issuesOf({ manifest: manifest('com.acme.crm'), tools: [record] });
+    expect(issues.map(([path]) => path)).toEqual(['tools.0.binding']);
+    expect(issues[0]![1]).toContain("type: 'action'");
+    expect(issues[0]![1]).toContain("type: 'flow'");
+    // CONTROL: the same record with a binding parses.
+    expect(issuesOf({ manifest: manifest('com.acme.crm'), tools: [bound] })).toEqual([]);
+  });
+
+  it('refuses `_provenance: \'platform\'` on a tool record at that key, in the artifact door\'s words', () => {
+    // Bindingless and under a platform tool's name: `ToolSchema` alone exempts
+    // it, so the stamp's refusal is the only issue the stack raises.
+    const forged = { ...record, name: 'query_records', _provenance: 'platform' };
+    expect(ToolSchema.safeParse(forged).success).toBe(true);
+    const issues = issuesOf({ manifest: manifest('com.acme.crm'), tools: [forged] });
+    expect(issues).toEqual([[
+      'tools.0._provenance',
+      "tool 'query_records' carries _provenance: 'platform': 'platform' is set only by the metadata "
+        + "service's own platform registration; remove `_provenance` from the item (the door stamps the "
+        + 'provenance itself).',
+    ]]);
+    // A bound record under its own name is refused for the stamp too.
+    expect(issuesOf({ manifest: manifest('com.acme.crm'), tools: [{ ...bound, _provenance: 'platform' }] })
+      .map(([path]) => path)).toEqual(['tools.0._provenance']);
+    // CONTROL: any other provenance is an authored record, judged by `ToolSchema` alone.
+    expect(issuesOf({ manifest: manifest('com.acme.crm'), tools: [{ ...bound, _provenance: 'package' }] })).toEqual([]);
+  });
+
+  it('refuses the stamp on a tool record inside a `packages[]` body, at that body\'s position', () => {
+    const artifact = (stamp?: string) => composeStacks([
+      defineStack({ manifest: manifest('com.acme.crm'), tools: [{ ...bound, ...(stamp ? { _provenance: stamp } : {}) }] } as never, { strict: false }),
+      defineStack({ manifest: manifest('com.acme.orders', { type: 'module' }) } as never),
+    ], { manifest: 'preserve' }) as unknown as { packages: Array<{ manifest: { id: string } }> } & Record<string, unknown>;
+    const stamped = artifact('platform');
+    const at = stamped.packages.findIndex((p) => p.manifest.id === 'com.acme.crm');
+    const paths = issuesOf(stamped).map(([path]) => path);
+    expect(paths).toContain(`packages.${at}.manifest.tools.0._provenance`);
+    expect(paths.every((path) => path.endsWith('tools.0._provenance'))).toBe(true);
+    // CONTROL: the same artifact without the stamp parses.
+    expect(issuesOf(artifact())).toEqual([]);
   });
 });

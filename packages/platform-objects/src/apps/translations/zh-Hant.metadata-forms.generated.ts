@@ -3387,6 +3387,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       schemas: {
         label: "參數 / 傳回結構",
         description: "工具接收的輸入與輸出形態"
+      },
+      binding: {
+        label: "綁定",
+        description: "工具執行的本套件操作或流程（必填）。目前還沒有任何機制解析綁定，因此工具記錄不會執行。"
       }
     },
     fields: {
@@ -3413,6 +3417,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       outputSchema: {
         label: "輸出 Schema",
         helpText: "用於驗證的輸出結構（可選）"
+      },
+      binding: {
+        label: "綁定",
+        helpText: "操作：{type: \"action\", objectName: \"...\", name: \"...\"}（頂層操作省略 objectName）。流程：{type: \"flow\", name: \"...\"}。選填的 input 將目標輸入對應為常數、{param: \"...\"} 或 {context: \"current_user\"}。"
       }
     }
   },

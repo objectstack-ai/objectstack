@@ -38,6 +38,10 @@ import {
 import { registerBuiltinAnchors } from './anchors';
 import { registerDefaultMetadataSchemas } from './default-schemas';
 import { resolveResourceConfig } from './registry';
+// `registerBuiltinAnchors` reaches `import('@object-ui/plugin-detail')` lazily:
+// paid here, at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@object-ui/plugin-detail';
 
 /**
  * Per seed type: its placeholder identity keys, and what happens to each when
@@ -59,7 +63,6 @@ const PLACEHOLDERS: Record<string, Record<string, 'refused' | 'name' | 'omitted'
   page: { name: 'name', label: 'refused', object: 'omitted' },
   permission: { name: 'name', label: 'omitted' },
   skill: { name: 'name', label: 'refused' },
-  tool: { name: 'name', label: 'refused' },
   translation: { name: 'name', label: 'omitted' },
   view: { name: 'built', object: 'built', label: 'built' },
 };
