@@ -3472,7 +3472,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       tools: {
         label: "Herramientas",
-        helpText: "Nombres de herramienta (admite comodín: action_*)"
+        helpText: "Nombres de herramienta, uno por entrada (una acción de un objeto como action_<object>__<action>)"
       },
       context: {
         label: "Paquete de contexto",

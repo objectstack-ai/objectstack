@@ -1491,8 +1491,9 @@ export class EmailService implements IEmailService {
       `EmailService: queue delivery is enabled but ${reason} — mail is still being SENT, inline, but a send `
       + 'that fails is retried only in this process and is lost if it dies (no sys_job_queue job, no DLQ). '
       + 'Fix: mount the queue capability with a durable adapter (@objectstack/service-queue with an ObjectQL '
-      + 'engine, so it upgrades to the sys_job_queue-backed DbQueueAdapter), or turn Settings → Mail → '
-      + '"Durable queue delivery" off to make inline delivery the declared intent.',
+      + 'engine, so it upgrades to the sys_job_queue-backed DbQueueAdapter), or turn '
+      + 'Setup → Notifications → Email Channel → "Durable queue delivery" off to make inline delivery '
+      + 'the declared intent.',
     );
   }
 

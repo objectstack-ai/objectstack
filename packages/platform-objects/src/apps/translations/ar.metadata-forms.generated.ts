@@ -3472,7 +3472,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "الأدوات",
-        helpText: "أسماء الأدوات (تدعم حرف البدل: action_*)"
+        helpText: "أسماء الأدوات، اسم واحد لكل إدخال (إجراء على كائن يُكتب action_<object>__<action>)"
       },
       context: {
         label: "حزمة السياق",

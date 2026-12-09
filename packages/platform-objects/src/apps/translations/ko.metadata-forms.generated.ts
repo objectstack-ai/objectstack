@@ -3472,7 +3472,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "도구",
-        helpText: "도구 이름(와일드카드 지원: action_*)"
+        helpText: "도구 이름, 항목당 하나(객체의 작업은 action_<object>__<action>)"
       },
       context: {
         label: "컨텍스트 팩",
