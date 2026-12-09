@@ -14,6 +14,11 @@ import { defineMetadataForm } from '../ui/view.zod';
  * parse errors; a form input for an unenforced gate is the UI half of false
  * compliance — the same "advertising the failure mode" objectui#2962 removed
  * from the sharing-criteria builder.
+ *
+ * `parameters` and `binding` name their own Studio widgets (`tool-parameters`,
+ * `tool-binding`; objectstack#40519, ADR-0109 M2). As `type: 'composite'` rows
+ * they drew an empty box: the served schema of a record and of a
+ * discriminated union gives a composite no sub-fields to derive.
  */
 export const toolForm = defineMetadataForm({
   schemaId: 'tool',
@@ -34,7 +39,7 @@ export const toolForm = defineMetadataForm({
       label: 'Schemas',
       description: 'Inputs the tool accepts and the shape of its output.',
       fields: [
-        { field: 'parameters', type: 'composite', required: true, helpText: 'Input parameters — define properties like: {name: {type: "string", description: "..."}}' },
+        { field: 'parameters', widget: 'tool-parameters', required: true, helpText: 'What the model supplies when it calls the tool: one row per parameter, with its type, description and whether it is required' },
         { field: 'outputSchema', type: 'composite', helpText: 'Output schema for validation (optional)' },
       ],
     },
@@ -42,7 +47,7 @@ export const toolForm = defineMetadataForm({
       label: 'Binding',
       description: 'The action or flow of this package the tool runs (required). Nothing resolves a binding yet, so no tool record runs.',
       fields: [
-        { field: 'binding', type: 'composite', required: true, helpText: 'An action: {type: "action", objectName: "...", name: "..."} (omit objectName for a top-level action). A flow: {type: "flow", name: "..."}. Optional input maps a target input to a constant, {param: "..."} or {context: "current_user"}.' },
+        { field: 'binding', widget: 'tool-binding', required: true, helpText: 'Pick an action (object-bound or top-level) or a flow of this package, then map each of its inputs to a constant, one of the parameters above, or the current user.' },
       ],
     },
   ],
