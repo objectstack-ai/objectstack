@@ -60,19 +60,41 @@ an upstream reverse proxy is already setting them — verify with
 
 ## Authenticated answers are private to the caller
 
-An answer under `/api` to a request that carries a credential (`Cookie`,
-`Authorization`, `X-Api-Key`) is private to that caller. Both HTTP doors
+An answer under the API namespace to a request that carries a credential
+(`Cookie`, `Authorization`, `X-Api-Key` or `X-Admin-Session-Token`, any
+non-empty value) is private to that caller. Both HTTP doors
 (`HonoServerPlugin` and `createHonoApp`) send it with:
 
 ```
 Cache-Control: private, no-store
-Vary:          Cookie, Authorization   (merged with the answer's own Vary values)
+Vary:          Cookie, Authorization   (plus any other credential header the
+                                        request carried, merged with the
+                                        answer's own Vary values)
 ```
 
 Error answers to such a request (`401`, `403`, `404`, …) carry the same
 policy. A route that sets its own private policy (`private, …` or
-`no-store`) keeps it; a route that declares its answer `public` is left
-as it is. Anonymous answers and paths outside `/api` are unchanged.
+`no-store`) keeps it, with the credential `Vary` added; a replaced policy
+keeps its `no-transform` (`private, no-store, no-transform`). A route that
+declares its answer `public` is left as it is, and so is a `304` (it
+refreshes a copy the caller already holds under its own policy). Anonymous
+answers keep their headers.
+
+**What the API namespace is, per door.** `/api` and `/api/…` always, plus:
+
+- `createHonoApp`: its `prefix`. The auth base must sit inside it, so the
+  door's whole surface is covered.
+- `HonoServerPlugin`: the base it is configured with
+  (`restConfig.api.basePath` and `restConfig.api.apiPath`) and the auth
+  service's base path. The REST plugin's own `api` options and the
+  dispatcher's `prefix` are not visible to the transport. A deployment that
+  moves either of them outside `/api` names that base to `HonoServerPlugin`
+  too (`restConfig: { api: { basePath } }`), or, serving a bare
+  `HonoHttpServer`, calls `addApiNamespace(base)`. A mount it is not told
+  about is outside the rule.
+
+Paths outside the namespace (static files, the Console's pages) are
+unchanged.
 
 ## Rate limiting
 

@@ -17,7 +17,7 @@ defaults, adapter recipes, go-live checklist) follow the deep-dive links.
 | :--- | :--- | :--- |
 | Security response headers (CSP / XCTO / X-Frame-Options / …) | **On** | [HARDENING.md](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md) |
 | HSTS | Off (opt-in once TLS is confirmed) | HARDENING.md |
-| Authenticated `/api` answers sent `Cache-Control: private, no-store` with `Vary` on the credential | **On** | [HARDENING.md § Authenticated answers](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md#authenticated-answers-are-private-to-the-caller) |
+| Authenticated API answers sent `Cache-Control: private, no-store` with `Vary` on the credential | **On** | [HARDENING.md § Authenticated answers](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md#authenticated-answers-are-private-to-the-caller) |
 | Inbound rate limit (token bucket) | Built in, off until `server.security.rateLimit.enabled` | [HARDENING.md § Rate limiting](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md#rate-limiting) |
 | CSRF | Adapter-layer (bearer-auth = N/A) | HARDENING.md |
 | Auth / session / JWT lifecycle | On via `@objectstack/plugin-auth` (better-auth) | HARDENING.md |
