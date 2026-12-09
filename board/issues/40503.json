@@ -1,0 +1,34 @@
+{
+  "number": 40503,
+  "kind": "issue",
+  "title": "console: a form page (\"New Task (Tabbed)\") confirms a create with a bare \"Submitted\" toast, unlike the list's `Task \"X\" created`",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T21:56:03Z",
+  "updated_at": "2026-12-09T01:38:24Z",
+  "closed_at": "2026-12-09T01:37:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40503",
+  "body": "qa#1 · os-justin · session_01QSeKYp98izdK2kx45WYkvk\n\nFound off-clause by the weekly owed retest round #40502 (main `c39a23be`, item `ux-conventions.write-feedback`). It was reproduced for admin twice and for a member once. The item's own convention is \"success names what changed\".\n\n**Repro:**\n1. In the showcase app, open the Tasks list.\n2. Run the list action \"New Task (Tabbed)\". It opens `/_console/apps/com.example.showcase/forms/showcase_task.tabbed`.\n3. Fill in Title and Project, then Submit.\n4. `POST /api/v1/data/showcase_task` answers 201, but the only feedback is the toast \"Submitted\". It names neither the record nor the object.\n\n**Expected:** a toast that names the record, as the primary New dialog gives (`Task \"TITLE\" created`).\n\n**Mechanism:**\n- `ui/apps/console/src/components/FormPage.tsx` calls `toast.success(t('form.submitted'), …)` on every internal submit, and `form.submitted` is \"Submitted\".\n- The form page does not use the shared record-created message.\n- `FormPage.outcomeToast.test.tsx` pins \"Submitted\" as the confirmation that supersedes an earlier refusal. A fix keeps that supersede behaviour and changes only the text for an internal create (and edit).\n- \"New Task (Wizard)\" probably shares the path. The run did not check it.\n\nQA-source: #40502 · ux-conventions.write-feedback · off-clause (form page create)"
+}

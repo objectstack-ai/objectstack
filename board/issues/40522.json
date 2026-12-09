@@ -1,0 +1,36 @@
+{
+  "number": 40522,
+  "kind": "pull_request",
+  "title": "fix(auth): the SMS reset branch of the forgot-password page states its own subtitle",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T01:20:36Z",
+  "updated_at": "2026-12-09T02:14:59Z",
+  "closed_at": "2026-12-09T02:14:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-09T02:14:57Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40522",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBAyE7k4WF3kY316hkhM89jF)_\nFixes #40511\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 开了短信重置的部署上，访客在“忘记密码”页切到“通过短信验证码重置”后，副标题从“输入邮箱，我们发重置链接”改为“输入手机号，我们发短信验证码”，邮箱那一支不变。\n- 替忘记密码、用手机号找回的访客解决：页面说的和表单要的对得上。\n- 出错时最多是副标题文字不对，不影响重置本身；可直接撤回。\n- 无\n\n## What changes\n\n- `ForgotPasswordForm` (`@object-ui/auth`) takes a new optional label `labels.phoneDescription` (English default \"Enter your phone number and we'll text you a verification code.\"). While the SMS code branch is open, the header shows it in place of the `description` prop; the email branch keeps `description` exactly as before. It is a label rather than a prop because every other phone-branch string already travels in `ForgotPasswordFormLabels`.\n- One new pack key, `auth.forgotPassword.phoneDescription`, in every shipped pack (ar, de, en, es, fr, ja, ko, pt-BR, ru, zh-Hans; zh-Hant regenerated from zh-Hans by `gen:zh-hant`), right after `phonePlaceholder`. Each one is a translation, not an English copy.\n- Both forgot-password hosts pass it: the console app page with a `defaultValue`, like its siblings, and the app-shell page as a plain `t(...)` call.\n\nRead first (by risk):\n1. `ui/packages/auth/src/ForgotPasswordForm.tsx`: the header's `description` now depends on `mode`.\n2. `ui/packages/app-shell/src/console/auth/__tests__/forgotPasswordPhoneSubtitle-40511.test.tsx`: the shipped page in zh, plus an every-pack check.\n3. `ui/packages/i18n/src/locales/zh-Hans.ts`: the source of the generated zh-Hant line.\n\nTwo-minute check: `cd ui && npx vitest run packages/auth/src/__tests__/forgotPasswordPhoneSubtitle-40511.test.tsx`. You should see 2 passing tests: the default subtitles switch with the branch, and a host's `description` / `phoneDescription` each show only on their own branch.\n\n## Tests\n\nAll runs were on head `1c97e9c56f`.\n\n<details><summary>Touched tests (4 files, 28 passed)</summary>\n\n`npx vitest run --maxWorkers=2` on the new auth test, the new app-shell host test, `passwordDoorRefusal-34171.test.tsx` and `forgot-password-success-message.test.tsx`: `Test Files 4 passed (4) · Tests 28 passed (28)`, `VERDICT command-exit 0`.\n\n</details>\n\n<details><summary>Ablation</summary>\n\nI put the header back to `description={description}` on disk and ran the two new files: `3 failed | 1 passed` (the email/phone switch in both default and host-label form, and the zh host test; the every-pack check does not depend on the form and stayed green). Then I restored the line and confirmed it with `git diff`.\n\n</details>\n\n<details><summary>i18n package (parity, zh-Hant generation, locale ratchets)</summary>\n\n`npx vitest run --maxWorkers=2 packages/i18n/`: `Test Files 114 passed (114) · Tests 1902 passed | 13 skipped`, `VERDICT command-exit 0`. No budget or parity file needed an edit.\n\n</details>\n\n<details><summary>Type-check</summary>\n\n`pnpm --filter @object-ui/i18n type-check && pnpm --filter @object-ui/auth type-check && pnpm --filter @object-ui/app-shell type-check`: `VERDICT command-exit 0`. This ran after building the app-shell dependency closure (`turbo run build --filter=@object-ui/app-shell^... --concurrency=2`, 73/73 successful).\n\nNOT MEASURED: `@object-ui/console` type-check. Reason: it needs the console's much larger dependency closure built first, which did not fit in the local budget. The change there is one `t(...)` call into an optional `string` label. CI's Type Check UI lane covers it.\n\n</details>\n\n<details><summary>Derived gates</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 43 commands. I ran all 43 and each exited 0 (exit codes captured before any pipe). `--ran` reconciliation: `43 derived, 43 run, 0 NOT-MEASURED, 0 UNRUN`. `overlap-check.mjs --branch=HEAD`: `VERDICT clean`. It merges cleanly with origin/main and with #40465, which shares the locale files.\n\n</details>\n\n## Screenshots\n\nThese are in light theme at deviceScaleFactor 2, rendering the real console `ForgotPasswordPage` with the real `AuthProvider` over a stub `/auth/config` that serves `features.phoneNumberOtp: true`. The files are under `/mnt/project-files/osa-dux/issue-40511/`.\n\n- BEFORE, SMS branch at 1280 (from #40492's build on main): `/mnt/project-files/osa-dux/issue-40492/light-phone-reset-1280.png`. It still says \"Enter your email address and we'll send you a link to reset your password\" above the phone and code fields.\n- AFTER, SMS branch, en: `after-phone-en-1280.png`, `after-phone-en-390.png`. Subtitle: \"Enter your phone number and we'll text you a verification code.\"\n- AFTER, SMS branch, zh-Hans: `after-phone-zh-Hans-1280.png`, `after-phone-zh-Hans-390.png`. Subtitle: 输入您的手机号，我们将通过短信发送验证码。\n- Neighbour, email branch at 1280, unchanged: `after-email-en-1280.png`.\n\nSelf-check: the subtitle wraps to two lines at 390 in en and fits on one line in zh. Nothing is clipped or overlapping, and the card height is close to before.\n\n## Acceptance notes\n\n- The app-shell `ForgotPasswordPage` passes none of the other phone-branch labels (phone label, code label, buttons, switch links), so on that host those controls stay in the form's English defaults in every language. Its existing test (`passwordDoorRefusal-34171.test.tsx`) already says so. This PR adds only the subtitle there, as the card scopes it. The rest is reported to the seat as a separate finding.\n\n## Verification\n\n- `pnpm --filter @object-ui/i18n gen:zh-hant` reports the zh-Hant pack as current after this change.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziZNfSSTQr9Wp42DXQ\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufziZNfSSTQr9Wp42DXQ -->\n"
+}

@@ -1,0 +1,30 @@
+{
+  "number": 40488,
+  "kind": "issue",
+  "title": "metadata: the step-19 doc pins assert the metadata facade read, but the facade does not follow registerApp, disablePackage or uninstallPackage in the #38659 rig",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T20:52:02Z",
+  "updated_at": "2026-12-08T21:18:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40488",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnYaJbGisnUGwkNbBf\n\nSource: dev report 7528588773 on #40387 (noted, not filed) and the L1 of PR #40467, which asked the seat to file it.\nFiling gate: ② a contract claim pinned by a test that may not exercise it.\n\n## What was seen\n- In the `meta-bare-read-own-envelope-38659` runtime rig, `kernel.getService('metadata').get('doc', NAME)` (MetadataManager, a store separate from the engine registry) does not follow engine-level `registerApp`, `disablePackage` or `uninstallPackage`.\n- It answered 'beta doc' beside two enabled holders and after beta was disabled.\n- It answered 'alpha doc' after alpha was uninstalled.\n- MetadataManager never sees the hydrated package-less row, so the step-19 entry `doc-bare-read-environment-entry-first`'s facade claims, and the earlier pins' facade asserts, may hold vacuously.\n\nNot traced. It may come from the rig, which calls the registry verbs directly instead of the install/enable/uninstall doors.\n\n## Expected\nMeasure the facade read through the real install, enable and uninstall doors. Then either pin the facade with a non-vacuous assert, or narrow the step-19 entry's facade claim to what holds.\n\nDedupe words: metadata facade doc; MetadataManager registry divergence; step-19 facade read; 38659 rig\nRequest: triage (first-touch audit)."
+}

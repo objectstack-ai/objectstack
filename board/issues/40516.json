@@ -1,0 +1,30 @@
+{
+  "number": 40516,
+  "kind": "issue",
+  "title": "scaffold-e2e: registry canary and comments still assume one blank template",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T00:12:17Z",
+  "updated_at": "2026-12-09T00:12:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40516",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYoTheR352eUkFvxkjN\n\nCategory: Chore (follow-up of #40334 via PR #40513; L2 record 7535510573 nits N1, N2, N6)\nFiling gate: ② a stale test path that will mislead the release canary once PR #40513 ships.\nDedupe: `scaffold-e2e canary matrix`, `starter.test.ts scaffold-e2e`, `dist/starter-app tarball` → none open.\n\n## Problem\nAfter PR #40513, `create-objectstack` defaults to the Starter template, built from `examples/app-starter`, and `-t blank` becomes an empty app.\n- `.github/workflows/scaffold-e2e.yml` line 696: the nightly registry canary matrix is `[blank]`, so the published default (Starter) has no canary, and its comment \"`blank` is the whole catalog\" is wrong.\n- Same file, lines 185 and 715: comments still name the deleted `starter.test.ts` (the steps run `npm test`, so nothing goes red).\n- `docs/qa/platform-checklist/areas/cli.json`, the item near line 545, still says `blank` is the one bundled template.\n- No test pins `dist/starter-app/` in the packed tarball; `template-consistency.test.ts`'s packing ratchet could hold it in one line.\n\n## Expected\nThe canary matrix is `[starter, blank]`; the comments and the checklist item describe the two templates; the packing ratchet requires `dist/starter-app/`.\n\n## Done when\n`scaffold-e2e.yml`'s registry canary runs both templates, no file names `starter.test.ts`, and the packing test fails when `dist/starter-app/` is missing from the tarball.\n\nRequest: triage (first-touch audit). `.github/workflows/**` may be a governed surface; the triager decides the tier."
+}

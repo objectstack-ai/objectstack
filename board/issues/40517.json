@@ -1,0 +1,30 @@
+{
+  "number": 40517,
+  "kind": "issue",
+  "title": "create-objectstack: scaffolding into the current directory renames biz_ literals in the person's own files",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T00:12:44Z",
+  "updated_at": "2026-12-09T00:12:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40517",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYoTheR352eUkFvxkjN\n\nCategory: Bug (follow-up of #40334 via PR #40513; L2 record 7535510573 nit N4, L1 record 7535084570 nit 3)\nFiling gate: ① product defect, read from the code (not yet reproduced as a test).\nDedupe: `scaffold current directory rewrite`, `biz_ rename user files`, `blank_ identity move` → none open.\n\n## Problem\nScaffolding the Starter into a current directory that already holds `src/` files runs the `biz_` → project-name identity move over every `.ts` file under `src/`, including the person's own files, so a literal starting with `biz_` in their code is renamed. On `main` the same rewrite already applies to `blank_`; PR #40513 extends it to `biz_`, a likelier prefix for a person to have.\n\n## Expected\nThe identity move rewrites only the files the scaffold itself wrote; a person's own files are left byte-identical.\n\n## Done when\nA test scaffolds the Starter into a directory holding `src/objects/mine.object.ts` with a `biz_` literal and finds that file unchanged, and the same for `blank_` with `-t blank`.\n\nRequest: triage (first-touch audit)."
+}

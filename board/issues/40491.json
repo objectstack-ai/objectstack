@@ -1,0 +1,33 @@
+{
+  "number": 40491,
+  "kind": "pull_request",
+  "title": "docs(north-star,checklist): a customer's own picklist value on the North Star line, and its checklist item",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T21:07:41Z",
+  "updated_at": "2026-12-08T21:33:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40491",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-justin\"} -->\n_Requested by **Justin** · [project thread](https://claude.ai/code/project/chan_01XbJKNqXnfaWXKXjRwr6PxY?thread=cmsg_01XbJKNqXnfaWXKXjRwr6PxY4F3HSQCeLEVdA246f7V2e7)_\n\nFixes #39536\n\n## What changes\n\nRuled term (4) of ruling 7406020670 on #39536, verbatim \"(4) North Star line + checklist item, governed\" (analysis 7404705104 §6 \"If A\"). Terms (1) to (3) landed as #39636, PR #39668 and PR #40144; this is the last term.\n\n- `docs/NORTH-STAR.md` (Tier H): the ② shared-option-sets line also names a customer adding a value of their own (ending in `__c`) to an installed package's list in that package's customization package, and lists the new item beside `picklist-shared-across-objects` (`records-forms + studio-authoring`, the form of lines :56 and :57).\n- `docs/qa/platform-checklist/areas/studio-authoring.json`: new PLANNED item `studio-authoring.picklist-extension-add-option` (since v19, no steps; four clauses: the `__c` refusal client- and server-side, draft + publish into the pair's `picklist_extension` item, both bound forms offer the value, export + re-install carry it).\n- Same file, claim amendment: `studio-authoring.picklist-bound-select` r9 → r10, `acceptance[7]` and `negative[2]` narrowed to the page term (3) shipped. They said the picklist page offers no write at all; Add option in the Extensions section is now its one write control.\n- `docs/qa/platform-checklist/coverage.json`: the new item mapped under `picklist` (planned, contributes zero until promoted).\n\n## Why\n\nThe ruling reopened the customer-side append for the customization pair's stored item only, and asked for the North Star line #22982 had narrowed to be re-widened, plus one checklist item. The per-organization append outside the pair stays ruled out (#22869): the line does not imply it, `records-forms.json` and the retired `records-forms.picklist-org-append` are not edited, and the new item names it as out of scope.\n\n## Verification\n\nClause-②: no\nMetadata-protocol: none\n\n- `node scripts/check-platform-checklist.mjs`: OK, 453 items (440 active, 6 planned).\n- `node scripts/check-commit-card-trailers.mjs --range origin/main..HEAD`: clean.\n- `node scripts/pm/overlap-check.mjs`: clean against main and #40379 (also edits NORTH-STAR.md, at :145-163).\n- `node scripts/pm/check-governed-merges.mjs --test docs/NORTH-STAR.md …`: GOVERNED, Tier H; a human merge is the review record.\n- Acceptance notes: the claim amendment widened the surface inside `studio-authoring.json` to `picklist-bound-select` acceptance[7] / negative[2] only, on the zone's word. No code, no changeset (docs only, nothing publishes).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (docs only)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (nothing publishes)\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to generated references, changelogs or release notes.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYndg9WTW63wEZfDekk\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYndg9WTW63wEZfDekk -->\n"
+}

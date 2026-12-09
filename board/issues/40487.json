@@ -1,0 +1,30 @@
+{
+  "number": 40487,
+  "kind": "issue",
+  "title": "skills: bootstrap.md says a pre-D11 unbound Setup row wins over the base's doc, false beside an enabled holder since #40372 and #40467",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T20:50:56Z",
+  "updated_at": "2026-12-08T21:18:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40487",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnYaJbGisnUGwkNbBf\n\nSource: L1 of PR #40467 (#40387), whose `Skills-docs:` line owes this follow-up; also the dev's out-of-scope note in report 7528588773 on #40387.\nFiling gate: ① a defect the work surfaced (shipped text a customer-facing skill states that the platform no longer does).\n\n## What the skill says\n`skills/objectstack-platform/references/bootstrap.md` line 281 (\"Customizing an installed package\", ADR-0146): \"a pre-D11 unbound Setup row wins over the base's until `os migrate packageless-overlays` moves it\". The type list of that sentence includes `doc`.\n\n## What the platform does\n- For a `doc` beside exactly one enabled holder, the package-less row is not served. The holder's doc answers every read naming no package. This was ruling B on #38952 (comment 7380913307), shipped by PR #40372 at boot hydration.\n- PR #40467 (ruling A on #40387, record 7520215027) extends the same rule to a late install, a late enable, and the uninstall of one of two holders.\n\n## Expected\nThe sentence carves `doc` out, or names the rule for `doc` beside one enabled holder, in the skill's own voice. `skills/**` is a governed surface (Tier H): L1 plus L2, then the maintainer merges.\n\nDedupe words: bootstrap.md pre-D11 unbound Setup row; doc beside one holder; packageless-overlays doc; step-19 doc-bare-read\nRequest: triage (first-touch audit)."
+}

@@ -1,0 +1,28 @@
+{
+  "number": 40529,
+  "kind": "issue",
+  "title": "Platform checklist: four areas and the CLI pre-release fixture still describe a dev-default telemetry sibling (after #40440)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T02:10:58Z",
+  "updated_at": "2026-12-09T02:10:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40529",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② fleet tooling gap · Source: fleet (zone osa-da-b, building #40440 / PR #40527; dev report 7537649161 named the drift, kept out of the governed PR on purpose)\nGrading: area:data · Task · Suggested-grade: p2 · reach: every checklist-test run of the platform-core, cli, automation and integration-system areas that touches lifecycle/telemetry rows — left for triage to grade.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open checklist telemetry sibling` (no hit); words: 'telemetry.db checklist', 'dev default sibling checklist'\n\n## 维护者速读\n- 是什么：#40440 按你的方案二改成 dev 和 start 都把生命周期数据写进主库，不再默认生成 `<主库>.telemetry.<ext>` 旁文件。平台测试清单里有几条还写着「dev 默认有 telemetry 旁文件」，要在 #40527 合并后改正。\n- 为什么：照旧文字跑清单的人会去找一个不再存在的文件，或者数错表。\n- 要你做什么：无。\n\n## What happens\nAt `origin/main`, these items describe the sidecar as the `os dev` default:\n- `docs/qa/platform-checklist/areas/cli.json` (the 18.0.0-next.5 showcase fixture item, \"primary + telemetry sibling\"; also edited by #40513)\n- `docs/qa/platform-checklist/areas/automation.json` (the fault arm that edits the boot's telemetry file)\n- `docs/qa/platform-checklist/areas/integration-system.json` (reading sys_notification / sys_notification_delivery \"from the telemetry DB file\")\n- `docs/qa/platform-checklist/areas/platform-core.json` (lines osa-da-b listed)\n- the header comment of `packages/qa/dogfood/test/upgrade-harness/cli-prerelease-fixture.ts`, which says `os dev` keeps a telemetry sibling beside a file primary.\n\nPer osa-da-b, every anchor these items cite still resolves after #40527 (0 lost); only the prose is stale.\n\n## Expected\n- [ ] After #40527 merges, each item above says where lifecycle rows live under ruling 7535247132: the primary by default, a separate file only under `OS_TELEMETRY_DB`. A pre-release fixture that was really born with a sibling keeps saying so as history.\n- [ ] Merge order with #40513 on `cli.json` is respected.\n\n## Business reason\nThe checklist is how a release is tested by hand and by agents; a wrong file location costs each run time and can produce a false failure.\n\n## Who acts\nThe area:data zones of seat repo:objectstack@os-support-ai, after #40527 (#40440) merges and triage grades it."
+}

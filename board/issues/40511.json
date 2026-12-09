@@ -1,0 +1,34 @@
+{
+  "number": 40511,
+  "kind": "issue",
+  "title": "Forgot-password page keeps the email-link subtitle after switching to reset via SMS code",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T23:09:31Z",
+  "updated_at": "2026-12-09T02:16:09Z",
+  "closed_at": "2026-12-09T02:14:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40511",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFound by zone osa-dux while building #40492 (PR #40510); it predates that branch. Class (a), misleading copy.\n\n**What happens.** On the public forgot-password page, with `features.phoneNumberOtp` served, choosing \"Reset via SMS code\" keeps the subtitle \"Enter your email address and we'll send you a link…\" while the form now asks for a phone number and an SMS code.\n\n**Cause (read from source, not yet re-measured on main).** `ForgotPasswordForm` (`ui/packages/auth/src/ForgotPasswordForm.tsx`) draws one header description prop for both the email branch and the phone branch, so the phone branch shows the email sentence. Screenshot from the build: `/mnt/project-files/osa-dux/issue-40492/phone-reset-1280-too-short.png`.\n\n**Expected.** The phone branch shows its own subtitle (something like \"Enter your phone number and we'll text you a code\"), localized like the rest of the form; the email branch is unchanged.\n\nDedupe: open issues for `forgot password phone subtitle` and `phoneNumberOtp reset` (only #40492, which is the length rule, not this copy).\n\n**Acceptance**\n- [ ] With `phoneNumberOtp` served, the SMS branch of the forgot-password page shows a phone-specific subtitle in every shipped language; the email branch keeps today's text.\n- [ ] Both `ForgotPasswordPage` hosts get it.\n- [ ] A test pins the subtitle per branch; before/after screenshots."
+}

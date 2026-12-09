@@ -2,8 +2,8 @@
   "number": 40385,
   "kind": "issue",
   "title": "Metadata list ?object= filter treats the action placeholder owners `global` and `*` as real objects",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:package",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-08T10:14:05Z",
-  "updated_at": "2026-12-08T15:25:44Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-09T00:46:15Z",
+  "closed_at": "2026-12-09T00:44:06Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40385",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpY47UcZwoVs6SDq5T\n\nFollow-up from PR #40343 (merged 2026-12-08T10:12Z, `Fixes #39708`), L2 delta PASS comment 7512755333, nit N5, which the review recorded as \"Follow-up, not this head\".\n\n## What is wrong\n\n`metaListItemObject` in `packages/rest/src/meta-list-object-filter.ts` returns an action's stated owner verbatim. The three sibling readers of an action's owner read the placeholders `global` and `*` as \"no object\":\n\n- `actionObjectOf` (`metadata-protocol`)\n- `boundObjectOf` (`metadata`)\n- `isObjectLessActionKey` (`objectql`)\n\n`objectName: 'global'` is schema-valid (`ActionSchema.objectName` is `^[a-z_][a-z0-9_]*$`; the lint and `stack.zod.ts` treat it as the object-less placeholder), so such an item reaches the served action list.\n\nEffect: `GET /api/v1/meta/action?object=global` keeps the actions that spell the placeholder instead of answering `[]`, while object-less actions that state nothing are left out. Nothing leaks, because the filter only narrows a list the per-caller gate already judged. No real object's list changes unless an object is itself named `global`.\n\n## Fix\n\nRead `global` and `*` as no object in `metaListItemObject`, as the three sibling readers do, with a pin test beside `meta-list-object-filter-39708.test.ts`.\n\nRe-check: `grep -n \"global\" packages/rest/src/meta-list-object-filter.ts` (zero hits while the gap stands).\n\nFile surface: `packages/rest/src/meta-list-object-filter.ts`"

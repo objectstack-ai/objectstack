@@ -1,0 +1,32 @@
+{
+  "number": 40482,
+  "kind": "issue",
+  "title": "Automation engine split: prose and doc links still name moved AutomationEngine members (published flow.zod.ts TSDoc included)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "documentation",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-08T20:21:57Z",
+  "updated_at": "2026-12-08T21:18:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40482",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpY47UcZwoVs6SDq5T\n\nClosing card for one family. The #38905 engine state split (items 3b and 4, PRs #40421 and #40455) moved members off `AutomationEngine` into `ExtensionsModule` and `RunModule`. The prose that names them was left stale. The L1 reads 7518273517 and the #40455 L1 deferred these as nits. One of them ships in a published file.\n\nSites:\n- `packages/spec/src/automation/flow.zod.ts:1038`: TSDoc \"Enforced by `AutomationEngine.traverseNext`\" (published; `src/**/*.zod.ts` ships). Also the `//` comment at `:1112`.\n- `examples/app-todo`: `src/flows/task.flow.ts:53,303`, `test/schedule-start-no-object-name.test.ts:7` and `test/task-completion-trigger.test.ts:11` name the engine's old `resolveTriggerBinding` / `activateFlowTrigger`.\n- `schedule-acting-organization.dogfood.test.ts:14,347` names `AutomationEngine.recordLog`.\n- `packages/services/service-automation/src/`:\n  - `initial-completion-history-throw.test.ts:21` has `{@link AutomationEngine.retryExecution}`.\n  - Host docblocks still say \"each typed as the class member itself\" for rows now typed off `RunModule`: `consumed-suspension-restore.ts:43-44`, `dry-run.ts:113-114` and `engine-registration-facet.ts:57-63`.\n  - The `@param` lines in `engine-extensions.ts:172,174,177,193` say \"the engine's …\".\n- Dangling \"Each\" wraps in `flow-definitions.ts` and `subflow-guards.ts`.\n\n## Done when\n\nEvery site names the member where it lives now, or is reworded as prose. Doc and comment only, no behaviour change. The `flow.zod.ts` edit touches `packages/spec/src`, so that PR owes the L2 the face requires.\n\nRe-check: `grep -rn \"AutomationEngine\\.\\(traverseNext\\|recordLog\\|retryExecution\\|resolveTriggerBinding\\|activateFlowTrigger\\)\" packages examples --include=*.ts | grep -v CHANGELOG`\n\nCan ride a later #38905 item."
+}

@@ -1,0 +1,34 @@
+{
+  "number": 40492,
+  "kind": "issue",
+  "title": "Three more console password forms neither state nor check the served password length rule",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T21:08:19Z",
+  "updated_at": "2026-12-09T00:20:21Z",
+  "closed_at": "2026-12-09T00:19:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40492",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFollow-up of #40443 / PR #40461 (contract review 7530087285, nit N1). PR #40461 serves `emailPassword.minPasswordLength` / `maxPasswordLength` on `GET /auth/config` and makes five console password forms state and check that rule. Three console forms that send a new password to the same doors still neither state nor check it:\n\n1. The forced and expired password change: `ui/packages/app-shell/src/console/RemediationOverlay.tsx` (around lines 152-228). It also shows the server's raw English text for a length refusal.\n2. The invitation accept form: `ui/packages/app-shell/src/console/organizations/manage/AcceptInvitationPage.tsx` (around lines 647-657). Its door enforces the range at `invitation-mailbox-proof.ts` (around lines 672-676).\n3. The phone-OTP reset: `ui/packages/auth/src/ForgotPasswordForm.tsx` (around lines 459-470). It needs labels plus plumbing in both `ForgotPasswordPage` hosts.\n\nNone of them ever stated an 8, so this is not a regression; it is the rest of \"every console password form\".\n\n**Work already done.** Forms 1 and 2 are built and tested (37/37) on backup branch `claude/issue-40443-wip` at `1c13a9fa45`, with no PR (about 159 lines with tests). Start from that branch. Form 3 is about 70 more lines. That is why they were left out of PR #40461: together about 230 lines over its budget.\n\n**Acceptance**\n- [ ] Each of the three forms states 「Use at least N characters.」 under the new-password field when a minimum is served, and refuses a password outside a served bound before any request, using `usePasswordLengthRule` / `servedPasswordLengthProblem` from `@object-ui/auth`.\n- [ ] A server length refusal on these forms reads `passwordDoorRefusalMessages(t)` with no rule (no number), as on reset, set-password and profile in PR #40461; RemediationOverlay no longer shows the server's raw English text.\n- [ ] A server that serves no rule keeps each form exactly as today.\n- [ ] Tests pin served 12 (stated, 11 refused with no request) and absent (today's form) on each form.\n\nBlocked by PR #40461 (the reader and the sentences land there)."
+}

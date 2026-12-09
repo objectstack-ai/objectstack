@@ -1,0 +1,37 @@
+{
+  "number": 40508,
+  "kind": "pull_request",
+  "title": "fix(automation): a run that ends on a retry attempt records its flow checksum",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T22:38:46Z",
+  "updated_at": "2026-12-09T00:57:08Z",
+  "closed_at": "2026-12-09T00:57:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-09T00:57:06Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40508",
+  "body": "Fixes #40501\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:设置了\"失败重试\"的自动化流程,在重试那一次跑完(成功、失败或被拒)后,运行记录现在会记下它跑的是哪个流程版本,修复前这一栏是空的。\n- 属于自动化运行审计这一族:替需要追溯\"某次运行跑的是哪个流程版本\"的审批插件和审计人员补齐重试路径上的缺口,与只跑一次的流程那张卡是同一类问题。\n- 出错时只影响重试运行记录里的版本标识这一栏,不改变流程的执行结果,可直接撤回本次改动。\n- 无\n\n## What changes\n\n`executeWithoutRetry` (`packages/services/service-automation/src/dag-traversal.ts`), the body every retry attempt of a flow with `errorHandling.strategy: 'retry'` runs through, stamped the run's body checksum (`$flowChecksum`) on the attempt's own run context but wrote its terminal run-log records with the caller's context, which never carries that stamp. So a retry attempt that completed, failed or was refused recorded no checksum: `AutomationEngine#getRunFlowChecksum` answered `undefined` for that attempt's run id and its terminal `sys_automation_run` row had an empty `flow_checksum`.\n\nThe fix mirrors the shape PR #40499 uses for `executeKey` (attempt 1 / the one-leg path): a shallow copy of the caller's context, `terminalContext`, is stamped with the same checksum via `stampRunFlowChecksum` and handed to the three terminal exits (completed `recordLog`, failed `recordLog`, `finishRefusedRun`). The caller's object is never written. The paused exit is unchanged: it persists its continuation from `runContext`, which already carries the stamp. `engine-run.ts` and `engine.ts` are untouched.\n\n**Read first (by risk):**\n1. `dag-traversal.ts`, the `terminalContext` block right after `stampRunFlowChecksum(runContext, …)`: it is a copy, not an alias; aliasing would stamp the caller's object (ablation 2 below proves the test catches that).\n2. `dag-traversal.ts`, the three call sites now passing `terminalContext` (completed / refused / failed). `buildRunTrigger(context)` still reads the caller's context, as before.\n3. `retry-run-checksum-40501.test.ts`: each assertion names the retry attempt's own run id (read from `flowRunId` the engine hands the node), never attempt 1's.\n\n**Two-minute verification:** `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/retry-run-checksum-40501.test.ts` prints `Tests 4 passed (4)`.\n\n## Tests\n\nNew `packages/services/service-automation/src/retry-run-checksum-40501.test.ts` (4 cases): a flow `start → flaky → end` under `strategy: 'retry', maxRetries: 1, backoffMs: 0`, whose `flaky` node throws on its first call(s):\n- completes on attempt 2;\n- fails on attempt 2 (throws twice);\n- is refused on attempt 2 (end `outcome: 'refused'`);\neach asserting `{ entry, row, afterRestart }` equals the armed body checksum: the in-memory entry (`getRunFlowChecksum`), the durable row (`store.loadTerminal(runId).flowChecksum`), and `getRunFlowChecksum` on a second engine over the same store. A fourth case asserts the caller's context object is left `{}`.\n\nAll readings at head `98536147d`.\n\n<details><summary>Reproduction on origin/main 92fef935e (test file present, fix absent)</summary>\n\n```\n× completed on attempt 2: getRunFlowChecksum and the terminal row carry the body checksum\n× failed on attempt 2: the retry attempt's failed row records the body it ran\n× refused on attempt 2: the retry attempt's refused row records the body it ran\n+   \"afterRestart\": undefined,\n+   \"entry\": undefined,\n+   \"row\": undefined,\nTests  3 failed | 1 passed (4)\n```\n</details>\n\n<details><summary>Ablations (fix committed first, file restored from HEAD after each)</summary>\n\n1. `dag-traversal.ts` restored to `92fef935e`: `Tests 3 failed | 1 passed (4)`, the three checksum cases red, as in the reproduction.\n2. `terminalContext` made an alias of the caller's context instead of a copy: `× the caller's context is left without the retry attempt's stamp`, `Tests 1 failed | 3 passed (4)`.\n3. Restored: `Tests 4 passed (4)`, `git status --porcelain` empty.\n</details>\n\n<details><summary>Package suite and typecheck</summary>\n\n- `pnpm --filter @objectstack/service-automation test`: `Test Files 309 passed (309)`, `Tests 4744 passed (4744)`, exit 0.\n- `pnpm --filter @objectstack/service-automation typecheck`: exit 0; `check:test-typecheck: OK`.\n</details>\n\n## Acceptance notes\n\n- Rows written before this release stay without `flow_checksum`; nothing backfills them.\n- Attempt 1 of a retried flow goes through `executeKey`, whose terminal exits are fixed by PR #40499 (not merged yet); until it lands, attempt 1's failed row still carries no checksum. This PR covers attempts 2 and later only.\n\n## Verification\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 76 families for the 3 changed paths; 75 ran locally at exit 0, 1 NOT MEASURED: `check:dual-build-cjs-loads`, reason: PREREQUISITE NOT MET (reads built `dist/` of 45 packages; no full `pnpm build` locally), left to CI `Lint & Repo Gates`. `--ran` reconciliation: 76 accounted for, 75 run, 1 NOT-MEASURED.\n- `node scripts/check-nul-bytes.mjs`: OK.\n- `check-handover --inflight` for `dag-traversal.ts`: one overlap, the split series on the `service-automation/src/` directory, known and yielding to this card per the claim.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01QSeKYpi8r1r3wuENTWXmU5)_\n"
+}

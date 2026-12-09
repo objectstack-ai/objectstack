@@ -1,0 +1,36 @@
+{
+  "number": 40515,
+  "kind": "pull_request",
+  "title": "fix(console): a form page create or edit names the record it wrote",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T00:06:48Z",
+  "updated_at": "2026-12-09T01:37:07Z",
+  "closed_at": "2026-12-09T01:37:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-09T01:37:05Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40515",
+  "body": "Fixes #40503\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 登录用户在表单页(例如演示应用的「新建任务(分页)」「新建任务(向导)」)新建或修改记录后,成功提示从笼统的「已提交」变成点名记录,例如「任务 \"季度复盘\" 已创建」;匿名公开表单不变。\n- 属于界面写入反馈规范:成功提示要说清改了什么,与列表里的新建弹窗保持一致。\n- 只改提示文字;万一出错,最坏是提示文字不理想,数据写入不受影响,可直接撤回。\n- 无\n\n## What changes\n\n- `FormPage` (`ui/apps/console`): after an internal submit (`/forms/OBJECT.FORM`), the success toast is built by the shared `recordSaveMessage` from `@object-ui/i18n`, the one builder the record dialogs, the record form page and the `object-form` containers already use (ADR-0079 display-name resolver, object label via `servedObjectLabel`). A create reads `form.createdNamed` (`Task \"Quarterly review\" created`), or `form.createSuccess` when the saved record has no display name; an edit reads `form.updatedNamed` / `form.updateSuccess`. The saved record is the `record` of the spec's `{ object, id, record }` write answer, read through the file's existing `unwrapTransportEnvelope`.\n- The toast keeps `{ id: outcomeToastId }`, so the confirmation still replaces an earlier refusal toast in place.\n- The public route (`/f/SLUG`, anonymous) keeps `form.submitted` (\"Submitted\"): it shares `handleSubmit`, so it is branched on `mode === 'public'`. Its answer is not `CreateDataResponse`, and the anonymous visitor is not shown the object's name.\n- \"New Task (Wizard)\" goes through the same `handleSubmit` (the wizard's last-step submit), so it gets the same toast, measured live (see Verification).\n- No locale key, export or member is added: all four keys already exist in every pack. Hence `Clause-②: no`.\n\n## Tests\n\n- `FormPage.outcomeToast.test.tsx` gains a top-level `describe` for the internal route, on the file's existing toast-registry harness: a named create that also supersedes an earlier refusal (`Task \"Quarterly review\" created` is the only toast left), a create with no nameable field (`Task created successfully`), and an edit (`Task \"Final plan\" updated`). The two public-route pins are unchanged and still pin \"Submitted\" plus the supersede.\n- Patch round (`e6a4f3e3`): a fourth internal pin. An object with `title` and `code` fields and `nameField: 'code'` toasts `Task \"TSK-7\" created`. Ablating the copied `nameField` line turns only that pin red (it received `Task \"Quarterly review\" created`).\n- Ablation: `FormPage.tsx` restored to the base commit, the test file kept. The three new internal pins went red (each received \"Submitted\") and the two public pins stayed green. Then the change was restored.\n\n<details><summary>Readings (head 82a84dad01; re-run on 5793cd183c)</summary>\n\n- On `5793cd183c`, after merging origin/main and the nameField round: outcomeToast 6 passed (6); the FormPage suite has 48 files and 445 passed; console type-check exit 0; `dispatch-gates --commands` 38 of 38 exit 0, 0 unrun.\n\n- `pnpm --dir ui exec vitest run apps/console/src/components/FormPage.outcomeToast.test.tsx`: 5 passed (5).\n- Ablation, same command with base `FormPage.tsx`: 3 failed, 2 passed (5).\n- `pnpm --dir ui exec vitest run --maxWorkers=2 apps/console/src/components/FormPage`: 48 files, 444 tests passed.\n- `pnpm --filter @object-ui/console type-check`: exit 0, 0 errors (the console tsconfig includes `src`, so the test file is compiled; `--listFiles` confirms both files).\n- `dispatch-gates --commands` derivation: 38 commands, all exit 0 (`check:query-options-erasure` timed out once under a 300 s cap on the shared box and passed on a rerun); `--ran`: 38 derived, 38 run, 0 NOT-MEASURED. `pnpm check:changeset-fixed` exit 0. `check:new-line-citations`: 0 new.\n\n</details>\n\n## Screenshots\n\nPNG, 1280x800 viewport, deviceScaleFactor 2, light theme, from a live showcase on a fresh database through the console's Vite dev server, under `/mnt/project-files/os-support-ai/pr-40515/`:\n- `tabbed-create-toast-before-1280-light.png`: base. \"New Task (Tabbed)\" submit toasts \"Submitted\".\n- `tabbed-create-toast-after-1280-light.png`: this branch. It toasts `Task \"Quarterly review\" created`.\n- `wizard-create-toast-after-1280-light.png`: this branch. \"New Task (Wizard)\" toasts `Task \"Wizard task\" created`.\n\nThe nameField round does not change the showcase task's toast, which is named by `title` either way, so the shots stand.\n\n## Acceptance notes\n\n- The claim's \"an authored `successMessage` still wins\" has nothing to attach to on this page. A FormView declares no `successMessage` (the spec has it on actions only), and the `type: 'form'` action that opens the page only navigates (`ActionRunner.executeForm`). The page's authored copy is the `thank-you` panel's `title` / `message`, a panel and not this toast, and it is unchanged. So no pin was written for it.\n- Display-name source: `loadInternalForm`'s key-by-key rebuild now also copies `nameField`, under claim amendment 7535496605, so the toast names the record by the object's declared name field (ADR-0079 step 1) and derives one only when none is declared. For the showcase task both give `title`, so its toast text is the same as in the screenshots.\n\n## Verification\n\nRead first: `FormPage.tsx`, the `confirmation` block in `handleSubmit` (the public/internal branch and the kept `outcomeToastId`).\n\nTwo-minute check: boot showcase, open Tasks, run \"New Task (Tabbed)\", fill Title and Project, Submit. Expect the toast `Task \"TITLE\" created` where it read \"Submitted\".\n\nLive run: showcase on a fresh database, the console's Vite dev server proxied to it, Playwright at 1280x800, deviceScaleFactor 2, light. \"New Task (Tabbed)\" toasted `Task \"Quarterly review\" created` (base: `Submitted`), and \"New Task (Wizard)\" toasted `Task \"Wizard task\" created`. The PNGs are listed under Screenshots.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgJA5Q2NQv1ragxXEh\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzgJA5Q2NQv1ragxXEh -->\n\n"
+}

@@ -1,0 +1,30 @@
+{
+  "number": 40484,
+  "kind": "pull_request",
+  "title": "Drive platform metadata bundles from the spec locale table",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "therealChrisBrozek",
+    "id": 206626231,
+    "type": "User"
+  },
+  "labels": [],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T20:41:40Z",
+  "updated_at": "2026-12-08T20:45:37Z",
+  "closed_at": "2026-12-08T20:45:37Z",
+  "closed_by": {
+    "login": "therealChrisBrozek",
+    "id": 206626231,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40484",
+  "body": "Part of #29428 (item 1).\n\n## What changes\n\n- Drive first-party metadata extraction and bundle checks from the spec locale table. Regenerate English from the source metadata on every extraction.\n- Preserve existing bundle filenames, translations, and source hashes. Keep explicit app locale lists available.\n- Check the hand-authored Settings bundles against the same table.\n\n## Why\n\nOne locale list keeps the extractor and the CI check in sync as platform language coverage changes.\n\n## Verification\n\n- 203 targeted CLI and Settings tests passed.\n- `pnpm check:i18n` and `pnpm check:i18n-stale-fill` passed.\n- Removing a Traditional Chinese bundle made the checker fail and name the missing file.\n- Two extraction runs preserved the committed generated bundles byte for byte.\n\nClause-②: no\nMetadata-protocol: none\n"
+}

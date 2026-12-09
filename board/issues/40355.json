@@ -2,8 +2,8 @@
   "number": 40355,
   "kind": "issue",
   "title": "close-cards: refuse closes on kept classes, write a fixed reopen line and label, and report the reopen rate weekly",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T07:06:57Z",
-  "updated_at": "2026-12-08T20:07:22Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-08T22:52:39Z",
+  "closed_at": "2026-12-08T22:11:14Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40355",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed · Source: maintainer, in the triage seat's session, 2026-12-08, verbatim: 「然后基于以上关的卡，你再用fable分析你的分诊技能如何优化。」 and 「这些优化都是 p1 任务」.\nRuling-ref: priority:p1 — the maintainer, 2026-12-08, in the triage seat's session `session_01Q4EjjMnyLqJdzuktEmRPXH`: 「这些优化都是 p1 任务」. Rulings R1–R5 of the analysis were all answered A, verbatim 「同意」: R1 triage closes on its own every class except cost-against-benefit, which stays with the maintainer; R2 the per-PR review follow-up card is dropped (supersedes the 2026-11-15 ruling B); R3 fleet leaf cards on a paused line close with a reopen line, while maintainer-assigned cards and epics are kept; R4 the North Star edge pre-test is added, with the UX rule scoped to ordinary use; R5 a weekly review of at most 30 proposals, in groups of ten.\nGrade: area:fleet · Task · p1 · the fleet decision it changes: which closes triage may make, and how a wrong one is found.\nDedupe: #39950 changes the open-PR skip only; no open card covers close safeguards.\n\n## 维护者速读\n- 是什么：关卡脚本自己拦住不能关的卡（你指派的、你定过级的、安全、评测、你说过保留的）；每张被关的卡评论里写明「什么情况下重开」并打同一个标签；每周报关了多少、被重开多少。\n- 为什么：今晚你保留的 cloud#3353 是你亲口指派并定过级的卡，筛选说明里写了不碰这类卡，但还是被提了出来；文字清单拦不住，要工具拦。\n- 要你做什么：无。这张卡应当与「首触必须回答不做会怎样」那张同时或更早落地。\n\n## What to change\n- `scripts/pm/close-cards.mjs`: for reason `not_planned`, skip (with the reason printed) a card that has any of the following, unless the row's comment file carries a `Ruling-ref:` line quoting the maintainer:\n  - a body line `Source: maintainer`, or a `Filing gate: ③` line that quotes the maintainer's words;\n  - a hand-set grade (the reader `label-write.mjs` already has);\n  - the `security` label;\n  - a sub-issue parent that is an open `pm:epic`;\n  - an earlier `Kept open ·` record on the thread;\n  - eval paths named in the body (scenario cards, scorers, `skill-evals`).\n- Close comment contract: the first line after the signature reads `Closed-as: <class> · Reopen-when: <observable condition>`. A comment file without it is refused. Classes are the fixed list used by the backlog review.\n- One label written in the same stroke as the close (name proposed: `lean-close`; add it to `ensure-pm-labels.sh`).\n- `.claude/skills/pm-dispatch/references/triage-duties.md`: the 24h flow line (`:14`) adds, once a week, closures by class and the number reopened. More than one in ten reopened over two weeks is pushed to the maintainer.\n- A lean review can also raise: its verdicts are `close`, `fold`, `raise` and `keep`.\n\n## Done when\n- Self-test: a card whose gate ③ line quotes the maintainer, one with a hand-set grade and one with a `Kept open ·` record are each skipped by name; the same cards with a `Ruling-ref:` comment close. A gate ③ line with no quoted word is not a keep.\n- A comment file without the `Closed-as:` line is refused before any write.\n- `label:lean-close` lists every close made through the tool after landing.\n\n## Source evidence\n- The maintainer kept 2 of 65 startup-lens proposals: 「3353 34311 保留，其他关」. cloud#3353 quotes his word under gate ③ and carries his ruled grade (「连接器应用，暂停」). #34311 was a judgement keep that no filter would catch; both now carry a `Kept open ·` record.\n- `p3sweep/startup-brief.md` listed \"maintainer-directed or maintainer-ruled\" as a hard keep in prose.\n- #38837 was regraded p3 → p2 in the same review.\n- 2026-11-20 ruling kept: 「影响评测的卡不能关，这个会影响到AI的开发效果」 (`triage-duties.md:56`)."

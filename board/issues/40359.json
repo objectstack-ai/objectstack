@@ -2,8 +2,8 @@
   "number": 40359,
   "kind": "issue",
   "title": "North Star grading: an edge pre-test before the Bug table, and the UX rule scoped to ordinary use",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T07:08:57Z",
-  "updated_at": "2026-12-08T09:28:37Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-09T00:54:33Z",
+  "closed_at": "2026-12-09T00:44:05Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40359",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed · Source: maintainer, in the triage seat's session, 2026-12-08, verbatim: 「然后基于以上关的卡，你再用fable分析你的分诊技能如何优化。」 and 「这些优化都是 p1 任务」.\nRuling-ref: priority:p1 — the maintainer, 2026-12-08, in the triage seat's session `session_01Q4EjjMnyLqJdzuktEmRPXH`: 「这些优化都是 p1 任务」. Rulings R1–R5 of the analysis were all answered A, verbatim 「同意」: R1 triage closes on its own every class except cost-against-benefit, which stays with the maintainer; R2 the per-PR review follow-up card is dropped (supersedes the 2026-11-15 ruling B); R3 fleet leaf cards on a paused line close with a reopen line, while maintainer-assigned cards and epics are kept; R4 the North Star edge pre-test is added, with the UX rule scoped to ordinary use; R5 a weekly review of at most 30 proposals, in groups of ten.\nGrade: area:fleet · Task · p1 · the fleet decision it changes: whether a rare cosmetic defect is graded p2 and dispatched, or not filed.\nDedupe: #40287 item 2 writes the rare-edge standard into `triage-duties.md`; this card puts it in the North Star, which outranks skill text, and supersedes that item's wording once landed.\n\n## 维护者速读\n- 是什么：在北极星的定级表前加一道判断：只有靠巧合或错误输入才触发、重试或简单绕过就好、不出错数据、不涉及安全的问题，不立卡。并写明「体验问题没有 p3」只针对正常使用会遇到的情况。\n- 为什么：现在的表把「外观类 × 少见配置」定为 p2。照表执行，今晚并掉的小问题都该当 p2 派发；你的实际判断是关或并。这就是「这种极端情况为什么是 p2」的来源。\n- 要你做什么：无（R4 已裁定 A）；北极星是受管文件，PR 需要指定审批人批准。\n\n## What to change (R4 ruled A)\n- `docs/NORTH-STAR.md`, \"Priority\" item 2, before the severity table: one sentence for the edge pre-test with its four conditions (reached only by coincidence or invalid input; a retry or an obvious workaround succeeds; no stored value wrong or duplicated; no security effect). Such a finding is not a card: it is fixed in the PR that found it, or closed at first touch with a reopen line.\n- Same section, the UX rule (`:163`) and the table note (`:145`): \"UX has no p3\" applies to a problem met in ordinary use of a supported surface; an edge that passes the pre-test never reaches the table.\n- `.claude/skills/pm-dispatch/references/filing-gate.md` grading section (`:58-62`): one pointer line to the pre-test, no copy of it.\n- Cloud twin: `docs/strategy/triage-rules.md` points at the same sentence.\n\n## Done when\n- The North Star carries the pre-test and the scoped UX sentence, approved by the named approver.\n- `filing-gate.md` points to it; `check-skill-line-ratchet.mjs` passes.\n- Triage re-reads the open `area:ux` p3 cards once under the new text (the one re-grade pass `NORTH-STAR.md:169` allows when grading rules change).\n\n## Source evidence\n- `docs/NORTH-STAR.md:152` grades Cosmetic × rare configuration p2; `:163` says UX has no p3.\n- 18 of tonight's 116 reviewed cards were `area:ux` at p3; the maintainer closed or folded them, for example #40172, #40032 (seen only from a mistyped URL), #40035 (Studio at phone width), #37488 (an option value named `constructor`).\n- cloud#5565: 「这种极端情况为什么是 p2」 and 「不开发没有任何问题啊」."

@@ -1,0 +1,30 @@
+{
+  "number": 40496,
+  "kind": "issue",
+  "title": "metadata: a holder-set change after hydration still leaves stale doc and sealed-type answers (disable of one of two holders, reverse transitions, sealed app/page late install)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-08T21:35:58Z",
+  "updated_at": "2026-12-09T01:33:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40496",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnYaJbGisnUGwkNbBf\n\nSource: out-of-scope findings in dev report 7528588773 on #40387 (PR #40467). Ruling A (7520215027) execution parameters 5 and 6 said measure and report. The seat chose to leave these reported in PR #40467 and file one follow-up.\nFiling gate: ① a defect the work surfaced (a stale answer until the next hydration).\n\n## What was measured (on PR #40467's head)\n- **P9 disable:** two holders, the row hydrated as the environment's entry, then one is disabled. The HTTP doors answer the other holder's doc, but `registry.getItem` and `resolveItem` answer [environment doc, org] until a hydration.\n- **P10a:** one holder, the row declined at hydration, then a second holder is installed. The doors answer 409 `RESOURCE_CONFLICT`, though beside two holders the environment's entry should answer first.\n- **P10b and P10c:** the one holder is uninstalled or disabled after the decline. In P10c the registry answers the disabled holder's doc, though under ADR-0150 D3 a disabled package holds no name.\n- **Sealed sibling types (app, page):** after a late `registerApp`, `getMetaItem` answers the package-less row's body under the package's envelope.\n- **P13:** in-process `getMetaItem` answers 200 with an unlabelled item while the HTTP doors answer 404 (disabled holder).\nA hydration heals each case.\n\n## Expected\nOne heal subscribed to every holder-set change: `onPackageInstalled` (PR #40467), enable, uninstall, and a new disable announcement. Every read naming no package then answers as a fresh hydration would. P13's door disagreement goes away.\n\nDedupe words: holder-set change heal; onPackageDisabled; reverse transition doc row; sealed app page late install; P9 P10 P13\nRequest: triage (first-touch audit)."
+}

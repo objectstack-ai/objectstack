@@ -2,8 +2,8 @@
   "number": 40354,
   "kind": "issue",
   "title": "Filing gate: review follow-ups stop becoming cards, and a fleet p3 card is refused without an \"if never done\" line",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T07:06:07Z",
-  "updated_at": "2026-12-08T14:17:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-09T00:55:36Z",
+  "closed_at": "2026-12-09T00:44:06Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40354",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed · Source: maintainer, in the triage seat's session, 2026-12-08, verbatim: 「然后基于以上关的卡，你再用fable分析你的分诊技能如何优化。」 and 「这些优化都是 p1 任务」.\nRuling-ref: priority:p1 — the maintainer, 2026-12-08, in the triage seat's session `session_01Q4EjjMnyLqJdzuktEmRPXH`: 「这些优化都是 p1 任务」. Rulings R1–R5 of the analysis were all answered A, verbatim 「同意」: R1 triage closes on its own every class except cost-against-benefit, which stays with the maintainer; R2 the per-PR review follow-up card is dropped (supersedes the 2026-11-15 ruling B); R3 fleet leaf cards on a paused line close with a reopen line, while maintainer-assigned cards and epics are kept; R4 the North Star edge pre-test is added, with the UX rule scoped to ordinary use; R5 a weekly review of at most 30 proposals, in groups of ten.\nGrade: area:fleet · Task · p1 · the fleet decision it changes: what a review seat files at ACCEPT.\nDedupe: #40287 item 4 adds an area check to `issue-create.mjs`; this card adds a different refusal to the same file. Triage-adjacent: the rule binds review and dev seats, triage only audits it.\n\n## 维护者速读\n- 是什么：代码审核留下的小意见不再开卡。四选一：合并前当场改掉、写进 PR 的验收说明、并入扫尾卡一行、确有用户可见缺陷才单独开卡。开卡脚本同时拒收没写「不做会怎样」的车队 p3 卡。\n- 为什么：今晚关或并掉的 116 张卡里 63 张来自审核后续；「每个 PR 一张后续清单卡」三周开了 89 张，而新的扫尾卡规则又不收这种合集，它们没有出口。\n- 要你做什么：无（R2 已裁定 A，取消每个 PR 一张清单卡）；规则文件改动照常由你批。\n\n## What to change (R2 ruled A)\n- `.claude/skills/pm-dispatch/references/filing-gate.md:48`: replace the per-PR `review follow-ups of PR #N` card with four outcomes per review item:\n  1. Fixed in the reviewed PR before merge (a nit that is a few lines).\n  2. Recorded in the PR's `## Acceptance notes`, no card.\n  3. One row appended to the area's standing sweep card (real, XS/S, clean per #40328).\n  4. Its own card, only for a class ① defect with `reach:` or a user-visible effect.\n- `filing-gate.md:25`: \"follow-ups of landed work are filed\" applies to outcome 4 only.\n- `references/contract-review.md:41-42` and `SKILL.md:284-285`: the nit-only last round names the four outcomes; \"accepted deviation\" maps to outcome 2.\n- `scripts/pm/issue-create.mjs`: refuse a title matching `review follow-ups of PR`; refuse a `Source: fleet` card labelled `priority:p3` whose body has no `If-never-done:` line or whose value is `nothing` (same vocabulary as the triage audit); refuse a `Filing gate: ③` line that quotes no maintainer word. Self-test rows.\n- The 9 open bundle cards: triage reads each once, moves real rows to sweep cards, closes the rest.\n\n## Done when\n- `issue-create.mjs --self-test` shows the three refusals with their prescriptions.\n- The three rule files name the same four outcomes and no line still requires a per-PR card.\n- One week after landing, the 24h flow line shows the count of new cards citing a review record; triage reports the change against the week 12-01..12-07.\n\n## Source evidence\n- 63 of 116 (54%) cards reviewed tonight were review follow-ups: 43 single findings, 20 bundle cards. 16 of the 20 internal-only cards came from review.\n- 89 cards titled `review follow-ups of PR #N` were created since 2026-11-15; 179 p3 cards were created in the week 12-01..12-07.\n- Ruling B of 2026-11-15 (PR #33731) set the per-PR card; #40328 bars multi-item bundles from sweep cards.\n- Five of the eight gate ③ claims in the set quote no maintainer word and are review follow-ups or dev findings (#37616, #37727, #35869, #38989, #34311); `filing-gate.md:15` defines ③ as maintainer-directed with his words quoted.\n- Card bodies read the rule as an obligation to file: #38839 (\"accepted deviations on a landing PR each owe a card\"), cloud#4811 (\"noted, not filed is no carrier\")."

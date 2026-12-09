@@ -1,0 +1,36 @@
+{
+  "number": 40490,
+  "kind": "pull_request",
+  "title": "docs(skills): weekly skills text sweep — six shipped passages match the platform (#35769)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T21:02:01Z",
+  "updated_at": "2026-12-08T22:09:49Z",
+  "closed_at": "2026-12-08T22:08:17Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-08T22:08:17Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40490",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-justin\"} -->\n_Requested by **Justin** · [project thread](https://claude.ai/code/project/chan_01XbJKNqXnfaWXKXjRwr6PxY?thread=cmsg_01XbJKNqXnfaWXKXjRwr6PxY6ykY7h7m4eaoukdooCwPdW)_\n\nPart of #35769\nRefs #31450\nRefs #35607\nRefs #37172\nRefs #37151\nRefs #36714\nRefs #38317\n\nThe source cards above are already closed as folded into the weekly sweep; the `Refs` lines are bookkeeping.\n\n## 维护者速读\n\n- 改了什么：公开技能文档里六处与平台现状不符或漏写的句子，一个 PR 一次改完。\n- 为什么：这些文字原样发给第三方，读到旧文字的智能体会给出错误做法（例如把单个文件字段当成必须切换为表单）。\n- 出错会怎样：只影响文档措辞，平台行为不变；每个文件仍在自身 token 上限内，新增的字节由同页删去的重复文字抵付。\n- 要你做什么：受管文件（skills/**），L1、L2 通过后请亲手合并。\n\n## What changes\n\n| Row | File | Change | Verified against |\n|:--|:--|:--|:--|\n| #31450 | `skills/objectstack-platform/references/operations.md` (`os deploy` exit 1) | Names `429 RATE_LIMIT_EXCEEDED` (installs per environment, default 5 at once then 6 a minute; `os deploy` always installs, so the organization's publish-alone limit is not its 429; wait the `Retry-After` seconds) and `413` (publish over the default 16 MiB; trim seed data or inline documents) | cloud facts in #31450 comment 7265057201 (cloud#3795 merged); `packages/cli/src/commands/package/publish.ts:1181`, `packages/cli/src/commands/deploy.ts:438`, `packages/spec/src/api/errors.zod.ts` |\n| #35607 | `skills/objectstack-data/rules/field-types.md` (formula row) | `returnType` lists `'percent'`: declared, never inferred; a fraction unless `max` is above 1; `scale` is the displayed decimal places | `packages/spec/src/data/field.zod.ts:2791-2808`, `:2018` |\n| #37172 | `skills/objectstack-data/rules/relationships.md` (inline-edit smart default) | `form` for one textarea / richtext / html / markdown / json / location / address field, two or more file / image / avatar fields, or more than 8 editable fields | `ui/packages/plugin-form/src/deriveMasterDetail.ts:646-688` |\n| #37151 | `skills/objectstack-automation/references/state-machines-and-approvals.md` (record lock read) | Answer is `{ locked, lockSource? }`; `lockSource` `'record'` (own approval) or `'master'` (its master's, hide Delete) | `packages/rest/src/approvals-routes.ts:143-149`, `packages/spec/src/contracts/approval-service.ts:1333-1367`, `packages/client/src/index.ts:7257-7269` |\n| #36714 | `skills/objectstack-data/rules/relationships.md` (Change Owner) | `os validate` and lint refuse a `cascade` the dialog never offers (through `objectExtensions[].fields`, to a parent without Change Owner, on a child whose `enable` does not serve `update`) | `packages/lint/src/validate-transfer-cascades.ts` |\n| #38317 | `skills/objectstack-data/references/data-hooks.md` (declared refusals) | The 500-character `userMessage` cut and `details.refusals` hold on any host, not only `@objectstack/rest` | `packages/runtime/src/data-route-hook-refusal.ts:85-87`, `packages/runtime/src/http-dispatcher.ts:3433-3456` |\n\nEvery file was at its token ceiling, so each addition is paid on the same page, by cutting restated text and asides (code comments that repeat the bullets beside them, duplicated parentheticals) and folding multi-line field objects in `relationships.md` examples to one line. L1 nits fixed in follow-up commits: the percent `scale` reading (semicolon), the deploy 429 clause, and the changeset wording; the freed bytes in `operations.md` restore two earlier cuts (\"fix and deploy again\", \"this is deliberate\").\n\nRows of #35769 not shipped here, both already spent on `main`:\n- ~~#35808 unit row~~: moved to #38939 (closed); `unitConfig` is now taught in `skills/objectstack-data/rules/field-types.md`.\n- ~~#38458 eval case 20~~: `skills/objectstack-platform/evals/config-plugins-ops.json` case 20 already has an empty `must_not_contain` on `main`.\n\n## Why\n\nShipped skills text ships verbatim to third parties (`npx skills add`, `npm create objectstack`); each row's source card records a passage that no longer matches the platform.\n\n## Verification\n\nAll exit 0 on the branch: `check-skills-token-ratchet`, `check-skill-line-ratchet`, `check-skill-id-lint`, `check-skill-identifier-liveness`, `check-skill-links`, `check-skill-compatibility-version`, `check-skill-top-level-keys`, `check-skill-frame-sync`, `check-corpus-claim-drift`, `check-role-word`, `check-docs-section-name`, `check-doc-authoring`, `packages/spec` `check-skill-examples.ts` (345 examples type-check), `check-skill-served-sections.ts`, `build-skill-references.ts --check`, `build-skill-docs.ts --check`, `packages/lint` `check-doc-formula-expressions.mjs` and `check-doc-security-posture.mjs`, `check-commit-card-trailers`. No LLM evals were run; no eval file changed.\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: this pull request is the skills text change itself (five files listed above)\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind. (no names added)\n- [x] 3. No formatter ran; `pnpm lint` passes. (no code changed; the skills checks above ran)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (the weekly sweep card)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYpSJb1DfiRhEe1uCXh\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYpSJb1DfiRhEe1uCXh -->\n"
+}

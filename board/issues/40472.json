@@ -2,8 +2,8 @@
   "number": 40472,
   "kind": "issue",
   "title": "40472 记录页 ?tab= 深链在条件标签上失效：可见性还在加载时回落到第一个标签并锁定",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:ux",
     "domain:cloud",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T19:44:21Z",
-  "updated_at": "2026-12-08T20:15:21Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-08T21:28:29Z",
+  "closed_at": "2026-12-08T21:27:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40472",
   "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\n① product defect (class a) · Source: cloud#5550 card thread stopped at its reader check (report cloud#5550 comment 7529017168); the cross-repo rule moves the fix here · Grading: area:ux · Bug · p2 (blocks p2 cloud#5550). Dedupe: objectstack open issues for `defaultTab visibleWhen` (0 hits) and `\"?tab=\" deep link tab` (0 relevant hits).\n\n## 维护者速读\n- **是什么**：记录页用链接 `?tab=xxx` 打开某个标签时，如果这个标签带可见条件（例如只有管理员看得到），页面会落在第一个标签「概览」上，而且条件加载完以后也不会再跳回来。\n- **为什么要紧**：云端组织设置页的 `?tab=settings`（常规，注销组织等都在这里）和 `?tab=activity` 链接都打不开对应标签。不带条件的 `?tab=domains` 是好的。\n- **怎么修（建议）**：在标签渲染器里，把链接请求的标签挂起，等它变为可见再切过去；用户自己点过别的标签就不再跳。\n\n## Reach (read from source, not yet measured live)\n- `ui/packages/components/src/renderers/layout/containers.tsx` ~1236-1256 (same at the cloud pin 37fc860a and on main): the `page:tabs` renderer computes `defaultValue` from the items visible on the first render, then holds it in `useState(defaultValue)`.\n- app-shell injects `?tab=` as the tabs `defaultTab` (`withPageTabsUrlSync`, `RECORD_DETAIL_TAB_PARAM`).\n- A tab whose `visibleWhen` reads `current_user` capabilities or record facts fails closed while its scope loads, so the requested tab is not visible on the first render and the default falls to the first tab.\n- Cloud metadata is correct (cloud main a8fb5036: tokens overview/apps/domains/activity/settings). Removing the visibility condition on the cloud side would bring back the empty tab for plain members (cloud#3108), so the fix is the renderer.\n\n## Acceptance\n- A `?tab=` naming a conditional tab opens that tab once it becomes visible, unless the user has picked a tab before then. A tab that never becomes visible falls back as today.\n- A test pins the late-visible case. Measure on the cloud environment record page: `?tab=settings` opens 「常规」 for an owner.\n\nClause-②: no\nSuggested-grade: p2"

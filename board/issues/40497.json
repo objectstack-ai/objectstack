@@ -1,0 +1,35 @@
+{
+  "number": 40497,
+  "kind": "pull_request",
+  "title": "fix(analytics): the native-SQL face's read scope passes the engine's admission judge, and a multi-value read-scope leaf is membership or refused",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-08T21:36:50Z",
+  "updated_at": "2026-12-09T01:06:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40497",
+  "body": "Clause-②: no (narrowing: mis-authored read scopes are now refused)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 配置行级权限的管理员：分析报表走原生 SQL 时，配置有误的行级读取范围从照常出数变为被拒绝；配置正确的范围结果不变。\n- 为什么做：让原生 SQL 这条路与引擎那条路对同一份读取范围给出同一个判定，属于报表行级权限加固。\n- 出错会怎样：配置有误的读取范围会让相关报表查询报服务端错误（策略内容不外露）；改动可随本次合并整体撤回。\n- 要你做什么：无。\n\n## What changes\n\nTwo read-scope rules on the analytics native-SQL face (`@objectstack/service-analytics`):\n\n1. **The native face's read-scope merge passes the same engine admission judge as every other engine-bound merge.** A read scope the engine's own `where` admission refuses is refused on the native face too, `READ_SCOPE_COMPILE_FAILED` / 500 with the policy withheld, before any statement runs. It is asked last, after the compiler's own guards, so their sentences are kept. A host that wires no judge keeps the behaviour it had (ruling C of the engine admission judge: \"cannot answer, do not block\").\n2. **A read-scope leaf on a field declared multi-valued or JSON-stored compiles with membership semantics (`$contains`, `$notContains`, `$empty`) or is refused with `READ_SCOPE_COMPILE_FAILED` / 500. It never compiles as a plain scalar comparison.** The operator set is `@objectstack/core`'s `JSON_COLUMN_INCOMPATIBLE_OPERATORS`, the set the `where` door and the SQL driver already refuse on such a column; the engine path refuses the same leaf. The null comparand of `$eq` / `$ne` and an empty `$in` keep compiling. A host that names no declared shape is not judged.\n\nRead first, by risk:\n\n1. `packages/services/service-analytics/src/read-scope-sql.ts`, `assertNoScalarComparisonOnJsonStoredField` and its two call sites (`compileField`'s implicit equality, the top of `compileOperator`).\n2. `packages/services/service-analytics/src/strategies/native-sql-strategy.ts`, `applyReadScope`: the one added call after the vacancy guard.\n3. `packages/services/service-analytics/src/__tests__/native-read-scope-admission.test.ts`.\n\n## Tests\n\n- New `src/__tests__/native-read-scope-admission.test.ts`, 53 cases, executed on SQLite behind a real `ObjectQL` (the judge is that engine's own). Before the fix 47 failed (rule 1: 1, rule 2: 46) and 6 passed; after it 53 passed, 0 failed.\n- `pnpm --filter @objectstack/service-analytics exec vitest run --maxWorkers=2`: 231 files passed, 6021 tests passed, 345 skipped.\n- `pnpm --filter @objectstack/service-analytics typecheck`: exit 0 (the package tsconfig includes its tests).\n\n## Acceptance notes\n\n- Clause-② carries the narrowing arm, so this PR is a `needs:dogfood-battery` candidate for the seat.\n- The one-time warning `AnalyticsService` logs when no `judgeFilter` is wired now also fires from the native face; its wording still names only the ObjectQL aggregate. Wording only; the service file is outside this PR's surface.\n- The `/analytics/sql` echo compiles the read scope through the same compiler, so rule 2 applies there unchanged; it is not an engine-bound merge, so rule 1 does not.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/service-analytics exec vitest run --maxWorkers=2 src/__tests__/native-read-scope-admission.test.ts` prints `Tests  53 passed (53)`.\n\n<details><summary>Local gates, at 3f5f6a6c</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 75 commands for this diff; all 75 ran and `--ran` reconciles them (75 of 75).\n- 72 exited 0. `check:query-options-erasure` and `check:type-check-debt` hit the loop's 300 s limit and were rerun alone: both exit 0. `check-adr-0087-registration` was red until the changeset carried its ADR-0087 disposition, then exit 0. The changeset-reading gates were rerun at 3f5f6a6c: all exit 0.\n- NOT MEASURED, left to CI: `check:dual-build-cjs-loads` (PREREQUISITE NOT MET: needs the whole workspace built; Build Core runs it) and `check-plugin-teardown-shape --self-test` (shallow checkout cannot reach its pinned fixture commit; checker-health only).\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAnsex3ha5vTjmwcAZQ\n"
+}
