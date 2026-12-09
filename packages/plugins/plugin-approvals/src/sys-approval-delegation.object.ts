@@ -9,7 +9,7 @@ import { F, P } from '@objectstack/spec';
  * A standing, self-declared rule: "while I (the delegator) am out between
  * `valid_from` and `valid_until`, route the approver slots that would resolve
  * to me onto my delegate instead." The approval service consults active rows
- * in `ApprovalService.expandApprovers` when resolving an approval node's
+ * in `ApproverResolver.expandApprovers` when resolving an approval node's
  * INDIVIDUALLY-routed approvers (`type: user` / `field` / `manager`) — the
  * delegate becomes a real pending approver and acts under their own identity,
  * so nothing is impersonated and the audit trail stays honest.
@@ -52,7 +52,7 @@ export const SysApprovalDelegation = ObjectSchema.create({
   // The sentence Setup shows under the "Delegations (OOO)" title. It says
   // "assigned to them personally" because only individually-routed approvers
   // (`user` / `field` / `manager`) are rerouted; team, department, position and
-  // membership-level approvers are not (`ApprovalService.expandApprovers`).
+  // membership-level approvers are not (`ApproverResolver.expandApprovers`).
   description: 'While someone is away, approvals assigned to them personally go to their delegate.',
   // [ADR-0079] The record title is `display_title`, a text formula over the
   // same two columns `titleFormat` named. With no pointer declared, the
