@@ -3543,6 +3543,7 @@ const ru = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "Номер телефона",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "Введите номер телефона, и мы отправим вам код подтверждения в SMS.",
       otpCodeLabel: "Код подтверждения",
       otpCodePlaceholder: "6-значный код",
       sendOtpButton: "Получить код",
