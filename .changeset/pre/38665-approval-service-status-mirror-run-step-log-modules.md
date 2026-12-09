@@ -2,6 +2,8 @@
 '@objectstack/plugin-approvals': patch
 ---
 
+**Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 refactor(plugin-approvals): the approval service's status-mirror vocabulary and run step-log readers move to their own modules
 
 Clause-②: no

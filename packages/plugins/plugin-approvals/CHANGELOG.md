@@ -1,5 +1,116 @@
 # @objectstack/plugin-approvals
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 16f8859: refactor(plugin-approvals): the approval service reads the automation engine around a request's run through one internal runs module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The reads of the automation engine around a request's run (which package's body a flow runs, which engine slot and body a request's flow is filed under, whether the step being opened is a node of the armed body, the `revise` edge a send-back needs, the pause a recorded continuation was refused on, whether a run ended having run the armed body, and how a refused resume or a stranded subflow parent is read) now live in an internal module each `ApprovalService` builds once. It reads the service's automation engine when it asks, so an engine attached after the service is built is the one read. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 24ec8f4: refactor(plugin-approvals): the approval service asks one actors module who the caller is and when a request's SLA falls due
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The override gate, the acting-identity check, the submitter's slots, the platform-administrator standing with its per-request memo, the slot a caller takes and the SLA deadline now live in an `ApprovalActors` module that each `ApprovalService` builds once. A tenancy posture attached after construction (`attachTenancyPosture`) still takes effect on the next call. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 434a2a3: refactor(plugin-approvals): the approval service asks one internal holders module who holds a team, a business unit or a queue
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The team expansion with its two organization screens, the business-unit descent with its two tenant scopes, the queue expansion through the ownership-queue service and the read that takes every holder read to completion now live in an internal module that each `ApprovalService` builds once. Its reads run with the service's own system context, and an ownership-queue service that arrives after construction is still the one a `queue` approver expands through. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 877e4a8: refactor(plugin-approvals): the approval service's read-door, walk-bound and run-record declarations move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The objects whose definition the approval service serves as their schema-read delegate, the shape of one read of its participant rule, the bounds on the pending requests one deleted record can cancel and on the walk down a chain of parked runs, the root-run, record-run and auto-approval outcome types an approval node is handed or answers, and the record a request's run keeps for naming its route and steps (with the stored label it serves) now live in modules of their own inside the package. `ApprovalRootRun`, `ApprovalRecordRun` and `ApprovalNodeAutoOutcome` are still exported from the package under the same names with the same types.
+- 4266f76: refactor(plugin-approvals): the approval service's row mapping, SLA deadline and notice helpers move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The internal helpers that turn a stored approval request or action row into what the service serves (with the pending slate as every door reads it and each decision attachment), compute a request's wall-clock SLA deadline and serve a working calendar's refusal to count it, build an approval notification's payload, mint a row id, read the organization a value or team row names, and judge a blank decision output now live in modules of their own inside the package. None of them was exported, so the package exports the same names with the same values and types.
+- db0748f: refactor(plugin-approvals): the approval service's kept-runs reading and between-steps helpers move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The internal helpers that keep what the service read of an approval's runs, read the between-steps stamp and mark a request carries, and check a status field's declared values now live in modules of their own inside the package. None of them was exported, so the package exports the same names with the same values and types.
+- 61657d9: **Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  refactor(plugin-approvals): the approval service's status-mirror vocabulary and run step-log readers move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The status mirror's markers, notice topics and snapshot keys, and the readers of a run's step log (where a terminal run stopped, which steps it logged after its end, whether its log was cut, the child runs it names) together with the bounds on what one judgement of an approval reads (`MAX_RUNS_READ_PER_APPROVAL`, `RECONCILER_AGE_BOUND_MS`, `HISTORY_STEPS_KEPT`) now live in modules of their own inside the package; the package exports the same names with the same values and types.
+- 7c38a6e: refactor(plugin-approvals): the approval service asks its one internal holders module for position, tier, manager and administrator holders too
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The position expansion and its membership-tier limb, the manager lookup with its organization screen, the organization-administrator probe behind an empty `admin_rescue` slate, and the check that a reassign target or a `user` approver resolves to someone now live in the internal holders module each `ApprovalService` builds once. Their reads run with the service's own system context. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- c8afe48: refactor(plugin-approvals): the approval service asks one internal resolver module for out-of-office delegation, expression approvers and an approver's directory organization
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The organization an approver's directory is read in, the `expression` approver's evaluation and expansion, the out-of-office delegation walk and its delegation read, the check that an address names an account, and the warnings a slot logs when it reaches the platform administrators' slot or its read fails now live in an internal resolver module that each `ApprovalService` builds once, over its one holders module. The delegation read runs with the service's own system context, and a tenancy posture attached after construction (`attachTenancyPosture`) still takes effect on the next call. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- de6de6d: refactor(plugin-approvals): the approval service resolves every approver slate through its one internal resolver module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. Expanding a step's approvers into a slate (the per-group tags, the queue and position origins, an `expression` approver's sub-groups) and resolving each approver entry to its people (the deprecated `role` spelling, the directory organization, the `user` and `field` account checks, the group and `manager` reads, the empty-lookup fallback literal and its warnings) now live in the internal resolver module each `ApprovalService` builds once. The slates a request opens on, its fallback and administrators slates, and a legacy request's re-resolution at decision time are all expanded there, with the service's own clock. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 17aa635: fix(plugin-approvals): a reminder refused inside the cool-down tells the submitter, in their language, how long until the next one is accepted
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /api/v1/approvals/requests/:id/remind` inside the reminder cool-down still answers `429 THROTTLED` with the same English `error`, and now also carries a `userMessage` in the caller's language (the request's `Accept-Language`, every language the approvals bundle ships): a reminder was already sent, and the next one can be sent in a stated wait, in hours and minutes rounded up to the minute. The wait is counted from the newest reminder and the same cool-down the throttle tests. The console shows that text instead of the English sentence wherever Send reminder is pressed: the action's dialog and toast, and the record page approvals panel's own Send reminder button (which falls back to its fixed "try again later" line when the server sends no such text).
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/platform-objects@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

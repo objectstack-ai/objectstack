@@ -1,5 +1,330 @@
 # @objectstack/spec
 
+## 19.0.0-next.7
+
+### Minor Changes
+
+- d78a817: fix(formula): an equality between two types no longer hides the type verdict of what follows it
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered cel-equality-ahead-of-a-mismatch-refused -->
+  
+  **BREAKING** accept-set narrowing: an expression that validated clean is now refused (or warned, where the site grades the finding a warning) when the part after an equality between two types is refused on its own. No switch restores the old behaviour.
+  
+  The type check of a CEL expression reported the first fault it met, and an equality between two different types (`record.due_date == record.title`, `record.title == 5`) was such a fault, one it does not report because the run answers the equality. So the rest of the expression went unjudged:
+  
+  - `record.due_date == record.title && record.due_date < record.notes` validated clean, while `record.due_date < record.notes` alone is refused (`date-text-ordering`). The macro spelling `[record.title].exists(x, record.due_date == x) && …` and a bare flow condition `due_date == title && due_date < notes` did the same.
+  - `record.title == 5 && record.title > 5` and `record.due_date == record.title && record.due_date + 1 > 3` validated clean too, while the second part alone is a `type-mismatch*` or `date-arithmetic*` finding; in a flow condition `due_date == 5 && due_date > 5` hid `date-number-ordering*`.
+  - `record.title != 5 && record.due_date - record.borrow_date > duration('1h')` validated clean and fails on every run, while the subtraction alone is `date-text-arithmetic*`. `record.title == 5 && record.due_date - duration('24h') > now()` validated clean too; its run answers false without reaching the subtraction, and it is refused now because the subtraction is refused alone.
+  - A formula field `record.title == 5 ? today() - record.due_date : today() - record.borrow_date` validated clean and read `{}` on every row, while either branch alone is `date-duration-value`: a field cannot hold a duration.
+  
+  - **Now:** `os validate`, `os build` and the metadata publish door reach past such an equality, and the expression takes the finding the rest of it takes alone, with the same code and operator, at the grade the site gives it (a flow condition, a validation rule, a hook condition, a formula field, a visibility or action predicate, a sharing rule condition). The field the finding names is read off the expression as a whole, so it can be the equality's: `record.title == 5 && record.notes > 5` names `record.title`. The equality itself is still never judged.
+  - **Unchanged:** the equality alone; an equality beside a shape the run answers (`record.due_date == record.title && record.due_date < '2026-01-01'`), which keeps its answer; every flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value).
+  - **Stored flows:** a flow stored with the shape in a condition still registers, as conditions are judged as advisories there.
+  
+  Fix: write the rest of the expression as it would pass alone, for a date against text `record.due_date < date(record.notes)`.
+- 860fa47: feat(auth): a host can say what a new account gets, served as `features.signUpOffer` on `/auth/config` and drawn on the register page
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Who sees it: a host that sets the new option, such as the cloud control plane, and the visitors of its register page. Every other deployment serves the same `/auth/config` and draws the same register page as before.
+  
+  - **Spec.** `AuthFeaturesConfigSchema` declares an optional `signUpOffer`: `{ title, lines }` (`SignUpOfferTextSchema`, exported with the `SignUpOfferText` and `SignUpOfferTextParsed` types), a non-blank title and one to three non-blank lines, each at most 40 characters, already resolved by the host in the request language: sized for one line of small text, so the offer never pushes the form down. It is a value, not a flag: it joins `PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS`, so `requiresFeature` does not accept it.
+  - **plugin-auth.** The new host option `AuthManagerOptions.signUpOffer(request: { acceptLanguage })` is called per request with that request's `accept-language` header, and its answer is served as `features.signUpOffer` exactly as given. Unset, or answering `undefined`, serves no key. The answer is checked against the schema first: an answer that fails it, an option that throws, or one that answers a promise serves no key and is reported once at `error` naming `AuthManagerOptions.signUpOffer` and the first issue; the rest of `/auth/config` is never failed by it. Same rules as `AuthManagerOptions.organizationEditions`.
+  - **@object-ui/auth.** `AuthPublicConfig['features']` carries `signUpOffer?: SignUpOfferText`.
+  - **@object-ui/auth.** `RegisterForm` takes an optional `intro` block, drawn right under the header's description and above the fields. Unset, nothing is drawn there.
+  - **Console.** The register page passes the served `features.signUpOffer` as that block, for an ordinary sign-up only: one line of small text under the description, the title first in medium weight and the items after it separated by a middle dot, as the host worded them. An invitation sign-up and the deployment's first owner see no offer. No offer served, the page is unchanged.
+- 04a5aaf: feat(lint): an app skill's `tools` may no longer hold a trailing wildcard; `os validate`, `os lint` and `os build` refuse it and list the tools it stands for
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #40364
+  
+  <!-- adr-0087: registered package-skill-tool-wildcard-refused -->
+  
+  An app (package) skill names each tool it grants one by one, so an admin can read from the skill what it lets the assistant do. A trailing-wildcard entry in a skill's `tools` (`action_*`, `crm_*`, `describe_*`) is now refused at error as `ai-skill-tool-wildcard`, naming the skill, the entry and the tools it matches today.
+  
+  **BREAKING** for an app whose skill lists a trailing wildcard in `tools`: `os validate`, `os lint` and `os build` passed the stack and now fail it at error. No switch restores the old behaviour; naming the tools one by one does.
+  
+  - **Now:** `os validate`, `os lint` and `os build` fail a stack whose skill lists a wildcard in `tools`. The fix line lists the names the wildcard stands for, in the qualified spelling for an object-bound action; a wildcard on the older prefix (`action_convert_*`) lists the qualified name of each object-bound action it matches. `os explain ai-skill-tool-wildcard` says why.
+  - **Not refused:** the platform's own skills, which are registered in code by the cloud AI runtime and never pass through these commands, keep the wildcard; `SkillSchema.tools` still parses it. A plain tool name, an action's qualified `action_<object>__<action>` name, the older `action_<action>` name and a tool record's name are checked as before.
+  - **Also:** when a skill names a bare action (`triage_case`) or mistypes an action tool, the "Did you mean" suggestion now offers the action's qualified tool name, `action_<object>__<action>` (spec's `actionToolName`), for an action bound to an object, and says how many more there are when they do not all fit on one line.
+  
+  Fix: replace each wildcard with the tools the skill calls, one per entry: `tools: ['action_*']` → `tools: ['action_crm_case__triage_case', 'action_crm_case__escalate']`, or a tool record's name. Run `os validate` to see the names a wildcard stands for in your app.
+- 92fef93: feat(auth): `/auth/config` serves the password length rule, and the console password forms state and check it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: anyone creating, setting, resetting or changing a password in the console on a deployment that changes `auth.password_min_length` or `auth.password_max_length`.
+  
+  - **Served.** `GET /auth/config` now carries `emailPassword.minPasswordLength` and `emailPassword.maxPasswordLength`: the length range the sign-up, reset, set-password and change-password doors enforce (the two settings, otherwise the library defaults of 8 and 128). Both keys are new and optional on `EmailPasswordConfigPublicSchema`; a host that predates them serves neither.
+  - **Stated before submit.** With a served minimum, the reset, set-password, first-run setup and profile password forms show 「Use at least N characters.」 under the new-password field, and the sign-up form's placeholder names N. A deployment that raises the minimum to 12 shows 12, not 8.
+  - **Checked before submit.** A password shorter than the served minimum, or longer than the served maximum, is refused on the form with a sentence that names the bound, before any request. The server's own length refusal names no number: the form has already refused anything outside the rule it read, so the server refuses only when its rule changed after the page read it, and the page's number would be the old one.
+  - **No rule served.** A server that serves neither key keeps today's forms: the minimum of 8, no line under the field, no client-side maximum, and the server's refusal names no number.
+  - **For hosts of `RegisterForm`.** `passwordPlaceholder` and `passwordTooShortError` may carry a `{min}` hole (and `passwordTooLongError`, a new label, a `{max}` hole), filled with the served bound the way `socialButton` fills `{provider}`. The shipped packs' two sign-up labels now carry `{min}`. New `@object-ui/auth` exports: `readPasswordLengthRule`, `usePasswordLengthRule`, `passwordLengthProblem`, `servedPasswordLengthProblem`, `fillPasswordLengthRule`, `DEFAULT_MIN_PASSWORD_LENGTH`, `PasswordLengthRule`. `passwordDoorRefusalMessages` takes the rule as an optional second argument, for the check before submit; a server refusal is read without it.
+- 7692477: feat(spec): a tool record names the action or flow it runs in `binding`, and a record without one is refused at parse
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered tool-record-binding-required -->
+  
+  `ToolSchema` gains `binding`, the executable a tool record stands for (ADR-0109 amendment A4, A8): `{ type: 'action', objectName?, name, input? }` for an action of the record's own package (`objectName` with `name` for an object-bound action, `name` alone for a top-level one, never inferred from a unique name), or `{ type: 'flow', name, input? }`. `input` maps an input of the target to a scalar constant (a string, number, boolean or null), `{ param: 'NAME' }` naming one of the record's own `parameters`, or `{ context: 'current_user' }`. Nothing resolves a binding yet: no tool record runs in this release, and the tool-record door that will run one ships later.
+  
+  **BREAKING** accept-set narrowing for anyone who authors tool records (`stack.tools`, `*.tool.ts`, a `defineTool` call, a `tool` item saved in an environment). No switch restores the old behaviour.
+  
+  - **Now refused at parse:** a tool record with no `binding`, at `binding`, with both forms in the message; a record named like a platform tool, an MCP door tool, or the `action_` family of materialised action tools, at `name`; a record-level `objectName` that the `action` binding does not carry (an `objectName` beside a binding without one binds a top-level action), at `objectName`; a `binding.input` value that is an object or an array, and a `{ param }` that names a parameter `parameters.properties` does not declare; a `binding.type` other than `action` or `flow`; and, in a stack (`defineStack`, `os validate`, `os build`), a tool record that carries `_provenance: 'platform'`, at that key, in the artifact door's words: only the metadata service's platform registration writes it.
+  - **Not refused:** a record the metadata service's platform registration stamps `_provenance: 'platform'`; such a record carries no binding and keeps its platform name. No code stamps the boot mirror of the platform's tools today: cloud's AI Studio registers it without the platform origin (objectstack-ai/cloud#5610).
+  - **Affected platform code:** cloud's AI Studio builds seven platform tool definitions through `defineTool` (`service-ai-studio` `src/tools/`: describe-object, list-objects, open-record, record-history, record-write (two), ask-which), with no binding and mostly under reserved names, so each throws on import against this release. Their fix is objectstack-ai/cloud#5610: build the platform's definitions as plain objects rather than through `defineTool` (the authoring constructor, which applies every rule), register the mirror with `{ origin: 'platform' }`, and re-register or migrate the unstamped mirror rows already stored. Cloud takes this release only after that card.
+  - **Still refused, with a reason:** `effect` and `requiresConfirmation` are not part of the tool record yet: a policy key joins with the code that enforces it (ADR-0049).
+  - **Studio:** the tool form shows `binding`, and the tool type no longer has a create seed: a seed that parses would carry a placeholder binding the create flow saves. This is a change from the released line, where Studio created a tool from the seed: Studio's create form cannot complete a tool yet. Until the form builds `binding` and `parameters` from the author's input (#40519), create a tool by a `/meta` or MCP save, or ship it in a package.
+  
+  Fix: add `binding` naming the action or flow the record stands for, or delete the record — a record without a binding never ran. `{ name: 'summarise_case', …, objectName: 'support_case' }` → `{ name: 'summarise_case', …, objectName: 'support_case', binding: { type: 'action', objectName: 'support_case', name: 'summarise_case' } }`. Rename a record whose name a platform tool holds. Remove `_provenance` from a tool record in a stack.
+- 1fa1195: feat(lint)!: a tool record's binding is judged against its target
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered tool-record-binding-target-checked -->
+  
+  **BREAKING** accept-set narrowing: `os validate`, `os lint` and `os build` refuse a stack whose tool record binds a target it cannot run. `ToolSchema` is unchanged; the stack still parses. No switch restores the old behaviour.
+  
+  - **Refused at error.** A binding naming an action or flow the record's package does not declare (`ai-tool-binding-target-unknown`; a binding with no `objectName` names a top-level action only, and the fix names the `objectName` when only an object-bound action bears the name). A target another package of the artifact declares (`ai-tool-binding-target-out-of-reach`): a record binds its own package's targets, a record in an app's pair (`APP.custom`) also its base app's, and a declared dependency or a platform package widens nothing (a record a platform package holds binds none of its own package's targets either). An action the server cannot run headlessly, such as a `url`, `modal` or `form` action or an `api` action on another origin (`ai-tool-binding-not-headless`). An input the bound action requires with no source in the record: no `binding.input` entry and no parameter of that name (`ai-tool-binding-input-unsourced`).
+  - **Warned.** A record that fixes an input (a constant or `{ context: 'current_user' }`) of an action that also declares `ai.exposed` (`ai-tool-binding-mcp-unnarrowed`): the MCP action tools still run the action itself, un-narrowed.
+  - **Pair base not in the artifact.** For a pair whose base app the artifact does not carry, a target missing from the pair is a warning: the base app's targets cannot be read.
+  - **Not yet at publish.** A tool record saved in an environment is not judged by the publish verdict in this release.
+  - **Who it reaches.** Only stacks that author tool records (`stack.tools`, `*.tool.ts`).
+  
+  Fix: bind an action or flow of the record's own package (`{ type: 'action', objectName: 'OBJECT', name: 'ACTION' }`, or `{ type: 'flow', name: 'FLOW' }`), bind an action the server runs or the flow behind a UI action, and map each required input of the action in `binding.input` or declare a parameter of the same name. `os explain RULE` prints each rule in full; `os migrate meta --from 18` lists the entry `tool-record-binding-target-checked`.
+- 01e2725: fix(spec)!: an app navigation address opens only http, https, mailto or an in-app path
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #40433
+  
+  <!-- adr-0087: registered ui-app-nav-url-scheme-set-closed -->
+  
+  **BREAKING** The `url` of a `type: 'url'` navigation entry (in an app's `navigation`, an area's `navigation`, or a package's `navigationContributions[].items`) was a free string. It now accepts only:
+  
+  - an `http://` or `https://` URL;
+  - a `mailto:` address;
+  - an in-app path that starts with a single `/`, such as `/apps/crm/lead`.
+  
+  The scheme is compared case-insensitively. Every other value is refused at publish (`os validate`, the build, a metadata save) with the rule and the fix: any other scheme (`tel:` included), `https:` without the `//`, a protocol-relative `//host`, `/` followed by a backslash, a `./` path, a `${…}` template (nothing interpolates a navigation url), a bare relative value such as `help`, a leading space or control character, a tab, line feed or carriage return anywhere, and the empty string. It is the scheme set the url action's `target` already uses, with two forms fewer: a navigation entry is drawn on every page and opened as written.
+  
+  The console applies the same rule to values stored before this release: `resolveHref` (`@object-ui/layout`) resolves a url entry outside it to no link (`#`), so the sidebar, the phone bottom bar, the `nav:menu` block, the design-mode menu, pinned rows, the search results page, the account menu, the ⌘K palette and Studio's app preview never open it, and the palette no longer lists it. The rule lives in one place on each side: `appNavUrlRefusal` in `@objectstack/spec` and `classifyNavItemUrl` in `@object-ui/core`.
+  
+  **Fix:** write the address as an `https://` URL, or as an in-app path that starts with `/`. A `./thanks` entry becomes the rooted path it meant (`/apps/APP/page/thanks`, for example); a bare `help` becomes `/help` or the full in-app route. Every navigation url shipped in this repository's apps and examples is already an `https://` URL or a rooted in-app path, so they parse unchanged.
+  
+  The upgrade guide carries the change as the semantic entry `ui-app-nav-url-scheme-set-closed`.
+
+### Patch Changes
+
+- cf4d9b2: fix(spec): a `/meta` type segment spelled like an inherited object property is refused 400 as an unknown type at the `/meta` list and save doors
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `canonicalMetaUrlType`, `unrecognisedMetaTypeRefusal` and the misspelling verdict now look a spelling up among the URL map's own keys only. A segment such as `constructor`, `toString` or `__proto__` used to read as a recognised spelling, so the unknown-type refusal was skipped and the request failed further in. Each door below is measured against the unknown type `fieldz` at the same door, before and after this change:
+  
+  - `GET /api/v1/meta/TYPE` (the list read), on the REST server and on the runtime dispatcher: `400 INVALID_REQUEST`, as for `fieldz`. It answered `503 SERVICE_UNAVAILABLE` before.
+  - `PUT /api/v1/meta/TYPE/NAME` (the save), on both: `400 INVALID_REQUEST`, as for `fieldz`, with nothing written. It answered `503 SERVICE_UNAVAILABLE` before.
+  - `GET /api/v1/meta/TYPE/NAME` (the single-item read) on the dispatcher: `404 RESOURCE_NOT_FOUND`, as for `fieldz`. Unchanged.
+  - `DELETE /api/v1/meta/TYPE/NAME` on the dispatcher: `405 METHOD_NOT_ALLOWED`, as for `fieldz`, since that door deletes nothing. Unchanged.
+  - `GET /api/v1/meta/TYPE/NAME` on the REST server: `503 SERVICE_UNAVAILABLE`, where `fieldz` answers `404 RESOURCE_NOT_FOUND`. It answered `500 INTERNAL_ERROR` before.
+  - `DELETE /api/v1/meta/TYPE/NAME` on the REST server: `503 SERVICE_UNAVAILABLE`, where `fieldz` answers `200` with nothing deleted. It answered `500 INTERNAL_ERROR` before.
+  
+  The last two doors still differ from `fieldz` because the metadata protocol looks the type up a second time in its own spelling maps, which this change does not touch; that residue is tracked in #40481. Nothing is read, written or deleted on any of these paths. No request that succeeded before changes.
+  
+  The MCP draft door's `list_metadata_items` refuses such a `type` `400 INVALID_REQUEST` before any read, as it refuses any undeclared type, and `save_metadata_draft` refuses it `400 INVALID_REQUEST` with nothing written. Its item read and draft delete hand the name to the protocol and answer an error, whose status is not pinned here. The type fold no longer carries a fallback for the non-string the old lookup answered.
+- cf4d9b2: docs(spec): the `{ $record }` describes name the structured-field refusal too
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The descriptions of `LookupFilterRecordReferenceSchema` and of `lookupFilters[].value` (and the field reference generated from them) said only that a `{ $record }` path through a multi-valued field is not resolved. Lint also refuses a path whose first field, or whose leaf behind the hop, is a structured field (json, address, location, repeater and the like). Both describes now name both cases, in the words the relationships guide and `os lint --explain object-field-ref-unknown` use. Text only; nothing an author can write changes.
+- 951cd61: chore(spec): the liveness ledger cites the automation module that publishes connector descriptors
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The evidence for the connector rows (`name`, `label`, `type`, `description`, `icon` and the action keys, labels, descriptions, input and output schemas and effect) now points at `engine-extensions.ts`, where the automation engine's connector registry and its descriptor projection live, instead of the retired facet file and the engine file. The flow `type` row names the same module for trigger binding. No behaviour change.
+- c69722e: chore(spec): the liveness ledger cites the automation module that renders a flow's terminal messages
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The evidence for the translation rows `flows.successMessage` and `flows.errorMessage` now points at `engine-evaluation.ts`, where the automation engine renders a flow's terminal message, instead of the engine file. No behaviour change.
+- 51a31e0: chore(spec): the liveness ledger cites the automation run module for retries and node timeouts
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The evidence for the flow `errorMessage` row and the `errorHandling` retry rows (`maxRetries`, `backoffMs`, `backoffMultiplier`, `maxRetryDelayMs`, `jitter`) now points at `engine-run.ts`, where the retry loop lives, instead of the retired run facet file and the engine file. The node `timeoutMs` row points at `dag-traversal.ts`, which reads the key and races the node against it. No behaviour change.
+- aca32d2: **Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  chore(spec): the liveness ledger cites the wait node as `waitEventConfig`'s consumer
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The evidence for the flow node's `waitEventConfig` row now points at its runtime consumer, the wait node (`builtin/wait-node.ts`), instead of the automation engine file, whose only mention of the key moved with the node-type registry. No behaviour change.
+- b9292dd: fix(metadata-protocol)!: a package-less stored doc row beside one enabled holder of its name is that holder's unserved leftover, and every read naming no package answers the holder's doc
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (already-registered doc-bare-read-environment-entry-first) that step-19 entry declares this read's answer and is narrowed in this change for the stored row beside one enabled holder, before 19.0.0 is stable; no key is added, removed or re-shaped and no stored row is converted -->
+  
+  **BREAKING** for an environment that stores a package-less `sys_metadata` doc row under a name exactly one enabled package ships. No switch restores the old behaviour.
+  
+  - **What a read answers.** Beside exactly one enabled holder, such a row is that holder's unserved leftover (a managed doc is sealed, and a package-less row bearing a package-held name is the holder's customization, never a second item). The boot hydration no longer registers it, whether the row or the package reached the registry first, so every read naming no package answers the holder's doc under the holder's envelope: `GET /api/v1/meta/doc/NAME`, its `/layers` (`effective` and `code`) and `/published`, the in-process item read, the registry's read and the metadata facade's read. It is the answer a page, app, dataset, book or mapping row already gets.
+  - **FROM → TO.** FROM: after the boot hydration, in either order, the registry held the row's body in the name's bare slot stamped with the holder's envelope, so the registry's read named the row's text as the holder's doc while the HTTP doors answered the holder's own doc: one name, two docs, by reader. TO: the row is not registered, and every reader answers the holder's own doc. The row is kept at rest, untouched, and the boot report (`metadata_sealed_overlay_unserved`) names it with the remedy.
+  - **Unchanged.** Beside two or more enabled holders a package-less stored row is still the environment's own entry, served first by every read naming no package. A doc registered with no package and no stored row is still the environment's entry beside one or more holders. `GET /api/v1/meta/doc/NAME?package=PACKAGE` still reads that package's doc. The save and delete naming no package are refused as before.
+  - **The fix.** To keep the row's wording, save it as a declared override in the holder's paired customization package (`PACKAGE.custom`, with `overrides: { package: 'PACKAGE', basedOn: 'VERSION' }`); the reads then serve it. The `os migrate meta --from 18` entry `doc-bare-read-environment-entry-first` is narrowed to match.
+- 2475dac: fix(rest): the metadata list reads `?object=` on every type whose items bind one object, and refuses `?object=` and `?id=` where no value of them could narrow the list
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered meta-list-object-and-id-filter-ruled-per-type -->
+  
+  Who sees it: a script, integration or AI agent listing metadata with `GET /api/v1/meta/TYPE?object=NAME` or `?id=NAME` (and the environment-scoped list), on the REST server and the runtime dispatcher.
+  
+  **BREAKING** for a caller that sends `?object=` to a list whose items reach no object (`capability`, `connector`, `datasource`, `doc`, `email_template`, `external_catalog`, `picklist`, `picklist_extension`), or to the `object` list, whose items are objects themselves, or `?id=` to the list of any type the platform ships but `app`: it answered `200` with every item; it answers `400 VALIDATION_ERROR` naming the parameter, and serves no list. Also for a caller that sends an empty `?object=` to one of the thirteen lists that now narrow by it.
+  
+  - **Before:** the list admitted `object` and `id` on every type and read `id` only on `app` and `object` only on `view` and `form`. Everywhere else both were dropped, so `GET /api/v1/meta/page?object=lead` listed every page and `GET /api/v1/meta/view?id=x` listed every view, with `200`.
+  - **Now narrows:** on `action`, `ai_context`, `assignment_rule`, `data`, `dataset`, `knowledge_source`, `mapping`, `object_extension`, `page`, `seed`, `sharing_rule`, `tool` and `webhook`, `?object=NAME` lists the items bound to that object, read from the key each type binds it by (`objectName` on an action and a tool, `targetObject` on a mapping, `extend` on an object extension, `source.object` on a knowledge source, `object` on the rest; an action that states no `objectName` is read at `object`, as the platform's other readers of an action's owner read it). An item that binds no object is in no object's list. An empty `?object=` (it answered every item with `200`) or a bracketed `?object[]=` is refused, as on the view list.
+  - **Now refused:** `?object=` on the nine lists named above, and `?id=` on every list of a type the platform ships but `app`, answer `400 VALIDATION_ERROR` before the list is read. The sentence names the parameter, why no value of it could narrow that list, the lists that read it and what to send instead.
+  - **Every spelling of a type answers as the type:** `/meta/sharing_rules`, `/meta/sharingRules` and `/meta/sharing_rule` narrow alike; `/meta/fields` and `/meta/translations` answer `?object=` as `/meta/field` and `/meta/translation` do.
+  - **Unchanged:** `?id=` on the app list, `?object=` on the view and form lists, and every list without these parameters. The `agent`, `book`, `dashboard`, `field`, `job`, `package`, `position`, `queue`, `report` and `skill` lists answer `?object=` as before: their items reach objects, but not one at one key of the listed item (a field row's object is on its stored name, which a row whose body states its column name is not listed under; a package's manifest carries seed datasets bound to objects; a pull job reaches one through its mapping, a skill through its context pack, an agent through its skills, a position through its permission sets, a queue through its positions and a book through its audience's permission set). The `analytics_cube`, `api`, `app`, `flow`, `hook`, `permission` and `translation` lists narrow by `?object=` too, by the objects each item states in its own keys: see `.changeset/40386-meta-list-object-filter-own-key-types.md`. The list of a plugin-registered type, which the platform does not ship, answers both parameters as before, and a segment that names no type is refused as before (`400 INVALID_REQUEST`).
+  - **New exports:** `@objectstack/rest` exports `META_LIST_OBJECT_BINDINGS` (each type whose items bind one object, and the key path that binds it) and `META_LIST_OBJECT_FILTER_UNRULED` (the types whose `?object=` is answered as before), and the list's refusal rule `MetaItemQueryRefusal.rule` gains `'filter-not-served'`.
+  
+  Migration: leave `?object=` out on a list that refuses it, and drop `?id=` on every list but `app`. To narrow a list by item name, send `?names=NAME` (several, comma-separated), which every list but `package` reads. A caller that sent `?object=` to a list that now narrows by it, and relied on reading every item, leaves the parameter out; one that sent it empty there leaves it out too.
+- 2affdcd: feat: the served object read reports each validation rule's package and whether it runs, and Studio reads it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an admin editing the validation rules of an installed object in Studio, and any client that reads an object through `GET /api/v1/meta/object/NAME` or the object list.
+  
+  - **New read decoration:** a served object that some package extends carries `_validationRuleProvenance`: each served validation rule with the package the registry fold took it from (`{ name, packageId, state: 'active' }`), then each paired `.custom` copy the fold holds because a package ships a rule under its name (`{ name, packageId, state: 'held', heldBy }`). A held copy does not run; `heldBy` is the package whose rule runs instead. An object no package extends carries no decoration: every served rule is then the owner's. The execution face and every read of a pending draft's body (including `?preview=draft` and the MCP item read's draft preview) carry none.
+  - **Field security:** a caller whose field permissions hide part of the object is served only the entries that match the `validations` they are served: a rule the field mask drops is not named, and held `.custom` copies are not named once any of the object's own fields is denied. The ETag of such a read varies with what was dropped.
+  - `METADATA_READ_DECORATIONS` (`@objectstack/spec/kernel`) lists the new key, so the write path strips it from a body saved back and a re-parse of a served body does not refuse it.
+  - `@objectstack/metadata-protocol` exports `servedValidationRuleProvenanceOf(body)`, the `ValidationRuleProvenance` type and the `SERVED_VALIDATION_RULE_PROVENANCE` symbol under which the registry fold leaves the same list on the object `SchemaRegistry#getObject` serves (non-enumerable: no spread or serialisation of the body carries it).
+  - Studio's Validations tab of an installed object reads this instead of comparing rule bodies, so a customer copy identical to the package's rule, or an extender's rule, is no longer listed as the customer's. A customer rule the server holds is marked "Does not run", naming the package whose rule runs in its place.
+  - Unchanged: which rules run. A rule that runs today runs the same way.
+  
+  Migration: none. A client that saves a served object body back has the new key stripped, as with the other read decorations.
+- 33a4274: docs(spec): the `pair-validation-rule-suffix` upgrade notice names the stored pass that renames each stored rule
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator or agent reading the protocol-19 upgrade notice `pair-validation-rule-suffix` (`os migrate meta`, the generated upgrade guide).
+  
+  The notice told the upgrader that renaming a stored unsuffixed validation rule of a `.custom` package's object extension was the row owner's to do by hand. `os migrate meta --stored --apply` now makes that rename (`NAME` → `NAME__c`), so the notice's prescription and reason say so, and say that only two cases are left to the author, each as a TODO: a rule already ending in `__c` that a package ships, and a rule whose `NAME__c` a package rule or another rule of the same extension already carries. What the notice lists, and what the doors refuse, is unchanged.
+- 5c80f89: feat(plugin-auth): a platform administrator can admit the person a pending invitation names — `POST /api/v1/auth/organization/admit-invitation` and the invitation row action 「直接加入组织」 (Add to Organization Directly)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On a deployment that sends no mail, a person who registers from an invitation link cannot verify their address, so they cannot accept the invitation and it stays pending. A platform administrator can now let them in from the invitation: `POST /api/v1/auth/organization/admit-invitation` with `{ invitationId }` adds the account that uses the invitation's address to the invitation's organization, with the invitation's role and team, through better-auth's own `addMember`, and marks the invitation `accepted`. The business-unit placement the invitation carries and the host's `onInvitationAccepted` callback run exactly as they do when the invitee accepts, through the same accept hook. The address stays unverified and no session is changed: the person reaches the organization the next time they sign in.
+  
+  The door sits behind the same platform-administrator gate as `organization/add-member`, and both writes are recorded as the administrator's. It refuses, writing nothing: on a cloud-managed environment (409 `RESOURCE_CONFLICT`, as `accept-invitation` there); an invitation that is not pending or has expired (409 `RESOURCE_CONFLICT`), or names more than one team (409 `RESOURCE_CONFLICT`); an unknown invitation (404 `RECORD_NOT_FOUND`); an address no account uses yet (404 `RESOURCE_NOT_FOUND` — create the user instead). better-auth's own refusals from `addMember` are answered with their code and status; for a person who is already a member (`USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION`) the message says to cancel the invitation instead.
+  
+  The invitations list and the invitation record page now carry the row action `admit_invitation` on `sys_invitation` (label "Add to Organization Directly", zh-CN 「直接加入组织」), which calls the door with the row's id. It is offered to a platform administrator only, on a pending invitation that has not expired, while the organization feature is on and the environment is not cloud-managed — the rows "Copy Invitation Link" is offered on, gated like "Add Member" rather than by membership grade, because the door answers 403 to anyone who is not a platform administrator. It asks for confirmation first (the confirmation names the address and asks the administrator to make sure the account is the person they invited), and on success says which address was added. Label, confirmation and success message are translated in every bundled locale; the door's refusal messages stay English, as every plugin-auth door's.
+  
+  `@objectstack/spec` books the new action in `PUBLIC_AUTH_FEATURES` under `organization` and `cloudManaged`, beside "Copy Invitation Link"; no schema, type or export changes.
+- 00347b5: fix(spec, platform-objects, mcp): the skill form help and the `context` refusal tell an app author to name the tool, not to write a wildcard
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **`@objectstack/spec`: the refusal of a skill that sets `context` without binding `get_record_context` no longer offers a wildcard.** Its last sentence read ``Add "get_record_context" to `tools` (or a wildcard that matches it), or remove `context`.`` An app (package) skill that followed the parenthesis and wrote `get_record_*` parsed, and `os validate` then refused that entry (`ai-skill-tool-wildcard`). The sentence now reads ``Add "get_record_context" to `tools` by name, or remove `context`.`` Only the message changes: the same skills are refused and accepted as before, and a platform skill's matching wildcard still passes the parse.
+  
+  **`@objectstack/spec`, `@objectstack/platform-objects`: the help under Tools in the Studio skill form says one tool per entry.** It read `Tool names (supports wildcard: action_*)`. It now reads `Tool names, one per entry (an action on an object as action_<object>__<action>)`, in English and in the ten translated locales the platform ships.
+  
+  **`@objectstack/mcp`: a source comment that ships in the type declarations spells the action tool name as the README does**, `action_<object>__<action>`.
+  
+  Nothing to change in an app. A test or a script that matches the old refusal sentence in full needs the new one; the issue's `code` and `path` (`custom`, on `tools`) are unchanged.
+- 2c9ddde: fix(rest): the metadata list reads `?object=` on the hook, flow, api, app, permission, translation and analytics_cube lists, by the objects each item states in its own keys
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered meta-list-object-filter-read-on-own-key-types -->
+  
+  Who sees it: a script, integration or AI agent listing metadata with `GET /api/v1/meta/TYPE?object=NAME` (and the environment-scoped list) on the hook, flow, api, app, permission, translation or analytics_cube list, or with `GET /api/v1/meta/action?object=global`, on the REST server and the runtime dispatcher. No client, CLI command or MCP tool of the platform sends it.
+  
+  **BREAKING** for a caller that sends `?object=NAME` to one of these seven lists and relies on reading every item: it answered `200` with every item; it answers `200` with the items that state that object. An empty `?object=` there is now refused with `400 VALIDATION_ERROR`, as on the view list.
+  
+  - **Before:** the seven lists admitted `object` and never read it, so `GET /api/v1/meta/hook?object=lead` listed every hook with `200`.
+  - **Now narrows**, read from the listed item alone:
+    - `hook`: a hook whose target is NAME, a list naming NAME, or `'*'` (a wildcard hook is listed for every object);
+    - `flow`: a flow whose trigger object is NAME (a record-triggered flow's start-node `objectName`, a time-relative sweep's `timeRelative.object`); a flow that only reads or writes NAME in later nodes, and a screen, schedule or api flow, is not listed;
+    - `api`: an `object_operation` endpoint whose `objectParams.object` is NAME; a flow endpoint is not listed;
+    - `app`: an app with an object navigation item for NAME, at any depth, in `navigation` or an area's `navigation`;
+    - `permission`: a permission set with an `objects` entry for NAME, or for `'*'`;
+    - `translation`: a bundle with an `objects` entry for NAME;
+    - `analytics_cube`: a cube whose `sql` is the bare name NAME; a statement base and joined cubes are not read.
+  - **Action placeholder owners:** on the action list, an action whose owner is `global` or `*` (an object-less action) is no object's, as the platform's other readers of an action's owner read it, so `?object=global` and `?object=*` answer the empty list.
+  - **Unchanged:** the `agent`, `book`, `dashboard`, `field`, `job`, `package`, `position`, `queue`, `report` and `skill` lists still answer `?object=` with every item: their items reach objects only through other items (a dataset, a mapping, a context pack, skills, permission sets, positions), a field row's object is on its stored name, and a package's only object key is its seed data. Every list without the parameter, and `?id=` (read on the app list, refused elsewhere), are unchanged.
+  - **New exports:** `@objectstack/rest` exports `META_LIST_OBJECT_STATEMENTS` (each of the seven types and the reader of the objects its items state) and its `MetaListObjectStatement` type; `META_LIST_OBJECT_FILTER_UNRULED` now holds the ten types above.
+  
+  Migration: a caller that sent `?object=` to one of the seven lists and relied on reading every item leaves the parameter out. To list the object-less actions, list actions without `?object=` and keep those that state no owner, or the owner `global`.
+- b5b76c3: fix(metadata-protocol)!: a package-less stored doc row is taken down when a late install, enable or uninstall leaves one enabled holder of its name
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (already-registered doc-bare-read-environment-entry-first) that step-19 entry declares this read's answer and is narrowed again in this change, before 19.0.0 is stable, to the holder set changing after the hydration; no key is added, removed or re-shaped and no stored row is converted -->
+  
+  **BREAKING** for an environment that stores a package-less `sys_metadata` doc row under a name a package installed, enabled or left alone after the last hydration ships. No switch restores the old behaviour.
+  
+  - **What a read answers.** Beside exactly one enabled holder, such a row is that holder's unserved leftover, and every read naming no package answers the holder's doc. The boot hydration already judged that; it is now judged again, inside the registry verb and for the reads each transition below names, whenever the holder set changes afterwards: a package that ships the name is installed, the one disabled holder is enabled, or one of two holders is uninstalled. The row is kept at rest, untouched.
+  - **FROM → TO, late install.** FROM: a row hydrated while no package held the name kept the registry's bare slot after a package shipping the name was installed, so `GET /api/v1/meta/doc/NAME`, the in-process item read and the registry's reads answered the row until the next hydration. TO: the row's entry is taken down inside the install, and `GET /api/v1/meta/doc/NAME`, the in-process item read and the registry's `getItem` and `resolveItem` answer the package's doc. The metadata facade read (`metadata.get`) does not follow a late install yet (#40488).
+  - **FROM → TO, late enable.** FROM: a row hydrated while its one holder was disabled was registered stamped with the disabled holder's envelope; after the enable the registry's reads served the row's text as the holder's own doc, and no hydration healed it, only a restart. TO: while every holder is disabled the row is the environment's own entry in the registry (no longer stamped as the disabled holder's doc), and the enable takes it down; the same reads and the metadata facade read then answer the holder's doc.
+  - **FROM → TO, uninstall of one of two holders.** FROM: the environment's entry, served first beside two holders, kept being served beside the one left. TO: the uninstall takes it down, and the same reads answer the remaining holder's doc; the metadata facade read does not follow an uninstall yet (#40488).
+  - **Unchanged.** A doc registered with no package and no stored row is still the environment's entry. Beside two or more enabled holders a package-less stored row is still the environment's entry. A **disable** that leaves one of two holders is not covered: until the next hydration the registry's reads still serve the row there.
+  - **The fix.** To keep the row's wording, save it as a declared override in the holder's paired customization package (`PACKAGE.custom`, with `overrides: { package: 'PACKAGE', basedOn: 'VERSION' }`); the reads then serve it.
+  - **New in `@objectstack/objectql`.** `SchemaRegistry#onPackageInstalled(listener)` tells a listener each time a package body has registered (a first install, an upgrade or a re-install), inside the registration run, and returns the unsubscribe, as `onPackageEnabled` and `onPackageUninstalled` do.
+- bc3a0ac: fix(email): mail errors, log hints and help name the live mail settings page, Setup → Notifications → Email Channel
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The mail settings page left the retired settings hub for the Notifications group, but the text that sends an administrator there still said "Settings → Mail". Each place now names `Setup → Notifications → Email Channel`, with the field the fix needs as the page labels it:
+  
+  - `@objectstack/plugin-email`: the boot and settings-reload log lines for a missing SMTP host (`→ Host`) or API key (`→ API key`), the unsupported-provider fix (`→ Provider`), the sender-address fix (`→ From email`), the outbox drain and boot-sweep failure lines and the queue-delivery warning (`→ "Durable queue delivery"`), and the `SmtpTransport` and `makeTransport` host refusals. The log line for a failed settings-namespace listing names `Setup → Company Settings → Branding`.
+  - `@objectstack/plugin-auth`: the refusal of a verification-email resend on a deployment with no mail delivery.
+  - `@objectstack/service-settings`: the "Send test email" refusal of a stored provider this server cannot deliver through.
+  - `@objectstack/core`: the caller-mail bound's refusal of a caller-chosen `from` on a deployment with no configured sender (`→ From email`). Message text only: the bound's check is unchanged.
+  - `@objectstack/spec`: the doc comments of `IEmailService` (the configured sender) and `EmailServiceConfigSchema.queueDelivery`. Nothing an author writes, and no generated artifact, changes.
+  
+  The environment-variables page names the same mail path, and its Branding and AI Model Service references now carry their groups. Only the wording changes: no message's code, status or trigger moves.
+- 98a4b0c: fix(docs): a book's audience claim reaches only the doc it resolves to
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes and no export is removed or retyped; what narrows is which doc a book's audience reaches where two docs share a name, and there is nothing for an author to rewrite -->
+  
+  Who sees it: a reader of package documentation (`/meta/doc`, `/meta/doc/NAME`, `/meta/book/NAME/tree`, and an app's `doc` navigation entries) in an environment where two docs share a name: a package's doc and the environment's own, or two packages' docs.
+  
+  **BREAKING** for a doc that shares its name with another doc: its effective audience is now its own (ADR-0046 §6.7).
+  
+  - A doc's effective audience is the union over the books that claim THAT doc, its owning package and its name. A package book's claim reaches that package's doc; the environment's own doc of the same name keeps `org` unless an environment book claims it, and keeps its own book's gate when one does. No doc's verdict admits a caller that the union over every doc of its name refuses.
+  - A book resolves each name it places to one doc: the doc of the group's package scope, else the doc bound to no package, else the last listed. A pinned page, an `include` rule and a `...` rest resolve the same way, so the book's tree lists the doc its audience claims. A book claims exactly the docs its tree places outside every group keyed `uncategorized`, for every book, two groups sharing a key included.
+  - A book's tree lists an entry, and a book's page counts for an app's `book` navigation entry, only where the caller may read the doc the book resolved it to, judged as that doc's own read judges it, also where the book places that doc without claiming it (a group keyed `uncategorized`, the implicit per-package book).
+  - A package's own doc reads exactly as its books say on every docs door: at its exact address (`?package=`), in the `/meta/doc` list however the list is narrowed (`?package=`, `?names=`), and wherever no other doc shares its name. A listed doc reads exactly as its by-name read.
+  - Beside exactly one package that holds the name, a package-less stored doc row is that package's leftover, not the environment's own doc: once the environment's reads settle, the bare address answers the package's doc under that package's audience.
+  - New in `@objectstack/spec/system`: `resolveDocAudienceReader(books, docs, caller)` (with the `DocAudienceReader` and `DocIdentity` types), the one per-doc verdict every docs door asks: `doc(identity)` for a doc a read serves, a tree entry or a book's page, `address(name)` for a name with no package, `name(name)` for the union over every doc of a name, the cap on both; and `resolveBookPlacement(book, docs, bookPackage?, books?)` (with the `BookPlacement` type), `resolveBookTree`'s tree with the doc each entry stands for and the pages the book claims. `resolveDocAudiences` keeps its name-keyed answer: the names each book claims are unchanged, and a group keyed `uncategorized`, authored or synthetic, still claims nothing.
+
 ## 19.0.0-next.6
 
 ### Minor Changes

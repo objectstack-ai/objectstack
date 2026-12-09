@@ -1,5 +1,127 @@
 # @objectstack/runtime
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- cf4d9b2: fix(spec): a `/meta` type segment spelled like an inherited object property is refused 400 as an unknown type at the `/meta` list and save doors
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `canonicalMetaUrlType`, `unrecognisedMetaTypeRefusal` and the misspelling verdict now look a spelling up among the URL map's own keys only. A segment such as `constructor`, `toString` or `__proto__` used to read as a recognised spelling, so the unknown-type refusal was skipped and the request failed further in. Each door below is measured against the unknown type `fieldz` at the same door, before and after this change:
+  
+  - `GET /api/v1/meta/TYPE` (the list read), on the REST server and on the runtime dispatcher: `400 INVALID_REQUEST`, as for `fieldz`. It answered `503 SERVICE_UNAVAILABLE` before.
+  - `PUT /api/v1/meta/TYPE/NAME` (the save), on both: `400 INVALID_REQUEST`, as for `fieldz`, with nothing written. It answered `503 SERVICE_UNAVAILABLE` before.
+  - `GET /api/v1/meta/TYPE/NAME` (the single-item read) on the dispatcher: `404 RESOURCE_NOT_FOUND`, as for `fieldz`. Unchanged.
+  - `DELETE /api/v1/meta/TYPE/NAME` on the dispatcher: `405 METHOD_NOT_ALLOWED`, as for `fieldz`, since that door deletes nothing. Unchanged.
+  - `GET /api/v1/meta/TYPE/NAME` on the REST server: `503 SERVICE_UNAVAILABLE`, where `fieldz` answers `404 RESOURCE_NOT_FOUND`. It answered `500 INTERNAL_ERROR` before.
+  - `DELETE /api/v1/meta/TYPE/NAME` on the REST server: `503 SERVICE_UNAVAILABLE`, where `fieldz` answers `200` with nothing deleted. It answered `500 INTERNAL_ERROR` before.
+  
+  The last two doors still differ from `fieldz` because the metadata protocol looks the type up a second time in its own spelling maps, which this change does not touch; that residue is tracked in #40481. Nothing is read, written or deleted on any of these paths. No request that succeeded before changes.
+  
+  The MCP draft door's `list_metadata_items` refuses such a `type` `400 INVALID_REQUEST` before any read, as it refuses any undeclared type, and `save_metadata_draft` refuses it `400 INVALID_REQUEST` with nothing written. Its item read and draft delete hand the name to the protocol and answer an error, whose status is not pinned here. The type fold no longer carries a fallback for the non-string the old lookup answered.
+- 5a6c3bf: fix(mcp): `query_records` and `aggregate_records` name option values, fields and the object in the caller's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Before this change, an MCP caller whose language is not English got stored option values (`customer`, `prospect`) with no label, and a `source.line` that mixed languages, for example `来源：Companies（smoke_company）；按Type分组`. That line uses the object's and field's authored English labels inside a Chinese sentence.
+  
+  - **Option labels beside the value.** Each `aggregate_records` group keyed by an option field (`select`, `radio`, `multiselect`) carries a new member `<key>__label`. It holds the option's label in the caller's language, and `<key>` is the group column (the key's alias when the call gives one). Each `query_records` record carries `<field>__label` beside every option field's value. A multi-option value gets the list of its labels. The stored value stays where it was, so filters still match on it. A value that no option declares carries no label. A member the row already has is never overwritten. A key whose `<key>__label` is itself a field of the object gets no label. Date-bucketed keys get no label. This is the spelling `aggregate_records` already uses for a lookup group's record name. A `query_records` record therefore has these `__label` members beyond the keys the same record has at the HTTP data door (`GET /data/OBJECT`), so code that compares the two key sets should leave out keys ending in `__label`.
+  - **The source line in the caller's language.** `source.line` names the object (plural label, with its API name in parentheses as before) and each field by the labels the caller reads in the console. An English caller's line is unchanged.
+  - **One translation path.** Both labels come from the object as the caller is served it, translated by the `/meta` object door's own translation. That is the same translation `describe_object` and the console read. `McpDataBridge` gains an optional member `localizedObjectDefinitionOf(name)`, served by the HTTP bridge (`@objectstack/runtime`) and the stdio bridge. A bridge without it, or a read that fails, labels from `servedObjectDefinitionOf` as before. A failed label read never fails the answer. Option order, fixed currencies and every other fact the tools read are still read off the untranslated served definition.
+  
+  The `aggregate_records` and `query_records` descriptions now tell a model to name an option value by its `__label`.
+- 77cffda: feat(runtime): the tool-record door runs a bound tool record through its target's own door (ADR-0109 A10)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `dispatchToolRecord(kernel, request)` is new in `@objectstack/runtime`. It resolves a tool record by the calling package and its name (ADR-0150: a name two packages hold is refused `409` naming both, never guessed), checks that the record's binding is in reach (the record's own package, and for a record in an app's `.custom` package that app too), maps the record's `input` (a constant, a `{ param }` from the call, or the current user; a declared parameter not named in `input` passes through by name, an undeclared argument is refused `400`), and forwards the call to the target's own door: an action through the action door's admission under the `ai` posture, a flow through the flow-start check and its trigger route. Every gate of those doors runs as before except one: the action's own `ai.exposed` is answered by the door, because the record is the exposure (A1).
+  
+  A record in an app's `.custom` package that binds an action the app does not expose, and every flow-bound record, waits for the asking person's confirmation: the call answers `428 ACTION_CONFIRMATION_REQUIRED` (the same shape the action door uses, so the assistant can turn it into a question) until it is sent again with `confirm: true`, and an AI service account is refused with `reason: 'service_account'`. A record bound to no package, without a binding, under a platform tool's name, of a platform package, or bound to a platform action or flow opens nothing (`403`).
+  
+  `@objectstack/metadata-protocol`: the refusal of a `.custom` override that turns on `ai.exposed` now names the supported route, a tool record in the `.custom` package; and publishing a tool record of a `.custom` package that binds the app's unexposed action or one of its flows adds a warning to the publish verdict naming what it opens. Neither changes what an author can write.
+  
+  Nothing calls the door yet in this repository; the in-product assistant's registration of tool records follows in the cloud runtime. MCP `list_actions` and `run_action` still list and run only actions whose own `ai.exposed` is true.
+- 9fd31c7: fix(runtime)!: an addressed action call is judged as the item its resolved owner key names
+  
+  Clause-②: no (narrowing)
+  The admitted call is the removal of a refusal ADR-0066 D4 does not grant: D4 reads "the server rejects the call when the caller lacks the capability" an action declares, and a declaration whose own dispatch never reaches the handler a call runs is not that handler's owner, so its gates do not apply to that call.
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no spec key, authorable spelling, accepted value, export, type or stored shape is added, removed or renamed, and no stored row is read or rewritten, so `objectstack migrate meta` has nothing to rewrite. What changes is which callers an action call admits: the owner gate judges the invoked declaration by the owner key its resolution picked, and counts a declaration as an owner of the dispatched handler only when its own dispatch reaches that handler, so the handler answers with the gates of exactly the other declarations that own it; the engine's unqualified handler listing reports, per key, the handler its unqualified dispatch runs, with the same keys and row shape. The other categories are closed on facts: the package publishes (not unpublished); no ADR-0087 id covers the owner gate (not already-registered or registered); and the change is a runtime gate, not an interface, a type, a member or an export (not runtime-interface-only, type-surface-only, runtime-export-retired or runtime-member-retyped). -->
+  
+  **BREAKING** for a caller of an action call on any route — the bare `POST /api/v1/actions/OBJECT/ACTION`, the addressed `POST /api/v1/actions/_env/OBJECT/ACTION`, the package-addressed form and the MCP `run_action` call — whose call reaches a handler another declared action owns.
+  
+  - **The rule.** An addressed action call is judged as the item its resolved owner key names — identity by owner key, never by a bare name. On every route, the handler a call's dispatch reaches answers with the `requiredPermissions` and activation switch of every other declaration that owns it (ADR-0066 D4), and a declaration owns a handler only when its own dispatch — read in the handler listing that dispatch reads: the unqualified one, or its own package's — reaches that same handler. A call that names no package is therefore also gated by a declaration whose own package's dispatch reaches the handler that call runs.
+  - **What is refused.** A caller that owning declaration refuses gets its `403 PERMISSION_DENIED` (or `409 ACTION_DISABLED`), and the call runs nothing.
+  - **Also admitted.** A call whose handler is reached by no other declaration's own dispatch answers with its resolved item's gates alone, on the addressed routes, the package-addressed routes and the MCP `run_action` qualified call, even where another package's object declares an action of the same name.
+  - **The handler listing.** `ObjectQL#listRegisteredActions()` with no package reports, per key, the handler a call that names no package runs — the engine's own unqualified resolution — so a disabled package's handler held under a key while an enabled owner remains is reported as that owner's. Keys are unchanged.
+  - **Unchanged.** Which handler a call's dispatch runs, and every caller the owning declarations admit.
+  - **The fix.** Grant the caller the owning action's `requiredPermissions`, or address the item that owns the handler.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [7be1eed]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [4251444]
+- Updated dependencies [9ebdf16]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [f2bc960]
+- Updated dependencies [7b6f234]
+- Updated dependencies [9353c3f]
+- Updated dependencies [00347b5]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [58c5982]
+- Updated dependencies [92fef93]
+- Updated dependencies [de8d2c3]
+- Updated dependencies [7692477]
+- Updated dependencies [77cffda]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [9fd31c7]
+- Updated dependencies [01e2725]
+- Updated dependencies [72e54d5]
+- Updated dependencies [98a4b0c]
+- Updated dependencies [9d58002]
+- Updated dependencies [ed32a0a]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/objectql@19.0.0-next.7
+  - @objectstack/metadata-protocol@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @objectstack/plugin-auth@19.0.0-next.7
+  - @objectstack/plugin-security@19.0.0-next.7
+  - @objectstack/rest@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/service-datasource@19.0.0-next.7
+  - @objectstack/lint@19.0.0-next.7
+  - @objectstack/metadata@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/driver-memory@19.0.0-next.7
+  - @objectstack/driver-sql@19.0.0-next.7
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.7
+  - @objectstack/driver-turso@19.0.0-next.7
+  - @objectstack/observability@19.0.0-next.7
+  - @objectstack/service-cluster@19.0.0-next.7
+  - @objectstack/service-i18n@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

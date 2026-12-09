@@ -1,5 +1,145 @@
 # @object-ui/console
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- b92c9b8: feat(console): upload the Branding logo instead of typing its address
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator holding `setup.write` on Setup → Branding (objectstack-ai/objectstack#39547).
+  
+  - **An 「Upload image」 control under the Logo URL row.** It takes a PNG, JPG, WebP or SVG of at most 1 MB, judged by the file name's extension and by the file's content, the two agreeing; any other pick is refused on the row before anything is uploaded. An accepted image is uploaded through the console's storage upload, and the stored file's path (`/api/v1/storage/files/ID`) goes into the row as an unsaved change; Save writes it to `branding.logo_url`, and the sign-in page then shows it through the anonymous logo address. When the server refuses the save (a file another person uploaded, one from another organization, or one the logo address would not serve), its sentence shows on the row, as any refused setting does. Typing an address still works. Without `setup.write` no control is drawn; on a row the environment pins it is disabled.
+  - `@object-ui/i18n`: `console.settingsView.logo*` in every pack.
+- 1224c54: Clause-②: no
+  Metadata-protocol: none
+  
+  Admin pages read in the admin's language in five more places (objectstack#39710):
+  
+  - **Studio create forms** (page, view, hook, action): field names, help lines and select options now come from the Studio catalogue. Under zh-CN, Studio → 页面 → 新建 reads 对象 / 模式 / 类型, and the page type select names 「应用页」 rather than `app`. The page types share the edit form's names, and the view kinds share the view picker's.
+  - **Validation rule cards** name the rule's type as the Type picker does (「条件」, "Condition"). The raw type is kept on the badge's tooltip.
+  - **Form designer**: the bucket for fields placed in no section is named 「其他」 / "Other" everywhere, matching the record page. Before, the designer said "Ungrouped" while the record page said 其他.
+  - **Studio report list**: the dataset column names the dataset by its label in the reader's language, with the machine name on the tooltip. Every row of one list shares a single catalog read.
+  - **Setup settings, an environment-pinned value**: the lock badge's tooltip now says the platform administrator pinned the value, in every Console language. It no longer shows the server's English sentence naming the environment variable. A value locked by its row keeps the reason it was served with.
+- 860fa47: feat(auth): a host can say what a new account gets, served as `features.signUpOffer` on `/auth/config` and drawn on the register page
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Who sees it: a host that sets the new option, such as the cloud control plane, and the visitors of its register page. Every other deployment serves the same `/auth/config` and draws the same register page as before.
+  
+  - **Spec.** `AuthFeaturesConfigSchema` declares an optional `signUpOffer`: `{ title, lines }` (`SignUpOfferTextSchema`, exported with the `SignUpOfferText` and `SignUpOfferTextParsed` types), a non-blank title and one to three non-blank lines, each at most 40 characters, already resolved by the host in the request language: sized for one line of small text, so the offer never pushes the form down. It is a value, not a flag: it joins `PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS`, so `requiresFeature` does not accept it.
+  - **plugin-auth.** The new host option `AuthManagerOptions.signUpOffer(request: { acceptLanguage })` is called per request with that request's `accept-language` header, and its answer is served as `features.signUpOffer` exactly as given. Unset, or answering `undefined`, serves no key. The answer is checked against the schema first: an answer that fails it, an option that throws, or one that answers a promise serves no key and is reported once at `error` naming `AuthManagerOptions.signUpOffer` and the first issue; the rest of `/auth/config` is never failed by it. Same rules as `AuthManagerOptions.organizationEditions`.
+  - **@object-ui/auth.** `AuthPublicConfig['features']` carries `signUpOffer?: SignUpOfferText`.
+  - **@object-ui/auth.** `RegisterForm` takes an optional `intro` block, drawn right under the header's description and above the fields. Unset, nothing is drawn there.
+  - **Console.** The register page passes the served `features.signUpOffer` as that block, for an ordinary sign-up only: one line of small text under the description, the title first in medium weight and the items after it separated by a middle dot, as the host worded them. An invitation sign-up and the deployment's first owner see no offer. No offer served, the page is unchanged.
+- 6db099f: fix(console): the marketplace install dialog shows the control plane's default namespace, and README list items keep their wrapped lines
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an admin installing an unmanaged copy from the marketplace on an environment bound to the cloud, and anyone reading a package README whose list items wrap onto indented lines.
+  
+  - **Before:** the unmanaged install dialog always said it could not read a default namespace and left the field empty, although the control plane had answered one (for example `baihebiz`). The console read `data.namespace`; the control plane answers `data.target_namespace`.
+  - **Now:** the dialog reads `data.target_namespace` and shows that value prefilled and editable. The "no default" hint appears only when the route refuses or the answer carries no such field.
+  - **Before:** a README bullet or numbered item written over several lines, the later lines indented, showed only its first line in the list; the rest printed as a separate paragraph below.
+  - **Now:** a following non-blank line indented at least to the item's text (2 spaces under `- ` or `* `, 3 under `1. `) continues the item, joined by a space. A blank line still ends the list, and an indented line that starts an item or another block is not joined.
+- 48f8bd4: fix(console): sign-in, sign-up and password forms show a sentence in the reader's language for a refused origin, a disabled account and a password outside the length bounds
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone signing in, registering or changing a password in the console, in every language the console ships.
+  
+  - **Wrong address.** A sign-in or sign-up sent from an address the server does not trust (a second host name or port for the same server) showed 「Invalid origin」. It now says the system does not accept the request from the address the page was opened at, and names the address to open instead (the server's public base URL, `features.publicBaseUrl` on `/auth/config`); a server that does not publish one gets the sentence pointing at the address the administrator gave out.
+  - **Disabled account.** A sign-in by an account an administrator banned showed the vendor's English 「You have been banned from this application…」. It now says the account is disabled and to ask an administrator to enable it again. An account the identity provider deactivated keeps its own sentence.
+  - **Password length.** A password shorter or longer than the server's configured bounds showed 「Password too short」 / 「Password too long」. The profile page's password change, the reset and set-password pages and the sign-up form now say the password is shorter than this system's minimum (choose a longer one, or ask an administrator what the minimum is), or longer than it allows. No number is named: the minimum is configurable and not yet published to the console.
+- 37fc860: fix(console): "Use the deployment default" language switches the Console back to the deployment language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a signed-in person who picks another language on Account › Preferences and then picks "Use the deployment default".
+  
+  - **Before:** the person's saved language was cleared on the server, but the Console stayed in the language picked before, also after a reload. This browser still held that language under `objectui-locale`, `objectui-locale-seed` and `os:boot:lang`, and the boot read them. The person was stuck until they picked the deployment language by hand, which saved it as their own.
+  - **Now:** "Use the deployment default" forgets those three cached values, asks the server which language a person with no language of their own is served, and switches the Console to it at once. Later boots follow the deployment default, so a later change to it reaches the person. A failed save leaves everything as it was.
+  - Someone already in that state picks "Use the deployment default" once more. Nothing else to do on upgrade.
+- c0f7d0e: fix(console): on a deployment that sends no mail, the verify-email page no longer says a mail was sent, and the forgot-password page tells the administrator how to reset their own password
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone signing up, signing in or resetting a password on a deployment with no mail transport (the server reports `features.emailDelivery: false` on `/auth/config`).
+  
+  - **Verify-email page.** Before: it offered "Send verification email" and answered "Verification email sent!" although nothing left the server, and the sign-up arrival said a link and a code had been sent. Now: it reads `features.emailDelivery` the way the forgot-password page does. With no delivery it says this deployment sends no mail and that an administrator has to create or admit the account; it offers no send and no code field, only the way back to sign-in. A server that sends no `emailDelivery` key, or a config read that fails, keeps the page as it was.
+  - **Forgot-password page.** The no-mail screen keeps its line about asking an administrator, and adds one for the administrator, who has no one to ask: run `objectstack user set-password` with your email address on the computer that runs the system.
+  - **`ForgotPasswordForm` labels.** Two new optional labels, `noDeliveryAdminHint` and `noDeliveryAdminCommand`, carry that line; both have English defaults.
+  - **Language packs.** New keys `auth.forgotPassword.noDeliveryAdminHint`, `auth.forgotPassword.noDeliveryAdminCommand`, `auth.verifyEmail.noDeliveryTitle` and `auth.verifyEmail.noDeliveryDescription`, in every shipped locale.
+- 92fef93: feat(auth): `/auth/config` serves the password length rule, and the console password forms state and check it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: anyone creating, setting, resetting or changing a password in the console on a deployment that changes `auth.password_min_length` or `auth.password_max_length`.
+  
+  - **Served.** `GET /auth/config` now carries `emailPassword.minPasswordLength` and `emailPassword.maxPasswordLength`: the length range the sign-up, reset, set-password and change-password doors enforce (the two settings, otherwise the library defaults of 8 and 128). Both keys are new and optional on `EmailPasswordConfigPublicSchema`; a host that predates them serves neither.
+  - **Stated before submit.** With a served minimum, the reset, set-password, first-run setup and profile password forms show 「Use at least N characters.」 under the new-password field, and the sign-up form's placeholder names N. A deployment that raises the minimum to 12 shows 12, not 8.
+  - **Checked before submit.** A password shorter than the served minimum, or longer than the served maximum, is refused on the form with a sentence that names the bound, before any request. The server's own length refusal names no number: the form has already refused anything outside the rule it read, so the server refuses only when its rule changed after the page read it, and the page's number would be the old one.
+  - **No rule served.** A server that serves neither key keeps today's forms: the minimum of 8, no line under the field, no client-side maximum, and the server's refusal names no number.
+  - **For hosts of `RegisterForm`.** `passwordPlaceholder` and `passwordTooShortError` may carry a `{min}` hole (and `passwordTooLongError`, a new label, a `{max}` hole), filled with the served bound the way `socialButton` fills `{provider}`. The shipped packs' two sign-up labels now carry `{min}`. New `@object-ui/auth` exports: `readPasswordLengthRule`, `usePasswordLengthRule`, `passwordLengthProblem`, `servedPasswordLengthProblem`, `fillPasswordLengthRule`, `DEFAULT_MIN_PASSWORD_LENGTH`, `PasswordLengthRule`. `passwordDoorRefusalMessages` takes the rule as an optional second argument, for the check before submit; a server refusal is read without it.
+- 1e52f18: fix(console): an uploaded wide logo keeps its height on the sign-in page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone opening the sign-in pages of a deployment that uploaded its own company logo.
+  
+  - **Before:** the logo was drawn inside a fixed 36 px square chip, so a wide wordmark logo was shrunk to the square's width and came out as a thin, barely legible strip.
+  - **Now:** the logo is drawn 36 px tall with its width following its own shape, up to 160 px. A 4:1 wordmark shows at 144 × 36; a square logo still shows as a 36 px rounded square. The logo no longer sits on a coloured chip, so a logo with a transparent background shows on the page background. Without an uploaded logo the default mark is unchanged.
+  - Nothing to do on upgrade.
+- 0ef4264: feat(record-page): each markdown, rich-text or HTML field gets a tab of its own on the default record page
+  
+  Clause-②: yes (widening) — new `@object-ui/plugin-detail` exports (`buildLongTextTabItems`, `longTextTabFields`, `RECORD_TAB_OVERVIEW`, the `RecordPageLongTextTab` type and the optional `longTextTabs` member of `DefaultPageColumns`) and one new key (`detail.longTextTabAdd`) in every published @object-ui/i18n pack; no spec change
+  Metadata-protocol: none
+  
+  Who sees it: anyone opening a record whose object has a `markdown`, `richtext` or `html` field on the standard (synthesized) record page.
+  
+  - **A tab per long-text field.** Each such field leaves the overview and the field tabs and is drawn in a tab of its own, titled with the field's label. These tabs are fixed at the front, as an object's field tabs are: right after the overview, in field-definition order, ahead of the field tabs, related lists and built-in tabs. An object's `relatedLists` does not move or hide them, and the reader's own tab arrangement does not either. On a wide full page the first one is open beside the pinned overview. On a narrow page or a phone the order is the same: the long-text tabs come first, ahead of 「Details」, and the first one is the tab open by default; a link that names another tab still opens that tab. An object with no long-text field, or one that declares `pinOverview: false`, keeps 「Details」 first and open. A `textarea` field and a hidden field stay where they were.
+  - **Only the tabs the reader may see.** A field the reader may not read, or whose own `visibleWhen` hides it on this record, draws no tab.
+  - **Empty state and editing.** An empty field's tab says so and offers 「Add FIELD」 to a reader who may edit it; a filled one offers 「Edit」. Both open the field's existing long-content editor.
+  - **A cited section opens the tab.** An assistant citation (`?section=`) of a heading inside a long-text field opens that field's tab first, then marks the heading. A citation of a field 「Details」 draws opens 「Details」 where a long-text tab leads.
+  - The tab's 「Add FIELD」 action is translated in every shipped language pack.
+- 842dae7: fix(auth): the forced password change, the invitation accept form and the phone-OTP reset state and check the served password length
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: a user on a deployment whose `/auth/config` serves `emailPassword.minPasswordLength` (and optionally `maxPasswordLength`) who changes a forced or expired password, joins through an invitation link, or resets a password with an SMS code. A server that serves no rule draws these three forms exactly as before.
+  
+  - **Forced and expired password change** (the full-screen remediation overlay). Under the new password field: "Use at least N characters." A password outside a served bound is refused before any request, with the same sentence the other console password forms use. A server length refusal (`PASSWORD_TOO_SHORT` / `PASSWORD_TOO_LONG`) now shows a translated sentence instead of the server's English text.
+  - **Invitation accept** (one-step join). The same hint under the password field and the same check before submit; a server length refusal shows the translated sentence.
+  - **Phone-OTP reset.** `@object-ui/auth`'s `ForgotPasswordForm` takes three new optional labels, `newPasswordRuleHint`, `newPasswordTooShortError` and `newPasswordTooLongError`, each with a `{min}` or `{max}` hole the form fills with the served number. Unset, they default to the English sentences. The form states the served minimum under the new password field and refuses a password outside a served bound before the reset request. Both console hosts pass the translated `auth.passwordRule.*` sentences.
+  - **After a server length refusal** the rule the form read is stale, so on these three forms and on the reset, set-password and profile password forms the hint and the check before submit name no number from then on, the same as when no rule is served.
+- abe90c8: fix(console): a form page create or edit names the record it wrote
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a signed-in user who creates or edits a record from a console form page (`/forms/OBJECT.FORM`), for example the showcase's "New Task (Tabbed)" and "New Task (Wizard)" list actions.
+  
+  - The success toast after the submit now names the record, as the record dialogs and the record form page do: `Task "Quarterly review" created` after a create and `Task "Quarterly review" updated` after an edit. The name comes from the object's declared name field when it has one. A record with no display name reads `Task created successfully` or `Task updated successfully`. It used to read a bare "Submitted".
+  - The confirmation still replaces an earlier refusal toast of the same form in place.
+  - The anonymous public form page (`/f/SLUG`) keeps its "Submitted" toast.
+- 5e48ee7: fix(auth): the SMS reset branch of the forgot-password page states its own subtitle
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On a deployment that serves `features.phoneNumberOtp`, choosing "Reset via SMS code" on the forgot-password page kept the subtitle "Enter your email address and we'll send you a link to reset your password" while the form asked for a phone number and a code. `ForgotPasswordForm` now takes an optional `labels.phoneDescription` (English default "Enter your phone number and we'll text you a verification code.") and shows it in place of `description` while the SMS branch is open; the email branch is unchanged. Every shipped pack gains `auth.forgotPassword.phoneDescription` in its own language, and both forgot-password pages pass it.
+- @objectstack/sdui-parser@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Patch Changes

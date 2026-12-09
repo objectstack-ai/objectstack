@@ -1,5 +1,54 @@
 # @objectstack/scenarios
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- fd4c04a: fix(scenarios): a seed the build already holds is counted and bound, and a read grant on a private object no seeded row of the persona's reaches is not measured
+  
+  Clause-②: yes (widening) — new optional field `present` on the exported `RunHalf.seed` (`./runner`, `orchestrate.ts`) and `HalfScores.seed` (`./runner`, `scorecard.ts`)
+  Metadata-protocol: none
+  
+  - **Seed rows the build already holds.** Some builds ship the card's own seed rows under the same ids (their own `data:`). The install door leaves those rows as they are. The runner's seed then counted 0 inserted and 0 refused, the scorecard printed `Seed 0/0`, and the persona bindings were never written. Now the seed reads each object before it loads and counts the rows already there in `seed.present`. It binds each one to the personas as a copied seed is bound: the `owner_id`, the persona record's `user` field and any user-handle field are set where they differ, and `seed.bound` names each field it set. The Seed line reads `N/M, K already in the build`. If the app refuses a binding, the row is refused with the fields it does not hold, and every question or operation that reads it is not measured.
+  - **`persona-grant:PERSONA:OBJECT:read`.** This check used to pass on the object grant alone. On an object whose org-wide default is private (also the default when none is declared) and that has an owner, a set with no View All, Modify All or `readScope: 'org'` reads only the rows the persona owns or that are shared with it. If the seed makes none of the object's rows that persona's, the check is now not measured and never a pass. It counts in neither passed nor total, and its detail says why. When the seed does give the persona rows on such an object, the check passes and names how many. Reads on every other object are graded as before.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [7be1eed]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [9353c3f]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [9fd31c7]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+- Updated dependencies [ed32a0a]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/objectql@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/lint@19.0.0-next.7
+  - @objectstack/plugin-sharing@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Patch Changes

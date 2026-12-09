@@ -1,5 +1,97 @@
 # @object-ui/fields
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- 73bb48c: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A notification template's `locale` field now declares the new `locale-tag` widget, which `@object-ui/fields` registers as `field:locale-tag`. On the record form it is a pick-or-type list: it suggests the languages the deployment ships, read from the organization's Localization settings (`GET /api/settings/localization`), each by its own name beside its tag, with the organization's language first. It still stores any tag the field accepts, up to the field's `maxLength` (16 on a template), and a stored tag outside the list is shown as written. It fills nothing in: a new template still defaults to `en`. The settings page is for administrators, so for anyone else, or when the read fails, the field is the plain text box it was. Any `text` field that stores a language tag may declare the widget; a host that does not register it shows the text box. `objectui check` now knows the `field:locale-tag` type.
+- 0632f7e: feat(notification templates): the template form names `{{ sender_avatar }}`, the picture of the person who acted, under every topic
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator writing a notification template in Setup.
+  
+  - **Before:** a notification email could already show the sender's picture through `{{ sender_avatar }}`, but nothing on the template form said the hole exists, so an administrator had to know its name.
+  - **Now:** under the chosen topic's values, one more line names `{{ sender_avatar }}` and says where it is filled: in an HTML email, with the picture of the person who acted; empty anywhere else, when no one acted or their picture does not fit, and for a recipient who may not see it. No topic's own list changes. The line is translated in every shipped language.
+- 7017e4e: fix(data): weekly data sweep, run 2
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Working-calendar exception dates (`@objectstack/objectql`).** An exception create the write hooks cannot read for (a write that runs in no organization outside `single`, or a record naming an organization other than the one the write runs in, the shape of a seed load that pins no organization in an install with several) is now refused on `calendar` with its own reason: the date's organization could not be determined, so name it on the record and write it under that organization. It used to get the calendar-of-its-own-organization sentence, which sent authors to check the calendar. The foreign-calendar and missing-calendar refusals keep their one shared reason, word for word. Still `400 VALIDATION_FAILED`, field code `invalid_value`.
+  - **Datasource and connector saves (`@objectstack/metadata-protocol`).** The `withheld-key-dropped` advisory's message no longer says nothing at runtime read the dropped value or that the row holds nothing there: after a datasource changes driver the old driver's credential was read at runtime, and the row may hold what the author sent at that position (a new URL). The rule id, path and severity are unchanged.
+  - **Standard unit names (`@objectstack/platform-objects`).** Each translated `messages.standardUnit<CODE>` name records the digest of the English base it was translated from. When `STANDARD_UNIT_NAMES` in `@objectstack/spec` changes a name, the translated bundles serve the new English name for it until that locale is re-translated, instead of the old translation with no flag, the same rule the other hand-authored bundle sections follow.
+  - **Datasource save registration (`@objectstack/service-datasource`).** A code comment now says what the registered datasource holds at each position a save dropped. No behaviour change.
+  - **Kanban swimlanes (`@object-ui/plugin-kanban`).** A swimlane field value stored as an empty text now sits in the `Uncategorized` row with the records that have no value, as the column lanes already put them in one lane. Before, those records got a row of their own and were also counted, unmarked, in `Uncategorized`'s whole count, so on a board holding a window of its query that count read too high (objectstack#38261).
+  - **Unit catalog read (`@object-ui/fields`).** The quantity display's read of the organization's units and decimal places keeps a refusal (`401` / `403`) for the session, but reads again after any other failure, which used to leave every code without its label or decimal places until a reload. A table past one page (2000 rows) is read page after page, where it used to stop at the first page in silence (objectstack#37472).
+- 727ac98: feat(fields): a markdown field is edited visually, with its source one switch away, and still stores Markdown
+  
+  Clause-②: yes (widening) — 14 new `fields.richText.editor.*` keys in every published @object-ui/i18n pack, and new exports plus a new optional `formatted` prop in @object-ui/fields; patch changeset, seat TIER_DEFAULT L2, the seat lands
+  Metadata-protocol: none
+  
+  Who sees it: anyone editing a `markdown` field in a record form, such as a knowledge article's body.
+  
+  - **Before:** a `markdown` field was a bare source textarea, so a person who does not write Markdown could not add a heading or a list.
+  - **Now:** the field opens in a visual editor with a toolbar (bold, italic, strikethrough, section and subsection headings, lists, quote, inline code, code block, link, table, divider). A "Visual | Source" switch above it moves to the Markdown source and back, and both modes edit. The browser remembers the choice for every markdown field. The stored value is still Markdown. A value is rewritten only after a real edit in the visual editor, and that first edit writes one canonical style: `#` headings (never underlined ones), `-` bullets, fenced code, unwrapped paragraphs. Opening and saving without an edit writes the stored bytes unchanged.
+  - **Content the visual editor cannot keep** (images, task lists, raw HTML, footnotes, frontmatter, math, bold around inline code) opens in source mode with a one-line notice, and is saved untouched. The visual mode then says why it is unavailable, and opening it anyway asks for confirmation first, because the first edit rewrites that formatting.
+  - **Paste:** HTML from Word or a web page keeps its headings, lists, tables, links and bold, and loses its styles. A pasted top-level heading becomes a section heading. Plain text that reads as Markdown is parsed as Markdown. A pasted image is left out, with a notice.
+  - The editor's labels, notices and confirmation are translated in every shipped language pack.
+  - The editor loads lazily with the rich text editor, not on the form's first load. `html` fields keep their source editor, and the list grid's cell panel keeps the source editor for every type.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [d582996]
+- Updated dependencies [b92c9b8]
+- Updated dependencies [2475dac]
+- Updated dependencies [1224c54]
+- Updated dependencies [2affdcd]
+- Updated dependencies [0632f7e]
+- Updated dependencies [38dc0b5]
+- Updated dependencies [1265a30]
+- Updated dependencies [860fa47]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [33a4274]
+- Updated dependencies [48f8bd4]
+- Updated dependencies [c39a23b]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [c0f7d0e]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [b4077a5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [6642e7a]
+- Updated dependencies [58c5982]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [809c0d5]
+- Updated dependencies [0ef4264]
+- Updated dependencies [727ac98]
+- Updated dependencies [5e48ee7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @object-ui/i18n@19.0.0-next.7
+  - @object-ui/core@19.0.0-next.7
+  - @object-ui/components@19.0.0-next.7
+  - @object-ui/react@19.0.0-next.7
+  - @object-ui/mobile@19.0.0-next.7
+  - @object-ui/permissions@19.0.0-next.7
+  - @object-ui/types@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Patch Changes

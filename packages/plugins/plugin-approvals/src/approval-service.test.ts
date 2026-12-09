@@ -8327,4 +8327,62 @@ describe('ApprovalRuns — the service\'s one runs module', () => {
       }
     });
   });
+
+  describe('the resume members: the module resumes, the host journals', () => {
+    const MOVED_RESUME = ['serviceResume', 'assertRunResumable', 'missingRunCapability', 'resumeRecordedOutcome'];
+    /** An engine whose resume reports the repairable exit: the run consumed its pause and stranded. */
+    const strandingEngine = () => ({
+      async resume() { return { success: false, status: 'stranded', error: 'a step after the pause failed' }; },
+    }) as any;
+
+    it('the service carries none of the resume members; journalStrandedContinuation stays the service\'s own', () => {
+      const { svc, runs } = build();
+      for (const name of MOVED_RESUME) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(typeof (runs as any)[name], name).toBe('function');
+        expect(Object.prototype.hasOwnProperty.call(ApprovalRuns.prototype, name), name).toBe(true);
+      }
+      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, 'journalStrandedContinuation')).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(ApprovalRuns.prototype, 'journalStrandedContinuation')).toBe(false);
+    });
+
+    it('a decision resumes through the one instance: a resume planted on the module is the door\'s answer', async () => {
+      const { svc, runs } = build({ automation: reviseEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      (runs as any).resumeRecordedOutcome = async () => { throw new Error('RESUME_FAILED: planted on the module'); };
+      await expect(svc.decide(req.id, { decision: 'approve', actorId: 'u9' }, SYS)).rejects.toThrow(/planted on the module/);
+    });
+
+    it('a stranded resume journals through the service\'s own method, reached from the module\'s resume', async () => {
+      const { engine, svc, runs } = build({ automation: strandingEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      const resumed = vi.spyOn(runs, 'resumeRecordedOutcome');
+      const journal = vi.spyOn(svc as any, 'journalStrandedContinuation');
+      await expect(svc.decide(req.id, { decision: 'approve', actorId: 'u9' }, SYS)).rejects.toThrow(/RESUME_FAILED/);
+      expect(resumed).toHaveBeenCalledTimes(1);
+      expect(journal).toHaveBeenCalledTimes(1);
+      expect(journal).toHaveBeenCalledWith(req.id, expect.objectContaining({ decision: 'approve' }));
+      expect(journal.mock.invocationCallOrder[0]).toBeGreaterThan(resumed.mock.invocationCallOrder[0]);
+      // The host's write landed: the row carries the continuation the resume was carrying.
+      const row = (await engine.find('sys_approval_request', { where: { id: req.id } }))[0];
+      expect(JSON.parse(row.node_config_json).__strandedContinuation).toMatchObject({ decision: 'approve' });
+    });
+
+    it('the module asks the late-attached engine on every call: pre-flight, capability and resume', async () => {
+      const errors: unknown[][] = [];
+      const { svc, runs } = build({ logger: { info() {}, warn() {}, error: (...a: unknown[]) => { errors.push(a); }, debug() {} } });
+      // No engine yet: no pre-flight, and the missing capability is reported on the host's logger.
+      await expect(runs.assertRunResumable('run_1', 'req_1')).resolves.toBeUndefined();
+      expect(runs.missingRunCapability('run_1', 'req_1', 'the approve decision', 'resume')).toMatch(/\[RESUME_FAILED\]/);
+      expect(errors).toHaveLength(1);
+      svc.attachAutomation({ async resume() { /* resumed */ }, async hasSuspendedRun() { return false; } } as any);
+      await expect(runs.assertRunResumable('run_1', 'req_1')).rejects.toThrow(/RESUME_TARGET_LOST/);
+      expect(runs.missingRunCapability('run_1', 'req_1', 'the approve decision', 'resume')).toBeUndefined();
+      await expect(runs.resumeRecordedOutcome('run_1', 'req_1', 'the approve decision', {}, 'approve'))
+        .resolves.toEqual({ resumed: true });
+      svc.attachAutomation(strandingEngine());
+      await expect(runs.serviceResume('run_1', {})).rejects.toThrow(/resume of run 'run_1' failed/);
+      expect(errors).toHaveLength(1);
+    });
+  });
 });

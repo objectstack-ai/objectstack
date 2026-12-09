@@ -3390,7 +3390,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Bindung",
-        description: "Welche Aktion oder welcher Flow dieses Pakets vom Werkzeug ausgeführt wird (erforderlich). Noch löst nichts eine Bindung auf, daher wird kein Werkzeug-Datensatz ausgeführt."
+        description: "Die Aktion oder der Flow, den das Werkzeug ausführt (erforderlich): einer, den dieses Paket deklariert, oder bei einem Werkzeug im Anpassungspaket einer App einer, den diese App deklariert."
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Parameter",
-        helpText: "Eingabeparameter – definieren Sie Eigenschaften wie: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "Was das Modell beim Aufruf des Tools übergibt: eine Zeile pro Parameter, mit Typ, Beschreibung und ob er erforderlich ist"
       },
       outputSchema: {
         label: "Ausgabeschema",
@@ -3420,7 +3420,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Bindung",
-        helpText: "Eine Aktion: {type: \"action\", objectName: \"...\", name: \"...\"} (objectName bei einer Aktion auf oberster Ebene weglassen). Ein Flow: {type: \"flow\", name: \"...\"}. Das optionale input ordnet einer Zieleingabe eine Konstante, {param: \"...\"} oder {context: \"current_user\"} zu."
+        helpText: "Wählen Sie eine Aktion (objektgebunden oder auf oberster Ebene) oder einen Flow dieses Pakets (oder der App, die ein Anpassungspaket anpasst) und ordnen Sie dann jede seiner Eingaben einer Konstante, einem der obigen Parameter oder dem aktuellen Benutzer zu."
       },
       effect: {
         label: "Wirkung",

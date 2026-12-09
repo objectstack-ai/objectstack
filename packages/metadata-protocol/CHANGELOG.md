@@ -1,5 +1,137 @@
 # @objectstack/metadata-protocol
 
+## 19.0.0-next.7
+
+### Patch Changes
+
+- b9292dd: fix(metadata-protocol)!: a package-less stored doc row beside one enabled holder of its name is that holder's unserved leftover, and every read naming no package answers the holder's doc
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (already-registered doc-bare-read-environment-entry-first) that step-19 entry declares this read's answer and is narrowed in this change for the stored row beside one enabled holder, before 19.0.0 is stable; no key is added, removed or re-shaped and no stored row is converted -->
+  
+  **BREAKING** for an environment that stores a package-less `sys_metadata` doc row under a name exactly one enabled package ships. No switch restores the old behaviour.
+  
+  - **What a read answers.** Beside exactly one enabled holder, such a row is that holder's unserved leftover (a managed doc is sealed, and a package-less row bearing a package-held name is the holder's customization, never a second item). The boot hydration no longer registers it, whether the row or the package reached the registry first, so every read naming no package answers the holder's doc under the holder's envelope: `GET /api/v1/meta/doc/NAME`, its `/layers` (`effective` and `code`) and `/published`, the in-process item read, the registry's read and the metadata facade's read. It is the answer a page, app, dataset, book or mapping row already gets.
+  - **FROM → TO.** FROM: after the boot hydration, in either order, the registry held the row's body in the name's bare slot stamped with the holder's envelope, so the registry's read named the row's text as the holder's doc while the HTTP doors answered the holder's own doc: one name, two docs, by reader. TO: the row is not registered, and every reader answers the holder's own doc. The row is kept at rest, untouched, and the boot report (`metadata_sealed_overlay_unserved`) names it with the remedy.
+  - **Unchanged.** Beside two or more enabled holders a package-less stored row is still the environment's own entry, served first by every read naming no package. A doc registered with no package and no stored row is still the environment's entry beside one or more holders. `GET /api/v1/meta/doc/NAME?package=PACKAGE` still reads that package's doc. The save and delete naming no package are refused as before.
+  - **The fix.** To keep the row's wording, save it as a declared override in the holder's paired customization package (`PACKAGE.custom`, with `overrides: { package: 'PACKAGE', basedOn: 'VERSION' }`); the reads then serve it. The `os migrate meta --from 18` entry `doc-bare-read-environment-entry-first` is narrowed to match.
+- 2affdcd: feat: the served object read reports each validation rule's package and whether it runs, and Studio reads it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an admin editing the validation rules of an installed object in Studio, and any client that reads an object through `GET /api/v1/meta/object/NAME` or the object list.
+  
+  - **New read decoration:** a served object that some package extends carries `_validationRuleProvenance`: each served validation rule with the package the registry fold took it from (`{ name, packageId, state: 'active' }`), then each paired `.custom` copy the fold holds because a package ships a rule under its name (`{ name, packageId, state: 'held', heldBy }`). A held copy does not run; `heldBy` is the package whose rule runs instead. An object no package extends carries no decoration: every served rule is then the owner's. The execution face and every read of a pending draft's body (including `?preview=draft` and the MCP item read's draft preview) carry none.
+  - **Field security:** a caller whose field permissions hide part of the object is served only the entries that match the `validations` they are served: a rule the field mask drops is not named, and held `.custom` copies are not named once any of the object's own fields is denied. The ETag of such a read varies with what was dropped.
+  - `METADATA_READ_DECORATIONS` (`@objectstack/spec/kernel`) lists the new key, so the write path strips it from a body saved back and a re-parse of a served body does not refuse it.
+  - `@objectstack/metadata-protocol` exports `servedValidationRuleProvenanceOf(body)`, the `ValidationRuleProvenance` type and the `SERVED_VALIDATION_RULE_PROVENANCE` symbol under which the registry fold leaves the same list on the object `SchemaRegistry#getObject` serves (non-enumerable: no spread or serialisation of the body carries it).
+  - Studio's Validations tab of an installed object reads this instead of comparing rule bodies, so a customer copy identical to the package's rule, or an extender's rule, is no longer listed as the customer's. A customer rule the server holds is marked "Does not run", naming the package whose rule runs in its place.
+  - Unchanged: which rules run. A rule that runs today runs the same way.
+  
+  Migration: none. A client that saves a served object body back has the new key stripped, as with the other read decorations.
+- 7017e4e: fix(data): weekly data sweep, run 2
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Working-calendar exception dates (`@objectstack/objectql`).** An exception create the write hooks cannot read for (a write that runs in no organization outside `single`, or a record naming an organization other than the one the write runs in, the shape of a seed load that pins no organization in an install with several) is now refused on `calendar` with its own reason: the date's organization could not be determined, so name it on the record and write it under that organization. It used to get the calendar-of-its-own-organization sentence, which sent authors to check the calendar. The foreign-calendar and missing-calendar refusals keep their one shared reason, word for word. Still `400 VALIDATION_FAILED`, field code `invalid_value`.
+  - **Datasource and connector saves (`@objectstack/metadata-protocol`).** The `withheld-key-dropped` advisory's message no longer says nothing at runtime read the dropped value or that the row holds nothing there: after a datasource changes driver the old driver's credential was read at runtime, and the row may hold what the author sent at that position (a new URL). The rule id, path and severity are unchanged.
+  - **Standard unit names (`@objectstack/platform-objects`).** Each translated `messages.standardUnit<CODE>` name records the digest of the English base it was translated from. When `STANDARD_UNIT_NAMES` in `@objectstack/spec` changes a name, the translated bundles serve the new English name for it until that locale is re-translated, instead of the old translation with no flag, the same rule the other hand-authored bundle sections follow.
+  - **Datasource save registration (`@objectstack/service-datasource`).** A code comment now says what the registered datasource holds at each position a save dropped. No behaviour change.
+  - **Kanban swimlanes (`@object-ui/plugin-kanban`).** A swimlane field value stored as an empty text now sits in the `Uncategorized` row with the records that have no value, as the column lanes already put them in one lane. Before, those records got a row of their own and were also counted, unmarked, in `Uncategorized`'s whole count, so on a board holding a window of its query that count read too high (objectstack#38261).
+  - **Unit catalog read (`@object-ui/fields`).** The quantity display's read of the organization's units and decimal places keeps a refusal (`401` / `403`) for the session, but reads again after any other failure, which used to leave every code without its label or decimal places until a reload. A table past one page (2000 rows) is read page after page, where it used to stop at the first page in silence (objectstack#37472).
+- f2bc960: fix(metadata-protocol): two concurrent unmanaged installs of one package no longer let the failing one remove the other's base
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `importUnmanagedPackage` judged that its target package id was free before it awaited its remaining checks, and wrote the new base only afterwards. Two unmanaged installs of the same package into one environment at the same moment (two tabs, a double submit) could both pass that judgement and both write the base; when one of them then failed on an item, its rollback uninstalled the target id, removing the base, rows and tables the other install had just answered success for.
+  
+  The target id is now judged again at the base write and claimed there for that install until it settles, rollback included. The install that loses the race is refused `409 RESOURCE_CONFLICT` (`details.targetPackageId`) with nothing written; install again once the other has finished, or name another `targetPackageId`. A rollback also removes the base only while it is still the one its own install wrote: when another install re-installed the id meanwhile, the base is left in place, the failure says so (`details.rolledBack: false`), and the server logs it at `error`.
+  
+  The claim is held in-process; nothing changes for a single install.
+- 7b6f234: fix(metadata-protocol): an extension's history records which package wrote each version, and a rollback restores only the remaining holder's own versions
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; new history rows of two types gain a value in the existing nullable package_id column, rows written before keep NULL by ruling (no back-fill), and what narrows is the rollback door's answer for a version another package wrote, whose refused request has no rewritten form -->
+  
+  Who sees it: an administrator, or a script or AI agent, rolling back an object extension or a picklist extension (`POST /api/v1/meta/object_extension/NAME/rollback`, `POST /api/v1/meta/picklist_extension/NAME/rollback`) after one of two packages that extended the same object or list had its extension deleted.
+  
+  **BREAKING** for that rollback: it answered `200` and restored a version the deleted package wrote into the remaining package's row, so a partner's definition could replace the customer's own extension, or the reverse. It now answers `404 VERSION_NOT_FOUND`, saying which package the version belongs to and how to return an extension to an earlier version, and nothing is written.
+  
+  - **Before:** neither type recorded whose row a history version was taken of (`sys_metadata_history.package_id` stayed empty), so once only one package held the name, a rollback could restore any version of it.
+  - **After:** every new history version of both types records the package whose row it is of: saves, publishes, reverts and delete tombstones alike. A rollback of a name one package holds restores only that package's versions; another package's version is refused, naming it.
+  - Versions written before this release record no package. They follow the rule the package-addressed types already use: while only one package holds the name, they stay restorable into its row, whoever wrote them. No inference and no back-fill is made.
+  - Unchanged: while two or more packages hold the name the rollback is still refused `409 RESOURCE_CONFLICT` naming each one; with no holder left it answers as before; history and diff reads still list every holder's versions, and a `package` selector on these types is still refused `400`.
+  - To return one package's extension to an earlier version, save the fields, rules or values it had then as a draft of that package's item, naming the package, and publish it.
+- b5b76c3: fix(metadata-protocol)!: a package-less stored doc row is taken down when a late install, enable or uninstall leaves one enabled holder of its name
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (already-registered doc-bare-read-environment-entry-first) that step-19 entry declares this read's answer and is narrowed again in this change, before 19.0.0 is stable, to the holder set changing after the hydration; no key is added, removed or re-shaped and no stored row is converted -->
+  
+  **BREAKING** for an environment that stores a package-less `sys_metadata` doc row under a name a package installed, enabled or left alone after the last hydration ships. No switch restores the old behaviour.
+  
+  - **What a read answers.** Beside exactly one enabled holder, such a row is that holder's unserved leftover, and every read naming no package answers the holder's doc. The boot hydration already judged that; it is now judged again, inside the registry verb and for the reads each transition below names, whenever the holder set changes afterwards: a package that ships the name is installed, the one disabled holder is enabled, or one of two holders is uninstalled. The row is kept at rest, untouched.
+  - **FROM → TO, late install.** FROM: a row hydrated while no package held the name kept the registry's bare slot after a package shipping the name was installed, so `GET /api/v1/meta/doc/NAME`, the in-process item read and the registry's reads answered the row until the next hydration. TO: the row's entry is taken down inside the install, and `GET /api/v1/meta/doc/NAME`, the in-process item read and the registry's `getItem` and `resolveItem` answer the package's doc. The metadata facade read (`metadata.get`) does not follow a late install yet (#40488).
+  - **FROM → TO, late enable.** FROM: a row hydrated while its one holder was disabled was registered stamped with the disabled holder's envelope; after the enable the registry's reads served the row's text as the holder's own doc, and no hydration healed it, only a restart. TO: while every holder is disabled the row is the environment's own entry in the registry (no longer stamped as the disabled holder's doc), and the enable takes it down; the same reads and the metadata facade read then answer the holder's doc.
+  - **FROM → TO, uninstall of one of two holders.** FROM: the environment's entry, served first beside two holders, kept being served beside the one left. TO: the uninstall takes it down, and the same reads answer the remaining holder's doc; the metadata facade read does not follow an uninstall yet (#40488).
+  - **Unchanged.** A doc registered with no package and no stored row is still the environment's entry. Beside two or more enabled holders a package-less stored row is still the environment's entry. A **disable** that leaves one of two holders is not covered: until the next hydration the registry's reads still serve the row there.
+  - **The fix.** To keep the row's wording, save it as a declared override in the holder's paired customization package (`PACKAGE.custom`, with `overrides: { package: 'PACKAGE', basedOn: 'VERSION' }`); the reads then serve it.
+  - **New in `@objectstack/objectql`.** `SchemaRegistry#onPackageInstalled(listener)` tells a listener each time a package body has registered (a first install, an upgrade or a re-install), inside the registration run, and returns the unsubscribe, as `onPackageEnabled` and `onPackageUninstalled` do.
+- 77cffda: feat(runtime): the tool-record door runs a bound tool record through its target's own door (ADR-0109 A10)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `dispatchToolRecord(kernel, request)` is new in `@objectstack/runtime`. It resolves a tool record by the calling package and its name (ADR-0150: a name two packages hold is refused `409` naming both, never guessed), checks that the record's binding is in reach (the record's own package, and for a record in an app's `.custom` package that app too), maps the record's `input` (a constant, a `{ param }` from the call, or the current user; a declared parameter not named in `input` passes through by name, an undeclared argument is refused `400`), and forwards the call to the target's own door: an action through the action door's admission under the `ai` posture, a flow through the flow-start check and its trigger route. Every gate of those doors runs as before except one: the action's own `ai.exposed` is answered by the door, because the record is the exposure (A1).
+  
+  A record in an app's `.custom` package that binds an action the app does not expose, and every flow-bound record, waits for the asking person's confirmation: the call answers `428 ACTION_CONFIRMATION_REQUIRED` (the same shape the action door uses, so the assistant can turn it into a question) until it is sent again with `confirm: true`, and an AI service account is refused with `reason: 'service_account'`. A record bound to no package, without a binding, under a platform tool's name, of a platform package, or bound to a platform action or flow opens nothing (`403`).
+  
+  `@objectstack/metadata-protocol`: the refusal of a `.custom` override that turns on `ai.exposed` now names the supported route, a tool record in the `.custom` package; and publishing a tool record of a `.custom` package that binds the app's unexposed action or one of its flows adds a warning to the publish verdict naming what it opens. Neither changes what an author can write.
+  
+  Nothing calls the door yet in this repository; the in-product assistant's registration of tool records follows in the cloud runtime. MCP `list_actions` and `run_action` still list and run only actions whose own `ai.exposed` is true.
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [d78a817]
+- Updated dependencies [2475dac]
+- Updated dependencies [2affdcd]
+- Updated dependencies [860fa47]
+- Updated dependencies [33a4274]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [9353c3f]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [de8d2c3]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [01e2725]
+- Updated dependencies [98a4b0c]
+  - @objectstack/spec@19.0.0-next.7
+  - @objectstack/formula@19.0.0-next.7
+  - @objectstack/metadata-core@19.0.0-next.7
+  - @objectstack/lint@19.0.0-next.7
+  - @objectstack/metadata@19.0.0-next.7
+  - @objectstack/core@19.0.0-next.7
+  - @objectstack/types@19.0.0-next.7
+  - @objectstack/sdui-parser@19.0.0-next.7
+
 ## 19.0.0-next.6
 
 ### Minor Changes

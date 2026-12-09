@@ -4310,3 +4310,227 @@ describe('#38905 item 6 — each engine evaluates over its own collaborators', (
         expect(spy).toHaveBeenCalled();
     });
 });
+
+// [#38905 item 7] The activation ledger's projection and store, the
+// package-less binds, the scheduled-work policy's record and the arming gate's
+// five decline records moved off the engine's own fields into
+// `EnablementModule`. Each engine builds its own module, so a flip, a policy
+// refusal or a decline on one engine is that engine's alone; the slot module
+// moves the records through the module's `rekeyFlow`, and a withdrawal drops
+// them through its `forgetFlow`.
+import { InMemoryFlowActivationStore } from './flow-activation-store.js';
+import { registerSubflowNode } from './builtin/subflow-node.js';
+
+describe('#38905 item 7 — each engine owns its enablement and activation ledger', () => {
+    const PRIOR = process.env[SCHEDULED_WORK_ENV];
+    afterEach(() => {
+        if (PRIOR === undefined) delete process.env[SCHEDULED_WORK_ENV];
+        else process.env[SCHEDULED_WORK_ENV] = PRIOR;
+    });
+
+    /** start → end, shipped by a code package, on a record-change trigger when `triggered`. */
+    const packaged = (name: string, triggered = false, extra: Record<string, unknown> = {}) => ({
+        name,
+        label: name,
+        type: 'autolaunched' as const,
+        _packageId: 'crm',
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start', config: triggered ? { objectName: 'lead', triggerType: 'record-after-create' } : {} },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+        ...extra,
+    });
+
+    /** A packaged record-triggered caller: start → subflow(child) → end. */
+    const packagedCaller = (name: string, child: string) => ({
+        name,
+        label: name,
+        type: 'autolaunched' as const,
+        _packageId: 'crm',
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start', config: { objectName: 'lead', triggerType: 'record-after-create' } },
+            { id: 'call', type: 'subflow', label: 'Call', config: { flowName: child } },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'call' },
+            { id: 'e2', source: 'call', target: 'end' },
+        ],
+    });
+
+    /** A schedule flow, refused by the scheduled-work policy while the switch is off. */
+    const scheduled = (name: string) => ({
+        name,
+        label: name,
+        type: 'schedule' as const,
+        status: 'active',
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start', config: { schedule: { type: 'cron', expression: '0 8 * * *' }, organization: 'org_a' } },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+    });
+
+    /** An engine over its own in-memory ledger, the loader's set from the pull, and the two triggers. */
+    function ledgerEngine() {
+        const engine = withLoaderSetFromPull(new AutomationEngine(createTestLogger()));
+        const store = new InMemoryFlowActivationStore();
+        engine.setFlowActivationStore(store);
+        registerSubflowNode(engine, { logger: createTestLogger(), getService: () => undefined } as never);
+        const recordChange = recordingTrigger('record_change');
+        const schedule = recordingTrigger('schedule');
+        engine.registerTrigger(recordChange.trigger);
+        engine.registerTrigger(schedule.trigger);
+        return { engine, store, recordChange, schedule };
+    }
+
+    const stateOf = (engine: AutomationEngine, name: string) =>
+        engine.getFlowRuntimeStates().find((s) => s.name === name);
+
+    /** The engine's enablement module, read for the records no public door lists. */
+    const enablementOf = (engine: AutomationEngine) =>
+        (engine as unknown as { enablement: { policyDisabledReason(n: string): string | undefined } }).enablement;
+
+    it('a flip on one engine writes that engine\'s ledger and switches that engine\'s flow only', async () => {
+        process.env[SCHEDULED_WORK_ENV] = 'true';
+        const a = ledgerEngine();
+        const b = ledgerEngine();
+        a.engine.registerFlow('iso_led', packaged('iso_led', true));
+        b.engine.registerFlow('iso_led', packaged('iso_led', true));
+
+        await a.engine.toggleFlow('iso_led', false);
+
+        expect(await a.store.list()).toEqual([expect.objectContaining({ name: 'iso_led', active: false })]);
+        expect(await b.store.list(), 'nothing written to the second engine\'s ledger').toEqual([]);
+        expect(stateOf(a.engine, 'iso_led')).toMatchObject({ enabled: false, bound: false });
+        expect(stateOf(b.engine, 'iso_led')).toMatchObject({ enabled: true, bound: true });
+        expect((await a.engine.execute('iso_led')).code).toBe('FLOW_DISABLED');
+        expect((await b.engine.execute('iso_led')).success).toBe(true);
+
+        // A third engine over the first engine's durable rows reads them at boot;
+        // the second engine, hydrating its own empty ledger, disarms nothing.
+        const c = withLoaderSetFromPull(new AutomationEngine(createTestLogger()));
+        c.setFlowActivationStore(a.store);
+        c.registerFlow('iso_led', packaged('iso_led'));
+        expect(await c.hydrateFlowActivations()).toEqual(['iso_led']);
+        expect(await b.engine.hydrateFlowActivations()).toEqual([]);
+        expect((await b.engine.execute('iso_led')).success).toBe(true);
+    });
+
+    it('a policy refusal recorded on one engine is not cleared by another engine arming the same name', () => {
+        delete process.env[SCHEDULED_WORK_ENV];
+        const a = ledgerEngine();
+        a.engine.registerFlow('iso_digest', scheduled('iso_digest'));
+        expect(stateOf(a.engine, 'iso_digest')?.unboundCause).toBe('deployment_policy');
+
+        process.env[SCHEDULED_WORK_ENV] = 'true';
+        const b = ledgerEngine();
+        b.engine.registerFlow('iso_digest', scheduled('iso_digest'));
+        // The second engine arms it, which clears ITS record of a refusal.
+        expect(b.schedule.started.map((s) => s.flowName)).toEqual(['iso_digest']);
+        expect(stateOf(b.engine, 'iso_digest')).toMatchObject({ bound: true });
+        expect(enablementOf(b.engine).policyDisabledReason('iso_digest')).toBeUndefined();
+
+        // The first engine's record still says what happened there.
+        expect(stateOf(a.engine, 'iso_digest')?.unboundCause).toBe('deployment_policy');
+        expect(enablementOf(a.engine).policyDisabledReason('iso_digest')).toBe(SCHEDULED_WORK_DISABLED_REASON);
+    });
+
+    it('a decline onto a disabled subflow on one engine is that engine\'s alone, and re-judged there', () => {
+        process.env[SCHEDULED_WORK_ENV] = 'true';
+        const a = ledgerEngine();
+        const b = ledgerEngine();
+        a.engine.registerFlow('iso_child', packaged('iso_child', false, { status: 'obsolete' }));
+        b.engine.registerFlow('iso_child', packaged('iso_child'));
+        a.engine.registerFlow('iso_caller', packagedCaller('iso_caller', 'iso_child'));
+        b.engine.registerFlow('iso_caller', packagedCaller('iso_caller', 'iso_child'));
+
+        expect(stateOf(a.engine, 'iso_caller')).toMatchObject({ enabled: true, bound: false, unboundCause: 'disabled_subflow' });
+        expect(stateOf(b.engine, 'iso_caller')).toMatchObject({ enabled: true, bound: true });
+        expect(stateOf(b.engine, 'iso_caller')?.unboundCause).toBeUndefined();
+
+        // Republished active on the first engine: its callers are re-judged
+        // there, and the decline record goes.
+        a.engine.registerFlow('iso_child', packaged('iso_child'));
+        expect(stateOf(a.engine, 'iso_caller')).toMatchObject({ enabled: true, bound: true });
+        expect(stateOf(a.engine, 'iso_caller')?.unboundCause).toBeUndefined();
+    });
+
+    it('a withdrawal drops the flow\'s records through the enablement module', () => {
+        delete process.env[SCHEDULED_WORK_ENV];
+        const { engine } = ledgerEngine();
+        engine.registerFlow('iso_digest', scheduled('iso_digest'));
+        const enablement = enablementOf(engine) as unknown as { forgetFlow(n: string): void; policyDisabledReason(n: string): string | undefined };
+        expect(enablement.policyDisabledReason('iso_digest')).toBe(SCHEDULED_WORK_DISABLED_REASON);
+        const forget = vi.spyOn(enablement, 'forgetFlow');
+
+        engine.withdrawFlow('iso_digest');
+
+        expect(forget).toHaveBeenCalledWith('iso_digest');
+        expect(enablement.policyDisabledReason('iso_digest')).toBeUndefined();
+    });
+
+    it('a slot change moves the flow\'s records through the enablement module', () => {
+        delete process.env[SCHEDULED_WORK_ENV];
+        const { engine } = ledgerEngine();
+        engine.registerFlow('iso_digest', scheduled('iso_digest'));
+        const enablement = enablementOf(engine) as unknown as { rekeyFlow(f: string, t: string): void; policyDisabledReason(n: string): string | undefined };
+        const rekey = vi.spyOn(enablement, 'rekeyFlow');
+
+        // The slot module's move, as a second package's slot makes it.
+        (engine as unknown as { moveFlowRecords(m: Array<{ from: string; to: string }>): void })
+            .moveFlowRecords([{ from: 'iso_digest', to: 'com.acme.alpha/iso_digest' }]);
+
+        expect(rekey).toHaveBeenCalledWith('iso_digest', 'com.acme.alpha/iso_digest');
+        expect(enablement.policyDisabledReason('iso_digest')).toBeUndefined();
+        expect(enablement.policyDisabledReason('com.acme.alpha/iso_digest')).toBe(SCHEDULED_WORK_DISABLED_REASON);
+    });
+});
+
+// [#38905 item 6, carried] Suspension and Extensions reach `evaluateCondition`
+// back through the engine, so an instance spy on the engine's member still
+// observes the calls they make: the screen's `visibleWhen` on resume
+// (`SuspensionModule#refuseInvalidScreenInput`) and the record-update preview's
+// start condition (`ExtensionsModule#listRecordUpdateStarts`).
+describe('#38905 item 6 — the modules reach evaluateCondition through the engine', () => {
+    it('a screen field\'s visibleWhen on resume is evaluated through the engine\'s own member', async () => {
+        const engine = new AutomationEngine(createTestLogger());
+        registerScreenNodes(engine, { logger: { info() {}, warn() {}, error() {} } } as never);
+        engine.registerFlow('iso_screen', {
+            name: 'iso_screen', label: 'Screen', type: 'screen',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                {
+                    id: 'ask', type: 'screen', label: 'Ask', config: {
+                        fields: [
+                            { name: 'wants', label: 'Wants', type: 'boolean' },
+                            { name: 'why', label: 'Why', type: 'text', required: true, visibleWhen: 'wants == true' },
+                        ],
+                    },
+                },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'e1', source: 'start', target: 'ask' }, { id: 'e2', source: 'ask', target: 'end' }],
+        } as never);
+        const paused = await engine.execute('iso_screen');
+        expect(paused.status).toBe('paused');
+        const spy = vi.spyOn(engine, 'evaluateCondition');
+
+        // Hidden (wants is false), so the required `why` is not enforced.
+        const done = await engine.resume(paused.runId!, { variables: { wants: false } });
+        expect(done.success).toBe(true);
+        expect(spy).toHaveBeenCalledWith('wants == true', expect.any(Map), expect.objectContaining({ flowName: 'iso_screen' }));
+    });
+
+    it('the record-update preview\'s start condition is evaluated through the engine\'s own member', () => {
+        const engine = new AutomationEngine(createTestLogger());
+        engine.registerTrigger(recordingTrigger('record_change').trigger);
+        engine.registerFlow('iso_preview', recordChangeFlow('iso_preview', { condition: 'true' }));
+        const spy = vi.spyOn(engine, 'evaluateCondition');
+
+        const starts = engine.listRecordUpdateStarts({ object: 'task', record: { id: 'r1' }, previous: { id: 'r1' } } as never);
+        expect(starts.map((s) => s.name)).toEqual(['iso_preview']);
+        expect(spy).toHaveBeenCalled();
+    });
+});

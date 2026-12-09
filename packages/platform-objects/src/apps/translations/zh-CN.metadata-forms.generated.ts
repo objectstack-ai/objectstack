@@ -3390,7 +3390,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "绑定",
-        description: "工具运行的本软件包操作或流程（必填）。目前还没有任何机制解析绑定，因此工具记录不会运行。"
+        description: "工具运行的操作或流程（必填）：本软件包声明的，或者对于应用定制包中的工具，该应用声明的。"
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       parameters: {
         label: "参数",
-        helpText: "输入参数——定义形如：{name: {type: \"string\", description: \"...\"}}"
+        helpText: "模型调用工具时提供的内容：每个参数一行，包括类型、说明以及是否必填"
       },
       outputSchema: {
         label: "输出 Schema",
@@ -3420,7 +3420,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "绑定",
-        helpText: "操作：{type: \"action\", objectName: \"...\", name: \"...\"}（顶层操作省略 objectName）。流程：{type: \"flow\", name: \"...\"}。可选的 input 将目标输入映射为常量、{param: \"...\"} 或 {context: \"current_user\"}。"
+        helpText: "选择本软件包（或定制包所定制的应用）的一个操作（属于对象或顶层）或流程，再把它的每个输入映射为常量、上方的某个参数或当前用户。"
       },
       effect: {
         label: "影响",

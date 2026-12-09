@@ -2,6 +2,8 @@
 '@object-ui/app-shell': patch
 ---
 
+**Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 fix(console): a new report joins the menu of its package's one app on its first save
 
 Clause-②: no
