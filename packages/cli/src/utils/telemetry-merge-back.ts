@@ -78,10 +78,10 @@ export type LegacyTelemetryMergeOutcome =
 /**
  * The merge could not complete. Nothing was written to the primary. The message
  * is the one sentence the boot stops with: it names the file and the setting
- * that keeps the file in use.
+ * that keeps the file in use. A boot refusal, never a wire error: it carries no
+ * error code, and `serve` recognises it by class.
  */
 export class LegacyTelemetryMergeError extends Error {
-  readonly code = 'TELEMETRY_MERGE_BACK_FAILED';
   constructor(
     readonly file: string,
     readonly reason: string,

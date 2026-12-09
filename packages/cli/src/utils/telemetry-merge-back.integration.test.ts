@@ -26,6 +26,12 @@ import {
   TELEMETRY_MERGE_MARKS_TABLE,
 } from './telemetry-merge-back.js';
 
+// [#10126] Pay the first transform of these dist-resolved workspace deps at
+// MODULE LOAD: `telemetry-datasource.ts` reaches them through dynamic
+// `import()`s inside function bodies (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/service-datasource';
+import '@objectstack/runtime';
+
 const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -196,7 +202,7 @@ describe('mergeLegacyTelemetrySibling — the one-shot merge back (ADR-0057 §3.
     );
     expect(refusal).toBeInstanceOf(LegacyTelemetryMergeError);
     const error = refusal as LegacyTelemetryMergeError;
-    expect(error.code).toBe('TELEMETRY_MERGE_BACK_FAILED');
+    expect(error.name).toBe('LegacyTelemetryMergeError');
     expect(error.file).toBe(f.legacy);
     expect(error.reason).toContain('NOT NULL constraint failed: sys_audit_log.organization_id');
     // One sentence: the file, and the setting that keeps it in use.
@@ -215,7 +221,8 @@ describe('mergeLegacyTelemetrySibling — the one-shot merge back (ADR-0057 §3.
     const f = fixture();
     on(f.primary, (db) => db.exec('CREATE VIEW sys_notification AS SELECT id FROM app_note'));
     await expect(merge(f)).rejects.toMatchObject({
-      code: 'TELEMETRY_MERGE_BACK_FAILED',
+      name: 'LegacyTelemetryMergeError',
+      file: f.legacy,
       reason: expect.stringContaining('sys_notification is a view'),
     });
     expect(ids(f.primary, 'sys_audit_log')).toEqual(['both', 'start-1']);
@@ -228,7 +235,7 @@ describe('mergeLegacyTelemetrySibling — the one-shot merge back (ADR-0057 §3.
       env: {},
       loadEngine: () => Promise.reject(new Error('Cannot find package better-sqlite3')),
     });
-    await expect(refusal).rejects.toMatchObject({ code: 'TELEMETRY_MERGE_BACK_FAILED', file: f.legacy });
+    await expect(refusal).rejects.toMatchObject({ name: 'LegacyTelemetryMergeError', file: f.legacy });
   });
 
   it('does nothing when OS_TELEMETRY_DB is set, when there is no legacy file, or when the primary is not a file', async () => {

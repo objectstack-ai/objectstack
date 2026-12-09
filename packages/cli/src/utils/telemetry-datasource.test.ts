@@ -3,6 +3,12 @@
 import { describe, it, expect } from 'vitest';
 import { legacyTelemetrySiblingPath, resolveTelemetryDbPath } from './telemetry-datasource.js';
 
+// [#10126] Pay the first transform of these dist-resolved workspace deps at
+// MODULE LOAD: `telemetry-datasource.ts` reaches them through dynamic
+// `import()`s inside function bodies (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/service-datasource';
+import '@objectstack/runtime';
+
 describe('resolveTelemetryDbPath (ADR-0057 §3.6)', () => {
   it('no mode has a default sibling: with no OS_TELEMETRY_DB there is no telemetry file', () => {
     expect(resolveTelemetryDbPath({ env: {} })).toBeUndefined();
