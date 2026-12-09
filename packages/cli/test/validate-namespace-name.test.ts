@@ -87,7 +87,7 @@ function packagesStack(betaNs: string): Record<string, unknown> {
       nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
       edges: [{ id: 'e1', source: 'start', target: 'end', type: 'default' }],
     }],
-    tools: [{ name: tool, label: `${tag} lookup`, description: 'Looks a record up', parameters: {}, binding: { type: 'flow', name: `${tool}_flow` } }],
+    tools: [{ name: tool, label: `${tag} lookup`, description: 'Looks a record up', parameters: {}, binding: { type: 'flow', name: `${tool}_flow` }, effect: 'read' }],
   });
   const betaTool = betaNs === 'nsn' ? 'nsn_lookup' : `${betaNs}_lookup`;
   return {

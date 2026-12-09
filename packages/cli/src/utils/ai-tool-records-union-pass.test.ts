@@ -40,7 +40,7 @@ const OTHER = {
   name: 'billing',
   version: '1.0.0',
   type: 'app',
-  tools: [tool('bill_tool', { type: 'flow', name: 'invoice_missing_flow' })],
+  tools: [{ ...tool('bill_tool', { type: 'flow', name: 'invoice_missing_flow' }), effect: 'write' }],
 };
 
 /** What `os validate` reports of this rule, union run first, then the per-package survivors. */

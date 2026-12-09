@@ -310,7 +310,7 @@ describe('the refusal', () => {
       sharing_rule: { sharingRules: [{ name: 'shared_item', label: 'x', type: 'criteria', object: 'crm_account', sharedWith: { type: 'team', value: 'sales' }, condition: 'true', accessLevel: 'read' }] },
       hook: { hooks: [{ name: 'shared_item', label: 'x', object: 'crm_account', events: ['beforeInsert'], body: { language: 'js', source: 'return;' } }] },
       page: { pages: [{ name: 'shared_item', label: 'x', type: 'app', regions: [] }] },
-      tool: { tools: [{ name: 'shared_item', label: 'x', description: 'A tool', parameters: {}, binding: { type: 'flow', name: 'shared_flow' } }] },
+      tool: { tools: [{ name: 'shared_item', label: 'x', description: 'A tool', parameters: {}, binding: { type: 'flow', name: 'shared_flow' }, effect: 'write' }] },
     } as const;
     for (const type of ['sharing_rule', 'hook', 'page', 'tool'] as const) {
       const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
