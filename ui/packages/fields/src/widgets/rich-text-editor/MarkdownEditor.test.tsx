@@ -30,6 +30,7 @@ import type { Editor } from '@tiptap/react';
 import type { MarkdownFieldMetadata } from '@object-ui/types';
 import { RichTextField } from '../RichTextField';
 import { MODE_STORAGE_KEY } from './MarkdownEditor';
+import { MARKDOWN_EDITOR_TABLE_CLASS } from './markdownExtensions';
 import { readCorpus } from './__tests__/markdown/markdownReadings';
 // The editor sits behind `import()`: load it at module scope so the lazy
 // boundary resolves at once (ui/AGENTS.md, test discipline).
@@ -142,6 +143,13 @@ describe('RichTextField — markdown gets a visual / source editor (objectstack#
     });
     fireEvent.click(screen.getByTestId('richtext-toolbar-table'));
     expect(onChange).toHaveBeenLastCalledWith('Totals\n\n|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |');
+  });
+
+  it("a table's header row, a row of th cells in the tbody, is styled the way the read-only display draws its thead", async () => {
+    await openField('| Item | Owner |\n| --- | --- |\n| Laptop | IT |');
+    const editable = document.querySelector<HTMLElement>('[contenteditable="true"]')!;
+    expect(editable.querySelector('tbody > tr:first-child > th'), 'no thead in the editor').toHaveTextContent('Item');
+    for (const token of MARKDOWN_EDITOR_TABLE_CLASS.split(/\s+/)) expect(editable).toHaveClass(token);
   });
 
   it('an edit undone writes the stored bytes back, not a re-serialization', async () => {

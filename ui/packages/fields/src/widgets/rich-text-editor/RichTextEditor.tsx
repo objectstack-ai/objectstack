@@ -354,6 +354,8 @@ export interface EditorFormat {
   /** Pasted plain text as content of the format's own, or `null` for the editor's plain paste. */
   pastedText?(text: string, editor: Editor): Content | null;
   toolbar(editor: Editor, state: ToolbarState): React.ReactNode;
+  /** Classes added to the editable element, for nodes only this format's schema has. */
+  contentClass?: string;
 }
 
 const HTML_FORMAT: EditorFormat = {
@@ -411,6 +413,7 @@ export function FormattedEditor({
       RICH_TEXT_DOCUMENT_CLASS,
       'px-3 py-2 outline-none',
       fullHeight ? 'h-full min-h-full' : minHeightClassForRows(rows),
+      format.contentClass,
     ),
   };
   if (testId) attributes['data-testid'] = testId;

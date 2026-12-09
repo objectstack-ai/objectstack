@@ -43,7 +43,7 @@ import {
 import { useObjectTranslation } from '@object-ui/react';
 import { sanitizeHtml } from '../sanitizedHtml.js';
 import { FormattedEditor, hasFiles, LinkButton, ToolbarButton, type EditorFormat, type RichTextEditorProps, type ToolbarState } from './RichTextEditor.js';
-import { MARKDOWN_EDITOR_EXTENSIONS } from './markdownExtensions.js';
+import { MARKDOWN_EDITOR_EXTENSIONS, MARKDOWN_EDITOR_TABLE_CLASS } from './markdownExtensions.js';
 import { parseMarkdown, pastedMarkdown, readMarkdownValue, serializeMarkdown, type MarkdownDocument } from './markdownCodec.js';
 
 export type MarkdownEditorMode = 'visual' | 'source';
@@ -101,6 +101,7 @@ function markdownFormat(onImageDropped: () => void): EditorFormat {
     },
     pastedText: (text) => pastedMarkdown(text)?.content?.map(demoteH1) ?? null,
     toolbar: (editor, state) => <MarkdownToolbar editor={editor} state={state} />,
+    contentClass: MARKDOWN_EDITOR_TABLE_CLASS,
   };
 }
 

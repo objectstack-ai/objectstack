@@ -29,6 +29,28 @@ const ListTightness = Extension.create({
   },
 });
 
+/**
+ * How the visual editor draws a table: the way the read-only display of the
+ * same value draws it (`MarkdownContent.tsx`, the document face), so the
+ * table looks the same before and after Edit.
+ *
+ * The read-only display draws the header row in a `thead`; the editor's
+ * table node has none, its header row is a row of `th` cells in the `tbody`.
+ * The typography scale styles `thead th` and `tbody td`, so without these a
+ * header cell had no padding (「Owner」 sat 12 px left of its column's cells),
+ * the browser's bold instead of semibold, and the lighter body-row rule under
+ * it. Each cell's content is a paragraph here, so its margins are taken off,
+ * or every row is drawn a paragraph's margins taller than in the display.
+ * The 6em column floor is the display's (`DOCUMENT_TABLE_SCROLL_CLASS`).
+ *
+ * Literal classes, so the stylesheet build finds them.
+ */
+export const MARKDOWN_EDITOR_TABLE_CLASS =
+  '[&_td>p]:m-0 [&_th>p]:m-0 [&_td]:min-w-[6em] [&_th]:min-w-[6em] ' +
+  '[&_th]:ps-[1em] [&_th]:pe-[1em] [&_th]:pt-0 [&_th]:pb-[0.6666667em] [&_th:first-child]:ps-0 [&_th:last-child]:pe-0 ' +
+  '[&_th]:align-bottom [&_th]:font-semibold [&_th]:text-[var(--tw-prose-headings)] ' +
+  '[&_tr:has(>th)]:border-b-[var(--tw-prose-th-borders)]';
+
 export const MARKDOWN_EDITOR_EXTENSIONS: Extensions = [
   ...RICH_TEXT_EXTENSIONS,
   TableKit.configure({ table: { resizable: false } }),
