@@ -3,6 +3,10 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { toolForm } from '@objectstack/spec/ai';
+// SchemaForm reaches `import('@objectstack/lint')` inside a function body
+// (celAuthoring.ts); pay that load during collection, not inside a case's
+// clock (check-test-source-alias).
+import '@objectstack/lint';
 import { SchemaForm } from './SchemaForm';
 import { t } from './i18n';
 

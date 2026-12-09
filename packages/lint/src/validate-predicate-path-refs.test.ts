@@ -729,7 +729,10 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // rows are each gated on the test `HookSchema` refuses both keys by,
     // `data.body.language == 'js' || data.body == null && data.handler != null
     // && data.handler != ''`. They reach the literal-comparison census below.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(98);
+    // It is 99 today, an ADDITION of ONE: #40564 draws the tool form's `effect`
+    // row only under a flow binding, `data.binding.type == 'flow'`. It reaches
+    // the literal-comparison census below.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(99);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);
@@ -863,7 +866,9 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 71 today: the hook form's `hook :: refusals` and `hook :: texts`
     // gates each carry two single-quoted literal comparisons, `== 'js'` and
     // `!= ''` (the two `null` comparisons are not single-quoted literals).
-    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(71);
+    // It is 72 today: #40564's `tool :: effect` gate, `data.binding.type ==
+    // 'flow'`, one single-quoted literal comparison.
+    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(72);
 
     const rhsFindings = validatePredicatePathRefs(corrupted)
       .filter((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);
