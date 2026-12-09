@@ -212,6 +212,12 @@ interface ObjectSchemaPayload {
    * updated when the contract moves.
    */
   fieldGroups?: unknown;
+  /**
+   * The object's declared record-name field (ADR-0079 step 1), carried so a
+   * submit's confirmation names the record by it rather than by the field the
+   * resolver would otherwise derive.
+   */
+  nameField?: string;
 }
 
 interface ObjectFieldDef {
@@ -1918,6 +1924,11 @@ async function loadInternalForm(
           // such line — `loadPublicForm` forwards the server's `objectSchema`
           // object whole.
           fieldGroups: objSpec.fieldGroups,
+          // Copied for the same reason: the submit confirmation names the
+          // record through `getRecordDisplayName`, whose first rung is the
+          // declared `nameField` (ADR-0079). Left out, the toast falls through
+          // to a derived field and can name the record by the wrong one.
+          nameField: objSpec.nameField,
         };
       }
     }

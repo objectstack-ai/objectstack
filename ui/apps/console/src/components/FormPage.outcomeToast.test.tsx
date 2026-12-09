@@ -217,6 +217,7 @@ describe('FormPage — an internal submit confirms with the record-named message
   function renderInternal(opts: {
     saved: Record<string, unknown>;
     fields?: Record<string, unknown>;
+    nameField?: string;
     recordId?: string;
     refusals?: number;
   }) {
@@ -228,7 +229,12 @@ describe('FormPage — an internal submit confirms with the record-named message
       type: 'simple',
       sections: [{ fields: Object.keys(fields) }],
     };
-    const object = { name: 'showcase_task', label: 'Task', fields };
+    const object = {
+      name: 'showcase_task',
+      label: 'Task',
+      fields,
+      ...(opts.nameField ? { nameField: opts.nameField } : {}),
+    };
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
@@ -291,6 +297,20 @@ describe('FormPage — an internal submit confirms with the record-named message
     await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
     await waitFor(() =>
       expect(onScreen()).toEqual([{ type: 'success', message: 'Task created successfully' }]),
+    );
+  });
+
+  it('a create names the record by the declared nameField, not the derived name', async () => {
+    renderInternal({
+      fields: { ...TASK_FIELDS, code: { type: 'text', label: 'Code' } },
+      nameField: 'code',
+      saved: { id: 't-4', title: 'Quarterly review', code: 'TSK-7' },
+    });
+
+    await userEvent.type(await screen.findByLabelText(/Title/), 'Quarterly review');
+    await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
+    await waitFor(() =>
+      expect(onScreen()).toEqual([{ type: 'success', message: 'Task "TSK-7" created' }]),
     );
   });
 
