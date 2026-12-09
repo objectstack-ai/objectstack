@@ -40,9 +40,11 @@ export function ForgotPasswordPage() {
           otpCodeLabel: t('auth.forgotPassword.otpCodeLabel'),
           otpCodePlaceholder: t('auth.forgotPassword.otpCodePlaceholder'),
           sendOtpButton: t('auth.forgotPassword.sendOtpButton'),
-          // The countdown, with the form's own `{seconds}` hole put back for it
-          // to fill, whichever brace style a pack writes it in.
-          resendOtpCountdownText: t('auth.forgotPassword.resendOtpCountdownText', { seconds: '{seconds}' }),
+          // The countdown: every pack writes the form's own single-brace
+          // `{seconds}` hole, which i18next's `{{…}}` interpolation leaves for
+          // the form to fill, so no argument is passed (an inert one is refused
+          // by check-i18n-call-site-keys).
+          resendOtpCountdownText: t('auth.forgotPassword.resendOtpCountdownText'),
           newPasswordLabel: t('auth.forgotPassword.newPasswordLabel'),
           newPasswordPlaceholder: t('auth.forgotPassword.newPasswordPlaceholder'),
           resetButton: t('auth.forgotPassword.resetButton'),
