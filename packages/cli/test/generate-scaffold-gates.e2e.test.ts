@@ -70,8 +70,9 @@
  * and `os g view` for an object that then reports `object-without-view` —
  * before the three gates run. [#40549] The starter's permission sets make
  * that new entry one no set grants, and `nav-object-ungranted` says so; it is
- * the author's to answer too (`os g object` prints the grant to add), so the
- * answer grants the object with `os g permission`, pinned the same way.
+ * the author's to answer too, and the answer is the one `os g object` prints:
+ * its entry goes into the `isDefault` member set's `objects`, pinned the same
+ * way.
  *
  * One finding is the scaffold's own, and is carried, not answered:
  * `os g dashboard` writes `widgets: []` under a comment that says the
@@ -151,7 +152,7 @@ const STARTER_LATENT_FINDINGS: Record<string, string> = {};
  * the reason it is carried rather than answered. Each must fire in its leg at
  * every gate and nowhere else, or this file is red.
  *
- * [#40549] Located on the item the generator wrote: the barrel lists it after
+ * [#40549] Located on the item the generator wrote, which the build lists after
  * the starter's own items of that collection (the Starter ships its Overview
  * dashboard), so its index is the bare starter's count, read off its build.
  */
@@ -301,7 +302,7 @@ interface Leg {
   steps: { args: string[]; run: Run }[];
   /**
    * [#32393] For a leg whose generator writes a permission set: `os validate`
-   * after the chain and BEFORE the starter's listed objects are granted.
+   * after the chain, before the app shell is answered.
    */
   wake?: { run: Run; findings: string[] | null };
   /** [#35143] The objects the app-shell answer covered, by rule. */
@@ -346,17 +347,39 @@ const objectOfWhere = (where: unknown) => /^object "([^"]+)"$/.exec(String(where
 const objectOfNavMessage = (message: unknown) => /navigation exposes object "([^"]+)"/.exec(String(message))?.[1];
 
 /**
+ * [#40549] The `isDefault: true` permission set's file under `src/security/`,
+ * the set every signed-in member holds; `undefined` when the stack has none.
+ */
+function defaultSetFile(dir: string): string | undefined {
+  const securityDir = join(dir, 'src', 'security');
+  if (!existsSync(securityDir)) return undefined;
+  return readdirSync(securityDir)
+    .filter((f) => f.endsWith('.ts'))
+    .map((f) => join(securityDir, f))
+    .find((f) => /^\s*isDefault: true,$/m.test(readFileSync(f, 'utf-8')));
+}
+
+/**
+ * [#40549] The grant entry `os g object` printed for an object, exactly as it
+ * tells the author to add it to the default set's `objects`.
+ */
+const printedGrant = (printed: string, objectName: string): string | undefined =>
+  new RegExp(`^\\s*(${objectName}: \\{[^\\n]*\\},)$`, 'm').exec(printed)?.[1];
+
+/**
  * [#35143] Answer the app shell as the starter app's header tells the author
  * to: an entry in the app for every object no entry opens, then `os g view`
  * for every object that entry opened with no list view. [#40549] Then, in a
  * starter that ships permission sets (the Starter's member and staff sets,
- * since #40413), an entry for a new object is one no set grants, and
- * `nav-object-ungranted` says so: `os g object` prints the grant the author
- * adds, and the author's answer here is the one {@link grantFor} runs, as for
- * the starter's own entries. Returns the objects answered under each rule,
- * read off `os validate --json`.
+ * since #40413), that new entry opens an object no set grants, and
+ * `nav-object-ungranted` says so. The author's answer is the one `os g object`
+ * printed (`printed`, the leg's generator output) and the member set's own
+ * comment repeats: its entry goes into the `isDefault` set's `objects`, so
+ * every member can open the object. Only a stack with no permission set at all
+ * is told to run `os g permission NAME --object`, and that is {@link grantFor}.
+ * Returns the objects answered under each rule, read off `os validate --json`.
  */
-async function answerAppShell(dir: string, ns: string): Promise<{ unreachable: string[]; withoutView: string[]; ungranted: string[]; steps: { args: string[]; run: Run }[] }> {
+async function answerAppShell(dir: string, ns: string, printed: string): Promise<{ unreachable: string[]; withoutView: string[]; ungranted: string[]; steps: { args: string[]; run: Run }[] }> {
   const read = async (rule: string, objectOf: (f: AnyRec) => string | undefined = (f) => objectOfWhere(f.where)) => {
     const r = await os(['validate', '--json'], dir);
     let body: AnyRec = {};
@@ -388,9 +411,18 @@ async function answerAppShell(dir: string, ns: string): Promise<{ unreachable: s
     steps.push({ args, run: await os(args, dir) });
   }
   const ungranted = await read('nav-object-ungranted', (f) => objectOfNavMessage(f.message));
+  const memberSet = defaultSetFile(dir);
   for (const n of ungranted) {
-    const args = grantFor(n);
-    steps.push({ args, run: await os(args, dir) });
+    if (!memberSet) {
+      const args = grantFor(n);
+      steps.push({ args, run: await os(args, dir) });
+      continue;
+    }
+    const entry = printedGrant(printed, n);
+    if (!entry) throw new Error(`\`os g object\` printed no grant for ${n} to add to ${memberSet}:\n${printed}`);
+    const source = readFileSync(memberSet, 'utf-8');
+    if (!source.includes('  objects: {\n')) throw new Error(`${memberSet} has no \`objects: {\` line to add to`);
+    writeFileSync(memberSet, source.replace('  objects: {\n', `  objects: {\n    ${entry}\n`));
   }
   return { unreachable, withoutView, ungranted, steps };
 }
@@ -412,7 +444,7 @@ beforeAll(async () => {
       const r = await os(['validate', '--json'], dir);
       wake = { run: r, findings: findingsOf('validate', r.stdout) };
     }
-    const answered = await answerAppShell(dir, NS);
+    const answered = await answerAppShell(dir, NS, steps.map(({ run: r }) => out(r)).join('\n'));
     const gates = {} as Leg['gates'];
     for (const gate of GATES) {
       const r = await os([gate, '--json'], dir);
@@ -448,7 +480,7 @@ describe('[#32393] the starter\'s app, which `os g app` and `os g permission` me
     expect(itemsOf(stack.apps).map((a) => a.name)).toHaveLength(1);
     expect(
       starterListed,
-      'the starter app lists no object it declares, so no leg has anything to grant: drop the grant half',
+      'the starter app lists no object it declares, so no set has anything to grant: drop the grant pin',
     ).not.toEqual([]);
     expect(navAccessKinds, `no generator writes into \`${NAV_ACCESS_COLLECTION}\``).not.toEqual([]);
   });
@@ -479,7 +511,8 @@ describe('[#32393] the starter\'s app, which `os g app` and `os g permission` me
     expect(sets.length, 'the starter ships no permission set: `nav-object-ungranted` is not judged on it').toBeGreaterThan(0);
     const readable = new Set(
       sets.flatMap((set) => Object.entries((set.objects ?? {}) as Record<string, AnyRec>)
-        .filter(([, grant]) => grant?.allowRead === true)
+        // What the rule folds into read: allowRead, viewAllRecords or modifyAllRecords.
+        .filter(([, grant]) => grant?.allowRead === true || grant?.viewAllRecords === true || grant?.modifyAllRecords === true)
         .map(([name]) => name)),
     );
     for (const { objectName } of starterListed) expect(readable, objectName).toContain(objectName);
@@ -533,7 +566,7 @@ describe('[#35143] the app shell a scaffold leaves to its author, and the one ad
     expect(legs[BARE].shell).toMatchObject({ unreachable: [], withoutView: [], ungranted: [], steps: [] });
   });
 
-  it('every `os g view` the answer ran exits 0', () => {
+  it('every `os g view` (and, in a stack with no set, `os g permission`) the answer ran exits 0', () => {
     for (const [leg, l] of Object.entries(legs)) {
       for (const { args, run: r } of l.shell.steps) expect(r.code, `${leg}: os ${args.join(' ')}\n${out(r)}`).toBe(0);
     }
@@ -547,6 +580,10 @@ describe('[#35143] the app shell a scaffold leaves to its author, and the one ad
     // [#40549] The Starter ships permission sets, so the entry for the object
     // is one no set grants until the author grants it.
     expect(legs.object.shell.ungranted).toEqual([target('object').itemName(ITEM, NS)]);
+    // ...and the answer is the entry `os g object` printed, in the set every member holds.
+    const memberSet = defaultSetFile(legs.object.dir);
+    expect(memberSet, 'the starter ships no `isDefault` set').toBeDefined();
+    expect(readFileSync(memberSet!, 'utf-8')).toContain(`    ${target('object').itemName(ITEM, NS)}: { allowRead: true,`);
   });
 
   it.each(Object.keys(SCAFFOLD_ADVISORIES))('`os g %s` carries its own advisory at every gate, and no other leg does', (kind) => {
@@ -630,7 +667,7 @@ describe('[#32153] a fresh `os init` project: the new generator variants pass ev
     if (init.code !== 0) throw new Error(`os init failed: ${out(init)}`);
     dir = join(initRoot, INIT_PROJECT);
     for (const args of VARIANTS) steps.set(args.join(' '), await os([...args], dir));
-    shell = await answerAppShell(dir, INIT_NS);
+    shell = await answerAppShell(dir, INIT_NS, [...steps.values()].map(out).join('\n'));
     for (const gate of GATES) {
       const r = await os([gate, '--json'], dir);
       gates[gate] = { run: r, findings: findingsOf(gate, r.stdout) };
@@ -653,6 +690,8 @@ describe('[#32153] a fresh `os init` project: the new generator variants pass ev
 
   it('[#35143] the new object is the one no entry opens; its named view already lists it', () => {
     expect(shell.unreachable).toEqual([`${INIT_NS}_ticket`]);
+    // The `os init` app template ships no permission set, so nothing is ungranted.
+    expect(shell.ungranted).toEqual([]);
     expect(shell.withoutView).toEqual([]);
   });
 
