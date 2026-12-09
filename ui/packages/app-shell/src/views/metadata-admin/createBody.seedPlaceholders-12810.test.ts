@@ -38,6 +38,10 @@ import {
 import { registerBuiltinAnchors } from './anchors';
 import { registerDefaultMetadataSchemas } from './default-schemas';
 import { resolveResourceConfig } from './registry';
+// `registerBuiltinAnchors` reaches `import('@object-ui/plugin-detail')` lazily:
+// paid here, at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@object-ui/plugin-detail';
 
 /**
  * Per seed type: its placeholder identity keys, and what happens to each when
