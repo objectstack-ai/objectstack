@@ -3412,7 +3412,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "매개변수",
-        helpText: "입력 매개변수로, {name: {type: \"string\", description: \"...\"}} 같은 속성을 정의합니다"
+        helpText: "모델이 도구를 호출할 때 제공하는 값입니다. 매개변수마다 한 행에 유형, 설명, 필수 여부를 지정합니다"
       },
       outputSchema: {
         label: "출력 스키마",
@@ -3420,7 +3420,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "바인딩",
-        helpText: "작업: {type: \"action\", objectName: \"...\", name: \"...\"}(최상위 작업이면 objectName 생략). 플로우: {type: \"flow\", name: \"...\"}. 선택 항목인 input은 대상 입력을 상수, {param: \"...\"} 또는 {context: \"current_user\"}에 매핑합니다."
+        helpText: "이 패키지의 작업(개체 소속 또는 최상위)이나 플로우를 선택한 다음, 각 입력을 상수, 위의 매개변수 또는 현재 사용자에 매핑합니다."
       }
     }
   },

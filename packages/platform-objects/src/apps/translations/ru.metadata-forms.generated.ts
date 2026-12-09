@@ -3412,7 +3412,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Параметры",
-        helpText: "Входные параметры — определите свойства, например: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "Что модель передаёт при вызове инструмента: по одной строке на параметр, с типом, описанием и признаком обязательности"
       },
       outputSchema: {
         label: "Схема вывода",
@@ -3420,7 +3420,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Привязка",
-        helpText: "Действие: {type: \"action\", objectName: \"...\", name: \"...\"} (для действия верхнего уровня objectName не указывайте). Поток: {type: \"flow\", name: \"...\"}. Необязательный input сопоставляет вход цели с константой, {param: \"...\"} или {context: \"current_user\"}."
+        helpText: "Выберите действие (объекта или верхнего уровня) или поток этого пакета, затем сопоставьте каждый его вход с константой, одним из параметров выше или текущим пользователем."
       }
     }
   },

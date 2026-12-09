@@ -3412,7 +3412,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       parameters: {
         label: "Parâmetros",
-        helpText: "Parâmetros de entrada — defina propriedades como: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "O que o modelo fornece ao chamar a ferramenta: uma linha por parâmetro, com tipo, descrição e se é obrigatório"
       },
       outputSchema: {
         label: "Esquema de saída",
@@ -3420,7 +3420,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "Vinculação",
-        helpText: "Uma ação: {type: \"action\", objectName: \"...\", name: \"...\"} (omita objectName para uma ação de nível superior). Um fluxo: {type: \"flow\", name: \"...\"}. O input opcional mapeia uma entrada do destino para uma constante, {param: \"...\"} ou {context: \"current_user\"}."
+        helpText: "Escolha uma ação (de um objeto ou de nível superior) ou um fluxo deste pacote e mapeie cada uma das entradas para uma constante, um dos parâmetros acima ou o usuário atual."
       }
     }
   },

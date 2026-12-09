@@ -3412,7 +3412,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Paramètres",
-        helpText: "Paramètres d’entrée — définissez des propriétés comme : {name: {type: \"string\", description: \"...\"}}"
+        helpText: "Ce que le modèle fournit lorsqu’il appelle l’outil : une ligne par paramètre, avec son type, sa description et s’il est obligatoire"
       },
       outputSchema: {
         label: "Schéma de sortie",
@@ -3420,7 +3420,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Liaison",
-        helpText: "Une action : {type: \"action\", objectName: \"...\", name: \"...\"} (omettez objectName pour une action de premier niveau). Un flux : {type: \"flow\", name: \"...\"}. L’input facultatif associe une entrée de la cible à une constante, {param: \"...\"} ou {context: \"current_user\"}."
+        helpText: "Choisissez une action (liée à un objet ou de premier niveau) ou un flux de ce package, puis associez chacune de ses entrées à une constante, à l’un des paramètres ci-dessus ou à l’utilisateur actuel."
       }
     }
   },
