@@ -5020,3 +5020,36 @@ describe('[#37604 N5] isPlatformRecordRow is the one reader, and the restore ref
     expect(isPlatformRecordRow({ package_id: null, metadata: '{not json' })).toBe(false);
   });
 });
+
+// ---------- [#40450, #37656 N2] the platform's withdrawal asks the one reader ----------
+
+describe('[#40450, #37656 N2] the platform\'s withdrawal of a type outside the by-package set takes only the platform\'s own record (isPlatformRecordRow)', () => {
+  const VIEW = 'probe_rebound_view';
+  const marked = { name: VIEW, label: 'the platform\'s body', _provenance: 'platform' };
+  let driver: IDataDriver;
+  const viewRows = async () => (await driver.find('sys_metadata', { where: { type: 'view', name: VIEW } })) as Array<Record<string, unknown>>;
+
+  beforeEach(async () => {
+    driver = createMockDriver();
+    // Stage the row through the loader's own write, so every column it writes is there.
+    await new DatabaseLoader({ driver }).save('view', VIEW, marked);
+  });
+
+  it('a row bound to a package by its column keeps the mark in its body and is that package\'s: the withdrawal leaves it (BEFORE: deleted, read off the body only)', async () => {
+    const [row] = await viewRows();
+    await driver.update('sys_metadata', row!.id as string, { package_id: 'com.acme.crm' });
+    expect(isPlatformRecordRow((await viewRows())[0])).toBe(false);
+
+    await new DatabaseLoader({ driver }).delete('view', VIEW, { platformOnly: true });
+
+    expect((await viewRows()).map((r) => r.package_id)).toEqual(['com.acme.crm']);
+  });
+
+  it('CONTROL: the package-less row whose body carries the mark is the platform\'s record, and the withdrawal takes it', async () => {
+    expect(isPlatformRecordRow((await viewRows())[0])).toBe(true);
+
+    await new DatabaseLoader({ driver }).delete('view', VIEW, { platformOnly: true });
+
+    expect(await viewRows()).toEqual([]);
+  });
+});
