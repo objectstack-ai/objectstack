@@ -20,16 +20,19 @@
  * name here, and the method's docblock on the engine is its contract. A
  * private member's docblock moved here with its body. The module reads what it
  * does not own through a getter thunk or a forwarding arrow the engine hands
- * its constructor, read at call time: the engine's logger; its flow map, slot
- * table, body checksums, version history and history source, and the flow
- * canonicalization; the key a moved flow is filed under; condition evaluation,
- * the decision segment's context and the terminal message; the run module's
+ * its constructor, read at call time: its flow map, slot table, body
+ * checksums, version history and history source, and the flow
+ * canonicalization; the key a moved flow is filed under; condition evaluation
+ * (reached back through the engine, below); the evaluation module's decision
+ * segment context and terminal message (#38905 item 6); the run module's
  * log, credit, traversal and refused-run members; and the extensions module's
- * descriptor, release, settle and node execution members. Three engine members
- * the bodies call, `resumeInternal`, `getRun` and `cancelRun`, are reached
- * back through the engine, so an instance spy or a patched instance member of
- * any of them is still the one called, as it was from the engine and the facet
- * this module replaces.
+ * descriptor, release, settle and node execution members. The engine's logger
+ * is read off the collaborators holder the engine hands it by reference
+ * (#38905 item 6). Four engine members the bodies call, `resumeInternal`,
+ * `getRun`, `cancelRun` and `evaluateCondition`, are reached back through
+ * the engine, so an instance spy or a patched instance member of any of them
+ * is still the one called, as it was from the engine and the facet this module
+ * replaces.
  *
  * The suspension cluster moved in one step (#38905 item 5), which retired
  * `engine-resume-facet.ts` and its host. The bodies the facet held kept their
@@ -112,6 +115,8 @@ import {
     type AdvanceClaim,
 } from './engine-resume.js';
 import type { AutomationEngine } from './engine.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
 import type { RunModule } from './engine-run.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 
@@ -248,12 +253,13 @@ export class SuspensionModule {
     /**
      * @param store the store the engine was constructed with, wrapped slot-keyed as
      * {@link SuspensionModule.setSuspendedRunStore} wraps one.
+     * @param collaborators the engine's holder of its logger, read at call time.
      * The others are the engine members the bodies read and do not own, each a
      * getter thunk (a field) or a forwarding arrow (a method), read at call time.
      */
     constructor(
         store: SuspendedRunStore | undefined,
-        private readonly readLogger: () => Logger,
+        private readonly collaborators: EngineCollaborators,
         private readonly readFlows: () => AutomationEngine['flows'],
         private readonly readFlowSlots: () => AutomationEngine['flowSlots'],
         private readonly readFlowChecksums: () => AutomationEngine['flowChecksums'],
@@ -266,8 +272,8 @@ export class SuspensionModule {
         private readonly flowChecksumOf: AutomationEngine['flowChecksumOf'],
         private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
-        private readonly resolveDecisionSegmentContext: AutomationEngine['resolveDecisionSegmentContext'],
-        private readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'],
+        private readonly resolveDecisionSegmentContext: FlowEvaluation['resolveDecisionSegmentContext'],
+        private readonly renderFlowTerminalMessage: FlowEvaluation['renderFlowTerminalMessage'],
         private readonly recordLog: RunModule['recordLog'],
         private readonly creditChildRun: RunModule['creditChildRun'],
         private readonly traverseNext: RunModule['traverseNext'],
@@ -282,7 +288,7 @@ export class SuspensionModule {
 
     // The engine fields the bodies read, each read through its getter thunk at
     // the moment the body reads it, as the bodies read them on the engine.
-    private get logger(): Logger { return this.readLogger(); }
+    private get logger(): Logger { return this.collaborators.logger; }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
     private get flowSlots(): AutomationEngine['flowSlots'] { return this.readFlowSlots(); }
     private get flowChecksums(): AutomationEngine['flowChecksums'] { return this.readFlowChecksums(); }

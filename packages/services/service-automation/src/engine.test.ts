@@ -4199,3 +4199,114 @@ describe('#38905 item 5 — each engine owns its suspensions', () => {
         expect(warnsOf(loggerA)).toBe(1);
     });
 });
+
+// [#38905 item 6] The logger and the late-set readers moved off the engine's
+// own fields into one `EngineCollaborators` holder each engine builds, and the
+// evaluation members into `FlowEvaluation` over it. Each case reads through the
+// engine's public doors only: a reader set on one engine reaches that engine's
+// runs, after its modules were built, and never another engine's.
+describe('#38905 item 6 — each engine evaluates over its own collaborators', () => {
+    /** start → probe (records the context it runs with) → end, run as the user. */
+    const probeFlow = (name: string) => ({
+        name,
+        label: `Label ${name}`,
+        type: 'autolaunched' as const,
+        runAs: 'user' as const,
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start' },
+            { id: 'probe', type: 'iso_probe', label: 'Probe' },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'probe' },
+            { id: 'e2', source: 'probe', target: 'end' },
+        ],
+    });
+
+    /** An engine with the probe node type and the probe flow, and the contexts the probe saw. */
+    function probingEngine() {
+        const seen: AutomationContext[] = [];
+        const engine = new AutomationEngine(createTestLogger());
+        engine.registerNodeExecutor({
+            type: 'iso_probe',
+            async execute(_node: unknown, _variables: unknown, context: AutomationContext) {
+                seen.push(context);
+                return { success: true };
+            },
+        } as unknown as NodeExecutor);
+        engine.registerFlow('iso_probe_flow', probeFlow('iso_probe_flow'));
+        return { engine, seen };
+    }
+
+    it('a grants and a currency resolver set on one engine reach that engine\'s runs only', async () => {
+        const a = probingEngine();
+        const b = probingEngine();
+        // Set after construction: the run module reads the holder at call time.
+        a.engine.setUserGrantsResolver(async () => ({ positions: ['pos_a'], permissions: ['set_a'] }));
+        a.engine.setTenantCurrencyResolver(() => 'EUR');
+
+        expect((await a.engine.execute('iso_probe_flow', { userId: 'u1', tenantId: 't1' })).success).toBe(true);
+        expect((await b.engine.execute('iso_probe_flow', { userId: 'u1', tenantId: 't1' })).success).toBe(true);
+
+        expect(a.seen).toHaveLength(1);
+        expect(a.seen[0].positions).toEqual(['pos_a']);
+        expect(a.seen[0].permissions).toContain('set_a');
+        expect(a.seen[0].currency).toBe('EUR');
+        expect(b.seen).toHaveLength(1);
+        expect(b.seen[0].positions, 'no resolver on the second engine: nothing resolved').toBeUndefined();
+        expect(b.seen[0].currency).toBeUndefined();
+    });
+
+    it('a function resolver and an organization-locale resolver answer on their own engine only, and detach', async () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const handler = async () => 'ok';
+        a.setFunctionResolver((name) => (name === 'iso_fn' ? handler : undefined));
+        a.setOrganizationLocaleResolver(async () => 'fr-FR');
+
+        expect(a.resolveFunction('iso_fn')?.handler).toBe(handler);
+        expect(b.resolveFunction('iso_fn')).toBeUndefined();
+        // The extensions module reads the same holder the setter wrote.
+        expect(await a.organizationLocale({ tenantId: 't1' } as AutomationContext)).toBe('fr-FR');
+        expect(await b.organizationLocale({ tenantId: 't1' } as AutomationContext)).toBeUndefined();
+
+        a.setFunctionResolver(null);
+        a.setOrganizationLocaleResolver(null);
+        expect(a.resolveFunction('iso_fn')).toBeUndefined();
+        expect(await a.organizationLocale({ tenantId: 't1' } as AutomationContext)).toBeUndefined();
+    });
+
+    it('an i18n reader set on one engine translates that engine\'s text slots only', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const key = 'flows.iso_flow.refusals.end.message';
+        a.setI18nServiceSource(() => ({
+            t: (k: string) => (k === key ? 'Traduit' : k),
+            getLocales: () => ['fr-FR'],
+        }));
+        const slot = { key, authored: 'Authored', subject: 'iso slot', shownAs: 'the refusal' };
+        const context = { locale: 'fr-FR' } as AutomationContext;
+
+        expect(a.renderFlowTextSlot(slot, new Map(), context)).toBe('Traduit');
+        expect(b.renderFlowTextSlot(slot, new Map(), context)).toBe('Authored');
+    });
+
+    it('a run\'s condition is still evaluated through the engine\'s own member', async () => {
+        const engine = new AutomationEngine(createTestLogger());
+        engine.registerFlow('iso_guarded', {
+            name: 'iso_guarded',
+            label: 'Guarded',
+            type: 'autolaunched',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start', config: { condition: 'go == true' } },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'e1', source: 'start', target: 'end' }],
+            variables: [{ name: 'go', type: 'boolean', isInput: true }],
+        } as never);
+        const spy = vi.spyOn(engine, 'evaluateCondition');
+
+        await engine.execute('iso_guarded', { params: { go: true } });
+        expect(spy).toHaveBeenCalled();
+    });
+});

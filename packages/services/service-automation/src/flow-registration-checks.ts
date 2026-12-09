@@ -47,6 +47,8 @@ import type { ExprValidationCode } from '@objectstack/formula';
 import { findUndeclaredFlowCycle } from '@objectstack/metadata-core';
 import type { AutomationEngine } from './engine.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 import { RESERVED_VARIABLE_KEY_REFUSAL, hasReservedVariableKeySegment } from './scope-key-segments.js';
 
 /**
@@ -218,8 +220,8 @@ export interface RegistrationCheckHost {
     readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'];
     readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'];
     readonly logger: AutomationEngine['logger'];
-    readonly objectSchemaResolver: AutomationEngine['objectSchemaResolver'];
-    readonly valueEnvelopeRefusals: AutomationEngine['valueEnvelopeRefusals'];
+    readonly objectSchemaResolver: EngineCollaborators['objectSchemaResolver'];
+    readonly valueEnvelopeRefusals: FlowEvaluation['valueEnvelopeRefusals'];
 }
 
 /** The body of {@link AutomationEngine.registrationChecks}, moved unedited; that method's docblock is its contract. */

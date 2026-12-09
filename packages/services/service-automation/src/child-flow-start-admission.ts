@@ -109,19 +109,21 @@ import type { FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
 import type { AutomationEngine } from './engine.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 import { isSlotKeySpelling } from './flow-slots.js';
 import { runOnBehalfOf, runPrincipalKind } from './runtime-identity.js';
 
 /**
  * The `AutomationEngine` members {@link childFlowStartRefusal} reads, each typed
- * off the engine member it is read from; the run module (`engine-run.ts`)
- * builds this host over the engine's members.
+ * off the engine member it is read from, the user-grants resolver off the
+ * engine's collaborators holder (#38905 item 6); the run module
+ * (`engine-run.ts`) builds this host over the engine's members.
  */
 export interface ChildFlowStartAdmissionHost {
     readonly resolveFlowKey: AutomationEngine['resolveFlowKey'];
     readonly flowCallerPackage: AutomationEngine['flowCallerPackage'];
     readonly flows: AutomationEngine['flows'];
-    readonly userGrantsResolver: AutomationEngine['userGrantsResolver'];
+    readonly userGrantsResolver: EngineCollaborators['userGrantsResolver'];
 }
 
 /**
