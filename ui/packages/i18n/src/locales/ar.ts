@@ -3693,6 +3693,7 @@ const ar = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "رقم الهاتف",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "أدخل رقم هاتفك وسنرسل إليك رمز تحقق في رسالة نصية.",
       otpCodeLabel: "رمز التحقق",
       otpCodePlaceholder: "رمز مكوّن من 6 أرقام",
       sendOtpButton: "الحصول على رمز",

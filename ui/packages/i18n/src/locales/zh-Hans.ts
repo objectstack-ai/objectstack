@@ -3502,6 +3502,7 @@ const zh = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: '手机号',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: '输入您的手机号，我们将通过短信发送验证码。',
       otpCodeLabel: '验证码',
       otpCodePlaceholder: '6 位验证码',
       sendOtpButton: '获取验证码',

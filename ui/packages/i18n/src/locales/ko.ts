@@ -3378,6 +3378,7 @@ const ko = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "전화번호",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "전화번호를 입력하시면 문자 메시지로 인증 코드를 보내드립니다.",
       otpCodeLabel: "인증 코드",
       otpCodePlaceholder: "6자리 코드",
       sendOtpButton: "코드 받기",

@@ -3378,6 +3378,7 @@ const de = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: "Telefonnummer",
       phonePlaceholder: "+1 555 000 0000",
+      phoneDescription: "Geben Sie Ihre Telefonnummer ein und wir senden Ihnen einen Bestätigungscode per SMS.",
       otpCodeLabel: "Bestätigungscode",
       otpCodePlaceholder: "6-stelliger Code",
       sendOtpButton: "Code anfordern",
