@@ -21,13 +21,6 @@
  * it is written only as its bare name: an object entry naming one is refused
  * at parse (it would carry a label or columns no built-in renderer reads).
  *
- * A fourth word names a long-text field's tab (#40473): `field:FIELD`
- * (`RECORD_PAGE_FIELD_TAB_ENTRY_PREFIX`), for a `markdown` / `richtext` /
- * `html` field the default record page draws as a tab of its own. Written
- * only bare, like a built-in. Unlisted, such a tab leads the tabs (in
- * field-definition order), so leaving it out never hides it; listed, it sits
- * at its entry's position, which is how design mode moves it.
- *
  * `sys_comment` and `sys_audit_log` are parts of the activity stream, not tabs
  * of their own; an entry naming one draws nothing, so `@objectstack/lint`
  * (`validate-related-list-refs`) warns and prescribes `sys_activity`.
@@ -60,92 +53,6 @@ export const RELATED_LIST_BUILTIN_PART_OF: Readonly<Record<string, RecordPageBui
   sys_comment: 'sys_activity',
   sys_audit_log: 'sys_activity',
 });
-
-/**
- * The field types the default record page draws as a tab of their own: long
- * content (`markdown`, `richtext`, `html`). Each such field of the object is
- * drawn in its own tab beside the overview, labelled with the field's label,
- * ahead of the related and built-in tabs in field-definition order, and not
- * in the overview's field groups. `textarea` is not one of them.
- */
-export const RECORD_PAGE_LONG_TEXT_FIELD_TYPES = ['markdown', 'richtext', 'html'] as const;
-
-const LONG_TEXT_FIELD_TYPE_SET: ReadonlySet<string> = new Set(RECORD_PAGE_LONG_TEXT_FIELD_TYPES);
-
-/** Is `type` a field type the default record page draws as a tab of its own (`markdown`, `richtext`, `html`)? */
-export function isRecordPageLongTextFieldType(type: unknown): boolean {
-  return typeof type === 'string' && LONG_TEXT_FIELD_TYPE_SET.has(type);
-}
-
-/**
- * The prefix of a `relatedLists` entry naming a long-text field's tab:
- * `field:FIELD` (e.g. `field:body`). The same word is the tab's address on
- * the record page. A colon is in no object or field name, so the entry can
- * never be read as a child object.
- */
-export const RECORD_PAGE_FIELD_TAB_ENTRY_PREFIX = 'field:' as const;
-
-/** The `relatedLists` entry (and tab address) of the long-text field `fieldName`'s tab: `field:FIELD`. */
-export function recordPageFieldTabEntry(fieldName: string): string {
-  return `${RECORD_PAGE_FIELD_TAB_ENTRY_PREFIX}${fieldName}`;
-}
-
-/**
- * The field a long-text tab entry names (`field:body` → `body`), or
- * `undefined` when `name` is not such an entry. The ONE reading of the entry
- * form, for every reader of `relatedLists` (the record page, design mode,
- * `defineStack`'s name check, the lint rule): an entry it answers for is a
- * tab of the page itself, never a child object.
- */
-export function recordPageFieldTabEntryField(name: unknown): string | undefined {
-  if (typeof name !== 'string' || !name.startsWith(RECORD_PAGE_FIELD_TAB_ENTRY_PREFIX)) return undefined;
-  const field = name.slice(RECORD_PAGE_FIELD_TAB_ENTRY_PREFIX.length);
-  return field.length > 0 ? field : undefined;
-}
-
-/**
- * What is wrong with the `relatedLists` long-text tab entries of an object
- * whose fields are `fields` (by name, as the object declares them): an entry
- * naming no field of the object, or a field whose type is not drawn as a tab
- * (`RECORD_PAGE_LONG_TEXT_FIELD_TYPES`). Each verdict carries the entry's
- * index and the sentence. Entries of any other form are not judged here.
- */
-export function relatedListFieldTabRefusals(
-  relatedLists: unknown,
-  fields: unknown,
-): Array<{ index: number; message: string }> {
-  if (!Array.isArray(relatedLists)) return [];
-  const byName = typeof fields === 'object' && fields !== null && !Array.isArray(fields)
-    ? (fields as Record<string, unknown>)
-    : {};
-  const out: Array<{ index: number; message: string }> = [];
-  relatedLists.forEach((entry: unknown, index: number) => {
-    const field = recordPageFieldTabEntryField(entry);
-    if (field === undefined) return;
-    const def = byName[field];
-    const types = RECORD_PAGE_LONG_TEXT_FIELD_TYPES.join(', ');
-    if (typeof def !== 'object' || def === null) {
-      out.push({
-        index,
-        message:
-          `relatedLists[${index}] '${entry as string}' names no field of this object: a 'field:' entry places the tab ` +
-          `of one of the object's own long-text fields (${types}). Name a declared field, or remove the entry.`,
-      });
-      return;
-    }
-    const type = (def as { type?: unknown }).type;
-    if (!isRecordPageLongTextFieldType(type)) {
-      out.push({
-        index,
-        message:
-          `relatedLists[${index}] '${entry as string}' names the field '${field}' of type '${String(type)}', which the ` +
-          `record page draws among the overview's fields, not as a tab: only ${types} fields have a tab of their own. ` +
-          'Remove the entry.',
-      });
-    }
-  });
-  return out;
-}
 
 /** One `relatedLists` entry in its object form: the relationship named, with its own title and columns. */
 export interface RelatedListEntryObject {
