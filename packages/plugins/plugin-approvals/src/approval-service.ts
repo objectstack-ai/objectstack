@@ -227,8 +227,6 @@ import {
   crossOrgFilterReadFailure,
   DIRECTORY_REFUSING_APPROVER_TYPES,
   GRAPH_APPROVER_TYPES,
-  HOLDER_PAGE_ROWS,
-  holdsTenantAdminRung,
   OOO_MAX_CHAIN,
   type OooSubstitution,
   PERSON_APPROVER_TYPES,
@@ -567,6 +565,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       logger: opts.logger,
       systemContext: SYSTEM_CTX,
       ownershipQueues: () => this.ownershipQueues?.(),
+      approverIndexCap: ApprovalService.APPROVER_INDEX_CAP,
     });
     this.recordOrgResolver = createRecordOrganizationResolver(opts.engine);
     this.pendingApproverReads = new PendingApproverReadGrantSource({
@@ -1275,7 +1274,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (type === 'user') {
       // #27397: the value is the slot only when an account carries it — asked
       // through the ONE "does this address resolve to a person" predicate the
-      // reassign door asks ({@link reassignTargetRefusal}): a `sys_user` row
+      // reassign door asks ({@link ApproverHolders.reassignTargetRefusal}): a `sys_user` row
       // carries the id (or the email, as stored). Asked with NO organization,
       // so the predicate's tenancy screen does not run: `user` is
       // directory-less and ADR-0105 D9 leaves it untouched — a person of
@@ -1365,10 +1364,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const users = await bounded(await this.holders.expandBusinessUnitUsers(String(a.value), directoryOrg));
         if (users.length) return users;
       } else if (type === 'position') {
-        const users = await bounded(await this.expandPositionUsers(String(a.value), directoryOrg));
+        const users = await bounded(await this.holders.expandPositionUsers(String(a.value), directoryOrg));
         if (users.length) return users;
       } else if (type === 'org_membership_level') {
-        const users = await bounded(await this.expandMembershipTierUsers(String(a.value), directoryOrg));
+        const users = await bounded(await this.holders.expandMembershipTierUsers(String(a.value), directoryOrg));
         if (users.length) return users;
       } else if (type === 'queue') {
         // [ADR-0142 D6] The queue's members at node entry, in the directory
@@ -1386,7 +1385,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // `organization` declaration is refused above), and naming the request
           // org says what the screen asserts: tenancy of the request, never an
           // ADR-0105 D9 retarget this type does not have.
-          const mgr = await this.lookupManager(String(subject), organizationId);
+          const mgr = await this.holders.lookupManager(String(subject), organizationId);
           if (mgr) return this.applyOooDelegation(mgr, now, organizationId, substitutions);
         }
       }
@@ -1658,7 +1657,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       let users: string[] = [];
       try {
         if (resolveAs === 'department') users = await this.holders.expandBusinessUnitUsers(key, directoryOrg);
-        else if (resolveAs === 'position') users = await this.expandPositionUsers(key, directoryOrg);
+        else if (resolveAs === 'position') users = await this.holders.expandPositionUsers(key, directoryOrg);
         // #10230: `directoryOrg` and NOT the request org, the opposite of the
         // static `team` branch — and deliberately so. `expression` IS org-scoped
         // (APPROVER_ORG_SCOPED), so a declaration here resolves to a legitimately
@@ -1906,282 +1905,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * Position holders (ADR-0090 D3): `sys_user_position` is the platform-owned
-   * assignment table, keyed by the position's machine name (ADR-0057 D4),
-   * unioned with the better-auth membership string (`sys_member.role`) as a
-   * transition source.
-   *
-   * ⚠️ This is a ROUTING read (approver slates and escalation targets), and it
-   * is deliberately NOT the same read as `PositionGraphService` in
-   * `plugin-sharing`, whatever the shared method name suggests. Both answer
-   * "who holds position P"; this one reads the directory RAW — neither the
-   * ADR-0091 D2 validity window nor the `sys_position.active` catalogue flag is
-   * applied. Maintainer ruling, 2026-08-15 (commit 04d03c3a0, inheriting #8613), verbatim:
-   *
-   * > Access-conferring paths filter deactivated positions; addressing paths
-   * > do not.
-   *
-   * Routing is an addressing path, so dropping a holder here is fail-OPEN, not
-   * fail-closed: an expansion that comes back empty does not narrow the slate,
-   * it falls through to the literal `position:` slot no user can ever act on —
-   * the permanently stuck request of #3807 / #3424. A step routing to nobody is
-   * worse than one routing to a lapsed holder, so the lapsed holder stays.
-   *
-   * Where the two implementations actually stand, per source. Both limbs are
-   * listed because a statement about one of them is not a statement about this
-   * method:
-   *
-   *  1. `sys_user_position` — sharing projects `valid_from` / `valid_until` and
-   *     drops rows on `isGrantActive` inside its own helper; we project
-   *     `user_id` alone, so an assignment that expired last month still routes.
-   *     This is the one real divergence, and it is the intended one.
-   *  2. `sys_member.role` — raw on BOTH sides (`TeamGraphService.expandRoleUsers`
-   *     projects `user_id` too). The table carries no window columns at all and
-   *     `isGrantActive` reads an absent bound as unbounded, so there is nothing
-   *     a filter could do here; membership tier names have no `sys_position`
-   *     row either (commit 04d03c3a0's "a name with no row is untouched" fallback), so no
-   *     catalogue flag either. This limb cannot be brought into parity by
-   *     adding a filter — see {@link expandMembershipTierUsers}.
-   *  3. `sys_position.active` — the sharing engine's gate for it lives at the
-   *     RULE EVALUATOR's call site (`positionConfersAccess` in
-   *     `sharing-rule-service.ts`), not inside `PositionGraphService`; the same
-   *     ruling gives it no counterpart on this path.
-   *
-   * The omission is per-READ, not a missing dependency: `isGrantActive` is
-   * imported in this file and IS applied to `sys_approval_delegation` in
-   * {@link lookupActiveDelegation}. ⛔ So do not "fix" this by adding the window
-   * filter here — that is the option the ruling (commit 04d03c3a0) rejected, on the reasoning above.
-   */
-  private async expandPositionUsers(positionName: string, organizationId?: string | null): Promise<string[]> {
-    if (!positionName) return [];
-    const filter: Record<string, unknown> = { position: positionName };
-    if (organizationId) filter.organization_id = organizationId;
-    // [#29503] Every assignment, read to completion — or a refusal, never the
-    // tier limb below alone (a shrunk slate that looks complete). A stack with
-    // no `sys_user_position` has no assignment holders; the union source below
-    // still applies.
-    const users = new Set<string>(await this.holders.readHoldersToCompletion(
-      'sys_user_position', filter,
-      `the assignments of position '${positionName}'${organizationId ? ` in organization '${organizationId}'` : ''}`,
-    ));
-    // ADR-0057 D4 transition source: pre-migration stacks still carry the
-    // position name in better-auth's `sys_member.role` column, so the same
-    // lookup serves a position name here and a membership tier for
-    // `org_membership_level` — the column is one, the two concepts are not.
-    for (const uid of await this.expandMembershipTierUsers(positionName, organizationId)) users.add(uid);
-    return Array.from(users);
-  }
-
-  /**
-   * [#22824] The organization's administrators: the slate an empty
-   * `onEmptyApprovers: 'admin_rescue'` request opens on.
-   *
-   * "Administrator" has ONE meaning here, the authority the tenant arm of
-   * {@link ApprovalActors.isOverrideActor} already trusts: a person holding
-   * the `TENANT_ADMIN` rung of THIS organization (ADR-0095 D3), which is
-   * {@link holdsTenantAdminRung} over the grants `resolveUserAuthzGrants`
-   * resolves for them with the organization as the active tenant. That is the
-   * resolver every authorization envelope comes from, so a grant window, a
-   * deactivated set, an organization-scoped grant of another organization and
-   * a position-bound set all answer here exactly as they answer when the
-   * person acts. Nothing reads a better-auth membership role as authority: the
-   * owner/admin role is only the provisioning source of the grant.
-   *
-   * ⛔ Platform administrators are not added for being platform
-   * administrators: that standing crosses the tenant wall, and a rescue slate
-   * is the organization's own. One who also holds this organization's rung
-   * (an owner of it, say) is on the slate for that rung.
-   *
-   * The candidates are the organization's members, `sys_member.organization_id`
-   * being this file's answer to "who is in this organization" (see
-   * {@link ApprovalService.lookupManager}); each is then asked the rung
-   * question. No organization means no tenant administrators: the request
-   * keeps the slate that names no one, for the override.
-   *
-   * A read that fails answers `{ failure }`, never an invented "nobody": the
-   * caller then opens the request on the slate that names no one and says the
-   * read failed. That is the rescue path's own fallback — killing the run here
-   * is the one outcome `admin_rescue` exists to avoid.
-   */
-  private async organizationAdministrators(
-    organizationId: string | null | undefined,
-  ): Promise<{ ids: string[] } | { failure: string }> {
-    if (!organizationId) return { ids: [] };
-    const org = String(organizationId);
-    try {
-      const rows = await this.engine.find('sys_member', {
-        where: { organization_id: org }, fields: ['user_id'],
-        limit: ApprovalService.APPROVER_INDEX_CAP, context: SYSTEM_CTX,
-      });
-      const list: any[] = Array.isArray(rows) ? rows : [];
-      if (list.length >= ApprovalService.APPROVER_INDEX_CAP) {
-        this.logger?.warn?.('[approvals] organization-administrator probe hit its window — results may be truncated', {
-          cap: ApprovalService.APPROVER_INDEX_CAP, organizationId: org,
-        });
-      }
-      const members = [...new Set(list.map((r) => String(r?.user_id ?? r?.userId ?? '')).filter(Boolean))];
-      const administrators: string[] = [];
-      // A few resolutions at a time: each is the full grant resolution an
-      // acting request pays, and an organization may have many members.
-      for (let at = 0; at < members.length; at += 8) {
-        const batch = members.slice(at, at + 8);
-        const verdicts = await Promise.all(batch.map(async (userId) => {
-          const grants = await resolveUserAuthzGrants(this.engine, userId, { tenantId: org });
-          return holdsTenantAdminRung(this.engine, grants);
-        }));
-        batch.forEach((userId, i) => { if (verdicts[i]) administrators.push(userId); });
-      }
-      return { ids: administrators };
-    } catch (err: any) {
-      return { failure: err?.message ?? String(err) };
-    }
-  }
-
-  /**
-   * better-auth org-membership tier (`sys_member.role`: owner/admin/member) —
-   * NOT positions. Named for the projection (`org_membership_level`, ADR-0057
-   * D7 / ADR-0090 D3), not for better-auth's column: the column name is theirs
-   * and stays, the platform-facing word does not.
-   *
-   * Read RAW, like every routing read here, and with nothing available to
-   * filter even if it were not: `sys_member` carries no ADR-0091 D2 window
-   * columns, and a tier name has no `sys_position` row to read `active` off.
-   * {@link expandPositionUsers} carries the ruling both reads inherit
-   * (#8613 / commit 04d03c3a0) — this method is also the second limb of that union, so a
-   * change here changes position routing too.
-   *
-   * [#29362] Read to COMPLETION, or refused — never a shortened or an invented
-   * empty slate. Pages of {@link HOLDER_PAGE_ROWS} through the platform's
-   * one keyset walk (`keysetWalk`, `@objectstack/types`), ordered by `id`, so a
-   * tier held past the bound routes to every holder rather than the first
-   * 10,000 rows. A read that fails, or a walk that cannot vouch for completion
-   * (a row without an `id`, a page that did not honour the cursor), THROWS:
-   * {@link resolveApproverSpec}'s directory catch then lets the slot fall back
-   * to its literal and says the read failed. Answering `[]` instead routed a
-   * `position` approver to its assignment holders alone — a shrunk slate that
-   * looks complete — and logged an `org_membership_level` one as "expanded to
-   * nobody", indistinguishable from a tier no one holds. A membership object
-   * that does not exist is the one failure that IS an answer (a stack that never
-   * materialises `sys_member` has no tier holders) and keeps answering `[]`;
-   * see {@link ApproverHolders.readHoldersToCompletion}.
-   */
-  private async expandMembershipTierUsers(tier: string, organizationId?: string | null): Promise<string[]> {
-    if (!tier) return [];
-    const filter: Record<string, unknown> = { role: tier };
-    if (organizationId) filter.organization_id = organizationId;
-    return this.holders.readHoldersToCompletion(
-      'sys_member', filter,
-      `the holders of membership tier '${tier}'${organizationId ? ` in organization '${organizationId}'` : ''}`,
-    );
-  }
-
-  /**
-   * `sys_user.manager_id`, screened to the request's organization (#10153).
-   *
-   * Takes an organization argument for the same reason its siblings do
-   * ({@link expandPositionUsers}, {@link expandMembershipTierUsers}): an
-   * approver expansion answers "who, in THIS organization". Before #10153 this
-   * one did not ask, and it was the only expansion that did not — a
-   * `manager_id` pointing at a person in another organization routed that
-   * person an approval over a record they are not a tenant of.
-   *
-   * ⚠️ The screen reads `sys_member`, which LOOKS like the D2 read-visibility
-   * filter next to it ({@link filterApproversWhoCanRead}). It is not, and this
-   * comment exists so the next reader does not conclude that #7497 (does
-   * approver routing imply record read visibility?) was settled here. It was
-   * not. Two facts make this the SIBLING treatment rather than a
-   * read-visibility ruling:
-   *
-   *   1. Two of the three org-scoped expansions already screen on exactly this
-   *      column — `expandMembershipTierUsers` filters `sys_member.organization_id`
-   *      outright, and it is also the second limb of `expandPositionUsers`. So
-   *      `sys_member.organization_id` is already this file's answer to "which
-   *      organization is this person in", independent of what they may read.
-   *   2. `sys_user` carries no `organization_id` at all. It is a GLOBAL identity
-   *      table, so a membership row is the only tenancy fact that exists for a
-   *      user — there is no other read this screen could have been written with.
-   *
-   * This change grants no reads and applies no read screen to any type that
-   * lacks one today, so it decides nothing #7497 asks.
-   */
-  private async lookupManager(userId: string, organizationId?: string | null): Promise<string | null> {
-    try {
-      const rows = await this.engine.find('sys_user', {
-        where: { id: userId }, fields: ['id', 'manager_id'], limit: 1, context: SYSTEM_CTX,
-      } satisfies EngineQueryOptions);
-      const row: any = Array.isArray(rows) ? rows[0] : null;
-      const managerId = row?.manager_id ? String(row.manager_id) : null;
-      if (!managerId) return null;
-      if (await this.managerIsProvablyOutsideOrg(managerId, organizationId)) return null;
-      return managerId;
-    } catch { return null; }
-  }
-
-  /**
-   * Is `managerId` PROVABLY a member of other organizations and not of
-   * `organizationId`? (#10153)
-   *
-   * "Provably" is the whole shape of this screen, and it is deliberate rather
-   * than a weaker version of "must prove membership":
-   *
-   *   - membership rows exist for this user, none in the request's org
-   *       ⇒ the tenancy fact is present and NEGATIVE ⇒ screen him out;
-   *   - no membership rows at all, or the read failed
-   *       ⇒ the tenancy fact is ABSENT ⇒ leave routing exactly as it was.
-   *
-   * The fail-open half is not timidity, it is this file's ruled posture on
-   * addressing paths, stated twice already: {@link filterApproversWhoCanRead}
-   * refuses to empty a live slate on an infrastructure hiccup, and
-   * {@link expandPositionUsers} carries "a step routing to nobody is worse than
-   * one routing to a lapsed holder". It is also load-bearing in practice — a
-   * stack that stamps an organization on its requests but does not materialize
-   * `sys_member` rows would otherwise lose every manager approver at once,
-   * which is a bigger behaviour change than the hole being closed. Measured:
-   * this repo's own `type:manager` out-of-office fixture is such a stack.
-   *
-   * Screening the MANAGER only, before OOO delegation, is deliberate too: the
-   * delegate arrives from `sys_approval_delegation`, whose rows already carry
-   * (and are already filtered by) an `organization_id` in
-   * {@link lookupActiveDelegation}. This card is about `sys_user.manager_id`.
-   */
-  private async managerIsProvablyOutsideOrg(
-    managerId: string,
-    organizationId?: string | null,
-  ): Promise<boolean> {
-    const requestOrg = organizationId ? String(organizationId) : '';
-    // No organization on the request ⇒ nothing to screen against, and no read.
-    // The ordinary single-organization / embedded stack costs nothing here.
-    if (!requestOrg) return false;
-    let rows: any[] = [];
-    try {
-      // No `as any` on this options bag — #4918's ratchet grandfathers this
-      // file for its EXISTING erasures only, and a NEW one must carry the
-      // declared type. `ApprovalEngine.find` already accepts it as written.
-      rows = await this.engine.find('sys_member', {
-        where: { user_id: managerId },
-        fields: ['user_id', 'organization_id'],
-        limit: 1000,
-        context: SYSTEM_CTX,
-      });
-    } catch { return false; } // membership unreadable — see the fail-open note above
-    const orgs = (rows ?? [])
-      .map((r: any) => String(r?.organization_id ?? ''))
-      .filter(Boolean);
-    if (!orgs.length) return false;          // no tenancy fact recorded for this user
-    if (orgs.includes(requestOrg)) return false; // he is a member here — route as before
-    this.logger?.warn?.(
-      `[approvals] manager '${managerId}' was dropped from the approver slate — `
-      + `'sys_user.manager_id' points across an organization boundary. He holds membership in `
-      + `${orgs.length} organization(s), none of them the request's organization '${requestOrg}', `
-      + `so routing this approval to him would put approval authority over the record outside its `
-      + `tenant. Fix the 'manager_id' link, grant him a membership in this organization, or route `
-      + `this step with an approver type that names someone in it.`,
-      { managerId, requestOrganizationId: requestOrg, managerOrganizationIds: orgs },
-    );
-    return true;
-  }
-
-  /**
    * Out-of-office auto-skip (#1322 M1). Given an individually-routed approver
    * id, follow any active `sys_approval_delegation` chain and return the id the
    * slot should actually go to — the delegate acts under their own identity, so
@@ -2246,12 +1969,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * Whether no account carries `value` — the {@link reassignTargetRefusal}
+   * Whether no account carries `value` — the {@link ApproverHolders.reassignTargetRefusal}
    * predicate asked with NO organization, as a `user` approver asks it
    * (#27397). A failed read proves nothing, so it answers `false`.
    */
   private async namesNoAccount(value: string): Promise<boolean> {
-    try { return (await this.reassignTargetRefusal(value, null)) !== undefined; } catch { return false; }
+    try { return (await this.holders.reassignTargetRefusal(value, null)) !== undefined; } catch { return false; }
   }
 
   /**
@@ -3593,7 +3316,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       { request: latest.id, object, record: recordId, run: latest.flow_run_id ?? null },
     );
     try {
-      const admins = await this.organizationAdministrators(org);
+      const admins = await this.holders.organizationAdministrators(org);
       if ('ids' in admins && admins.ids.length) {
         await this.notify({
           topic: FLOW_NOT_CONTINUED_TOPIC,
@@ -4000,7 +3723,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *  - a line with no actor on the request's timeline, carrying the refusal's
    *    own message, which everyone who can read the request sees;
    *  - a notice to the organization's administrators, who can change the rule
-   *    ({@link organizationAdministrators}).
+   *    ({@link ApproverHolders.organizationAdministrators}).
    */
   private async reportRefusedMirror(
     object: string,
@@ -4041,7 +3764,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
     }
     try {
-      const admins = await this.organizationAdministrators(requestOrg);
+      const admins = await this.holders.organizationAdministrators(requestOrg);
       if ('ids' in admins && admins.ids.length) {
         await this.notify({
           topic: REFUSED_MIRROR_TOPIC,
@@ -4394,7 +4117,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * An empty slate under the default `onEmptyApprovers: 'admin_rescue'` (and a
    * `fallback` that found nobody either) opens on a NAMED slate too: the
-   * request organization's administrators ({@link ApprovalService.organizationAdministrators}),
+   * request organization's administrators ({@link ApproverHolders.organizationAdministrators}),
    * through the same expansion. Only an organization with no administrator
    * leaves the request on the slate that names no one, for the #3424 override.
    *
@@ -4750,7 +4473,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // has already turned this into a normal request.
       if (!slateNamesAPerson(approvers)) {
         const reason = adminRescueReason(approvers, fallbackDegraded, excludedFrom.has('approvers'));
-        const found = await this.organizationAdministrators(requestOrg);
+        const found = await this.holders.organizationAdministrators(requestOrg);
         const administrators = 'ids' in found ? found.ids : [];
         // [#25573] Expanded into collectors of its own, and adopted only when
         // the slate still names someone once the submitter is off it: an
@@ -5282,7 +5005,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * lookup an `expression` approver with the same `resolveAs` asks, in the
    * request's organization:
    *
-   *  - `user`: a record id an account carries — {@link reassignTargetRefusal}
+   *  - `user`: a record id an account carries — {@link ApproverHolders.reassignTargetRefusal}
    *    asked with no organization, as a `user` approver asks it. A slot
    *    address (`kind:value`) or an email is not a record id.
    *  - `department`: an active department of the organization —
@@ -5290,7 +5013,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *  - `team`: a `sys_team` row ({@link ApproverHolders.readTeamRow}) not owned by another
    *    organization.
    *  - `position`: a machine name someone in the organization holds —
-   *    {@link expandPositionUsers}, which matches `sys_user_position.position`
+   *    {@link ApproverHolders.expandPositionUsers}, which matches `sys_user_position.position`
    *    by name. A `sys_position` id names no holder there, so it is refused.
    *
    * A failed read proves nothing, so it answers `undefined`, as every
@@ -5304,7 +5027,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       if (kind === 'user') {
         if (value.includes(':') || value.includes('@')) return 'is not a user id';
-        return (await this.reassignTargetRefusal(value, null)) === undefined ? undefined : 'names no user';
+        return (await this.holders.reassignTargetRefusal(value, null)) === undefined ? undefined : 'names no user';
       }
       if (kind === 'department') {
         return (await this.holders.businessUnitIsLive(value, organizationId))
@@ -5318,7 +5041,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ? 'is a team of another organization' : undefined;
       }
       if (kind === 'position') {
-        return (await this.expandPositionUsers(value, organizationId)).length
+        return (await this.holders.expandPositionUsers(value, organizationId)).length
           ? undefined : 'is not a position anyone holds in this request\'s organization (a position is named by its machine name)';
       }
     } catch {
@@ -7575,13 +7298,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     as stored: the spelling a default actor takes the slot under,
    *     {@link actingAddresses}), and that user is not PROVABLY a member of
    *     other organizations only. "Provably" is the posture of the
-   *     manager and team screens ({@link managerIsProvablyOutsideOrg},
+   *     manager and team screens ({@link ApproverHolders.managerIsProvablyOutsideOrg},
    *     {@link ApproverHolders.dropMembersProvablyOutsideOrg}), on the same `sys_member`
    *     column: membership rows that name other organizations and not this one
    *     refuse; no membership rows at all, or a request with no organization,
    *     leave the target as it is;
    *   - `position:<p>` — someone holds `p` in the request's organization
-   *     ({@link expandPositionUsers}, the routing read a position approver
+   *     ({@link ApproverHolders.expandPositionUsers}, the routing read a position approver
    *     opens on);
    *   - any other `type:value` literal — never: no actor takes a `team:` /
    *     `department:` / `org_membership_level:` / stored `role:` address
@@ -7594,7 +7317,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * screens.
    */
   private async assertReassignTargetResolves(to: string, organizationId: string | null): Promise<void> {
-    const why = await this.reassignTargetRefusal(to, organizationId);
+    const why = await this.holders.reassignTargetRefusal(to, organizationId);
     if (why === undefined) return;
     throw new Error(
       `VALIDATION_FAILED: cannot reassign to '${to}' — ${why} The request and its approvers are unchanged. `
@@ -7645,7 +7368,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const actorIsSubmitter = viaOverride && overrideApprovesOwnRequest(raw, recordedActor(context));
     const position = addressedPosition(to);
     const holders = position !== undefined
-      ? await this.expandPositionUsers(position, raw.organization_id ?? null)
+      ? await this.holders.expandPositionUsers(position, raw.organization_id ?? null)
       : [];
     const handsBack = position !== undefined
       ? holders.every((holder) => slotsName(submitterSlots, holder))
@@ -7689,46 +7412,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       + `through the administrator override never hands a request to the person who submitted it. The request `
       + `and its approvers are unchanged. Reassign to someone else.`,
     );
-  }
-
-  /**
-   * Why `to` resolves to no one in `organizationId` — the sentence a refusal
-   * carries — or `undefined` when someone can take a slot under it. The ONE
-   * predicate behind {@link assertReassignTargetResolves} (the door),
-   * {@link escalateRequest}'s `reassign` (the SLA sweep, #25598) and a `user`
-   * approver's resolution in {@link resolveApproverSpec} (#27397); its contract
-   * is that docblock's.
-   */
-  private async reassignTargetRefusal(to: string, organizationId: string | null): Promise<string | undefined> {
-    // Judged first, on the slate as the doors read it back once `to` is stored
-    // on it: a hand-off never puts the platform administrators' slot there.
-    if (readsAsPlatformAdminAddress(to)) {
-      return 'it is the platform administrators\' slot, which only an approval step that names them opens.';
-    }
-    const position = addressedPosition(to);
-    if (position !== undefined) {
-      if ((await this.expandPositionUsers(position, organizationId)).length) return undefined;
-      return `no one holds position '${position}' in this request's organization.`;
-    }
-    if (to.includes(':')) {
-      return 'it is a slot literal no approver acts under, so no one could ever decide the request.';
-    }
-    const noUser = 'it names no user in this request\'s organization.';
-    const rows = await this.engine.find('sys_user', {
-      where: to.includes('@') ? { email: to } : { id: to },
-      fields: ['id'], limit: 1, context: SYSTEM_CTX,
-    });
-    const userId = Array.isArray(rows) && rows[0]?.id != null ? String(rows[0].id) : '';
-    if (!userId) return noUser;
-    if (!organizationId) return undefined;
-    let memberships: any[] = [];
-    try {
-      memberships = await this.engine.find('sys_member', {
-        where: { user_id: userId }, fields: ['organization_id'], limit: 1000, context: SYSTEM_CTX,
-      });
-    } catch { return undefined; } // membership unreadable ⇒ no tenancy fact, as in the sibling screens
-    const orgs = (memberships ?? []).map((r: any) => String(r?.organization_id ?? '')).filter(Boolean);
-    return orgs.length && !orgs.includes(String(organizationId)) ? noUser : undefined;
   }
 
   /**
@@ -9601,7 +9284,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let literalTarget = false;
     if (escalateTo) {
       try {
-        escalatees = withoutPlatformAdminAddress(await this.expandPositionUsers(escalateTo, raw.organization_id ?? null));
+        escalatees = withoutPlatformAdminAddress(await this.holders.expandPositionUsers(escalateTo, raw.organization_id ?? null));
       } catch { escalatees = []; }
       if (!escalatees.length) { escalatees = [escalateTo]; literalTarget = true; }
     }
@@ -9613,7 +9296,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `notify` branch), and the audit row says why. A failed `sys_user` read
     // throws before the audit row, so the next sweep retries the request.
     const unresolved = action === 'reassign' && literalTarget
-      ? await this.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null)
+      ? await this.holders.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null)
       : undefined;
     if (unresolved !== undefined) escalatees = [];
     // [#25573] A step that sets `excludeSubmitter: true` is never escalated
@@ -10203,7 +9886,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * only when a field-visibility source is composed and the record has a title
    * at all. A notice reaches one recipient at most call sites, and a slate at
    * the others; the envelope is the one the administrators' slate already
-   * resolves per member ({@link organizationAdministrators}).
+   * resolves per member ({@link ApproverHolders.organizationAdministrators}).
    */
   private async subjectNamesFor(
     about: { readonly object: string; readonly recordId: string },
