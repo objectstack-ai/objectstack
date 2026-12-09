@@ -60,6 +60,7 @@ const CONNECTOR_NAV = 'packages/services/service-automation/src/connector-creden
 const CONTRIBUTOR: Record<string, string> = {
   nav_settings_storage: PLATFORM_NAV,
   nav_settings_sms: PLATFORM_NAV,
+  nav_settings_mail: PLATFORM_NAV,
   nav_settings_localization: PLATFORM_NAV,
   nav_settings_auth: PLATFORM_NAV,
   nav_settings_access_policy: PLATFORM_NAV,
@@ -121,6 +122,30 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   { file: 'packages/drivers/driver-odata/README.md', entries: ['nav_connector_credentials'] },
   { file: 'content/docs/deployment/validating-metadata.mdx', entries: ['nav_settings_storage'] },
   { file: 'packages/spec/src/system/sms-config.zod.ts', entries: ['nav_settings_sms'] },
+  // Mail errors, log hints and help name the mail settings page, which left
+  // the retired settings hub ("Settings → Mail") for the Notifications group.
+  ...[
+    'packages/plugins/plugin-email/src/email-plugin.ts',
+    'packages/plugins/plugin-email/src/email-service.ts',
+    'packages/plugins/plugin-email/src/outbox-sweep.ts',
+    'packages/plugins/plugin-email/src/transports/index.ts',
+    'packages/plugins/plugin-email/src/transports/smtp.ts',
+    'packages/plugins/plugin-auth/src/visitor-verification-resend.ts',
+    'packages/services/service-settings/src/manifests/mail.manifest.ts',
+    'packages/spec/src/contracts/email-service.ts',
+    'packages/spec/src/system/email-config.zod.ts',
+    'content/docs/deployment/environment-variables.mdx',
+    // The caller-mail bound's refusal: message text only, no logic.
+    'packages/core/src/security/caller-mail-bounds.ts',
+  ].map((file) => ({
+    file,
+    entries: [
+      'nav_settings_mail',
+      // The same files name two other pages, held to their live paths too.
+      ...(file.endsWith('email-plugin.ts') || file.endsWith('.mdx') ? ['nav_settings_branding'] : []),
+      ...(file.endsWith('.mdx') ? ['nav_settings_ai'] : []),
+    ],
+  })),
   { file: 'packages/spec/src/integration/connector.zod.ts', entries: ['nav_connector_credentials'] },
   { file: 'packages/services/service-automation/src/connector-credentials.ts', entries: ['nav_connector_credentials'] },
   { file: 'packages/services/service-storage/src/multi-replica-local-root.ts', entries: ['nav_settings_storage'] },
@@ -419,6 +444,7 @@ describe('runtime text names the Setup path Setup shows', () => {
       '(Settings → SMS Delivery → Provider)',
       "home currency (Localization → Default currency) = Rate",
       'Settings → Branding',
+      '(Settings → Mail → Host, or OS_EMAIL_SMTP_HOST)',
     ]) {
       expect(formerNamePaths(control, former, live), control).toHaveLength(1);
     }
