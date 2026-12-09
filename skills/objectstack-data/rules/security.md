@@ -153,7 +153,7 @@ traversal or subqueries: a compile error (ADR-0055), never silently dropped.
 | `current_user.KEY` | the set an object's `membershipKeys.KEY` declares |
 
 - ⚠️ A `select` policy only narrows the rows `sharingModel` gives: on
-  `private`, the role's own and shared rows. For others' rows choose
+  `private`, a caller's own and shared rows. For others' rows choose
   `public_read` / `public_read_write` and narrow it, or widen `private` by
   `readScope` or a sharing rule. ⛔ Never a literal person id (`rep == 'e03'`):
   scope by `current_user.*`.
