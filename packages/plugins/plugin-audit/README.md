@@ -408,9 +408,10 @@ So a purge is not a privacy erasure of the record's data.
 
 `sys_audit_log` (`lifecycle.class: 'audit'`) and `sys_activity` (`lifecycle.class:
 'telemetry'`) are routed by ADR-0057 §3.6 to a dedicated `telemetry` datasource whenever
-one is registered — which `os dev` provisions by default as a **sibling SQLite file**
-(`dev.db` → `dev.telemetry.db`). `sys_comment` carries no lifecycle class and stays on the
-primary datasource.
+one is registered — which the CLI does only when `OS_TELEMETRY_DB=<path>` names a
+**separate SQLite file**, under `os dev` and `os start` alike. Without it they live in the
+primary database. `sys_comment` carries no lifecycle class and stays on the primary
+datasource.
 
 ⚠️ Anything that reads these tables **without naming the object** — raw SQL against the
 default datasource — will report "no such table" even though provisioning succeeded. The
