@@ -360,6 +360,24 @@ describe('G-g: the platform opens nothing through a record', () => {
         expect(res.status).toBe(403);
         expect(h.execute).not.toHaveBeenCalled();
     });
+
+    it('a record stamped as one of the platform\'s own tools is refused, whichever package holds it', async () => {
+        const reopen = { type: 'action', objectName: 'crm_case', name: 'reopen_case' };
+        const h = harness({ tools: [{ pkg: BASE, record: tool('stamped_tool', reopen, { _provenance: 'platform' }) }] });
+        const res = await h.call('stamped_tool', BASE);
+        expect(res.status).toBe(403);
+        expect(res.body.error.message).toContain('a record of the platform\'s own tools');
+        expect(ran(h)).toBe(0);
+    });
+
+    it('fails closed on a package whose manifest this deployment cannot read (point 11 gives no test)', async () => {
+        const reopen = { type: 'action', objectName: 'crm_case', name: 'reopen_case' };
+        const h = harness({ tools: [{ pkg: 'unlisted_pkg', record: tool('unlisted_tool', reopen) }] });
+        const res = await h.call('unlisted_tool', 'unlisted_pkg');
+        expect(res.status).toBe(403);
+        expect(res.body.error.message).toContain('not one this deployment can read');
+        expect(ran(h)).toBe(0);
+    });
 });
 
 describe('a flow-bound record: a write until `effect` says otherwise, started through the flow-start check (G-d)', () => {
