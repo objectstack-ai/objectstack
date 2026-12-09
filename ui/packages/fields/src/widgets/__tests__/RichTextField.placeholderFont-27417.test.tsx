@@ -27,9 +27,10 @@ import type { HtmlFieldMetadata, MarkdownFieldMetadata, RichtextFieldMetadata } 
 
 import { RichTextField, RichTextSourceField } from '../RichTextField';
 
-// `richtext` is read through its SOURCE editor (the grid cell panel's, and the
-// formatted editor's fallback): the formatted editor itself draws prose, not
-// source, so it has no mono stack to keep (objectstack#40012).
+// `richtext` and `markdown` are read through their SOURCE editor (the grid cell
+// panel's, and the formatted editor's fallback and source mode): the formatted
+// editor itself draws prose, not source, so it has no mono stack to keep
+// (objectstack#40012, objectstack#40474).
 const FIELDS: Array<MarkdownFieldMetadata | HtmlFieldMetadata | RichtextFieldMetadata> = [
   { type: 'markdown', name: 'notes', placeholder: 'Describe your request' },
   { type: 'html', name: 'body', placeholder: 'Describe your request' },
@@ -38,7 +39,7 @@ const FIELDS: Array<MarkdownFieldMetadata | HtmlFieldMetadata | RichtextFieldMet
 
 describe('RichTextField — the placeholder takes the sans stack, the source stays mono (#27417)', () => {
   it.each(FIELDS.map((f) => [f.type, f] as const))('%s', (type, field) => {
-    const Widget = type === 'richtext' ? RichTextSourceField : RichTextField;
+    const Widget = type === 'html' ? RichTextField : RichTextSourceField;
     render(<Widget value="" onChange={() => {}} field={field} />);
     const box = screen.getByPlaceholderText('Describe your request');
     expect(box).toHaveClass('placeholder:font-sans');

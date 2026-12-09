@@ -16,6 +16,8 @@ import {
 } from './approval-service.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
+import { ApproverResolver } from './approval-service/approver-resolver.js';
+import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
 import { filterApproversWhoCanRead } from './approver-org-scope.js';
 import { celEngine } from '@objectstack/formula';
@@ -7840,10 +7842,10 @@ describe('ApproverHolders — the service\'s one holders module', () => {
     expect(holderReads.map((f) => f.object)).toEqual(
       expect.arrayContaining(['sys_team', 'sys_team_member', 'sys_member', 'sys_business_unit', 'sys_business_unit_member']),
     );
-    // A read the service still makes itself with its system context: the delegation lookup.
+    // A read the service still makes itself with its system context: the caller's account email.
     const before = engine._finds.length;
-    await (svc as any).lookupActiveDelegation('alice', Date.parse('2026-01-15T10:00:00Z'), 't1');
-    const own = engine._finds.slice(before).find((f) => f.object === 'sys_approval_delegation')!.options.context;
+    await (svc as any).callerAccountEmail('alice');
+    const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
     expect(own).toBeDefined();
     for (const read of holderReads) expect(read.options.context).toBe(own);
   });
@@ -7878,8 +7880,9 @@ describe('ApproverHolders — the service\'s one holders module', () => {
       'sys_member',
     ]);
     const before = engine._finds.length;
-    await (svc as any).lookupActiveDelegation('alice', Date.parse('2026-01-15T10:00:00Z'), 't1');
-    const own = engine._finds.slice(before).find((f) => f.object === 'sys_approval_delegation')!.options.context;
+    await (svc as any).callerAccountEmail('alice');
+    const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
+    expect(own).toBeDefined();
     for (const read of moved) expect(read.options.context).toBe(own);
   });
 
@@ -8004,6 +8007,144 @@ describe('ApproverHolders — the service\'s one holders module', () => {
       expect(await refusal('department', 'bu1')).toBeUndefined();
       (holders as any).readTeamRow = async () => ({ id: 'tm1', organization_id: 't2' });
       expect(await refusal('team', 'tm1')).toBe('is a team of another organization');
+    });
+  });
+});
+
+// ── ApproverResolver: who an approver slot resolves to, around the group reads ──
+//
+// `approval-service/approver-resolver.ts`. The service builds one over its one
+// `ApproverHolders`, hands it its own system context and its tenancy-posture
+// slot, and asks it wherever a slate is resolved, so these pins drive the
+// module through the service: the service holds exactly one instance; the
+// resolver asks the service's one holders instance, never one of its own; the
+// late-bound posture is read when the module asks; the delegation read carries
+// the service's own system context; and the slate routes through THAT instance
+// (breaking a method on it changes what the door answers, the positive control
+// for every test that calls the module through the service).
+describe('ApproverResolver — the service\'s one resolver module', () => {
+  const NOW = Date.parse('2026-01-15T10:00:00Z');
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    let n = 0;
+    const svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(NOW + (n++) * 1000) },
+      ...extra,
+    });
+    return {
+      engine, svc,
+      resolver: (svc as any).resolver as ApproverResolver,
+      holders: (svc as any).holders as ApproverHolders,
+    };
+  };
+  const open = (approvers: any[], recordId = 'opp1') => ({
+    ...openInput([], { recordId, runId: `run_${recordId}`, record: { id: recordId } }),
+    config: { approvers, behavior: 'first_response' as const, lockRecord: false },
+  });
+
+  it('the service holds exactly one instance for its lifetime, and another service holds its own', () => {
+    const { svc, resolver } = build();
+    expect(resolver).toBeInstanceOf(ApproverResolver);
+    expect((svc as any).resolver).toBe(resolver);
+    expect(build().resolver).not.toBe(resolver);
+  });
+
+  it('asks the service\'s one holders instance: a slate planted there is an expression approver\'s resolveAs slate', async () => {
+    const { svc, resolver, holders } = build();
+    expect((resolver as any).holders).toBe(holders);
+    const dept = (recordId: string) => open([{ type: 'expression', value: "'bu1'", resolveAs: 'department' }], recordId);
+    const unstaffed = await svc.openNodeRequest(dept('opp_real'), CTX) as any;
+    expect(unstaffed.pending_approvers).toEqual(['department:bu1']);
+    (holders as any).expandBusinessUnitUsers = async () => ['carol'];
+    const planted = await svc.openNodeRequest(dept('opp_planted'), CTX) as any;
+    expect(planted.pending_approvers).toEqual(['carol']);
+  });
+
+  it('reads the tenancy posture when the module asks, so a provider attached after construction is the one in force', async () => {
+    const { svc, resolver } = build();
+    expect(resolver.orgScopeDeps.posture?.()).toBeUndefined();
+    svc.attachTenancyPosture(() => 'isolated');
+    expect(resolver.orgScopeDeps.posture?.()).toBe('isolated');
+    await expect(resolver.directoryOrgFor({ type: 'position', organization: '$parent' }, 't1')).rejects.toThrow(/'isolated'/);
+    svc.attachTenancyPosture(() => 'single');
+    await expect(resolver.directoryOrgFor({ type: 'position', organization: '$parent' }, 't1')).rejects.toThrow(/'single'/);
+    // Absent a declaration, the request's own organization, with no read.
+    expect(await resolver.directoryOrgFor({ type: 'position' }, 't1')).toBe('t1');
+  });
+
+  it('the delegation read carries the service\'s own system context, the object its own reads and the holders\' reads pass', async () => {
+    const { engine, svc, resolver, holders } = build();
+    const at = engine._finds.length;
+    await (svc as any).callerAccountEmail('alice');
+    const own = engine._finds.slice(at).find((f) => f.object === 'sys_user')!.options.context;
+    expect(own).toBeDefined();
+    const before = engine._finds.length;
+    expect(await resolver.lookupActiveDelegation('alice', NOW, 't1')).toBeNull();
+    const reads = engine._finds.slice(before);
+    expect(reads.map((f) => f.object)).toEqual(['sys_approval_delegation']);
+    expect(reads[0].options.context).toBe(own);
+    expect((holders as any).systemContext).toBe(own);
+  });
+
+  describe('the slate routes through the one instance (positive controls)', () => {
+    it('applyOooDelegation and lookupActiveDelegation: a route planted on the module is the user approver\'s slate', async () => {
+      const { svc, resolver } = build();
+      const real = await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['u1']);
+      // The delegation the walk asks is the module's own method.
+      (resolver as any).lookupActiveDelegation = async (id: string) => (id === 'u1' ? { delegate_id: 'bob', reason: null } : null);
+      const delegated = await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_delegated'), CTX) as any;
+      expect(delegated.pending_approvers).toEqual(['bob']);
+      (resolver as any).applyOooDelegation = async () => ['carol'];
+      const planted = await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['carol']);
+    });
+
+    it('namesNoAccount: a user the module says no account carries adds no slot', async () => {
+      const { svc, resolver } = build();
+      const pair = (recordId: string) => open([{ type: 'user', value: 'u1' }, { type: 'user', value: 'u2' }], recordId);
+      const real = await svc.openNodeRequest(pair('opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['u1', 'u2']);
+      (resolver as any).namesNoAccount = async (value: string) => value === 'u1';
+      const planted = await svc.openNodeRequest(pair('opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['u2']);
+    });
+
+    it('resolveExpressionApprovers: slots planted on the module are the expression approver\'s slate', async () => {
+      const { svc, resolver } = build();
+      const expr = (recordId: string) => open([{ type: 'expression', value: "'u1'" }], recordId);
+      const real = await svc.openNodeRequest(expr('opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['u1']);
+      (resolver as any).resolveExpressionApprovers = async () => ({ slots: [{ id: 'dave' }], raw: ['dave'] });
+      const planted = await svc.openNodeRequest(expr('opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['dave']);
+    });
+
+    it('directoryOrgFor: the organization the module names is the one a position approver is expanded in', async () => {
+      const { svc, resolver, holders } = build();
+      const asked: unknown[] = [];
+      (holders as any).expandPositionUsers = async (_name: string, org: unknown) => { asked.push(org); return []; };
+      await svc.openNodeRequest({ ...open([{ type: 'position', value: 'cfo' }], 'opp_real'), organizationId: 't1' }, CTX);
+      (resolver as any).directoryOrgFor = async () => 't1';
+      await svc.openNodeRequest({ ...open([{ type: 'position', value: 'cfo' }], 'opp_same'), organizationId: 't1' }, CTX);
+      (resolver as any).directoryOrgFor = async () => 'org_planted';
+      await svc.openNodeRequest({ ...open([{ type: 'position', value: 'cfo' }], 'opp_planted'), organizationId: 't1' }, CTX);
+      expect(asked).toEqual(['t1', 't1', 'org_planted']);
+    });
+
+    it('the two slot warnings are the module\'s: a platform-slot route and a failed department read', async () => {
+      const { svc, resolver, holders } = build();
+      const platform: unknown[][] = [];
+      const failed: unknown[][] = [];
+      (resolver as any).warnPlatformSlotNotOpened = (...args: unknown[]) => { platform.push(args); };
+      (resolver as any).warnExpansionFailed = (...args: unknown[]) => { failed.push(args); };
+      (resolver as any).applyOooDelegation = async () => [PLATFORM_ADMIN_ADDRESS];
+      await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_platform'), CTX);
+      expect(platform).toEqual([['user', 0]]);
+      (holders as any).expandBusinessUnitUsers = async () => { throw new Error('directory down'); };
+      await svc.openNodeRequest(open([{ type: 'department', value: 'bu1' }], 'opp_failed'), CTX);
+      expect(failed.map((args) => args.slice(0, 2))).toEqual([['department', 'bu1']]);
     });
   });
 });

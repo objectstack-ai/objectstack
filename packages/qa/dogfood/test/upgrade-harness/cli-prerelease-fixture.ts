@@ -10,10 +10,12 @@
 //
 // `restore` is what a checklist run replays: it loads the committed text dump
 // (`fixture-18.0.0-next.5/`) into two NEW SQLite files, the primary and the
-// telemetry sibling `os dev` keeps beside a file primary (`n5.db` and
-// `n5.telemetry.db`, packages/cli/src/utils/telemetry-datasource.ts), its
-// rotation shards re-dated to the day before the run (`fixture-as-of.ts`), so
-// the first boot's retention keeps them. No build.
+// telemetry sibling the 18.0 pre-release `os dev` kept beside a file primary
+// (`n5.db` and `n5.telemetry.db`), its rotation shards re-dated to the day
+// before the run (`fixture-as-of.ts`), so the first boot's retention keeps
+// them. No build. A current CLI keeps no default sibling: its first serving
+// boot over the restore copies the sibling's rows into `n5.db` once and never
+// reads the file again (packages/cli/src/utils/telemetry-merge-back.ts).
 //
 // `generate` remakes that dump, and is the only way it is made:
 //

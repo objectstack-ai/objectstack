@@ -18,6 +18,7 @@
 import type { FlowParsed } from '@objectstack/spec/automation';
 import { describeTurnedOffPackagedItem } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import { subflowNoticeTrap, transitiveSubflowCallers } from './subflow-notice-guard.js';
 import { regionSuspendingCall, subflowCalls } from './subflow-region-guard.js';
@@ -29,9 +30,10 @@ import { subflowRetriedCallout } from './subflow-retry-guard.js';
  * member itself, so a renamed or respelled member is a compile error. A member
  * the extension registries own (#38905 item 3) is typed off `ExtensionsModule`
  * instead: arming and disarming, and the flow-to-trigger bindings as what its
- * read accessor answers. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those. Methods go as late-bound closures, so a spy or test
+ * read accessor answers. The parked-run read is typed off `SuspensionModule`
+ * (#38905 item 5), which owns the parked runs and calls {@link parkedRunsOf}.
+ * Each function takes the `Pick` of the members its own body reads, and its
+ * caller passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
  * passed is the field, including where an async body reads it after an `await`.
@@ -41,7 +43,7 @@ export interface SubflowGuardsHost {
     readonly flows: AutomationEngine['flows'];
     readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
     readonly subflowTargets: AutomationEngine['subflowTargets'];
-    readonly readSuspendedRuns: AutomationEngine['readSuspendedRuns'];
+    readonly readSuspendedRuns: SuspensionModule['readSuspendedRuns'];
     readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
     readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
     readonly ledgerDisabledChainReaches: AutomationEngine['ledgerDisabledChainReaches'];
@@ -88,7 +90,7 @@ export function packagedSubflowCallers(this: Pick<SubflowGuardsHost, 'flows' | '
     return callers;
 }
 
-/** The body of {@link AutomationEngine.parkedRunsOf}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#parkedRunsOf`, moved unedited; that method's docblock is its contract. */
 export async function parkedRunsOf(this: Pick<SubflowGuardsHost, 'readSuspendedRuns'>, flowNames: ReadonlySet<string>): Promise<Map<string, string[]>> {
     const parked = new Map<string, string[]>();
     if (flowNames.size === 0) return parked;

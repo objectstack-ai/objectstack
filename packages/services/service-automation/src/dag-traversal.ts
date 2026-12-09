@@ -44,6 +44,7 @@ import {
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import { createEvalUser, type EvalUserParsed } from '@objectstack/spec/identity';
 import { DroppedFieldsEventSchema, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import { structuralConditionRefusal } from '@objectstack/spec/automation';
@@ -187,7 +188,10 @@ function decisionTakesEveryBranch(node: FlowNodeParsed): boolean {
  * {@link executeNode} with its own state, and a run member (the traversal, a
  * node's timeout race, the run id, the run log writer and the refused-run
  * finish) off `RunModule` (#38905 item 4), which calls {@link traverseNext},
- * {@link runRegion} and {@link executeWithoutRetry} with its own members. Each
+ * {@link runRegion} and {@link executeWithoutRetry} with its own members, and
+ * a suspension member (storing a pause, its late-branch watch, the cancel's
+ * chain walk and the `supportsPause` gate) off `SuspensionModule` (#38905
+ * item 5). Each
  * function takes the `Pick` of the members its own body reads, and its caller
  * passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. Fields go by value: each
@@ -201,7 +205,7 @@ export interface DagTraversalHost {
     readonly executeWithTimeout: RunModule['executeWithTimeout'];
     readonly setNodeError: AutomationEngine['setNodeError'];
     readonly executeNode: ExtensionsModule['executeNode'];
-    readonly refuseUndeclaredSuspension: AutomationEngine['refuseUndeclaredSuspension'];
+    readonly refuseUndeclaredSuspension: SuspensionModule['refuseUndeclaredSuspension'];
     readonly traverseNext: RunModule['traverseNext'];
     readonly logger: AutomationEngine['logger'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
@@ -218,13 +222,13 @@ export interface DagTraversalHost {
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
     readonly recordLog: RunModule['recordLog'];
     readonly finishRefusedRun: RunModule['finishRefusedRun'];
-    readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
+    readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'];
     readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
     readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'];
-    readonly resolveSuspensionChainForCancel: AutomationEngine['resolveSuspensionChainForCancel'];
+    readonly resolveSuspensionChainForCancel: SuspensionModule['resolveSuspensionChainForCancel'];
     readonly cancelRun: AutomationEngine['cancelRun'];
     /** [#38876] Arm the late-branch watch on a pause just stored (`watchLateBranches`). */
-    readonly watchLateBranches: AutomationEngine['watchLateBranches'];
+    readonly watchLateBranches: SuspensionModule['watchLateBranches'];
 }
 
 /**

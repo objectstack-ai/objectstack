@@ -27,7 +27,7 @@ import { F, P } from '@objectstack/spec';
  * `organization_id` is the organization the delegation belongs to: it
  * reroutes only the approvals opened in that organization, and an
  * organization-less row reroutes none (ADR-0131 D1;
- * `ApprovalService.lookupActiveDelegation`).
+ * `ApproverResolver.lookupActiveDelegation`).
  *
  * Scope note: this is the community-core OOO auto-skip only. Long-term proxy
  * "act-as" access (viewing/acting on another user's full queue under their

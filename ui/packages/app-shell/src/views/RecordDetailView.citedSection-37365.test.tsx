@@ -133,6 +133,20 @@ function NavigateProbe({ onNavigate }: { onNavigate: (navigate: NavigateFunction
   return null;
 }
 
+/**
+ * Keeps the window's address on the memory router's entry, as the browser
+ * router does: the page opens the cited field's tab off the window's address
+ * (`openEnlargedRelated`, objectstack#40473). Drawn before the page, so its
+ * effect runs before the page's.
+ */
+function AddressMirror() {
+  const { pathname, search } = useLocation();
+  React.useEffect(() => {
+    window.history.replaceState(null, '', `${pathname}${search}`);
+  });
+  return null;
+}
+
 /** Draws the page again from scratch whenever the query string changes, the way an overlay redraw can. */
 function RemountOnSearch({ children }: { children: (key: string) => React.ReactElement }) {
   const { search } = useLocation();
@@ -140,6 +154,10 @@ function RemountOnSearch({ children }: { children: (key: string) => React.ReactE
 }
 
 async function mount(search: string, content = BODY, opts: { remountOnSearch?: boolean } = {}) {
+  // The cited long-text field draws in its own tab (objectstack#40473), which
+  // the page opens off the window's address (`openEnlargedRelated`), as the
+  // browser router keeps it: the memory router's entry is mirrored there.
+  window.history.replaceState(null, '', `/apps/compliance/${OBJECT_NAME}/record/${RECORD_ID}${search}`);
   const view = (key?: string) => (
     <RecordDetailView
       key={key}
@@ -155,6 +173,7 @@ async function mount(search: string, content = BODY, opts: { remountOnSearch?: b
       <MePermissionsProvider initialPermissions={PERMS}>
         <MemoryRouter initialEntries={[`/apps/compliance/${OBJECT_NAME}/record/${RECORD_ID}${search}`]}>
           <NavigateProbe onNavigate={keepNavigate} />
+          <AddressMirror />
           <MetadataCtx.Provider value={metadata()}>
             {opts.remountOnSearch ? <RemountOnSearch>{(key) => view(key)}</RemountOnSearch> : view()}
           </MetadataCtx.Provider>
@@ -190,11 +209,23 @@ afterEach(async () => {
   HTMLElement.prototype.scrollIntoView = originalScroll;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  window.history.replaceState(null, '', '/');
 });
 
 const marked = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>(`[${RECORD_SECTION_TARGET_ATTR}]`));
 const headingsNamed = (root: HTMLElement, text: string) =>
   Array.from(root.querySelectorAll<HTMLElement>('[data-detail-field="content"] h2')).filter((h) => h.textContent === text);
+/**
+ * Which `Scope` heading `el` is (0 for the first), read off the field it was
+ * drawn in, so a heading the page has since drawn again (a chip's navigation
+ * closes the cited field's tab and opens it again, objectstack#40473) still
+ * answers.
+ */
+const scopeOrdinal = (el: HTMLElement) =>
+  Array.from(el.closest('[data-detail-field="content"]')?.querySelectorAll<HTMLElement>('h2') ?? [])
+    .filter((h) => h.textContent === 'Scope')
+    .indexOf(el);
+const ordinals = (els: HTMLElement[]) => els.map(scopeOrdinal);
 
 describe('a record opened at a cited section (objectstack#37365)', () => {
   it('scrolls to the heading the anchor names and marks it', async () => {
@@ -222,8 +253,13 @@ describe('a record opened at a cited section (objectstack#37365)', () => {
 
   it('a stale anchor opens the record at its top; CONTROL: a live anchor on the same record scrolls and marks', async () => {
     const stale = await mount('?section=renamed-heading');
-    await waitFor(() => expect(headingsNamed(stale.container, 'Scope')).toHaveLength(2), { timeout: 4000 });
+    // The field draws in its own tab (objectstack#40473), which a stale anchor
+    // does not open: the page stays where it opens.
+    await waitFor(() => expect(stale.container.querySelector('[data-record-tab="field:content"]')).not.toBeNull(), {
+      timeout: 4000,
+    });
     await act(async () => {});
+    expect(new URLSearchParams(window.location.search).get('related')).toBeNull();
     expect(scrolled).toEqual([]);
     expect(marked(stale.container)).toHaveLength(0);
     cleanup();
@@ -257,61 +293,59 @@ describe('a record opened at a cited section (objectstack#37365)', () => {
   it('a second chip moves the mark, and the same chip clicked again scrolls again; CONTROL: a navigation keeping the state does not', async () => {
     const { container } = await mount('?section=scope');
     await waitFor(() => expect(marked(container)).toHaveLength(1), { timeout: 4000 });
-    const [first, second] = headingsNamed(container, 'Scope');
     const path = `/apps/compliance/${OBJECT_NAME}/record/${RECORD_ID}`;
     // A second chip on the open record: only its section is marked.
     await act(async () => {
       navigateTo!(`${path}?section=scope-2`, { state: { [RECORD_SECTION_OPENED_STATE]: 'click-2' } });
     });
-    await waitFor(() => expect(marked(container)).toEqual([second]), { timeout: 4000 });
-    expect(first.hasAttribute(RECORD_SECTION_TARGET_ATTR)).toBe(false);
-    expect(scrolled).toEqual([first, second]);
+    await waitFor(() => expect(ordinals(marked(container))).toEqual([1]), { timeout: 4000 });
+    expect(ordinals(scrolled)).toEqual([0, 1]);
     // The same chip again: same URL, a fresh state value.
     await act(async () => {
       navigateTo!(`${path}?section=scope-2`, { state: { [RECORD_SECTION_OPENED_STATE]: 'click-3' } });
     });
-    await waitFor(() => expect(scrolled).toEqual([first, second, second]), { timeout: 4000 });
-    expect(marked(container)).toEqual([second]);
-    // CONTROL: a replace that keeps the state (how a tab switch writes the URL).
+    await waitFor(() => expect(ordinals(scrolled)).toEqual([0, 1, 1]), { timeout: 4000 });
+    await waitFor(() => expect(ordinals(marked(container))).toEqual([1]), { timeout: 4000 });
+    // CONTROL: a replace that keeps the state (how a tab switch writes the URL,
+    // over the open tab the citation opened, objectstack#40473).
     await act(async () => {
-      navigateTo!(`${path}?section=scope-2`, { replace: true, state: { [RECORD_SECTION_OPENED_STATE]: 'click-3' } });
+      navigateTo!(`${path}?section=scope-2&related=field:content`, { replace: true, state: { [RECORD_SECTION_OPENED_STATE]: 'click-3' } });
     });
     await act(async () => {});
-    expect(scrolled).toEqual([first, second, second]);
-    expect(marked(container)).toEqual([second]);
+    expect(ordinals(scrolled)).toEqual([0, 1, 1]);
+    await waitFor(() => expect(ordinals(marked(container))).toEqual([1]), { timeout: 4000 });
   });
 
   it('a navigation dropping the state does not scroll back (objectstack#37487 S5); CONTROL: a new click after it does', async () => {
     const { container } = await mount('?section=scope');
     await waitFor(() => expect(marked(container)).toHaveLength(1), { timeout: 4000 });
-    const [first, second] = headingsNamed(container, 'Scope');
     const path = `/apps/compliance/${OBJECT_NAME}/record/${RECORD_ID}`;
     await act(async () => {
       navigateTo!(`${path}?section=scope-2`, { state: { [RECORD_SECTION_OPENED_STATE]: 'click-1' } });
     });
-    await waitFor(() => expect(scrolled).toEqual([first, second]), { timeout: 4000 });
+    await waitFor(() => expect(ordinals(scrolled)).toEqual([0, 1]), { timeout: 4000 });
     // A state-dropping replace: an overlay param written over the URL with no state.
     await act(async () => {
-      navigateTo!(`${path}?section=scope-2&palette=1`, { replace: true });
+      navigateTo!(`${path}?section=scope-2&related=field:content&palette=1`, { replace: true });
     });
     await act(async () => {});
-    expect(scrolled).toEqual([first, second]);
+    expect(ordinals(scrolled)).toEqual([0, 1]);
     // A pushed overlay (no state), then Back to the entry the click wrote.
     await act(async () => {
-      navigateTo!(`${path}?section=scope-2&form=edit`);
+      navigateTo!(`${path}?section=scope-2&related=field:content&form=edit`);
     });
     await act(async () => {});
     await act(async () => {
       navigateTo!(-1);
     });
     await act(async () => {});
-    expect(scrolled).toEqual([first, second]);
-    expect(marked(container)).toEqual([second]);
+    expect(ordinals(scrolled)).toEqual([0, 1]);
+    await waitFor(() => expect(ordinals(marked(container))).toEqual([1]), { timeout: 4000 });
     // CONTROL: a new click after them still opens the section.
     await act(async () => {
       navigateTo!(`${path}?section=scope-2`, { state: { [RECORD_SECTION_OPENED_STATE]: 'click-2' } });
     });
-    await waitFor(() => expect(scrolled).toEqual([first, second, second]), { timeout: 4000 });
+    await waitFor(() => expect(ordinals(scrolled)).toEqual([0, 1, 1]), { timeout: 4000 });
   });
 
   it('a remount by a pushed overlay, and Back, marks the section again and does not scroll (objectstack#37487 S5); CONTROL: a new click scrolls', async () => {

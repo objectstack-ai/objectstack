@@ -130,7 +130,7 @@ const department = (rig: Rig, value = ROOT) =>
 const resolveSpec = (rig: Rig, a: { type: string; value: string }) =>
   (rig.svc as any).resolveApproverSpec(a, undefined, ORG, Date.now()) as Promise<string[]>;
 const resolveExpression = (rig: Rig, a: { type: string; value: string; resolveAs: string }, onDirectoryFailure?: 'refuse' | 'literal') =>
-  (rig.svc as any).resolveExpressionApprovers(a, {}, ORG, Date.now(), undefined, undefined, onDirectoryFailure) as Promise<{
+  (rig.svc as any).resolver.resolveExpressionApprovers(a, {}, ORG, Date.now(), undefined, undefined, onDirectoryFailure) as Promise<{
     slots: Array<{ id: string; subGroup?: string }>;
     raw: string[];
   }>;

@@ -1212,7 +1212,7 @@
       "title": "The flow notify node delivers to the recipient's inbox (sys_inbox_message + receipt), readable and markable over /notifications, recipient-scoped — with unimplemented channels dead-lettering, never faking delivery",
       "since": "v15",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -1276,7 +1276,7 @@
         {
           "clause": "an unimplemented channel never fakes delivery: the ['push'] probe produces NO inbox row and NO delivery row — emit refuses the delivery up front and says so in a WARN naming the channel ('[messaging] emit: channel 'push' is not registered; refused N delivery row(s) the dispatcher could only dead-letter …', packages/services/service-messaging/src/messaging-service.ts) — declared-but-unimplemented channels must stay visible failures (#3197)",
           "oracle": "log",
-          "verify": "no sys_inbox_message row and no sys_notification_delivery row for the probe run — read as a before/after count of each table AS THE ADMIN (a member's read of sys_notification_delivery answers 403), or filtered on the probe's notification id, never as 'the table is empty'. sys_notification and sys_notification_delivery are telemetry-class objects, so on a file-DB dev boot they live in the telemetry file beside the primary (trigger.db → trigger.telemetry.db, packages/cli/src/utils/telemetry-datasource.ts#resolveTelemetryDbPath): a count read from a DB file reads that file, not the primary: inbox deliveries DO write sys_notification_delivery rows (emit enqueues one per registered channel × recipient, packages/services/service-messaging/src/messaging-service.ts, QA run #24575) — and the WARN refusal naming channel 'push' in the server log. A delivery row for the probe reported success, or an inbox row, is the FAIL",
+          "verify": "no sys_inbox_message row and no sys_notification_delivery row for the probe run — read as a before/after count of each table AS THE ADMIN (a member's read of sys_notification_delivery answers 403), or filtered on the probe's notification id, never as 'the table is empty'. sys_notification and sys_notification_delivery are telemetry-class objects: on a file-DB boot, dev or start, they live in the primary (trigger.db) unless the boot ran with OS_TELEMETRY_DB=PATH, which moves them to PATH (packages/cli/src/utils/telemetry-datasource.ts#resolveTelemetryDbPath), so a count read from a DB file reads the file the boot composed; a trigger.telemetry.db an earlier release's `os dev` left is not read by a current boot: inbox deliveries DO write sys_notification_delivery rows (emit enqueues one per registered channel × recipient, packages/services/service-messaging/src/messaging-service.ts, QA run #24575) — and the WARN refusal naming channel 'push' in the server log. A delivery row for the probe reported success, or an inbox row, is the FAIL",
           "evidence": "absence check + log excerpt"
         }
       ],
@@ -1343,6 +1343,12 @@
           "date": "2026-11-14",
           "change": "acceptance[4].verify: count sys_notification_delivery as the admin (a member's read answers 403), and read sys_notification / sys_notification_delivery from the telemetry DB file when counting from a file (both declare lifecycle class 'telemetry': packages/services/service-messaging/src/objects/notification-delivery.object.ts, packages/platform-objects/src/audit/sys-notification.object.ts; the file name from packages/cli/src/utils/telemetry-datasource.ts#resolveTelemetryDbPath). No clause changed. Read from source at base 87330e89. Source records: QA records #32949 and #33096 (comment 6851700388) on #32908. Batch E of the #32908 close-out, card #33331",
           "ref": "#33331"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-09",
+          "change": "acceptance[4].verify re-pointed to ruling 7535247132 on #40440 (PR #40527, ADR-0057 §3.6 amended): no boot provisions a telemetry sibling by default any more, so a file count of sys_notification and sys_notification_delivery reads the primary (trigger.db), or the OS_TELEMETRY_DB file when the boot sets one, never trigger.telemetry.db as revision 8 said. No clause changed. Read from source at base 85c3a4cc (packages/cli/src/utils/telemetry-datasource.ts), not driven live",
+          "ref": "#40529"
         }
       ]
     },
