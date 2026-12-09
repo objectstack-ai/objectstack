@@ -49,15 +49,10 @@ import type { SupportedLocale } from './i18n.js';
 import { isLoading, usePickerLoad, type LoadState } from './loadState.js';
 import { useMetadataClient } from './useMetadata.js';
 import type { MetadataClient } from '@object-ui/data-objectstack';
+import type { WidgetProps } from './widgets.js';
 
-/** The props the widget registry hands every widget (`WidgetProps` in `widgets.tsx`). */
-export interface ToolFieldProps {
-  ariaLabelledBy?: string;
-  value: unknown;
-  onChange: (v: unknown) => void;
-  readOnly?: boolean;
-  formData?: Record<string, unknown>;
-}
+/** The props the widget registry hands every widget; a type-only import, so no module cycle. */
+export type ToolFieldProps = WidgetProps;
 
 /* -------------------------------------------------------------------------- */
 /* binding.input values                                                       */
