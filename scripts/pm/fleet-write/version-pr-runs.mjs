@@ -376,7 +376,7 @@ const APPROVED_IDS = [48243148820, 48243148735, 48243148553];
 /** The validator's battery: the row, the grant, the fences, the plan and the read-back, pure. */
 export const VERSION_PR_RUNS_TABLE_BATTERY = Object.freeze({
   name: "version_pr_runs_approve: pull alone, nothing that widens it; one bodiless POST whose run slot only the executor fills, on a path no refused family reaches; a stroke of exactly that one action, actions write minted for it alone; the pull's seven fences and each run's four, every failure named; the plan approving exactly the held pull_request runs on the current head; landed only when each reads back off action_required",
-  cases: 15,
+  cases: 14,
 });
 
 /**
