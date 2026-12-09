@@ -84,6 +84,14 @@ import { loaded } from './loadState';
 
 afterEach(cleanup);
 
+// `tool-binding` reads its package's action and flow lists itself
+// (objectstack#40519). One double for the whole file, never torn down, so no
+// read can reach a real socket; it serves both lists empty.
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+);
+
 /** The HTML elements a `<label for>` can actually address. */
 const LABELABLE = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'METER', 'OUTPUT', 'PROGRESS']);
 
