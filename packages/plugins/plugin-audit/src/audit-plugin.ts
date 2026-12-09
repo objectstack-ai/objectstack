@@ -1070,9 +1070,10 @@ export class AuditPlugin implements Plugin {
    * and concluded the guard below had bailed out. It had not: `sys_audit_log`
    * (`lifecycle.class: 'audit'`) and `sys_activity` (`lifecycle.class:
    * 'telemetry'`) are routed by ADR-0057 §3.6 to the dedicated `telemetry`
-   * datasource whenever one is registered — which `os dev` provisions by
-   * default as a SIBLING FILE (`dev.db` → `dev.telemetry.db`). Their tables
-   * were created, in that other store. `sys_comment` carries no lifecycle
+   * datasource whenever one is registered — which `os dev` then provisioned
+   * by default as a SIBLING FILE (`dev.db` → `dev.telemetry.db`; since #40440
+   * only `OS_TELEMETRY_DB=<path>` registers one). Their tables were created,
+   * in that other store. `sys_comment` carries no lifecycle
    * class, stays on the primary, and was the one the reporter found. So the
    * provisioning loop reports the resolved datasource per object, and calls out
    * the split explicitly when it is in effect: a table that is "missing" from
