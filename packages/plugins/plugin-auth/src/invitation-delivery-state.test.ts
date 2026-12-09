@@ -28,7 +28,11 @@ import { AuthManager } from './auth-manager.js';
 import { AuthPlugin } from './auth-plugin.js';
 import { authIdentityObjects } from './manifest.js';
 import { memoizeScrypt } from './__tests__/scrypt-memo.testkit';
-import { registerInvitationDeliveryStateMirror } from './invitation-delivery-outcome.js';
+import {
+  projectRefusedInvitationSend,
+  registerInvitationDeliveryStateMirror,
+  snapshotInvitationMails,
+} from './invitation-delivery-outcome.js';
 // Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
 import '@objectstack/core/egress';
 
@@ -313,6 +317,58 @@ describe('a send refused before any mail row still shows on the invitation', () 
     d.transport.next = 'sent';
     await d.resend('refused.resend@acme.example');
     expect(await d.invitation(invitationId)).toMatchObject({ delivery_status: 'sent', delivery_error: null });
+  });
+});
+
+describe('projectRefusedInvitationSend: a row of this send or a newer one always wins', () => {
+  /** An engine whose mail log answers `mails`, recording every update. */
+  const stub = (mails: string[], opts: { failUpdate?: boolean; failFind?: boolean } = {}) => {
+    const updates: Array<Record<string, unknown>> = [];
+    const engine = {
+      async find() {
+        if (opts.failFind) throw new Error('driver down');
+        return mails.map((id) => ({ id }));
+      },
+      async findOne() { return { id: 'inv_1' }; },
+      async update(_object: string, data: Record<string, unknown>) {
+        if (opts.failUpdate) throw new Error('driver down');
+        updates.push(data);
+        return data;
+      },
+    };
+    return { engine, updates };
+  };
+
+  it('a mail row the snapshot did not hold (this send\'s, or a newer resend\'s) is never written over', async () => {
+    const { engine, updates } = stub(['mail_old', 'mail_new']);
+    await projectRefusedInvitationSend(engine, { invitationId: 'inv_1', mailsBefore: new Set(['mail_old']), error: new Error(NO_TEMPLATE) });
+    expect(updates).toEqual([]);
+  });
+
+  it('no new row: Failed, with the refusal\'s message as the reason', async () => {
+    const { engine, updates } = stub(['mail_old']);
+    await projectRefusedInvitationSend(engine, { invitationId: 'inv_1', mailsBefore: new Set(['mail_old']), error: new Error(NO_TEMPLATE) });
+    expect(updates).toEqual([{ id: 'inv_1', delivery_status: 'failed', delivery_error: NO_TEMPLATE }]);
+  });
+
+  it('no snapshot (its read failed): judged on whether the invitation has any mail at all', async () => {
+    const withMail = stub(['mail_1']);
+    await projectRefusedInvitationSend(withMail.engine, { invitationId: 'inv_1', mailsBefore: undefined, error: new Error(NO_TEMPLATE) });
+    expect(withMail.updates).toEqual([]);
+    const none = stub([]);
+    await projectRefusedInvitationSend(none.engine, { invitationId: 'inv_1', mailsBefore: undefined, error: new Error(NO_TEMPLATE) });
+    expect(none.updates).toHaveLength(1);
+    expect(await snapshotInvitationMails(stub([], { failFind: true }).engine, 'inv_1')).toBeUndefined();
+  });
+
+  it('a write that does not land never throws, and is logged at error naming the consequence', async () => {
+    const { engine } = stub([], { failUpdate: true });
+    const logger = { error: vi.fn() };
+    await expect(
+      projectRefusedInvitationSend(engine, { invitationId: 'inv_1', mailsBefore: new Set(), error: new Error(MISSING_VARIABLES), logger }),
+    ).resolves.toBeUndefined();
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(String(logger.error.mock.calls[0][0])).toContain('NOT recorded on the invitation');
   });
 });
 

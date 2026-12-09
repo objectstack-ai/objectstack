@@ -169,6 +169,14 @@ export const MANAGED_EXTENSION_FIELDS: Readonly<Record<string, ReadonlySet<strin
     // escalation path around that gate.
     'business_unit_id',
     'positions',
+    // What became of the invitation mail: the projection
+    // `invitation-delivery-outcome.ts` writes from the mail's `sys_email` row,
+    // or from a send refused before any row. better-auth neither reads nor
+    // writes either; declared so D7 proves its invitation schema owns neither
+    // name at the pinned version. NOT generically editable: the server writes
+    // them under the system context, and a user-context write is refused.
+    'delivery_status',
+    'delivery_error',
   ]),
 };
 
