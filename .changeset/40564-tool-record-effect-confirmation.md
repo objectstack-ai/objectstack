@@ -8,7 +8,7 @@ feat(spec,runtime)!: a tool record declares `effect` and its own `requiresConfir
 Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 
-<!-- adr-0087: registered tool-record-binding-required -->
+<!-- adr-0087: not-required (already-registered tool-record-binding-required) the entry this change extends names effect on a flow binding in its surface, replacement and acceptance text -->
 
 `ToolSchema` gains the two policy keys of ADR-0109's amendment ("Policy fields, and the day each is enforced"), each with the code that enforces it in the tool-record door (`dispatchToolRecord`, `@objectstack/runtime`). Both directions are in this change: the two keys widen what a tool record can say, and `effect` is required on a record whose binding is of type `flow`, which narrows what parses.
 
