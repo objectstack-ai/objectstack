@@ -84,7 +84,9 @@ interface MovedBases {
 async function boot(opts: { hosted: boolean; moved?: MovedBases }): Promise<Door> {
     const api = opts.moved ? `${opts.moved.rest}/v1` : API;
     const authBase = opts.moved ? opts.moved.auth : `${API}/auth`;
+    // CORS on, admitting the test origin (the two doors spell the list differently).
     const cors = { origins: [ORIGIN] };
+    const hostedCors = { origin: [ORIGIN] };
     const kernel: any = new ObjectKernel({ logger: { level: 'silent' } } as any);
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(new DefaultDatasourcePlugin({ driver: 'sqlite-wasm', config: { filename: ':memory:' } }));
@@ -114,7 +116,7 @@ async function boot(opts: { hosted: boolean; moved?: MovedBases }): Promise<Door
 
     let send: Door['send'];
     if (opts.hosted) {
-        const app = createHonoApp({ kernel, prefix: API, cors });
+        const app = createHonoApp({ kernel, prefix: API, cors: hostedCors });
         send = async (path, init) => app.request(`${ORIGIN}${path}`, init);
     } else {
         const server = kernel.getService('http.server') as IHttpServer;
@@ -191,6 +193,8 @@ for (const shape of [{ hosted: false, label: 'self-hosted (HonoServerPlugin)' },
                 headers: { origin: ORIGIN, cookie: door.cookie, 'accept-encoding': 'gzip' },
             });
             expect(res.status, await res.clone().text()).toBe(200);
+            // CORS admitted the origin, so its `Vary: Origin` is on the answer to merge with.
+            expect(res.headers.get('access-control-allow-origin')).toBe(ORIGIN);
             expectPrivateToCaller(res, 'cookie GET by id', !shape.hosted);
         });
 
