@@ -17,7 +17,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { HttpApp } from '../../src/runner/app.js';
-import { iteratedManifest } from '../../src/runner/orchestrate.js';
+import { iteratedManifest } from '../../src/runner/iterated-manifest.js';
 
 const GUIDE = { name: 'demoorder_guide', label: 'Order guide', content: '# How an order is placed\n\nPick a customer, then add lines.' };
 const OBJECT = { name: 'demoorder_order', label: 'Order', fields: {} };

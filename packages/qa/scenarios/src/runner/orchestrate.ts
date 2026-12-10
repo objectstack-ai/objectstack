@@ -104,6 +104,7 @@ import {
 import type { AppHarness, HttpAnswer, PersonaAccount } from './app.js';
 import { MissingRecordingError, ReplayNotFaithfulError, servedAsRequested, type AgentDriver, type AskTask, type StepRef } from './driver.js';
 import { DOOR_COLLECTIONS, DOOR_TOKEN_SCOPE } from './door.js';
+import { iteratedManifest } from './iterated-manifest.js';
 import { citationLabels, namespaceOfArtifact, namespacedScenario, permissionSetName, templateHostName } from './namespace.js';
 import { agentSetOf, clockDates, countWrites, fingerprint, handedOff, metNoConfirmationService, observedAnswer, observeOperation, observeProbe, probeCall, relationObjects, touchedRowId, writeCallsOn, type CardOperation, type Row } from './observe.js';
 import type { CommandResult } from './project.js';
@@ -810,28 +811,6 @@ export function withoutItems(artifact: Record<string, unknown[]>, baseline: Reco
       return [key, items.filter((item) => !there.has(nameOf(item)))];
     }),
   );
-}
-
-/**
- * Template mode's iterated app as a manifest the install door takes: the
- * manifest the run's own install sent, with every collection the app serves
- * (`served`, the environment's items less what it served before the install)
- * replaced by the items served now, so a fresh host installed with it holds
- * the agent's iterate, made live through the app's doors, which a host booted
- * again from the project would not. A collection served empty is left out, as
- * {@link installableManifest} leaves one out. Each item comes off its read
- * decorations first (`stripReadDecorations`, `@objectstack/spec/kernel`): a
- * served body is no valid input to the schema that produced it until they are
- * removed, and the unmanaged install door refuses a flow that carries one
- * (`unrecognized_keys: _diagnostics`, measured on a blank 18.6.0 host).
- */
-export function iteratedManifest(installed: Record<string, unknown>, served: Record<string, unknown[]>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...installed };
-  for (const [key, items] of Object.entries(served)) {
-    if (items.length) out[key] = items.map(stripReadDecorations);
-    else delete out[key];
-  }
-  return out;
 }
 
 /** Seed objects in lookup order: a row's lookup target is inserted before it, wherever a reference cycle allows ({@link seedPlan}). */
