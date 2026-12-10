@@ -68,11 +68,8 @@ import { renderOperationMessage, type ValidationMessageTranslator } from '@objec
 import {
   omitInternalFieldsFromWriteResponse,
   resolveReadableParentIds,
-  resolveUserAuthzGrants,
-  vetOrganizationClaim,
   withoutOperationPrivateKeys,
 } from '@objectstack/core';
-import type { TenancyPosture } from '@objectstack/spec/security';
 // The ONE equivalence between a slot address and the caller's identity — read
 // by the acting path, the "My Pending" filter, the participant gate, the
 // decision methods' slot test and `can_act` alike (`approver-address.ts`).
@@ -87,7 +84,7 @@ import {
   slateNamesAPerson,
   type ActingCaller,
 } from './approver-address.js';
-import { labelOrMachineName, requestDisplayLabels, slateLabelOf } from './display-labels.js';
+import { labelOrMachineName } from './display-labels.js';
 import { flowHostsChildRuns, flowRoute, type RouteFlowGraph } from './approval-route.js';
 import {
   ADMIN_RESCUE_NOTE_SNAPSHOT_KEY,
@@ -124,14 +121,12 @@ import {
   flowNameOfProcess,
   localizeRequestLabels,
   negotiatedReaderLocale,
-  readerLabelsFor,
   type ReaderLabelI18n,
   type ReaderLabels,
 } from './reader-locale-labels.js';
 import type { SlotLabelSource } from './display-label-backfill.js';
 import { recordsHeldByLockingApproval } from './lifecycle-hooks.js';
 import {
-  redactSnapshot,
   resolveReadableSnapshotFields,
   type FieldVisibilitySource,
 } from './payload-redaction.js';
@@ -241,6 +236,7 @@ import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
+import { ApprovalDisplay } from './approval-service/approval-display.js';
 import {
   type ApprovalJudgement,
   type ApprovalRunRead,
@@ -470,8 +466,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private readonly schemaReadVerdicts = new WeakMap<object, Promise<boolean>>();
   /** [#24863] Lazily-resolved `i18n` service for the reader-locale display labels. */
   private i18nServiceSource?: () => ReaderLabelI18n | undefined;
-  /** [#35418] A position's declared label, for a note that names an unheld position. */
-  private positionLabelSource?: (positionName: string) => Promise<string | undefined>;
   /** [ADR-0142 D6] Lazily-resolved `ownership-queue` service a `queue` approver expands through. */
   private ownershipQueues?: () => ApproverQueueSource | undefined;
   /** [ADR-0157 D5] Lazily-resolved working-calendar service a `working_time` escalation counts through. */
@@ -523,6 +517,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * service's own automation slot.
    */
   private readonly runs: ApprovalRuns;
+  /**
+   * How a request is shown to a reader, the leaves (the fields served and the
+   * snapshot redacted to them, a record's title, the names behind ids and
+   * slots, an action row, the labels): the one `ApprovalDisplay` every reader
+   * asks. One instance per service, over the service's own field-visibility
+   * and tenancy-posture slots.
+   */
+  private readonly display: ApprovalDisplay;
 
   constructor(opts: ApprovalServiceOptions) {
     this.engine = opts.engine;
@@ -565,6 +567,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       logger: opts.logger,
       journalStrandedContinuation: (requestId, signal) => this.journalStrandedContinuation(requestId, signal),
     });
+    // The host's one system context is handed over for the display's system
+    // reads, never declared twice; the field-visibility and tenancy-posture
+    // slots are asked on every read, so a source attached after construction
+    // (`attachFieldVisibility`, `attachTenancyPosture`) is the one it reads.
+    this.display = new ApprovalDisplay({
+      engine: opts.engine,
+      logger: opts.logger,
+      systemContext: SYSTEM_CTX,
+      fieldVisibility: () => this.fieldVisibility,
+      tenancyPosture: () => this.tenancyPosture?.(),
+      i18nServiceSource: opts.i18nServiceSource,
+      positionLabelSource: opts.positionLabelSource,
+    });
     this.recordOrgResolver = createRecordOrganizationResolver(opts.engine);
     this.pendingApproverReads = new PendingApproverReadGrantSource({
       engine: opts.engine,
@@ -582,7 +597,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     this.fieldVisibility = opts.fieldVisibility;
     this.messageTranslator = opts.messageTranslator;
     this.i18nServiceSource = opts.i18nServiceSource;
-    this.positionLabelSource = opts.positionLabelSource;
     this.ownershipQueues = opts.ownershipQueues;
     this.workCalendar = opts.workCalendar;
     this.recordReaderVisibleObjects = new Set(
@@ -613,7 +627,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // by id: the request it belongs to is the anchor, as `authorizeFileRead`
     // reads it — `findChildRequestId`, shared with that method.
     SLOT_LABELS.set(this, {
-      slotLabels: (slots) => this.slotLabels(slots),
+      slotLabels: (slots) => this.display.slotLabels(slots),
     });
     REQUEST_VISIBILITY.set(this, {
       visibleRequestIdsFor: async (context, target) => {
@@ -689,76 +703,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   attachObjectReadAdmission(source: ObjectReadAdmissionSource | undefined): void {
     this.objectReadAdmission = source;
-  }
-
-  /**
-   * [#10749 / #23594] The subject fields the READING caller may be served, per
-   * subject object of `rows` — {@link ApprovalService.servedFields} for the
-   * rows' subject objects.
-   *
-   * It is the ONE answer both serve-time narrowings of a row read: the payload
-   * snapshot ({@link ApprovalService.redactPayloads}) and the subject's title
-   * ({@link ApprovalService.resolveSubjectDisplays}). One ask per object covers
-   * a whole page of same-object requests, and the two can never disagree about
-   * what a reader may see. `undefined` for an object is that seam's deliberate
-   * pass-through, and it passes the title through exactly as it passes the
-   * snapshot.
-   */
-  private servedSubjectFields(
-    rows: readonly ApprovalRequestRow[],
-    context: ExecutionContext,
-  ): Promise<Map<string, string[] | undefined>> {
-    return this.servedFields(rows.map((r) => String((r as any).object_name ?? '')), context);
-  }
-
-  /**
-   * [#10749 / #23594 / #23618] The fields the READING caller may be served on
-   * each of `objects`: {@link resolveReadableSnapshotFields}' answer (readable,
-   * and not masked for this caller), asked as the caller — the one place a row
-   * read asks it.
-   *
-   * `served` holds the answers this read has already asked; an object in it is
-   * not asked again. So one read asks once per object, whether that object is a
-   * request's subject or the target of a lookup in a snapshot
-   * ({@link ApprovalService.enrichRows}), and a target that is also a subject
-   * object is narrowed by the same answer as the subject.
-   */
-  private async servedFields(
-    objects: Iterable<string>,
-    context: ExecutionContext,
-    served: Map<string, string[] | undefined> = new Map(),
-  ): Promise<Map<string, string[] | undefined>> {
-    for (const object of objects) {
-      if (served.has(object)) continue;
-      served.set(object, await resolveReadableSnapshotFields(
-        this.fieldVisibility, object, context, this.logger,
-      ));
-    }
-    return served;
-  }
-
-  /**
-   * [#10749] Redact each row's payload snapshot down to the fields the READING
-   * caller may see on that row's subject object — `served`, from
-   * {@link ApprovalService.servedSubjectFields}.
-   *
-   * Runs BEFORE {@link ApprovalService.enrichRows}, and that ordering is
-   * load-bearing rather than incidental: `enrichRows` derives `payload_display`
-   * (lookup foreign keys inside the snapshot resolved to referenced record
-   * titles) and `payload_labels` (a label per snapshot key) by WALKING THE
-   * SNAPSHOT'S OWN KEYS. Redact first and both derived maps are clean for free;
-   * redact after and a restricted field's name, its authored label and the
-   * title of the record it points at all still ship — the value would be gone
-   * and the disclosure would not. The snapshot is also where the title falls
-   * back to for a deleted subject, so that fallback is narrowed here too.
-   */
-  private redactPayloads(rows: ApprovalRequestRow[], served: ReadonlyMap<string, string[] | undefined>): void {
-    for (const r of rows as any[]) {
-      if (r?.payload == null) continue;
-      const readable = served.get(String(r.object_name ?? ''));
-      if (readable === undefined) continue;
-      r.payload = redactSnapshot(r.payload, readable).payload;
-    }
   }
 
   /** Attach (or replace) the automation surface used to resume flow runs. */
@@ -855,7 +799,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const name = names.get(recipient) ?? about.recordId;
         byName.set(name, [...(byName.get(name) ?? []), recipient]);
       }
-      const label = this.objectLabelOf(about.object);
+      const label = this.display.objectLabelOf(about.object);
       for (const [name, recipients] of byName) {
         parts.push({ audience: recipients, ...approvalNotice(text(subjectParams(about.object, label, name))) });
       }
@@ -2236,7 +2180,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       // A put-back the reconciler tries again leaves its line once.
       if (!(await this.hasTimelineLine(String(latest.id), abandonedNoteText(why, left)))) {
-        await this.engine.insert('sys_approval_action', await this.actionRow(latest, {
+        await this.engine.insert('sys_approval_action', await this.display.actionRow(latest, {
           id: uid('aact'), request_id: latest.id, organization_id: org,
           step_name: step, step_index: 0, action: 'comment',
           actor_id: null,
@@ -2727,7 +2671,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       completed_at: now, updated_at: now,
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(row.id, [], requestOrg ?? null, now);
-    await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
       id: uid('aact'), request_id: row.id, organization_id: requestOrg ?? null,
       step_name: row.current_step ?? null, step_index: 0, action: 'comment',
       actor_id: null,
@@ -2778,7 +2722,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // The reconciler tries a refused write again on each pass: the line is
       // left once for one refusal.
       if (!(await this.hasTimelineLine(requestId, refusedMirrorNoteText(status, reason)))) {
-        await this.engine.insert('sys_approval_action', await this.actionRow(request, {
+        await this.engine.insert('sys_approval_action', await this.display.actionRow(request, {
           id: uid('aact'), request_id: requestId, organization_id: requestOrg ?? null,
           step_name: about.step ?? request?.current_step ?? null, step_index: 0, action: 'comment',
           actor_id: null,
@@ -3670,7 +3614,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       current_step_label: labelOrMachineName(input.nodeLabel, input.nodeId) ?? null,
       current_step_index: 0,
       pending_approvers: approvers.join(','),
-      pending_approver_labels: await this.slateLabels(approvers),
+      pending_approver_labels: await this.display.slateLabels(approvers),
       payload_json: input.record != null ? JSON.stringify(this.snapshotRecord(input.object, input.record)) : null,
       flow_run_id: input.runId,
       flow_node_id: input.nodeId,
@@ -3691,7 +3635,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0162 Execution item 8] A new request of the approval ends the
     // passage its earlier decisions began: their marks are cleared.
     await this.clearEarlierMarks(row);
-    await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
       id: uid('aact'), request_id: id, organization_id: requestOrg,
       step_name: input.nodeId, step_index: 0, action: 'submit',
       actor_id: submitterId, comment: null, created_at: now,
@@ -3705,7 +3649,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // one the snapshot's note names, which is how `listActions` finds the row
     // to render in the reader's language.
     if (adminRescueNote) {
-      await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: adminRescueNote.action_id, request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'comment',
         actor_id: null,
@@ -3716,7 +3660,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#25573] Its sibling note, the same shape: no person took the submitter
     // off the slate, the node's `excludeSubmitter` did.
     if (exclusionNote) {
-      await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: exclusionNote.action_id, request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'comment',
         actor_id: null,
@@ -3726,7 +3670,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     // And the remedy, when no one can decide it: the same shape again.
     if (noApproverNote) {
-      await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: noApproverNote.action_id, request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'comment',
         actor_id: null,
@@ -3780,12 +3724,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // trail of identities, served as written by the timeline and the action
     // lists. Display names belong in read-time `*_name` companions (the
     // `reassign` hand-off's shape), not frozen into an audit row.
-    const oooNames = await this.resolveUserNames(substitutions.flatMap((sub) => [sub.from, sub.to]));
+    const oooNames = await this.display.resolveUserNames(substitutions.flatMap((sub) => [sub.from, sub.to]));
     const oooPerson = (userId: string): string => oooNames.get(userId) || userId;
     // [#26181] The record each body names is the recipient's to read (`notify()`).
     const subjectRecord = { object: input.object, recordId: input.recordId };
     for (const sub of substitutions) {
-      await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: uid('aact'), request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'ooo_substitute',
         actor_id: null,
@@ -3896,7 +3840,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // key the notice carries), else its declared label, else its name. The
     // declared half is read here, once, through the timeline's resolver.
     if (noApproverNote && submitterId) {
-      const declared = await this.notePositionLabels(noApproverPositions(noApproverNote), undefined);
+      const declared = await this.display.notePositionLabels(noApproverPositions(noApproverNote), undefined);
       const { id: body, params } = noApproverNotice(noApproverNote, (name) => declared.get(name));
       await this.notify({
         topic: 'approval.comment',
@@ -4160,9 +4104,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       refusal: SubmitterApprovalRefusal,
       message: (remedy: string | undefined) => string,
     ): Promise<never> => {
-      const reader = this.readerLabels(context);
+      const reader = this.display.readerLabels(context);
       const labels = noOneElse
-        ? await this.notePositionLabels(slatePositions(pendingApprovers), reader)
+        ? await this.display.notePositionLabels(slatePositions(pendingApprovers), reader)
         : undefined;
       const labelOf = (name: string): string | undefined => labels?.get(name);
       const remedy = noOneElse ? noApproverNoteText({ who: noApproverWho(pendingApprovers, labelOf) }) : undefined;
@@ -4298,7 +4242,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }, context);
 
     // Audit the decision first so the quorum/per_group tally below sees it.
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: org,
       step_name: nodeId, step_index: 0, action: input.decision,
       // Two facts (#21411): the PERSON who decided, and the slot the decision
@@ -4363,7 +4307,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const stillPending = original.filter(a => !approved.has(a));
         await this.engine.update('sys_approval_request', {
           id: requestId, pending_approvers: stillPending.join(','), updated_at: now,
-          pending_approver_labels: await this.slateLabels(stillPending),
+          pending_approver_labels: await this.display.slateLabels(stillPending),
           // #3447 P2: a mid-tally approval may carry outputs too (unanimous /
           // per_group co-sign, each approver contributing their declared keys)
           // — accumulate them on the snapshot so the FINALIZING decision hands
@@ -4819,7 +4763,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const runId: string | null = raw.flow_run_id ?? null;
     const now = this.clock.now().toISOString();
 
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: org,
       step_name: nodeId, step_index: 0, action: 'recall',
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
@@ -5090,7 +5034,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // `actor_id` is null on purpose and is the point of the `cancel` kind:
         // no person did this. Attributing it to a submitter (`recall`) or an
         // approver (`reject`) would file a decision nobody made.
-        await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+        await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
           id: uid('aact'), request_id: requestId, organization_id: org,
           step_name: nodeId, step_index: 0, action: 'cancel',
           actor_id: null,
@@ -5225,7 +5169,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Audit the revise intent first (audit-first, like decideNode) — on the
     // auto-reject path the trail then reads `revise → reject`, preserving
     // what the approver actually asked for.
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: org,
       step_name: nodeId, step_index: 0, action: 'revise',
       actor_id: recordedActor(context), acted_as: slot ?? null,
@@ -5234,7 +5178,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     if (priorSendBacks >= maxRevisions) {
       // Revision budget exhausted — auto-reject (ADR-0044 loop guard).
-      await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
         id: uid('aact'), request_id: requestId, organization_id: org,
         step_name: nodeId, step_index: 0, action: 'reject',
         actor_id: recordedActor(context), acted_as: slot ?? null,
@@ -5409,7 +5353,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // never open (#4420).
     await this.runs.assertRunResumable(runId, requestId);
 
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: org,
       step_name: nodeId, step_index: 0, action: 'resubmit',
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
@@ -5545,7 +5489,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const now = this.clock.now().toISOString();
     // Audit first, then mutate — mirrors decideNode(), so a failed audit
     // write can never leave a moved slot without a trail.
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'reassign',
       // The hand-off parties are STRUCTURED fields (#4365) — the old default
@@ -5577,7 +5521,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     } catch { /* snapshot left untouched on parse failure */ }
     await this.engine.update('sys_approval_request', {
       id: requestId, pending_approvers: next.join(','), updated_at: now, ...configPatch,
-      pending_approver_labels: await this.slateLabels(next),
+      pending_approver_labels: await this.display.slateLabels(next),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, next, raw.organization_id ?? null, now, platformAdminSlotOpened(raw.node_config_json));
 
@@ -5687,11 +5631,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // administrator's half in their language as the error's `userMessage`:
     // the submitter by display name, never an id, a position by its label.
     const refuse = async (refusal: ReassignSubmitterRefusal, message: string): Promise<never> => {
-      const reader = this.readerLabels(context);
+      const reader = this.display.readerLabels(context);
       const positionLabel = position !== undefined
-        ? (await this.notePositionLabels([position], reader)).get(position) ?? position
+        ? (await this.display.notePositionLabels([position], reader)).get(position) ?? position
         : undefined;
-      const submitterName = (await this.resolveUserNames([String(raw.submitter_id)])).get(String(raw.submitter_id));
+      const submitterName = (await this.display.resolveUserNames([String(raw.submitter_id)])).get(String(raw.submitter_id));
       const err = new Error(message) as Error & { userMessage?: string };
       err.userMessage = reassignSubmitterRefusalUserMessage(refusal, { position: positionLabel }, submitterName, reader?.sentence);
       throw err;
@@ -5765,14 +5709,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // reminder tested above. The `message` is unchanged byte for byte.
       const err = new Error('THROTTLED: a reminder was already sent recently') as Error & { userMessage?: string };
       err.userMessage = remindThrottledUserMessage(
-        Date.parse(last.created_at) + REMIND_COOLDOWN_MS - now.getTime(), this.readerLabels(context)?.sentence,
+        Date.parse(last.created_at) + REMIND_COOLDOWN_MS - now.getTime(), this.display.readerLabels(context)?.sentence,
       );
       throw err;
     }
 
     const pending = pendingSlateOf(raw);
     const nowIso = now.toISOString();
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'remind',
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: nowIso,
@@ -6096,7 +6040,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
 
     const now = this.clock.now().toISOString();
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'request_info',
       actor_id: recordedActor(context), acted_as: slot ?? null,
@@ -6141,7 +6085,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.assertAttachmentsUploadedByCaller(input.attachments, raw.organization_id ?? null, context);
 
     const now = this.clock.now().toISOString();
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'comment',
       actor_id: recordedActor(context), acted_as: slot ?? null,
@@ -7334,7 +7278,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
     const now = this.clock.now().toISOString();
 
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: raw.id, organization_id: org,
       step_name: nodeId, step_index: 0, action: 'recall',
       // ADR-0118 D1: no person did this, so `actor_id` is null — never a
@@ -7441,7 +7385,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const org = latest.organization_id ?? null;
     const now = this.clock.now().toISOString();
-    await this.engine.insert('sys_approval_action', await this.actionRow(latest, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(latest, {
       id: uid('aact'), request_id: latest.id, organization_id: org,
       // The request's own node, as the sweep's row: `actionRow` labels the step from the request.
       step_name: latest.flow_node_id ?? latest.current_step ?? null, step_index: 0, action: 'recall',
@@ -7543,7 +7487,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // action is in the comment. The notifications below forward no actor for
     // the same reason, and the auto-decision runs under SYSTEM_CTX, which
     // vouches for nobody, so it records nobody either.
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: raw.id, organization_id: raw.organization_id ?? null,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'escalate',
       actor_id: null,
@@ -7561,7 +7505,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (taken === 'reassign') {
       await this.engine.update('sys_approval_request', {
         id: raw.id, pending_approvers: escalatees.join(','), updated_at: now,
-        pending_approver_labels: await this.slateLabels(escalatees),
+        pending_approver_labels: await this.display.slateLabels(escalatees),
       }, { context: SYSTEM_CTX });
       await this.syncApproverIndex(raw.id, escalatees, raw.organization_id ?? null, now, platformAdminSlotOpened(raw.node_config_json));
       await this.notify({
@@ -7645,179 +7589,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   // ── Display enrichment ───────────────────────────────────────
-
-  /**
-   * Resolve the schema-declared display field for an object, when the engine
-   * exposes schema metadata (`getSchema`). Falls back to common title-ish
-   * field names so plain `ApprovalEngine` fakes still enrich sensibly.
-   */
-  private resolveDisplayField(object: string): string | undefined {
-    try {
-      const schema: any = (this.engine as any).getSchema?.(object);
-      const fields = schema?.fields ?? {};
-      // [ADR-0079] `nameField` is the canonical primary-title pointer;
-      // `displayNameField` is the deprecated alias (still honored).
-      const declared = schema?.nameField ?? schema?.displayNameField;
-      if (declared && declared !== 'id' && fields[declared]) return declared;
-      for (const cand of ['name', 'title', 'subject', 'label']) {
-        if (fields[cand]) return cand;
-      }
-    } catch { /* schema unavailable — heuristics below still apply */ }
-    return undefined;
-  }
-
-  /**
-   * The fields {@link pickTitle} names a record by, in order: the declared
-   * display field, then the common title-ish names. The one list, read also by
-   * the free-text search's title arm ({@link recordsTitledWith}).
-   */
-  private static titleCandidates(displayField?: string): string[] {
-    return displayField
-      ? [displayField, 'name', 'title', 'subject', 'label']
-      : ['name', 'title', 'subject', 'label'];
-  }
-
-  private static pickTitle(rec: any, displayField?: string): string | undefined {
-    for (const f of ApprovalService.titleCandidates(displayField)) {
-      const v = rec?.[f];
-      if (v != null && String(v).trim() && f !== 'id') return String(v);
-    }
-    return undefined;
-  }
-
-  /**
-   * Batch-resolve `sys_user` display names for identifiers that may be user
-   * ids or emails. Best-effort — failures leave entries unresolved.
-   *
-   * [#23889] ⚠️ STORED COPIES: this answer is also written into rows, not only
-   * served per read — `sys_approval_request.pending_approver_labels` and
-   * `sys_approval_action.acted_as_label` (via {@link slotLabels}). A later
-   * narrowing of these names by the reader's `sys_user` field-level security,
-   * here or in `enrichRows` / `listActions`, does not reach those stored values:
-   * they must be narrowed (or rewritten) too.
-   */
-  private async resolveUserNames(identifiers: Array<string | null | undefined>): Promise<Map<string, string>> {
-    return (await this.readUserNames(identifiers)).names;
-  }
-
-  /**
-   * {@link resolveUserNames}, saying whether a `sys_user` read FAILED — which a
-   * per-read enrichment can ignore, and a STORED label cannot: an unresolved
-   * name after a failed read is not "this address names no account".
-   */
-  private async readUserNames(
-    identifiers: Array<string | null | undefined>,
-  ): Promise<{ names: Map<string, string>; failed: boolean }> {
-    const names = new Map<string, string>();
-    let failed = false;
-    const targets = Array.from(new Set(identifiers.filter(Boolean))) as string[];
-    if (!targets.length) return { names, failed };
-    try {
-      const users = await this.engine.find('sys_user', {
-        where: { id: { $in: targets } }, fields: ['id', 'name', 'email'],
-        limit: targets.length, context: SYSTEM_CTX,
-      });
-      for (const u of (users ?? []) as any[]) {
-        if (u?.id && (u.name || u.email)) names.set(String(u.id), String(u.name ?? u.email));
-      }
-    } catch { failed = true; }
-    const unresolvedEmails = targets.filter(t => !names.has(t) && t.includes('@'));
-    if (unresolvedEmails.length) {
-      try {
-        const users = await this.engine.find('sys_user', {
-          where: { email: { $in: unresolvedEmails } }, fields: ['email', 'name'],
-          limit: unresolvedEmails.length, context: SYSTEM_CTX,
-        });
-        for (const u of (users ?? []) as any[]) {
-          if (u?.email && u.name) names.set(String(u.email), String(u.name));
-        }
-      } catch { failed = true; }
-    }
-    return { names, failed };
-  }
-
-  /**
-   * [#23889] The display label of each slot address, in order: the account
-   * name {@link resolveUserNames} gives a slot that names a person (a user id,
-   * or an email an account carries), else the address as stored — a
-   * `position:` / `team:` literal, or an address no account answers to. When
-   * the `sys_user` read FAILED, a person slot's label is null (said once at
-   * `warn`), never its address: an address is the label of a slot that names
-   * no account, and a failed read has not shown that.
-   *
-   * The same resolver, under the same system read, that the approvals door
-   * names `pending_approver_names` and the timeline's hand-off parties with,
-   * and the same person/literal split (`type:value` literals are not looked
-   * up). So a label written from here tells a reader of the row nothing the
-   * approvals door does not already serve that reader for the same request;
-   * the generic data door serves the row to the same readers
-   * (`request-read-gate.ts`).
-   */
-  private async slotLabels(slots: readonly string[]): Promise<Array<string | null>> {
-    const persons = slots.filter((slot) => !!slot && !slot.includes(':'));
-    const { names, failed } = await this.readUserNames(persons);
-    if (failed) {
-      // A failed read is not an answer: a person slot gets no label (null) rather
-      // than its raw address frozen into a stored row, and the boot backfill
-      // (`display-label-backfill.ts`) fills it on the next boot.
-      this.logger?.warn?.(
-        '[approvals] the sys_user names for an approval display label could not be read — the label is left '
-        + 'empty and is filled by the display-label backfill on the next boot',
-        { slots: persons.length },
-      );
-    }
-    return slots.map((slot) => {
-      const name = names.get(slot);
-      if (name) return name;
-      // The platform administrators' slot names no person, so it reads by what it is.
-      if (isPlatformAdminAddress(slot)) return enMessages.approvalPlatformAdminSlotLabel;
-      const isPerson = !!slot && !slot.includes(':');
-      return failed && isPerson ? null : slot;
-    });
-  }
-
-  /**
-   * [#23889] `sys_approval_request.pending_approver_labels` for a slate: each
-   * slot's {@link slotLabels} label in slate order, joined with ", "; null for
-   * an empty slate, as the slate itself is cleared, and null when any slot's
-   * name could not be read (the boot backfill retries). Written beside
-   * `pending_approvers` on every write that sets it, so the two describe the
-   * same slate.
-   */
-  private async slateLabels(slate: readonly string[]): Promise<string | null> {
-    if (!slate.length) return null;
-    return slateLabelOf(await this.slotLabels(slate));
-  }
-
-  /**
-   * [#23889] One `sys_approval_action` row for `request`: the caller's columns,
-   * plus what an action list shows without a join, copied from the request the
-   * action belongs to. Every writer of the decision log builds its row here:
-   *
-   *  - `step_label` — the request's step label by `requestDisplayLabels`: its
-   *    `current_step_label`, else (a row opened before that column) the same
-   *    chain the approvals door serves;
-   *  - `object_name` + `record_id` — the request's pointer pair;
-   *  - `acted_as_label` — `acted_as` labelled by {@link slotLabels}; null when
-   *    `acted_as` is, or when the slot's name could not be read.
-   *
-   * Every value is a column of the request the row's readers already read
-   * (the decision log is served only where its request is,
-   * `bindRequestChildReadGates`), or a name the approvals door already serves
-   * them for it.
-   */
-  private async actionRow(request: any, action: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const actedAs = typeof action.acted_as === 'string' && action.acted_as ? action.acted_as : null;
-    const stepLabel = request ? requestDisplayLabels(request).current_step_label ?? null : null;
-    return {
-      ...action,
-      step_label: stepLabel,
-      object_name: request?.object_name ?? null,
-      record_id: request?.record_id ?? null,
-      // Null when the slot's name could not be read: the boot backfill retries.
-      acted_as_label: actedAs ? (await this.slotLabels([actedAs]))[0] : null,
-    };
-  }
 
   /**
    * Reference-typed fields (key + TARGET OBJECT) of an object's schema.
@@ -7964,25 +7735,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * Field key → display label for an object's schema. Lets the inbox summary
-   * show a human field name ("考核状态") instead of a title-cased machine key
-   * ("Assessment Status"). For a single-locale project the schema label already
-   * IS the localized string; symmetric with `resolveDisplayField`/lookup
-   * resolution that power `payload_display`.
-   */
-  private resolveFieldLabels(object: string): Record<string, string> {
-    try {
-      const schema: any = (this.engine as any).getSchema?.(object);
-      const fields = schema?.fields ?? {};
-      const out: Record<string, string> = {};
-      for (const [key, f] of Object.entries<any>(fields)) {
-        if (f?.label) out[key] = String(f.label);
-      }
-      return out;
-    } catch { return {}; }
-  }
-
-  /**
    * The subject records' titles and their objects' labels, keyed
    * `"<object> <id>"` and by object name: the LIVE half of how the approvals
    * list names a request's record ({@link ApprovalService.enrichRows} sets
@@ -7993,7 +7745,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * failed read leaves its entries unset.
    *
    * [#23594] Narrowed by the READER, with the answer that narrows the payload
-   * snapshot (`served`, {@link ApprovalService.servedSubjectFields}). The record
+   * snapshot (`served`, `ApprovalDisplay.servedSubjectFields`). The record
    * is read under the system context — the approver routinely has no read on
    * the subject object at all (#7497 ruling C: record access stays with object
    * permissions, sharing and row-level rules) — so the read itself narrows
@@ -8015,7 +7767,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const titles = new Map<string, string>();
     const objectLabels = new Map<string, string>();
     for (const [object, idSet] of byObject) {
-      const label = this.objectLabelOf(object);
+      const label = this.display.objectLabelOf(object);
       if (label) objectLabels.set(object, label);
       try {
         await this.titlesAsServed(object, idSet, served.get(object), titles);
@@ -8028,7 +7780,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * [#23594 / #23618] Title the `ids` of `object` into `into` (keyed
    * `"<object> <id>"`), each picked from the record AS SERVED to the reader:
    * `readable` is the reader's served fields for `object`
-   * ({@link ApprovalService.servedFields}), and `redactSnapshot` keeps exactly
+   * (`ApprovalDisplay.servedFields`), and `redactSnapshot` keeps exactly
    * the fields the payload snapshot keeps, so a display field the reader may
    * not read, or is served masked, gives no title, while a field the reader may
    * be served still names the record. `undefined` is the seam's pass-through.
@@ -8050,45 +7802,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     into: Map<string, string>,
   ): Promise<void> {
     const list = Array.from(ids);
-    const displayField = this.resolveDisplayField(object);
+    const displayField = this.display.resolveDisplayField(object);
     const recs = await this.engine.find(object, {
       where: { id: { $in: list } }, limit: list.length, context: SYSTEM_CTX,
     });
     for (const rec of (recs ?? []) as any[]) {
-      const title = ApprovalService.titleAsServed(rec, displayField, readable);
+      const title = ApprovalDisplay.titleAsServed(rec, displayField, readable);
       if (rec?.id && title) into.set(`${object} ${rec.id}`, title);
     }
-  }
-
-  /**
-   * The title of `rec` as served to a reader whose served fields are
-   * `readable` (`undefined`: the seam's pass-through): picked from the record
-   * after `redactSnapshot` keeps only those fields. Shared by
-   * {@link titlesAsServed} and a notification's per-recipient name
-   * ({@link subjectNamesFor}).
-   */
-  private static titleAsServed(rec: any, displayField: string | undefined, readable: string[] | undefined): string | undefined {
-    const asServed = readable === undefined ? rec : redactSnapshot(rec, readable).payload;
-    return ApprovalService.pickTitle(asServed, displayField);
-  }
-
-  /**
-   * An object's schema label, or `undefined` — the one spelling of "the
-   * object's label" the inbox row ({@link ApprovalService.resolveSubjectDisplays})
-   * and every notification body (`notify()`) share. A schema that cannot be read has no label (the label is optional).
-   */
-  private objectLabelOf(object: string): string | undefined {
-    try {
-      const schema: any = (this.engine as any).getSchema?.(object);
-      return schema?.label ? String(schema.label) : undefined;
-    } catch { return undefined; }
   }
 
   /**
    * [#26181 ruling A′] The name each of `recipients` reads for the record
    * `about` names in a notification body, the `{{record}}` beside the object's
    * label: its display title (ADR-0079 `nameField`,
-   * {@link resolveDisplayField}) as THAT recipient may read it, else the
+   * `ApprovalDisplay.resolveDisplayField`) as THAT recipient may read it, else the
    * record id. Each notification is delivered to one named recipient — the
    * bell row and the e-mail alike — so, unlike the token-bearing action-link
    * pages (`action-link-pages.ts`), it has a reader to narrow for.
@@ -8096,14 +7824,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * The inbox's own rule, asked as the recipient rather than the reading
    * caller ({@link resolveSubjectDisplays}): the record is read under the
    * system context (#7497 ruling C), and the title is picked from it AS SERVED
-   * to the recipient ({@link titleAsServed} over their {@link servedFields}
+   * to the recipient (`ApprovalDisplay.titleAsServed` over their `ApprovalDisplay.servedFields`
    * answer), so a title field the recipient may not read, or is served
    * masked, gives the id. So does a record with no title, one that cannot be
    * read, and a recipient whose envelope cannot be resolved (at `warn`): every
    * failure falls back to the id, never to a title.
    *
    * Cost: one record read per notice, and one envelope resolution
-   * ({@link recipientContext}) plus one field-visibility ask per recipient —
+   * (`ApprovalDisplay.recipientContext`) plus one field-visibility ask per recipient —
    * only when a field-visibility source is composed and the record has a title
    * at all. A notice reaches one recipient at most call sites, and a slate at
    * the others; the envelope is the one the administrators' slate already
@@ -8115,7 +7843,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     organizationId: string | undefined,
   ): Promise<Map<string, string>> {
     const names = new Map<string, string>();
-    const displayField = this.resolveDisplayField(about.object);
+    const displayField = this.display.resolveDisplayField(about.object);
     let record: any;
     try {
       const rows = await this.engine.find(about.object, {
@@ -8128,7 +7856,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       return names;
     }
-    if (!record || !ApprovalService.titleAsServed(record, displayField, undefined)) return names;
+    if (!record || !ApprovalDisplay.titleAsServed(record, displayField, undefined)) return names;
     // No field-visibility source: the seam's pass-through (`servedFields`
     // answers `undefined` for every caller), so every recipient reads the title
     // the inbox serves them, and no envelope needs resolving to say so.
@@ -8136,10 +7864,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const narrows = !!authority && typeof authority.getReadableFields === 'function';
     for (const recipient of recipients) {
       try {
-        const context = narrows ? await this.recipientContext(recipient, organizationId) : undefined;
+        const context = narrows ? await this.display.recipientContext(recipient, organizationId) : undefined;
         if (narrows && !context) continue;
-        const readable = context ? (await this.servedFields([about.object], context)).get(about.object) : undefined;
-        const title = ApprovalService.titleAsServed(record, displayField, readable);
+        const readable = context ? (await this.display.servedFields([about.object], context)).get(about.object) : undefined;
+        const title = ApprovalDisplay.titleAsServed(record, displayField, readable);
         if (title) names.set(recipient, title);
       } catch (err: any) {
         this.logger?.warn?.('[approvals] what a notification recipient may read could not be resolved — the record is named by its id', {
@@ -8148,38 +7876,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
     }
     return names;
-  }
-
-  /**
-   * [#26181] The envelope `recipient` reads with in the request's
-   * organization, built as the `@mention` recipient gate (`plugin-audit`)
-   * builds a mentioned user's: their own grants by the resolver every request
-   * envelope comes from (`resolveUserAuthzGrants`), with the organization kept
-   * only while `vetOrganizationClaim` — the session arm of
-   * `resolveAuthzContext` — backs it, under every posture since ADR-0093 D8.1
-   * was amended (the posture argument is no longer read). An e-mail
-   * address names the account that carries it; one that no account carries
-   * has no envelope (`undefined`).
-   */
-  private async recipientContext(
-    recipient: string,
-    organizationId: string | undefined,
-  ): Promise<ExecutionContext | undefined> {
-    let userId = recipient;
-    if (recipient.includes('@')) {
-      const rows = await this.engine.find('sys_user', {
-        where: { email: recipient }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
-      });
-      const id = Array.isArray(rows) ? (rows[0] as any)?.id : undefined;
-      if (id == null || String(id) === '') return undefined;
-      userId = String(id);
-    }
-    let grants = await resolveUserAuthzGrants(this.engine, userId, organizationId ? { tenantId: organizationId } : {});
-    const tenantId = vetOrganizationClaim(
-      organizationId, grants.accessible_org_ids, this.tenancyPosture?.() as TenancyPosture | undefined,
-    );
-    if (organizationId && !tenantId) grants = await resolveUserAuthzGrants(this.engine, userId, {});
-    return { ...grants, userId, ...(tenantId ? { tenantId } : {}) } as unknown as ExecutionContext;
   }
 
   /**
@@ -8203,7 +7899,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * field the reader may not be served gives that key no display value, so the
    * snapshot's stored id stands — the answer a deleted or exposure-refused
    * target gets. The targets' answers are asked through
-   * {@link servedFields} into `served`, once per object per read, so a target
+   * `ApprovalDisplay.servedFields` into `served`, once per object per read, so a target
    * that is also a subject object reuses the subject's answer.
    * [#23637] And only a target RECORD the reader may read is titled at all:
    * the readable ids come from `resolveReadableParentIds` (`@objectstack/core`),
@@ -8242,7 +7938,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     for (const object of byObject.keys()) {
       const lookups = this.resolveLookupFields(object);
       if (lookups.length) lookupFieldsByObject.set(object, lookups);
-      const labels = this.resolveFieldLabels(object);
+      const labels = this.display.resolveFieldLabels(object);
       if (Object.keys(labels).length) fieldLabelsByObject.set(object, labels);
     }
     const refIds = new Map<string, Set<string>>();
@@ -8273,7 +7969,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       new Map(admitted.map((object) => [object, refIds.get(object)!])),
     );
     const targets = admitted.filter((object) => (readableIds.get(object)?.size ?? 0) > 0);
-    await this.servedFields(targets, context, served);
+    await this.display.servedFields(targets, context, served);
     for (const object of targets) {
       try {
         await this.titlesAsServed(object, readableIds.get(object)!, served.get(object), refTitles);
@@ -8289,14 +7985,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         if (a && !a.includes(':')) userIdentifiers.push(a);
       }
     }
-    const names = await this.resolveUserNames(userIdentifiers);
+    const names = await this.display.resolveUserNames(userIdentifiers);
     // The platform administrators' slot, labelled in the reader's language.
-    const platformSlotLabel = this.readerLabels(context)
+    const platformSlotLabel = this.display.readerLabels(context)
       ?.sentence(approvalMessageKey('approvalPlatformAdminSlotLabel'), {}) ?? enMessages.approvalPlatformAdminSlotLabel;
 
     for (const r of rows as any[]) {
       const title = titles.get(`${r.object_name} ${r.record_id}`)
-        ?? ApprovalService.pickTitle(r.payload, undefined);
+        ?? ApprovalDisplay.pickTitle(r.payload, undefined);
       if (title) r.record_title = title;
       const name = r.submitter_id ? names.get(String(r.submitter_id)) : undefined;
       if (name) r.submitter_name = name;
@@ -8609,7 +8305,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    translation is never found by the stored text they are not shown);
    *  - **object label** — `readerLabels`' pick, else the schema label: the pair
    *    the row's `object_label` is set from;
-   *  - **requester name** — {@link resolveUserNames}, the row's
+   *  - **requester name** — `ApprovalDisplay.resolveUserNames`, the row's
    *    `submitter_name` resolver, over the scope's submitters;
    *  - **record title** — {@link recordsTitledWith}, per subject object.
    *
@@ -8619,7 +8315,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * Every label is computed by the function the serve path computes it with,
    * for the same caller; the title is narrowed by
    * `resolveReadableSnapshotFields`, asked as the CALLER, the answer
-   * {@link redactPayloads} and the served `record_title` read. A label this
+   * `ApprovalDisplay.redactPayloads` and the served `record_title` read. A label this
    * cannot resolve for the caller adds no arm: narrowing, never widening.
    *
    * ## The scope read
@@ -8675,7 +8371,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     const oneOf = (values: string[]) => (values.length === 1 ? values[0] : { $in: values });
     const arms: any[] = [];
-    const labels = this.readerLabels(context);
+    const labels = this.display.readerLabels(context);
 
     // Process label: the picked translation, else the stored column.
     const pickedMatch: string[] = [];
@@ -8691,12 +8387,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     // Object label: the picked translation, else the schema label.
     const objects = Array.from(records.keys()).filter((object) =>
-      (labels?.objectLabel(object) ?? this.objectLabelOf(object))?.includes(q));
+      (labels?.objectLabel(object) ?? this.display.objectLabelOf(object))?.includes(q));
     if (objects.length) arms.push({ object_name: oneOf(objects) });
 
     // Requester name: the resolver `submitter_name` is served from.
     if (submitters.size) {
-      const names = await this.resolveUserNames(Array.from(submitters));
+      const names = await this.display.resolveUserNames(Array.from(submitters));
       const named = Array.from(submitters).filter((s) => names.get(s)?.includes(q));
       if (named.length) arms.push({ submitter_id: oneOf(named) });
     }
@@ -8704,7 +8400,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Record title: as served to this caller, per subject object.
     const served = new Map<string, string[] | undefined>();
     for (const [object, ids] of records) {
-      const readable = (await this.servedFields([object], context, served)).get(object);
+      const readable = (await this.display.servedFields([object], context, served)).get(object);
       const titled = await this.recordsTitledWith(object, ids, readable, q);
       if (titled.length) arms.push({ object_name: object, record_id: oneOf(titled) });
     }
@@ -8713,7 +8409,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * The `ids` of `object` whose title AS SERVED to the reader holds `q`:
-   * {@link titleAsServed} over the reader's served fields (`readable`,
+   * `ApprovalDisplay.titleAsServed` over the reader's served fields (`readable`,
    * `undefined` the seam's pass-through), the function the served
    * `record_title` is picked by ({@link titlesAsServed}). So a title field the
    * reader may not read, or reads masked, finds nothing, exactly as it names
@@ -8734,9 +8430,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   ): Promise<string[]> {
     const list = Array.from(ids);
     if (!list.length) return [];
-    const displayField = this.resolveDisplayField(object);
+    const displayField = this.display.resolveDisplayField(object);
     const served = readable === undefined ? undefined : new Set(readable.map(String));
-    const candidates = ApprovalService.titleCandidates(displayField)
+    const candidates = ApprovalDisplay.titleCandidates(displayField)
       .filter((f) => f !== 'id' && (served === undefined || served.has(f)));
     if (!candidates.length) return [];
     const where: any = { id: list.length === 1 ? list[0] : { $in: list } };
@@ -8763,7 +8459,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const out: string[] = [];
     for (const rec of recs) {
       if (rec?.id == null) continue;
-      if (ApprovalService.titleAsServed(rec, displayField, readable)?.includes(q)) out.push(String(rec.id));
+      if (ApprovalDisplay.titleAsServed(rec, displayField, readable)?.includes(q)) out.push(String(rec.id));
     }
     return out;
   }
@@ -9192,43 +8888,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#10749] Redact before enrichment — see `redactPayloads`. [#23594] The
     // snapshot and the subject title are narrowed by ONE answer for the reader;
     // [#23618] the lookup targets' titles by the same reader's answers for them.
-    const served = await this.servedSubjectFields(list, context);
-    this.redactPayloads(list, served);
+    const served = await this.display.servedSubjectFields(list, context);
+    this.display.redactPayloads(list, served);
     await this.enrichRows(list, served, context);
-    const labels = this.readerLabels(context);
+    const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
     this.attachViewers(list, context, caller);
     return list;
-  }
-
-  /**
-   * [#24863] The labels this read serves in the READER's locale
-   * (`ExecutionContext.locale`), picked through the deployment's `i18n`
-   * service from `flows.<flow>.label`, `flows.<flow>.approvals.<node_id>.label`
-   * and `objects.<object>.label`, or `undefined` when the read can pick none
-   * (no locale, no service). The one spelling of the pick, the fallback and
-   * the keys is `reader-locale-labels.ts`.
-   *
-   * A read, never a write: the stored `process_label` / `current_step_label`
-   * stay the authored snapshot, and a label nothing is picked for is served as
-   * the row already carries it. Asked on every door that serves a request to
-   * a reader: the list ({@link listRequests}: the inbox and the record's
-   * approval panel), and the get and a decision's echo ({@link loadRequest}),
-   * whose step progress ({@link attachFlowSteps}) names its steps the same way.
-   *
-   * [#35384] The engine is where an object's label is served from: its served
-   * definition and its packaged base, so a renamed object is named by its
-   * rename, as `/meta` names it.
-   */
-  private readerLabels(context: ExecutionContext): ReaderLabels | undefined {
-    let service: ReaderLabelI18n | undefined;
-    try {
-      service = this.i18nServiceSource?.();
-    } catch {
-      // The i18n service is optional and late-bound: the stored labels stand.
-      return undefined;
-    }
-    return readerLabelsFor(service, context?.locale, this.engine);
   }
 
   async countRequests(
@@ -9511,10 +9177,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#10749] Redact before enrichment — see `redactPayloads`. [#23594] The
     // snapshot and the subject title are narrowed by ONE answer for the reader;
     // [#23618] the lookup targets' titles by the same reader's answers for them.
-    const served = await this.servedSubjectFields([row], context);
-    this.redactPayloads([row], served);
+    const served = await this.display.servedSubjectFields([row], context);
+    this.display.redactPayloads([row], served);
     await this.enrichRows([row], served, context);
-    const labels = this.readerLabels(context);
+    const labels = this.display.readerLabels(context);
     if (labels) localizeRequestLabels(row, labels);
     await this.attachFlowSteps(row, labels, raw);
     await this.attachDecisionProgress(row, raw);
@@ -9819,7 +9485,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // addresses, not people, and resolve through the same batch only where an
     // address names an account: a user id, or an email an account carries. A
     // `type:value` literal (a position) is skipped and shows as the address.
-    const names = await this.resolveUserNames(
+    const names = await this.display.resolveUserNames(
       actions
         .flatMap(a => [a.actor_id, a.reassign_from, a.reassign_to])
         .filter(id => id && !id.includes(':')),
@@ -9871,7 +9537,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const targets = rows.filter((row) => row && typeof row === 'object'
       && typeof row.request_id === 'string' && row.request_id !== '' && (wantsStep(row) || wantsNote(row)));
     if (targets.length === 0) return;
-    const labels = this.readerLabels(context);
+    const labels = this.display.readerLabels(context);
     if (!labels) return;
 
     const requestIds = [...new Set(targets.map((row) => String(row.request_id)))];
@@ -9902,7 +9568,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         notes.set(noApprover.action_id, (label) => noApproverNoteText(noApprover, labels.sentence, label));
       }
     }
-    const positionLabels = positions.size > 0 ? await this.notePositionLabels([...positions], labels) : new Map<string, string>();
+    const positionLabels = positions.size > 0 ? await this.display.notePositionLabels([...positions], labels) : new Map<string, string>();
     const positionLabel = (name: string): string | undefined => positionLabels.get(name);
 
     for (const row of targets) {
@@ -9928,36 +9594,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
       if (text) row.comment = text;
     }
-  }
-
-  /**
-   * [#35418] The label a reader reads each of `positions` by: the reader's
-   * language pack (`positions.<name>.label`), else the position's declared
-   * `label` ({@link ApprovalServiceOptions.positionLabelSource}). A position
-   * neither answers is left out, and the note names it by its name. Display
-   * only: a failed read leaves the name standing, never fails the read.
-   *
-   * [#36308] With no `labels` (a caller who asked in no language, or the
-   * submitter's notice, whose pack half is rendered per recipient at
-   * delivery) only the declared label is read. The one resolver for every
-   * door that names a no-approver slot.
-   */
-  private async notePositionLabels(
-    positions: readonly string[],
-    labels: ReaderLabels | undefined,
-  ): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
-    for (const name of positions) {
-      let label = labels?.positionLabel(name);
-      if (!label && this.positionLabelSource) {
-        try {
-          const declared = await this.positionLabelSource(name);
-          if (typeof declared === 'string' && declared.trim()) label = declared;
-        } catch { /* display-only — the name stands */ }
-      }
-      if (label) out.set(name, label);
-    }
-    return out;
   }
 
   /**

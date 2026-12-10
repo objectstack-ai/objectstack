@@ -21,8 +21,9 @@
 // `voidedRunChain`).
 // `ApprovalService` builds exactly one `ApprovalRuns` and asks it at every one
 // of those reads. A module of the service: it imports nothing from
-// `../approval-service.ts`, declares no execution context, reads no record and
-// writes nothing. The engine is the service's late-bound automation slot,
+// `../approval-service.ts`, declares no execution context, and reads and
+// writes no record: the cancels and resumes it asks the engine for are the
+// run gateway's. The engine is the service's late-bound automation slot,
 // asked on every read through the getter the host hands in, never kept from
 // construction. The one write a stranded resume owes, journalling the
 // continuation it was carrying, stays the host's: the module calls it through
