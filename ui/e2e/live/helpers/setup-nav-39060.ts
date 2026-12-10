@@ -313,7 +313,12 @@ export async function openGroups(menu: Locator, labels: string[]): Promise<void>
   }
 }
 
-/** Wait until the menu has drawn its groups. */
+/**
+ * Wait until the menu has drawn its first group. Only the first: on a phone a
+ * menu longer than the window draws the sections that fit in its first frame
+ * and the rest in a transition right after it (`PhoneFirstFrame` in
+ * `@object-ui/layout`), so a read of the whole menu must retry until it holds.
+ */
 export async function menuDrawn(menu: Locator, firstGroup: string): Promise<void> {
   await expect(groupButton(menu, firstGroup)).toBeVisible({ timeout: 30_000 });
 }
@@ -324,7 +329,9 @@ export async function menuDrawn(menu: Locator, firstGroup: string): Promise<void
  */
 export async function expectRoleMenu(menu: Locator, role: RoleExpectation): Promise<void> {
   await menuDrawn(menu, role.groups[0]);
-  expect(await groupLabels(menu)).toEqual(role.groups);
+  // Retried, not read once: the admin's phone menu is drawn in two stages (see
+  // `menuDrawn`), and its first frame holds only the first four groups.
+  await expect.poll(() => groupLabels(menu)).toEqual(role.groups);
   if (role.overview) await expect(entryLink(menu, 'System Overview')).toBeVisible();
   else await expect(entryLink(menu, 'System Overview')).toHaveCount(0);
 
