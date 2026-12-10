@@ -225,7 +225,7 @@ export interface RegistrationCheckHost {
     readonly valueEnvelopeRefusals: FlowEvaluation['valueEnvelopeRefusals'];
 }
 
-/** The body of {@link AutomationEngine.registrationChecks}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.registrationChecks}, moved unedited; that method's docblock is its contract. */
 export function registrationChecks(
     this: Pick<RegistrationCheckHost, 'validateNodeConfigKeys' | 'validateDecisionModes' | 'validateFlowExpressions' | 'validateApiTriggerSecret' | 'refuseUnpackagedDefaultActive'>,
     { advisory }: { advisory: boolean },
@@ -278,7 +278,7 @@ export function registrationChecks(
     ];
 }
 
-/** The body of {@link AutomationEngine.registrationCheckRefusals}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.registrationCheckRefusals}, moved unedited; that method's docblock is its contract. */
 export function registrationCheckRefusals(this: Pick<RegistrationCheckHost, 'registrationChecks'>, flowName: string, flow: FlowParsed): RegistrationCheckRefusal[] {
     const refusals: RegistrationCheckRefusal[] = [];
     for (const check of this.registrationChecks({ advisory: false })) {
@@ -864,7 +864,7 @@ function isBraceRuleCode(code: ExprValidationCode | undefined): boolean {
     return code !== undefined && BRACE_RULE_REFUSAL_CODES.has(code);
 }
 
-/** The body of {@link AutomationEngine.validateFlowExpressions}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.validateFlowExpressions}, moved unedited; that method's docblock is its contract. */
 export function validateFlowExpressions(
     this: Pick<RegistrationCheckHost, 'logger' | 'objectSchemaResolver' | 'valueEnvelopeRefusals' | 'deriveTriggerBinding'>,
     flowName: string,
@@ -1298,7 +1298,7 @@ function envelopeNamesNonCelDialect(value: unknown): boolean {
 }
 
 /**
- * The body of {@link AutomationEngine.detectCycles}; that method's docblock is
+ * The body of {@link FlowCatalogModule.detectCycles}; that method's docblock is
  * its contract. [#29025] The walk itself moved to `findUndeclaredFlowCycle`
  * (`@objectstack/metadata-core`), the judge the publish gate asks too: this
  * throws its sentence, unchanged.

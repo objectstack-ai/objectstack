@@ -1185,7 +1185,7 @@ export class AutomationEngine implements IAutomationService {
      *
      * [#23317] `todos` also carries every site {@link registerFlow} refuses
      * once the parse has accepted the flow: the same registration checks, run
-     * here without registering ({@link registrationCheckRefusals}), each site
+     * here without registering ({@link FlowCatalogModule.registrationCheckRefusals}), each site
      * listed under {@link FLOW_REGISTRATION_TODO_ID}. A text slot's template
      * hole, a decision's `mode`, a malformed predicate, a plugin node's
      * undeclared config key and an `api` flow with no secret are among them.
@@ -1574,7 +1574,7 @@ export class AutomationEngine implements IAutomationService {
      * that serves it beside the stored flow — see
      * `IAutomationService.getFlowRegistration`. Total over this engine's state:
      * `registered` while {@link flows} holds the name, `refused` with the
-     * recorded reason while {@link flowRefusals} does, `unregistered`
+     * recorded reason while {@link FlowCatalogModule.flowRefusals} does, `unregistered`
      * otherwise. A read: it records nothing.
      */
     getFlowRegistration(name: string): FlowRegistration {
@@ -1883,7 +1883,7 @@ export class AutomationEngine implements IAutomationService {
      * A flow is packaged when any package's loader set holds its name
      * ({@link isShippedFlowName}: the loader's own answer, a name two
      * packages hold included); every other flow is the environment's. Judged by NAME, never by the arm a
-     * registration names, because it is one of the {@link registrationChecks}
+     * registration names, because it is one of the {@link FlowCatalogModule.registrationChecks}
      * (#23317): {@link registerFlow} throws it, {@link dryRun} refuses a draft
      * for it, and the stored pass ({@link canonicalizeStoredFlow}) lists a
      * stored row it would refuse, all three asking the same question. A
@@ -3062,7 +3062,7 @@ export class AutomationEngine implements IAutomationService {
      * #22507: a user-read flow string the server renders per run is translated
      * where it is rendered, in the run's locale, before its holes are filled,
      * and a client overlay never touches a server-rendered slot. Its callers
-     * are the refusing `end` node ({@link renderRefusalMessage}) and the
+     * are the refusing `end` node ({@link FlowCatalogModule.renderRefusalMessage}) and the
      * `screen` executor (its heading and body text, at `flowScreenCopyKey`).
      * One pick for all of them:
      *

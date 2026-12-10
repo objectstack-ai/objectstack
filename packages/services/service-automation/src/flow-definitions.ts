@@ -114,6 +114,22 @@ export interface FlowDefinitionsHost {
     readonly isSharedFlowKey: AutomationEngine['isSharedFlowKey'];
 }
 
+/**
+ * [#38905 item 8] The host of the two bodies that WRITE the flow catalogue's
+ * maps ({@link withdrawFlow}, {@link rollbackFlow}): the members they read,
+ * typed as the catalogue's own maps where {@link FlowDefinitionsHost} serves
+ * its read-only views. Only `FlowCatalogModule` builds it.
+ */
+export interface FlowCatalogWriteHost {
+    readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
+    readonly flows: FlowCatalogModule['flows'];
+    readonly flowStatusDisabled: FlowCatalogModule['flowStatusDisabled'];
+    readonly flowVersionHistory: FlowCatalogModule['flowVersionHistory'];
+    readonly forgetFlow: EnablementModule['forgetFlow'];
+    readonly flowRefusals: FlowCatalogModule['flowRefusals'];
+    readonly logger: AutomationEngine['logger'];
+}
+
 /** The body of {@link AutomationEngine.resolveFunction}, moved unedited; that method's docblock is its contract. */
 export function resolveFunction(this: Pick<FlowDefinitionsHost, 'functionResolver'>, name: string, callerPackageId: string | null): FlowFunctionRegistration | undefined {
     const resolved = this.functionResolver?.(name, callerPackageId);
@@ -210,7 +226,7 @@ export function canonicalizeStoredFlow(this: Pick<FlowDefinitionsHost, 'canonica
     };
 }
 
-/** The body of {@link AutomationEngine.canonicalizeFlow}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.canonicalizeFlow}, moved unedited; that method's docblock is its contract. */
 export function canonicalizeFlow(this: Pick<FlowDefinitionsHost, 'logger' | 'detectCycles'>, name: string, definition: unknown, options: FlowCanonicalizeOptions): {
     parsed: FlowParsed;
     storable: unknown;
@@ -441,7 +457,7 @@ export function getTriggerBindingAudit(this: Pick<FlowDefinitionsHost, 'flows' |
 }
 
 /** The body of {@link AutomationEngine.rollbackFlow}, moved unedited; that method's docblock is its contract. */
-export function rollbackFlow(this: Pick<FlowDefinitionsHost, 'flowVersionHistory' | 'logger'> & { readonly flows: FlowCatalogModule['flows'] }, name: string, version: number): void {
+export function rollbackFlow(this: Pick<FlowCatalogWriteHost, 'flowVersionHistory' | 'flows' | 'logger'>, name: string, version: number): void {
     const history = this.flowVersionHistory.get(name);
     if (!history) {
         throw new Error(`Flow '${name}' has no version history`);
@@ -461,7 +477,7 @@ export function unregisterConnectorProvider(this: Pick<FlowDefinitionsHost, 'con
 }
 
 /** The body of {@link AutomationEngine.withdrawFlow}; that method's docblock is its contract. */
-export function withdrawFlow(this: Pick<FlowDefinitionsHost, 'deactivateFlowTrigger' | 'flowVersionHistory' | 'forgetFlow' | 'flowRefusals' | 'logger'> & { readonly flows: FlowCatalogModule['flows']; readonly flowStatusDisabled: FlowCatalogModule['flowStatusDisabled'] }, name: string): void {
+export function withdrawFlow(this: Pick<FlowCatalogWriteHost, 'deactivateFlowTrigger' | 'flows' | 'flowStatusDisabled' | 'flowVersionHistory' | 'forgetFlow' | 'flowRefusals' | 'logger'>, name: string): void {
     this.deactivateFlowTrigger(name);
     this.flows.delete(name);
     // [ADR-0126 §7.2] `flowLedgerDisabled` is deliberately NOT cleared. It
