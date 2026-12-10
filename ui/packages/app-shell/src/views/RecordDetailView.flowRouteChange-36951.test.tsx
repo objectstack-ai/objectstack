@@ -123,11 +123,17 @@ const STEP_TWO = {
 let runAt: typeof STEP_ONE | typeof STEP_TWO | null = STEP_ONE;
 /** The `inputs` of every resume, in order. */
 let resumes: Record<string, unknown>[] = [];
-/** The record page navigator, captured from inside the router. */
-let navigate: NavigateFunction | null = null;
+/**
+ * The record page navigator, captured from inside the router. Handed out
+ * through a holder written in an effect, never reassigned during render.
+ */
+const nav: { current: NavigateFunction | null } = { current: null };
 
 function Navigator() {
-  navigate = useNavigate();
+  const navigate = useNavigate();
+  React.useEffect(() => {
+    nav.current = navigate;
+  }, [navigate]);
   return null;
 }
 
@@ -136,7 +142,7 @@ beforeEach(() => {
   captured.length = 0;
   runAt = STEP_ONE;
   resumes = [];
-  navigate = null;
+  nav.current = null;
   authFetchSpy.mockReset();
   authFetchSpy.mockImplementation(async (url: string, init?: RequestInit) => {
     const u = String(url);
@@ -257,7 +263,7 @@ async function openWizardOnStepTwo(): Promise<HTMLElement> {
 /** The browser's Back: the router pops to the previous record's page. */
 async function goBack() {
   await act(async () => {
-    navigate!(-1);
+    nav.current!(-1);
   });
   // The previous record's page has drawn (its loading skeleton came and went).
   await waitFor(() =>
