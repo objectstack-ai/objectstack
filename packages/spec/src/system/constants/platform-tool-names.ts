@@ -30,7 +30,11 @@
  * otherwise — an out-of-date registry is worse than no registry, because
  * consumers now trust it. A new name also needs its `chatbot.tool.<name>`
  * label in every pack under `ui/packages/i18n/src/locales/` — the ui
- * plugin-chatbot label-parity tests read this registry.
+ * plugin-chatbot label-parity tests read this registry. And a new name is a
+ * reserved tool-record name from that release on: `ToolSchema` refuses an
+ * authored tool record under any name in {@link PLATFORM_PROVIDED_TOOL_NAMES}
+ * (`reservedToolNameReason` in `../../ai/tool.zod`), so adding one narrows
+ * what an author can write and its changeset declares the narrowing.
  *
  * Tools the MCP door in THIS repository registers (`@objectstack/mcp`) are not
  * cloud registrations, so they never join {@link PLATFORM_TOOLS_BY_PACKAGE}:

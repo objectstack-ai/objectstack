@@ -89,8 +89,9 @@ describe('PLATFORM_PROVIDED_TOOL_NAMES — internal invariants', () => {
 
   it('lists the ask agent\'s read-only approval-inbox and flow-definition readers', () => {
     // Cloud `service-ai-studio` registers both; while the registry lacked them,
-    // a skill naming either read as a fictional tool, and the chat step drew
-    // the raw tool name for want of a label keyed on the registry.
+    // a skill naming either read as a fictional tool, and the chat step fell
+    // back to the English sentence-cased title for want of a label keyed on
+    // the registry.
     for (const name of ['list_my_approvals', 'describe_flow']) {
       expect(PLATFORM_TOOLS_BY_PACKAGE['service-ai-studio']).toContain(name);
       expect(isPlatformProvidedToolName(name)).toBe(true);
