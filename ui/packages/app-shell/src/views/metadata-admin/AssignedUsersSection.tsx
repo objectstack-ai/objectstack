@@ -420,9 +420,10 @@ export function outsideDelegatedScope(report: DelegableScope | null | undefined,
  * runtime serves it, and where the read fails. Read again when the active
  * organization changes, the organization the server resolves the report in,
  * and a report read for another organization is never answered. The reader is
- * held in a ref, never keyed on its identity (ui AGENTS.md #10).
+ * held in a ref, never keyed on its identity (ui AGENTS.md #10). Also read by
+ * `PositionHoldersSection` (objectstack#35393), against the same report.
  */
-function useDelegableScope(
+export function useDelegableScope(
   describe: (() => Promise<DelegableScope | null>) | undefined,
   organizationId: string | null,
 ): DelegableScope | null {
