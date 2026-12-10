@@ -39,7 +39,7 @@ here instead of keeping its own copy.
 
 | I want to… | Run | Then |
 | :--- | :--- | :--- |
-| Build a new app with an agent | `npm create objectstack@latest my-app && cd my-app && npx os dev --ui` | Open `http://localhost:3000/_console/`. The walkthrough is [Try it in five minutes](#try-it-in-five-minutes). |
+| Build a new app with an agent | `npm create objectstack@latest my-app && cd my-app && npm run dev` | Open `http://localhost:3000/_console/`. The walkthrough is [Try it in five minutes](#try-it-in-five-minutes). |
 | Run the platform with no project yet | `npm i -g @objectstack/cli && os start` | Open `http://localhost:3000/_console/`. With no artifact to load, `os start` boots an empty kernel and you install apps from the Console marketplace ([`os start`](https://objectstack.ai/docs/deployment/cli#os-start)). |
 | Run a compiled app in the official image | `docker run -p 8080:8080 -v "$PWD/dist/objectstack.json:/srv/app/objectstack.json:ro" -e OS_DATABASE_URL -e OS_AUTH_SECRET -e OS_SECRET_KEY ghcr.io/objectstack-ai/objectstack:latest` | Export the three variables first. `latest` is for trying it; pin an exact `X.Y.Z` tag in production ([image README](./docker/README.md)). |
 | Ship a scaffolded app with Postgres | `docker build -t my-app . && docker compose up -d` | Run it inside the scaffolded project ([Ship it](#ship-it)). |
@@ -69,7 +69,7 @@ fail silently at runtime, and the agent fixes it before you ever see it.
 **3 · Preview in the browser.**
 
 ```bash
-npx os dev --ui   # → http://localhost:3000/_console/
+npm run dev   # → http://localhost:3000/_console/ (the Console is on by default)
 ```
 
 The Console renders the real app — records, boards, dashboards. Something wrong?

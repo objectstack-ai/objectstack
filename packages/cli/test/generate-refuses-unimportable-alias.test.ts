@@ -177,7 +177,7 @@ describe('[#17410] `os generate dashboard class` refuses instead of exiting 0', 
     // The defect is invisible without it: the line parses, so the author has
     // no reason to suspect it. Printing it is what connects the refusal to the
     // thing they typed.
-    expect(reserved.stdout).toContain("export { default as class } from './class.dashboard';");
+    expect(reserved.stdout).toContain("export { default as class } from './class.dashboard.js';");
   });
 
   it('⛔ does not rewrite the name into an importable one', () => {
@@ -255,7 +255,7 @@ describe('[#17410] ⭐ CONTROL — names that work today still generate', () => 
     expect(control.stdout).toContain('Created src/dashboards/order_line.dashboard.ts');
     expect(control.stdout).toContain('Created src/dashboards/index.ts');
     const barrel = readFileSync(join(controlDir, 'src', 'dashboards', 'index.ts'), 'utf8');
-    expect(barrel).toContain("export { default as orderLine } from './order_line.dashboard';");
+    expect(barrel).toContain("export { default as orderLine } from './order_line.dashboard.js';");
   });
 
   it('⭐ a CONTEXTUAL reserved word still generates — the expensive direction', () => {
@@ -265,7 +265,7 @@ describe('[#17410] ⭐ CONTROL — names that work today still generate', () => 
     // keyword list gets wrong. Read from disk, not from the exit code.
     expect(contextual.code).toBe(0);
     const barrel = readFileSync(join(contextualDir, 'src', 'dashboards', 'index.ts'), 'utf8');
-    expect(barrel).toContain("export { default as type } from './type.dashboard';");
+    expect(barrel).toContain("export { default as type } from './type.dashboard.js';");
     expect(existsSync(join(contextualDir, 'src', 'dashboards', 'type.dashboard.ts'))).toBe(true);
   });
 });

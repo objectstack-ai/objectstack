@@ -59,7 +59,10 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { GENERATOR_SCAFFOLD_TARGETS, barrelExportLine } from '../src/commands/generate.js';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { GENERATOR_SCAFFOLD_TARGETS, barrelExportLine, barrelModuleSpecifier } from '../src/commands/generate.js';
 import { metadataFileName } from '../src/utils/metadata-file-name.js';
 import { findEmissionParseFailures } from '../src/utils/emitted-source-parses.js';
 import { probeBindings } from './helpers/scaffold-bindings.js';
@@ -81,7 +84,7 @@ function toSnakeCase(str: string): string {
 function emissionsFor(type: string, generate: (name: string) => string, name: string) {
   const fileName = metadataFileName(type, toSnakeCase(name));
   if (fileName === null) throw new Error(`no file naming convention for type: ${type}`);
-  const moduleSpecifier = `./${fileName.replace(/\.ts$/, '')}`;
+  const moduleSpecifier = barrelModuleSpecifier(fileName);
   return {
     fileName,
     scaffold: { label: fileName, source: generate(name) },
@@ -198,5 +201,65 @@ describe('[#16541] the check answers about BYTES, so it also sees breakage off t
     if (!object) throw new Error('the `object` generator is gone');
     const { scaffold } = emissionsFor('object', object.generate, name);
     expect(await findEmissionParseFailures([scaffold])).not.toEqual([]);
+  });
+});
+
+describe('the barrel line resolves under Node ESM (`moduleResolution: "NodeNext"`)', () => {
+  /**
+   * The starter's barrels name every module with its `.js` extension
+   * (`export { Company } from './company.object.js'`), and so does the line
+   * `os g` appends beside them. `NodeNext` — the resolution Node's own ESM
+   * loader implies — refuses an extensionless relative specifier with TS2835;
+   * `bundler`, the starter's own setting, accepts either, which is how an
+   * extensionless generated line used to pass the starter's typecheck while
+   * breaking the same project under `NodeNext`.
+   *
+   * Measured with the compiler over a real two-file program on disk: the
+   * appended line, and a stand-in module at the written filename exporting the
+   * binding both ways (by name and as default), so the only question the
+   * program can answer wrongly is whether the specifier resolves. The scaffold
+   * itself is not compiled here — it imports `@objectstack/spec`, which a
+   * temporary directory cannot resolve, and its parse is pinned above.
+   */
+  async function nodeNextDiagnostics(fileName: string, binding: string, barrelLine: string): Promise<string[]> {
+    const { default: ts } = await import('typescript');
+    const dir = mkdtempSync(join(tmpdir(), 'os-g-barrel-nodenext-'));
+    try {
+      writeFileSync(join(dir, 'package.json'), `${JSON.stringify({ type: 'module' })}\n`);
+      writeFileSync(join(dir, fileName), `export const ${binding} = {};\nexport default ${binding};\n`);
+      writeFileSync(join(dir, 'index.ts'), `${barrelLine}\n`);
+      const program = ts.createProgram([join(dir, 'index.ts')], {
+        module: ts.ModuleKind.NodeNext,
+        moduleResolution: ts.ModuleResolutionKind.NodeNext,
+        target: ts.ScriptTarget.ES2022,
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: [],
+      });
+      return ts.getPreEmitDiagnostics(program).map((d) => `TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it.each(ROSTER)('$type: the line names the written file with `.js`', ({ type, generate }) => {
+    const { fileName, barrel } = emissionsFor(type, generate, 'order_line');
+    expect(barrel.source).toMatch(new RegExp(`from '\\./${fileName.replace(/\.ts$/, '').replace(/\./g, '\\.')}\\.js';$`));
+  });
+
+  it.each(ROSTER)('$type: the line typechecks under NodeNext', async ({ type, generate }) => {
+    const { fileName, barrel } = emissionsFor(type, generate, 'order_line');
+    expect(await nodeNextDiagnostics(fileName, 'orderLine', barrel.source)).toEqual([]);
+  });
+
+  it('CONTROL: the extensionless spelling this command used to write is refused (TS2835)', async () => {
+    // Without this a program that resolved nothing would read as a pass.
+    const object = ROSTER.find((t) => t.type === 'object');
+    if (!object) throw new Error('the `object` generator is gone');
+    const { fileName } = emissionsFor('object', object.generate, 'order_line');
+    const bare = barrelExportLine('object', 'order_line', `./${fileName.replace(/\.ts$/, '')}`).line;
+    const diagnostics = await nodeNextDiagnostics(fileName, 'orderLine', bare);
+    expect(diagnostics.some((d) => d.startsWith('TS2835:')), diagnostics.join('\n')).toBe(true);
   });
 });

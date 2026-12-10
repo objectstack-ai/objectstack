@@ -174,3 +174,24 @@ describe('[#20333] `npm create objectstack` → `os g flow` → `os validate`', 
     expect(validate.stdout).toMatch(/\bLogic: 1 Flows\b/);
   });
 });
+
+describe('the line `os g object` appends has the shape of its neighbours in the starter`s barrel', () => {
+  /**
+   * The Starter's own lines name their modules with `.js`
+   * (`export { Company } from './company.object.js'`), which Node ESM
+   * (`moduleResolution: "NodeNext"`) requires. The generated line used to be
+   * the one line without it. Read off the scaffolded barrel, not written down:
+   * every export line in it, the starter's and the generated one, names a
+   * relative module ending in `.js`.
+   */
+  it('every export line of `src/objects/index.ts` names its module with `.js`', () => {
+    expect(genObject.code, out(genObject)).toBe(0);
+    const lines = readFileSync(join(project, 'src', 'objects', 'index.ts'), 'utf-8')
+      .split('\n')
+      .filter((line) => /^export \{ .+ \} from /.test(line));
+    // Vacuity guard: the starter's own lines AND the generated one are read.
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    expect(lines.some((line) => line.includes(`'./${STEM}.object.js'`)), lines.join('\n')).toBe(true);
+    for (const line of lines) expect(line).toMatch(/ from '\.\/[\w.-]+\.js';$/);
+  });
+});
