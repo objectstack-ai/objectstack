@@ -38,7 +38,7 @@
  *    them.
  *  - **An administrator of it who is not a configured operator:** a `warn`. The
  *    organization must hold operators only. Any administrator of it can read
- *    the event in Setup, Diagnostics, Notification Events, and the findings can
+ *    the event in Setup, Notifications, Notification Events, and the findings can
  *    name other organizations' ids and rule names. "Administrator" here is an
  *    `owner`/`admin` membership grade, or an `admin_full_access` or
  *    organization-admin grant scoped to it. Both are read with two `find`s,
@@ -105,6 +105,8 @@ export interface UpgradeReportNotifier {
     dedupKey: string;
     organizationId?: string;
     payload: Record<string, unknown>;
+    /** The title and body as catalog keys, rendered per recipient (service-messaging's `EmitInput.keyedText`). */
+    keyedText?: Record<string, unknown>;
   }): Promise<unknown>;
 }
 
@@ -131,6 +133,8 @@ export interface UpgradeReportNotice {
   operatorReason: string;
   /** The notification's payload: its title and body, and the report's own data. */
   payload: { title: string; body: string } & Record<string, unknown>;
+  /** The payload's title and body as catalog keys, in the recipient's language; absent, the literal is what everyone reads. */
+  keyedText?: Record<string, unknown>;
 }
 
 /** What the delivery did with a finding set. */
@@ -365,6 +369,7 @@ async function deliverSingle(
       dedupKey: findingSet,
       ...(audience.organizationId !== undefined ? { organizationId: audience.organizationId } : {}),
       payload: notice.payload,
+      ...(notice.keyedText !== undefined ? { keyedText: notice.keyedText } : {}),
     });
   } catch (e) {
     return undelivered(
@@ -488,6 +493,7 @@ async function deliverWalled(
       dedupKey: findingSet,
       organizationId,
       payload: notice.payload,
+      ...(notice.keyedText !== undefined ? { keyedText: notice.keyedText } : {}),
     });
   } catch (e) {
     return notRaisedInApp(

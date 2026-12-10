@@ -138,6 +138,7 @@ import {
   type UpgradeReportLogger,
   type UpgradeReportNotifier,
 } from './upgrade-report-delivery.js';
+import { upgradeImpactNotice } from './upgrade-impact-notice.js';
 
 /** The notification topic the report is raised on. */
 export const UPGRADE_IMPACT_TOPIC = 'system.upgrade_impact';
@@ -950,24 +951,21 @@ export async function reportUpgradeImpact(
   if (report.stopped) return { report, delivery: { outcome: 'stopped', recipients: [] } };
   if (!hasUpgradeImpactFindings(report)) return { report, delivery: { outcome: 'clean', recipients: [] } };
 
-  const counts = upgradeImpactCounts(report);
+  // [#40531] The notice lists each item itself, in the reader's language
+  // (`upgrade-impact-notice.ts`), and never sends the administrator to the log.
+  const notice = upgradeImpactNotice(report);
   const delivery = await deliverUpgradeReport(engine, deps, {
     topic: UPGRADE_IMPACT_TOPIC,
     findingSet: upgradeImpactDedupKey(report),
     subject: 'the upgrade impact findings above',
     operatorReason: UPGRADE_IMPACT_OPERATOR_REASON,
     payload: {
-      title: 'An upgrade changed what your customizations cover',
-      body:
-        'A package upgrade renamed, removed or collided with a flow, action, webhook, view, dashboard, report, ' +
-        'translation, email template, object, navigation group or setting your customizations name. ' +
-        (counts.reEnablements > 0
-          ? `${counts.reEnablements} item(s) you switched off may be active again under a new name. `
-          : '') +
-        'Nothing was changed. The server log lines "[security] upgrade impact" list each finding with its fix.',
-      counts,
+      title: notice.title,
+      body: notice.body,
+      counts: upgradeImpactCounts(report),
       findings: upgradeImpactSummary(report),
     },
+    keyedText: notice.keyedText,
   });
   return { report, delivery };
 }
