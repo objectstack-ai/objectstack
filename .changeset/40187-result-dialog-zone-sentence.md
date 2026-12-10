@@ -2,7 +2,7 @@
 '@objectstack/spec': patch
 ---
 
-docs(spec): the `resultDialog` `datetime` contract names UTC as the display zone of a workspace with no time zone set
+docs(spec): the `resultDialog` `datetime` contract names the deployment's default time zone, not the viewer's, as the display zone of a workspace with no time zone set
 
 Clause-②: no
 Metadata-protocol: none
