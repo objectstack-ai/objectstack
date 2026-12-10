@@ -68,6 +68,8 @@ const CONTRIBUTOR: Record<string, string> = {
   nav_settings_branding: 'packages/services/service-settings/src/settings-service-plugin.ts',
   nav_users: PLATFORM_NAV,
   nav_settings_ai: PLATFORM_NAV,
+  nav_settings_knowledge: 'packages/services/service-knowledge/src/knowledge-settings-contribution.ts',
+  nav_search_terms: 'packages/services/service-segmenter/src/segmenter-service-plugin.ts',
   nav_permission_set_assignment: 'packages/plugins/plugin-security/src/security-plugin.ts',
 };
 
@@ -196,6 +198,18 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
     only: 'AI Model Service',
   },
   { file: 'packages/spec/src/contracts/embedder.ts', entries: ['nav_settings_ai'] },
+  // The knowledge guide names the embedder's page and the knowledge store's page.
+  { file: 'content/docs/ai/knowledge-rag.mdx', entries: ['nav_settings_ai', 'nav_settings_knowledge'] },
+  // The search words naming an unregistered source name where they are
+  // corrected; the term preview and Add as Stop Word say where they are clicked.
+  { file: 'packages/services/service-knowledge/src/knowledge-search-terms.ts', entries: ['nav_search_terms'] },
+  { file: 'packages/services/service-knowledge/src/knowledge-term-preview.ts', entries: ['nav_search_terms'] },
+  { file: 'packages/services/service-knowledge/src/knowledge-stop-word-add.ts', entries: ['nav_search_terms'] },
+  {
+    file: 'packages/services/service-knowledge/src/knowledge-service-plugin.ts',
+    entries: ['nav_search_terms'],
+    only: 'Search Terms → Preview Terms',
+  },
   // The Studio access refusal names where a permission set is granted; the
   // forgot-password notice of a deployment without mail names where an
   // administrator sets a new password (#39381). Each pack, in its own words.

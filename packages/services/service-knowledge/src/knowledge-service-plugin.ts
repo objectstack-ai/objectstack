@@ -748,9 +748,9 @@ export class KnowledgeServicePlugin implements Plugin {
     if (bindSearchTermHooks(hookEngine, this.service)) {
       this.unsubscribes.push(() => hookEngine?.unregisterHooksByPackage?.(SEARCH_TERM_HOOK_PACKAGE));
     }
-    // [#38710 step 3] The handlers of `sys_search_term.preview_terms` (Setup →
-    // Search Terms → Preview Terms) and `add_stop_word` (one offered stop word,
-    // written as the caller), which the segmenter's object declares and the
+    // [#38710 step 3] The handlers of `sys_search_term.preview_terms`
+    // (Setup → Apps & AI → Search Terms → Preview Terms) and `add_stop_word`
+    // (one offered stop word, written as the caller), which the segmenter's object declares and the
     // platform action door gates on `manage_platform_settings`: they read
     // through this service's own cut and the stores' counts.
     const actionEngine = engine as { registerAction?: (o: string, n: string, h: (ctx: never) => unknown, p?: string) => void } | undefined;
