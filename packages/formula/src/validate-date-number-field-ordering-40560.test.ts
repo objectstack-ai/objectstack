@@ -65,8 +65,10 @@ const findings = (source: string, hint: ExprSchemaHint) => {
  */
 const verdict = (source: string, hint: ExprSchemaHint) => {
   const r = validateExpression('predicate', source, hint);
-  const shape = (grade: string) => (e: ExprValidationError) =>
-    ({ grade, code: e.code, operator: e.params?.operator, reference: e.params?.reference });
+  const shape = (grade: string) => (e: ExprValidationError) => {
+    const params = (e.params ?? {}) as { readonly operator?: string; readonly reference?: string };
+    return { grade, code: e.code, operator: params.operator, reference: params.reference };
+  };
   return [...r.errors.map(shape('error')), ...r.warnings.map(shape('warning'))];
 };
 
