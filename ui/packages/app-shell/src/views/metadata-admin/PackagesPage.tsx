@@ -76,14 +76,21 @@ import {
   ToggleGroupItem,
   cn,
 } from '@object-ui/components';
-import { useMetadataLocale, t, tFormat } from './i18n.js';
+import { useMetadataLocale, t, tFormat, translateMetadataType, type SupportedLocale } from './i18n.js';
+import {
+  holdsAccess,
+  readPackageAccessContents,
+  readPackageAccessHolderCount,
+  type PackageAccessContents,
+  type PackageHolderCount,
+} from './packageDisableAccess.js';
 import { useMetadataClient } from './useMetadata.js';
 import { newAppStep } from '../studio-design/newAppDoor.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
 import { EditPackageDialog, PACKAGES_API, packagesApiJson } from './packageActions.js';
 import { readPackageRemovalContents, type PackageRemovalState } from './packageRemovalContents.js';
 import { PackageRemovalSummary } from './PackageRemovalSummary.js';
-import { useAdapter } from '@object-ui/react';
+import { useAdapter, useMetadata } from '@object-ui/react';
 import { useObjectLabel } from '@object-ui/i18n';
 import { PageHeader } from '../../layout/PageHeader.js';
 import { errorCodeIs } from '@object-ui/types';
@@ -220,6 +227,102 @@ const apiJson = packagesApiJson;
  * names every such rule and the remedy; the refusal carries no `details`.
  */
 const DISABLE_RESTRICTED_BY_VALIDATION_RULE = 'PACKAGE_DISABLE_RESTRICTED_BY_VALIDATION_RULE';
+
+/* -------------------------------------------------------------------------- */
+/* What a disable takes away from people (objectstack#40301)                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The Disable dialog's state for the access list: still reading, the read
+ * failed, or the contents with the holder count (`undefined` while it is
+ * read, `{ error }` when it cannot be read; `packageDisableAccess.ts`).
+ */
+export type PackageDisableAccessState =
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'ready'; contents: PackageAccessContents; holders: PackageHolderCount | { error: true } | undefined };
+
+/**
+ * The Disable dialog's access block: drawn only when the package holds
+ * positions or permission sets. While the list is read, or when it cannot be
+ * read, one line says so rather than nothing, so "nothing listed" never reads
+ * as "nothing lost".
+ */
+export function PackageDisableAccessSummary({
+  state,
+  locale,
+}: {
+  state: PackageDisableAccessState | null;
+  locale: SupportedLocale;
+}) {
+  if (!state) return null;
+  if (state.status === 'loading') {
+    return (
+      <p className="text-xs text-muted-foreground" data-testid="pkg-detail-disable-access-loading">
+        {t('engine.packages.detail.disableAccessLoading', locale)}
+      </p>
+    );
+  }
+  if (state.status === 'failed') {
+    return (
+      <p className="text-xs text-muted-foreground" data-testid="pkg-detail-disable-access-failed">
+        {t('engine.packages.detail.disableAccessFailed', locale)}
+      </p>
+    );
+  }
+  const { positions, permissionSets } = state.contents;
+  if (positions.length === 0 && permissionSets.length === 0) return null;
+  const holders = state.holders;
+  return (
+    <div className="grid gap-2 text-sm" data-testid="pkg-detail-disable-access">
+      <p
+        role="alert"
+        className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive"
+        data-testid="pkg-detail-disable-access-headline"
+      >
+        {tFormat('engine.packages.detail.disableAccessHeadline', locale, {
+          positions: positions.length,
+          permissionSets: permissionSets.length,
+        })}
+        {/* Chinese sentences join with no space after the full stop. */}
+        {locale === 'en-US' ? ' ' : ''}
+        <span data-testid="pkg-detail-disable-access-holders">
+          {holders === undefined
+            ? t('engine.packages.detail.disableAccessHoldersCounting', locale)
+            : 'error' in holders
+              ? t('engine.packages.detail.disableAccessHoldersUnknown', locale)
+              : holders.everyone
+                ? t('engine.packages.detail.disableAccessHoldersEveryone', locale)
+                : holders.truncated
+                  ? tFormat('engine.packages.detail.disableAccessHoldersAtLeast', locale, { count: holders.count })
+                  : holders.count === 1
+                    ? tFormat('engine.packages.detail.disableAccessHoldersOne', locale, { count: holders.count })
+                    : tFormat('engine.packages.detail.disableAccessHoldersOther', locale, { count: holders.count })}
+        </span>
+      </p>
+      <ul className="grid max-h-40 gap-1 overflow-y-auto rounded-md border p-2 text-xs">
+        {positions.map((p) => (
+          <li key={`position:${p.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-position-${p.name}`}>
+            <span className="min-w-0 break-words">
+              {p.label}
+              {p.label !== p.name && <span className="ml-1 font-mono text-muted-foreground">{p.name}</span>}
+            </span>
+            <span className="shrink-0 text-muted-foreground">{translateMetadataType('position', locale)}</span>
+          </li>
+        ))}
+        {permissionSets.map((s) => (
+          <li key={`permission:${s.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-permission-${s.name}`}>
+            <span className="min-w-0 break-words">
+              {s.label}
+              {s.label !== s.name && <span className="ml-1 font-mono text-muted-foreground">{s.name}</span>}
+            </span>
+            <span className="shrink-0 text-muted-foreground">{translateMetadataType('permission', locale)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /* -------------------------------------------------------------------------- */
 /* Scope badge                                                                 */
@@ -639,8 +742,13 @@ export function PackageDetailSheet({
   // is read through a ref, kept current from an effect.
   const adapter = useAdapter();
   const adapterRef = React.useRef(adapter);
+  // The disable confirm's holder count reads the position and permission
+  // registries; the store is read through a ref (AGENTS.md #10).
+  const metadataStore = useMetadata();
+  const metadataStoreRef = React.useRef(metadataStore);
   React.useEffect(() => {
     adapterRef.current = adapter;
+    metadataStoreRef.current = metadataStore;
   });
   const fieldId = React.useId();
 
@@ -674,6 +782,39 @@ export function PackageDetailSheet({
   // objectstack#31025 — the Delete dialog states what goes: the export door's
   // items (each object with the rows the data list counts), read each time
   // the dialog opens (`openDelete` marks it loading).
+  // objectstack#40301 — the Disable dialog states the positions and permission
+  // sets that go out of service and how many people hold them, read each time
+  // the dialog opens.
+  const [disableAccess, setDisableAccess] = React.useState<PackageDisableAccessState | null>(null);
+  const disablePackageId = disableOpen ? pkg?.manifest.id : undefined;
+  React.useEffect(() => {
+    if (!disablePackageId) {
+      setDisableAccess(null);
+      return;
+    }
+    let cancelled = false;
+    setDisableAccess({ status: 'loading' });
+    apiJson<unknown>(`${API}/${encodeURIComponent(disablePackageId)}/export`)
+      .then((manifest) => {
+        if (cancelled) return;
+        const contents = readPackageAccessContents(manifest);
+        setDisableAccess({ status: 'ready', contents, holders: undefined });
+        if (!holdsAccess(contents)) return;
+        readPackageAccessHolderCount(adapterRef.current, metadataStoreRef.current, disablePackageId, contents)
+          .catch(() => ({ error: true as const }))
+          .then((holders) => {
+            if (cancelled) return;
+            setDisableAccess((prev) => (prev?.status === 'ready' ? { ...prev, holders } : prev));
+          });
+      })
+      .catch(() => {
+        if (!cancelled) setDisableAccess({ status: 'failed' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [disablePackageId]);
+
   const removalPackageId = deleteOpen ? pkg?.manifest.id : undefined;
   React.useEffect(() => {
     if (!removalPackageId) return;
@@ -1073,6 +1214,7 @@ export function PackageDetailSheet({
                 {t('engine.packages.detail.disableMayBeRefused', locale)}
               </p>
             </AlertDialogHeader>
+            <PackageDisableAccessSummary state={disableAccess} locale={locale} />
             <AlertDialogFooter>
               <AlertDialogCancel data-testid="pkg-detail-disable-cancel">
                 {t('engine.cancel', locale)}
