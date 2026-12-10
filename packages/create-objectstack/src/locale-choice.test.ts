@@ -231,6 +231,27 @@ describe('generating only the chosen languages', () => {
   });
 });
 
+/**
+ * Per-case budget for the cases below that spawn the real CLI (`tsx` on
+ * `index.ts`): each one starts a fresh Node process, compiles the CLI source
+ * and, for two of them, scaffolds a whole project to disk. Every other case in
+ * this file runs in-process and keeps vitest's 5 s default.
+ *
+ * Measured locally (verbose reporter, three runs, shared box): the two
+ * scaffolding cases took 403-589 ms, the refusal 334-475 ms, the in-process
+ * cases 0-81 ms. In CI, the 4-hourly full run on `main` (run 48437174760,
+ * Test Core shard 12/14) timed out the first scaffolding case at 5270 ms
+ * against the 5 s default with no assertion failing: process start-up on a
+ * loaded shard, not product behaviour. The refusal case pays the same spawn
+ * cost, so it carries the same budget.
+ *
+ * Why 30 s: it is the per-case value the sibling tests that spawn this same
+ * CLI with `--skip-install` already use (`scaffold-current-dir-collision` and
+ * `scaffold-namespace-customization-pair`), and it still stops a hung CLI well
+ * inside the shard.
+ */
+const CLI_SPAWN_CASE_TIMEOUT = 30_000;
+
 describe('the --locale flag', () => {
   function run(args: string[]) {
     return spawnSync(TSX, [INDEX_TS, 'lang-app', ...args, '--skip-install', '--skip-skills'], {
@@ -251,7 +272,7 @@ describe('the --locale flag', () => {
     ]);
     expect(readI18n(project)).toMatchObject({ defaultLocale: 'zh-Hans', supportedLocales: ['zh-Hans', 'en'] });
     expect(r.stdout).toMatch(/Languages:\s+zh-Hans, en, default zh-Hans/);
-  });
+  }, CLI_SPAWN_CASE_TIMEOUT);
 
   it('refuses an unknown language with the list, and writes nothing', () => {
     const r = run(['--locale', 'klingon']);
@@ -259,7 +280,7 @@ describe('the --locale flag', () => {
     expect(r.stdout).toContain('Unknown language for --locale: klingon');
     expect(r.stdout).toMatch(/Available: en, zh-Hans/);
     expect(fs.existsSync(path.join(dir, 'lang-app'))).toBe(false);
-  });
+  }, CLI_SPAWN_CASE_TIMEOUT);
 
   it('without the flag, off a terminal, generates every language, as before the question existed', () => {
     const r = run([]);
@@ -268,7 +289,7 @@ describe('the --locale flag', () => {
     const files = fs.readdirSync(path.join(project, 'src', 'translations')).filter((f) => f.endsWith('.translation.ts'));
     expect(files).toHaveLength(TAGS.length);
     expect(readI18n(project)).toMatchObject({ defaultLocale: 'en', supportedLocales: TAGS });
-  });
+  }, CLI_SPAWN_CASE_TIMEOUT);
 });
 
 describe('the language question', () => {
