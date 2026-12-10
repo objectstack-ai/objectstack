@@ -268,6 +268,24 @@ describe('a tool record saved in an environment is judged at publish (ADR-0109 M
         expect(alone.stored().filter((r) => r.state === 'active')).toEqual([]);
     });
 
+    // Before anything is promoted: the draft verdict ("Publish all" asks it of
+    // each draft) judges the record against its package's other drafts.
+    it('the draft verdict reads the package\'s action drafts: the sibling resolves before either is promoted', async () => {
+        const action = { name: 'pair_ping', label: 'Ping', type: 'script', body: { language: 'js', source: 'return { success: true };' } };
+        const tool = record('ping', { type: 'action', name: 'pair_ping' });
+
+        const withSibling = harness();
+        withSibling.seedDraft('action', 'pair_ping', PAIR, action);
+        withSibling.seedDraft('tool', 'ping', PAIR, tool);
+        const judged = await withSibling.protocol.draftPublishJudgement({ type: 'tool', name: 'ping', packageId: PAIR });
+        expect(rulesOf(judged.refusals)).toEqual([]);
+
+        const alone = harness();
+        alone.seedDraft('tool', 'ping', PAIR, tool);
+        const refused = await alone.protocol.draftPublishJudgement({ type: 'tool', name: 'ping', packageId: PAIR });
+        expect(rulesOf(refused.refusals)).toEqual(['ai-tool-binding-target-unknown']);
+    });
+
     it('a host whose registry cannot list judges nothing, and says so on the verdict', async () => {
         const { protocol } = harness({ canList: false });
         const result = await protocol.saveMetaItem({ type: 'tool', name: 'escalate_case', packageId: PAIR, item: MISSPELT });
