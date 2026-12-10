@@ -3482,6 +3482,16 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "حزمة السياق",
         helpText: "حزمة السياق التي تعمل منها هذه المهارة (اسمها). تتطلب get_record_context في الأدوات. عبر MCP تأخذ المطالبة عندئذٍ معرّف سجل اختياريًا"
       },
+      answersFrom: {
+        label: "مصدر الإجابات",
+        helpText: "الكائنات والحقول التي تحتوي على النص الذي يجب أن تستند إليه الإجابات. لا يجيب المساعد داخل المنتج قبل البحث في هذا النص أو قراءته. يتطلب search_knowledge ضمن الأدوات"
+      },
+      "answersFrom.object": {
+        label: "الكائن"
+      },
+      "answersFrom.fields": {
+        label: "حقول النص"
+      },
       triggerConditions: {
         label: "شروط التشغيل",
         helpText: "شروط برمجية (مثل objectName == \"case\")"

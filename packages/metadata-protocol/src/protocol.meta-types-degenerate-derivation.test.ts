@@ -431,7 +431,7 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // on a flow binding) and the record's own `requiresConfirmation`.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
         agent: 24, app: 24, dashboard: 21, dataset: 17, field: 89, flow: 24,
-        hook: 24, object: 56, page: 28, position: 14, report: 24, skill: 18, tool: 17,
+        hook: 24, object: 56, page: 28, position: 14, report: 24, skill: 19, tool: 17,
     };
 
     it.each(Object.entries(CARD_PROPERTY_COUNTS))(
