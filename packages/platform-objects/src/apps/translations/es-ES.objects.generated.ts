@@ -177,6 +177,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -751,6 +759,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -863,6 +879,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },

@@ -177,6 +177,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -751,6 +759,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -863,6 +879,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
