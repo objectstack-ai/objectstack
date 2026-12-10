@@ -92,6 +92,7 @@ export function EarlierSampleDataPrompt({
         <div className="flex flex-col gap-2">
           <Button
             data-testid="earlier-sample-data-keep"
+            className="h-auto min-h-10 whitespace-normal text-center"
             disabled={busy !== null}
             onClick={() => onChoose('keep')}
           >
@@ -101,6 +102,7 @@ export function EarlierSampleDataPrompt({
           <Button
             variant="destructive"
             data-testid="earlier-sample-data-clear"
+            className="h-auto min-h-10 whitespace-normal text-center"
             disabled={busy !== null}
             onClick={() => onChoose('clear')}
           >
@@ -109,7 +111,7 @@ export function EarlierSampleDataPrompt({
           </Button>
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel data-testid="earlier-sample-data-none" disabled={busy !== null}>
+          <AlertDialogCancel data-testid="earlier-sample-data-none" className="h-auto min-h-10 whitespace-normal" disabled={busy !== null}>
             {t('marketplace.earlierSampleData.none')}
           </AlertDialogCancel>
         </AlertDialogFooter>
