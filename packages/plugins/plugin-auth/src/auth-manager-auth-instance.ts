@@ -1032,6 +1032,13 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
       ...(this.config.advanced?.cookiePrefix != null
         ? { cookiePrefix: this.config.advanced.cookiePrefix } : {}),
       ipAddress: vendorClientAddressOptions(),
+      // [#40648] Joins are handed to the adapter, which fills exactly one:
+      // the session-by-token read with its user (`sessionUserJoinOf` in
+      // `objectql-adapter.ts`), so a token seen before reads its session and
+      // user in one round. Every other join comes back without its key and
+      // the factory runs its own fallback query, as with this off.
+      // `objectql-adapter-joins.test.ts` pins both halves.
+      database: { joins: true },
     },
   };
 

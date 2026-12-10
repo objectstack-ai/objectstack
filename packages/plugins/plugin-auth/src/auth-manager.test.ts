@@ -2175,6 +2175,8 @@ describe('AuthManager', () => {
         },
         useSecureCookies: true,
         ipAddress: vendorClientAddressOptions(),
+        // [objectstack#40648] Always on: the adapter fills the session-user join.
+        database: { joins: true },
       });
     });
 
@@ -2201,7 +2203,7 @@ describe('AuthManager', () => {
       expect(capturedConfig.advanced.cookiePrefix).toBe('objectos');
     });
 
-    it('carries only the library client-address source when no advanced option is provided', async () => {
+    it('carries only the library client-address source and the joins flag when no advanced option is provided', async () => {
       let capturedConfig: any;
       (betterAuth as any).mockImplementation((config: any) => {
         capturedConfig = config;
@@ -2216,7 +2218,7 @@ describe('AuthManager', () => {
       await manager.getAuthInstance();
       warnSpy.mockRestore();
 
-      expect(capturedConfig.advanced).toEqual({ ipAddress: vendorClientAddressOptions() });
+      expect(capturedConfig.advanced).toEqual({ ipAddress: vendorClientAddressOptions(), database: { joins: true } });
     });
   });
 

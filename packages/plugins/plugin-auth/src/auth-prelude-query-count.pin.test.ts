@@ -27,7 +27,7 @@
  *
  *  1. **The shared prelude** — `resolveAuthzContext` with the in-process
  *     session read, exactly as the REST door (`rest-server.ts`) and the runtime
- *     dispatcher call it: 8 reads in 3 round trips. Before #24061 it was 11 in
+ *     dispatcher call it: 8 reads in 2 round trips. Before #24061 it was 11 in
  *     7: the jwt plugin's `/get-session` header hook signed a JWT the caller
  *     discarded (two `sys_jwks` reads), and the session row's `token` was read
  *     back although the session had just been found BY that token.
@@ -42,7 +42,7 @@
  *     header was signed with is retired through the engine, and the next
  *     `/get-session` signs with a new one.
  *  6. **A principal holding a direct grant pays the same prelude** — the
- *     same 8 reads in 3 round trips, whatever display formula
+ *     same 8 reads in 2 round trips, whatever display formula
  *     `sys_user_permission_set` declares. The resolver's grant read projects
  *     the columns it decides on, so a formula it does not name is never
  *     computed there: the case declares a title that reads ONE hop through
@@ -53,7 +53,7 @@
  *     for it** — `sys_member` ships a record title that reads the person
  *     through `user_id`, and its row backs every case above. The resolver's
  *     membership reads project the columns it decides on, so the title is
- *     never computed there: the same 8 reads in 3 round trips.
+ *     never computed there: the same 8 reads in 2 round trips.
  *
  * The counts are exact on purpose: a change that issues a read the prelude did
  * not issue turns 1 or 2 red. A change that REMOVES one turns them red too —
@@ -72,6 +72,15 @@
  * token to record the lockout holder (`recordLockoutRequest`), serially ahead
  * of `/get-session`'s own read of the same row, on an endpoint that never
  * opens a session.
+ *
+ * [objectstack#40648] The round trips went 3 → 2 with no read added or
+ * removed, on a token this process resolved before (every count above: the rig
+ * warms its token): the user row is read beside the session row, keyed by the
+ * user that token's session named last time (`session-user-prefetch.ts`). A
+ * token's first request still pays 3. The session row decides every answer:
+ * a revoked or expired session with a warm hint answers nothing, and a session
+ * that names another user than the hint is answered with that user. The
+ * `[#39981]` bodies below are byte for byte what they were.
  */
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
@@ -250,16 +259,20 @@ async function signedInRig(options: RigOptions = {}) {
 
   const api: any = await manager.getApi();
   const headers = new Headers({ cookie });
-  const prelude = () => resolveAuthzContext({
+  const preludeWith = (h: Headers) => resolveAuthzContext({
     ql: engine,
-    headers,
-    getSession: async (h: unknown) => api.getSession(inProcessSessionReadInput(h)),
+    headers: h,
+    getSession: async (sessionHeaders: unknown) => api.getSession(inProcessSessionReadInput(sessionHeaders)),
   } as never);
+  const prelude = () => preludeWith(headers);
   // The first resolution to name an engine registers the request memo's write
   // observer and, by that memo's own rule, stores nothing — a cold engine pays
   // once. Every request after it is the request this file measures.
   await prelude();
-  return { engine, manager, probe, cookie, headers, prelude, userId: session.user.id as string };
+  return {
+    engine, manager, api, probe, cookie, headers, prelude, preludeWith,
+    userId: session.user.id as string, sessionId: session.session.id as string,
+  };
 }
 
 /**
@@ -276,7 +289,7 @@ const PRELUDE_READS = {
 };
 
 describe('[#24061] one authenticated request\'s prelude, counted on a real engine', () => {
-  it('the shared prelude (REST, dispatcher): 8 reads in 3 round trips, no keyring read', async () => {
+  it('the shared prelude (REST, dispatcher): 8 reads in 2 round trips, no keyring read', async () => {
     const { probe, prelude, userId } = await signedInRig();
 
     const run = await probe.measure(prelude);
@@ -285,10 +298,10 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     expect((run.result as any).tenantId).toBe('org_prelude');
     expect(tally(run.objects)).toEqual(PRELUDE_READS);
     expect(run.objects).toHaveLength(8);
-    expect(run.legs).toBe(3);
+    expect(run.legs).toBe(2);
   }, 60_000);
 
-  it('the /auth/me/* resolver: the same 8 reads in 3 round trips — the grants resolved once', async () => {
+  it('the /auth/me/* resolver: the same 8 reads in 2 round trips — the grants resolved once', async () => {
     const { engine, manager, probe, headers, userId } = await signedInRig();
     const resolveCtx = makeExecutionContextResolver({
       getService: <T,>(name: string) => ({ auth: manager, objectql: engine } as Record<string, unknown>)[name] as T,
@@ -300,11 +313,11 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     expect(run.result?.tenantId).toBe('org_prelude');
     expect(run.result?.positions).toContain('org_owner');
     expect(tally(run.objects)).toEqual(PRELUDE_READS);
-    expect(run.legs).toBe(3);
+    expect(run.legs).toBe(2);
   }, 60_000);
 
   describe('[objectstack#40640] with the sign-in lockout on', () => {
-    it('the shared prelude: the same 8 reads in 3 round trips — the session row is read once', async () => {
+    it('the shared prelude: the same 8 reads in 2 round trips — the session row is read once', async () => {
       const { probe, prelude, userId } = await signedInRig({ lockoutThreshold: 5 });
 
       const run = await probe.measure(prelude);
@@ -312,10 +325,10 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
       expect((run.result as any).userId).toBe(userId);
       expect((run.result as any).tenantId).toBe('org_prelude');
       expect(tally(run.objects)).toEqual(PRELUDE_READS);
-      expect(run.legs).toBe(3);
+      expect(run.legs).toBe(2);
     }, 60_000);
 
-    it('the /auth/me/* resolver: the same 8 reads in 3 round trips', async () => {
+    it('the /auth/me/* resolver: the same 8 reads in 2 round trips', async () => {
       const { engine, manager, probe, headers, userId } = await signedInRig({ lockoutThreshold: 5 });
       const resolveCtx = makeExecutionContextResolver({
         getService: <T,>(name: string) => ({ auth: manager, objectql: engine } as Record<string, unknown>)[name] as T,
@@ -325,7 +338,7 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
 
       expect(run.result?.userId).toBe(userId);
       expect(tally(run.objects)).toEqual(PRELUDE_READS);
-      expect(run.legs).toBe(3);
+      expect(run.legs).toBe(2);
     }, 60_000);
 
     it('the HTTP /get-session reads the session row once', async () => {
@@ -344,7 +357,7 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     ['as declared', false],
     ['with a title that reads one hop through user_id', true],
   ])('a principal holding a direct grant, its title %s', (_title, oneHopGrantTitle) => {
-    it('the shared prelude: the same 8 reads in 3 round trips', async () => {
+    it('the shared prelude: the same 8 reads in 2 round trips', async () => {
       const { engine, probe, prelude, userId } = await signedInRig({ directGrant: true, oneHopGrantTitle });
       // The grant is real, and its title formula is computed on a read that does
       // not project it — so the hop, where declared, is live on this engine.
@@ -357,11 +370,11 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
       expect((run.result as any).userId).toBe(userId);
       expect((run.result as any).tenantId).toBe('org_prelude');
       expect(tally(run.objects)).toEqual(PRELUDE_READS);
-      expect(run.legs).toBe(3);
+      expect(run.legs).toBe(2);
     }, 60_000);
   });
 
-  it('[#30454] the shipped sys_member title reads one hop through user_id, and the prelude still pays 8 reads in 3 round trips', async () => {
+  it('[#30454] the shipped sys_member title reads one hop through user_id, and the prelude still pays 8 reads in 2 round trips', async () => {
     const { engine, probe, prelude, userId } = await signedInRig();
     const source = String((authIdentityObjects as any[]).find((o) => o?.name === 'sys_member')?.fields?.display_title?.expression?.source);
     expect(source).toContain('record.user_id.name');
@@ -374,10 +387,10 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
 
     expect((run.result as any).positions).toContain('org_owner');
     expect(tally(run.objects)).toEqual(PRELUDE_READS);
-    expect(run.legs).toBe(3);
+    expect(run.legs).toBe(2);
   }, 60_000);
 
-  it('[#39981] a position the ledger switched off on SQLite (stored 0) is still dropped: the same 8 reads in 3 round trips', async () => {
+  it('[#39981] a position the ledger switched off on SQLite (stored 0) is still dropped: the same 8 reads in 2 round trips', async () => {
     const { engine, probe, prelude } = await signedInRig();
     // `org_owner` is the membership's role; the ledger row is read in the grant
     // wave, keyed by type alone, and its `active` is judged as the driver stores it.
@@ -390,7 +403,7 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     expect((run.result as any).positions).not.toContain('org_owner');
     expect((run.result as any).positions).toContain('everyone');
     expect(tally(run.objects)).toEqual(PRELUDE_READS);
-    expect(run.legs).toBe(3);
+    expect(run.legs).toBe(2);
   }, 60_000);
 
   it('the HTTP /get-session still carries set-auth-jwt, and reads the keyring once', async () => {
@@ -403,11 +416,11 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     // key rows, then the `private_key` readback.
     const first = await probe.measure(getSession);
     expect(tally(first.objects)).toEqual({ ...PRELUDE_READS, sys_jwks: 2 });
-    expect(first.legs).toBe(5);
+    expect(first.legs).toBe(4);
     // …and holds it: the next signature reads no key at all.
     const again = await probe.measure(getSession);
     expect(tally(again.objects)).toEqual(PRELUDE_READS);
-    expect(again.legs).toBe(3);
+    expect(again.legs).toBe(2);
 
     for (const response of [first.result, again.result]) {
       const jwt = response.headers.get('set-auth-jwt');
@@ -442,6 +455,98 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     expect(after, 'the next signature uses a key minted after the write').toBeTruthy();
     expect(after).not.toBe(before);
     expect(((await engine.find('sys_jwks', { ...SYS })) as unknown[]).length).toBe(2);
+  }, 60_000);
+});
+
+// ── [objectstack#40648] The session and its user in one round ───────────────
+//
+// A token this process resolved before reads its user beside its session row
+// (`session-user-prefetch.ts`). Every count above runs on a warmed token. These
+// cases pin the cold half, and that the session row read on the request still
+// decides every answer whatever the hint says.
+
+describe('[objectstack#40648] the session and its user in one round on a token seen before', () => {
+  /**
+   * The rig's token, read by a second auth manager over the same engine: a
+   * process that has not resolved this token yet, as after a restart or on
+   * another replica.
+   */
+  async function coldReader(rig: Awaited<ReturnType<typeof signedInRig>>) {
+    const manager = new AuthManager({ secret: SECRET, baseUrl: BASE, dataEngine: rig.engine as never } as never);
+    const api: any = await manager.getApi();
+    // The manager's own first resolution pays once-per-process reads; pay them
+    // on another token of the same user, so only the rig token is cold below.
+    const signedIn = await manager.handleRequest(new Request(`${AUTH}/sign-in/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', origin: BASE },
+      body: JSON.stringify({ email: 'prelude@example.com', password: 'password-24061-prelude' }),
+    }));
+    expect(signedIn.status, await signedIn.clone().text()).toBe(200);
+    const other = new Headers({ cookie: cookieFrom(signedIn) });
+    await api.getSession(inProcessSessionReadInput(other));
+    await api.getSession(inProcessSessionReadInput(other));
+    return () => resolveAuthzContext({
+      ql: rig.engine,
+      headers: rig.headers,
+      getSession: async (h: unknown) => api.getSession(inProcessSessionReadInput(h)),
+    } as never);
+  }
+
+  it('a token\'s first request pays 3 round trips, its next one 2, with the same 8 reads', async () => {
+    const rig = await signedInRig();
+    const prelude = await coldReader(rig);
+
+    const cold = await rig.probe.measure(prelude);
+    expect((cold.result as any).userId).toBe(rig.userId);
+    expect(tally(cold.objects)).toEqual(PRELUDE_READS);
+    expect(cold.legs, 'cold: the user row waits on the session row').toBe(3);
+
+    const warm = await rig.probe.measure(prelude);
+    expect((warm.result as any).userId).toBe(rig.userId);
+    expect(tally(warm.objects)).toEqual(PRELUDE_READS);
+    expect(warm.legs, 'warm: the session row and the user row in one round').toBe(2);
+  }, 60_000);
+
+  it('a revoked session with a warm hint answers no session, as without one', async () => {
+    const rig = await signedInRig();
+    await rig.engine.update('sys_session', { id: rig.sessionId, revoked_at: new Date().toISOString() }, SYS);
+
+    const read = await rig.probe.measure(() => rig.api.getSession(inProcessSessionReadInput(rig.headers)));
+
+    expect(read.result).toBeNull();
+    // The prefetched user row is the only read the hint costs; no grant is read.
+    expect(tally(read.objects)).toEqual({ sys_session: 1, sys_user: 1 });
+  }, 60_000);
+
+  it('an expired session with a warm hint answers no session, as without one', async () => {
+    const rig = await signedInRig();
+    await rig.engine.update('sys_session', { id: rig.sessionId, expires_at: new Date(Date.now() - 60_000).toISOString() }, SYS);
+
+    const read = await rig.api.getSession(inProcessSessionReadInput(rig.headers));
+
+    expect(read).toBeNull();
+  }, 60_000);
+
+  it('a session that names another user than the hint is answered with the user it names', async () => {
+    const rig = await signedInRig();
+    // Self-registration closes after the first user; the other user is a row.
+    await rig.engine.insert('sys_user', {
+      id: 'usr_other_40648', email: 'other-40648@example.com', name: 'Other', email_verified: true, created_at: new Date().toISOString(),
+    }, SYS);
+    const otherUser = { id: 'usr_other_40648' };
+    // The rig's token was last resolved to the rig's user; its row now names
+    // the other one.
+    await rig.engine.update('sys_session', { id: rig.sessionId, user_id: otherUser.id }, SYS);
+
+    const read = await rig.probe.measure(() => rig.api.getSession(inProcessSessionReadInput(rig.headers)));
+
+    expect((read.result as any)?.user?.id).toBe(otherUser.id);
+    expect((read.result as any)?.user?.email).toBe('other-40648@example.com');
+    expect((read.result as any)?.session?.userId).toBe(otherUser.id);
+    // The hinted user's prefetched row is discarded and the named user read
+    // after the session (the serial path), then the grant wave's own user read.
+    expect(read.objects.filter((o) => o === 'sys_user')).toHaveLength(3);
+    expect(read.legs).toBe(3);
   }, 60_000);
 });
 
@@ -590,7 +695,7 @@ const CASES: Array<{ name: string; arrange(b: Booted): void; answer: unknown; ro
     arrange: () => {},
     answer: signedIn(['everyone'], false),
     // session · user · grants and ledger (was 4: the ledger after the grants)
-    rounds: 3,
+    rounds: 2,
     readsTheLedger: true,
   },
   {
@@ -599,7 +704,7 @@ const CASES: Array<{ name: string; arrange(b: Booted): void; answer: unknown; ro
     answer: signedIn(['platform_admin', 'org_member', 'sales_rep', 'everyone'], true, 'org_default'),
     // session · user · grants and ledger · the Default Organization (the grant is
     // owned by it). A real engine memoises that read; this double has no registry.
-    rounds: 4,
+    rounds: 3,
     readsTheLedger: true,
   },
   {
@@ -611,7 +716,7 @@ const CASES: Array<{ name: string; arrange(b: Booted): void; answer: unknown; ro
     answer: signedIn(['platform_admin', 'org_member', 'everyone'], true, 'org_default'),
     // session · user · grants and ledger · the Default Organization (the grant is
     // owned by it). A real engine memoises that read; this double has no registry.
-    rounds: 4,
+    rounds: 3,
     readsTheLedger: true,
   },
   {
@@ -623,7 +728,7 @@ const CASES: Array<{ name: string; arrange(b: Booted): void; answer: unknown; ro
     answer: signedIn(['org_member', 'sales_rep', 'everyone'], false, 'org_default'),
     // session · user · grants and ledger · the Default Organization (the grant is
     // owned by it). A real engine memoises that read; this double has no registry.
-    rounds: 4,
+    rounds: 3,
     readsTheLedger: true,
   },
   {
