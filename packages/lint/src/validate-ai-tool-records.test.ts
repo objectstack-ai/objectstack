@@ -381,9 +381,10 @@ describe('wiring', () => {
     }
   });
 
-  it('is not on the runtime publish gate yet, and says why', () => {
+  it('is on the runtime publish gate for `tool` writes only (ruled A′ on objectstack#40552)', () => {
     const row = AUTHORING_RULES.find((r) => r.name === 'validateAiToolRecords');
-    expect(row?.surfaces).toEqual(['cli']);
-    expect(row?.surfaceReason).toContain('per-write snapshot');
+    expect(row?.surfaces).toEqual(['cli', 'runtime-publish']);
+    expect(row?.runtimeTypes).toEqual(['tool']);
+    expect(row?.surfaceReason).toBeUndefined();
   });
 });

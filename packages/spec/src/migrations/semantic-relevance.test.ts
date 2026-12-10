@@ -135,6 +135,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:seed-summary-value-not-stored': ['data'],
   '19:stack-residual-extension-registered-and-jobs-judged': ['jobs', 'objectExtensions'],
   '19:tool-record-binding-required': ['tools'],
+  '19:tool-record-binding-judged-at-publish': ['tools'],
   '19:tool-record-binding-target-checked': ['tools'],
   '19:transfer-cascade-never-offered-refused': ['objects', 'objectExtensions'],
   '19:translation-form-tails-move-to-forms': ['translations'],

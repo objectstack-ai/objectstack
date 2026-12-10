@@ -7,8 +7,10 @@ import type { RuleExplanation } from '../rule-explanations.js';
 /** The sentence every entry of this family closes on: where the checks run, and where they do not yet. */
 const DOORS =
   'Judged by `os validate`, `os lint` and `os build` over a project\'s files, once per package of an artifact. ' +
-  'A record saved in an environment (Studio, REST or the MCP draft door) is not judged at publish yet: the ' +
-  'tool-record door still refuses such a binding at every call.';
+  'A record saved in an environment (Studio, REST or the MCP draft door) is judged when it is published, against ' +
+  'the actions and flows the environment\'s packages declare, with the same verdict: an error refuses the publish. ' +
+  'A server that cannot list its packages\' actions and flows judges nothing and says so on the verdict ' +
+  '(tool-record-binding-unjudged); a record saved with no package is refused by the tool-record door at every call.';
 
 export const AI_TOOL_BINDING_TARGET_UNKNOWN_EXPLANATION: RuleExplanation = {
   rule: 'ai-tool-binding-target-unknown',

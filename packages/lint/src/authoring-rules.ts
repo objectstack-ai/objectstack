@@ -198,6 +198,7 @@ import { objectExtensionsByTarget, objectsAsServed } from './object-graph.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { UserTextParams } from './finding-user-text.js';
 import type { StoredObjectExtension } from './object-graph.js';
+import type { AiToolRecordDoorReach } from './validate-ai-tool-records.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -408,6 +409,16 @@ export interface AuthoringRuleContext {
    * module-internal `duplicateFieldLabelFindings`).
    */
   storedObjectExtensions?: readonly StoredObjectExtension[];
+  /**
+   * [ADR-0109 M2 publish half, ruled A′ on objectstack#40552] Set by the
+   * runtime gate on a `tool` write only: the packages' actions, flows and
+   * objects as the host read them, with the written record's package named.
+   * Read by `validateAiToolRecords`, which judges the written record against
+   * them as the CLI's per-package pass judges it. Absent on a `tool` write
+   * (a host that cannot list, a write bound to no package), that rule judges
+   * nothing there; absent on the CLI, the stack itself is the reach.
+   */
+  toolRecordReach?: AiToolRecordDoorReach;
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
@@ -2182,26 +2193,26 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // tool-record door refuses on every call. Protocol 19's semantic entry
   // `tool-record-binding-target-checked` carries the narrowing.
   //
-  // CLI-only for now, and that is the open half of the row. The ADR owes the
-  // same checks in the publish verdict for a record saved in an environment
-  // (the paragraph under its table). A `tool` write's snapshot would have to
-  // carry the package's `actions` and `flows`, which the ruling that kept
-  // `actions` / `tools` out of `RuntimeStackContext` for `skill` writes
-  // refused (the `validateAiToolReferences` note in
-  // `reference-integrity-suite.ts`); revisiting it is the maintainer's to rule.
+  // [ruled A′ on objectstack#40552] The publish verdict is the second door the
+  // ADR's paragraph under its table owes, for a record saved in an environment:
+  // on a `tool` write the host hands in the packages' targets as a side input
+  // (`toolRecordReach`), so the per-write snapshot (`RuntimeStackContext`)
+  // still carries no `actions`, and the ruling that keeps them out of it keeps
+  // governing `skill` writes (the `validateAiToolReferences` note in
+  // `reference-integrity-suite.ts`). Without that input the door judges
+  // nothing: the host says so on the verdict.
   {
     name: 'validateAiToolRecords',
     tier: 'gating',
     input: 'parsed',
     commands: ALL,
     source: 'packages/lint/src/validate-ai-tool-records.ts',
-    surfaces: CLI_ONLY,
-    surfaceReason:
-      'A tool record\'s target is an action or flow of its package: a `tool` write\'s snapshot carries neither ' +
-      '`actions` nor `flows`, and carrying them is held back by the ruling that kept `actions` / `tools` out ' +
-      'of the per-write snapshot (reference-integrity-suite.ts, the validateAiToolReferences note). The ' +
-      'publish half waits on the maintainer\'s ruling to revisit it.',
-    run: (stack) => validateAiToolRecords(stack),
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['tool'],
+    run: (stack, ctx) => {
+      if (ctx.runtimeWriteType === undefined) return validateAiToolRecords(stack);
+      return ctx.toolRecordReach !== undefined ? validateAiToolRecords(stack, ctx.toolRecordReach) : [];
+    },
   },
   // [#34613] `validateSeedReplaySafety` (framework#3434, the `insert`-mode
   // replay warning) is retired: `SeedMode` itself refuses `insert` and

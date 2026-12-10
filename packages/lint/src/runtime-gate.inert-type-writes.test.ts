@@ -1041,7 +1041,9 @@ describe('#19542 — DARK: what the five crossings did NOT widen', () => {
     expect(runtimeAuthoringRulesFor('capability')).toEqual([]);
     expect(runtimeAuthoringRulesFor('doc')).toEqual([]);
     expect(runtimeAuthoringRulesFor('external_catalog')).toEqual([]);
-    expect(runtimeAuthoringRulesFor('tool')).toEqual([]);
+    // `tool` left this list when its own rule crossed (ADR-0109 M2 publish
+    // half, ruled A′ on objectstack#40552): that rule and no other.
+    expect(runtimeAuthoringRulesFor('tool').map((r) => r.name)).toEqual(['validateAiToolRecords']);
   });
 
   it('every crossed entry still answers the surface question as data', () => {

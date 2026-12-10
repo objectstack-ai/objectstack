@@ -358,13 +358,15 @@ describe('#19568 — DARK: what this crossing did NOT widen', () => {
   });
 
   it('the types still awaiting their own readings are untouched', () => {
-    // The standing ungated controls: group B reads `tool` first (`translation`
-    // crossed on its own reading, #38623, and `capability`, a runtime-creatable
-    // type no rule gates, holds its place here), group D retires `doc` /
-    // `external_catalog`, and `skill` stays outside the door by design (ruling
-    // `5791822697` on #19527), for the reason this file tested itself against.
+    // The standing ungated controls: `translation` crossed on its own reading
+    // (#38623) and `tool` on its own (ADR-0109 M2 publish half, ruled A′ on
+    // #40552: its one rule, with the host's side input), `capability`, a
+    // runtime-creatable type no rule gates, holds its place here, group D
+    // retires `doc` / `external_catalog`, and `skill` stays outside the door by
+    // design (ruling `5791822697` on #19527), for the reason this file tested
+    // itself against.
     expect(runtimeAuthoringRulesFor('capability')).toEqual([]);
-    expect(runtimeAuthoringRulesFor('tool')).toEqual([]);
+    expect(runtimeAuthoringRulesFor('tool').map((r) => r.name)).toEqual(['validateAiToolRecords']);
     expect(runtimeAuthoringRulesFor('doc')).toEqual([]);
     expect(runtimeAuthoringRulesFor('external_catalog')).toEqual([]);
     expect(runtimeAuthoringRulesFor('skill')).toEqual([]);

@@ -748,6 +748,14 @@ export type RuntimePendingDeclarations = RuntimeStackContext & {
      * judged against the app it publishes.
      */
     apps?: readonly unknown[];
+    /**
+     * [ADR-0109 M2 publish half, ruled A′ on objectstack#40552] The batch's
+     * `action` drafts, collected only for a batch carrying a `tool` draft. Not
+     * a context collection: they join the written package's targets a TOOL
+     * write is judged against (`toolRecordReach`), so a package publishing an
+     * action beside the tool record that binds it resolves its own sibling.
+     */
+    actions?: readonly unknown[];
 };
 
 /**
@@ -793,6 +801,10 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // write of the same batch is judged against, never a context collection
     // (see {@link RuntimePendingDeclarations}).
     app: 'apps',
+    // [ADR-0109 M2 publish half] A batch's action drafts, joined into the
+    // written package's targets a tool write of the same batch is judged
+    // against, never a context collection (see {@link RuntimePendingDeclarations}).
+    action: 'actions',
 } as const satisfies Readonly<Record<string, keyof RuntimePendingDeclarations>>;
 
 /**
@@ -1522,6 +1534,16 @@ export function evaluateRuntimeAuthoringGate(args: {
      * registry cannot list), the `apps` family is not judged.
      */
     servedApps?: readonly unknown[];
+    /**
+     * [ADR-0109 M2 publish half, ruled A′ on objectstack#40552] On a `tool`
+     * write: the packages' targets as the impure caller read them, the batch's
+     * own action, flow and object drafts already folded in
+     * (`toolRecordReachOf`). Handed to the shared rules as `toolRecordReach`,
+     * where `validateAiToolRecords` judges the record's binding against them.
+     * Ignored on every other write type. Absent (a write bound to no package,
+     * or a host whose registry cannot list), the binding is not judged.
+     */
+    toolRecordReach?: NonNullable<Parameters<typeof runRuntimeAuthoringRules>[0]['toolRecordReach']>;
 }): RuntimeAuthoringVerdict {
     const toIssue = issueOf(args.userTextLocales ?? []);
     // [#26188] The one finding a draft hears: a hierarchy scope this runtime
@@ -1611,6 +1633,10 @@ export function evaluateRuntimeAuthoringGate(args: {
         // against, with the batch's app drafts replacing their live selves.
         ...(args.type === 'translation' && args.servedApps !== undefined
             ? { servedApps: mergePendingDeclarations(args.servedApps, args.pending?.apps) }
+            : {}),
+        // [ADR-0109 M2 publish half] The packages' targets a tool record binds.
+        ...(args.type === 'tool' && args.toolRecordReach !== undefined
+            ? { toolRecordReach: args.toolRecordReach }
             : {}),
     });
 
