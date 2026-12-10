@@ -422,6 +422,22 @@ export class ApproverResolver {
   }
 
   /**
+   * The id of the one `sys_user` row whose email is `value`, or `undefined`
+   * when `value` is not an email, no account carries it, or the read fails —
+   * the addressing path fails open, so a failed read leaves the value as is.
+   */
+  async accountIdForEmail(value: string): Promise<string | undefined> {
+    if (!value.includes('@') || value.includes(':')) return undefined;
+    try {
+      const rows = await this.engine.find('sys_user', {
+        where: { email: value }, fields: ['id'], limit: 1, context: this.systemContext,
+      } satisfies EngineQueryOptions);
+      const id = Array.isArray(rows) && rows[0]?.id != null ? String(rows[0].id) : '';
+      return id || undefined;
+    } catch { return undefined; }
+  }
+
+  /**
    * The active OOO delegation for a delegator at `now`, or null. Validity is the
    * shared `isGrantActive` half-open window (ADR-0091 D2), enforced here at
    * resolution time — never by a background job. When several rows are active,
@@ -737,8 +753,13 @@ export class ApproverResolver {
       // open, never empty a live slate on a hiccup). A value spelled as a
       // `type:value` literal is not asked: `slateNamesAPerson` already reads it
       // as naming no one.
+      // A delegation names its delegator by user id, so an email value is
+      // asked as the id of the account carrying it; a route that ends on that
+      // id (no delegation, or one that routes back) keeps the value as written.
       const value = String(a.value);
-      const routed = await this.applyOooDelegation(value, now, organizationId, substitutions);
+      const delegator = (await this.accountIdForEmail(value)) ?? value;
+      const routed = (await this.applyOooDelegation(delegator, now, organizationId, substitutions))
+        .map((id) => (id === delegator ? value : id));
       if (routed.length !== 1 || routed[0] !== value || value.includes(':')) return routed;
       if (!await this.namesNoAccount(value)) return routed;
     }
