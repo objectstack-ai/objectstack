@@ -58,7 +58,10 @@ function createEngine(uniqueColumns: Record<string, string>, opts: { nameColumn?
     find: vi.fn(async (objectName: string, query?: any) => {
       let records = store[objectName] || [];
       if (query?.where) {
-        records = records.filter((r) => Object.entries(query.where).every(([k, v]) => r[k] === v));
+        // Plain equality only: a combinator it does not implement is refused.
+        records = records.filter((r) =>
+          Object.entries(query.where).every(([k, v]) => { if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`); return r[k] === v; }),
+        );
       }
       if (typeof query?.limit === 'number') records = records.slice(0, query.limit);
       return records;
@@ -69,7 +72,11 @@ function createEngine(uniqueColumns: Record<string, string>, opts: { nameColumn?
       // All-or-nothing, as a driver's multi-row insert is.
       const column = uniqueColumns[objectName];
       const held = new Set((store[objectName] ?? []).map((r) => r[column]));
-      if (column && data.some((d) => held.has(d[column]))) throw duplicate(objectName, column);
+      const inBatch = new Set<unknown>();
+      for (const d of data) {
+        if (column && (held.has(d[column]) || inBatch.has(d[column]))) throw duplicate(objectName, column);
+        if (column) inBatch.add(d[column]);
+      }
       return data.map((d) => insertOne(objectName, d));
     }),
     update: vi.fn(async (_o: string, data: any, options?: any) => {
@@ -160,6 +167,23 @@ describe('a seed record colliding on another unique column lands on the row that
     expect(datasetOf(result, 'product').errored).toBe(1);
     expect(result.errors.length).toBeGreaterThan(0);
     expect(store.product.filter((r) => r.sku === 'SKU-1')).toHaveLength(1);
+  });
+
+  it('keeps the refusal for two records of this load that share a unique value: only an earlier row is matched', async () => {
+    const { engine, store } = createEngine({ product: 'sku' });
+    const seeds = [{
+      object: 'product',
+      externalId: 'name',
+      mode: 'ignore',
+      records: [{ name: 'first', sku: 'SKU-9' }, { name: 'second', sku: 'SKU-9' }],
+    }];
+    const result = await new SeedLoaderService(engine, createMetadata(), createLogger()).load({ seeds, config: CONFIG } as any);
+
+    const product = datasetOf(result, 'product');
+    expect(product.inserted).toBe(1);
+    expect(product.skipped).toBe(0);
+    expect(product.errored).toBe(1);
+    expect(store.product).toHaveLength(1);
   });
 
   it('leaves an update dataset alone: it never inserts, so it never collides', async () => {

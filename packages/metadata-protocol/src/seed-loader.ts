@@ -2025,6 +2025,20 @@ export class SeedLoaderService implements ISeedLoaderService {
      * resolve to the row that is there. Said once, after the record loop.
      */
     const uniqueConflictMatches = new Map<string, number>();
+    /**
+     * [#39798] Only a row that was there BEFORE this load is the record's row.
+     * Two records of this dataset that share a unique value are an authoring
+     * error, and the second one's refusal is reported as it always was.
+     */
+    const rowBeforeThisLoad = (
+      conflict: { id: string; field: string } | undefined,
+    ): { id: string; field: string } | undefined => {
+      if (!conflict) return undefined;
+      for (const index of insertedRecordIndexes) {
+        if (internalIdByRecordIndex.get(index) === conflict.id) return undefined;
+      }
+      return conflict;
+    };
     const noteUniqueConflictMatch = (
       recordIndex: number,
       externalIdValue: string,
@@ -2141,7 +2155,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           // [#39798] A unique column other than the key names the row this
           // record collided with: it is the record's row, left as it is.
           const conflict = (mode === 'upsert' || mode === 'ignore')
-            ? await this.existingRowOfUniqueConflict(objectName, record, res.error, config.organizationId)
+            ? rowBeforeThisLoad(await this.existingRowOfUniqueConflict(objectName, record, res.error, config.organizationId))
             : undefined;
           if (conflict) {
             noteUniqueConflictMatch(recordIndex, externalIdValue, conflict);
@@ -3153,7 +3167,7 @@ export class SeedLoaderService implements ISeedLoaderService {
             const externalIdValue = this.externalIdKey(record, externalId);
             // [#39798] The batched path's unique-conflict match, for an insert.
             const conflict = (mode === 'upsert' || mode === 'ignore') && existingRowsFor()?.get(externalIdValue) === undefined
-              ? await this.existingRowOfUniqueConflict(objectName, record, err, config.organizationId)
+              ? rowBeforeThisLoad(await this.existingRowOfUniqueConflict(objectName, record, err, config.organizationId))
               : undefined;
             if (conflict) {
               noteUniqueConflictMatch(i, externalIdValue, conflict);
@@ -5317,7 +5331,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         fields: ['id'],
         limit: 2,
         context: { isSystem: true },
-      } as any);
+      } satisfies EngineQueryOptions);
       if (!Array.isArray(rows) || rows.length !== 1) return undefined;
       const id = this.extractId(rows[0]);
       return id ? { id, field } : undefined;
