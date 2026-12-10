@@ -1463,17 +1463,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * @param armedFrom [ADR-0150 D3, epic #31527 child E5] Where `definition`
-     *   comes from: the automation plugin's arming steps hand the precedence
-     *   winner's classification (`resolveFlowPrecedence`) — `package` for the
-     *   loader's own body, `override` for the shipping package's declared
-     *   `.custom` override, `runtime` for an environment-authored row. Absent,
-     *   the body is the caller's own — a write door's request body — and arms
-     *   as `runtime`, unless it IS the parsed body this engine armed (a door
-     *   putting back the definition it held), which keeps the arm it had.
-     *   {@link armedFlowPackage} reads it.
-     */
-    /**
      * Dry-run a flow definition that need not be published: once, unarmed, as
      * a named user, against a supplied start, without changing live data —
      * `IAutomationService.dryRun` (`@objectstack/spec/contracts`), whose
@@ -1487,6 +1476,15 @@ export class AutomationEngine implements IAutomationService {
     childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<RunModule['childFlowStartRefusal']> { return this.run.childFlowStartRefusal(flowName, context); }
 
     /**
+     * @param armedFrom [ADR-0150 D3, epic #31527 child E5] Where `definition`
+     *   comes from: the automation plugin's arming steps hand the precedence
+     *   winner's classification (`resolveFlowPrecedence`) — `package` for the
+     *   loader's own body, `override` for the shipping package's declared
+     *   `.custom` override, `runtime` for an environment-authored row. Absent,
+     *   the body is the caller's own — a write door's request body — and arms
+     *   as `runtime`, unless it IS the parsed body this engine armed (a door
+     *   putting back the definition it held), which keeps the arm it had.
+     *   {@link armedFlowPackage} reads it.
      * @param options [#39282] `posture`, `strict` when omitted: the definition
      *   is refused for every rule, as at a write door. The automation plugin's
      *   arming steps pass `at-rest` for a body already published or stored, which

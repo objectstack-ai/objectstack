@@ -296,17 +296,6 @@ export class FlowCatalogModule {
     // ── Registration ───────────────────────────────────────────────────────
 
     /**
-     * @param armedFrom [ADR-0150 D3, epic #31527 child E5] Where `definition`
-     *   comes from: the automation plugin's arming steps hand the precedence
-     *   winner's classification (`resolveFlowPrecedence`) — `package` for the
-     *   loader's own body, `override` for the shipping package's declared
-     *   `.custom` override, `runtime` for an environment-authored row. Absent,
-     *   the body is the caller's own — a write door's request body — and arms
-     *   as `runtime`, unless it IS the parsed body this engine armed (a door
-     *   putting back the definition it held), which keeps the arm it had.
-     *   {@link armedFlowPackage} reads it.
-     */
-    /**
      * Judge `definition` as {@link registerFlow} judges it under `name`, and
      * register nothing: canonicalize and parse it, then run every
      * registration check, throwing the first refusal. Returns the parsed
@@ -524,7 +513,7 @@ export class FlowCatalogModule {
         if (key !== undefined) this.withdrawFlowKey(key);
     }
 
-    withdrawFlowKey(name: string): void {
+    private withdrawFlowKey(name: string): void {
         this.forgetSharedSlot(name);
         // The body lives in ./flow-definitions.ts (#25222).
         const host: ThisParameterType<typeof withdrawFlow> = {
