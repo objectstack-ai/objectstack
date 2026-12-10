@@ -236,7 +236,7 @@ export class KnowledgeSearchTerms {
         this.unknownSourcesReported.add(source);
         this.deps.logger?.warn?.(
           `[knowledge] search words name the knowledge source '${source}', which is not registered, so they apply to ` +
-            'no search. Correct their Knowledge Source in Setup → Search Terms, or clear it to apply them to every source.',
+            'no search. Correct their Knowledge Source in Setup → Apps & AI → Search Terms, or clear it to apply them to every source.',
         );
       }
       out.push({
