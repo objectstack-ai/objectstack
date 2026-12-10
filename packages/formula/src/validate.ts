@@ -527,6 +527,14 @@ function toCelFieldTypes(fieldTypes: Readonly<Record<string, string>>): Record<s
  * (`record.due_date > (record.done ? record.amount : 0)`) faults the check on
  * its branches under `double`, before the ordering, where the literal pair
  * (`record.done ? 5 : 0`) reaches it.
+ *
+ * [#40542] Date ARITHMETIC against a number field (`record.due_date +
+ * record.amount`, `-`) is kept too, as `date-arith`: the run faults on it on
+ * every row as it does on `record.due_date + 1`, and the default typing either
+ * passes it (`record.due_date - record.amount < 0`) or reads its Timestamp
+ * result into the ordering after it (`record.due_date + record.amount > 0`
+ * answered `>`, not the `+` the run faults on). Asked at every scope: a
+ * record-scoped site faults on both as a flow condition does.
  */
 function dateNumberFieldOrdering(
   source: string,
@@ -554,7 +562,7 @@ function dateNumberFieldOrdering(
     const types = typed(celFieldTypes, as);
     for (const asked of maskable ? [types, typed(datesOnly, as)] : [types]) {
       const found = firstTypeMismatch(source, asked, scope, shadowed, { dateOrdering: true });
-      if (found?.category === 'date-ordering') return { ordering: found, types };
+      if (found?.category === 'date-ordering' || found?.category === 'date-arith') return { ordering: found, types };
     }
   }
   return null;
@@ -647,7 +655,12 @@ const DATE_FAIL_CLOSED_CLAUSE =
  *    the `date-number-ordering-run-fails` / `-run-may-fail` codes; a text or
  *    boolean mismatch graded a warning does not mask it, and a date-text
  *    verdict in the same source answers first (the run faults on that text
- *    arithmetic before any ordering). Record-scoped sites do not ask for it.
+ *    arithmetic before any ordering). [#40542] A record-scoped site asks for
+ *    it too, under the outcome arm its date arithmetic takes:
+ *    `date-number-ordering-fail-closed` / `-fail-open`, and the bare
+ *    `date-number-ordering` where the fault reads null (a formula field). A
+ *    number FIELD counts as the number, in an ordering and in date arithmetic
+ *    ({@link dateNumberFieldOrdering}).
  *  - `date-text-ordering` (#38959 item 4): the one `type-mismatch` the run
  *    does not fault on — a date field ordered against a text counterpart no
  *    declared text names (#32595). Graded as the `type-mismatch` verdict at
@@ -679,8 +692,11 @@ function typeSoundnessIssue(
     : undefined;
   // [#39099] A flow condition also asks for a date ordered against a number
   // (`due_date > 5`), which faults on every row: the run holds the field as its
-  // text. Record-scoped sites keep the answer they had.
-  const dateOrdering = scope === 'flattened';
+  // text. [#40542] So does every record-scoped site (a formula field, a
+  // validation rule, `requiredWhen` / `readonlyWhen`, an option `visibleWhen`,
+  // a hook condition): the evaluator holds `record.due_date` as its text there
+  // too, so `record.due_date > 5` faults on every row.
+  const dateOrdering = true;
   let mismatch = firstTypeMismatch(source, celFieldTypes, scope, shadowed, { dateOrdering });
   // [#30025] Where the run can bind a bare name no reader sees
   // (`ExprSchemaHint.bareNamesUnproven`), a bare-name mismatch is not proven to
@@ -717,8 +733,15 @@ function typeSoundnessIssue(
   // number field `dyn`, a date-text fault behind the ordering
   // (`record.due_date > record.amount && record.due_date + 1 > 0`) would
   // answer where the literal's ordering does.
+  // [#40542] Asked also where the default typing answered a date verdict: the
+  // fault the number fields' typing meets first is the one the run meets first.
+  // `record.due_date + record.amount > 0` faults on the `+`, which the default
+  // typing passes (`dyn + Timestamp` reads as a Timestamp) and so meets the `>`
+  // instead; `record.due_date > record.amount && record.due_date + 1 > 0`
+  // faults on the `>` first, as its literal form `record.due_date > 5 && …` is
+  // answered (#40662 L2 N2).
   let orderingTypes: Readonly<Record<string, FieldCelType>> = celFieldTypes;
-  if (dateOrdering && mismatch?.category !== 'date-ordering') {
+  if (dateOrdering) {
     const found = dateNumberFieldOrdering(source, fieldTypes, celFieldTypes, scope, shadowed, mismatch, outcome);
     if (found) {
       mismatch = found.ordering;
@@ -818,23 +841,27 @@ function typeSoundnessIssue(
     // that arithmetic before any ordering, and that verdict keeps its code.
     const dateText = dateTextVerdict(orderingTypes);
     if (dateText && dateText.severity === 'error') return dateText;
-    const arm = dateArm(scope, faultOutcome, mismatch.root !== undefined ? false : bareNamesUnproven) === 'run-fails'
-      ? 'run-fails'
-      : 'run-may-fail';
+    // [#40542] A record-scoped site takes the outcome its date arithmetic
+    // takes: `-fail-closed`, `-fail-open`, or the bare code where the fault
+    // reads null (a formula field).
+    const arm = dateArm(scope, faultOutcome, mismatch.root !== undefined ? false : bareNamesUnproven);
     const duration = mismatch.operands.includes('Duration');
+    // [#40662 L2 N1] `today() > record.amount` writes no date field.
     const subject = duration
-      ? `a duration computed from ${ref ?? 'a date field'}`
-      : ref ? `${ref}, a date field,` : 'a date field';
+      ? `a duration computed from ${ref ?? 'a date'}`
+      : ref ? `${ref}, a date field,` : 'a date';
+    const params = { operands: mismatch.operands, operator: mismatch.operator, ...(reference !== undefined ? { reference } : {}) };
+    const fault = arm ? dateArmFault(arm, ref, 'date') : 'this faults at runtime, so the expression silently evaluates to null.';
     return {
       severity: 'error',
       issue: refusal(
-        `date-number-ordering-${arm}`,
-        { operands: mismatch.operands, operator: mismatch.operator, ...(reference !== undefined ? { reference } : {}) },
+        arm ? `date-number-ordering-${arm}` : 'date-number-ordering',
+        params,
         source,
         `date ordered against a number \`${mismatch.operands}\` — \`${mismatch.operator}\` orders ${subject} ` +
           `against a number. The runtime holds a date field as its text (\`YYYY-MM-DD\`; a datetime as its ISO-8601 ` +
           `instant), and no overload orders that text, a date or a duration against a number: ` +
-          `${dateArmFault(arm, ref, 'date')} Use \`daysBetween(a, b)\` for the whole days from one date to another ` +
+          `${fault} Use \`daysBetween(a, b)\` for the whole days from one date to another ` +
           `(\`daysBetween(d, today()) > 5\`: more than five days after \`d\`), and compare a date with a date — ` +
           `\`daysFromNow(n)\` / \`addDays(d, n)\` shift one (\`d < daysFromNow(5)\`: earlier than five days from now).`,
       ),

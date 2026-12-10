@@ -327,6 +327,7 @@ const FIELD = [
   'transfer-cascade-never-offered-refused',
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused',
+  'record-site-date-number-ordering-refused',
 ];
 const ARRANGEMENT = [
   'field-group-shadowed-six-highlights',
@@ -338,6 +339,7 @@ const VALIDATION = [
   'validation-rule-message-template-holes',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused',
   'publish-refuses-metadata-the-runtime-ignores',
+  'record-site-date-number-ordering-refused',
 ];
 const SEED = [
   'seed-key-blank-record-refused',
@@ -410,6 +412,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'hook-action-text-key-optional-call-refused',
       'hook-job-body-does-not-compile-refused',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused',
+      'record-site-date-number-ordering-refused',
     ],
   },
   {
@@ -433,6 +436,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'publish-refuses-metadata-the-runtime-ignores',
       'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused',
+      'record-site-date-number-ordering-refused',
     ],
   },
   { site: 'sharingRules[]', stack: { sharingRules: [{ name: 's' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused'] },
