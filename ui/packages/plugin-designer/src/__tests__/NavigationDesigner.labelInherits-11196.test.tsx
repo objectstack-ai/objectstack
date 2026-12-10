@@ -22,8 +22,8 @@
  *    a group its `id`;
  *  - the wizard holds its objects' labels, and hands them to the rule as the
  *    host's target resolver: a label-less object entry shows its object's
- *    label, and one whose object the wizard does not list shows its
- *    `objectName`;
+ *    plural label, else its label, and one whose object the wizard does not
+ *    list shows its `objectName`;
  *  - CONTROL: an authored label renders verbatim;
  *  - the row's inline rename shows the inherited text as a placeholder, and
  *    leaving it empty writes nothing.
