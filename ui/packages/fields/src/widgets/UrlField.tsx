@@ -20,8 +20,9 @@ import { urlFieldLinkHref } from '../urlFieldRules.js';
  *
  * Read-only, a stored scheme-less host (written before that rule, by a driver,
  * or synced from an external source) links to its `https://` form; anything
- * that is not then an http(s) URL renders as plain text, never as a link —
- * the same `urlFieldLinkHref` the url cell renderer asks.
+ * that is not then an http(s) URL or a same-origin `/…` path renders as plain
+ * text, never as a link — the same `urlFieldLinkHref` the url cell renderer
+ * asks.
  */
 export function UrlField({ value, onChange, field, readonly, error, inCell, onCommit: _onCommit, ...props }: FieldWidgetComponentProps<string>) {
   const config = field;

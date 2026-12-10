@@ -60,7 +60,10 @@ const HOST = String.raw`(?:(?:${LABEL}\.)+(?=[^\s/?#:@.]*[^\d\s/?#:@.])${LABEL}|
 // accept rule are built from the same text.
 const STORED_URL = String.raw`[a-z][a-z0-9+.\-]*:\/\/[^\s]+|\/[^\s]*|data:[^\s]+|blob:[^\s]+`;
 const BARE_DOMAIN = String.raw`${HOST}(?::\d{1,5})?(?:[/?#]\S*)?`;
-const HOST_SHAPED_RE = new RegExp(String.raw`^${BARE_DOMAIN}$`, 'u');
+// No `u` flag here or on the accepted pattern: under `iu`, `[a-z]` case-folds
+// U+212A (Kelvin sign) and U+017F (long s), which the stored-value pattern
+// (`i` only) refuses — the two would disagree on `\u212A://x`.
+const HOST_SHAPED_RE = new RegExp(String.raw`^${BARE_DOMAIN}$`);
 
 /**
  * The pattern a `url` field's STORED value must match — what the record
@@ -80,7 +83,7 @@ export const URL_FIELD_STORED_VALUE_RE = new RegExp(String.raw`^(?:${STORED_URL}
  */
 export const URL_FIELD_ACCEPTED_VALUE_RE = new RegExp(
   String.raw`^(?:\s*${BARE_DOMAIN}\s*|${STORED_URL})$`,
-  'iu',
+  'i',
 );
 
 /**

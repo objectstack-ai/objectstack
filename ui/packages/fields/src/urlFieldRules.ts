@@ -12,20 +12,27 @@
  *
  * - {@link urlFieldLinkHref}: where a read-only url value links to. The value
  *   goes through the spec's bare-domain rule (`acme.example` →
- *   `https://acme.example`), and links only http(s) values: anything else
- *   renders as plain text. `UrlField` (read-only) and the url cell renderer
- *   (list and detail views) both ask it.
+ *   `https://acme.example`), and links only http(s) values and same-origin
+ *   root-relative paths (`/api/v1/storage/files/ID`: a leading `/` not
+ *   followed by another `/`). Every other scheme renders as plain text.
+ *   `UrlField` (read-only) and the url cell renderer (list and detail views)
+ *   both ask it.
  * - {@link URL_FIELD_CLIENT_PATTERN}: the pattern the record form and the
  *   inline grid check a written url value against — the server's accept set
  *   after the rule, not a narrower `http(s)` copy of it.
  */
 import { normalizeUrlFieldValue, URL_FIELD_ACCEPTED_VALUE_RE } from '@objectstack/spec/data';
 
-const LINKABLE_RE = /^https?:\/\//i;
+// http(s), or a same-origin root-relative path. `//host` is protocol-relative
+// (another origin) and does not qualify; nor does `/\host`, which browsers
+// read as `//host`, nor a path carrying whitespace or a control character
+// (browsers drop tab and newline, so `/` TAB `/host` would become `//host`).
+const LINKABLE_RE = /^(?:https?:\/\/|\/(?![/\\])[^\s\x00-\x1f\x7f]*$)/i;
 
 /**
  * The link target for a read-only url value, or `undefined` when the value
- * must render as plain text. Links only http(s) values.
+ * must render as plain text. Links only http(s) values and same-origin
+ * root-relative paths.
  */
 export function urlFieldLinkHref(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;

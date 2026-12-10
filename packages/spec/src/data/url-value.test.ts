@@ -105,6 +105,10 @@ describe('URL_FIELD_ACCEPTED_VALUE_RE — the server accept set, after the rule'
     'https://acme.example ',
     '',
     '   ',
+    // Non-ASCII letters that `[a-z]` case-folds to under the `u` flag (U+212A
+    // Kelvin sign, U+017F long s): the server refuses them as a scheme.
+    '\u212A://x',
+    '\u017F://x',
   ];
 
   it.each(accepted)('accepts %j, as the server does', (value) => {

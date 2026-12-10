@@ -94,8 +94,9 @@ in its `https://` form, and a value that is not a URL is refused with a localize
 a browser tooltip. The form and the inline cell check the server's accept set above, so a value they
 refuse is one the server refuses too. Read-only — in a form field, and in a list or detail view —
 an `http://` or `https://` value is a link that opens in a new tab with `rel="noopener noreferrer"`,
-and a stored bare domain links to its `https://` form. Any other scheme (`javascript:`, `data:`) is
-shown as plain text, never as a link.
+and a stored bare domain links to its `https://` form. A same-origin root-relative path
+(`/api/v1/storage/files/…`: a leading `/` not followed by another `/`) is a link too. Anything else
+— `//host`, `ftp://`, `javascript:`, `data:` — is shown as plain text, never as a link.
 
 ### `phone`
 Phone number field.

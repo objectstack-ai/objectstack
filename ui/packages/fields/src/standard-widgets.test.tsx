@@ -451,6 +451,18 @@ describe('Standard Field Widgets', () => {
         unmount();
       }
     });
+
+    it('read-only, a same-origin /… path links; //host and ftp:// do not (objectstack#40630)', () => {
+      const { unmount } = render(<UrlField value="/api/v1/storage/files/1" onChange={mockOnChange} field={{ type: 'url' } as any} readonly />);
+      expect(screen.getByRole('link')).toHaveAttribute('href', '/api/v1/storage/files/1');
+      unmount();
+      for (const stored of ['//evil.example', 'ftp://files.acme.example/a.txt']) {
+        const { unmount: unmountEach } = render(<UrlField value={stored} onChange={mockOnChange} field={{ type: 'url' } as any} readonly />);
+        expect(screen.queryByRole('link'), stored).toBeNull();
+        expect(screen.getByText(stored)).toBeInTheDocument();
+        unmountEach();
+      }
+    });
   });
 
   describe('PhoneField', () => {

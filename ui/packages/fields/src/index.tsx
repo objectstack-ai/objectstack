@@ -1857,7 +1857,8 @@ function UrlCellRenderer({ value }: CellRendererProps): React.ReactElement {
   // navigates nowhere, so the coerced text prints without one.
   if (isPlainObjectValue(value)) return <TruncatedText text={safe} />;
   // A stored bare domain links to its `https://` form; links only http(s)
-  // values — any other value prints as text (`urlFieldLinkHref`).
+  // values and same-origin `/…` paths — any other value prints as text
+  // (`urlFieldLinkHref`).
   const href = urlFieldLinkHref(safe);
   if (href === undefined) return <TruncatedText text={safe} />;
   // Same single-line convention as `EmailCellRenderer` (objectui#12523). This

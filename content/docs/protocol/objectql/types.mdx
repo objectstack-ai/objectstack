@@ -214,9 +214,11 @@ website:
 
 **Validation:** accepts any `scheme://…` (not just `http`/`https` — `libsql://`,
 `postgres://`, `s3://`, `file://` all pass), plus root-/protocol-relative refs
-(`/path`, `//host/path`) and `data:` / `blob:` URIs. A bare scheme-less string
-with no leading `/` is rejected (`invalid_url`). There is **no** domain-format
-check and **no** reachability check.
+(`/path`, `//host/path`) and `data:` / `blob:` URIs. A bare domain
+(`acme.example`, `www.acme.example/path`) is accepted and stored with
+`https://`. Any other scheme-less string (`not a url`, `notaurl`) is rejected
+(`invalid_url`), and there is **no** reachability check. Full rule:
+[Field types § url](/docs/data-modeling/field-types#url).
 
 **Use cases:**
 - Company websites

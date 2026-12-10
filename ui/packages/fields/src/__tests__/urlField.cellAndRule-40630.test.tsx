@@ -11,7 +11,8 @@
  * read the spec's rule:
  *  - the url cell renderer (list and detail views, through
  *    `getCellRenderer('url')`) links a stored bare domain to its `https://`
- *    form, and links only http(s) values: anything else prints as text;
+ *    form, and links only http(s) values and same-origin root-relative paths
+ *    (`/api/…`, not `//host`): anything else prints as text;
  *  - `buildValidationRules` gives a url field the server's accept set after
  *    the bare-domain rule — the pattern the record form and the inline grid
  *    both check — so it accepts what the server accepts and refuses
@@ -28,7 +29,7 @@ function renderUrlCell(value: unknown) {
   return render(<UrlCellRenderer value={value} field={{ name: 'site', type: 'url' } as never} />);
 }
 
-describe('url cell renderer — links only http(s) values (objectstack#40630)', () => {
+describe('url cell renderer — links only http(s) values and same-origin paths (objectstack#40630)', () => {
   it('a stored bare domain links to its https form, and shows the stored text', () => {
     const { container } = renderUrlCell('acme.example');
     const anchor = container.querySelector('a');
@@ -39,7 +40,7 @@ describe('url cell renderer — links only http(s) values (objectstack#40630)', 
     expect(anchor).toHaveTextContent('acme.example');
   });
 
-  it.each(['https://acme.example/a?q=1', 'http://acme.example'])('%j links to itself', (value) => {
+  it.each(['https://acme.example/a?q=1', 'http://acme.example', '/api/v1/storage/files/1'])('%j links to itself', (value) => {
     const anchor = renderUrlCell(value).container.querySelector('a');
     expect(anchor).toHaveAttribute('href', value);
   });
@@ -47,13 +48,19 @@ describe('url cell renderer — links only http(s) values (objectstack#40630)', 
   it.each([
     'javascript:alert(1)',
     'data:text/html,x',
+    'JAVASCRIPT:alert(1)',
     'ftp://files.acme.example/a.txt',
-    '/api/v1/storage/files/1',
+    // protocol-relative: another origin
+    '//evil.example/a.png',
+    // browsers read `/\host` as `//host`, and drop a tab inside a URL
+    '/\\evil.example',
+    '/\t/evil.example',
     'not a url',
   ])('%j renders as text, with no anchor', (value) => {
     const { container } = renderUrlCell(value);
     expect(container.querySelector('a')).toBeNull();
-    expect(container).toHaveTextContent(value);
+    // raw textContent: `toHaveTextContent` collapses the tab row's whitespace
+    expect(container.textContent).toContain(value);
   });
 });
 
