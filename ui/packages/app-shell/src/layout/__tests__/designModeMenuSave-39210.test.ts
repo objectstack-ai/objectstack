@@ -79,4 +79,9 @@ describe('a cleared translated label keeps the entry\'s keywords (objectstack#39
     const body = await saveOver(storedWith({ leads: { label: '线索', keywords: ['潜客'] } }), { leads: '潜在客户' });
     expect(body.apps.crm.navigation).toEqual({ leads: { label: '潜在客户', keywords: ['潜客'] } });
   });
+
+  it('a set label drops a hand-written empty keywords list, which the save door refuses (objectstack#39447)', async () => {
+    const body = await saveOver(storedWith({ leads: { label: '线索', keywords: [] } }), { leads: '潜在客户' });
+    expect(body.apps.crm.navigation).toEqual({ leads: { label: '潜在客户' } });
+  });
 });
