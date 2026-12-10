@@ -8385,4 +8385,56 @@ describe('ApprovalRuns — the service\'s one runs module', () => {
       expect(errors).toHaveLength(1);
     });
   });
+
+  describe('the batch and voided-run members: the module cancels and wakes, through the one instance', () => {
+    const MOVED_VOID = ['batchAboveItem', 'resumeBatchOfRecalledItem', 'cancelRunsOfVoidedRequest', 'voidedRunChain'];
+
+    it('the service carries none of the batch and voided-run members; each is the module\'s', () => {
+      const { svc, runs } = build();
+      for (const name of MOVED_VOID) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(typeof (runs as any)[name], name).toBe('function');
+        expect(Object.prototype.hasOwnProperty.call(ApprovalRuns.prototype, name), name).toBe(true);
+      }
+    });
+
+    it('a record delete cancels through the one instance: a cancel planted on the module is the door\'s answer', async () => {
+      const { svc, runs } = build({ automation: reviseEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      const seen: unknown[][] = [];
+      (runs as any).cancelRunsOfVoidedRequest = async (...a: unknown[]) => { seen.push(a); return { cancelled: ['planted_run'], left: [] }; };
+      const out = await svc.cancelForDeletedRecord('opportunity', 'opp1');
+      expect(out.cancelled).toEqual([req.id]);
+      expect(out.cancelledRuns).toEqual(['planted_run']);
+      expect(seen).toHaveLength(1);
+      expect(seen[0].slice(0, 2)).toEqual([req.id, 'run_1']);
+    });
+
+    it('the module asks the late-attached engine on every call: chain, batch, cancel and wake', async () => {
+      const errors: unknown[][] = [];
+      const { svc, runs } = build({ logger: { info() {}, warn() {}, error: (...a: unknown[]) => { errors.push(a); }, debug() {} } });
+      // No engine yet: no batch is read, and the run a delete voided is left, told once on the host's logger.
+      await expect(runs.batchAboveItem('rec_run')).resolves.toEqual({});
+      await expect(runs.cancelRunsOfVoidedRequest('req_1', 'run_1', 'rec_run')).resolves.toEqual({ cancelled: [], left: ['run_1'] });
+      expect(errors).toHaveLength(1);
+      const cancels: string[] = [];
+      svc.attachAutomation({
+        async suspensionOf(id: string) { return id === 'rec_run' ? { correlation: 'subflow:run_1' } : undefined; },
+        async suspendedMapParentOf(id: string) { return id === 'rec_run' ? { runId: 'batch_1', flowName: 'batch_flow', nodeId: 'm' } : undefined; },
+        async cancelRun(id: string) { cancels.push(id); return true; },
+        async getFlow() { return { nodes: [{ id: 'm', type: 'map' }] }; },
+        async resume() { /* resumed */ },
+      } as any);
+      const woke = vi.spyOn(runs, 'serviceResume');
+      await expect(runs.voidedRunChain('req_1', 'run_1', 'rec_run')).resolves.toEqual(['rec_run', 'run_1']);
+      await expect(runs.batchAboveItem('rec_run')).resolves.toEqual({ parent: { runId: 'batch_1', flowName: 'batch_flow', nodeId: 'm' } });
+      await expect(runs.cancelRunsOfVoidedRequest('req_1', 'run_1', 'rec_run'))
+        .resolves.toEqual({ cancelled: ['run_1', 'rec_run'], left: [] });
+      expect(cancels).toEqual(['run_1', 'rec_run']);
+      // The batch above the top of the chain is woken by the module's own resume.
+      expect(woke).toHaveBeenCalledTimes(1);
+      expect(woke).toHaveBeenCalledWith('batch_1', {});
+      expect(errors).toHaveLength(1);
+    });
+  });
 });
