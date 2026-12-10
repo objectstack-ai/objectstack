@@ -93,7 +93,12 @@ export const PLATFORM_TOOLS_BY_PACKAGE: Readonly<Record<string, readonly string[
    * user as a question and ends the turn (cloud#4773), and the build agent's
    * read-only `list_flow_runs`, which reads one flow's recent runs as the
    * caller so the agent can answer "did my automation work?" from a run's own
-   * outcome.
+   * outcome, and two more read-only `ask` tools that write nothing:
+   * `list_my_approvals`, which lists the approval requests waiting on the
+   * signed-in user, read as them through the approval engine's own inbox door
+   * (cloud#5438), and `describe_flow`, which reads the flow definitions the
+   * environment actually runs, as the caller through the `/meta/flow` checks,
+   * with each flow's `runtimeState` beside it (cloud#4892).
    */
   'service-ai-studio': [
     'add_field',
@@ -107,6 +112,7 @@ export const PLATFORM_TOOLS_BY_PACKAGE: Readonly<Record<string, readonly string[
     'create_seed',
     'delete_field',
     'delete_package',
+    'describe_flow',
     'describe_metadata',
     'describe_object',
     'get_active_package',
@@ -116,6 +122,7 @@ export const PLATFORM_TOOLS_BY_PACKAGE: Readonly<Record<string, readonly string[
     'get_record_history',
     'list_flow_runs',
     'list_metadata',
+    'list_my_approvals',
     'list_objects',
     'list_packages',
     'load_tools',
