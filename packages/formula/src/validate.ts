@@ -711,11 +711,12 @@ function typeSoundnessIssue(
   // [#40560] A number FIELD as the counterpart (`record.due_date >
   // record.amount`, or an expression over one) faults on every row as the
   // number literal does, but the typing above leaves number fields `dyn`. Asked
-  // again with them typed `double`, and only a date-number ordering is taken
-  // from that answer. The date-text family is then asked under that typing
-  // too (`orderingTypes`), as the literal's is: with the number field `dyn`, a
-  // date-text fault behind the ordering (`record.due_date > record.amount &&
-  // record.due_date + 1 > 0`) would answer where the literal's ordering does.
+  // again with them typed `double` (then `int`), and only a date-number
+  // ordering is taken from that answer. The date-text family is then asked
+  // under that typing too (`orderingTypes`), as the literal's is: with the
+  // number field `dyn`, a date-text fault behind the ordering
+  // (`record.due_date > record.amount && record.due_date + 1 > 0`) would
+  // answer where the literal's ordering does.
   let orderingTypes: Readonly<Record<string, FieldCelType>> = celFieldTypes;
   if (dateOrdering && mismatch?.category !== 'date-ordering') {
     const found = dateNumberFieldOrdering(source, fieldTypes, celFieldTypes, scope, shadowed, mismatch, outcome);
