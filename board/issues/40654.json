@@ -1,0 +1,33 @@
+{
+  "number": 40654,
+  "kind": "issue",
+  "title": "fix(lint): refuse recordId / _selectedIds in a tool binding of an object-less action, as the runtime door does",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-10T12:08:41Z",
+  "updated_at": "2026-12-10T14:20:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40654",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location (lint passes a tool record the runtime door refuses). Grade: p2 — a published tool record passes `os validate` and the publish door, then every call answers 400.\n\n## 维护者速读\n- 是什么：AI 工具记录绑定一个不挂对象的动作时，如果 `binding.input` 写了 `recordId` 或 `_selectedIds`，本地校验和发布都放行，但调用时一定报 400。\n- 为什么：校验和运行时判断不一致，作者只能在用户调用时才发现。\n- 要你做什么：无。改它是又一次收窄，实现 PR 要按收窄声明并由维护者批。\n\n## Defect\nAfter PR #40652 (#40563), the `ai-tool-binding-input-unknown` rule admits `recordId` / `_selectedIds` on every action. The runtime door refuses them on an object-less action: `objectLessActionRecordKeyFailure` (`packages/runtime/src/action-execution.ts:4979-4996`, called at `action-dispatch.ts:686`). Source: L1 7585028298 N1, graded follow-up by contract review 7585377322 N1 on PR #40652.\n\n## Expected\n- [ ] A tool record bound to an object-less action that maps `recordId` or `_selectedIds` is refused by lint and at publish, with the same verdict the door gives.\n- [ ] Declared as a narrowing (`Clause-②: … (narrowing)`, `Metadata-protocol: narrowed`, ADR-0087 marker).\n- [ ] Pin tests for both keys, and a control on an object-bound action.\n\nOrder: after PR #40652 merges.\nRe-check: `grep -n 'objectLessActionRecordKeyFailure' packages/runtime/src/action-execution.ts`"
+}

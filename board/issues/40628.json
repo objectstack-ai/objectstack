@@ -2,8 +2,8 @@
   "number": 40628,
   "kind": "issue",
   "title": "Every new project's dev boot and every `pnpm test` prints the approvals \"no public base URL\" WARN, though the project declares no approval process and the dev server knows its own address",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,21 @@
   },
   "labels": [
     "area:workflow",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-10T04:56:46Z",
-  "updated_at": "2026-12-10T05:12:58Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T14:11:45Z",
+  "closed_at": "2026-12-10T14:11:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40628",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (first-time-user walkthrough of the published 19.0.0 on the maintainer's order of 2026-12-10 「v19 已发布，以新客户第一次代码我们开源项目的视角，测试新项目创建等功能」: README quick start → `npm create objectstack@latest my-app` in a clean directory (Starter, `en`) → `pnpm run dev` → Console as the dev admin → `os generate object ticket` / `os generate view ticket` → `pnpm run validate|typecheck|lint|i18n:check|test`).\nDedupe: `ApprovalsServicePlugin public base URL`, `publicBaseUrl approvals warn` — no card. #40603 (next.7 npm smoke) recorded the line three times (dev boot, `os start`, test) and classed it \"informational\" without filing.\n\nIf-never-done: shipped-text — a newcomer's first `pnpm run dev` shows a \"Boot diagnostics\" WARN about approval e-mails, and every `pnpm test` run of the template's own test prints it, in a project with no approvals.\n\nGrading: area:workflow · Bug · p3 · reach: every project created by create-objectstack (dev boot and its `app.test.ts`) · evidence: measured on 19.0.0 from npm.\n\n## What happens\n\n- `pnpm run dev` in a fresh Starter project ends with:\n  `ℹ Boot diagnostics — 1 informational:` / `WARN ApprovalsServicePlugin: no public base URL (neither the publicBaseUrl option nor OS_AUTH_URL / OS_BASE_URL is set) — approval e-mails link to the request with a relative URL … Set OS_BASE_URL …`\n- `pnpm test` (the template's `app.test.ts`, 8 tests, all green) prints the same WARN line.\n- The project declares no flow and no approval process; nothing can send an approval e-mail. And under `os dev` the server has just printed its own address (`API: http://localhost:3000/`), so \"no public base URL\" is false in practice.\n- Source: `packages/plugins/plugin-approvals/src/approvals-plugin.ts:269`, `public-base-url.ts:47`.\n\n## Fix (either, or both)\n\n- Warn only when the stack declares something that sends an approval e-mail (an approval node/process), or defer the check to the first approval e-mail.\n- Under `os dev` / test kernels, take the served origin (`http://localhost:<port>`) as the base URL, as dev already does for other links, and keep the WARN for production boots (`os start`) where a relative link really reaches customers.\n\n## Acceptance\n\n- A fresh Starter project's `pnpm run dev` and `pnpm test` print no approvals WARN; a production boot of a stack with an approval process and no base URL still warns."

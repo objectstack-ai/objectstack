@@ -1,0 +1,39 @@
+{
+  "number": 40642,
+  "kind": "pull_request",
+  "title": "fix(spec,i18n)!: list the cloud list_my_approvals and describe_flow tools and label them in every locale",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "protocol:system",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T09:11:49Z",
+  "updated_at": "2026-12-10T11:47:20Z",
+  "closed_at": "2026-12-10T11:46:18Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-10T11:46:18Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40642",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgLJWFfHvQJFK77PBsvMpdhm)_\n\nFixes #40594\nRefs #40596 (folded into this card by triage, which keeps that card's state)\n\nClause-②: yes (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — the reserved-name rule is unchanged; two names join the list skills/objectstack-ai/SKILL.md already points to by its export name (PLATFORM_PROVIDED_TOOL_NAMES), not by enumeration\n\n## 维护者速读\n\n- 用户在中文控制台问助手「我有哪些待审批」或问流程配置时，步骤标题显示中文名，不再是英文或工具原名。\n- 替云端问答助手新加的两个只读工具补上平台登记和各语言显示名，云端那边的临时豁免可在下次升级依赖时删掉。\n- 这两个名字从此成为保留名：如果有人自己写了同名的工具记录，升级后会被拒，需要改名；目前仓库内外都没有这样的记录，可以直接撤回。\n- 这是收窄改动，需要你批准后才能合并。\n\n## What changes\n\n- `PLATFORM_TOOLS_BY_PACKAGE['service-ai-studio']` (`packages/spec/src/system/constants/platform-tool-names.ts`) lists two cloud `ask` tools that write nothing: `list_my_approvals` (the approval requests waiting on the signed-in user, read as them through the approval engine's inbox door; cloud#5438) and `describe_flow` (the flow definitions the environment runs, read as the caller through the `/meta/flow` checks, with `runtimeState`; cloud#4892). The group's doc comment says what each does. Both are inserted in sorted position (the group's own sorted-order test holds it).\n- Every locale pack under `ui/packages/i18n/src/locales/` gains `chatbot.tool.list_my_approvals` and `chatbot.tool.describe_flow`, worded like their neighbours: en \"Check my approvals\" / \"Read flow definition\", zh-Hans 「查看待我审批」/「查看流程配置」, and the other nine packs in their own language. `zh-Hant.ts` is the output of `pnpm --filter @object-ui/i18n gen:zh-hant` (its staleness test reds a hand-written value).\n- One spec test case pins both names in the group and in `isPlatformProvidedToolName`, with near-miss controls (`list_approvals`, `describe_flows`) still missing.\n- **BREAKING — accept-set narrowing.** Every name in `PLATFORM_PROVIDED_TOOL_NAMES` is a reserved tool-record name: `ToolSchema` refuses an authored tool record under it at `name` (`reservedToolNameReason`, `packages/spec/src/ai/tool.zod.ts`). So the two rows take `describe_flow` and `list_my_approvals` out of what `stack.tools`, a `*.tool.ts` file, `defineTool` and a saved `tool` item accept. Fix for an author: rename a tool record named `describe_flow` or `list_my_approvals`. Reach today: no tool record in this repository uses either name.\n- Changeset: `minor` for `@objectstack/spec` (kind `narrowed`), `patch` for `@object-ui/i18n` (additive keys); both declaration lines, the BREAKING sentence with its fix, and the ADR-0087 disposition `not-required (already-registered tool-record-binding-required)`: that registered entry's surface already names \"a record named like a platform tool\" as refused at parse, and this change grows the list it reads. The earlier `ask_which` / `list_flow_runs` precedents predate the reserved-name rule, so they do not carry over (contract review 7581367276, M1).\n- The registry's maintenance comment now says a new name is a reserved tool-record name from that release on, and that its changeset declares the narrowing.\n\nRead first (by risk): `ui/packages/i18n/src/locales/zh-Hant.ts` (generated, one value differs from a hand translation: 「檢視流程配置」), `packages/spec/src/system/constants/platform-tool-names.ts`, `ui/packages/i18n/src/locales/en.ts`.\n\n## Tests\n\n<details><summary>Package tests and targeted gates (head 87c30f3a; the derived gate list below was run at f2ad860c, whose diff differs only in the changeset, two comments and one test comment)</summary>\n\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/system/constants/platform-tool-names.test.ts`: 14 passed (14).\n- `pnpm --filter @objectstack/spec typecheck`: exit 0. `pnpm --filter @objectstack/spec check:generated`: all 14 generated artifacts up to date (after a fresh spec build).\n- At 87c30f3a: platform-tool-names.test.ts 14 passed; `check:generated` all 14 up to date after a fresh spec build; `node scripts/check-adr-0087-registration.mjs --base origin/main`: 1 declared-breaking changeset carrying a disposition, exit 0.\n- `ui`: `pnpm exec vitest run packages/plugin-chatbot/src/__tests__/toolLabels-locale-parity-7481.test.ts packages/plugin-chatbot/src/__tests__/toolLabels-sentences-12724.test.ts`: 2 files, 34 passed. The parity suite reads the registry, so it is what proves every pack labels both new names.\n- `ui`: `pnpm --filter @object-ui/i18n test`: 114 files, 1902 passed, 13 skipped (zh-Hant staleness test included).\n- `dispatch-gates --commands` derived list at f2ad860c: 96 derived, 89 run green (exit 0), 7 NOT MEASURED (listed under Verification); `dispatch-gates --ran` reconciles 96 of 96.\n\n</details>\n\n## Acceptance notes\n\n- The cloud side keeps `AHEAD_OF_REGISTRY` rows for both names in `platform-tool-names-conformance.test.ts`; they drop on the pin bump that carries this release (cloud's work, not this PR's).\n- The en wording follows the card verbatim (\"Read flow definition\"), one article shorter than most neighbours (\"Read the record history\"); the sentences test passes because it only forbids the tool id and its title-cased form.\n\n## Verification\n\n- Two-minute check: `cd ui && pnpm exec vitest run packages/plugin-chatbot/src/__tests__/toolLabels-locale-parity-7481.test.ts` — expect all green; delete one pack's `list_my_approvals` line and it reds naming that pack and key.\n- NOT MEASURED locally, left to CI: `check:dual-build-cjs-loads` and `check:lean-entry-closure` (prerequisite not met: they read built output of packages this diff does not build); `check-plugin-teardown-shape --self-test` (shallow clone cannot reach its pinned fixture commit); `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt` and `pnpm --dir ui exec vitest run scripts/` (did not finish inside the local per-command budget). None reads the two touched files' content beyond the spec build.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CaYq4og68NiBEQVU8W)_\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CaYq4og68NiBEQVU8W -->\n"
+}

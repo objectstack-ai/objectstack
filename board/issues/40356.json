@@ -2,8 +2,8 @@
   "number": 40356,
   "kind": "issue",
   "title": "fold-card: one command appends a sweep row and closes the source card",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,22 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:blocked",
+    "lean-close",
     "priority:p1"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T07:07:30Z",
-  "updated_at": "2026-12-09T05:26:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T14:13:27Z",
+  "closed_at": "2026-12-10T14:13:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40356",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed · Source: maintainer, in the triage seat's session, 2026-12-08, verbatim: 「然后基于以上关的卡，你再用fable分析你的分诊技能如何优化。」 and 「这些优化都是 p1 任务」.\nRuling-ref: priority:p1 — the maintainer, 2026-12-08, in the triage seat's session `session_01Q4EjjMnyLqJdzuktEmRPXH`: 「这些优化都是 p1 任务」. Rulings R1–R5 of the analysis were all answered A, verbatim 「同意」: R1 triage closes on its own every class except cost-against-benefit, which stays with the maintainer; R2 the per-PR review follow-up card is dropped (supersedes the 2026-11-15 ruling B); R3 fleet leaf cards on a paused line close with a reopen line, while maintainer-assigned cards and epics are kept; R4 the North Star edge pre-test is added, with the UX rule scoped to ordinary use; R5 a weekly review of at most 30 proposals, in groups of ten.\nGrade: area:fleet · Task · p1 · the fleet decision it changes: whether a small card is folded at first touch or queued.\nDedupe: #40328 changes the sweep rules in three reference files and names no tool; this card is the tool those rules need.\n\n## 维护者速读\n- 是什么：一条命令完成并卡：在扫尾卡上加一行、关掉原卡、核对两边都写成了。不该并的卡（多项合集、ADR 措辞、p1、错数据、安全等）它直接拒绝。\n- 为什么：规则 11-20 就要求小卡首触并入扫尾卡，但之后有 36 张标了「很小」的卡照样进了队列，因为并卡要手工改三处，入队只要一步；上一次换卡还丢了 12 行。\n- 要你做什么：无。\n\n## What to change\n- New `scripts/pm/fold-card.mjs`, with `--self-test`:\n  - Input: source card, target sweep card, the one-line row text.\n  - Appends the row to the target body (never rewrites existing rows; re-reads the body right before the write so a seat's tick is not lost), posts the fold comment on the source, closes it `duplicate`, then reads both back.\n  - Refuses the classes #40328 bars: multi-item bundles, ADR or rule text, dependency upgrades, rows blocked behind another PR, p1, wrong data, security, size M and above, topic children, claimed cards; and a target in a different repository from where the fix lands.\n  - Idempotent: a second run on a folded card changes nothing and says so.\n  - `--return` reopens the source and strikes the row, for the \"returned\" ending of #40328's whole-row rule.\n- `.claude/skills/pm-dispatch/references/triage-duties.md:75`: first touch and the daily pass fold through this tool.\n\n## Done when\n- The self-test covers append, refusal of each barred class, idempotence, the stale-body re-read, and `--return`.\n- One live fold through the tool is recorded on a sweep card with the read-back.\n\n## Source evidence\n- 36 of 60 first-touch audits written after 2026-11-20 size the card XS or S and still queue or block it; #40167 and #40172 say \"a fit for the weekly sweep card\" in the audit that queues them.\n- Tonight's fold of 27 cards took seven hand body patches (`p3sweep/fold/`).\n- `c/r1680/sweep-analysis.md` §5: the 2026-12-05 rollover lost at least 12 rows; body ticks were stale on three cards."

@@ -1,0 +1,31 @@
+{
+  "number": 40660,
+  "kind": "pull_request",
+  "title": "test(ui): retry the phone Setup menu group list until its second stage draws",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T13:42:26Z",
+  "updated_at": "2026-12-10T14:05:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40660",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgJTSkr5EkbTEW62ApQywSec)_\n\nFixes #40632\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：只改了夜间端到端测试里手机版设置菜单的一条断言，产品代码未动。\n- 为什么做：夜间测试红了，替维护者恢复每晚对控制台手机版设置菜单的回归检查。\n- 出错会怎样：只影响夜间测试读数，不碰任何用户路径，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`ui/e2e/live/helpers/setup-nav-39060.ts`: the role menu's group-list assertion now retries (`expect.poll`) instead of reading the labels once. The expected groups are unchanged: same ten labels, same order, exact equality.\n\nRoot cause, measured. On a phone, `PhoneFirstFrame` in `@object-ui/layout` draws only the sections that fit the first frame (the window's rows plus four, about 24 rows at 390x844), and draws the rest in a `startTransition` right after it (objectstack#29141). The admin's first four groups fill that budget. `menuDrawn` waits for the first group only, and the old assertion then read the labels once, so it could land between the two stages. A probe on a booted showcase backend sampled the label count right after the first group became visible, in 5 page loads: `94ms:4 142ms:10`, `61ms:4 80ms:10`, `97ms:4 158ms:10`, and two loads already at 10. The second stage always arrived within about 60 ms, so the product draws all ten groups. The nightly failure is the spec's race, not a product regression. The `menuDrawn` doc comment now says it waits for the first group only.\n\n## Tests\n\n<details><summary>Before: unmodified helper, admin + deptAdmin phone case, --repeat-each=5 (local showcase backend at 644ebcbd)</summary>\n\n```\n  ✘   5 [chromium] › … › Setup navigation, admin, phone › shows the groups and entries its gates allow, and none they withhold (1.6s)\n  ✘   7 [chromium] › … › Setup navigation, admin, phone › shows the groups … (1.6s)\n  ✘   9 [chromium] › … › Setup navigation, admin, phone › shows the groups … (1.8s)\n    -   \"Audit & Data\",\n    -   \"Company Settings\",\n    -   \"Currency & Units\",\n    -   \"Notifications\",\n    -   \"Login & Security\",\n    -   \"Integrations & Developer\",\n  3 failed\n  7 passed (28.6s)\n```\nThat is the nightly's exact diff, and 3 of 5 admin runs failed.\n</details>\n\n<details><summary>After, at 7f61cdda: both setup-nav spec files on three fresh backends, plus the phone files repeated</summary>\n\n```\nfresh1: 18 passed (1.1m)\nfresh2: 18 passed (1.2m)\nfresh3: 17 passed, 1 failed (desktop auditor palette case; see Acceptance notes)\nsetup-nav-39060-phone.spec.ts x3 (--repeat-each=3, one backend): 27 of 27 phone tests passed\nadmin+deptAdmin phone \"shows the groups\" --repeat-each=10: 20 passed (54.7s)\n```\nThe phone case failed 0 times in 30 admin runs and 57 phone runs in total after the change.\n</details>\n\n<details><summary>Local gates at 7f61cdda</summary>\n\n- `tsc -p ui/tsconfig.e2e.json`: exit 0. `--listFiles` includes the helper.\n- `eslint ui/e2e/live/helpers/setup-nav-39060.ts`: exit 0.\n- `dispatch-gates --commands` derived 15 families, all run, every one exit 0 (`pnpm --dir ui exec vitest run scripts/`: 172 files passed, 2 skipped). `--ran` reconciliation: 15 derived, 15 run, 0 NOT-MEASURED.\n- The full nightly wrapper (`console-live-specs.live.test.ts`) was not run end to end locally. Its two setup-nav spec files were run against the same stack the wrapper boots: start-backend.sh plus a `VITE_BASE_PATH=/` Console build served by `vite preview`.\n</details>\n\n## Acceptance notes\n\n- Desktop palette flake, same helper, not fixed here because it is not this card's failure: `the command palette finds a renamed entry by its old name` at desktop width sometimes clicks 「Search…」 without the palette opening (`overlay:command-palette` not found in 5 s, `openPalette`). It happened 3 times in 18 desktop palette runs, for deptAdmin, admin and auditor, at both the first and the second `openPalette` call. It did not show in nightly run 48480982111. It is reported to the seat for filing.\n- Running `--repeat-each` against one backend adds a 「Recent」 group to the desktop sidebar once an earlier run has opened a settings page, and the desktop group-list case then fails. The base helper fails the same way on that backend, so this change did not cause it. The nightly boots a fresh backend once per run, so it never reaches this state.\n\n## Verification\n\nRead first: `ui/e2e/live/helpers/setup-nav-39060.ts`, the `menuDrawn` / `expectRoleMenu` hunk (the risk is that the poll loosens the assertion; it does not, the matcher is still the exact `toEqual(role.groups)`).\n\nTwo-minute check: with a showcase backend and a root-base Console preview up, run `LIVE_API_URL=… LIVE_APP_URL=… pnpm --dir ui exec playwright test --config=playwright.live.config.ts setup-nav-39060-phone.spec.ts -g \"admin, phone.*shows the groups\" --repeat-each=5`. Expected: every run passes. With the base helper, about half fail with the 4-of-10 groups diff.\n\nhttps://claude.ai/code/session_01Utp6CYBXrKoBQMyqGaQLdy\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

@@ -2,8 +2,8 @@
   "number": 40563,
   "kind": "issue",
   "title": "Lint: refuse a tool record binding.input key that names no param of its target action (ADR-0109 M2)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "domain:spec",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-09T10:23:53Z",
-  "updated_at": "2026-12-09T12:03:36Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T12:53:49Z",
+  "closed_at": "2026-12-10T12:46:08Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40563",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01TsNV8DuNPYng6Z3ngyswxk\n\n## 维护者速读\n- 工具记录的 `binding.input` 写了目标动作没有的参数名，今天校验不报，运行时动作门会拒；本卡让 `os validate` 当场拒，和「目标不存在」同一类错误。\n\n## What\nFound by the contract review of PR #40547 (comment 7547815471's prior round, record r1, \"noted, not a finding\"; carried by the fix-round report on #40471). `validateAiToolRecords` judges target, reach, headless and required-input sourcing, but a `binding.input` key that names no param of the bound action (or no input of the bound flow) is silent, while the action door's strict param contract refuses the call at run time. Same failure class as an unknown target: an AI-authored record that validates and then fails for the end user.\n\nScope: in `packages/lint` `validateAiToolRecords`, refuse at error an `input` key absent from the target's declared params (action) or inputs (flow), with a near-miss hint; `os explain` entry; tests with ablation. Decide in the PR whether a flow with no declared inputs is judged (state the reading).\n\nPremise re-check: `grep -n \"input\" packages/lint/src/validate-ai-tool-records.ts` after #40547 merges; confirm no unknown-key check exists.\nBlocked-by: none (the lint rule merged as PR #40547)\nParent: #38951\n"

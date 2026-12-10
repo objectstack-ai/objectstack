@@ -1,0 +1,31 @@
+{
+  "number": 40658,
+  "kind": "issue",
+  "title": "fix(ai): tool-record lint and the call-time door disagree on a {param}-sourced required input",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-10T12:48:03Z",
+  "updated_at": "2026-12-10T13:13:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40658",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ③ maintainer-directed — Bill chose 「两张都立 p3 卡」 on the seat's decision card (2026-12-10 12:44Z). Grade: p3 — lint and the call-time door disagree on one input shape; the door fails safe.\n\n## 维护者速读\n- 是什么：AI 工具记录里，用 `{param}` 方式取值的参数，本地校验认为「有来源」，调用时的检查却不把它传过去，两边判断不一致。\n- 为什么：作者校验通过，调用时才发现输入缺失。\n- 要你做什么：无（p3，等你点名再派）。\n\n## Defect\nSource: L1 7583390623 N5 on PR #40649 (#40562). The `ai-tool-binding-input-unsourced` rule in `packages/lint/src/validate-ai-tool-records.ts` counts a declared parameter consumed through a `{ param }` binding as a source for the action's required input, while the call-time tool-record door (`packages/runtime/src/tool-record-door.ts`, `tool-record-binding.ts`) does not pass such a parameter through under that input's name.\n\n## Expected\n- [ ] Read both sides and make them agree: either the door forwards the value, or lint reports the input as unsourced.\n- [ ] A pin test on the agreed shape, in lint and at the door.\n- [ ] If lint becomes stricter, declare it as a narrowing.\n\nRe-check: `grep -n \"input-unsourced\" packages/lint/src/validate-ai-tool-records.ts`"
+}

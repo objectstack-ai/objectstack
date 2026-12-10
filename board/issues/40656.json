@@ -1,0 +1,30 @@
+{
+  "number": 40656,
+  "kind": "issue",
+  "title": "test(skills): close the remaining forbidden-literal false greens and false reds in skill evals",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-10T12:47:03Z",
+  "updated_at": "2026-12-10T13:12:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40656",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ③ maintainer-directed — Bill chose 「两张都立 p3 卡」 on the seat's decision card (2026-12-10 12:44Z). Grade: p3 — eval precision; no recorded answer is mis-graded today.\n\n## 维护者速读\n- 是什么：技能评测里还有几种少见写法会漏判（该红不红），另有 9 个同类用例的禁用字面量写法有同样的缝。\n- 为什么：PR #40647 修了假红，复核发现这些边角没覆盖。\n- 要你做什么：无（p3，等你点名再派）。\n\n## Defect\nFrom contract review 7582246557 on PR #40647 (#40585):\n- N1: three written shapes now pass: `{a:1,runAs: 'system'}` (comma, no space), a key indented by exactly one space, `{{ amount |  currency:USD }}` (two spaces). Files: `skills/objectstack-ai/evals/skills-tools-knowledge.json:22-33`, `skills/objectstack-automation/evals/flows-triggers-approvals.json:133-138,213-218`, `skills/objectstack-data/evals/hooks-security-seeds-datasources.json:222`, `skills/objectstack-formula/evals/cel-predicates-formulas.json:81`.\n- N2: unbackticked prose that puts the literal at line start fails (undisclosed false red).\n- Out-of-claim: ai `skills-tools-knowledge` 15, query `filters-pagination-search` 3, ui `record-page` 1/2/5/6/7/8, ui `views-apps-actions-pages` 17 — a comment quoting the literal then a comma (or ` }`) false-reds; a written key as the last property with no trailing comma false-greens.\nFrom contract review 7586482546 on PR #40655 (#40613), N1: hooks case 3 now passes `password: process.env.OS_DATASOURCE_REPORTING_PASSWORD` inlined in the declaration.\n\n## Expected\n- [ ] Each listed case catches the written shapes above and passes a right answer that quotes the trap; probe with the grader's substring rule (`packages/qa/scenarios/src/skill-evals/grade.ts:42`).\n- [ ] No case loses a shape it catches today.\n\nRe-check: the L2 probe shapes in 7582246557 against each listed case."
+}

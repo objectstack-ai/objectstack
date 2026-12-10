@@ -1,0 +1,37 @@
+{
+  "number": 40657,
+  "kind": "pull_request",
+  "title": "docs(lint,adr): os explain ai-skill-tool-wildcard names the own-name case; ADR-0160 D8 binds by name",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T12:47:51Z",
+  "updated_at": "2026-12-10T13:43:54Z",
+  "closed_at": "2026-12-10T13:42:58Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-10T13:42:57Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40657",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgKYiDGfADiBYQQDc9a6GPRo)_\n\nPart of #40364 (still open on the card after this PR: the live skill-evals reading of the published AI skill, which needs a logged-in eval runner)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 应用作者查询“技能里为什么不能写通配符”这条规则的说明时，多了一句：旧写法的名字如果本身也是一个工具，修复提示会把它和它代表的动作一起列出；产品行为不变。\n- 属于“应用技能逐个点名工具”收尾：前三次合并已改完文档、技能说明和表单提示，这次补上规则说明和一条设计记录里还留着的“通配符也行”旧句子。\n- 只改说明文字和设计记录的一句话，写错只会误导读者，撤回这次合并即可恢复原文。\n- 设计记录属于受管文件，复核通过后需要你合并。\n\n## What changes\n\nExplanation text and one ADR sentence; no rule, verdict, fix line, schema or accept set moves.\n\n1. **`os explain ai-skill-tool-wildcard`** (`packages/lint/src/rule-explanations/ai-surface-references.ts`). The second paragraph said a wildcard match on the old `action_ACTION` spelling stands for the qualified name of each object-bound action it aliases. Since PR #40457 the rule also lists that spelling itself when it is a tool's own name (`reachedBy` in `validate-ai-tool-references.ts`: a top-level action, a tool record or a platform tool). The paragraph now says so. The explanation's own test (`validate-ai-tool-references.test.ts`, the fact list of the `os explain ai-skill-tool-wildcard` case) gains that one fact beside the ones it already holds; the behaviour itself is already pinned by the two wildcard cases PR #40457 added.\n2. **ADR-0160 D8** (`docs/adr/0160-record-scoped-ai-inquiry.md`, the one sentence at line 395). It read that a skill with `context` binds `get_record_context` \"by name or by a wildcard that matches it\". It now reads the shipped rule, in the words of the `SkillSchema` docblock that PR #40573 landed: the skill binds the tool by name; a wildcard that matches the name still passes the parse, as a platform-skill pattern; in an app (package) skill `os validate` refuses the wildcard entry itself (`ai-skill-tool-wildcard`). No decision of the record changes: the parse predicate is the one D8 declared, and the app-skill refusal is ruling 2 of #38951 (comment 7506563293), shipped in PR #40363.\n3. **Changeset**: `patch` on `@objectstack/lint` (the explanation ships in its dist).\n\nNot in this PR, on purpose: no `skills/**` and no `content/docs/**` file. The claim's premise read at main `58ff7db8` found every remaining `action_*` mention in `content/docs/ai` and in `skills/objectstack-ai/SKILL.md` already saying that the wildcard is refused in an app skill or is a platform-skill pattern (PRs #40457, #40494, #40573).\n\nRead first, by risk: (1) the ADR sentence, `docs/adr/0160-record-scoped-ai-inquiry.md` line 395 (governed, Tier H); (2) the explanation paragraph in `ai-surface-references.ts`; (3) the changeset.\n\n## Tests\n\n<details><summary>Package tests, typecheck and derived gates (head 7576e968)</summary>\n\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-ai-tool-references.test.ts`: Tests 75 passed (75).\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2` (whole package, under the verify lock): Test Files 266 passed (266), Tests 10546 passed, 5 skipped (10551), VERDICT command-exit 0.\n- `pnpm --filter @objectstack/lint typecheck`: VERDICT command-exit 0, `check:test-typecheck: OK`.\n- Closure build `turbo run build --filter='@objectstack/lint^...'`: 4 of 4 tasks successful; then `pnpm --filter @objectstack/lint build` exit 0.\n- Derived gates, `node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack` at 7576e968: 74 commands, each exit code captured before any pipe. `--ran` verdict: \"Run reconciliation — 74 derived, 70 run, 4 NOT-MEASURED, 0 UNRUN.\" All 70 exit 0, among them `check:docs-transcript-drift` (the family matched through the two lint files; exit 3 before the lint build, exit 0 after it), `check:doc-formula-expressions`, `check-adr-links`, `check-adr-0087-registration`, `check-changeset-no-major`, `check:type-check-debt` (killed by my 280 s cap in the sequential pass, exit 0 alone in 48 s).\n- No ablation: no tested behaviour moved (text only).\n\n</details>\n\n## Acceptance notes\n\n- ADR-0160's **Amended** list gets no entry: the claim rules the edit a correction of one sentence to behaviour already shipped, not a revision, and fences the ADR surface to line 395. If the reviewer wants a dated note there, that is a second line in the same file and needs the claim widened first.\n- `.changeset/pre/37141-skill-context-key.md` and the package CHANGELOG entries compiled from it carry the old sentence; release-owned history, untouched (noted in the PR #40573 report too).\n- The explanation names the three kinds of own name the rule's `ownNames` set holds (qualified action names, tool records, platform and MCP-door tools). The MCP-door names are folded under \"a platform tool\" in the sentence.\n\n## Verification\n\n- Two-minute check: `pnpm --filter @objectstack/lint build && node -e \"import('./packages/lint/dist/index.js').then(m=>console.log(m.explainRule('ai-skill-tool-wildcard').paragraphs[1]))\"` — expect the paragraph to contain \"and for itself too when that spelling is also a tool's own name: a top-level action, a tool record or a platform tool\".\n- NOT MEASURED locally, left to CI: `check:dual-build-cjs-loads` and `check:lean-entry-closure` (exit 3, prerequisite not met: built output of the whole workspace), `check-plugin-teardown-shape --self-test` (exit 3, never reached its verdict in this clone), `check:query-options-erasure` (did not finish inside the 280 s cap; needs about 360 s alone). None of them reads the three touched files. `test:repo`, ESLint and the UI jobs are CI's.\n- Live check (AI-client-visible text): not owed by this diff as I read it. `os explain` is CLI text for a human author, and no MCP tool text, skill file or served doc changes.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CXHvZAHYTmi7D2SUms)_\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CXHvZAHYTmi7D2SUms -->"
+}

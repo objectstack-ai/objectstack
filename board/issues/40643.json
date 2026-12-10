@@ -1,0 +1,36 @@
+{
+  "number": 40643,
+  "kind": "issue",
+  "title": "Access-upgrade report notice is English-only and sends admins to the server log (security.access_upgrade)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-10T09:33:21Z",
+  "updated_at": "2026-12-10T12:53:43Z",
+  "closed_at": "2026-12-10T12:50:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40643",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location. Grade: p2 — admin-facing notification, same defect and grade as #40531 item 2. Source: L1 review 7578411701 on PR #40635 (#40531), out-of-scope finding.\n\n## 维护者速读\n- 是什么：安全的「权限升级报告」通知只有英文，而且让管理员去看服务器日志。\n- 为什么：非英文管理员看不懂；服务器日志一般管理员看不到。\n- 要你做什么：无。\n\n## Defect\n`packages/plugins/plugin-security/src/access-upgrade-report.ts:716-723` emits the `security.access_upgrade` notice as English-only literal text ending \"The server log line \"[security] access upgrade\" lists each finding with its fix.\" Same defect as #40531 item 2 in the sibling upgrade-impact report.\n\n## Expected\n- [ ] The notice is localized in all 11 platform locales via the `keyedText` pass-through PR #40635 adds to `upgrade-report-delivery.ts`.\n- [ ] It points admins to the Setup page that lists the findings (corrected Setup path), not the server log.\n- [ ] A pin test covers en and zh-CN.\n\nOrder: after PR #40635 merges (reuses its `keyedText` pass-through).\nRe-check: `sed -n 716,723p packages/plugins/plugin-security/src/access-upgrade-report.ts`"
+}

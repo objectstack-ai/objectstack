@@ -1,0 +1,35 @@
+{
+  "number": 40646,
+  "kind": "pull_request",
+  "title": "perf(auth): with the sign-in lockout on, an authenticated request reads its session row once (4 → 3 round trips)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T09:34:47Z",
+  "updated_at": "2026-12-10T10:30:06Z",
+  "closed_at": "2026-12-10T10:30:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-10T10:30:03Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40646",
+  "body": "Part of #40640\n\nClause-②: no\nMetadata-protocol: none\nContainer & model: `S`, `mode:thread`, `effort: high`\n\n## 维护者速读\n\n- **用户能看到什么变化**：开了登录锁定的部署（托管就是这样）上，每个已登录的请求在处理前少一轮串行查库，从 4 轮减到 3 轮。远程库每轮 25–70 毫秒，所以每个请求快 25–70 毫秒。控制台首屏大约 10 波相互等待的请求，每一波都省这一轮。\n- **为什么做**：锁定检查在每个接口前按令牌读一次会话行，而 `/get-session`（每个门都会调用）紧接着又读同一行。`/get-session` 从不建会话，所以锁定在这里根本用不上这次读。\n- **出错会怎样**：只有一个只读路径跳过这次读，其他所有路径照旧读。锁定的拒绝规则不变，原有锁定测试全过。改动可直接撤回。\n- **要你做什么**：无。\n\n## Why\n\nThe hosted product's tenant store is remote, about 25–70 ms per round trip. A trace from a local stack whose driver delays every statement showed every signed-in request paying 4 serial rounds before its handler:\n\n1. `sys_session` by token\n2. `sys_session` by token, the same row again\n3. `sys_user`\n4. the grant wave\n\nRound 1 is `recordLockoutRequest` in the global before-hook. When `lockoutThreshold > 0`, it reads the session row by token ahead of every endpoint, so the lock's refusal at session creation can tell a sign-in from a new session for an account that is already signed in (ADR-0069 D2). Every door reads the session of record through `api.getSession`, whose endpoint is `/get-session`. That endpoint then reads the same row itself, one after the other.\n\n## What changes\n\n- **`auth-manager-sign-in-lockout.ts`**: a new `LOCKOUT_RECORD_SKIPPED_PATHS` set, `{ GET_SESSION_PATH }`. On those paths, `recordLockoutRequest` returns before reading anything, and it records nothing there.\n  - A later call in the same request state that can open a session still records its own holder. \"The first record stands\" is unchanged.\n  - It is a deny-list on purpose: a path not named keeps the read, so a session-opening door can never lose its record by being missed.\n- **`auth-manager-before-hook.ts`**: the comment at the call site says so.\n- **`auth-prelude-query-count.pin.test.ts`**: a `lockoutThreshold` rig option and three lockout-on cases:\n  - the shared prelude: 8 reads in 3 round trips;\n  - the `/auth/me/*` resolver: 8 in 3;\n  - the HTTP `/get-session`: the session row read once.\n  The existing lockout-off counts are untouched.\n- **Changeset**: `@objectstack/plugin-auth` patch.\n\n## Why the skip can never cover a session-creating path\n\n- **better-auth 1.7.29's `getSession` route** (`dist/api/routes/session.mjs`) calls only `internalAdapter.findSession`, `updateSession` (the refresh) and `deleteSession` (an expired row). Its only `create…` call is `createSessionStore`, the cookie-chunk store, which writes no `sys_session` row.\n- **The better-auth plugins that hook `/get-session`** (jwt, custom-session) sign a header or shape the answer. Neither opens a session.\n- **This plugin opens sessions only in these places:**\n  - the impersonation route (`admin-impersonate-endpoint.ts`, and `impersonation-bearer-rotation.ts`, gated on `IMPERSONATE_USER_PATH`);\n  - the invitation one-step door (its own path);\n  - the principal mint, which runs outside any request.\n  None of them runs on `/get-session`.\n- **Nothing reads a `/get-session` record.** The lock's refusal (`refuseLockedAccountSession`) runs in `session.create.before`, so a request that opens no session never reads it.\n- **No record left on `/get-session` cannot shadow a later record.** Before this change, a `/get-session` call that ran first in a request state wrote `{ path: '/get-session', holder }`, and a later nested call kept it. With the skip, the later call records its own path and holder. That holder comes from the same token, and its path is the one the refusal judges, so the judgment is the same or tighter.\n\n## Measured (the pin's driver probe, lockout on, threshold 5)\n\n| | reads | round trips | order |\n|---|---|---|---|\n| before | 9 | 4 | `sys_session`, `sys_session`, `sys_user`, then `sys_user` ∥ `sys_member` ×2 ∥ `sys_user_position` ∥ `sys_user_permission_set` ∥ `sys_metadata_activation` |\n| after | 8 | 3 | `sys_session`, `sys_user`, then the same wave |\n\nWith the fix line disabled, the three new cases fail with `sys_session: 2` (expected 1). With it in place they pass. Lockout off was already 8 in 3 and is unchanged.\n\n## Not in this PR (follow-ups on #40640's analysis)\n\n- **Grants cache in the hosted deployment.** `OS_AUTHZ_GRANTS_CACHE_TTL_MS` already ships with its ADR-0127 invalidation contract, and turning it on removes the grant wave on a hit. This is a deployment config card in objectstack-ai/cloud.\n- **Session and user in one round.** `findSession` asks for `join: { user: true }`, but the ObjectQL adapter ignores `join`. A scoped single-statement join would take the prelude to 2 rounds (1 on a cache hit). It needs a spike first.\n- **Session controls.** With idle, absolute or IP limits on, `enforceSessionControls` adds its own serial `sys_session` read after the wave. Not measured here.\n\n## Tests\n\n- `packages/plugins/plugin-auth`:\n  - `vitest run`: 310 files, 6557 passed, 10 skipped.\n  - `pnpm run typecheck` (tsc, examples, test-layer check): passes.\n- `eslint` on the three touched files: clean.\n- Before and after: with the skip line disabled, the three new cases fail with `sys_session: 2` (expected 1) and the prelude probe counts 4 legs. With it in place, the probe counts 3 legs and all 18 cases in the file pass.\n\nhttps://claude.ai/code/session_01Q4EjjMRG8C3gAK2rmozLni\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

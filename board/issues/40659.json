@@ -1,0 +1,32 @@
+{
+  "number": 40659,
+  "kind": "pull_request",
+  "title": "docs(releases): the v19 page lists the next.7 and 19.0.0 breaking changes and its step-5 walks; upgrading lists v19",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T13:31:13Z",
+  "updated_at": "2026-12-10T13:32:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40659",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgDAp3F1iSSmasszH3T6Xmt2)_\nFixes #39848\n\n## 维护者速读\n- 读 19 发布说明的升级者，现在能在破坏性变更清单里看到最后一个预览版和正式版新增的 16 条变更，「全部已列出」的计数句改成了实测数字，升级步骤的实走记录补上了后面三次实走；升级指南的版本表加了 19 这一行。\n- 属于 19.0 正式版发布收尾：发布说明页落后了一个预览版又加上正式版本身，这一单补齐。\n- 只改两页文档，不碰代码；写错了只是说明文字不准，可直接撤回。\n- 无。\n\n## What changes\n\n`content/docs/releases/v19/index.mdx` and `content/docs/upgrading.mdx` only (the claim's file surface).\n\n- **Breaking-change entries.** Re-derived from `git log 958ee035..da049327` (the 18.6.0 and 19.0.0 release commits): 205 pull requests are titled with `!`; 34 were not on the page. 18 of them are the next.3-pass gap the page already discloses (all 18 verified to land after `6eb23c87` and before `ea6e312a`, and to be among that pass's breaking changesets). The other 16 are added, each as the changeset's summary shortened, with its pull request, in the section `classifyReleaseBullet` puts it in:\n  - `next.7` (13): 需手动处理 #40500 #40465 (sign-in), #40493 #40397 #40408 (access), #40485 #40372 #40467 (metadata saves), #40483 (formulas); 自动迁移 #40498 (refused at parse), #40547 #40251 (build/publish checks), #40505 (new subsection \"Field locks and states on update\").\n  - `19.0.0` (2): #40541 (formulas), #40582 (AI requests), both 需手动处理.\n  - `next.5` (1): **#39561**, `i18n!:` — the qa reading's regex missed it (no parenthesised scope), and the page said \"nine\" next.5 `!` PRs where there are ten. It is listed under the Console heading, saying its keys shipped only in prereleases (verified absent at 18.6.0, present at next.4).\n- **\"How this list was built\".** next.5 \"nine … two under 需手动处理\" becomes \"ten … three\"; new sentences for next.7 (13 `!` PRs, plus 7 breaking changesets from non-`!` PRs that this list does not carry, disclosed) and for the GA pass (2, its only breaking changesets); the marker legend gains \"`next.7`\" and \"`19.0.0`\".\n- **The count sentence** \"The 135 pull requests titled with `!` since 18.6.0 are all in this list\" becomes: of 205, 187 are listed; the other 18 are the disclosed next.3-pass gap. Added one sentence: at 19.0.0 most packages' `CHANGELOG.md` fold the `19.0.0-next.N` entries under one `19.0.0` heading (measured: `packages/lint`, `runtime`, `spec`, `formula` at `da049327`), so the page's \"read it under `19.0.0-next.N`\" pointers are read there.\n- **The walk callout** now records the step-5 walks: next.5 (#39809) and next.7 (#40602), same two apps, step 5 included, PASS; 19.0.0 (#40631, D1), steps 1, 2, 4, 5 and 10. It names the residue those walks found on the unswitched boot (no `FORM_TYPE_SWITCH_REQUIRED` in the output, tables created before the refusal; #39813, open).\n- **`upgrading.mdx`**: the \"every release you are crossing\" table gains `v19.0.0 → Coming from 18.x · v19`.\n\nRead first: the \"How this list was built\" paragraph (counts), the walk callout, the #39561 line.\n\nTwo-minute verification: `git log --oneline 958ee035..da049327 | grep -c '!:'` prints 205; for each PR number in the list above, `grep -c NUMBER content/docs/releases/v19/index.mdx` is non-zero.\n\n## Tests\n\nDocs-only: no package tests apply.\n\n## Acceptance notes\n\n- Not carried here (disclosed on the page): the 18 next.3-pass `!` PRs, and the 7 next.7-pass breaking changesets from non-`!` pull requests (`38959-equality-masks-ordering`, `39708-meta-list-object-id-filter-per-type`, `40321-package-skill-tool-wildcard`, `40334-create-objectstack-starter-or-blank`, `40386-meta-list-object-filter-own-key-types`, `docs-audience-claim-resolves-to-its-doc`, `native-read-scope-admission`).\n- `check-release-section-coverage --strict` exits 1 on this head and on `origin/main` `644ebcbd` alike: no heading on the v19 page names 19.0.0. Pre-existing, outside this card's surface (noted on this card by the earlier report).\n- Step 5 and \"What makes it a major\" still say the refused boot answers \"with `FORM_TYPE_SWITCH_REQUIRED`\"; the callout now records that the output does not carry it (#39813).\n\n## Verification\n\n<details><summary>Local gates at d9308fb71</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack`: 53 families; all exit 0 except `check-release-section-coverage.mjs --strict` (exit 1, pre-existing, same on base). Five first refused PREREQUISITE NOT MET and were re-run green after building the `@objectstack/lint...` and `@objectstack/client-react...` closures under `os-verify-lock` (VERDICT command-exit 0 both).\n- `--ran`: \"53 derived famil(ies) accounted for — 53 run, 0 NOT-MEASURED (a DERIVED zero …)\".\n- `pnpm check:release-page-status` exit 0; `node scripts/sync-release-index-currency.mjs` exit 0, \"nothing rewritten\", tree clean.\n- Control-byte self-scan on both files: no hit.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}
