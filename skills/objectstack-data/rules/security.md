@@ -409,16 +409,16 @@ organization adds users and teams through `sys_queue_member` rows:
 import { defineQueue } from '@objectstack/spec/security';
 
 export const supportIntake = defineQueue({
-  name: 'crm_support_intake', // the one name the `queue` column, a rule, an approver and a sharing recipient use
+  name: 'crm_support_intake', // the name the `queue` column, rules, approvers and sharing recipients use
   label: 'Support Intake',
   members: [{ type: 'position', value: 'crm_service_agent' }],
 });
-// defineStack({ queues: [supportIntake], assignmentRules: [...] }) — routing rows in: objectstack-automation
+// defineStack({ queues: [supportIntake], assignmentRules }): an entry's assignTo: { type: 'queue', value } and no strategy parks rows (objectstack-automation)
 ```
 
-**Claim** is an ordinary by-id update, `{ owner_id: <your id> }`, admitted to a
-member while the record is unowned; one writer wins, the other gets `409
-CONCURRENT_UPDATE`. **Release**: the owner writes `owner_id: null` and the record
+**Claim** is an ordinary by-id update, `{ owner_id: <your id> }`, open to a
+member while unowned; the loser gets a `409
+CONCURRENT_UPDATE`. **Release**: the owner writes `owner_id: null` and it
 sits in its home queue again. **Move**: writing another `queue` is a transfer
 (`allowTransfer` or `modifyAllRecords`). ⛔ Never a per-record `assigned_to`
 picklist, a round-robin counter field, or a hook that picks an owner.

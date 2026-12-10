@@ -110,8 +110,8 @@ export default ObjectSchema.create({
   fields: {
     project_id: { type: 'lookup', reference: 'project', required: true },
     employee_id: { type: 'lookup', reference: 'employee', required: true },
-    role: { type: 'text' },
-    hours_allocated: { type: 'number' },
+    assigned_by: { type: 'user' },
+    capacity: { type: 'number' },
   },
   indexes: [
     { fields: ['project_id', 'employee_id'], unique: 'organization' },
