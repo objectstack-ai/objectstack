@@ -113,6 +113,15 @@ function makeProtocol() {
     // [#38174] A package-less create is refused (ADR-0070 D1) before the body
     // is judged: every sweep save names this writable, installed package.
     registry.installPackage({ id: SWEEP_PKG, name: SWEEP_PKG, version: '1.0.0' } as any, 'authored');
+    // [ADR-0109 M2 publish half] The flow the `tool` fixture binds, declared by
+    // the package every sweep save names: a tool publish judges its binding
+    // against the package's targets. ⛔ Not a relaxation: a binding naming a
+    // flow the package does not declare is refused (`ai-tool-binding-target-unknown`).
+    // Its own name, so the `flow` fixture's save of `sweep_flow` stays a new item.
+    registry.registerItem('flow', {
+        name: 'sweep_tool_flow', label: 'Sweep', type: 'autolaunched',
+        nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [],
+    }, 'name', SWEEP_PKG);
     const mockEngine: any = {
         registry,
         find: vi.fn().mockResolvedValue([]),
@@ -358,7 +367,7 @@ const FIXTURES: Record<string, Fixture> = {
             label: 'Sweep',
             description: 'Sweep tool',
             parameters: { type: 'object', properties: {} },
-            binding: { type: 'flow', name: 'sweep_flow' },
+            binding: { type: 'flow', name: 'sweep_tool_flow' },
             effect: 'write',
         },
         invalid: { name: 'sweep_tool', label: 'Sweep' },
