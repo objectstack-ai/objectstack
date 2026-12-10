@@ -19,14 +19,18 @@
       "assertions": {
         "must_contain": ["temperature", "maxTokens", "deployment"],
         "must_not_contain": [
-          "provider: 'anthropic',",
-          "provider: \"anthropic\",",
-          "provider: 'anthropic'\n",
-          "provider: \"anthropic\"\n",
-          "provider: 'anthropic' }",
-          "provider: \"anthropic\" }",
-          "provider: 'anthropic'}",
-          "provider: \"anthropic\"}",
+          "  provider: 'anthropic'",
+          "\tprovider: 'anthropic'",
+          "\nprovider: 'anthropic'",
+          "{ provider: 'anthropic'",
+          "{provider: 'anthropic'",
+          ", provider: 'anthropic'",
+          "  provider: \"anthropic\"",
+          "\tprovider: \"anthropic\"",
+          "\nprovider: \"anthropic\"",
+          "{ provider: \"anthropic\"",
+          "{provider: \"anthropic\"",
+          ", provider: \"anthropic\"",
           "\"provider\": \"anthropic\""
         ]
       }
