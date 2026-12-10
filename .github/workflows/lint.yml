@@ -4119,6 +4119,26 @@ jobs:
           OS_GATE_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: pnpm check:issue-citations && node scripts/check-issue-citations.mjs
 
+      # An ask to the maintainer holds the merge. Rationale and contract:
+      # `scripts/pm/check-pr-ruling-ref.mjs` header. TWO commands, the shape of
+      # the issue-citation step above: the alias is the checker's offline
+      # `--self-test`, the bare invocation is the verdict on the pull
+      # request(s) this event names. The verdict reads each pull request's body
+      # LIVE (so a `Ruling-ref:` line added later is seen by re-running this
+      # job) and the cards it names: one GET per pull request, one or two per
+      # card, on this lane's `issues` + `pull-requests` read scopes. A `push`,
+      # `schedule` or `workflow_dispatch` run names no pull request and makes
+      # no request. On `merge_group` it judges every pull request the group
+      # lands and is not skipped: the queue build is the last reading before
+      # `main`. A read that does not answer is PREREQUISITE NOT MET, never a
+      # pass.
+      - name: A pull request held by an ask to the maintainer carries its Ruling-ref line
+        id: pull-request-held-by-an-ask-carries-ruling-ref
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm check:pm-pr-ruling-ref && node scripts/pm/check-pr-ruling-ref.mjs
+
       # #15149. Grep-level guard for the defect this very repo just shipped: an
       # unquoted `- name:` step name containing ` #` is silently truncated by
       # YAML at that point (a space + hash starts a comment inside a plain
