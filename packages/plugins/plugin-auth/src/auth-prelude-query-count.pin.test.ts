@@ -65,6 +65,13 @@
  * it was keyed by. The 8 reads are the same 8. The last describe of this file
  * pins that a warm `/get-session` answers byte for byte what it answered
  * before that move, on six principals.
+ *
+ * [objectstack#40640] With the sign-in lockout on (`lockoutThreshold > 0`, as
+ * a hosted deployment runs it), the prelude is the same 8 reads in 3 round
+ * trips. Before, it was 9 in 4: the global before-hook read the session row by
+ * token to record the lockout holder (`recordLockoutRequest`), serially ahead
+ * of `/get-session`'s own read of the same row, on an endpoint that never
+ * opens a session.
  */
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
@@ -195,6 +202,8 @@ interface RigOptions {
   directGrant?: boolean;
   /** Declare `sys_user_permission_set.display_title` as {@link ONE_HOP_GRANT_TITLE}. */
   oneHopGrantTitle?: boolean;
+  /** Run the sign-in lockout (ADR-0069 D2) at this threshold; off when absent. */
+  lockoutThreshold?: number;
 }
 
 /** A signed-in user whose session has an active organization, on a warmed engine. */
@@ -214,7 +223,12 @@ async function signedInRig(options: RigOptions = {}) {
   vi.spyOn((engine as any).logger, 'info').mockImplementation(() => undefined);
   const probe = probeDriver(driver as unknown as Record<string, any>);
 
-  const manager = new AuthManager({ secret: SECRET, baseUrl: BASE, dataEngine: engine as never } as never);
+  const manager = new AuthManager({
+    secret: SECRET,
+    baseUrl: BASE,
+    dataEngine: engine as never,
+    ...(options.lockoutThreshold ? { lockoutThreshold: options.lockoutThreshold, lockoutDurationMinutes: 15 } : {}),
+  } as never);
   const signedUp = await manager.handleRequest(new Request(`${AUTH}/sign-up/email`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', origin: BASE },
@@ -288,6 +302,43 @@ describe('[#24061] one authenticated request\'s prelude, counted on a real engin
     expect(tally(run.objects)).toEqual(PRELUDE_READS);
     expect(run.legs).toBe(3);
   }, 60_000);
+
+  describe('[objectstack#40640] with the sign-in lockout on', () => {
+    it('the shared prelude: the same 8 reads in 3 round trips — the session row is read once', async () => {
+      const { probe, prelude, userId } = await signedInRig({ lockoutThreshold: 5 });
+
+      const run = await probe.measure(prelude);
+
+      expect((run.result as any).userId).toBe(userId);
+      expect((run.result as any).tenantId).toBe('org_prelude');
+      expect(tally(run.objects)).toEqual(PRELUDE_READS);
+      expect(run.legs).toBe(3);
+    }, 60_000);
+
+    it('the /auth/me/* resolver: the same 8 reads in 3 round trips', async () => {
+      const { engine, manager, probe, headers, userId } = await signedInRig({ lockoutThreshold: 5 });
+      const resolveCtx = makeExecutionContextResolver({
+        getService: <T,>(name: string) => ({ auth: manager, objectql: engine } as Record<string, unknown>)[name] as T,
+      });
+
+      const run = await probe.measure(() => resolveCtx({ req: { raw: { headers } } }));
+
+      expect(run.result?.userId).toBe(userId);
+      expect(tally(run.objects)).toEqual(PRELUDE_READS);
+      expect(run.legs).toBe(3);
+    }, 60_000);
+
+    it('the HTTP /get-session reads the session row once', async () => {
+      const { manager, probe, cookie, userId } = await signedInRig({ lockoutThreshold: 5 });
+
+      const run = await probe.measure(() =>
+        manager.handleRequest(new Request(`${AUTH}/get-session`, { headers: { cookie } })));
+
+      expect(run.result.status).toBe(200);
+      expect(((await run.result.json()) as any)?.user?.id).toBe(userId);
+      expect(tally(run.objects).sys_session).toBe(1);
+    }, 60_000);
+  });
 
   describe.each([
     ['as declared', false],
