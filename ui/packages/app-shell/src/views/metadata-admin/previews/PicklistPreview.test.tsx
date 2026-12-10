@@ -374,3 +374,54 @@ describe('PicklistPreview — the reader\'s translation beside the source (objec
     expect(screen.getByText('Gold')).toBeInTheDocument();
   });
 });
+
+/**
+ * `picklists.NAME.description` — the list's description, what it enumerates,
+ * drawn beside the source description the way the label is: the source stays
+ * as declared, the reader's translation follows it, and nothing is drawn where
+ * the bundle has none or it equals the source.
+ */
+describe('PicklistPreview — the translated description beside the source', () => {
+  function renderIn(picklists: Record<string, unknown> | null, draft: Row = SERVED_LIST) {
+    const instance = createI18n({
+      defaultLanguage: 'zh-CN',
+      detectBrowserLanguage: false,
+      resources: { 'zh-CN': picklists ? { showcase: { picklists } } : {} },
+    });
+    return render(
+      <I18nProvider instance={instance}>
+        <PicklistPreview type="picklist" name="showcase_priority_tier" draft={draft} locale="en-US" />
+      </I18nProvider>,
+    );
+  }
+
+  it('draws the translated description beside the source description, which stays as declared', async () => {
+    renderIn({ showcase_priority_tier: { label: '优先级', description: '共享的等级列表', options: {} } });
+    const description = screen.getByTestId('picklist-description');
+    expect(description).toHaveTextContent('Shared tier list');
+    const beside = screen.getByTestId('picklist-description-translation');
+    expect(beside).toHaveTextContent('共享的等级列表');
+    expect(beside).toHaveAccessibleName(/共享的等级列表/);
+    expect(description).toContainElement(beside);
+    await screen.findAllByTestId('picklist-extension');
+  });
+
+  it('a description only the bundle carries is drawn, since the served list carries it', async () => {
+    const { description: _omitted, ...undescribed } = SERVED_LIST;
+    renderIn({ showcase_priority_tier: { description: '共享的等级列表', options: {} } }, undescribed);
+    expect(screen.getByTestId('picklist-description-translation')).toHaveTextContent('共享的等级列表');
+    await screen.findAllByTestId('picklist-extension');
+  });
+
+  it('CONTROL: no translated description, or one equal to the source, draws nothing beside it', async () => {
+    renderIn({ showcase_priority_tier: { label: '优先级', options: {} } });
+    expect(screen.getByTestId('picklist-description')).toHaveTextContent('Shared tier list');
+    expect(screen.queryByTestId('picklist-description-translation')).toBeNull();
+    // The label's translation is still drawn: the two leaves are read separately.
+    expect(screen.getByTestId('picklist-label-translation')).toHaveTextContent('优先级');
+    cleanup();
+    renderIn({ showcase_priority_tier: { description: 'Shared tier list', options: {} } });
+    expect(screen.queryByTestId('picklist-description-translation')).toBeNull();
+    await screen.findAllByTestId('picklist-extension');
+  });
+});
