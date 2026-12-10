@@ -19,6 +19,12 @@
  * `securityUpgradeImpactItem*`): its title and body, rendered per recipient
  * at delivery, and one sentence per kind of affected item, each naming the
  * item, what changed and the step it suggests (`../upgrade-impact-notice.ts`).
+ * The access upgrade report's notice is built the same way
+ * (`securityAccessUpgradeNotice*`, `securityAccessUpgradeKind*`,
+ * `securityAccessUpgradeItem*`, `../access-upgrade-report.ts`), and its body
+ * names the Setup page holding the full findings: Setup, Notifications,
+ * Notification Events, spelled in each locale with the labels the Setup app's
+ * own pack serves (`@objectstack/platform-objects`, `apps/translations/*.ts`).
  *
  * HAND-AUTHORED. The English record is the one source: each descriptor's
  * fallback IS its entry here, so the catalog and the fallback cannot drift.
@@ -43,7 +49,7 @@ export const enUpgradeReportTopicMessages = {
     'navigation entry or a stored setting no longer matches what the installed packages ship; the administrators are told.',
   securityUpgradeReportTitleVariable: 'The notification title, naming what the upgrade changed.',
   securityUpgradeReportBodyVariable:
-    'One paragraph on what the upgrade changed, ending with where the server log lists each finding and its fix.',
+    'One paragraph on what the upgrade changed, then each affected item with the step it suggests, and where in Setup the full findings are.',
   securityAccessUpgradeReEnablementsVariable:
     'How many access items you switched off are no longer shipped under that name and may be active again under a new one.',
   securityAccessUpgradeOrphansVariable:
@@ -116,6 +122,33 @@ export const enUpgradeReportTopicMessages = {
     "Setting '{{setting}}': it is no longer declared, so its stored value is never read and the default applies. If it was renamed, set the new setting to the value you meant; otherwise no action is needed.",
   securityUpgradeImpactItemMore:
     "{{count}} more item(s) are not listed here; the full list is in this notification's event under Setup › Notifications › Notification Events.",
+  securityAccessUpgradeNoticeTitle: 'An upgrade changed what your access settings cover',
+  securityAccessUpgradeNoticeBody:
+    "A package upgrade renamed, removed or collided with a sharing rule, permission set, position or capability your access settings name. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
+  securityAccessUpgradeNoticeBodyNoAction:
+    "A package upgrade removed access items your settings name. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
+  securityAccessUpgradeKindPermissionSet: 'Permission set',
+  securityAccessUpgradeKindPosition: 'Position',
+  securityAccessUpgradeKindSharingRule: 'Sharing rule',
+  securityAccessUpgradeItemReEnablement:
+    "{{kind}} '{{name}}': you switched it off, and package {{package}} no longer ships that name but now ships {{candidates}}, which no switch covers; one of them may be the same item, active again under a new name. Review them and switch the renamed one off.",
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    "{{kind}} '{{name}}': you switched it off, and no installed package ships it any more, so the switch covers nothing. If it was renamed, switch the new name off too; otherwise no action is needed.",
+  securityAccessUpgradeItemOrphanNoEffect:
+    "{{kind}} '{{name}}': its switch names an item no installed package ships any more and has no effect. No action is needed.",
+  securityAccessUpgradeItemCollision:
+    "Sharing rule '{{name}}': a sharing rule stored here has the name of a sharing rule a package declares, so the stored rule answers and the declared one is not applied. Rename the stored rule, and switch the declared one off if it must not grant.",
+  securityAccessUpgradeItemBrokenObjects:
+    "{{kind}} '{{name}}': it names objects the installed packages no longer have ({{missing}}), so that part grants nothing. Edit it to name what the upgraded package ships, or remove those names.",
+  securityAccessUpgradeItemBrokenFields:
+    "{{kind}} '{{name}}': it names fields the installed packages no longer have ({{missing}}), so that part grants nothing. Edit it to name what the upgraded package ships, or remove those names.",
+  securityAccessUpgradeItemBrokenCapabilities:
+    "{{kind}} '{{name}}': it names capabilities the installed packages no longer have ({{missing}}), so that part grants nothing. Edit it to name what the upgraded package ships, or remove those names.",
+  securityAccessUpgradeItemUncoveredReadDeny:
+    "Permission set '{{name}}': it grants {{object}}, while set '{{managedSet}}' of package {{package}} hides its fields {{fields}}; this set has no entry for them, so they stay visible through it. If this set was copied from '{{managedSet}}', add entries that hide those fields.",
+  securityAccessUpgradeItemUncoveredEditDeny:
+    "Permission set '{{name}}': it grants editing {{object}}, while set '{{managedSet}}' of package {{package}} makes its fields {{fields}} read-only; this set has no entry for them, so they stay editable through it. If this set was copied from '{{managedSet}}', add entries that make those fields read-only.",
+  securityAccessUpgradeItemMore: '{{count}} more item(s) are not listed here.',
 } as const satisfies Messages;
 
 /** One text id of the catalog. */
@@ -132,7 +165,7 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactTopicDescription:
     '升级后启动时，流程、操作或 Webhook 的开关、已存储的覆盖、对象扩展、导航条目或已存储的设置与已安装软件包提供的内容不再一致；系统会通知管理员。',
   securityUpgradeReportTitleVariable: '通知标题，说明升级改变了什么。',
-  securityUpgradeReportBodyVariable: '一段说明升级改变了什么的文字，结尾指出服务器日志中列出每项发现及其修复方法的位置。',
+  securityUpgradeReportBodyVariable: '一段说明升级改变了什么的文字，随后逐项列出受影响的内容及建议的处理步骤，并指出完整的发现在系统设置中的位置。',
   securityAccessUpgradeReEnablementsVariable: '你停用的访问项中，有多少已不再以原名称提供，可能以新名称重新生效。',
   securityAccessUpgradeOrphansVariable: '有多少访问停用记录指向已安装软件包不再提供的权限集、岗位或共享规则。',
   securityAccessUpgradeCollisionsVariable: '有多少已存储的共享规则与软件包提供的共享规则同名。',
@@ -183,6 +216,32 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemRelocatedNav: '应用「{{app}}」：其导航分组「{{group}}」已不存在，因此其中的项（{{items}}）被移到了应用的顶层。请将它们指向该应用现有的分组。',
   securityUpgradeImpactItemSettingOrphan: '设置「{{setting}}」：它已不再被声明，因此存储的值永远不会被读取，系统使用默认值。如果它被改名了，请把新设置设为你想要的值；否则无需处理。',
   securityUpgradeImpactItemMore: '另有 {{count}} 项未在此列出；完整列表见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+  securityAccessUpgradeNoticeTitle: '升级改变了你的访问设置所覆盖的范围',
+  securityAccessUpgradeNoticeBody:
+    '软件包升级重命名、移除了你的访问设置所指向的共享规则、权限集、岗位或能力，或与其同名冲突。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+  securityAccessUpgradeNoticeBodyNoAction:
+    '软件包升级移除了你的访问设置所指向的项。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+  securityAccessUpgradeKindPermissionSet: '权限集',
+  securityAccessUpgradeKindPosition: '岗位',
+  securityAccessUpgradeKindSharingRule: '共享规则',
+  securityAccessUpgradeItemReEnablement:
+    '{{kind}}「{{name}}」：你已停用它，而软件包 {{package}} 不再提供这个名称，改为提供 {{candidates}}，这些都没有停用记录；其中之一可能就是同一项，以新名称重新生效了。请逐一查看，并停用改名后的那一项。',
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    '{{kind}}「{{name}}」：你已停用它，但已安装的软件包都不再提供它，因此这条停用记录不起作用。如果它被改名了，请把新名称也停用；否则无需处理。',
+  securityAccessUpgradeItemOrphanNoEffect: '{{kind}}「{{name}}」：它的开关记录指向已安装软件包不再提供的项，已不起作用。无需处理。',
+  securityAccessUpgradeItemCollision:
+    '共享规则「{{name}}」：此处存储的共享规则与某个软件包声明的共享规则同名，因此生效的是存储的规则，声明的规则不会应用。请重命名存储的规则；如果声明的规则不应授予访问权限，请将其停用。',
+  securityAccessUpgradeItemBrokenObjects:
+    '{{kind}}「{{name}}」：它引用了已安装软件包中已不存在的对象（{{missing}}），因此这部分不授予任何权限。请改为引用升级后软件包提供的内容，或删除这些名称。',
+  securityAccessUpgradeItemBrokenFields:
+    '{{kind}}「{{name}}」：它引用了已安装软件包中已不存在的字段（{{missing}}），因此这部分不授予任何权限。请改为引用升级后软件包提供的内容，或删除这些名称。',
+  securityAccessUpgradeItemBrokenCapabilities:
+    '{{kind}}「{{name}}」：它引用了已安装软件包中已不存在的能力（{{missing}}），因此这部分不授予任何权限。请改为引用升级后软件包提供的内容，或删除这些名称。',
+  securityAccessUpgradeItemUncoveredReadDeny:
+    '权限集「{{name}}」：它授予了{{object}}的访问权限，而软件包 {{package}} 的权限集「{{managedSet}}」隐藏了该对象的字段 {{fields}}；此权限集没有这些字段的条目，因此通过它仍能看到这些字段。如果此权限集是从「{{managedSet}}」复制而来，请添加隐藏这些字段的条目。',
+  securityAccessUpgradeItemUncoveredEditDeny:
+    '权限集「{{name}}」：它授予了{{object}}的编辑权限，而软件包 {{package}} 的权限集「{{managedSet}}」将该对象的字段 {{fields}} 设为只读；此权限集没有这些字段的条目，因此通过它仍能编辑这些字段。如果此权限集是从「{{managedSet}}」复制而来，请添加将这些字段设为只读的条目。',
+  securityAccessUpgradeItemMore: '另有 {{count}} 项未在此列出。',
 };
 
 export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
@@ -193,7 +252,7 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactTopicDescription:
     '升級後啟動時，流程、動作或 Webhook 的開關、已儲存的覆寫、物件擴充、導覽項目或已儲存的設定與已安裝套件提供的內容不再一致；系統會通知管理員。',
   securityUpgradeReportTitleVariable: '通知標題，說明升級改變了什麼。',
-  securityUpgradeReportBodyVariable: '一段說明升級改變了什麼的文字，結尾指出伺服器日誌中列出每項發現及其修正方法的位置。',
+  securityUpgradeReportBodyVariable: '一段說明升級改變了什麼的文字，接著逐項列出受影響的項目及建議的處理步驟，並指出完整的發現在系統設定中的位置。',
   securityAccessUpgradeReEnablementsVariable: '你停用的存取項目中，有多少已不再以原名稱提供，可能以新名稱重新生效。',
   securityAccessUpgradeOrphansVariable: '有多少存取停用記錄指向已安裝套件不再提供的權限集、職位或共用規則。',
   securityAccessUpgradeCollisionsVariable: '有多少已儲存的共用規則與套件提供的共用規則同名。',
@@ -245,6 +304,32 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
     '應用程式「{{app}}」：其導覽群組「{{group}}」已不存在，因此其中的項目（{{items}}）被移到了應用程式的頂層。請將它們指向該應用程式現有的群組。',
   securityUpgradeImpactItemSettingOrphan: '設定「{{setting}}」：它已不再被宣告，因此儲存的值永遠不會被讀取，系統使用預設值。如果它被改名了，請把新設定設為你想要的值；否則不需處理。',
   securityUpgradeImpactItemMore: '另有 {{count}} 項未在此列出；完整清單見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+  securityAccessUpgradeNoticeTitle: '升級改變了你的存取設定所涵蓋的範圍',
+  securityAccessUpgradeNoticeBody:
+    '套件升級重新命名、移除了你的存取設定所指向的共用規則、權限集、職位或功能，或與其同名衝突。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+  securityAccessUpgradeNoticeBodyNoAction:
+    '套件升級移除了你的存取設定所指向的項目。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+  securityAccessUpgradeKindPermissionSet: '權限集',
+  securityAccessUpgradeKindPosition: '職位',
+  securityAccessUpgradeKindSharingRule: '共用規則',
+  securityAccessUpgradeItemReEnablement:
+    '{{kind}}「{{name}}」：你已停用它，而套件 {{package}} 不再提供這個名稱，改為提供 {{candidates}}，這些都沒有停用記錄；其中之一可能就是同一項目，以新名稱重新生效了。請逐一檢視，並停用改名後的那一項。',
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    '{{kind}}「{{name}}」：你已停用它，但已安裝的套件都不再提供它，因此這筆停用記錄不起作用。如果它被改名了，請把新名稱也停用；否則不需處理。',
+  securityAccessUpgradeItemOrphanNoEffect: '{{kind}}「{{name}}」：它的開關記錄指向已安裝套件不再提供的項目，已不起作用。不需處理。',
+  securityAccessUpgradeItemCollision:
+    '共用規則「{{name}}」：此處儲存的共用規則與某個套件宣告的共用規則同名，因此生效的是儲存的規則，宣告的規則不會套用。請重新命名儲存的規則；如果宣告的規則不應授予存取權，請將其停用。',
+  securityAccessUpgradeItemBrokenObjects:
+    '{{kind}}「{{name}}」：它引用了已安裝套件中已不存在的物件（{{missing}}），因此這部分不授予任何權限。請改為引用升級後套件提供的內容，或刪除這些名稱。',
+  securityAccessUpgradeItemBrokenFields:
+    '{{kind}}「{{name}}」：它引用了已安裝套件中已不存在的欄位（{{missing}}），因此這部分不授予任何權限。請改為引用升級後套件提供的內容，或刪除這些名稱。',
+  securityAccessUpgradeItemBrokenCapabilities:
+    '{{kind}}「{{name}}」：它引用了已安裝套件中已不存在的功能（{{missing}}），因此這部分不授予任何權限。請改為引用升級後套件提供的內容，或刪除這些名稱。',
+  securityAccessUpgradeItemUncoveredReadDeny:
+    '權限集「{{name}}」：它授予了{{object}}的存取權，而套件 {{package}} 的權限集「{{managedSet}}」隱藏了該物件的欄位 {{fields}}；此權限集沒有這些欄位的項目，因此透過它仍能看到這些欄位。如果此權限集是從「{{managedSet}}」複製而來，請新增隱藏這些欄位的項目。',
+  securityAccessUpgradeItemUncoveredEditDeny:
+    '權限集「{{name}}」：它授予了{{object}}的編輯權，而套件 {{package}} 的權限集「{{managedSet}}」將該物件的欄位 {{fields}} 設為唯讀；此權限集沒有這些欄位的項目，因此透過它仍能編輯這些欄位。如果此權限集是從「{{managedSet}}」複製而來，請新增將這些欄位設為唯讀的項目。',
+  securityAccessUpgradeItemMore: '另有 {{count}} 項未在此列出。',
 };
 
 export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
@@ -255,7 +340,7 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactTopicDescription:
     'アップグレード後の起動時に、フロー・アクション・Webhook のスイッチ、保存済みの上書き、オブジェクト拡張、ナビゲーション項目、保存済みの設定が、インストール済みパッケージの提供内容と一致しなくなったとき、管理者に通知されます。',
   securityUpgradeReportTitleVariable: 'アップグレードで何が変わったかを示す通知のタイトル。',
-  securityUpgradeReportBodyVariable: 'アップグレードで何が変わったかを説明する段落。最後に、各検出事項と修正方法を記載したサーバーログの場所を示します。',
+  securityUpgradeReportBodyVariable: 'アップグレードで何が変わったかを説明する段落。続いて影響を受けた各項目と推奨される対応を挙げ、すべての検出事項を確認できるセットアップ内の場所を示します。',
   securityAccessUpgradeReEnablementsVariable: '無効化したアクセス項目のうち、元の名前では提供されなくなり、新しい名前で再び有効になっている可能性があるものの数。',
   securityAccessUpgradeOrphansVariable: 'インストール済みパッケージが提供しなくなった権限セット、ポジション、共有ルールを指すアクセスの無効化の数。',
   securityAccessUpgradeCollisionsVariable: 'パッケージが提供する共有ルールと同じ名前を持つ保存済み共有ルールの数。',
@@ -311,6 +396,33 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     '設定「{{setting}}」：宣言されなくなったため、保存された値は読み取られず、既定値が使われます。名前が変わった場合は新しい設定に意図した値を設定してください。そうでなければ対応は不要です。',
   securityUpgradeImpactItemMore: 'ほかに {{count}} 件はここに表示していません。完全な一覧は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+  securityAccessUpgradeNoticeTitle: 'アップグレードによりアクセス設定の適用範囲が変わりました',
+  securityAccessUpgradeNoticeBody:
+    'パッケージのアップグレードで、アクセス設定が参照している共有ルール、権限セット、ポジション、または機能の名前が変わった、削除された、または同名の項目と衝突しました。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+  securityAccessUpgradeNoticeBodyNoAction:
+    'パッケージのアップグレードで、設定が参照しているアクセス項目が削除されました。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+  securityAccessUpgradeKindPermissionSet: '権限セット',
+  securityAccessUpgradeKindPosition: 'ポジション',
+  securityAccessUpgradeKindSharingRule: '共有ルール',
+  securityAccessUpgradeItemReEnablement:
+    '{{kind}}「{{name}}」：あなたが無効にしたものですが、パッケージ {{package}} はその名前を提供しなくなり、代わりに無効化の記録がない {{candidates}} を提供しています。そのいずれかが同じ項目で、新しい名前で再び有効になっている可能性があります。確認して、名前が変わった項目を無効にしてください。',
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    '{{kind}}「{{name}}」：あなたが無効にしたものですが、インストール済みのどのパッケージも提供しなくなったため、この無効化は何にも適用されません。名前が変わった場合は新しい名前も無効にしてください。そうでなければ対応は不要です。',
+  securityAccessUpgradeItemOrphanNoEffect:
+    '{{kind}}「{{name}}」：このスイッチは、インストール済みのどのパッケージも提供しなくなった項目を指しており、効果がありません。対応は不要です。',
+  securityAccessUpgradeItemCollision:
+    '共有ルール「{{name}}」：ここに保存された共有ルールが、パッケージが宣言する共有ルールと同じ名前を持つため、保存されたルールが使われ、宣言されたルールは適用されません。保存されたルールの名前を変更し、宣言されたルールでアクセスを付与すべきでない場合は無効にしてください。',
+  securityAccessUpgradeItemBrokenObjects:
+    '{{kind}}「{{name}}」：インストール済みパッケージにもう存在しないオブジェクト（{{missing}}）を参照しているため、その部分は何も付与しません。アップグレード後のパッケージが提供するものを参照するよう編集するか、それらの名前を削除してください。',
+  securityAccessUpgradeItemBrokenFields:
+    '{{kind}}「{{name}}」：インストール済みパッケージにもう存在しない項目（{{missing}}）を参照しているため、その部分は何も付与しません。アップグレード後のパッケージが提供するものを参照するよう編集するか、それらの名前を削除してください。',
+  securityAccessUpgradeItemBrokenCapabilities:
+    '{{kind}}「{{name}}」：インストール済みパッケージにもう存在しない機能（{{missing}}）を参照しているため、その部分は何も付与しません。アップグレード後のパッケージが提供するものを参照するよう編集するか、それらの名前を削除してください。',
+  securityAccessUpgradeItemUncoveredReadDeny:
+    '権限セット「{{name}}」：{{object}} へのアクセスを付与していますが、パッケージ {{package}} の権限セット「{{managedSet}}」はその項目 {{fields}} を非表示にしています。この権限セットにはそれらの項目のエントリがないため、この権限セットを通じて表示されたままです。この権限セットを「{{managedSet}}」からコピーした場合は、それらの項目を非表示にするエントリを追加してください。',
+  securityAccessUpgradeItemUncoveredEditDeny:
+    '権限セット「{{name}}」：{{object}} の編集を付与していますが、パッケージ {{package}} の権限セット「{{managedSet}}」はその項目 {{fields}} を読み取り専用にしています。この権限セットにはそれらの項目のエントリがないため、この権限セットを通じて編集できるままです。この権限セットを「{{managedSet}}」からコピーした場合は、それらの項目を読み取り専用にするエントリを追加してください。',
+  securityAccessUpgradeItemMore: 'ほかに {{count}} 件はここに表示していません。',
 };
 
 export const esESUpgradeReportTopicMessages: LocaleMessages = {
@@ -321,7 +433,8 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactTopicDescription:
     'Al iniciar tras una actualización, un interruptor de flujo, acción o webhook, una anulación guardada, una extensión de objeto, una entrada de navegación o un ajuste guardado ya no coincide con lo que incluyen los paquetes instalados; se avisa a los administradores.',
   securityUpgradeReportTitleVariable: 'El título de la notificación, que indica qué cambió la actualización.',
-  securityUpgradeReportBodyVariable: 'Un párrafo sobre qué cambió la actualización, que termina indicando dónde el registro del servidor enumera cada hallazgo y su corrección.',
+  securityUpgradeReportBodyVariable:
+    'Un párrafo sobre qué cambió la actualización, seguido de cada elemento afectado con el paso que se sugiere y de dónde están todos los hallazgos en Configuración.',
   securityAccessUpgradeReEnablementsVariable: 'Cuántos elementos de acceso que desactivó ya no se incluyen con ese nombre y pueden estar activos de nuevo con otro.',
   securityAccessUpgradeOrphansVariable: 'Cuántas desactivaciones de acceso nombran un conjunto de permisos, puesto o regla de uso compartido que los paquetes instalados ya no incluyen.',
   securityAccessUpgradeCollisionsVariable: 'Cuántas reglas de uso compartido guardadas tienen el nombre de una regla que incluye un paquete.',
@@ -379,6 +492,33 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
     "Configuración '{{setting}}': ya no está declarada, así que su valor guardado nunca se lee y se aplica el predeterminado. Si se renombró, dé a la nueva configuración el valor que quería; si no, no hace falta hacer nada.",
   securityUpgradeImpactItemMore:
     'Hay {{count}} elementos más que no se muestran aquí; la lista completa está en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+  securityAccessUpgradeNoticeTitle: 'Una actualización cambió lo que cubre su configuración de acceso',
+  securityAccessUpgradeNoticeBody:
+    'Una actualización de paquete renombró o eliminó una regla de uso compartido, un conjunto de permisos, un puesto o una capacidad que nombra su configuración de acceso, o coincidió con su nombre. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+  securityAccessUpgradeNoticeBodyNoAction:
+    'Una actualización de paquete eliminó elementos de acceso que nombra su configuración. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+  securityAccessUpgradeKindPermissionSet: 'Conjunto de permisos',
+  securityAccessUpgradeKindPosition: 'Puesto',
+  securityAccessUpgradeKindSharingRule: 'Regla de uso compartido',
+  securityAccessUpgradeItemReEnablement:
+    "{{kind}} '{{name}}': usted desactivó este elemento, y el paquete {{package}} ya no incluye ese nombre pero ahora incluye {{candidates}}, que ninguna desactivación cubre; uno de ellos puede ser el mismo elemento, activo de nuevo con otro nombre. Revíselos y desactive el renombrado.",
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    "{{kind}} '{{name}}': usted desactivó este elemento, y ningún paquete instalado lo incluye ya, así que la desactivación no cubre nada. Si se renombró, desactive también el nombre nuevo; si no, no hace falta hacer nada.",
+  securityAccessUpgradeItemOrphanNoEffect:
+    "{{kind}} '{{name}}': su interruptor nombra un elemento que ya no incluye ningún paquete instalado y no tiene efecto. No hace falta hacer nada.",
+  securityAccessUpgradeItemCollision:
+    "Regla de uso compartido '{{name}}': una regla guardada aquí tiene el nombre de una regla que declara un paquete, así que responde la regla guardada y la declarada no se aplica. Cambie el nombre de la regla guardada y desactive la declarada si no debe conceder acceso.",
+  securityAccessUpgradeItemBrokenObjects:
+    "{{kind}} '{{name}}': nombra objetos que los paquetes instalados ya no tienen ({{missing}}), así que esa parte no concede nada. Edítelo para que nombre lo que incluye el paquete actualizado, o quite esos nombres.",
+  securityAccessUpgradeItemBrokenFields:
+    "{{kind}} '{{name}}': nombra campos que los paquetes instalados ya no tienen ({{missing}}), así que esa parte no concede nada. Edítelo para que nombre lo que incluye el paquete actualizado, o quite esos nombres.",
+  securityAccessUpgradeItemBrokenCapabilities:
+    "{{kind}} '{{name}}': nombra capacidades que los paquetes instalados ya no tienen ({{missing}}), así que esa parte no concede nada. Edítelo para que nombre lo que incluye el paquete actualizado, o quite esos nombres.",
+  securityAccessUpgradeItemUncoveredReadDeny:
+    "Conjunto de permisos '{{name}}': concede {{object}}, mientras que el conjunto '{{managedSet}}' del paquete {{package}} oculta sus campos {{fields}}; este conjunto no tiene entradas para ellos, así que siguen visibles a través de él. Si este conjunto se copió de '{{managedSet}}', añada entradas que oculten esos campos.",
+  securityAccessUpgradeItemUncoveredEditDeny:
+    "Conjunto de permisos '{{name}}': concede la edición de {{object}}, mientras que el conjunto '{{managedSet}}' del paquete {{package}} deja sus campos {{fields}} como de solo lectura; este conjunto no tiene entradas para ellos, así que siguen editables a través de él. Si este conjunto se copió de '{{managedSet}}', añada entradas que dejen esos campos como de solo lectura.",
+  securityAccessUpgradeItemMore: 'Hay {{count}} elementos más que no se muestran aquí.',
 };
 
 export const frUpgradeReportTopicMessages: LocaleMessages = {
@@ -389,7 +529,8 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactTopicDescription:
     'Au démarrage après une mise à niveau, un interrupteur de flux, d’action ou de webhook, une substitution enregistrée, une extension d’objet, une entrée de navigation ou un paramètre enregistré ne correspond plus à ce que fournissent les packages installés ; les administrateurs sont prévenus.',
   securityUpgradeReportTitleVariable: 'Le titre de la notification, qui indique ce que la mise à niveau a changé.',
-  securityUpgradeReportBodyVariable: 'Un paragraphe sur ce que la mise à niveau a changé, qui se termine en indiquant où le journal du serveur liste chaque constat et sa correction.',
+  securityUpgradeReportBodyVariable:
+    'Un paragraphe sur ce que la mise à niveau a changé, suivi de chaque élément touché avec l’étape suggérée, et de l’endroit de Configuration où figurent tous les constats.',
   securityAccessUpgradeReEnablementsVariable: 'Combien d’éléments d’accès que vous avez désactivés ne sont plus fournis sous ce nom et peuvent être de nouveau actifs sous un autre.',
   securityAccessUpgradeOrphansVariable: 'Combien de désactivations d’accès nomment un ensemble d’autorisations, un poste ou une règle de partage que les packages installés ne fournissent plus.',
   securityAccessUpgradeCollisionsVariable: 'Combien de règles de partage enregistrées portent le nom d’une règle de partage fournie par un package.',
@@ -447,6 +588,33 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
     'Paramètre « {{setting}} » : il n’est plus déclaré, donc sa valeur enregistrée n’est jamais lue et la valeur par défaut s’applique. S’il a été renommé, donnez au nouveau paramètre la valeur voulue ; sinon, aucune action n’est nécessaire.',
   securityUpgradeImpactItemMore:
     '{{count}} autre(s) élément(s) ne sont pas listés ici ; la liste complète figure dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+  securityAccessUpgradeNoticeTitle: 'Une mise à niveau a changé ce que couvrent vos paramètres d’accès',
+  securityAccessUpgradeNoticeBody:
+    'Une mise à niveau de package a renommé ou supprimé une règle de partage, un ensemble d’autorisations, un poste ou une capacité que vos paramètres d’accès nomment, ou est entrée en collision avec eux. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+  securityAccessUpgradeNoticeBodyNoAction:
+    'Une mise à niveau de package a supprimé des éléments d’accès que vos paramètres nomment. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+  securityAccessUpgradeKindPermissionSet: 'Ensemble d’autorisations',
+  securityAccessUpgradeKindPosition: 'Poste',
+  securityAccessUpgradeKindSharingRule: 'Règle de partage',
+  securityAccessUpgradeItemReEnablement:
+    '{{kind}} « {{name}} » : vous avez désactivé cet élément, et le package {{package}} ne fournit plus ce nom mais fournit désormais {{candidates}}, qu’aucune désactivation ne couvre ; l’un d’eux peut être le même élément, de nouveau actif sous un autre nom. Examinez-les et désactivez celui qui a été renommé.',
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    '{{kind}} « {{name}} » : vous avez désactivé cet élément, et aucun package installé ne le fournit plus, donc la désactivation ne couvre rien. S’il a été renommé, désactivez aussi le nouveau nom ; sinon, aucune action n’est nécessaire.',
+  securityAccessUpgradeItemOrphanNoEffect:
+    '{{kind}} « {{name}} » : son interrupteur nomme un élément qu’aucun package installé ne fournit plus et n’a aucun effet. Aucune action n’est nécessaire.',
+  securityAccessUpgradeItemCollision:
+    'Règle de partage « {{name}} » : une règle enregistrée ici porte le nom d’une règle qu’un package déclare, donc la règle enregistrée répond et la règle déclarée n’est pas appliquée. Renommez la règle enregistrée, et désactivez la règle déclarée si elle ne doit pas accorder d’accès.',
+  securityAccessUpgradeItemBrokenObjects:
+    '{{kind}} « {{name}} » : cet élément nomme des objets que les packages installés n’ont plus ({{missing}}), donc cette partie n’accorde rien. Modifiez-le pour nommer ce que fournit le package mis à niveau, ou supprimez ces noms.',
+  securityAccessUpgradeItemBrokenFields:
+    '{{kind}} « {{name}} » : cet élément nomme des champs que les packages installés n’ont plus ({{missing}}), donc cette partie n’accorde rien. Modifiez-le pour nommer ce que fournit le package mis à niveau, ou supprimez ces noms.',
+  securityAccessUpgradeItemBrokenCapabilities:
+    '{{kind}} « {{name}} » : cet élément nomme des capacités que les packages installés n’ont plus ({{missing}}), donc cette partie n’accorde rien. Modifiez-le pour nommer ce que fournit le package mis à niveau, ou supprimez ces noms.',
+  securityAccessUpgradeItemUncoveredReadDeny:
+    'Ensemble d’autorisations « {{name}} » : il accorde {{object}}, alors que l’ensemble « {{managedSet}} » du package {{package}} masque ses champs {{fields}} ; cet ensemble n’a pas d’entrée pour eux, donc ils restent visibles à travers lui. Si cet ensemble a été copié de « {{managedSet}} », ajoutez des entrées qui masquent ces champs.',
+  securityAccessUpgradeItemUncoveredEditDeny:
+    'Ensemble d’autorisations « {{name}} » : il accorde la modification de {{object}}, alors que l’ensemble « {{managedSet}} » du package {{package}} met ses champs {{fields}} en lecture seule ; cet ensemble n’a pas d’entrée pour eux, donc ils restent modifiables à travers lui. Si cet ensemble a été copié de « {{managedSet}} », ajoutez des entrées qui mettent ces champs en lecture seule.',
+  securityAccessUpgradeItemMore: '{{count}} autre(s) élément(s) ne sont pas listés ici.',
 };
 
 export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
@@ -457,7 +625,8 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactTopicDescription:
     'Na inicialização após uma atualização, uma chave de fluxo, ação ou webhook, uma substituição salva, uma extensão de objeto, uma entrada de navegação ou uma configuração salva não corresponde mais ao que os pacotes instalados fornecem; os administradores são avisados.',
   securityUpgradeReportTitleVariable: 'O título da notificação, que diz o que a atualização mudou.',
-  securityUpgradeReportBodyVariable: 'Um parágrafo sobre o que a atualização mudou, terminando com onde o log do servidor lista cada constatação e sua correção.',
+  securityUpgradeReportBodyVariable:
+    'Um parágrafo sobre o que a atualização mudou, seguido de cada item afetado com a etapa sugerida e de onde ficam todas as constatações em Configuração.',
   securityAccessUpgradeReEnablementsVariable: 'Quantos itens de acesso que você desativou não são mais fornecidos com esse nome e podem estar ativos de novo com outro.',
   securityAccessUpgradeOrphansVariable: 'Quantas desativações de acesso nomeiam um conjunto de permissões, cargo ou regra de compartilhamento que os pacotes instalados não fornecem mais.',
   securityAccessUpgradeCollisionsVariable: 'Quantas regras de compartilhamento salvas têm o nome de uma regra de compartilhamento fornecida por um pacote.',
@@ -515,6 +684,33 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
     'Configuração "{{setting}}": ela não é mais declarada, então o valor salvo nunca é lido e o padrão se aplica. Se ela foi renomeada, defina na nova configuração o valor desejado; caso contrário, nenhuma ação é necessária.',
   securityUpgradeImpactItemMore:
     'Mais {{count}} item(ns) não estão listados aqui; a lista completa está no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+  securityAccessUpgradeNoticeTitle: 'Uma atualização mudou o que suas configurações de acesso cobrem',
+  securityAccessUpgradeNoticeBody:
+    'Uma atualização de pacote renomeou ou removeu uma regra de compartilhamento, um conjunto de permissões, um cargo ou uma capacidade que suas configurações de acesso nomeiam, ou colidiu com eles. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+  securityAccessUpgradeNoticeBodyNoAction:
+    'Uma atualização de pacote removeu itens de acesso que suas configurações nomeiam. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+  securityAccessUpgradeKindPermissionSet: 'Conjunto de permissões',
+  securityAccessUpgradeKindPosition: 'Cargo',
+  securityAccessUpgradeKindSharingRule: 'Regra de compartilhamento',
+  securityAccessUpgradeItemReEnablement:
+    '{{kind}} "{{name}}": você desativou este item, e o pacote {{package}} não fornece mais esse nome, mas agora fornece {{candidates}}, que nenhuma desativação cobre; um deles pode ser o mesmo item, ativo de novo com outro nome. Revise-os e desative o renomeado.',
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    '{{kind}} "{{name}}": você desativou este item, e nenhum pacote instalado o fornece mais, então a desativação não cobre nada. Se ele foi renomeado, desative também o novo nome; caso contrário, nenhuma ação é necessária.',
+  securityAccessUpgradeItemOrphanNoEffect:
+    '{{kind}} "{{name}}": seu interruptor nomeia um item que nenhum pacote instalado fornece mais e não tem efeito. Nenhuma ação é necessária.',
+  securityAccessUpgradeItemCollision:
+    'Regra de compartilhamento "{{name}}": uma regra salva aqui tem o nome de uma regra que um pacote declara, então a regra salva responde e a declarada não é aplicada. Renomeie a regra salva e desative a declarada se ela não deve conceder acesso.',
+  securityAccessUpgradeItemBrokenObjects:
+    '{{kind}} "{{name}}": este item nomeia objetos que os pacotes instalados não têm mais ({{missing}}), então essa parte não concede nada. Edite-o para nomear o que o pacote atualizado fornece, ou remova esses nomes.',
+  securityAccessUpgradeItemBrokenFields:
+    '{{kind}} "{{name}}": este item nomeia campos que os pacotes instalados não têm mais ({{missing}}), então essa parte não concede nada. Edite-o para nomear o que o pacote atualizado fornece, ou remova esses nomes.',
+  securityAccessUpgradeItemBrokenCapabilities:
+    '{{kind}} "{{name}}": este item nomeia capacidades que os pacotes instalados não têm mais ({{missing}}), então essa parte não concede nada. Edite-o para nomear o que o pacote atualizado fornece, ou remova esses nomes.',
+  securityAccessUpgradeItemUncoveredReadDeny:
+    'Conjunto de permissões "{{name}}": ele concede {{object}}, enquanto o conjunto "{{managedSet}}" do pacote {{package}} oculta seus campos {{fields}}; este conjunto não tem entradas para eles, então eles continuam visíveis por meio dele. Se este conjunto foi copiado de "{{managedSet}}", adicione entradas que ocultem esses campos.',
+  securityAccessUpgradeItemUncoveredEditDeny:
+    'Conjunto de permissões "{{name}}": ele concede a edição de {{object}}, enquanto o conjunto "{{managedSet}}" do pacote {{package}} torna seus campos {{fields}} somente leitura; este conjunto não tem entradas para eles, então eles continuam editáveis por meio dele. Se este conjunto foi copiado de "{{managedSet}}", adicione entradas que tornem esses campos somente leitura.',
+  securityAccessUpgradeItemMore: 'Mais {{count}} item(ns) não estão listados aqui.',
 };
 
 export const deUpgradeReportTopicMessages: LocaleMessages = {
@@ -525,7 +721,8 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactTopicDescription:
     'Beim Start nach einem Upgrade stimmt ein Schalter für einen Flow, eine Aktion oder einen Webhook, eine gespeicherte Überschreibung, eine Objekterweiterung, ein Navigationseintrag oder eine gespeicherte Einstellung nicht mehr mit dem überein, was die installierten Pakete liefern; die Administratoren werden benachrichtigt.',
   securityUpgradeReportTitleVariable: 'Der Titel der Benachrichtigung, der nennt, was das Upgrade geändert hat.',
-  securityUpgradeReportBodyVariable: 'Ein Absatz darüber, was das Upgrade geändert hat, der damit endet, wo das Serverprotokoll jeden Befund und seine Behebung auflistet.',
+  securityUpgradeReportBodyVariable:
+    'Ein Absatz darüber, was das Upgrade geändert hat, gefolgt von jedem betroffenen Element mit dem vorgeschlagenen Schritt und davon, wo im Setup alle Befunde stehen.',
   securityAccessUpgradeReEnablementsVariable: 'Wie viele Zugriffselemente, die Sie deaktiviert haben, nicht mehr unter diesem Namen geliefert werden und unter einem neuen wieder aktiv sein können.',
   securityAccessUpgradeOrphansVariable: 'Wie viele Zugriffsdeaktivierungen einen Berechtigungssatz, eine Position oder eine Freigaberegel nennen, die die installierten Pakete nicht mehr liefern.',
   securityAccessUpgradeCollisionsVariable: 'Wie viele gespeicherte Freigaberegeln den Namen einer Freigaberegel tragen, die ein Paket liefert.',
@@ -583,6 +780,33 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
     'Einstellung „{{setting}}“: Sie ist nicht mehr deklariert, daher wird ihr gespeicherter Wert nie gelesen und der Standardwert gilt. Wenn sie umbenannt wurde, setzen Sie die neue Einstellung auf den gewünschten Wert; andernfalls ist keine Aktion nötig.',
   securityUpgradeImpactItemMore:
     '{{count}} weitere Element(e) sind hier nicht aufgeführt; die vollständige Liste steht im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+  securityAccessUpgradeNoticeTitle: 'Ein Upgrade hat geändert, was Ihre Zugriffseinstellungen abdecken',
+  securityAccessUpgradeNoticeBody:
+    'Ein Paket-Upgrade hat eine Freigaberegel, einen Berechtigungssatz, eine Position oder eine Fähigkeit, die Ihre Zugriffseinstellungen nennen, umbenannt, entfernt oder ist mit ihr kollidiert. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+  securityAccessUpgradeNoticeBodyNoAction:
+    'Ein Paket-Upgrade hat Zugriffselemente entfernt, die Ihre Einstellungen nennen. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+  securityAccessUpgradeKindPermissionSet: 'Berechtigungssatz',
+  securityAccessUpgradeKindPosition: 'Position',
+  securityAccessUpgradeKindSharingRule: 'Freigaberegel',
+  securityAccessUpgradeItemReEnablement:
+    '{{kind}} „{{name}}“: Sie haben dieses Element ausgeschaltet, und das Paket {{package}} liefert diesen Namen nicht mehr, aber jetzt {{candidates}}, die kein Schalter abdeckt; eines davon kann dasselbe Element sein, unter neuem Namen wieder aktiv. Prüfen Sie sie und schalten Sie das umbenannte aus.',
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    '{{kind}} „{{name}}“: Sie haben dieses Element ausgeschaltet, und kein installiertes Paket liefert es mehr, daher deckt der Schalter nichts ab. Wenn es umbenannt wurde, schalten Sie auch den neuen Namen aus; andernfalls ist keine Aktion nötig.',
+  securityAccessUpgradeItemOrphanNoEffect:
+    '{{kind}} „{{name}}“: Der Schalter dieses Elements nennt ein Element, das kein installiertes Paket mehr liefert, und hat keine Wirkung. Keine Aktion nötig.',
+  securityAccessUpgradeItemCollision:
+    'Freigaberegel „{{name}}“: Eine hier gespeicherte Freigaberegel trägt den Namen einer Freigaberegel, die ein Paket deklariert, daher antwortet die gespeicherte Regel und die deklarierte wird nicht angewendet. Benennen Sie die gespeicherte Regel um, und schalten Sie die deklarierte aus, wenn sie keinen Zugriff gewähren soll.',
+  securityAccessUpgradeItemBrokenObjects:
+    '{{kind}} „{{name}}“: Dieses Element nennt Objekte, die die installierten Pakete nicht mehr haben ({{missing}}), daher gewährt dieser Teil nichts. Bearbeiten Sie es so, dass es nennt, was das aktualisierte Paket liefert, oder entfernen Sie diese Namen.',
+  securityAccessUpgradeItemBrokenFields:
+    '{{kind}} „{{name}}“: Dieses Element nennt Felder, die die installierten Pakete nicht mehr haben ({{missing}}), daher gewährt dieser Teil nichts. Bearbeiten Sie es so, dass es nennt, was das aktualisierte Paket liefert, oder entfernen Sie diese Namen.',
+  securityAccessUpgradeItemBrokenCapabilities:
+    '{{kind}} „{{name}}“: Dieses Element nennt Fähigkeiten, die die installierten Pakete nicht mehr haben ({{missing}}), daher gewährt dieser Teil nichts. Bearbeiten Sie es so, dass es nennt, was das aktualisierte Paket liefert, oder entfernen Sie diese Namen.',
+  securityAccessUpgradeItemUncoveredReadDeny:
+    'Berechtigungssatz „{{name}}“: Er gewährt {{object}}, während der Satz „{{managedSet}}“ des Pakets {{package}} dessen Felder {{fields}} ausblendet; dieser Satz hat keine Einträge für sie, daher bleiben sie über ihn sichtbar. Wenn dieser Satz aus „{{managedSet}}“ kopiert wurde, fügen Sie Einträge hinzu, die diese Felder ausblenden.',
+  securityAccessUpgradeItemUncoveredEditDeny:
+    'Berechtigungssatz „{{name}}“: Er gewährt das Bearbeiten von {{object}}, während der Satz „{{managedSet}}“ des Pakets {{package}} dessen Felder {{fields}} schreibgeschützt macht; dieser Satz hat keine Einträge für sie, daher bleiben sie über ihn bearbeitbar. Wenn dieser Satz aus „{{managedSet}}“ kopiert wurde, fügen Sie Einträge hinzu, die diese Felder schreibgeschützt machen.',
+  securityAccessUpgradeItemMore: '{{count}} weitere Element(e) sind hier nicht aufgeführt.',
 };
 
 export const ruUpgradeReportTopicMessages: LocaleMessages = {
@@ -593,7 +817,8 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactTopicDescription:
     'При запуске после обновления переключатель потока, действия или веб-хука, сохранённое переопределение, расширение объекта, пункт навигации или сохранённый параметр больше не совпадает с тем, что поставляют установленные пакеты; администраторы получают уведомление.',
   securityUpgradeReportTitleVariable: 'Заголовок уведомления, называющий, что изменило обновление.',
-  securityUpgradeReportBodyVariable: 'Абзац о том, что изменило обновление, в конце которого указано, где журнал сервера перечисляет каждую находку и способ её исправления.',
+  securityUpgradeReportBodyVariable:
+    'Абзац о том, что изменило обновление, затем каждый затронутый элемент с предлагаемым шагом и указание, где в настройке находятся все находки.',
   securityAccessUpgradeReEnablementsVariable: 'Сколько отключённых вами элементов доступа больше не поставляются под этим именем и могут снова действовать под новым.',
   securityAccessUpgradeOrphansVariable: 'Сколько отключений доступа указывают на набор разрешений, должность или правило общего доступа, которые установленные пакеты больше не поставляют.',
   securityAccessUpgradeCollisionsVariable: 'Сколько сохранённых правил общего доступа носят имя правила, которое поставляет пакет.',
@@ -651,6 +876,33 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
     'Параметр «{{setting}}»: он больше не объявлен, поэтому его сохранённое значение никогда не читается и действует значение по умолчанию. Если его переименовали, задайте новому параметру нужное значение; иначе действий не требуется.',
   securityUpgradeImpactItemMore:
     'Ещё {{count}} элемент(ов) здесь не показаны; полный список — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+  securityAccessUpgradeNoticeTitle: 'Обновление изменило то, что охватывают ваши настройки доступа',
+  securityAccessUpgradeNoticeBody:
+    'Обновление пакета переименовало или удалило правило общего доступа, набор разрешений, должность или возможность, на которые ссылаются ваши настройки доступа, либо совпало с ними по имени. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+  securityAccessUpgradeNoticeBodyNoAction:
+    'Обновление пакета удалило элементы доступа, на которые ссылаются ваши настройки. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+  securityAccessUpgradeKindPermissionSet: 'Набор разрешений',
+  securityAccessUpgradeKindPosition: 'Должность',
+  securityAccessUpgradeKindSharingRule: 'Правило общего доступа',
+  securityAccessUpgradeItemReEnablement:
+    '{{kind}} «{{name}}»: вы отключили этот элемент, а пакет {{package}} больше не поставляет это имя, но теперь поставляет {{candidates}}, которые не охвачены отключением; один из них может быть тем же элементом, снова активным под новым именем. Проверьте их и отключите переименованный.',
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    '{{kind}} «{{name}}»: вы отключили этот элемент, но ни один установленный пакет его больше не поставляет, поэтому отключение ни на что не действует. Если его переименовали, отключите и новое имя; иначе действий не требуется.',
+  securityAccessUpgradeItemOrphanNoEffect:
+    '{{kind}} «{{name}}»: переключатель этого элемента указывает на элемент, который больше не поставляет ни один установленный пакет, и ни на что не действует. Действий не требуется.',
+  securityAccessUpgradeItemCollision:
+    'Правило общего доступа «{{name}}»: сохранённое здесь правило носит имя правила, которое объявляет пакет, поэтому действует сохранённое правило, а объявленное не применяется. Переименуйте сохранённое правило и отключите объявленное, если оно не должно предоставлять доступ.',
+  securityAccessUpgradeItemBrokenObjects:
+    '{{kind}} «{{name}}»: этот элемент указывает на объекты, которых в установленных пакетах больше нет ({{missing}}), поэтому эта часть ничего не предоставляет. Измените его так, чтобы он указывал на то, что поставляет обновлённый пакет, или удалите эти имена.',
+  securityAccessUpgradeItemBrokenFields:
+    '{{kind}} «{{name}}»: этот элемент указывает на поля, которых в установленных пакетах больше нет ({{missing}}), поэтому эта часть ничего не предоставляет. Измените его так, чтобы он указывал на то, что поставляет обновлённый пакет, или удалите эти имена.',
+  securityAccessUpgradeItemBrokenCapabilities:
+    '{{kind}} «{{name}}»: этот элемент указывает на возможности, которых в установленных пакетах больше нет ({{missing}}), поэтому эта часть ничего не предоставляет. Измените его так, чтобы он указывал на то, что поставляет обновлённый пакет, или удалите эти имена.',
+  securityAccessUpgradeItemUncoveredReadDeny:
+    'Набор разрешений «{{name}}»: он даёт доступ к {{object}}, а набор «{{managedSet}}» пакета {{package}} скрывает его поля {{fields}}; в этом наборе нет записей для них, поэтому через него они остаются видимыми. Если этот набор скопирован из «{{managedSet}}», добавьте записи, скрывающие эти поля.',
+  securityAccessUpgradeItemUncoveredEditDeny:
+    'Набор разрешений «{{name}}»: он даёт право изменять {{object}}, а набор «{{managedSet}}» пакета {{package}} делает его поля {{fields}} доступными только для чтения; в этом наборе нет записей для них, поэтому через него они остаются изменяемыми. Если этот набор скопирован из «{{managedSet}}», добавьте записи, делающие эти поля доступными только для чтения.',
+  securityAccessUpgradeItemMore: 'Ещё {{count}} элемент(ов) здесь не показаны.',
 };
 
 export const koUpgradeReportTopicMessages: LocaleMessages = {
@@ -661,7 +913,8 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactTopicDescription:
     '업그레이드 후 시작할 때, 플로우·작업·웹훅 스위치, 저장된 재정의, 개체 확장, 탐색 항목 또는 저장된 설정이 설치된 패키지가 제공하는 내용과 더 이상 일치하지 않으면 관리자에게 알립니다.',
   securityUpgradeReportTitleVariable: '업그레이드로 무엇이 바뀌었는지 알려 주는 알림 제목.',
-  securityUpgradeReportBodyVariable: '업그레이드로 무엇이 바뀌었는지 설명하는 문단으로, 마지막에 서버 로그에서 각 발견 사항과 해결 방법을 확인할 수 있는 위치를 알려 줍니다.',
+  securityUpgradeReportBodyVariable:
+    '업그레이드로 무엇이 바뀌었는지 설명하는 문단으로, 이어서 영향을 받은 각 항목과 권장 조치를 나열하고 전체 발견 사항을 설정의 어디에서 볼 수 있는지 알려 줍니다.',
   securityAccessUpgradeReEnablementsVariable: '끈 액세스 항목 중 더 이상 그 이름으로 제공되지 않아 새 이름으로 다시 활성화되었을 수 있는 항목 수.',
   securityAccessUpgradeOrphansVariable: '설치된 패키지가 더 이상 제공하지 않는 권한 집합, 직위 또는 공유 규칙을 가리키는 액세스 끄기 기록 수.',
   securityAccessUpgradeCollisionsVariable: '패키지가 제공하는 공유 규칙과 이름이 같은 저장된 공유 규칙 수.',
@@ -717,6 +970,33 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     "설정 '{{setting}}': 더 이상 선언되지 않아 저장된 값은 읽히지 않고 기본값이 적용됩니다. 이름이 바뀌었다면 새 설정에 원하는 값을 지정하세요. 그렇지 않으면 조치가 필요하지 않습니다.",
   securityUpgradeImpactItemMore: '{{count}}개 항목은 여기에 표시되지 않았습니다. 전체 목록은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+  securityAccessUpgradeNoticeTitle: '업그레이드로 액세스 설정이 적용되는 범위가 바뀌었습니다',
+  securityAccessUpgradeNoticeBody:
+    '패키지 업그레이드로 액세스 설정이 가리키는 공유 규칙, 권한 집합, 직위 또는 기능의 이름이 바뀌었거나, 제거되었거나, 같은 이름과 충돌했습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+  securityAccessUpgradeNoticeBodyNoAction:
+    '패키지 업그레이드로 설정이 가리키는 액세스 항목이 제거되었습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+  securityAccessUpgradeKindPermissionSet: '권한 집합',
+  securityAccessUpgradeKindPosition: '직위',
+  securityAccessUpgradeKindSharingRule: '공유 규칙',
+  securityAccessUpgradeItemReEnablement:
+    "{{kind}} '{{name}}': 회원님이 끈 항목인데, 패키지 {{package}}가 더 이상 이 이름을 제공하지 않고 대신 꺼짐 기록이 없는 {{candidates}}을(를) 제공합니다. 그중 하나가 새 이름으로 다시 활성화된 같은 항목일 수 있습니다. 검토한 뒤 이름이 바뀐 항목을 끄세요.",
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    "{{kind}} '{{name}}': 회원님이 끈 항목인데, 설치된 어떤 패키지도 더 이상 제공하지 않아 이 꺼짐 설정은 아무것에도 적용되지 않습니다. 이름이 바뀌었다면 새 이름도 끄세요. 그렇지 않으면 조치가 필요하지 않습니다.",
+  securityAccessUpgradeItemOrphanNoEffect:
+    "{{kind}} '{{name}}': 이 스위치는 설치된 어떤 패키지도 더 이상 제공하지 않는 항목을 가리키며 효과가 없습니다. 조치가 필요하지 않습니다.",
+  securityAccessUpgradeItemCollision:
+    "공유 규칙 '{{name}}': 여기에 저장된 공유 규칙이 패키지가 선언한 공유 규칙과 이름이 같아, 저장된 규칙이 적용되고 선언된 규칙은 적용되지 않습니다. 저장된 규칙의 이름을 바꾸고, 선언된 규칙이 액세스를 부여하면 안 된다면 끄세요.",
+  securityAccessUpgradeItemBrokenObjects:
+    "{{kind}} '{{name}}': 설치된 패키지에 더 이상 없는 개체({{missing}})을(를) 가리키므로 그 부분은 아무것도 부여하지 않습니다. 업그레이드된 패키지가 제공하는 것을 가리키도록 편집하거나 해당 이름을 제거하세요.",
+  securityAccessUpgradeItemBrokenFields:
+    "{{kind}} '{{name}}': 설치된 패키지에 더 이상 없는 필드({{missing}})을(를) 가리키므로 그 부분은 아무것도 부여하지 않습니다. 업그레이드된 패키지가 제공하는 것을 가리키도록 편집하거나 해당 이름을 제거하세요.",
+  securityAccessUpgradeItemBrokenCapabilities:
+    "{{kind}} '{{name}}': 설치된 패키지에 더 이상 없는 기능({{missing}})을(를) 가리키므로 그 부분은 아무것도 부여하지 않습니다. 업그레이드된 패키지가 제공하는 것을 가리키도록 편집하거나 해당 이름을 제거하세요.",
+  securityAccessUpgradeItemUncoveredReadDeny:
+    "권한 집합 '{{name}}': {{object}}을(를) 부여하지만, 패키지 {{package}}의 집합 '{{managedSet}}'은(는) 그 필드 {{fields}}을(를) 숨깁니다. 이 집합에는 해당 필드 항목이 없어 이 집합을 통해서는 계속 표시됩니다. 이 집합을 '{{managedSet}}'에서 복사했다면 해당 필드를 숨기는 항목을 추가하세요.",
+  securityAccessUpgradeItemUncoveredEditDeny:
+    "권한 집합 '{{name}}': {{object}} 편집을 부여하지만, 패키지 {{package}}의 집합 '{{managedSet}}'은(는) 그 필드 {{fields}}을(를) 읽기 전용으로 만듭니다. 이 집합에는 해당 필드 항목이 없어 이 집합을 통해서는 계속 편집할 수 있습니다. 이 집합을 '{{managedSet}}'에서 복사했다면 해당 필드를 읽기 전용으로 만드는 항목을 추가하세요.",
+  securityAccessUpgradeItemMore: '{{count}}개 항목은 여기에 표시되지 않았습니다.',
 };
 
 export const arUpgradeReportTopicMessages: LocaleMessages = {
@@ -727,7 +1007,8 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactTopicDescription:
     'عند بدء التشغيل بعد ترقية، لم يعد مفتاح تدفق أو إجراء أو خطاف ويب، أو تجاوز محفوظ، أو امتداد كائن، أو عنصر تنقل، أو إعداد محفوظ يطابق ما توفره الحزم المثبتة؛ ويتم إبلاغ المسؤولين.',
   securityUpgradeReportTitleVariable: 'عنوان الإشعار، ويذكر ما غيّرته الترقية.',
-  securityUpgradeReportBodyVariable: 'فقرة عمّا غيّرته الترقية، تنتهي بالإشارة إلى المكان الذي يسرد فيه سجل الخادم كل نتيجة وطريقة إصلاحها.',
+  securityUpgradeReportBodyVariable:
+    'فقرة عمّا غيّرته الترقية، يليها كل عنصر متأثر مع الخطوة المقترحة، ثم مكان جميع النتائج في الإعداد.',
   securityAccessUpgradeReEnablementsVariable: 'عدد عناصر الوصول التي عطّلتها ولم تعد تُوفَّر بهذا الاسم وقد تكون نشطة مجددًا باسم جديد.',
   securityAccessUpgradeOrphansVariable: 'عدد عمليات تعطيل الوصول التي تسمّي مجموعة أذونات أو منصبًا أو قاعدة مشاركة لم تعد الحزم المثبتة توفرها.',
   securityAccessUpgradeCollisionsVariable: 'عدد قواعد المشاركة المحفوظة التي تحمل اسم قاعدة مشاركة توفرها حزمة.',
@@ -784,4 +1065,31 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
     'الإعداد «{{setting}}»: لم يعد معرّفًا، لذا لا تُقرأ قيمته المحفوظة أبدًا وتُطبَّق القيمة الافتراضية. إن أُعيدت تسميته فاضبط الإعداد الجديد على القيمة التي تريدها؛ وإلا فلا حاجة إلى أي إجراء.',
   securityUpgradeImpactItemMore:
     'هناك {{count}} عنصرًا آخر غير مدرج هنا؛ القائمة الكاملة في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+  securityAccessUpgradeNoticeTitle: 'غيّرت ترقيةٌ ما تشمله إعدادات الوصول لديك',
+  securityAccessUpgradeNoticeBody:
+    'أعادت ترقية حزمة تسمية قاعدة مشاركة أو مجموعة أذونات أو منصب أو قدرة تسمّيها إعدادات الوصول لديك، أو أزالتها، أو تعارضت معها في الاسم. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+  securityAccessUpgradeNoticeBodyNoAction:
+    'أزالت ترقية حزمة عناصر وصول تسمّيها إعداداتك. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+  securityAccessUpgradeKindPermissionSet: 'مجموعة الأذونات',
+  securityAccessUpgradeKindPosition: 'المنصب',
+  securityAccessUpgradeKindSharingRule: 'قاعدة المشاركة',
+  securityAccessUpgradeItemReEnablement:
+    '{{kind}} «{{name}}»: لقد أوقفت هذا العنصر، والحزمة {{package}} لم تعد توفّر هذا الاسم لكنها توفّر الآن {{candidates}} التي لا يشملها أي إيقاف؛ قد يكون أحدها العنصر نفسه وقد عاد نشطًا باسم جديد. راجعها وأوقف العنصر الذي أُعيدت تسميته.',
+  securityAccessUpgradeItemOrphanSwitchedOff:
+    '{{kind}} «{{name}}»: لقد أوقفت هذا العنصر، ولم تعد أي حزمة مثبّتة توفّره، لذا لا يشمل الإيقاف شيئًا. إن أُعيدت تسميته فأوقف الاسم الجديد أيضًا؛ وإلا فلا حاجة إلى أي إجراء.',
+  securityAccessUpgradeItemOrphanNoEffect:
+    '{{kind}} «{{name}}»: يشير مفتاح هذا العنصر إلى عنصر لم تعد أي حزمة مثبّتة توفّره، ولا أثر له. لا حاجة إلى أي إجراء.',
+  securityAccessUpgradeItemCollision:
+    'قاعدة المشاركة «{{name}}»: قاعدة مشاركة محفوظة هنا تحمل اسم قاعدة مشاركة تعلنها حزمة، لذا تُطبَّق القاعدة المحفوظة ولا تُطبَّق القاعدة المعلنة. أعد تسمية القاعدة المحفوظة، وأوقف القاعدة المعلنة إن كان يجب ألا تمنح وصولًا.',
+  securityAccessUpgradeItemBrokenObjects:
+    '{{kind}} «{{name}}»: يسمّي هذا العنصر كائنات لم تعد موجودة في الحزم المثبتة ({{missing}})، لذا لا يمنح هذا الجزء شيئًا. عدّله ليسمّي ما توفّره الحزمة بعد الترقية، أو أزل هذه الأسماء.',
+  securityAccessUpgradeItemBrokenFields:
+    '{{kind}} «{{name}}»: يسمّي هذا العنصر حقولًا لم تعد موجودة في الحزم المثبتة ({{missing}})، لذا لا يمنح هذا الجزء شيئًا. عدّله ليسمّي ما توفّره الحزمة بعد الترقية، أو أزل هذه الأسماء.',
+  securityAccessUpgradeItemBrokenCapabilities:
+    '{{kind}} «{{name}}»: يسمّي هذا العنصر قدرات لم تعد موجودة في الحزم المثبتة ({{missing}})، لذا لا يمنح هذا الجزء شيئًا. عدّله ليسمّي ما توفّره الحزمة بعد الترقية، أو أزل هذه الأسماء.',
+  securityAccessUpgradeItemUncoveredReadDeny:
+    'مجموعة الأذونات «{{name}}»: تمنح {{object}}، بينما تُخفي المجموعة «{{managedSet}}» من الحزمة {{package}} حقوله {{fields}}؛ وليس لهذه المجموعة إدخالات لها، لذا تبقى مرئية من خلالها. إن نُسخت هذه المجموعة من «{{managedSet}}» فأضف إدخالات تُخفي هذه الحقول.',
+  securityAccessUpgradeItemUncoveredEditDeny:
+    'مجموعة الأذونات «{{name}}»: تمنح تعديل {{object}}، بينما تجعل المجموعة «{{managedSet}}» من الحزمة {{package}} حقوله {{fields}} للقراءة فقط؛ وليس لهذه المجموعة إدخالات لها، لذا تبقى قابلة للتعديل من خلالها. إن نُسخت هذه المجموعة من «{{managedSet}}» فأضف إدخالات تجعل هذه الحقول للقراءة فقط.',
+  securityAccessUpgradeItemMore: 'هناك {{count}} عنصرًا آخر غير مدرج هنا.',
 };

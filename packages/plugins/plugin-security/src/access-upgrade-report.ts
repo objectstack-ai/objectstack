@@ -92,6 +92,16 @@
  *    attempted: a walled write with no organization is refused (ADR-0131 D9),
  *    and stamping a tenant's organization would tell that tenant.
  *
+ * ## What the administrator reads
+ *
+ * The notification lists each finding itself, in the reader's language, with
+ * the step it suggests, and says so plainly when none of them needs the
+ * reader's action ({@link accessUpgradeNotice}). Its title and body are keyed
+ * text of this package's `messages` group (`translations/upgrade-report-topics.ts`),
+ * rendered per recipient at delivery; the full findings are in the
+ * notification's event in Setup, which the body names. The log lines stay
+ * for the operator; the notice never sends an administrator to them.
+ *
  * ## When it runs
  *
  * At `kernel:bootstrapped`, beside the catalog reference report: every
@@ -112,6 +122,10 @@ import {
   type UpgradeReportLogger,
   type UpgradeReportNotifier,
 } from './upgrade-report-delivery.js';
+import {
+  enUpgradeReportTopicMessages as EN,
+  type UpgradeReportTopicMessageId,
+} from './translations/upgrade-report-topics.js';
 
 /** The notification topic the report is raised on. */
 export const ACCESS_UPGRADE_TOPIC = 'security.access_upgrade';
@@ -707,23 +721,154 @@ export async function reportAccessUpgrade(
     brokenReferences: report.brokenReferences.length,
     uncoveredDenies: report.uncoveredDenies.length,
   };
+  // The notice lists each finding itself, in the reader's language, and
+  // names the Setup page that holds them all; never the server log.
+  const notice = accessUpgradeNotice(report);
   const delivery = await deliverUpgradeReport(engine, deps, {
     topic: ACCESS_UPGRADE_TOPIC,
     findingSet: accessUpgradeDedupKey(report),
     subject: 'the access upgrade findings above',
     operatorReason: ACCESS_OPERATOR_REASON,
     payload: {
-      title: 'An upgrade changed what your access settings cover',
-      body:
-        'A package upgrade renamed, removed or collided with a sharing rule, permission set, position or ' +
-        'capability your settings name. ' +
-        (counts.reEnablements > 0
-          ? `${counts.reEnablements} item(s) you switched off may be active again under a new name. `
-          : '') +
-        'Nothing was changed. The server log line "[security] access upgrade" lists each finding with its fix.',
+      title: notice.title,
+      body: notice.body,
       counts,
       findings: accessUpgradeSummary(report),
     },
+    keyedText: notice.keyedText,
   });
   return { report, delivery };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The notice the administrator reads.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The most findings the notice lists one by one; past it, one line says how many more. */
+export const ACCESS_UPGRADE_NOTICE_LISTED_LIMIT = 20;
+
+/** A `{{hole}}` value: a machine name, a catalog word, or an object's label (the messaging service's scalar params). */
+type AccessNoticeParam = string | { key: string; fallback: string } | { object: string; fallback: string };
+
+/** One listed finding: its sentence, its params, and whether it asks the administrator to act. */
+interface AccessNoticeItem {
+  id: UpgradeReportTopicMessageId;
+  params: Record<string, AccessNoticeParam>;
+  needsAction: boolean;
+}
+
+/** The notice: the literal English, and the keys the messaging service renders per recipient. */
+export interface AccessUpgradeNotice {
+  title: string;
+  body: string;
+  keyedText: {
+    titleKey: string;
+    bodyKey: string;
+    params: {
+      findings: {
+        list: Array<{ key: string; params: Record<string, AccessNoticeParam>; fallback: string }>;
+        separator: { key: string; fallback: string };
+      };
+    };
+  };
+}
+
+const ACCESS_KIND: Readonly<Record<AccessLedgerType, UpgradeReportTopicMessageId>> = {
+  permission: 'securityAccessUpgradeKindPermissionSet',
+  position: 'securityAccessUpgradeKindPosition',
+  sharing_rule: 'securityAccessUpgradeKindSharingRule',
+};
+
+const BROKEN_REFERENCE_ITEM: Readonly<Record<MissingReference['kind'], UpgradeReportTopicMessageId>> = {
+  object: 'securityAccessUpgradeItemBrokenObjects',
+  field: 'securityAccessUpgradeItemBrokenFields',
+  capability: 'securityAccessUpgradeItemBrokenCapabilities',
+};
+
+const messageKey = (id: UpgradeReportTopicMessageId): string => `messages.${id}`;
+const kindWord = (type: AccessLedgerType): AccessNoticeParam => ({ key: messageKey(ACCESS_KIND[type]), fallback: EN[ACCESS_KIND[type]] });
+const joined = (names: readonly string[]): string => names.join(', ');
+/** `object.field` → `field`: the sentence names the object already. */
+const fieldPart = (key: string): string => key.slice(key.indexOf('.') + 1);
+
+/** `{{name}}` interpolation over each param's literal text, as the `II18nService` implementations interpolate. */
+function fillNotice(template: string, params: Readonly<Record<string, AccessNoticeParam>>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (hole, name: string) => {
+    const param = params[name];
+    if (param === undefined) return hole;
+    return typeof param === 'string' ? param : param.fallback;
+  });
+}
+
+/** Each finding as one listed item, in the order the log reports them. */
+function accessNoticeItems(report: AccessUpgradeReport): AccessNoticeItem[] {
+  const items: AccessNoticeItem[] = [];
+  const add = (id: UpgradeReportTopicMessageId, params: Record<string, AccessNoticeParam>, needsAction = true): void => {
+    items.push({ id, params, needsAction });
+  };
+  for (const r of report.reEnablements) {
+    add('securityAccessUpgradeItemReEnablement', {
+      kind: kindWord(r.type), name: r.name, package: r.packageId, candidates: joined(r.candidates.map((c) => c.name)),
+    });
+  }
+  // An orphan a re-enablement already names is that item, said once.
+  for (const o of report.orphans) {
+    if (report.reEnablements.some((r) => r.type === o.type && r.name === o.name)) continue;
+    if (o.switchedOff) add('securityAccessUpgradeItemOrphanSwitchedOff', { kind: kindWord(o.type), name: o.name });
+    else add('securityAccessUpgradeItemOrphanNoEffect', { kind: kindWord(o.type), name: o.name }, false);
+  }
+  // One line per rule name: the same collision in several organizations reads the same.
+  const collided = new Set<string>();
+  for (const c of report.collisions) {
+    if (collided.has(c.rule)) continue;
+    collided.add(c.rule);
+    add('securityAccessUpgradeItemCollision', { name: c.rule });
+  }
+  for (const b of report.brokenReferences) {
+    for (const kind of ['object', 'field', 'capability'] as const) {
+      const missing = b.missing.filter((m) => m.kind === kind).map((m) => m.name);
+      if (missing.length > 0) add(BROKEN_REFERENCE_ITEM[kind], { kind: kindWord(b.type), name: b.name, missing: joined(missing) });
+    }
+  }
+  for (const u of report.uncoveredDenies) {
+    for (const denies of ['read', 'edit'] as const) {
+      const fields = u.fields.filter((f) => f.denies === denies).map((f) => fieldPart(f.field));
+      if (fields.length === 0) continue;
+      add(denies === 'read' ? 'securityAccessUpgradeItemUncoveredReadDeny' : 'securityAccessUpgradeItemUncoveredEditDeny', {
+        name: u.customerSet, object: { object: u.object, fallback: u.object }, package: u.packageId,
+        managedSet: u.managedSet, fields: joined(fields),
+      });
+    }
+  }
+  return items;
+}
+
+/**
+ * The notice for `report`: one item per finding, each with the step it
+ * suggests; the body that says whether any of them asks for action; and the
+ * Setup page that holds the full findings (the notification's own event).
+ */
+export function accessUpgradeNotice(report: AccessUpgradeReport): AccessUpgradeNotice {
+  const all = accessNoticeItems(report);
+  const shown = all.slice(0, ACCESS_UPGRADE_NOTICE_LISTED_LIMIT);
+  if (all.length > shown.length) {
+    shown.push({ id: 'securityAccessUpgradeItemMore', params: { count: String(all.length - shown.length) }, needsAction: false });
+  }
+  const bodyId: UpgradeReportTopicMessageId = all.some((item) => item.needsAction)
+    ? 'securityAccessUpgradeNoticeBody'
+    : 'securityAccessUpgradeNoticeBodyNoAction';
+  const list = shown.map((item) => ({ key: messageKey(item.id), params: item.params, fallback: fillNotice(EN[item.id], item.params) }));
+  const separator = {
+    key: messageKey('securityUpgradeImpactNoticeItemSeparator'),
+    fallback: EN.securityUpgradeImpactNoticeItemSeparator,
+  };
+  return {
+    title: EN.securityAccessUpgradeNoticeTitle,
+    body: fillNotice(EN[bodyId], { findings: list.map((item) => item.fallback).join(separator.fallback) }),
+    keyedText: {
+      titleKey: messageKey('securityAccessUpgradeNoticeTitle'),
+      bodyKey: messageKey(bodyId),
+      params: { findings: { list, separator } },
+    },
+  };
 }
