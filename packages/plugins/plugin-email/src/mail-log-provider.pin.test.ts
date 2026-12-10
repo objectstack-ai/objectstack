@@ -304,6 +304,8 @@ describe('Setup → Email answers in the caller\'s language (zh-CN)', () => {
     expect(nm.sendMail).not.toHaveBeenCalled();
     expect(answer).toMatchObject({ ok: false, severity: 'warning' });
     expect(answer.message).toMatch(/^没有投递任何邮件/);
+    // The option as the zh-CN Setup page labels it (service-settings), full-width (#40302).
+    expect(answer.message).toContain('「不发送（仅记录日志，不真正投递）」');
     expect(answer.message).toContain('邮件通过 SMTP (smtp.saved.test:587) 投递');
   });
 
