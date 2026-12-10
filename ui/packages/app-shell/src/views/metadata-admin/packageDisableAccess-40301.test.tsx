@@ -203,6 +203,7 @@ describe('Disable confirmation — the access it takes (objectstack#40301)', () 
     const dialog = await openDisableDialog();
     const holders = await within(dialog).findByTestId('pkg-detail-disable-access-holders');
     await waitFor(() => expect(holders).toHaveTextContent('every signed-in member loses that access'));
+    expect(holders).not.toHaveTextContent(/\b0 people/);
   });
 
   it('(4) a package holding no access metadata draws no access block', async () => {
@@ -251,6 +252,21 @@ describe('the readers on their own (objectstack#40301)', () => {
       count: 4,
       truncated: false,
       everyone: false,
+    });
+  });
+
+  it('(3) a set only the everyone anchor lists is said as every member, never 0 people', async () => {
+    const contents = { positions: [], permissionSets: [{ name: 'xiaoshou_quanxian', label: 'Sales access' }] };
+    const everyoneOnly = {
+      ensureType: async (type: string) =>
+        type === 'position'
+          ? [{ name: 'everyone', permissionSets: ['xiaoshou_quanxian'] }]
+          : [{ name: 'xiaoshou_quanxian', _packageId: PKG_ID }],
+    };
+    expect(await readPackageAccessHolderCount(adapterOver({}), everyoneOnly, PKG_ID, contents)).toEqual({
+      count: 0,
+      truncated: false,
+      everyone: true,
     });
   });
 

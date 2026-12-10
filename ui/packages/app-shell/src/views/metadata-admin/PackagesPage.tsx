@@ -283,7 +283,9 @@ export function PackageDisableAccessSummary({
         {tFormat('engine.packages.detail.disableAccessHeadline', locale, {
           positions: positions.length,
           permissionSets: permissionSets.length,
-        })}{' '}
+        })}
+        {/* Chinese sentences join with no space after the full stop. */}
+        {locale === 'en-US' ? ' ' : ''}
         <span data-testid="pkg-detail-disable-access-holders">
           {holders === undefined
             ? t('engine.packages.detail.disableAccessHoldersCounting', locale)
