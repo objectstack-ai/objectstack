@@ -1676,6 +1676,13 @@ function MarketplacePackagePageBody() {
   // page's button: there it is the repair or the update.
   const localUpToDate = !!localInstall && !localInstall.notLoaded && !!latestVersion
     && (compareVersionPrecedence(localInstall.version, latestVersion) ?? -1) >= 0;
+  // objectstack#39472 — a loaded local install at a version that compares
+  // OLDER than the latest: installing over it is the update, so the button,
+  // the confirm's title, opening line and action name the update, not a
+  // reinstall. A not-loaded install (the repair) and a version that does not
+  // compare keep Reinstall.
+  const localUpdate = !!localInstall && !localInstall.notLoaded && !!latestVersion
+    && compareVersionPrecedence(localInstall.version, latestVersion) === -1;
 
   // ADR-0131 D6 — where the package permits more than one mode, the install
   // waits for the operator's pick.
@@ -1732,9 +1739,11 @@ function MarketplacePackagePageBody() {
     ? {
       label: installingLocal
         ? t('marketplace.action.working')
-        : localInstall
-          ? t('marketplace.action.reinstall')
-          : t('marketplace.action.install'),
+        : localUpdate
+          ? t('marketplace.install.updateTo', { version: latestVersion })
+          : localInstall
+            ? t('marketplace.action.reinstall')
+            : t('marketplace.action.install'),
       onClick: doInstallLocal,
     }
     : {
@@ -2090,7 +2099,9 @@ function MarketplacePackagePageBody() {
         <AlertDialogContent data-testid="install-preview-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {localInstall
+              {localUpdate
+                ? t('marketplace.update.dialogTitle', { name: loc.displayName })
+                : localInstall
                 ? t('marketplace.install.preview.reinstallTitle', { name: loc.displayName })
                 : t('marketplace.install.preview.title', { name: loc.displayName })}
             </AlertDialogTitle>
@@ -2098,7 +2109,9 @@ function MarketplacePackagePageBody() {
               {!localPreviewRead
                 ? t('marketplace.install.preview.reading')
                 : localPreviewRead.preview
-                  ? t(localInstall ? 'marketplace.install.preview.reinstallIntro' : 'marketplace.install.preview.intro')
+                  ? localUpdate
+                    ? t('marketplace.install.preview.updateIntro', { version: latestVersion, from: localInstall!.version })
+                    : t(localInstall ? 'marketplace.install.preview.reinstallIntro' : 'marketplace.install.preview.intro')
                   : t('marketplace.install.preview.unreadable')}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2190,7 +2203,9 @@ function MarketplacePackagePageBody() {
             >
               {localPending
                 ? t(installConfirmActionKey(localPending.pending.family))
-                : localInstall ? t('marketplace.action.reinstall') : t('marketplace.action.install')}
+                : localUpdate
+                  ? t('marketplace.action.updateTo')
+                  : localInstall ? t('marketplace.action.reinstall') : t('marketplace.action.install')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

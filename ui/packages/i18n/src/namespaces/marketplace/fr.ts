@@ -239,7 +239,7 @@ const fr = {
       preview: {
         title: "Installer {{name}} ?",
         reinstallTitle: "Réinstaller {{name}} ?",
-        keepsCustomizations: "Les personnalisations de {{name}} dans cet environnement sont conservées : la réinstallation remplace uniquement les métadonnées propres au paquet, et les modifications enregistrées dans son paquet de personnalisation restent inchangées.",
+        keepsCustomizations: "Les personnalisations de {{name}} dans cet environnement sont conservées : une installation par-dessus remplace uniquement les métadonnées propres au paquet, et les modifications enregistrées dans son paquet de personnalisation restent inchangées.",
         intro: "L'installation ajoute ce qui suit à ce runtime :",
         reading: "Lecture de ce que ce paquet ajoute…",
         unreadable: "Ce que ce paquet ajoute n'a pas pu être lu avant l'installation. Le résultat de l'installation indique ce qui a été chargé.",
@@ -252,6 +252,8 @@ const fr = {
         suggestsEveryone: "Ensuite, il suggérera d'accorder « {{set}} » à tous les utilisateurs connectés (position Everyone). Rien n'est accordé tant que vous n'acceptez pas.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'La réinstallation enregistre de nouveau ce paquet, avec ce qui suit :',
+        // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+        updateIntro: 'La mise à jour installe la v{{version}} par-dessus la v{{from}} installée, avec ce qui suit :',
         sampleLanguage: 'Langue des données d\'exemple',
         sampleLanguageReading: 'Lecture…',
         sampleLanguageAll: 'toutes les langues fournies par l\'application',

@@ -230,7 +230,7 @@ const ko = {
       preview: {
         title: "{{name}}을(를) 설치하시겠습니까?",
         reinstallTitle: "{{name}}을(를) 다시 설치하시겠습니까?",
-        keepsCustomizations: "이 환경에서 {{name}}에 적용한 사용자 지정은 유지됩니다. 재설치는 패키지 자체의 메타데이터만 교체하며, 사용자 지정 패키지에 저장된 변경 사항은 그대로 남습니다.",
+        keepsCustomizations: "이 환경에서 {{name}}에 적용한 사용자 지정은 유지됩니다. 덮어쓰기 설치는 패키지 자체의 메타데이터만 교체하며, 사용자 지정 패키지에 저장된 변경 사항은 그대로 남습니다.",
         intro: "설치하면 이 런타임에 다음이 추가됩니다.",
         reading: "이 패키지가 추가하는 내용을 읽는 중…",
         unreadable: "설치 전에 이 패키지가 추가하는 내용을 읽을 수 없습니다. 설치 결과에 로드된 내용이 표시됩니다.",
@@ -243,6 +243,8 @@ const ko = {
         suggestsEveryone: "설치 후 로그인한 모든 사용자(Everyone 위치)에게 \"{{set}}\"을(를) 부여할 것을 제안합니다. 수락하기 전에는 아무것도 부여되지 않습니다.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: '다시 설치하면 이 패키지가 다음 내용으로 다시 등록됩니다:',
+        // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+        updateIntro: '업데이트하면 설치된 v{{from}} 위에 v{{version}}이(가) 다음 내용으로 설치됩니다:',
         sampleLanguage: '샘플 데이터 언어',
         sampleLanguageReading: '읽는 중…',
         sampleLanguageAll: '앱에 포함된 모든 언어',
