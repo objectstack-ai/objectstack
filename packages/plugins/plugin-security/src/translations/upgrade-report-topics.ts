@@ -115,7 +115,7 @@ export const enUpgradeReportTopicMessages = {
   securityUpgradeImpactItemSettingOrphan:
     "Setting '{{setting}}': it is no longer declared, so its stored value is never read and the default applies. If it was renamed, set the new setting to the value you meant; otherwise no action is needed.",
   securityUpgradeImpactItemMore:
-    "{{count}} more item(s) are not listed here; the full list is in this notification's event under Setup › Diagnostics › Notification Events.",
+    "{{count}} more item(s) are not listed here; the full list is in this notification's event under Setup › Notifications › Notification Events.",
 } as const satisfies Messages;
 
 /** One text id of the catalog. */
@@ -182,7 +182,7 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
     '对象{{object}}：你的自定义绑定在软件包 {{package}} 上，但该对象属于软件包 {{owner}}，因此你的自定义不会生效。请将其移到一个自有名称的对象中，或将其绑定到 {{owner}}。',
   securityUpgradeImpactItemRelocatedNav: '应用「{{app}}」：其导航分组「{{group}}」已不存在，因此其中的项（{{items}}）被移到了应用的顶层。请将它们指向该应用现有的分组。',
   securityUpgradeImpactItemSettingOrphan: '设置「{{setting}}」：它已不再被声明，因此存储的值永远不会被读取，系统使用默认值。如果它被改名了，请把新设置设为你想要的值；否则无需处理。',
-  securityUpgradeImpactItemMore: '另有 {{count}} 项未在此列出；完整列表见“设置 › 诊断 › 通知事件”中的这条通知事件。',
+  securityUpgradeImpactItemMore: '另有 {{count}} 项未在此列出；完整列表见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
 };
 
 export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
@@ -244,7 +244,7 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemRelocatedNav:
     '應用程式「{{app}}」：其導覽群組「{{group}}」已不存在，因此其中的項目（{{items}}）被移到了應用程式的頂層。請將它們指向該應用程式現有的群組。',
   securityUpgradeImpactItemSettingOrphan: '設定「{{setting}}」：它已不再被宣告，因此儲存的值永遠不會被讀取，系統使用預設值。如果它被改名了，請把新設定設為你想要的值；否則不需處理。',
-  securityUpgradeImpactItemMore: '另有 {{count}} 項未在此列出；完整清單見「設定 › 診斷 › 通知事件」中的這則通知事件。',
+  securityUpgradeImpactItemMore: '另有 {{count}} 項未在此列出；完整清單見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
 };
 
 export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
@@ -310,7 +310,7 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
     'アプリ「{{app}}」：ナビゲーショングループ「{{group}}」がなくなったため、その項目（{{items}}）はアプリの最上位に移動しました。アプリにあるグループを指すようにしてください。',
   securityUpgradeImpactItemSettingOrphan:
     '設定「{{setting}}」：宣言されなくなったため、保存された値は読み取られず、既定値が使われます。名前が変わった場合は新しい設定に意図した値を設定してください。そうでなければ対応は不要です。',
-  securityUpgradeImpactItemMore: 'ほかに {{count}} 件はここに表示していません。完全な一覧は「設定 › 診断 › 通知イベント」のこの通知のイベントにあります。',
+  securityUpgradeImpactItemMore: 'ほかに {{count}} 件はここに表示していません。完全な一覧は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
 };
 
 export const esESUpgradeReportTopicMessages: LocaleMessages = {
@@ -378,7 +378,7 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     "Configuración '{{setting}}': ya no está declarada, así que su valor guardado nunca se lee y se aplica el predeterminado. Si se renombró, dé a la nueva configuración el valor que quería; si no, no hace falta hacer nada.",
   securityUpgradeImpactItemMore:
-    'Hay {{count}} elementos más que no se muestran aquí; la lista completa está en el evento de esta notificación, en Configuración › Diagnóstico › Eventos de notificación.',
+    'Hay {{count}} elementos más que no se muestran aquí; la lista completa está en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
 };
 
 export const frUpgradeReportTopicMessages: LocaleMessages = {
@@ -446,7 +446,7 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     'Paramètre « {{setting}} » : il n’est plus déclaré, donc sa valeur enregistrée n’est jamais lue et la valeur par défaut s’applique. S’il a été renommé, donnez au nouveau paramètre la valeur voulue ; sinon, aucune action n’est nécessaire.',
   securityUpgradeImpactItemMore:
-    '{{count}} autre(s) élément(s) ne sont pas listés ici ; la liste complète figure dans l’événement de cette notification, sous Configuration › Diagnostic › Événements de notification.',
+    '{{count}} autre(s) élément(s) ne sont pas listés ici ; la liste complète figure dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
 };
 
 export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
@@ -514,7 +514,7 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     'Configuração "{{setting}}": ela não é mais declarada, então o valor salvo nunca é lido e o padrão se aplica. Se ela foi renomeada, defina na nova configuração o valor desejado; caso contrário, nenhuma ação é necessária.',
   securityUpgradeImpactItemMore:
-    'Mais {{count}} item(ns) não estão listados aqui; a lista completa está no evento desta notificação, em Configuração › Diagnóstico › Eventos de notificação.',
+    'Mais {{count}} item(ns) não estão listados aqui; a lista completa está no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
 };
 
 export const deUpgradeReportTopicMessages: LocaleMessages = {
@@ -582,7 +582,7 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     'Einstellung „{{setting}}“: Sie ist nicht mehr deklariert, daher wird ihr gespeicherter Wert nie gelesen und der Standardwert gilt. Wenn sie umbenannt wurde, setzen Sie die neue Einstellung auf den gewünschten Wert; andernfalls ist keine Aktion nötig.',
   securityUpgradeImpactItemMore:
-    '{{count}} weitere Element(e) sind hier nicht aufgeführt; die vollständige Liste steht im Ereignis dieser Benachrichtigung unter Setup › Diagnose › Benachrichtigungsereignisse.',
+    '{{count}} weitere Element(e) sind hier nicht aufgeführt; die vollständige Liste steht im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
 };
 
 export const ruUpgradeReportTopicMessages: LocaleMessages = {
@@ -650,7 +650,7 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     'Параметр «{{setting}}»: он больше не объявлен, поэтому его сохранённое значение никогда не читается и действует значение по умолчанию. Если его переименовали, задайте новому параметру нужное значение; иначе действий не требуется.',
   securityUpgradeImpactItemMore:
-    'Ещё {{count}} элемент(ов) здесь не показаны; полный список — в событии этого уведомления в разделе «Настройка › Диагностика › События уведомлений».',
+    'Ещё {{count}} элемент(ов) здесь не показаны; полный список — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
 };
 
 export const koUpgradeReportTopicMessages: LocaleMessages = {
@@ -716,7 +716,7 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
     "앱 '{{app}}': 탐색 그룹 '{{group}}'이(가) 더 이상 없어 그 항목({{items}})이 앱의 최상위로 이동했습니다. 앱에 있는 그룹을 가리키도록 하세요.",
   securityUpgradeImpactItemSettingOrphan:
     "설정 '{{setting}}': 더 이상 선언되지 않아 저장된 값은 읽히지 않고 기본값이 적용됩니다. 이름이 바뀌었다면 새 설정에 원하는 값을 지정하세요. 그렇지 않으면 조치가 필요하지 않습니다.",
-  securityUpgradeImpactItemMore: '{{count}}개 항목은 여기에 표시되지 않았습니다. 전체 목록은 설정 › 진단 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+  securityUpgradeImpactItemMore: '{{count}}개 항목은 여기에 표시되지 않았습니다. 전체 목록은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
 };
 
 export const arUpgradeReportTopicMessages: LocaleMessages = {
@@ -783,5 +783,5 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
   securityUpgradeImpactItemSettingOrphan:
     'الإعداد «{{setting}}»: لم يعد معرّفًا، لذا لا تُقرأ قيمته المحفوظة أبدًا وتُطبَّق القيمة الافتراضية. إن أُعيدت تسميته فاضبط الإعداد الجديد على القيمة التي تريدها؛ وإلا فلا حاجة إلى أي إجراء.',
   securityUpgradeImpactItemMore:
-    'هناك {{count}} عنصرًا آخر غير مدرج هنا؛ القائمة الكاملة في حدث هذا الإشعار ضمن الإعداد › التشخيص › أحداث الإشعارات.',
+    'هناك {{count}} عنصرًا آخر غير مدرج هنا؛ القائمة الكاملة في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
 };

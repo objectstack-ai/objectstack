@@ -32,6 +32,7 @@ import {
 } from './upgrade-impact-report.js';
 import type { UpgradeReportNotifier } from './upgrade-report-delivery.js';
 import { UPGRADE_IMPACT_NOTICE_LISTED_LIMIT, upgradeImpactNotice } from './upgrade-impact-notice.js';
+import { zhCNUpgradeReportTopicMessages } from './translations/upgrade-report-topics.js';
 
 const OWNER_ENV = 'OS_PLATFORM_OWNER_EMAIL';
 const OPERATOR = 'operator@vendor.example';
@@ -803,6 +804,14 @@ describe('[#40531] the upgrade impact notice', () => {
     expect(list).toHaveLength(UPGRADE_IMPACT_NOTICE_LISTED_LIMIT + 1);
     expect(list.at(-1)).toMatchObject({ key: 'messages.securityUpgradeImpactItemMore', params: { count: '5' } });
     expect(notice.body.split('\n').at(-1)).toBe('• 5 more item(s) are not listed here; the full list is in this '
-      + "notification's event under Setup › Diagnostics › Notification Events.");
+      + "notification's event under Setup › Notifications › Notification Events.");
+  });
+
+  // [#40531] The cap line names the Setup path an administrator can follow:
+  // each segment is the served label of the Setup app, of group_notifications,
+  // and of nav_notification_events in that locale's pack.
+  it('zh-CN: the cap line names 系统设置 › 消息通知 › 通知事件', () => {
+    expect(zhCNUpgradeReportTopicMessages.securityUpgradeImpactItemMore)
+      .toBe('另有 {{count}} 项未在此列出；完整列表见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。');
   });
 });

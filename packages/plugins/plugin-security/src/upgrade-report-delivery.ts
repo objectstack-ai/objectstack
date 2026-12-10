@@ -38,7 +38,7 @@
  *    them.
  *  - **An administrator of it who is not a configured operator:** a `warn`. The
  *    organization must hold operators only. Any administrator of it can read
- *    the event in Setup, Diagnostics, Notification Events, and the findings can
+ *    the event in Setup, Notifications, Notification Events, and the findings can
  *    name other organizations' ids and rule names. "Administrator" here is an
  *    `owner`/`admin` membership grade, or an `admin_full_access` or
  *    organization-admin grant scoped to it. Both are read with two `find`s,
