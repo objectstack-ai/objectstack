@@ -91,9 +91,10 @@ not a URL after it (`not a url`, `javascript:alert(1)`) is refused with `invalid
 
 **In the Console:** a text input with the URL keyboard; on leaving the field a bare domain is shown
 in its `https://` form, and a value that is not a URL is refused by the server's localized
-`invalid_url` message, never by a browser tooltip. Read-only, an `http://` or `https://` value is a
-link that opens in a new tab with `rel="noopener noreferrer"`; a stored bare domain links to its
-`https://` form. Any other scheme (`javascript:`, `data:`) is shown as plain text, never as a link.
+`invalid_url` message, never by a browser tooltip. In a read-only form field, an `http://` or
+`https://` value is a link that opens in a new tab with `rel="noopener noreferrer"`, and a stored
+bare domain links to its `https://` form. Any other scheme (`javascript:`, `data:`) is shown there
+as plain text, never as a link.
 
 ### `phone`
 Phone number field.
