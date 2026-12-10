@@ -106,9 +106,9 @@ describe("objectui#11196 — the app wizard's Navigation step names a label-less
     for (const [id, text] of INHERITED) {
       expect(within(step).getByTestId(`nav-item-${id}`).textContent).toContain(text);
     }
-    // The object's label, from the wizard's own list, as the console's sidebar shows it.
-    // Exact text: the object's `label`, never the `pluralLabel` the old generated entries stored.
-    expect(within(within(step).getByTestId('nav-item-nav_contacts')).getByText('Contact')).toBeTruthy();
+    // The object's plural label, from the wizard's own list, as the console's sidebar shows
+    // it since objectstack#40629 (objectstack#40663): `pluralLabel`, else `label`. Exact text.
+    expect(within(within(step).getByTestId('nav-item-nav_contacts')).getByText('Contacts')).toBeTruthy();
     // An object the wizard does not list: the rule's machine-name rung.
     expect(within(within(step).getByTestId('nav-item-nav_leads')).getByText('lead')).toBeTruthy();
   });
