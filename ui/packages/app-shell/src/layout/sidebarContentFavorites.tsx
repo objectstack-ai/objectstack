@@ -49,7 +49,7 @@ import { MAX_FAVORITES, type FavoriteItem } from '../context/FavoritesProvider.j
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { metadataTypeSettled } from '../hooks/useObjectPresence.js';
 import { useNavTargetIcon } from '../hooks/useNavTargetIcon.js';
-import { useNavTargetLabel } from '../hooks/useNavTargetLabel.js';
+import { useObjectRecordNoun } from '../hooks/useNavTargetLabel.js';
 import { useServedAppLabel, type ServedAppSource } from '../hooks/useServedAppLabel.js';
 import type { RecentObjectReading } from '../console/home/readRecentObjects.js';
 import { recentItemTypeLabel } from '../console/home/recentItemTypeLabel.js';
@@ -214,7 +214,10 @@ export function useCompactFavoriteFace(
   const { getTypeStatus } = useMetadata();
   const appsSettled = metadataTypeSettled(getTypeStatus?.('app'));
   const targetIcon = useNavTargetIcon();
-  const targetLabel = useNavTargetLabel({ byName: true });
+  // A record favourite's kind is what ONE record of its object is called, the
+  // singular — not the object rung of the navigation ladder, which names the
+  // object's list (objectstack#40629).
+  const recordNoun = useObjectRecordNoun();
   const { appLabel } = useServedAppLabel();
   return (favorite) => {
     const { app, unavailable } = favoriteAppReading(favorite, apps, appsSettled);
@@ -232,7 +235,7 @@ export function useCompactFavoriteFace(
     }
     const kind =
       favorite.type === 'record' && objectRead && objectTarget
-        ? targetLabel(objectTarget) ?? recentItemTypeLabel(t, favorite.type)
+        ? recordNoun(objectName) ?? recentItemTypeLabel(t, favorite.type)
         : recentItemTypeLabel(t, favorite.type);
     const starred = timeAgo(favorite.favoritedAt, displayLocale);
     const tooltip = [
