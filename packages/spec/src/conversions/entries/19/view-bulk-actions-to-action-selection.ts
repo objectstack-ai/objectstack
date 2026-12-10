@@ -62,7 +62,7 @@ import { type Dict, isDict } from '../shared.js';
  *   package's action, a misspelling), or its object cannot be told;
  * - lists the same actions in an order another list of the object contradicts;
  * - needs `actionLayout.selection` on an object the stack does not declare, or
- *   on one that already has a different `selection` arm.
+ *   on one whose declared `selection` arm does not keep the lists' order.
  *
  * An object whose `selection` arm already keeps the lists' order needs
  * nothing more: its lists move and the arm is left as declared. It keeps it
