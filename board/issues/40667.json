@@ -1,0 +1,31 @@
+{
+  "number": 40667,
+  "kind": "issue",
+  "title": "fix(console): a wrong-account sign-in restarts the sign-in door with prompt=login instead of stopping on a refusal page",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-10T14:46:23Z",
+  "updated_at": "2026-12-10T16:39:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40667",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location (split of #35163 by the seat's routing, dev report 7589607472 option A2). Grade: p2 — same as #35163: a signed-in user of the wrong account lands on a refusal page instead of the sign-in page the maintainer ruled.\n\n## 维护者速读\n- 是什么：用错账号登录环境时，控制台带 `prompt=login` 重新走登录，让用户回到登录页换账号，而不是停在拒绝页。\n- 为什么：你的裁定是「账号不对应该跳回登录页」(6973869449)。\n- 要你做什么：无。\n\n## Defect\n`ui/apps/console/src/pages/auth/` shows a refusal page on `not_member` / `invitation_pending` after an OIDC sign-in with the wrong account. The ruled behaviour needs the console to restart the environment's direct sign-in door with `prompt=login`.\n\n## Expected\n- [ ] On `not_member` / `invitation_pending`, the console restarts the door (`packages/plugins/plugin-auth/src/direct-sign-in.ts`) with `prompt=login`, OIDC only, never SAML.\n- [ ] No redirect loop: the cloud sign-in page shows its form on `prompt=login`.\n- [ ] Pin tests for both refusal codes.\n\nBlocked-by: #35163 (A1: the door accepts `prompt=login`, amendment 7589746425)\nAlso waits for: the cloud card that makes the cloud sign-in page honour `prompt=login` (routed to the cloud seat 7589285143, 7589709223); its number is added here when filed.\nRe-check: `grep -n \"prompt\" packages/plugins/plugin-auth/src/direct-sign-in.ts`"
+}

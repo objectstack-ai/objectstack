@@ -2,8 +2,8 @@
   "number": 40663,
   "kind": "issue",
   "title": "fix(ui): the app creation wizard stores the object's plural as a fixed menu label and previews the singular",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "bug",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-10T14:02:50Z",
-  "updated_at": "2026-12-10T14:16:29Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T17:22:40Z",
+  "closed_at": "2026-12-10T17:20:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40663",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location. Grade: p2 — apps built with the Studio wizard keep an untranslated, frozen plural in their menu, a user-facing text defect in every non-English locale.\n\n## 维护者速读\n- 是什么：用 Studio 新建应用向导生成的菜单，把对象的英文复数名写死成菜单名；向导里的菜单预览还显示单数。\n- 为什么：#40629（PR #40644）之后，菜单不写名称就会自动显示复数名并跟随翻译，向导再写死反而让中文界面显示英文、改名也不跟着变。\n- 要你做什么：无。\n\n## Defect\nSource: L1 7584701158 item 6 on PR #40644 (#40629), confirmed by contract review 7588486622.\n- `ui/packages/plugin-designer/src/AppCreationWizard.tsx:113-145` (`generatedEntryLabel`) writes the object's authored `pluralLabel` into a generated nav entry's `label`. Its comment (`:117-120`) says the plural is \"the one text inheritance cannot produce\", false once PR #40644 lands. Result: wizard-built apps show the untranslated authored plural in every locale and do not follow a later `pluralLabel` rename.\n- `AppCreationWizard.tsx:662-669` (`NavigationBuilderStep`) previews an unlabelled object entry from `o.label` (singular) while its comment says \"as the console's sidebar shows it\"; the console shows the plural.\n\n## Expected\n- [ ] The wizard leaves an object entry's `label` unset (inherits), unless the author typed one.\n- [ ] The preview shows `pluralLabel ?? label`, as the console does.\n- [ ] Both comments corrected; a pin test for the generated entry (no stored label) and the preview text.\n\nOrder: after PR #40644 merges.\nRe-check: `sed -n 113,145p ui/packages/plugin-designer/src/AppCreationWizard.tsx`"

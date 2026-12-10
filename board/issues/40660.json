@@ -2,7 +2,7 @@
   "number": 40660,
   "kind": "pull_request",
   "title": "test(ui): retry the phone Setup menu group list until its second stage draws",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -20,10 +20,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-10T13:42:26Z",
-  "updated_at": "2026-12-10T14:05:08Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-10T14:30:23Z",
+  "closed_at": "2026-12-10T14:30:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-10T14:30:21Z",
   "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40660",

@@ -2,8 +2,8 @@
   "number": 40653,
   "kind": "issue",
   "title": "docs(ai): list ai-tool-binding-input-unknown in the tool binding rules table",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "documentation",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-10T12:06:49Z",
-  "updated_at": "2026-12-10T14:18:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T16:23:12Z",
+  "closed_at": "2026-12-10T16:22:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40653",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location (a hand-written doc page that omits a shipped refusal). Grade: p2 — authors hit a new error the binding-rules table does not list; owed as the `Skills-docs: follow-up` of PR #40652 (#40563), a narrowing.\n\n## 维护者速读\n- 是什么：AI 工具文档的「绑定规则」表缺一行，没写新加的 `ai-tool-binding-input-unknown` 报错。\n- 为什么：PR #40652 让这条规则在本地校验和发布时都会拒绝，作者查文档找不到。\n- 要你做什么：无。\n\n## Defect\n`content/docs/ai/tools.mdx` \"The binding rules\" table (`:239-251` on `main` at `38f975ec`+, written by PR #40649) lists five rules and no `ai-tool-binding-input-unknown` row. PR #40652 adds that rule (error: a `binding.input` key that names no param of the bound action, or no `isInput` variable of the bound flow) and its `os explain` text.\n\n## Expected\n- [ ] One row for `ai-tool-binding-input-unknown` in the table, severity error, the near-miss \"Did you mean\" hint if the rule gives one, and the fix (rename the key, or declare the param / `isInput: true` variable), matching the rule explanation in `packages/lint`.\n- [ ] Wording agrees with the runtime door: `recordId` stays the record key on object-bound actions; a flow receives only `isInput` variables.\n\nOrder: after PR #40652 merges.\nRe-check: `grep -n 'ai-tool-binding-input-unknown' content/docs/ai/tools.mdx`"

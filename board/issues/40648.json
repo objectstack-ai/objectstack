@@ -2,8 +2,8 @@
   "number": 40648,
   "kind": "issue",
   "title": "Read the session and its user in one store round, so an authenticated request's prelude is 2 serial rounds (findSession join)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:data",
     "performance",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-10T10:21:31Z",
-  "updated_at": "2026-12-10T11:38:42Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T15:09:25Z",
+  "closed_at": "2026-12-10T15:05:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40648",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nPart of #40640 (step 3 of 3). The maintainer asked that all three steps be developed now and accepted together on staging, after a single pin round.\n\n## Problem\n\n`auth.api.getSession` reads the session row by token, then the user row by `session.userId`, one after the other. better-auth's `findSession` asks the adapter for `join: { user: true }`, but `advanced.database.joins` is not set and the ObjectQL adapter ignores `join` (`packages/plugins/plugin-auth/src/objectql-adapter.ts`, `findOne`). So better-auth's adapter factory falls back to a second query.\n\nEvery authenticated request pays this as its own serial round trip. With #40646 (step 1) that leaves 3 rounds: session → user → grant wave. With the hosted grants cache (step 2) it leaves 2 on a cache hit.\n\n## Goal\n\nRead the session and its user in one store round. That gives 2 serial rounds on a cache miss and 1 on a hit.\n\n## Constraints\n\n- The joined row must still go through everything the two separate reads go through:\n  - the revoked-session tombstone (`hideRevokedSessionRow`), so a revoked session answers nothing;\n  - the internal-field reattach (`reattachInternalFieldsOnRead`) for both halves;\n  - the legacy date normalisation;\n  - the snake/camel remap.\n- Scope it to session → user. Turning on `advanced.database.joins` globally changes every joined read better-auth issues (member, organization, account, …): either scope the switch, or audit and pin each of them.\n- ADR-0127 D7 still holds: the session of record stays uncached. This is one read, not a cache.\n- The prelude query-count pin (`auth-prelude-query-count.pin.test.ts`) must show one fewer round, and the reads it counts must stay justified.\n\n## First step: spike\n\nObjectQL's `expand` resolves related records after the main query (two statements), and `driver-sql` joins only inside aggregation. So a single statement needs a new path. Candidates:\n\n- a driver/engine one-statement read of a row and its lookup target, with permission and field rules applied to both halves;\n- a privileged system read in the adapter that issues one `select … from sys_session join sys_user` through the engine's raw seam, if one exists that keeps the tombstone and internal-field rules;\n- a subquery form (`sys_user where id = (select user_id from sys_session where token = ?)`), issued in parallel with the session read.\n\nThe spike picks one, with a measured round count on the prelude pin, and states what the chosen path skips that the engine's generic read path enforces.\n\n## Done when\n\n- The prelude pin shows the session and user read in one round: lockout on, cache off, 3 → 2.\n- Every existing session/tombstone/revocation test passes unchanged.\n- No other better-auth joined read changes shape, or each one that does is pinned."

@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:data",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-10T05:18:31Z",
-  "updated_at": "2026-12-10T06:16:15Z",
+  "updated_at": "2026-12-10T18:59:13Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40630",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer direct order** · Source: maintainer, 2026-12-10, desktop session (first-time-user walkthrough of the published 19.0.0). After a comparison of Salesforce, Odoo, Twenty, Airtable, HubSpot, SugarCRM, ServiceNow and Baserow, asked \"网址字段按 A 处理吗？也就是服务端存的时候补 `https://`、前端换成普通文本框、只读显示时兜底补链接。\", verbatim: 「同意方案 A」.\nDedupe: `url field scheme`, `website https prefix`, `invalid_url bare domain` — no card.\n\nGrading: area:data · Feature · p2 candidate (left for triage) · reach: every `url` field (the Starter's Company Website first), every write path — form, inline cell, REST, MCP, import · evidence: measured on 19.0.0 + code read.\n\n## What happens today\n\n- **Form:** `ui/packages/fields/src/widgets/UrlField.tsx` renders `<input type=\"url\">` (and `InCellTextInput type=\"url\"` in a cell). Typing `acme.example` in the Starter's Company → Website and pressing Create: the browser blocks the submit with its own tooltip, in the *browser's* language (「请输入网址。」 under an English Console) — our i18n never runs.\n- **Server:** `POST /api/v1/data/my_app_company` with `website: \"acme.example\"` or `\"www.acme.example\"` → `VALIDATION_FAILED`, `invalid_url` (\"Website must be a valid URL (scheme://...)\"). `URL_RE` in `packages/objectql/src/validation/record-validator.ts` accepts `scheme://…`, `/…`, `data:`, `blob:` — on purpose, for storage paths and driver URLs — and nothing scheme-less. So MCP writes, REST and (by the same validator — confirm in the PR) CSV import of a customer list whose website column reads `acme.com` fail the same way.\n- **Read-only:** `UrlField` links only values starting `http://` / `https://`; anything else renders as plain text.\n- Comparison (for the record): Salesforce (`lightning-formatted-url` prefixes `www.x.com` with the host's protocol), Odoo (`url_field.js` `formattedHref` prefixes `http://`), Twenty (stores as typed, `ensureAbsoluteUrl` prefixes `https://` for the link), Airtable all accept a bare domain; HubSpot and SugarCRM prefix the stored value; only ServiceNow and the browser's native check refuse. The ruling takes the store-normalized side, with `https://`.\n\n## Change\n\n1. **Server, one place for every write path** — a write-path normalizer beside `normalizeNumericStringValues` / `normalizeBlankTypedValues` (`engine-insert.ts:378` and the update path): for a `url` field whose trimmed string value has no scheme, does not start with `/`, and is host-shaped (a dot in the host part, no whitespace), store `https://` + value. Everything `URL_RE` accepts today passes through unchanged; a value that is still not a URL after the rule (`not a url`, `javascript:alert(1)`) is refused with `invalid_url` as now. Applies wherever `validateRecord` runs (insert, update, bulk, import, MCP).\n2. **Form** — `UrlField` edit and in-cell inputs become `type=\"text\"` with `inputMode=\"url\"` (keeps the URL keyboard), and show the normalized value on blur by the same rule (export the rule once, e.g. from `@objectstack/spec`, so client and server cannot drift). Errors come from the server's localized `invalid_url`, not the browser.\n3. **Read-only fallback** — a stored scheme-less host-shaped value (written before this change, by a driver, or synced from an external datasource) renders as an `https://` link; `javascript:` / `data:` still never become a link.\n4. **Spec / docs** — the `url` field type's description in `packages/spec` and the field reference in `content/docs` state the rule. Changeset: `Metadata-protocol: added` (a newly accepted value) → `minor` on the spec and the moved packages.\n\n## Acceptance\n\n- Form, inline cell, REST and MCP: `acme.example` → stored `https://acme.example`; `www.acme.example/path` → `https://www.acme.example/path`; `ftp://x`, `/api/v1/storage/files/1`, `data:…` unchanged; `not a url` and `javascript:alert(1)` still `invalid_url`.\n- No browser-native URL tooltip on any `url` input; the error shown is the localized server message.\n- A stored `acme.example` renders as a link to `https://acme.example`.\n- Tests: the normalizer table above (with a control that drops the rule and sees `invalid_url` again), a `UrlField` test for blur normalization and for the read-only link."

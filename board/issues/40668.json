@@ -1,0 +1,36 @@
+{
+  "number": 40668,
+  "kind": "pull_request",
+  "title": "fix(plugin-designer): the app wizard's generated object entries inherit the plural label, and its preview shows it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T14:50:06Z",
+  "updated_at": "2026-12-10T17:20:50Z",
+  "closed_at": "2026-12-10T17:20:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-10T17:20:47Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40668",
+  "body": "Fixes #40663\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用 Studio 新建应用向导建出的应用,菜单不再写死对象的英文复数名,改为自动显示复数名并跟随界面语言;向导里的菜单预览也从单数改为显示复数名。\n- 为什么做:菜单自动显示复数名的改动(上一张卡,让未写名称的对象菜单显示复数)已合入,向导原先写死复数名的理由已不存在,写死反而让中文界面显示英文、对象改名后菜单不跟着变。\n- 出错会怎样:最坏是向导新建的应用菜单显示单数名或机器名,不影响数据;已保存的应用不受影响,可直接撤回本改动。\n- 要你做什么:无。\n\n## What changes\n\n`ui/packages/plugin-designer/src/AppCreationWizard.tsx`, one file of code:\n\n- **Generated object entries carry no `label`.** `generateNavFromObjects` writes `{ id, type: 'object', icon, objectName }` and nothing else. The reason the wizard wrote the authored `pluralLabel` (the comment on the old `generatedEntryLabel`, objectui#11201 ruling B: the plural was \"the one text inheritance cannot produce\") is gone since PR #40644 (#40629): an unlabelled object entry now inherits `pluralLabel`, else `label`, at render time, translated for the viewer. Writing it froze the authored English plural into every locale and stopped following a rename. A label the author typed on an entry of an edited app is kept as before (`mergeNavWithObjects` keeps every existing entry as it is).\n- **The authored reads are removed.** `generatedEntryLabel`, `readAuthoredEntryLabels`, `objectsNeedingEntries`, the `generatingNav` wait and its disabled-buttons gating existed only to decide that written plural (objectstack#35101). With no label written there is nothing to read, so the Navigation step opens synchronously. The `readAuthoredObject` prop stays on `AppCreationWizardProps` and is marked `@deprecated` (not read): removing it needs the hosts (`CreateAppPage`, `EditAppPage`, `authoredObjectReader.ts`) edited, which is outside this card's file surface; see Acceptance notes.\n- **The Navigation step preview shows the plural.** The preview's `NavTargetLabelResolver` answers an object target with `servedObjectPluralLabel` from `@object-ui/core`, the same served-object-label rule the console's sidebar (`useNavTargetLabel`) uses, rather than a hand-written `pluralLabel ?? label`. plugin-designer already depends on `@object-ui/core` and `@object-ui/i18n`; the bundle lookup comes from `useObjectLabel().objectPluralLabel`, the language from the wizard's existing `useDesignerTranslation()`.\n- Both comments corrected (the helper's, and the preview's \"as the console's sidebar shows it\").\n- Changeset: `@object-ui/plugin-designer` patch.\n\n## Tests\n\nNot measured at PR open (the dispatch orders the PR opened first). The readings, with the head sha they were taken on, are in the os-dev-report comment on #40663.\n\nPatch round at head `a790ff0d34` (header comment only): `npx vitest run --maxWorkers=2 packages/plugin-designer/src/__tests__/NavigationDesigner.labelInherits-11196.test.tsx` gave 1 file, 4/4 passed. `pnpm check:test-source-alias` exit 0 (OK, 129 packages scanned).\n\n## Screenshots\n\nAdded for L1 REWORK 7592832809. The change is text only (singular to plural, layout unchanged), so one screenshot of the changed step is owed. The file is `/mnt/project-files/card-40663/screenshots/wizard-navigation-plural-desktop-1440-light.png`. It is a PNG, 1440 px wide, light theme, deviceScaleFactor 2, full page, shot with Playwright Chromium. It was taken from an uncommitted scratch Vite entry in `ui/apps/console` that mounts the real `AppCreationWizard` from src under `I18nProvider` (en), with fixture objects whose label differs from their plural label. The scratch files are deleted, and the head is unchanged by them.\n\n- State: the Navigation step, after Basic Info (`acme_crm`) and Objects. Four objects are selected: Account/Accounts, Contact/Contacts, Opportunity/Opportunities and Person/People. The step lists the four generated object entries as **Accounts**, **Contacts**, **Opportunities** and **People**. Each plural fits its row next to the `object` badge and the row actions.\n\nSelf-check against the six quality lines (`dev-ui-quality.md`). For a text-only change the quality lines are not judged; this is recorded for completeness:\n- ① pass: the entries sit in bordered rows inside the wizard card.\n- ② pass: reorder and delete sit on each entry's row, and the add buttons sit above the list.\n- ③ pass: the list is a block of bordered rows, four rows.\n- ④ pass: the entry kind is the muted `object` badge, not inline punctuation.\n- ⑤ pass at 1440 px: the step is the existing centred narrow column. The space below it is the step's short content, not new whitespace.\n- ⑥ pass: the layout and row style are unchanged from main. Only the label text changes.\n\n## Acceptance notes\n\n- Dead plumbing left outside the file surface: `useAuthoredObjectReader` in `ui/packages/plugin-designer/src/pages/authoredObjectReader.ts` and its two callers still compute a `readAuthoredObject` the wizard no longer reads. Removing the prop and the hook is a follow-up across those three files.\n- Apps already saved by the wizard keep the label they stored; no migration is made (a stored label is indistinguishable from one the author typed).\n- Seen in the screenshot, not changed here: the Navigation step's rows show the entry's icon as its name in text (`Building`, `User`) rather than as a glyph. This is unchanged from main, and the PR does not touch that row.\n\n## Verification\n\nRead first: `AppCreationWizard.tsx` `generateNavFromObjects` (the stored entry), then `NavigationBuilderStep`'s `targetLabel` (the preview).\n\nTwo minutes: in Studio, create an app with the wizard, select an object that declares a `pluralLabel`; the Navigation step lists it by its plural (\"Projects\"), and the saved app's navigation entry has no `label` key.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6Ca94pq4szpCcKu7cEt)_\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca94pq4szpCcKu7cEt -->\n\n"
+}

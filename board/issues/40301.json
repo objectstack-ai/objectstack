@@ -2,8 +2,8 @@
   "number": 40301,
   "kind": "issue",
   "title": "Setup › Installed apps: disabling a self-built package says nothing about the positions and permission sets it holds, and every holder silently loses access",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:package",
     "bug",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T03:18:04Z",
-  "updated_at": "2026-12-08T04:12:33Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T20:06:11Z",
+  "closed_at": "2026-12-10T19:51:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40301",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (owner daily-operations walkthrough the maintainer ordered on 2026-12-08, 「开始执行」, against a project made by `npm create objectstack` from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite).\nDedupe: `disable package confirm permission sets lose access` 48 hits, `disable package positions dialog` 76 hits — none open about the disable warning (#37424 open is the Studio redesign epic); checklist item `platform-core.disabled-package-every-surface-agrees` covers consistency (which held: disable/enable is consistent and reversible) but not the warning; no open card.\n\nGrading: `area:package` · Bug · p2 · reach: Console Setup › 已安装应用, measured · evidence: measured.\n\n## Problem\nSaving a new position from Setup forces it into a package (the owner was made to create 「公司权限」, type `app`, holding only the position `sales_rep` and the permission set `xiaoshou_quanxian`). Later, on 已安装应用 → 公司权限 → 禁用, the confirmation reads 「此软件包将对所有用户停止服务。不会删除任何记录，您可以随时重新启用。」 After confirming, `sales_rep` and `xiaoshou_quanxian` disappear from `/api/v1/meta/position` and `/api/v1/meta/permission`, and employee A's next `GET /api/v1/data/smoke_app_company` answers `PERMISSION_DENIED`. Re-enabling restores everything.\n\n## Expected\nThe disable confirmation lists what goes with the package when it holds access metadata — \"N positions and M permission sets; K people lose the access they grant\" — before the owner confirms.\n\n## Business reason\nFor an owner the package is an implementation detail they were pushed into; \"turn this app off\" must not quietly lock staff out of the business app. Reader: the package detail drawer's disable flow."

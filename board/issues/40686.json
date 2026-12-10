@@ -1,0 +1,31 @@
+{
+  "number": 40686,
+  "kind": "pull_request",
+  "title": "docs: sweep 1210 - selection conversion wording and per-type bare-name cold-boot warning",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T20:04:00Z",
+  "updated_at": "2026-12-10T20:08:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40686",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgDAp3F1iSSmasszH3T6Xmt2)_\n\nRefs #39769\nCloses #33670\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改了两处提示文字,不改任何行为。\n- 属于每周清扫卡,收拢评审时留下的措辞小问题。\n- 出错只会是提示文字措辞不准,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nText only, one commit per row:\n\n- #39486 N6: the header of `view-bulk-actions-to-action-selection.ts` now says the conversion leaves views as stored on an object \"whose declared `selection` arm does not keep the lists' order\" (it said \"already has a different `selection` arm\").\n- #39486 N4: the TODO string reads \"...the arm it declares, Y, does not\" (the antecedent is the verb phrase \"name them all in that order\"). I kept the \"as X does\" example before it, which the else branch (an undeclared object) also reads on; the pin at `view-bulk-actions-to-action-selection-39395.test.ts` follows.\n- #33670 item 2: `bareNameColdBootWarning` no longer says every further package is \"refused at install\". For a function conflict it says the package installs but binding its owner group's functions and hooks fails and they stay unbound; a mixed set says so as the exception; a set without a function reads exactly as before. One test case added. This is a type branch inside the warning builder, no behaviour outside the log text.\n\nItem 1 of #33670 (`hook-binder.ts` comment) is already on `main` (lines 208-222).\n\n## Rows rolled\n\n- #39486 N5 (`armPart(undefined)` behaviour change): stays open on #39486, rolls to next week's card.\n- #38301 (six items, M) and #37993 (new lint rule): roll to next week's card.\n\n## Tests\n\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/conversions/entries/19/view-bulk-actions-to-action-selection-39395.test.ts`: 16 passed.\n- `pnpm --filter @objectstack/objectql exec vitest run --maxWorkers=2 src/registry-bare-name-one-holder.test.ts`: 91 passed (includes the new case).\n- `pnpm --filter @objectstack/spec typecheck` and `pnpm --filter @objectstack/objectql typecheck`: exit 0.\n- Gates run locally (all exit 0): check-changeset-no-major, check-empty-changeset, check-issue-citations, check-comment-mask-adoption/corpus, check:doc-authoring, check:nul-bytes, check:closed-ceremony-text, check:registry-log-declared, check:spec-docblock-symbol-anchors, check:keyed-text-bounds. The remaining derived families are left to CI.\n- `overlap-check`: clean against origin/main, no open PR shares a file.\n\n## Acceptance notes\n\nPatch changeset for `@objectstack/spec` and `@objectstack/objectql` (shipped text).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY6YUDfcCSNwjMWFuo\n"
+}

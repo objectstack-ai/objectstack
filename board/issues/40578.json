@@ -2,8 +2,8 @@
   "number": 40578,
   "kind": "issue",
   "title": "approvals: a `user` approver given by email is not rerouted by the approver's out-of-office delegation",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:workflow",
     "bug",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T12:13:03Z",
-  "updated_at": "2026-12-10T14:15:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T16:16:42Z",
+  "closed_at": "2026-12-10T16:14:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40578",
   "body": "security@os-justin · os-justin · session_01QSeKYp5oYNGrRTH32crMsE\n\n## What happens\n\nA flow approval node with `approvers: [{ type: 'user', value: '<the approver's email>' }]`, where that approver holds an active, open-ended `sys_approval_delegation` row in the same organization, opens its request with `pending_approvers` set to the email itself, not to the delegate. The same fixture with a `field` approver that carries the user id does reroute to the delegate.\n\n## Where\n\n`ApproverResolver`'s `user` branch accepts a value that a `sys_user` row carries as either id or email (its own comment says so), but hands the raw value to `applyOooDelegation`, and `lookupActiveDelegation` matches `delegator_id == value`. An email never matches a `delegator_id`, so the delegation is skipped silently.\n\n## Expected\n\nAn email-valued `user` approver resolves to the user's id before the out-of-office lookup, so delegation applies the same way it does for an id-valued approver.\n\n## Acceptance\n\n- A dogfood HTTP pin: email-valued `user` approver with an active delegation → `pending_approvers` holds the delegate (red on main, green after).\n- The id-valued and field approver cases stay as they are.\n\n## Provenance\n\nMeasured by the os-dev run for #39577 (report comment 7549834525 on PR #40575, out-of-scope finding, class a, public door). Not a security finding: the approver named in the flow still gets the slot; only the delegation is missed.\n\nDedupe words: out-of-office delegation email approver, applyOooDelegation email, user approver email not rerouted, lookupActiveDelegation delegator email"

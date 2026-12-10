@@ -1,0 +1,36 @@
+{
+  "number": 40677,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Disable confirmation lists the positions and permission sets that go and who holds them",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T15:52:48Z",
+  "updated_at": "2026-12-10T19:51:46Z",
+  "closed_at": "2026-12-10T19:51:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-10T19:51:44Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40677",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg3tXWdRrUAShtUH9uit46xH)_\n\nrepo:objectstack@os-bill · os-bill · session_01Utp6Cb4uKquucywWmh1SJG (card thread of zone package-1210; claim 7590963917)\n\nFixes #40301\n\nClause-②: no\nMetadata-protocol: none\n\n## What changes\n\nSetup › Installed apps › Disable said only that the package stops serving every user. When the package holds positions or permission sets, they went out of service with it and every holder silently lost the access they grant.\n\nThe Disable confirmation now shows, for a package that holds access metadata:\n\n- a headline: the positions (N) and permission sets (M) below go out of service until the package is enabled again, and how many people lose the access they grant;\n- the list of each position and permission set (label, with the name when it differs).\n\nA package holding neither shows the dialog exactly as before.\n\n## Where each figure comes from\n\nFollowing the Delete dialog's precedent (`packageRemovalContents.ts`): read from doors that already exist, no route of its own. The readers live in `packageDisableAccess.ts`.\n\n- Positions and permission sets: `GET /packages/:id/export`, collections `positions` and `permissions` (spelled through `canonicalMetaUrlType`).\n- Holders follow the single-item deactivation confirm's rules (`catalog-holders.ts`), over every item at once so a person counts once:\n  - a position of the package: its active `sys_user_position` rows;\n  - a permission set of the package: its active direct grants that the resolver reads as this package's set (`holderPackageOf` + `storedGrantHolders` over the served `permission` registry's holders of the name), and the active holders of every position, of any package, whose definition lists it and reaches this package's set (`positionsDistributing` over the served `position` registry);\n  - a set the `everyone` anchor lists: \"every signed-in member loses that access\", not a count;\n  - a read longer than one page: \"at least N people\";\n  - a refused read: \"could not count\", never `0`.\n\n## Deviation from the claim\n\nThe claim first named `packages/runtime/src/domains/packages.ts` and `Clause-②: yes`. The diff does not touch the server: the export door, the data lists and the served registries already answer everything the dialog needs. So `Clause-②: no`, no contract surface. Claim amended (7593932384) to add `packageDisableAccess.ts` and drop `packages.ts`.\n\n## Tests\n\n- `packageDisableAccess-40301.test.tsx`, through the real `PackageDetailSheet` plus the readers on their own: list and once-per-person count (4 people across own position, direct grant, unbound single-holder grant, and another package's position listing the set); a grant bound to the other holder of a two-holder name, an unbound grant on that name, and an expired assignment not counted; refused read says unknown; `everyone` says every member; truncated read is a lower bound; no access block for a package holding none; failed export says so; Confirm still sends the one `PATCH …/disable`.\n- Ran: `pnpm --dir ui exec vitest run` on the new file and the PackagesPage disable/confirm files (green), app-shell `tsc --noEmit` both tsconfigs clean. Earlier head: metadata-admin PackagesPage* + i18n, 130 files green.\n\n## Screenshots\n\nTaken on the CRM example (`examples/app-crm`, backend `--fresh` from this branch, Console dev server from this branch), Chromium, zh-CN, light theme, desktop at deviceScaleFactor 2 and phone as iPhone 13. Setup: a self-built package 「公司权限」 (`com.company.access`) holding position `sales_rep` (lists `xiaoshou_quanxian`) and permission set `xiaoshou_quanxian`; 张伟 and 李娜 hold the position, 王芳 a direct grant. Files in the project folder `card-40301/screenshots/`.\n\n- `a-holds-access-1280-light.png` · 1280 · light · package holds access: headline「下列岗位（1 个）和权限集（1 个）将停止生效…3 人将失去这些访问权限」, list of both. Measured 3, matching the three holders.\n- `a-holds-access-390-light.png` · 390 · light · the same on phone: text wraps inside the alert, list rows keep label + type.\n- `b-holds-none-1280-light.png` / `b-holds-none-390-light.png` · package holding nothing (「内部公告」): dialog exactly as before.\n- `z-neighbour-installed-apps-1280-light.png` / `-390-` · neighbouring page: the Installed apps list.\n\nQuality lines judged: ① content in the dialog's bordered alert and list block, pass; ② the access block sits between the consequence text and the Confirm it qualifies, pass; ③ the list is a bordered row block, as the Delete dialog's list, pass; ④ the item kind (岗位 / 权限集) is muted meta text, pass; ⑤ no empty desktop area in the dialog, pass; ⑥ matches the Delete dialog's contents block and the destructive-alert style, pass. Found while shooting and fixed here: the zh string said 职位 while Setup's navigation and the row tag say 岗位.\n\n## Acceptance notes\n\n- Premise re-measured on this branch: the export door answers the self-built package's position and permission set, and the dialog listed them with the right count.\n- The anchor positions are never declared by an app package; only `everyone` listing a set is said, as in the deactivation confirm.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Cb4uKquucywWmh1SJG\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Cb4uKquucywWmh1SJG -->\n"
+}

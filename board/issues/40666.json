@@ -1,0 +1,36 @@
+{
+  "number": 40666,
+  "kind": "pull_request",
+  "title": "docs(ai): list ai-tool-binding-input-unknown in the tool binding rules table",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T14:44:03Z",
+  "updated_at": "2026-12-10T16:22:03Z",
+  "closed_at": "2026-12-10T16:22:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-10T16:22:01Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40666",
+  "body": "Fixes #40653\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在 AI 工具文档的「绑定规则」表里，作者现在能查到新报错 ai-tool-binding-input-unknown 的含义与修法；运行时行为不变。\n- 为什么做：此前一次改动让本地校验和发布都会拒绝这类写错的输入名，但文档表里没有这一行，作者查不到。\n- 出错会怎样：只影响文档页面一行文字，写错了只会误导读者，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n`content/docs/ai/tools.mdx`, \"The binding rules\" table: one new row for `ai-tool-binding-input-unknown` (severity error), stating when it fires on an action target (declared params, the dispatcher built-ins `recordId` / `objectName` / `_selectedIds`, a forwarded `api` action's `outputs.KEY` fold, the pass-through of a param-less non-update action where only a built-in near-miss is refused) and on a flow target (only `isInput: true` variables; a flow with no input takes no key), the near-miss hint, and the fix. The sentence under the table is reworded so it stays true for this row: a flow key is not refused at run time, it is dropped, and an action key is refused on every call that carries it.\n\nDocs only, no published package ships `content/docs/**`: `skip-changeset`.\n\nRead first: the new row at `content/docs/ai/tools.mdx:251` (risk: a claim the rule does not make), then the reworded paragraph at `:254`.\n\nTwo-minute check: `grep -n 'ai-tool-binding-input-unknown' content/docs/ai/tools.mdx` prints line 251; compare it with `packages/lint/src/rule-explanations/ai-tool-records.ts:82-99`.\n\n## Tests\nDocs-only diff; no package code changed, so no package test or typecheck is owed.\n\n## Acceptance notes\n- The row states the rule as on `main` at b9e92a96; a later change to the rule's accept set for object-less actions updates this row in its own PR.\n\n## Verification\nEvery sentence of the row, against code at this head:\n- action key = a declared param's `name`, else its `field`, or a built-in: `packages/lint/src/validate-ai-tool-records.ts:446-453`; the built-ins are `packages/spec/src/ui/action-params.zod.ts:87` (`recordId`, `objectName`, `_selectedIds`), so `recordId` stays accepted as the record key.\n- forwarded `api` action takes `outputs.KEY`: `validate-ai-tool-records.ts:480-485`, runtime `packages/runtime/src/action-execution.ts` (`enforceActionParams` docblock, the `outputs` family note above `:3968`).\n- door refuses every call carrying another key: `packages/runtime/src/action-execution.ts:3968-3995`.\n- param-less, non-`update` action keeps the pass-through, only a one-underscore near-miss refused: `validate-ai-tool-records.ts:451`, `:509`; runtime `action-execution.ts:3976-3982`, near-miss reader `:211-218`.\n- flow key must be an `isInput: true` variable, a flow with none takes no key: `validate-ai-tool-records.ts:466-471`; engine binds only `isInput` variables: `packages/services/service-automation/src/dag-traversal.ts:1342`.\n- severity error: `validate-ai-tool-records.ts:535`.\n- \"Did you mean\" for a declared name or built-in: `:527`, `:532`; the pass-through message names the built-in instead: `:520`.\n- fix wording: hints at `:522`, `:528`, `:533` and the explanation `rule-explanations/ai-tool-records.ts:94-96`.\n\nPremise re-check before editing (card's re-check): `grep -n 'ai-tool-binding-input-unknown' content/docs/ai/tools.mdx` on b9e92a96 printed nothing, exit 1.\n\n<details><summary>Local gates (dispatch-gates --commands, 45 families) at b781ac550</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran` on the recorded list: \"45 derived famil(ies) accounted for — 45 run, 0 NOT-MEASURED (a DERIVED zero — all 45 recorded an exit code and none of them is 3)\". All 45 exit 0, including `pnpm --filter @objectstack/spec run check:docs`, `pnpm check:doc-anchors`, `pnpm check:doc-authoring`, `pnpm check:docs-spec-enumerations`, `pnpm check:nul-bytes`, after building spec, the lint closure, formula and client-react. CI runs the full farm.\n</details>\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CauToQKCDUoY3jt8ao\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 40682,
+  "kind": "pull_request",
+  "title": "fix(ui): the alias app root lands in one redirect, on the app's address",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T17:29:02Z",
+  "updated_at": "2026-12-10T18:40:03Z",
+  "closed_at": "2026-12-10T18:40:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-10T18:40:00Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40682",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgJTSkr5EkbTEW62ApQywSec)_\n\nFixes #40661\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:通过旧名字地址(例如收藏的 `/apps/setup`)打开 Setup 等应用时,页面一步直接落到应用首页;以前落地过程中半秒内点「搜索」可能打不开命令面板,或把页面跳回应用根,现在不会了。落定后的页面不变。\n- 为什么做:夜间端到端测试里 Setup 命令面板偶发打不开,实测是控制台在旧名字地址上连发两次跳转造成的,不是测试本身的问题。\n- 出错会怎样:最坏是用旧名字地址打开某个应用时多跳一次或停在应用根页,不影响数据,可直接撤回本改动。\n- 要你做什么:无。\n\n## What changes\n\nOpening an app by its NAME alias at the app root (`/apps/setup`) used to start two `replace` redirects: the canonical-address effect moved `/apps/setup` to `/apps/com.objectstack.setup`, and `AppRootLanding` redirected to its landing, which is relative to the URL. In the browser the committed router location lags the URL for a few hundred ms after a `replace` (BrowserRouter commits location updates as transitions), so:\n\n- before this PR: the landing was built from the alias root the browser had already left (`/apps/setup/sys_user/view/all_users`) and needed a canonical move of its own; a palette open in that window resolved against the stale alias root and was dropped by the later canonical move replaying its render's empty search (measured 5 of 70 misses), and a palette opened on the alias landing moved the page back to the app root (63 of 63);\n- after: at the alias app root the move and the landing are ONE redirect. `AppContent` hands `AppRootLanding` the app's address (`canonicalRoot`) and its canonical-address effect stands down at the app root; `AppRootLanding` redirects straight to the landing on the package id. A root that opens no landing (no-access / menu-only empty states, the phone app home) still moves onto the package id's root, search, hash and state kept; a root whose reads are still deciding holds its skeleton and redirects once it lands. Every other alias path keeps the existing canonical-address effect (objectstack-ai/objectstack#26183).\n\nAn intermediate version (hold the landing until the canonical move commits, commit d6707b39) still left two redirects in a row and measured 2 of 80 misses: the landing's render could commit after a palette open and replay its empty search. That is why the final shape is one redirect, not two in order.\n\nThe live spec `ui/e2e/live/helpers/setup-nav-39060.ts` is unchanged and stays the regression guard.\n\nFiles to read first:\n1. `ui/packages/app-shell/src/console/AppContent.tsx`, `AppRootLanding`: the `onAddress` wrapper and the landing branch building on `canonicalRoot` (risk: a branch that neither redirects nor moves would leave an alias root on the alias).\n2. `ui/packages/app-shell/src/console/AppContent.tsx`, the canonical-address effect near the `canonicalRoot` const (risk: it must still move every non-root alias path).\n3. `ui/packages/app-shell/src/console/__tests__/AppContent.aliasRootOneMove-40661.test.tsx`: the held-router harness.\n\n## Tests\n\nHead at the time of the runs below: `691863f5`.\n\n- New pin `AppContent.aliasRootOneMove-40661.test.tsx` (3 cases): a real `AppContent` mount on a history whose router is HELD behind the URL (as the browser holds it), recording every `push`/`replace` the router is asked for. Alias root: exactly one navigation, `/apps/com.example.showcase/showcase_task?palette=1`. Controls: the package-id root lands in one redirect; the alias root of an app with no landing still moves onto the package id's root with the search kept.\n- Ablation: `AppContent.tsx` restored to the base `9bb2c457` with the new test in place: the alias-root case RED, asked `[\"/apps/com.example.showcase?palette=1\", \"/apps/showcase_app/showcase_task?palette=1\"]` (the exact browser sequence: the move, then a landing on the alias); both controls green. Fix restored: 3 of 3 green.\n- Every test file that mounts `AppContent` (62 files, 596 tests, incl. `AppContent.nameAliasRedirect-26183`): all passed.\n- `pnpm --filter @object-ui/app-shell type-check` (src + `tsconfig.test.json`): exit 0, 0 errors.\n- Live, workspace backend from `start-backend.sh --fresh` + `VITE_BASE_PATH=/` Console build of this branch under `vite preview`, chromium, desktop, auditor; scratch probe (not committed) clicking Search right after the Setup menu draws, entered via `/apps/setup`:\n  - before (reported on the card, base `480c262e`): 5 of 70 missing;\n  - intermediate hold-only version: 2 of 80 missing;\n  - this head: 0 of 80, then 0 of 70 with the palette still open 1.5 s later; every click landed on `/apps/com.objectstack.setup/sys_user/view/all_users` and settled there with `?palette=1` (one click that landed on `/apps/setup` itself also settled on the canonical landing with the palette open).\n- Live `setup-nav-39060.spec.ts` (desktop, fresh backend): 9 passed. `setup-nav-39060-phone.spec.ts` + `phone-nav-drawer-back-29131.spec.ts`: 18 passed.\n\n## Acceptance notes\n\n- The lag itself (BrowserRouter committing location as a transition while the URL has already moved) still exists for any two redirects in a row elsewhere; this PR removes the two-in-a-row at the alias app root only, which is the path the nightly case and a person opening an old bookmark take.\n- No visible layout change: the alias root draws the same landing skeleton it drew before, so no screenshots are owed.\n\n## Verification\n\nOpen `/apps/setup` signed in as any Setup user and press the header Search button as soon as the menu draws: the palette opens and the URL settles on `/apps/com.objectstack.setup/sys_user/view/all_users?palette=1`, never passing through `/apps/setup/sys_user/...`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYBXrKoBQMyqGaQLdy\n"
+}
