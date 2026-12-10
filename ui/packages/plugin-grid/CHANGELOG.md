@@ -1,871 +1,6 @@
 # @object-ui/plugin-grid
 
-## 19.0.0-next.7
-
-### Patch Changes
-
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [951cd61]
-- Updated dependencies [c69722e]
-- Updated dependencies [51a31e0]
-- Updated dependencies [aca32d2]
-- Updated dependencies [b9292dd]
-- Updated dependencies [d78a817]
-- Updated dependencies [d582996]
-- Updated dependencies [b92c9b8]
-- Updated dependencies [73bb48c]
-- Updated dependencies [2475dac]
-- Updated dependencies [1224c54]
-- Updated dependencies [2affdcd]
-- Updated dependencies [0632f7e]
-- Updated dependencies [7017e4e]
-- Updated dependencies [38dc0b5]
-- Updated dependencies [1265a30]
-- Updated dependencies [860fa47]
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [33a4274]
-- Updated dependencies [48f8bd4]
-- Updated dependencies [c39a23b]
-- Updated dependencies [04a5aaf]
-- Updated dependencies [c0f7d0e]
-- Updated dependencies [5c80f89]
-- Updated dependencies [00347b5]
-- Updated dependencies [b4077a5]
-- Updated dependencies [2c9ddde]
-- Updated dependencies [b5b76c3]
-- Updated dependencies [6642e7a]
-- Updated dependencies [58c5982]
-- Updated dependencies [92fef93]
-- Updated dependencies [7692477]
-- Updated dependencies [1fa1195]
-- Updated dependencies [809c0d5]
-- Updated dependencies [0ef4264]
-- Updated dependencies [727ac98]
-- Updated dependencies [5e48ee7]
-- Updated dependencies [bc3a0ac]
-- Updated dependencies [01e2725]
-- Updated dependencies [98a4b0c]
-  - @objectstack/spec@19.0.0-next.7
-  - @object-ui/i18n@19.0.0-next.7
-  - @object-ui/fields@19.0.0-next.7
-  - @object-ui/plugin-detail@19.0.0-next.7
-  - @object-ui/core@19.0.0-next.7
-  - @object-ui/components@19.0.0-next.7
-  - @object-ui/react@19.0.0-next.7
-  - @object-ui/mobile@19.0.0-next.7
-  - @object-ui/permissions@19.0.0-next.7
-  - @object-ui/types@19.0.0-next.7
-
-## 19.0.0-next.6
-
-### Patch Changes
-
-- 6eb313c: fix(fields): a number, currency or percent editor stays where its value was, a toggle reads as a switch, a tag reads as it is stored, a date/time writes its day as a date does, and a time reads as a clock — on the record page and in the list grid
-  
-  Clause-②: yes
-  Metadata-protocol: none
-  
-  Who sees it: anyone who edits a `number`, `currency` or `percent` field in place, or reads a `toggle`, `tags`, `datetime` or `time` field, on a record page or in a list.
-  
-  - **Number, currency, percent — before:** on the record page the value read on the left (`420`, `US$1,299.95`, `75%`) and its in-place editor typed it on the right, so the value jumped across the row when the editor opened. **Now:** the editor keeps the side of the value it replaces: the left on the record page, the right in a list column that lines its figures up on the right (a figure column authored `align: 'left'` edits on the left). `@object-ui/fields` declares the side as a new optional widget prop, `inCellAlign: 'start' | 'end'` on `FieldWidgetComponentProps`, which `FieldEditWidget` forwards; a host that passes nothing gets `start`.
-  
-  - **Toggle — before:** a `toggle` field read as the same disabled checkbox a `boolean` field reads as, while its form control is a switch. **Now:** it reads as a disabled switch, the control its form draws. A `boolean` keeps the checkbox, an explicit boolean `widget` decides both faces the same way, and a read-only record row still shows the Yes / No word for either type.
-  - **Tags — before:** a tag with no declared option was humanized on its read face (`alpha` read `Alpha`, `in_progress` read `In Progress`) while its editor listed the stored text. **Now:** it reads as stored, the text its editor lists. A tag that names a declared option still reads as that option's label; `select` / `multiselect` codes keep their humanized words.
-  - **Date/time — before:** the compact date/time face wrote its day numerically (`2026/6/17 下午10:30`, `6/17/2026 10:30 pm`) while a date field beside it read `2026年6月17日` / `Jun 17, 2026`. **Now:** the date/time face writes its day the way the date face does, always with the year: `2026年6月17日 下午10:30`, `Jun 17, 2026 10:30 pm`. Every caller of the compact face moves with it (list cells, group headings and aggregates, the line-items sub-grid, the approval timeline, `formatDateTime(value, { style: 'compact' })` and `formatDateTimeCompactParts`). The time half and the audit log's timestamp face are unchanged.
-  - **Time — before:** a `time` field read as its stored text (`14:30:00`). **Now:** it reads as a clock in the display locale, by the date/time face's time-half rule (`下午2:30`, `2:30 pm`), with seconds only when the stored value has some (`2:30:15 pm`). `@object-ui/core` exports the rule as `formatTimeOfDay(value, options?)`; a value that is not a stored time of day keeps its text.
-- cfcbd0b: feat(plugin-grid): a related list's enlarged table has no Actions column, and an overflowing list shows its row actions at the row's right edge instead of beside the name column
-  
-  Clause-②: yes
-  Metadata-protocol: none
-  
-  A related list's enlarged table (on the record page's related tab, in its right rail and in the drawer) no longer draws an "Actions" column; the related list's plain data-table and compact faces keep their row actions as before. In the enlarged table, a row's actions show in a small cluster at the row's right edge while the pointer is over the row, while the row holds the keyboard focus and while its "⋮" menu is open. On a touch device with no hover, the "⋮" is always shown. Before, in the record page's narrow right rail, the related list's table almost always overflowed, and the Actions column was drawn second, between the name and the next data column, taking a column's width where there was least to spare.
-  
-  A list grid whose table overflows its box now uses the same row-edge cluster. It no longer moves the Actions column into the frozen zone right after the name column (the placement objectstack#35446 chose). Nothing covers a data column at rest, which is what #35446 asked for. A list whose table fits keeps the right-edge Actions column with its inline buttons, and returns to it when it is widened again.
-  
-  - The cluster holds the row's "⋮" menu and, when the row has a primary action with an icon, that action as an icon button named by its label (shown in a tooltip). A primary action without an icon is the first item in the menu. Every action a row offered before is still reachable.
-  - The Actions header has no visible text and no width. Its "Actions" label is kept for screen readers.
-  - An author's own right-pinned columns are unchanged. The cluster sits over the last visible column's right edge only while it is shown.
-  - `ObjectGrid` takes a new optional host prop, `rowActionsPlacement: 'column' | 'overlay'` (default `'column'`). It is passed by the host component, never authored in metadata. `RelatedList` passes `'overlay'` for its enlarged face.
-- dcf643a: fix(plugin-grid, plugin-detail): a phone card's subtitle wraps so no number is cut, and a related tab's card is not titled by the record it hangs under
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: anyone reading a list of records as cards on a phone (below 768 px) — every list page and every enlarged related tab, since they share one card renderer.
-  
-  - **Every phone card's subtitle (`@object-ui/plugin-grid`).** Before, the parts under the title (for example deal · quantity · total) shared one line that ended in an ellipsis. A number could be cut to `Quanti…` with its value hidden, and a cut value had no tooltip. Now the parts wrap onto further lines. A number, currency or percent part, its label included, is never cut. Only a text or lookup part that alone is wider than the card is truncated, and it carries its full text as a tooltip (`title`) and as `aria-label`. The table at desktop widths is unchanged.
-  - **A related tab's card title (`@object-ui/plugin-detail`, `@object-ui/plugin-grid`).** Before, a child whose name field repeats the parent titled every card with the parent's name: HotCRM's opportunity line items, whose name field mirrors the product, showed the product name on every card of a product's page. Now the child's declared name field still titles the card unless it repeats the parent: it is the key back to the parent, a formula that reads that key, or every loaded row carries the parent's title in it. Then the card is titled by the list's first column that is not the key back to the parent (the deal, in HotCRM's case), and the subtitle no longer repeats that column. The grid takes this as a new host prop, `cardTitleField`, which is not authored metadata. No metadata changes, and no app needs to change anything.
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [ee43199]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [e15e96e]
-- Updated dependencies [4b7826d]
-- Updated dependencies [789893a]
-- Updated dependencies [fcfe54b]
-- Updated dependencies [5796b9b]
-- Updated dependencies [9979315]
-- Updated dependencies [6e9dd28]
-- Updated dependencies [538565c]
-- Updated dependencies [7642f26]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [cadf919]
-- Updated dependencies [715cb7f]
-- Updated dependencies [8e8b136]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [c5e4900]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [b37e2a0]
-- Updated dependencies [b4fe7d7]
-- Updated dependencies [b8b7727]
-- Updated dependencies [9d033b7]
-- Updated dependencies [43b0afa]
-- Updated dependencies [3d1482a]
-- Updated dependencies [04c6bb7]
-- Updated dependencies [7e7f128]
-- Updated dependencies [c8bd98f]
-- Updated dependencies [ac67006]
-- Updated dependencies [b1df2c9]
-- Updated dependencies [4bdc776]
-- Updated dependencies [a817739]
-- Updated dependencies [478d982]
-- Updated dependencies [111b057]
-- Updated dependencies [28ed967]
-- Updated dependencies [d89b4a4]
-- Updated dependencies [b0478d0]
-- Updated dependencies [adfb29e]
-- Updated dependencies [51ec127]
-- Updated dependencies [10023a6]
-- Updated dependencies [e913b3b]
-- Updated dependencies [14fce1d]
-- Updated dependencies [b9183ea]
-- Updated dependencies [08f57e2]
-- Updated dependencies [3591ecf]
-- Updated dependencies [5b66451]
-- Updated dependencies [6eb313c]
-- Updated dependencies [04bd17a]
-- Updated dependencies [c385d91]
-- Updated dependencies [e4ac351]
-- Updated dependencies [4e8b349]
-- Updated dependencies [e5d395d]
-- Updated dependencies [39f28e8]
-- Updated dependencies [a7886d3]
-- Updated dependencies [7b7b4c0]
-- Updated dependencies [cfcbd0b]
-- Updated dependencies [81c37c2]
-- Updated dependencies [9804d81]
-- Updated dependencies [af545ea]
-- Updated dependencies [d4e6020]
-- Updated dependencies [296c0e9]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [3dbe4fe]
-- Updated dependencies [a660413]
-- Updated dependencies [57bffa6]
-- Updated dependencies [cf323ff]
-- Updated dependencies [dcf643a]
-- Updated dependencies [59afb6c]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [3fd287b]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [0defe10]
-- Updated dependencies [425b0ab]
-- Updated dependencies [d5be690]
-  - @objectstack/spec@19.0.0-next.6
-  - @object-ui/i18n@19.0.0-next.6
-  - @object-ui/fields@19.0.0-next.6
-  - @object-ui/components@19.0.0-next.6
-  - @object-ui/types@19.0.0-next.6
-  - @object-ui/plugin-detail@19.0.0-next.6
-  - @object-ui/core@19.0.0-next.6
-  - @object-ui/react@19.0.0-next.6
-  - @object-ui/mobile@19.0.0-next.6
-  - @object-ui/permissions@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Minor Changes
-
-- d07ece7: feat(plugin-list, plugin-audit): a scroll-loading list view that hides its record count no longer asks for the total, and the audit log opens without counting the ledger
-  
-  Clause-②: yes (widening) — one new optional host prop, `onTotalDeclined?: () => void`, on `@object-ui/plugin-list`'s `ListView` (`ListViewProps`); `onTotalChange` keeps its `(total: number) => void` signature; nothing removed or narrowed
-  Metadata-protocol: semantic
-  
-  `showRecordCount: false` now also stops the count where nothing on screen reads it. An ungrouped grid view with no declared `pagination` loads as it scrolls; when that view also declares `showRecordCount: false`, the list view sends the declined total (`count=false`). The server then skips the `count(*)` it otherwise runs over the whole filtered table beside every window, and the list pages on "the last window came back full". On a large table the list opens at the speed of one window of rows.
-  
-  - A view that hides its count but keeps a numbered pager (declares `pagination`) still asks for the total, which its pager needs.
-  - A grouped grid, and a list shown in a page region's compact or capped posture, still ask for it.
-  - On the declined path no surface prints the rows loaded so far as a record count:
-    - the grid footer's summary row prints no 「Count N」, asks the server for no whole-set figure (that query would scan the set the list declined to count), and labels each declared figure (sum, average, …) as over the rows on screen, `Sum (this page)`; once the last window is in, the loaded rows are the set and the footer reads as before;
-    - `ListView` never calls `onTotalChange` on the declined path; it calls the new optional `onTotalDeclined()` once per settled load instead, so a host drops a count an earlier view gave it (a page tab's badge gets no number);
-    - the record drawer and the record page a declined list opens step ↑ ↓ through the loaded rows with no 「N / M」 counter (the page's `from` state carries `totalUnknown: true` in place of a total).
-  
-  `sys_audit_log`: every declared list view (`recent`, `writes_only`, `auth_events`, `record_views`, `config_changes`, `all_events`) declares `showRecordCount: false` and no longer declares `pagination`. Setup → Audit log loads as it scrolls, with no "N records" figure and no page numbers; `all_events` loads in windows of the default page size instead of 100. Opening the audit log no longer reads every ledger row for a total (measured at 1.7 s cold on 200k rows on SQLite, with every other request stalled meanwhile; the window itself is a few milliseconds).
-  
-  The standalone audit page (`/system/audit-log`) pages on the row past its window and never read the total; it now declines it too.
-  
-  To get the old behaviour on your own view, keep `showRecordCount` unset (or `true`), or declare `pagination`.
-- 9cd8e52: feat(plugin-grid): an object table that declares no `exportOptions` offers export
-  
-  Clause-②: no
-  Metadata-protocol: semantic
-  
-  An `object-grid` used to draw its Export menu only when it declared `exportOptions`. A grid over an object now reads an absent `exportOptions` the way a list view does: as the empty block, offering the default formats, `csv` and `json`. `xlsx` is offered where the grid lists it in `formats` and the server stream delivers it, as before. A declared block behaves as before, and a grid that names no object still offers export only when it declares the block.
-  
-  Who may export is unchanged. The permission set's `allowExport` grant reaches the grid through the object's effective `export` operation: a user whose permission sets do not grant it sees no Export entry, and the server refuses the export request. To keep a table without export, declare `exportOptions: { formats: [] }` on it; to take export off every surface of an object, set the object's `userActions.exportCsv: false`.
-  
-  The platform's own screens that compose a grid declare `exportOptions: { formats: [] }` on the grid they build, so none gains an Export entry: the list page's grid (whose list toolbar keeps the one export door), the enlarged related list tab, the Studio metadata lists, the object manager, the field designer and the console's row-action dev page.
-
-### Patch Changes
-
-- 758cd97: fix(plugin-grid): list pages lift record_row actions without a selection column
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  On an object's list page the rows draw no actions of their own: one selected row brings up its actions in the selection bar. A list with no selection had no way to select a row, so its declared row actions (`locations: ['record_row']`) could be reached only through the row's right-click menu. Setup lists such as sessions, invitations and API keys were affected: their rows had no checkbox and no selection bar, so Revoke session, Copy invitation link and Revoke API key were hidden.
-  
-  - A list page grid whose view declares no `selection` (and no legacy `selectable`), and whose bulk actions open no selection, now lets you select one row at a time when a row on screen offers a declared row action. Selecting a row brings up its actions in the selection bar.
-  - A list page grid whose view switches selection off (`selection: { type: 'none' }`, or legacy `selectable: false`) draws the row's own actions menu at the end of each row instead, because no selection can show them there.
-  - Nothing changes on a list whose rows offer only the built-in Edit or Delete, or nothing at all. The same goes for a view that declares its own selection, and for a grid outside a list page (a related list, a page block, the record drawer).
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [37a2151]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [05e97de]
-- Updated dependencies [531d132]
-- Updated dependencies [91954d3]
-- Updated dependencies [31a291a]
-- Updated dependencies [dee265e]
-- Updated dependencies [6aa7b9f]
-- Updated dependencies [bc67b32]
-- Updated dependencies [d7ac4ab]
-- Updated dependencies [4868231]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [801dda1]
-- Updated dependencies [9e6a192]
-- Updated dependencies [bbc6411]
-- Updated dependencies [c335a23]
-- Updated dependencies [64188fb]
-- Updated dependencies [3787cb6]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [91d5e9b]
-- Updated dependencies [09a1d7b]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [4494911]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [6477f39]
-- Updated dependencies [0b9a11b]
-- Updated dependencies [e57fb78]
-- Updated dependencies [44cf0fc]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [9cd8e52]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [f61773f]
-- Updated dependencies [d11b7fd]
-- Updated dependencies [1177710]
-- Updated dependencies [8d081ed]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [c0724ea]
-- Updated dependencies [14de0ff]
-- Updated dependencies [347998b]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [fb26c1c]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [22d5eee]
-- Updated dependencies [5baf187]
-- Updated dependencies [04eba3d]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/spec@19.0.0-next.5
-  - @object-ui/types@19.0.0-next.5
-  - @object-ui/components@19.0.0-next.5
-  - @object-ui/i18n@19.0.0-next.5
-  - @object-ui/core@19.0.0-next.5
-  - @object-ui/plugin-detail@19.0.0-next.5
-  - @object-ui/permissions@19.0.0-next.5
-  - @object-ui/fields@19.0.0-next.5
-  - @object-ui/mobile@19.0.0-next.5
-  - @object-ui/react@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- a4902cc: fix(plugin-grid): in design mode, a grid's row menus preview the staged record action order, as the record header does
-  
-  Clause-②: yes (widening) — new exports only: `StagedActionLayoutProvider`, `useStagedActionLayout` and the types `StagedActionLayout`, `StagedActionLayouts`, `StagedActionLayoutProviderProps` on `@object-ui/plugin-grid`, and the same five on its new side-effect-free subpath `@object-ui/plugin-grid/core` (a new `./core` entry in the `exports` map); nothing removed or renamed
-  Metadata-protocol: none
-  
-  An administrator who rearranges an object's record actions in the Console's design mode saw the staged order in the record header at once, while the grid's row "⋮" menu and its right-click menu kept the saved order until the change was saved. Both row menus now list in the staged order while the change is staged, and go back to the saved order when it is cancelled.
-  
-  `@object-ui/plugin-grid` (and its side-effect-free `@object-ui/plugin-grid/core` subpath, which registers nothing and reaches no grid renderer) exports `StagedActionLayoutProvider`, a context a host fills with the arrangements it has staged, by object name, and `useStagedActionLayout(objectName)`, which reads one. The grid reads the staged arrangement ahead of the object's served `actionLayout.record`. A staged value replaces the served one whole, as the record header reads it. With no provider, or nothing staged for the object, the grid lists by the served arrangement exactly as before. The Console mounts the provider once around its pages, fed by the design mode's staged changes, so every grid under it (list pages, related lists, split panes) previews the same order. The Console imports it from the `/core` subpath, so the grid itself stays out of the first load. The package's ESM build now emits `dist/index.js` and `dist/core.js` from one pass with one file per source module, so both entries share the one context; the UMD build is unchanged.
-- 5064289: fix(console): a closed row in a grid reads as closed, not as in approval, and a save that closes a master writes its lines first
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The grid and the line grid now ask the data layer's one lock read (`POST /api/v1/data/{object}/locks`, on the first cell or row selection) for the edit and delete affordances of a row, and word the reason from its `lockReason`. They no longer ask the approvals lock read for this.
-  
-  - A closed row (`lockReason: 'closed_state'`, its own state or its master's) opens no cell editor, and the cell says "This record is closed, so it can't be changed." Its row menu offers neither Edit nor Delete, for either `lockSource`. A row that is closed and also held by an approval reads as closed.
-  - A row held by an approval behaves as before: its own approval keeps Delete, and a line of a held master does not.
-  - The answer is read above the caller's field permissions, so a reader who may not see the state field still gets the closed wording.
-  - A master-detail edit save that sets a closing state on the header (a value its object lists in `closedStates`) writes every line first and the header last, in one batch, so the save is not refused against the record it is closing. A save that does not close keeps the header first.
-  - New string `grid.readOnlyReason.closedLocked` in every console locale.
-  
-  The grid's lock read is gated on the `data` route in discovery, not on the approvals service, and makes the same number of requests as before. The record page is unchanged here.
-- d38006b: fix(plugin-grid): a list on a deployment with no approvals service sends no batch lock read, so the browser logs no 501 error
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The list's approval lock read (`POST /api/v1/approvals/records/:object/locks`, sent on the first cell or row selection) is no longer sent once discovery has answered without `routes.approvals`. Discovery leaves that key out exactly when the server runs no approvals service. The read used to go out and come back 501. The hook latched that answer, but the browser had already logged the failed request as a red console error on every page load. Until discovery answers, the read goes out as before, and the latched 501 stays as the fallback. `@object-ui/react` exports `isRouteWithheld(discovery, key)`, the shared check: it is true only when a discovery document with a `routes` map has answered without the key.
-- 878aebd: fix(plugin-grid, plugin-detail): on a phone, a related tab's cards follow the relationship's columns and leave out the reference back to the page's record
-  
-  Clause-②: yes (widening) — new optional member only: `ObjectGridComponentProps.cardFields` on `@object-ui/plugin-grid`; nothing removed or renamed
-  Metadata-protocol: none
-  
-  On a phone, a record page's related tab draws each row as a card. Since 19.0.0-next.3 the card body read the child object's `highlightFields`, so the relationship's own `relatedListColumns` were ignored. The card also drew the lookup back to the record the page is showing: the same value on every card, and one the list never expands, so it showed as a raw id or an unresolved reference. A product's opportunity lines, for example, showed the product on every card and never the deal.
-  
-  The card body now reads the relationship's `relatedListColumns` when they are declared, and the child's `highlightFields` otherwise. This is the same order the tab's table follows. The reference back to the page's record is left out. A lookup on the card is one the list expands, so it shows the record's name. Other lists keep the `highlightFields` card, and the desktop table is unchanged. No metadata change is needed.
-- Updated dependencies [c7478b3]
-- Updated dependencies [a8fddca]
-- Updated dependencies [be2df75]
-- Updated dependencies [0f2778c]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [5064289]
-- Updated dependencies [67d87f3]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [44d0f88]
-- Updated dependencies [d38006b]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [878aebd]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [d79520c]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [77d1564]
-- Updated dependencies [444dce6]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [1f92981]
-- Updated dependencies [dc4a2cd]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [53ca731]
-- Updated dependencies [3818f27]
-- Updated dependencies [06d5dff]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b98173c]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [599a005]
-- Updated dependencies [6a3e3ac]
-- Updated dependencies [1a66d75]
-- Updated dependencies [4b1be66]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [9743edf]
-- Updated dependencies [8c023b2]
-- Updated dependencies [cf90b4b]
-- Updated dependencies [1b8349f]
-- Updated dependencies [291563f]
-- Updated dependencies [6b2e596]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-  - @objectstack/spec@19.0.0-next.4
-  - @object-ui/i18n@19.0.0-next.4
-  - @object-ui/components@19.0.0-next.4
-  - @object-ui/core@19.0.0-next.4
-  - @object-ui/types@19.0.0-next.4
-  - @object-ui/react@19.0.0-next.4
-  - @object-ui/plugin-detail@19.0.0-next.4
-  - @object-ui/permissions@19.0.0-next.4
-  - @object-ui/fields@19.0.0-next.4
-  - @object-ui/mobile@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Minor Changes
-
-- acf3b33: feat(spec)!: actions that act on many records are placed at `selection`; the object's `actionLayout.selection` orders the selection bar, and a list view's `bulkActions` is retired
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: narrowed
-  
-  <!-- adr-0087: registered view-bulk-actions-to-action-selection -->
-  
-  **BREAKING** for metadata that lists bulk actions on a list view:
-  
-  - **`view.list.bulkActions` / `object.listViews.*.bulkActions` is refused at parse** (and authoring it is a `tsc` error). FROM `list: { bulkActions: ['mark_done', 'recalc'] }` TO `locations: [..., 'selection']` on the actions `mark_done` and `recalc`; when the order the lists gave is not the default (by `order`, then declaration order), also `actionLayout: { selection: { pinned: [...], more: [...] } }` on the object. Fix: run `os migrate meta --from 18` to list the edits; `--write` applies the ones it can prove (strip the key, add `'selection'`, write the arm), and hands back as a TODO an object whose lists disagree on order or need an arm on an object the stack does not declare. A list that names `delete` (the grid's built-in bulk Delete) keeps its view's Delete: on a view with authored `bulkActionDefs`, which switch the built-in Delete off, the conversion adds a `{ name: 'delete', operation: 'delete' }` def.
-  - **Multi-select now shows the same actions on every grid view of an object**: every action placed at `selection`, in the arm's order. A view's own `bulkActionDefs` lead the bar while the object sets no `actionLayout.selection`; with the arm set only its `pinned` names are buttons, and the defs lead the bar's 「More」 (an authored def claims its name). Where the conversion writes the arm, a view's defs move from the bar's buttons to its 「More」. A view that listed none of them now draws them too. The built-in bulk Delete follows the object's delete permission, not a view's list: a grid draws it wherever the object allows a delete, on every view with no `bulkActionDefs`, and a view with authored defs draws it only through a `{ name: 'delete', operation: 'delete' }` def; `actionLayout.selection.pinned: []` moves it, and every other action, into the bar's 「More」. **This is a change** (maintainer ruling 7268555255, accept and declare): a view whose list named actions but not `delete`, with no defs, used to hide the built-in Delete and now draws it for anyone the object lets delete. Measured: `showcase_field_zoo`'s `default` and `gated_columns` views (administrators only), and in HotCRM `crm_lead` `all_leads` and `crm_contact` `all_contacts` (Sales Manager and System Administrator). `os migrate meta --from 18` names each such view in a notice.
-  - **`@object-ui/types` `ListViewSchema.bulkActions` is `never`**, and the `list-view` block's `bulkActions` input is removed. The `object-grid` block's own `bulkActions` / `batchActions` props are unchanged.
-  - **A `record:quick_actions` bar's own `location` does not take `selection`.** The bar accepts the same set as before this change (`record_page`, `record_row`, `record_related`, `record_section`, `list`); `location: 'selection'` is refused at parse with a prescription naming those single places, because the selection bar belongs to the grid. Studio's location dropdown and the published SDUI manifest offer the same set.
-  - **An action written on a page component does not take `selection` either.** `action:button` / `action:icon` `locations`, an `action:group` member's `locations` and the group's own `location` filter (`PageComponentActionLocationSchema`) accept every action location but `selection`, refused at parse with a prescription naming the places they take: such an action runs once, with no selection. The `action:group` registration in the SDUI manifest offers the same set.
-  - **`action-dispatch-contract-mismatch`** now judges an action placed at `selection` (one dispatch per selected record) against its declared `execution`; an action placed at `selection` that declares `execution: 'aggregate'` is refused, with the fix "move it from `selection` to an aggregate `bulkActionDefs` entry".
-  
-  The retirement kit: the tombstone's prescription (parse and `tsc`), the protocol-19 conversion `view-bulk-actions-to-action-selection`, the `RETIRED_KEYS_BY_MAJOR` entries `ui/ListView:bulkActions` and `ui/ObjectListView:bulkActions`, and the semantic entry `view-bulk-actions-declared-on-the-action`. A stored `view` row arrives without its object's actions, so the conversion leaves it as stored and reports a TODO; sources and package artifacts that carry the actions beside the views are rewritten.
-
-### Patch Changes
-
-- 58b513a: **Shipped in 19.0.0-next.2**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  feat(spec)!: an action's `locations` say what it acts on, not the part of the page it sits in
-  
-  **BREAKING** (19.0.0): `ACTION_LOCATIONS` is `list`, `record`, `record_page`, `record_row`, `record_related`, `record_section`. The four words that named a part of a page are retired: `list_toolbar`, `list_item`, `record_header` and `record_more`. `record` is new: the action acts on one record, so it is drawn on the record page's header and in each list row's menu. Which actions are buttons and in what order stays the object's `actionLayout`.
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: follow-up #37895
-  
-  <!-- adr-0087: registered action-locations-acted-on -->
-  
-  A replacement with a registered conversion, so `yes (narrowing)` as on main's precedents (`.changeset/pre/37086-define-metadata-form-rename.md`, `.changeset/pre/37304-knowledge-source-governed-type.md`). Narrowed: the four retired words are refused wherever a location is read. Widened in the same change: the four newly accepted values `list`, `record`, `record_page` and `record_row` at the same positions; the new `@object-ui/types` export `actionFoldedIntoMenu`; and eight new `@object-ui/i18n` Studio keys for the location labels (en, zh), which replace the eight keys of the retired words.
-  
-  FROM → TO (each action is drawn in exactly the places it was drawn before):
-  
-  - `locations: ['list_toolbar']` → `locations: ['list']`.
-  - `locations: ['list_item']` → `locations: ['record_row']`.
-  - `locations: ['record_header']` or `['record_more']` → `locations: ['record_page']`.
-  - `record_header` or `record_more` beside `list_item` → `locations: ['record']`.
-  - `locations: ['record_more']` without `record_header` (the action lived only in the record header's ⋯ menu) → `locations: ['record_page'], component: 'action:menu'`. The fold is the action's `component`, the key that already sends an action into an action bar's overflow menu.
-  - A component's single `location` (`record:quick_actions`, `action:group`, `action:bar`): `list_toolbar` → `list`, `list_item` → `record_row`, `record_header` → `record_page`.
-  
-  An old word is refused at authoring with the word to write instead. `os migrate meta --from 18 --write` rewrites sources (ADR-0087 conversion `action-locations-acted-on`, retired from the load path from day one, as every protocol-19 entry). Stored items (`applyConversionsToStoredItem`, `os migrate meta --stored`) and built artifacts replay the same conversion. It leaves a TODO, and changes nothing, where no lossless rewrite exists: a `record_more`-only action also on `list_toolbar` that does not already carry `component: 'action:menu'` (the list toolbar folds `action:menu` too); an action at `record_header` with an authored `component: 'action:menu'` (the record page header folded it into its ⋯ menu while a `record:quick_actions` bar at `record_header` drew it as a button, and `record_page` has one state for both); a component whose `location` is `record_more`; and an `action:group` at `record_header` with a `record_more`-only member. A site left as stored keeps its old word, which a protocol-19 runtime matches to no surface: that action or block is drawn nowhere until it is rewritten by hand. The protocol-19 upgrade guide carries the same step as the semantic entry `action-locations-page-parts-retired`.
-  
-  Also in this change:
-  
-  - `@object-ui/types`: `actionRendersAt` reads `record` as covering `record_page` and `record_row`. The new `actionFoldedIntoMenu(action)` answers whether an action is folded into the ⋯ (`component: 'action:menu'`). `arrangedHeaderActions` pins and unpins through `component` and no longer writes locations.
-  - `@object-ui/components`: the record `page:header` routes every folded action to its ⋯ menu, and every other `record_page` action takes the inline budget, as `record_header` actions did.
-  - `@object-ui/plugin-detail`: `record:quick_actions` defaults to `record_page` and leaves folded actions out at that location, as it left out `record_more`-only ones. The related list reads `record` as a row action.
-  - `@object-ui/core`, `@objectstack/runtime`: the record-scoped checks (`isRecordScopedAction`, `requiresRecord`) accept `record`.
-  - `@objectstack/lint`: the record-page header, related-list and action-layout rules read the new words.
-  - Studio: the action inspector, the `record:quick_actions` location dropdown and the action preview offer `record` and draw the fold as "record_page · ⋯".
-  - `@objectstack/platform-objects`, the examples and every other package: declarations and prose rewritten to the new words. The packages listed as `patch` change comments, test fixtures or authoring copy, except three that ship rewritten words: `@objectstack/plugin-approvals` and `@objectstack/service-datasource` (their declared actions' `locations`) and `@object-ui/layout` (a location literal it passes at runtime).
-  
-  Not moved: #37895 (the `skills/**` teaching of the new words; Blocked-by this change).
-- ffa9559: feat(plugin-grid, app-shell): an administrator can save the import wizard's column mapping as a shared mapping, and Manage opens the object's mapping list
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  `ImportWizard` takes two new optional props. `onSaveSharedMapping(draft)` is the host's door for saving a shared `mapping` item: when it is passed, the preview step offers "Save as shared mapping", which asks for a name and sends the columns mapped by hand (each column's header → its field), the write mode and, for update or upsert, the match fields as `upsertKey`, with `sourceFormat: 'csv'`. The other import options stay with the import that set them. A mapped column whose header is blank or shared with another column cannot be saved, because the import door finds a column by its header; the save says which headers to rename. The saved mapping joins the Saved mapping list at once. `onManageMappings()` puts "Manage" beside the Saved mapping list. Without the props nothing changes. `SavedMapping` and `SharedMappingDraft` are exported as types. New `grid.import.*` strings in every language pack.
-  
-  In the app, the list page passes both doors only to the reader who may share a view (an administrator holding `manage_metadata`), and never to the identity import. The save probes the name first and refuses one a mapping already holds; then it saves the mapping into a package of the app and publishes it at once. When no package of the app can be had the person picks or creates one, and a cancelled pick writes nothing; a system app is refused. Manage opens Studio's mapping list across every package, narrowed to the object by a new `targetObject` list param, shown as a chip whose × shows every object again.
-- c279520: feat(plugin-grid): the object's whole-record hand lock (`uiReadonlyWhen`) holds here
-  
-  Clause-②: yes (widening: one new optional authorable key, `ObjectSchema.uiReadonlyWhen`)
-  Metadata-protocol: added
-  
-  An object's `uiReadonlyWhen` is the hand lock of every field that declares none of its own: a grid cell judges its field against the object's whole-record lock, and the grid's own row load fetches that predicate's operands (`cellReadOnlyKind` takes a required `object`), through the one verdict of `@object-ui/core`. Writes outside the console are unchanged.
-- 9609c13: feat(spec)!: retire the `ask_ai` action type — the shell's 「问 AI」 entry is the one way into the assistant
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: follow-up #37857
-  
-  <!-- adr-0087: registered action-type-ask-ai-removed, ui-action-type-ask-ai-retired -->
-  
-  **BREAKING** enum value removal on `ActionType` (`@objectstack/spec/ui`), ADR-0160 D7 as its seventh amendment rules. `ask_ai` was published only on the 19 prerelease line (`19.0.0-next.0`) and in no stable release; it leaves before 19.0.0 with no compatibility shim. A button per page is a second entry to the assistant, and the shell's 「问 AI」 entry in the page header already opens on the record in view. The accepted cost: a list row has no ask-AI action of its own.
-  
-  | FROM | TO |
-  |:--|:--|
-  | `{ name: 'ask_about_case', type: 'ask_ai', locations: ['record_page'] }` | nothing: delete the action and every reference to it; the shell's 「问 AI」 entry opens on the record |
-  | `{ type: 'action:button', properties: { actionType: 'ask_ai' } }` | nothing: delete the row |
-  
-  The one-line fix: delete each `ask_ai` action and every name that points at it (a page header's `actions`, a list view's `rowActions` / `bulkActions`, a related list's `actions`, a quick-actions list, a record alert's `actionName`, an app navigation entry). `os migrate meta --from 18` lists the edits; `--write` deletes an `ask_ai` action that nothing in the stack names and every inline row and container member that spells it, and leaves a named one, with its references, for you to delete by hand.
-  
-  - **`@objectstack/spec`**: every slot that takes an action type refuses `ask_ai` with one prescription: a declared or inline action's `type`, an `action:button` / `action:icon` row's `actionType`, an `action:group` / `action:menu` member's `type`, and a dashboard header action's `actionType`. The D2 conversion `action-type-ask-ai-removed` (retired from the load path) deletes, over sources, only what nothing names and, at rest (stored rows, built artifacts), every `ask_ai` action, row and member. The D3 entry `ui-action-type-ask-ai-retired` names what is done by hand. `applyConversionsToStoredItem` now answers `undefined` when the chain leaves no item of a row, which a stored `action` row of this type is; `ConversionContext` gains `atRest`. `ActionSchema`'s ask_ai refinements and the dashboard's record-less refusal leave with the type.
-  - **`@objectstack/metadata-protocol`**, **`@objectstack/metadata`**, **`@objectstack/core`**, **`@objectstack/service-datasource`**: a stored row the seam yields no item of is registered and served as nothing. The database loader still finds it by name, so `DELETE /api/v1/meta/action/<name>` removes it, and `migrateStoredMetadata` lists it `skipped` with that instruction instead of re-saving it.
-  - **`@objectstack/runtime`**: the action-execution branches for `ask_ai` are gone.
-  - **`@object-ui/core`**: `ActionRunner.setAssistantFocusHandler`, `ActionRunner.drawsAction`, `ActionRunner.bulkRefusal`, `isAskAiAction` and the `AssistantFocus` / `AssistantFocusHandler` types are removed; `ActionEngine` no longer filters undrawn actions or refuses a bulk run of one.
-  - **`@object-ui/react`**: `<ActionProvider onAskAi>` and `useDrawsAction()` are removed.
-  - **`@object-ui/components`**, **`@object-ui/plugin-grid`**, **`@object-ui/plugin-detail`**: the renderers drop their drawn-action gates.
-  - **`@object-ui/app-shell`**: `setChatFocus` and its `follow` option are removed; the conversation's record pin is set from the composer chip only. `useAskAiHandler`, `AiSurfaceState.focusServed` and the catalog `focus` lookup behind them leave with the type. This also closes #37827, the record page that dropped the shell's ask-AI handler: there is no handler left to drop.
-  
-  Correction to two prerelease notes already published in `19.0.0-next.0` (`.changeset/pre/37142-ask-ai-action-type.md` and the `setChatFocus` line of `.changeset/pre/36999-conversation-focus.md`): the `ask_ai` action type and the `setChatFocus` setter they announce do not ship in 19.0.0. The in-composer record pin from #36999 stays.
-- 77edd2a: Clause-②: no
-  Metadata-protocol: none
-  
-  Phone list cards now put a line's total in the amount slot. The slot used to take only a column whose field type is literally `currency`, so on an order-line list the card showed the unit price (6,000.00) where the line total (10,800.00) belonged, and with no plain currency column there was no amount at all. A column now counts as money when its cell draws a number as currency: a `currency` field, a formula declaring `returnType: 'currency'`, or a summary declaring its currency (`currencyConfig`). The first such column the view shows is the amount, as before. A view that presents the field as another type, a masked column and a number-returning formula are still not promoted. Nothing changes on desktop.
-- 9957484: Clause-②: no
-  Metadata-protocol: none
-  
-  Phone list cards now follow the object's `highlightFields`. When an object declares them, a card's amount is the first of those fields that draws as money, and its subtitle is the next three, in that order, with empty values dropped and each number, currency or percent part under its field label (`Quantity 2 · Sales Price ¥6,000.00 · Discount % 10.00%`). The view's column order no longer decides the card, so an order line that declares `highlightFields: ['total_price', 'quantity', 'unit_price', 'discount']` shows its line total bottom right while its wide table keeps its columns. A highlighted field no column shows is drawn too: the grid's own fetch, the list page's fetch and the related list's fetch now ask for the object's `highlightFields` beside its name field, through the same field-level security gate.
-  
-  This changes the phone card of every object that declares `highlightFields` and shows its fields in a different order, or shows more than two of them: review an object's `highlightFields` order if its phone list now reads differently. An object without `highlightFields` keeps the column-order card. Nothing changes on desktop tables, apart from the fetch asking for the highlighted fields.
-- Updated dependencies [1332e2c]
-- Updated dependencies [bcb7e7f]
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [23cefa0]
-- Updated dependencies [6123f2b]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [5f741ed]
-- Updated dependencies [a56e1da]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [e68d23b]
-- Updated dependencies [fce6f78]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [ffa9559]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [079edad]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [c573d28]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [eb03564]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [32dc5d8]
-- Updated dependencies [9957484]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [ce51400]
-- Updated dependencies [d528ebc]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [ccdfe62]
-- Updated dependencies [eec2bc3]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [3d1de0b]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [7b90456]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [887f4de]
-- Updated dependencies [9603893]
-- Updated dependencies [216524a]
-- Updated dependencies [bc31d45]
-- Updated dependencies [d9c5f45]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [ea82c96]
-- Updated dependencies [0124851]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [3fbcce2]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [28c2fe8]
-- Updated dependencies [714124a]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [dee7531]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [62eecbc]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [e130fd4]
-- Updated dependencies [0b30bb6]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-- Updated dependencies [5fbb899]
-  - @object-ui/i18n@19.0.0-next.3
-  - @objectstack/spec@19.0.0-next.3
-  - @object-ui/types@19.0.0-next.3
-  - @object-ui/core@19.0.0-next.3
-  - @object-ui/components@19.0.0-next.3
-  - @object-ui/plugin-detail@19.0.0-next.3
-  - @object-ui/fields@19.0.0-next.3
-  - @object-ui/react@19.0.0-next.3
-  - @object-ui/mobile@19.0.0-next.3
-  - @object-ui/permissions@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [5b32625]
-- Updated dependencies [5f48cb0]
-- Updated dependencies [34f7078]
-- Updated dependencies [74cd5b6]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [8361dfc]
-- Updated dependencies [0b87f12]
-- Updated dependencies [4af32b9]
-- Updated dependencies [3df181b]
-- Updated dependencies [bb13a30]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [7e4df28]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @object-ui/i18n@19.0.0-next.2
-  - @objectstack/spec@19.0.0-next.2
-  - @object-ui/react@19.0.0-next.2
-  - @object-ui/components@19.0.0-next.2
-  - @object-ui/fields@19.0.0-next.2
-  - @object-ui/plugin-detail@19.0.0-next.2
-  - @object-ui/core@19.0.0-next.2
-  - @object-ui/mobile@19.0.0-next.2
-  - @object-ui/permissions@19.0.0-next.2
-  - @object-ui/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- ea1b70a: feat(plugin-grid,core): the Import Wizard names the column a lookup cell was scoped by when the value belongs to another parent; a scope no read could filter by says so
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  The Import Wizard's dry run and completion screen render the import cell error `reference_out_of_scope` (#36794) with their own text, `"Design review" was found, but not under Project "Gemini"`, built from the cell error's `scope` (each scoping column by its label, with the cell the row gave it) and translated in all eleven UI locales (`grid.import.referenceOutOfScope`, `grid.import.scopeEntry`). The Wizard keys on the code and the structured `scope`, never on the server's sentence; a cell error with no `scope` shows the server's own sentence, already in the caller's locale.
-  
-  The importer no longer reports a scoped lookup as `reference_out_of_scope` when the engine refused its scoped reads because of the scope: a `dependsOn` whose `param` names a target field the engine cannot filter by (a `formula`) has every scoped read refused (`INVALID_FIELD` naming that field), so the scope was never asked. That cell keeps `reference_not_found`, with its own catalog sentence `import_reference_scope_unqueryable` in all four platform locales, which says the lookup could not be made within the scope and that the `dependsOn` entry should point at a stored target field. No unscoped probe runs for it and it carries no `scope`. A scoped lookup whose reads are all refused for any other reason (no read access to the target, say) keeps the plain `no record matches` sentence.
-  
-  Wording: `ImportRowResultSchema.errors` and the runner's `ImportRowResult.errors` now say that a `reference_out_of_scope` element carries `scope`; the error catalog page says `scope` names the row's own scoping columns, not the parent's.
-  
-  What to do: nothing. A client that matches `reference_not_found` for "the lookup cell did not resolve" keeps receiving it for the unfilterable scope.
-- 3eb778d: perf(console): a list page draws its rows once before they paint, and the shell re-renders less during first load
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value, metadata type or stored row is added, removed or renamed, so there is nothing for `objectstack migrate meta` to rewrite. What narrows is the value two React hooks of @object-ui/i18n return: `useObjectTranslation()` and `useI18nContext()` no longer carry `appContentLanguages`, which moved to its own hook. Its consumer is code, and the compiler names every reader left behind. `runtime-interface-only` does not fit on a checked fact: the context value's interface is not exported, so it cannot be named by path. -->
-  
-  On a list page's first load the grid drew its whole table several times between the rows' first render and their first paint: once with row-end controls before the list page scope was known, once when the inline-action fold found its host, and once when the record verdicts were republished with nothing new in them. The rows now draw once, without row-end controls, and those passes are gone.
-  
-  The shell does less during first load too. The app's own locale list lands after the console has drawn; it used to re-render every component that reads a translation, about 1,900 of them. It is now read with `useAppContentLanguages()` from `@object-ui/i18n`, and only the language menus re-render for it. `useObjectTranslation()` and `useI18nContext()` no longer carry `appContentLanguages`. A sidebar entry is not redrawn when a new capability checker gives it the same answer.
-  
-  Nothing changes in what the list, the sidebar or the language menus show.
-  
-  **BREAKING** (`@object-ui/i18n`, and `@object-ui/react`, which re-exports the same two hooks: their return values), shipped as `patch`: the change is not to the metadata protocol (`Metadata-protocol: none`).
-  
-  - Removed: the `appContentLanguages` field from what `useObjectTranslation()` and `useI18nContext()` return, whether they are imported from `@object-ui/i18n` or from `@object-ui/react`. It was added there by #36040.
-  - Use instead: `useAppContentLanguages()`, which both entries now export: `@object-ui/i18n`, and `@object-ui/react` beside the two hooks. It returns the same value, the app's declared content languages or `null` while they are unknown, and `null` outside an `I18nProvider`.
-  - Why: the list lands after the console has drawn. While it rode on the translation context, its arrival re-rendered every component that reads a translation, about 1,900 of them on first load. In its own context only the components that read it re-render.
-- 6e8f663: feat(chatbot)!: the build chat's frontend is retired — the plan, change, build-result and handoff cards, their detectors and the props that fed them are removed
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (runtime-export-retired @object-ui/plugin-chatbot#detectDraftResult, @object-ui/plugin-chatbot#detectProposedPlan, @object-ui/plugin-chatbot#detectProposedChanges, @object-ui/plugin-chatbot#detectBuilderHandoff, @object-ui/plugin-chatbot#detectBuiltAppPackage, @object-ui/plugin-chatbot#detectAuthoringVerdict, @object-ui/plugin-chatbot#detectReplayOutcome, @object-ui/plugin-chatbot#buildProgressFromDraftReview, @object-ui/plugin-chatbot#DraftReview, @object-ui/plugin-chatbot#ProposedPlan, @object-ui/plugin-chatbot#ProposedChanges, @object-ui/plugin-chatbot#BuilderHandoff, @object-ui/plugin-chatbot#ReplayOutcome, @object-ui/plugin-chatbot#PublishOutcome, @object-ui/plugin-chatbot/core#PublishOutcome, @object-ui/plugin-chatbot#FloatingChatbotProps.autoPublishDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffOpenLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffSupersededTitle, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesAppliedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesApplyingLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmHintLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.changesDraftedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesFailedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changeVerbLabels, @object-ui/plugin-chatbot#FloatingChatbotProps.designBuiltAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.fetchPendingDraftCount, @object-ui/plugin-chatbot#FloatingChatbotProps.getArtifactAction, @object-ui/plugin-chatbot#FloatingChatbotProps.nextStepsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.onBuildMaterialized, @object-ui/plugin-chatbot#FloatingChatbotProps.onBuildResult, @object-ui/plugin-chatbot#FloatingChatbotProps.onDesignBuiltApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onDiscardDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.onDraftArtifacts, @object-ui/plugin-chatbot#FloatingChatbotProps.onOpenBuilder, @object-ui/plugin-chatbot#FloatingChatbotProps.onOpenBuiltApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onPlanApprovalPendingChange, @object-ui/plugin-chatbot#FloatingChatbotProps.onPreviewDraft, @object-ui/plugin-chatbot#FloatingChatbotProps.onPreviewDraftApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onPublishDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.onReviewDraft, @object-ui/plugin-chatbot#FloatingChatbotProps.onReviewDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.openBuiltAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planAdjustLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planAnswerMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveDefaultsMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveHintLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planAssumptionsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuildingLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuildNewAppMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuiltLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planDeferredLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planExtendExistingMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planExtendLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planQuestionsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planReadyLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.previewDraftLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishDraftsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishFromShellBar, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveFieldLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveFieldTypeLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveObjectLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.subscribeMetadataRefresh, @object-ui/plugin-chatbot#FloatingChatbotProps.toolReviewLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.verifiedLabel, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.builderHandoff, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.draftReview, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.proposedChanges, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.proposedPlan, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.replayOutcome, @object-ui/plugin-chatbot#ChatbotEnhancedMessage.blueprintProgress, @object-ui/plugin-chatbot#ChatbotEnhancedMessage.buildProgress, @object-ui/plugin-chatbot#ChatbotLabels.designingPlanHints, @object-ui/plugin-chatbot#ChatbotLabels.designingPlanLabel) the retired operands are functions, types, component props and chat-message fields of the published chat package entries; no packages/spec schema, no registered node type, no ADR-0087 conversion surface and no stored shape names them, so there is nothing for `objectstack migrate meta` to rewrite, and a host still using one is told by its own compiler -->
-  
-  **BREAKING** for a host that imports any export or passes any prop listed below. The console's chat (the dock and the full page `/ai/ask`) and Studio keep working; what goes is the code that drew the build conversation: the "Proposed plan" card, the change card, the build-result checklist and publish line, the builder handoff, the Build Doctor drawer, the pending-drafts bar, the spreadsheet import bar and Studio's copilot panel. An old `/ai/build/…` address still lands on the ask chat.
-  
-  `publishHealthFromResponse` and `PublishHealth` stay at both entry points of `@object-ui/plugin-chatbot`; the preview's Publish all still reads them.
-  
-  In `@object-ui/app-shell`, `ConversationsSidebar` no longer takes `includeAskConversations`: the sidebar lists the active agent's conversations. Delete the prop where a host passes it.
-  
-  `@object-ui/core`, `@object-ui/plugin-grid` and `@object-ui/plugin-form` carry comment and test edits only, which drop references to the deleted build-chat code. They change no behaviour.
-  
-  ## What leaves, and what to write instead
-  
-  Every name below leaves `@object-ui/plugin-chatbot`; `PublishOutcome` also leaves `@object-ui/plugin-chatbot/core`. `ChatbotEnhancedProps` loses the same 59 props as `FloatingChatbotProps`, and the seam types `SeamToolInvocation` and `SeamChatMessage`, with `ObjectChatMessage` built on them, lose the same fields as `ChatbotEnhancedToolInvocation` and `ChatbotEnhancedMessage`; the fix for those is the same deletion.
-  
-  | FROM | TO |
-  |:--|:--|
-  | `detectDraftResult`, `detectProposedPlan`, `detectProposedChanges`, `detectBuilderHandoff`, `detectBuiltAppPackage`, `detectAuthoringVerdict`, `detectReplayOutcome` | delete the import; a tool result is read as plain output, and a pending approval still through `detectPendingApproval` |
-  | `buildProgressFromDraftReview` | delete the call; nothing draws a build panel any more |
-  | `DraftReview`, `ProposedPlan`, `ProposedChanges`, `BuilderHandoff`, `ReplayOutcome`, `PublishOutcome` | delete the type import |
-  | `FloatingChatbotProps.onBuildMaterialized`, `FloatingChatbotProps.onBuildResult`, `FloatingChatbotProps.onDesignBuiltApp`, `FloatingChatbotProps.onDiscardDrafts`, `FloatingChatbotProps.onDraftArtifacts`, `FloatingChatbotProps.onOpenBuilder`, `FloatingChatbotProps.onOpenBuiltApp`, `FloatingChatbotProps.onPlanApprovalPendingChange`, `FloatingChatbotProps.onPreviewDraft`, `FloatingChatbotProps.onPreviewDraftApp`, `FloatingChatbotProps.onPublishDrafts`, `FloatingChatbotProps.onReviewDraft`, `FloatingChatbotProps.onReviewDrafts` | delete the handler; the chat raises no build event any more |
-  | `FloatingChatbotProps.builderHandoffOpenLabel`, `FloatingChatbotProps.builderHandoffSupersededTitle`, `FloatingChatbotProps.builderHandoffTitleLabel`, `FloatingChatbotProps.changesAppliedLabel`, `FloatingChatbotProps.changesApplyingLabel`, `FloatingChatbotProps.changesConfirmedLabel`, `FloatingChatbotProps.changesConfirmHintLabel`, `FloatingChatbotProps.changesConfirmLabel`, `FloatingChatbotProps.changesConfirmMessage`, `FloatingChatbotProps.changesDraftedLabel`, `FloatingChatbotProps.changesFailedLabel`, `FloatingChatbotProps.changesTitleLabel`, `FloatingChatbotProps.changeVerbLabels`, `FloatingChatbotProps.designBuiltAppLabel`, `FloatingChatbotProps.nextStepsLabel`, `FloatingChatbotProps.openBuiltAppLabel`, `FloatingChatbotProps.planAdjustLabel`, `FloatingChatbotProps.planAnswerMessage`, `FloatingChatbotProps.planApproveDefaultsMessage`, `FloatingChatbotProps.planApproveHintLabel`, `FloatingChatbotProps.planApproveLabel`, `FloatingChatbotProps.planApproveMessage`, `FloatingChatbotProps.planAssumptionsLabel`, `FloatingChatbotProps.planBuildingLabel`, `FloatingChatbotProps.planBuildNewAppMessage`, `FloatingChatbotProps.planBuiltLabel`, `FloatingChatbotProps.planDeferredLabel`, `FloatingChatbotProps.planExtendExistingMessage`, `FloatingChatbotProps.planExtendLabel`, `FloatingChatbotProps.planQuestionsLabel`, `FloatingChatbotProps.planReadyLabel`, `FloatingChatbotProps.planTitleLabel`, `FloatingChatbotProps.previewDraftLabel`, `FloatingChatbotProps.publishDraftsLabel`, `FloatingChatbotProps.publishedLabel`, `FloatingChatbotProps.resolveAppLabel`, `FloatingChatbotProps.resolveFieldLabel`, `FloatingChatbotProps.resolveFieldTypeLabel`, `FloatingChatbotProps.resolveObjectLabel`, `FloatingChatbotProps.toolReviewLabel`, `FloatingChatbotProps.verifiedLabel` | delete the label or message; the card that read it is gone |
-  | `FloatingChatbotProps.autoPublishDrafts`, `FloatingChatbotProps.fetchPendingDraftCount`, `FloatingChatbotProps.getArtifactAction`, `FloatingChatbotProps.publishFromShellBar`, `FloatingChatbotProps.subscribeMetadataRefresh` | delete the prop; the build panel that read it is gone |
-  | `ChatbotEnhancedToolInvocation.builderHandoff`, `ChatbotEnhancedToolInvocation.draftReview`, `ChatbotEnhancedToolInvocation.proposedChanges`, `ChatbotEnhancedToolInvocation.proposedPlan`, `ChatbotEnhancedToolInvocation.replayOutcome` | stop reading or setting the field; the mapper no longer lifts it out of a tool result |
-  | `ChatbotEnhancedMessage.blueprintProgress`, `ChatbotEnhancedMessage.buildProgress` | stop reading or setting the field; no message carries build progress any more |
-  | `ChatbotLabels.designingPlanHints`, `ChatbotLabels.designingPlanLabel` | delete the label; the plan-design wait is gone |
-  
-  The one-line fix: delete every import, prop and field named above. Keeping one fails `tsc` after the upgrade, because none of them is declared any more.
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [4e10d4b]
-- Updated dependencies [4111380]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [c2bfa3e]
-- Updated dependencies [579b857]
-- Updated dependencies [68aa1be]
-- Updated dependencies [d92684a]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [3eb778d]
-- Updated dependencies [91875c7]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [6e8f663]
-- Updated dependencies [6e8f663]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [2980483]
-- Updated dependencies [1028438]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [e50ab8f]
-- Updated dependencies [21ad7c5]
-- Updated dependencies [0a3ea67]
-- Updated dependencies [b620c4b]
-- Updated dependencies [1f97fce]
-- Updated dependencies [d1139f9]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-  - @object-ui/i18n@19.0.0-next.1
-  - @object-ui/plugin-detail@19.0.0-next.1
-  - @object-ui/fields@19.0.0-next.1
-  - @object-ui/core@19.0.0-next.1
-  - @object-ui/react@19.0.0-next.1
-  - @object-ui/components@19.0.0-next.1
-  - @object-ui/types@19.0.0-next.1
-  - @object-ui/mobile@19.0.0-next.1
-  - @object-ui/permissions@19.0.0-next.1
-
-## 19.0.0-next.0
+## 19.0.0
 
 ### Minor Changes
 
@@ -966,6 +101,52 @@
   - **`@object-ui/types`**: `ObjectGridSchema.singleClickEdit` is `?: never` with a `retirementTombstone()` twin, and the `object-view` `table` slot inherits it. `DataTableSchema.singleClickEdit`, a flag a host sets in code, is unchanged.
   - **`@object-ui/plugin-grid`**: `ObjectGrid` turns the select-first model on wherever the grid renders editable (a host's `cellSelection` still wins), and no longer reads `singleClickEdit`. The `object-grid` inputs no longer list it. `ObjectGridComponentProps.onBatchSave` is `@deprecated`: it is called only under the staged model.
   - **`@object-ui/plugin-view`**: `table.singleClickEdit` is no longer relayed to the grid.
+- acf3b33: feat(spec)!: actions that act on many records are placed at `selection`; the object's `actionLayout.selection` orders the selection bar, and a list view's `bulkActions` is retired
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered view-bulk-actions-to-action-selection -->
+  
+  **BREAKING** for metadata that lists bulk actions on a list view:
+  
+  - **`view.list.bulkActions` / `object.listViews.*.bulkActions` is refused at parse** (and authoring it is a `tsc` error). FROM `list: { bulkActions: ['mark_done', 'recalc'] }` TO `locations: [..., 'selection']` on the actions `mark_done` and `recalc`; when the order the lists gave is not the default (by `order`, then declaration order), also `actionLayout: { selection: { pinned: [...], more: [...] } }` on the object. Fix: run `os migrate meta --from 18` to list the edits; `--write` applies the ones it can prove (strip the key, add `'selection'`, write the arm), and hands back as a TODO an object whose lists disagree on order or need an arm on an object the stack does not declare. A list that names `delete` (the grid's built-in bulk Delete) keeps its view's Delete: on a view with authored `bulkActionDefs`, which switch the built-in Delete off, the conversion adds a `{ name: 'delete', operation: 'delete' }` def.
+  - **Multi-select now shows the same actions on every grid view of an object**: every action placed at `selection`, in the arm's order. A view's own `bulkActionDefs` lead the bar while the object sets no `actionLayout.selection`; with the arm set only its `pinned` names are buttons, and the defs lead the bar's 「More」 (an authored def claims its name). Where the conversion writes the arm, a view's defs move from the bar's buttons to its 「More」. A view that listed none of them now draws them too. The built-in bulk Delete follows the object's delete permission, not a view's list: a grid draws it wherever the object allows a delete, on every view with no `bulkActionDefs`, and a view with authored defs draws it only through a `{ name: 'delete', operation: 'delete' }` def; `actionLayout.selection.pinned: []` moves it, and every other action, into the bar's 「More」. **This is a change** (maintainer ruling 7268555255, accept and declare): a view whose list named actions but not `delete`, with no defs, used to hide the built-in Delete and now draws it for anyone the object lets delete. Measured: `showcase_field_zoo`'s `default` and `gated_columns` views (administrators only), and in HotCRM `crm_lead` `all_leads` and `crm_contact` `all_contacts` (Sales Manager and System Administrator). `os migrate meta --from 18` names each such view in a notice.
+  - **`@object-ui/types` `ListViewSchema.bulkActions` is `never`**, and the `list-view` block's `bulkActions` input is removed. The `object-grid` block's own `bulkActions` / `batchActions` props are unchanged.
+  - **A `record:quick_actions` bar's own `location` does not take `selection`.** The bar accepts the same set as before this change (`record_page`, `record_row`, `record_related`, `record_section`, `list`); `location: 'selection'` is refused at parse with a prescription naming those single places, because the selection bar belongs to the grid. Studio's location dropdown and the published SDUI manifest offer the same set.
+  - **An action written on a page component does not take `selection` either.** `action:button` / `action:icon` `locations`, an `action:group` member's `locations` and the group's own `location` filter (`PageComponentActionLocationSchema`) accept every action location but `selection`, refused at parse with a prescription naming the places they take: such an action runs once, with no selection. The `action:group` registration in the SDUI manifest offers the same set.
+  - **`action-dispatch-contract-mismatch`** now judges an action placed at `selection` (one dispatch per selected record) against its declared `execution`; an action placed at `selection` that declares `execution: 'aggregate'` is refused, with the fix "move it from `selection` to an aggregate `bulkActionDefs` entry".
+  
+  The retirement kit: the tombstone's prescription (parse and `tsc`), the protocol-19 conversion `view-bulk-actions-to-action-selection`, the `RETIRED_KEYS_BY_MAJOR` entries `ui/ListView:bulkActions` and `ui/ObjectListView:bulkActions`, and the semantic entry `view-bulk-actions-declared-on-the-action`. A stored `view` row arrives without its object's actions, so the conversion leaves it as stored and reports a TODO; sources and package artifacts that carry the actions beside the views are rewritten.
+- d07ece7: feat(plugin-list, plugin-audit): a scroll-loading list view that hides its record count no longer asks for the total, and the audit log opens without counting the ledger
+  
+  Clause-②: yes (widening) — one new optional host prop, `onTotalDeclined?: () => void`, on `@object-ui/plugin-list`'s `ListView` (`ListViewProps`); `onTotalChange` keeps its `(total: number) => void` signature; nothing removed or narrowed
+  Metadata-protocol: semantic
+  
+  `showRecordCount: false` now also stops the count where nothing on screen reads it. An ungrouped grid view with no declared `pagination` loads as it scrolls; when that view also declares `showRecordCount: false`, the list view sends the declined total (`count=false`). The server then skips the `count(*)` it otherwise runs over the whole filtered table beside every window, and the list pages on "the last window came back full". On a large table the list opens at the speed of one window of rows.
+  
+  - A view that hides its count but keeps a numbered pager (declares `pagination`) still asks for the total, which its pager needs.
+  - A grouped grid, and a list shown in a page region's compact or capped posture, still ask for it.
+  - On the declined path no surface prints the rows loaded so far as a record count:
+    - the grid footer's summary row prints no 「Count N」, asks the server for no whole-set figure (that query would scan the set the list declined to count), and labels each declared figure (sum, average, …) as over the rows on screen, `Sum (this page)`; once the last window is in, the loaded rows are the set and the footer reads as before;
+    - `ListView` never calls `onTotalChange` on the declined path; it calls the new optional `onTotalDeclined()` once per settled load instead, so a host drops a count an earlier view gave it (a page tab's badge gets no number);
+    - the record drawer and the record page a declined list opens step ↑ ↓ through the loaded rows with no 「N / M」 counter (the page's `from` state carries `totalUnknown: true` in place of a total).
+  
+  `sys_audit_log`: every declared list view (`recent`, `writes_only`, `auth_events`, `record_views`, `config_changes`, `all_events`) declares `showRecordCount: false` and no longer declares `pagination`. Setup → Audit log loads as it scrolls, with no "N records" figure and no page numbers; `all_events` loads in windows of the default page size instead of 100. Opening the audit log no longer reads every ledger row for a total (measured at 1.7 s cold on 200k rows on SQLite, with every other request stalled meanwhile; the window itself is a few milliseconds).
+  
+  The standalone audit page (`/system/audit-log`) pages on the row past its window and never read the total; it now declines it too.
+  
+  To get the old behaviour on your own view, keep `showRecordCount` unset (or `true`), or declare `pagination`.
+- 9cd8e52: feat(plugin-grid): an object table that declares no `exportOptions` offers export
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  An `object-grid` used to draw its Export menu only when it declared `exportOptions`. A grid over an object now reads an absent `exportOptions` the way a list view does: as the empty block, offering the default formats, `csv` and `json`. `xlsx` is offered where the grid lists it in `formats` and the server stream delivers it, as before. A declared block behaves as before, and a grid that names no object still offers export only when it declares the block.
+  
+  Who may export is unchanged. The permission set's `allowExport` grant reaches the grid through the object's effective `export` operation: a user whose permission sets do not grant it sees no Export entry, and the server refuses the export request. To keep a table without export, declare `exportOptions: { formats: [] }` on it; to take export off every surface of an object, set the object's `userActions.exportCsv: false`.
+  
+  The platform's own screens that compose a grid declare `exportOptions: { formats: [] }` on the grid they build, so none gains an Export entry: the list page's grid (whose list toolbar keeps the one export door), the enlarged related list tab, the Studio metadata lists, the object manager, the field designer and the console's row-action dev page.
 
 ### Patch Changes
 
@@ -1547,6 +728,54 @@
   Metadata-protocol: none
   
   On an object whose served `actionLayout` carries a `record` arm, the actions a row's "⋮" menu and its context menu list (and the one-record menu of the list page's selection bar, which reads the same plan) now come in the arm's order: the actions `pinned` names first, then the ones `more` names, each in the arm's order, then every other action in the order the menus used before (primaries above secondaries, each in declared order). Which primary the row draws as its inline button, and where the built-in Edit and Delete sit, are unchanged. An object with no `record` arm lists exactly as before.
+- 58b513a: **Shipped in 19.0.0-next.2**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(spec)!: an action's `locations` say what it acts on, not the part of the page it sits in
+  
+  **BREAKING** (19.0.0): `ACTION_LOCATIONS` is `list`, `record`, `record_page`, `record_row`, `record_related`, `record_section`. The four words that named a part of a page are retired: `list_toolbar`, `list_item`, `record_header` and `record_more`. `record` is new: the action acts on one record, so it is drawn on the record page's header and in each list row's menu. Which actions are buttons and in what order stays the object's `actionLayout`.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #37895
+  
+  <!-- adr-0087: registered action-locations-acted-on -->
+  
+  A replacement with a registered conversion, so `yes (narrowing)` as on main's precedents (`.changeset/pre/37086-define-metadata-form-rename.md`, `.changeset/pre/37304-knowledge-source-governed-type.md`). Narrowed: the four retired words are refused wherever a location is read. Widened in the same change: the four newly accepted values `list`, `record`, `record_page` and `record_row` at the same positions; the new `@object-ui/types` export `actionFoldedIntoMenu`; and eight new `@object-ui/i18n` Studio keys for the location labels (en, zh), which replace the eight keys of the retired words.
+  
+  FROM → TO (each action is drawn in exactly the places it was drawn before):
+  
+  - `locations: ['list_toolbar']` → `locations: ['list']`.
+  - `locations: ['list_item']` → `locations: ['record_row']`.
+  - `locations: ['record_header']` or `['record_more']` → `locations: ['record_page']`.
+  - `record_header` or `record_more` beside `list_item` → `locations: ['record']`.
+  - `locations: ['record_more']` without `record_header` (the action lived only in the record header's ⋯ menu) → `locations: ['record_page'], component: 'action:menu'`. The fold is the action's `component`, the key that already sends an action into an action bar's overflow menu.
+  - A component's single `location` (`record:quick_actions`, `action:group`, `action:bar`): `list_toolbar` → `list`, `list_item` → `record_row`, `record_header` → `record_page`.
+  
+  An old word is refused at authoring with the word to write instead. `os migrate meta --from 18 --write` rewrites sources (ADR-0087 conversion `action-locations-acted-on`, retired from the load path from day one, as every protocol-19 entry). Stored items (`applyConversionsToStoredItem`, `os migrate meta --stored`) and built artifacts replay the same conversion. It leaves a TODO, and changes nothing, where no lossless rewrite exists: a `record_more`-only action also on `list_toolbar` that does not already carry `component: 'action:menu'` (the list toolbar folds `action:menu` too); an action at `record_header` with an authored `component: 'action:menu'` (the record page header folded it into its ⋯ menu while a `record:quick_actions` bar at `record_header` drew it as a button, and `record_page` has one state for both); a component whose `location` is `record_more`; and an `action:group` at `record_header` with a `record_more`-only member. A site left as stored keeps its old word, which a protocol-19 runtime matches to no surface: that action or block is drawn nowhere until it is rewritten by hand. The protocol-19 upgrade guide carries the same step as the semantic entry `action-locations-page-parts-retired`.
+  
+  Also in this change:
+  
+  - `@object-ui/types`: `actionRendersAt` reads `record` as covering `record_page` and `record_row`. The new `actionFoldedIntoMenu(action)` answers whether an action is folded into the ⋯ (`component: 'action:menu'`). `arrangedHeaderActions` pins and unpins through `component` and no longer writes locations.
+  - `@object-ui/components`: the record `page:header` routes every folded action to its ⋯ menu, and every other `record_page` action takes the inline budget, as `record_header` actions did.
+  - `@object-ui/plugin-detail`: `record:quick_actions` defaults to `record_page` and leaves folded actions out at that location, as it left out `record_more`-only ones. The related list reads `record` as a row action.
+  - `@object-ui/core`, `@objectstack/runtime`: the record-scoped checks (`isRecordScopedAction`, `requiresRecord`) accept `record`.
+  - `@objectstack/lint`: the record-page header, related-list and action-layout rules read the new words.
+  - Studio: the action inspector, the `record:quick_actions` location dropdown and the action preview offer `record` and draw the fold as "record_page · ⋯".
+  - `@objectstack/platform-objects`, the examples and every other package: declarations and prose rewritten to the new words. The packages listed as `patch` change comments, test fixtures or authoring copy, except three that ship rewritten words: `@objectstack/plugin-approvals` and `@objectstack/service-datasource` (their declared actions' `locations`) and `@object-ui/layout` (a location literal it passes at runtime).
+  
+  Not moved: #37895 (the `skills/**` teaching of the new words; Blocked-by this change).
+- ea1b70a: feat(plugin-grid,core): the Import Wizard names the column a lookup cell was scoped by when the value belongs to another parent; a scope no read could filter by says so
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The Import Wizard's dry run and completion screen render the import cell error `reference_out_of_scope` (#36794) with their own text, `"Design review" was found, but not under Project "Gemini"`, built from the cell error's `scope` (each scoping column by its label, with the cell the row gave it) and translated in all eleven UI locales (`grid.import.referenceOutOfScope`, `grid.import.scopeEntry`). The Wizard keys on the code and the structured `scope`, never on the server's sentence; a cell error with no `scope` shows the server's own sentence, already in the caller's locale.
+  
+  The importer no longer reports a scoped lookup as `reference_out_of_scope` when the engine refused its scoped reads because of the scope: a `dependsOn` whose `param` names a target field the engine cannot filter by (a `formula`) has every scoped read refused (`INVALID_FIELD` naming that field), so the scope was never asked. That cell keeps `reference_not_found`, with its own catalog sentence `import_reference_scope_unqueryable` in all four platform locales, which says the lookup could not be made within the scope and that the `dependsOn` entry should point at a stored target field. No unscoped probe runs for it and it carries no `scope`. A scoped lookup whose reads are all refused for any other reason (no read access to the target, say) keeps the plain `no record matches` sentence.
+  
+  Wording: `ImportRowResultSchema.errors` and the runner's `ImportRowResult.errors` now say that a `reference_out_of_scope` element carries `scope`; the error catalog page says `scope` names the row's own scoping columns, not the parent's.
+  
+  What to do: nothing. A client that matches `reference_not_found` for "the lookup cell did not resolve" keeps receiving it for the unfilterable scope.
 - 021524c: feat(spec,ui): a field can be read-only by hand at the console while actions, imports, the API and flows keep writing it (`uiReadonly` / `uiReadonlyWhen`)
   
   Clause-②: yes (widening: two new optional authorable keys `Field.uiReadonly` and `Field.uiReadonlyWhen`)
@@ -1567,6 +796,14 @@
   - **`@object-ui/core` exports the one verdict:** `fieldReadOnlyByHand(def, record?, context?)`, `fieldStaticallyReadOnlyByHand(def)`, `fieldHasConditionalHandLock(def)`. `resolveFieldRuleState` takes `uiReadonlyWhen` in its rules and `uiReadonly` in its statics. The import wizard's target mapping and the Studio/designer reads stay on the raw `readonly`.
   - **MCP `describe_object`** reports `uiReadonly` and `uiReadonlyWhen` as their own keys where set (never folded into `readonly`, which tells an agent to leave the field out of a write), on the HTTP and the stdio transport, and the tool description names them.
   - **Censuses and Studio.** The FLS reference scrub classifies both keys (`@objectstack/metadata-core`: `uiReadonly` kept, `uiReadonlyWhen` an expression position). A caller denied a field the `uiReadonlyWhen` reads is served the field with `uiReadonly: true` in place of the predicate, so the lock never opens for them. The Studio field form offers both rows beside Read-only and Read-only when, with their labels and help translated in every metadata-forms locale pack (`@objectstack/platform-objects`).
+- a4902cc: fix(plugin-grid): in design mode, a grid's row menus preview the staged record action order, as the record header does
+  
+  Clause-②: yes (widening) — new exports only: `StagedActionLayoutProvider`, `useStagedActionLayout` and the types `StagedActionLayout`, `StagedActionLayouts`, `StagedActionLayoutProviderProps` on `@object-ui/plugin-grid`, and the same five on its new side-effect-free subpath `@object-ui/plugin-grid/core` (a new `./core` entry in the `exports` map); nothing removed or renamed
+  Metadata-protocol: none
+  
+  An administrator who rearranges an object's record actions in the Console's design mode saw the staged order in the record header at once, while the grid's row "⋮" menu and its right-click menu kept the saved order until the change was saved. Both row menus now list in the staged order while the change is staged, and go back to the saved order when it is cancelled.
+  
+  `@object-ui/plugin-grid` (and its side-effect-free `@object-ui/plugin-grid/core` subpath, which registers nothing and reaches no grid renderer) exports `StagedActionLayoutProvider`, a context a host fills with the arrangements it has staged, by object name, and `useStagedActionLayout(objectName)`, which reads one. The grid reads the staged arrangement ahead of the object's served `actionLayout.record`. A staged value replaces the served one whole, as the record header reads it. With no provider, or nothing staged for the object, the grid lists by the served arrangement exactly as before. The Console mounts the provider once around its pages, fed by the design mode's staged changes, so every grid under it (list pages, related lists, split panes) previews the same order. The Console imports it from the `/core` subpath, so the grid itself stays out of the first load. The package's ESM build now emits `dist/index.js` and `dist/core.js` from one pass with one file per source module, so both entries share the one context; the UMD build is unchanged.
 - 49c6bf3: fix(fields): an action's lookup param honours the borrowed field's `allowCreate: false`, and a record created in a filtered picker that fails the filters is not selected
   
   Clause-②: yes (widening)
@@ -1672,20 +909,215 @@
   Neither reader can ask for the rest: the header query carries no `limit`, and the grouped read takes no `offset`.
   
   `ListViewGroupHeaderAnswer`'s doc now warns that `hasMore` lives on the array, so a copy of the answer drops it.
+- ffa9559: feat(plugin-grid, app-shell): an administrator can save the import wizard's column mapping as a shared mapping, and Manage opens the object's mapping list
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `ImportWizard` takes two new optional props. `onSaveSharedMapping(draft)` is the host's door for saving a shared `mapping` item: when it is passed, the preview step offers "Save as shared mapping", which asks for a name and sends the columns mapped by hand (each column's header → its field), the write mode and, for update or upsert, the match fields as `upsertKey`, with `sourceFormat: 'csv'`. The other import options stay with the import that set them. A mapped column whose header is blank or shared with another column cannot be saved, because the import door finds a column by its header; the save says which headers to rename. The saved mapping joins the Saved mapping list at once. `onManageMappings()` puts "Manage" beside the Saved mapping list. Without the props nothing changes. `SavedMapping` and `SharedMappingDraft` are exported as types. New `grid.import.*` strings in every language pack.
+  
+  In the app, the list page passes both doors only to the reader who may share a view (an administrator holding `manage_metadata`), and never to the identity import. The save probes the name first and refuses one a mapping already holds; then it saves the mapping into a package of the app and publishes it at once. When no package of the app can be had the person picks or creates one, and a cancelled pick writes nothing; a system app is refused. Manage opens Studio's mapping list across every package, narrowed to the object by a new `targetObject` list param, shown as a chip whose × shows every object again.
+- c279520: feat(plugin-grid): the object's whole-record hand lock (`uiReadonlyWhen`) holds here
+  
+  Clause-②: yes (widening: one new optional authorable key, `ObjectSchema.uiReadonlyWhen`)
+  Metadata-protocol: added
+  
+  An object's `uiReadonlyWhen` is the hand lock of every field that declares none of its own: a grid cell judges its field against the object's whole-record lock, and the grid's own row load fetches that predicate's operands (`cellReadOnlyKind` takes a required `object`), through the one verdict of `@object-ui/core`. Writes outside the console are unchanged.
+- 3eb778d: perf(console): a list page draws its rows once before they paint, and the shell re-renders less during first load
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value, metadata type or stored row is added, removed or renamed, so there is nothing for `objectstack migrate meta` to rewrite. What narrows is the value two React hooks of @object-ui/i18n return: `useObjectTranslation()` and `useI18nContext()` no longer carry `appContentLanguages`, which moved to its own hook. Its consumer is code, and the compiler names every reader left behind. `runtime-interface-only` does not fit on a checked fact: the context value's interface is not exported, so it cannot be named by path. -->
+  
+  On a list page's first load the grid drew its whole table several times between the rows' first render and their first paint: once with row-end controls before the list page scope was known, once when the inline-action fold found its host, and once when the record verdicts were republished with nothing new in them. The rows now draw once, without row-end controls, and those passes are gone.
+  
+  The shell does less during first load too. The app's own locale list lands after the console has drawn; it used to re-render every component that reads a translation, about 1,900 of them. It is now read with `useAppContentLanguages()` from `@object-ui/i18n`, and only the language menus re-render for it. `useObjectTranslation()` and `useI18nContext()` no longer carry `appContentLanguages`. A sidebar entry is not redrawn when a new capability checker gives it the same answer.
+  
+  Nothing changes in what the list, the sidebar or the language menus show.
+  
+  **BREAKING** (`@object-ui/i18n`, and `@object-ui/react`, which re-exports the same two hooks: their return values), shipped as `patch`: the change is not to the metadata protocol (`Metadata-protocol: none`).
+  
+  - Removed: the `appContentLanguages` field from what `useObjectTranslation()` and `useI18nContext()` return, whether they are imported from `@object-ui/i18n` or from `@object-ui/react`. It was added there by #36040.
+  - Use instead: `useAppContentLanguages()`, which both entries now export: `@object-ui/i18n`, and `@object-ui/react` beside the two hooks. It returns the same value, the app's declared content languages or `null` while they are unknown, and `null` outside an `I18nProvider`.
+  - Why: the list lands after the console has drawn. While it rode on the translation context, its arrival re-rendered every component that reads a translation, about 1,900 of them on first load. In its own context only the components that read it re-render.
+- 6e8f663: feat(chatbot)!: the build chat's frontend is retired — the plan, change, build-result and handoff cards, their detectors and the props that fed them are removed
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-export-retired @object-ui/plugin-chatbot#detectDraftResult, @object-ui/plugin-chatbot#detectProposedPlan, @object-ui/plugin-chatbot#detectProposedChanges, @object-ui/plugin-chatbot#detectBuilderHandoff, @object-ui/plugin-chatbot#detectBuiltAppPackage, @object-ui/plugin-chatbot#detectAuthoringVerdict, @object-ui/plugin-chatbot#detectReplayOutcome, @object-ui/plugin-chatbot#buildProgressFromDraftReview, @object-ui/plugin-chatbot#DraftReview, @object-ui/plugin-chatbot#ProposedPlan, @object-ui/plugin-chatbot#ProposedChanges, @object-ui/plugin-chatbot#BuilderHandoff, @object-ui/plugin-chatbot#ReplayOutcome, @object-ui/plugin-chatbot#PublishOutcome, @object-ui/plugin-chatbot/core#PublishOutcome, @object-ui/plugin-chatbot#FloatingChatbotProps.autoPublishDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffOpenLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffSupersededTitle, @object-ui/plugin-chatbot#FloatingChatbotProps.builderHandoffTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesAppliedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesApplyingLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmHintLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesConfirmMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.changesDraftedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesFailedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changesTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.changeVerbLabels, @object-ui/plugin-chatbot#FloatingChatbotProps.designBuiltAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.fetchPendingDraftCount, @object-ui/plugin-chatbot#FloatingChatbotProps.getArtifactAction, @object-ui/plugin-chatbot#FloatingChatbotProps.nextStepsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.onBuildMaterialized, @object-ui/plugin-chatbot#FloatingChatbotProps.onBuildResult, @object-ui/plugin-chatbot#FloatingChatbotProps.onDesignBuiltApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onDiscardDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.onDraftArtifacts, @object-ui/plugin-chatbot#FloatingChatbotProps.onOpenBuilder, @object-ui/plugin-chatbot#FloatingChatbotProps.onOpenBuiltApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onPlanApprovalPendingChange, @object-ui/plugin-chatbot#FloatingChatbotProps.onPreviewDraft, @object-ui/plugin-chatbot#FloatingChatbotProps.onPreviewDraftApp, @object-ui/plugin-chatbot#FloatingChatbotProps.onPublishDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.onReviewDraft, @object-ui/plugin-chatbot#FloatingChatbotProps.onReviewDrafts, @object-ui/plugin-chatbot#FloatingChatbotProps.openBuiltAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planAdjustLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planAnswerMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveDefaultsMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveHintLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planApproveMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planAssumptionsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuildingLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuildNewAppMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planBuiltLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planDeferredLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planExtendExistingMessage, @object-ui/plugin-chatbot#FloatingChatbotProps.planExtendLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planQuestionsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planReadyLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.planTitleLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.previewDraftLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishDraftsLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishedLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.publishFromShellBar, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveAppLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveFieldLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveFieldTypeLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.resolveObjectLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.subscribeMetadataRefresh, @object-ui/plugin-chatbot#FloatingChatbotProps.toolReviewLabel, @object-ui/plugin-chatbot#FloatingChatbotProps.verifiedLabel, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.builderHandoff, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.draftReview, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.proposedChanges, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.proposedPlan, @object-ui/plugin-chatbot#ChatbotEnhancedToolInvocation.replayOutcome, @object-ui/plugin-chatbot#ChatbotEnhancedMessage.blueprintProgress, @object-ui/plugin-chatbot#ChatbotEnhancedMessage.buildProgress, @object-ui/plugin-chatbot#ChatbotLabels.designingPlanHints, @object-ui/plugin-chatbot#ChatbotLabels.designingPlanLabel) the retired operands are functions, types, component props and chat-message fields of the published chat package entries; no packages/spec schema, no registered node type, no ADR-0087 conversion surface and no stored shape names them, so there is nothing for `objectstack migrate meta` to rewrite, and a host still using one is told by its own compiler -->
+  
+  **BREAKING** for a host that imports any export or passes any prop listed below. The console's chat (the dock and the full page `/ai/ask`) and Studio keep working; what goes is the code that drew the build conversation: the "Proposed plan" card, the change card, the build-result checklist and publish line, the builder handoff, the Build Doctor drawer, the pending-drafts bar, the spreadsheet import bar and Studio's copilot panel. An old `/ai/build/…` address still lands on the ask chat.
+  
+  `publishHealthFromResponse` and `PublishHealth` stay at both entry points of `@object-ui/plugin-chatbot`; the preview's Publish all still reads them.
+  
+  In `@object-ui/app-shell`, `ConversationsSidebar` no longer takes `includeAskConversations`: the sidebar lists the active agent's conversations. Delete the prop where a host passes it.
+  
+  `@object-ui/core`, `@object-ui/plugin-grid` and `@object-ui/plugin-form` carry comment and test edits only, which drop references to the deleted build-chat code. They change no behaviour.
+  
+  ## What leaves, and what to write instead
+  
+  Every name below leaves `@object-ui/plugin-chatbot`; `PublishOutcome` also leaves `@object-ui/plugin-chatbot/core`. `ChatbotEnhancedProps` loses the same 59 props as `FloatingChatbotProps`, and the seam types `SeamToolInvocation` and `SeamChatMessage`, with `ObjectChatMessage` built on them, lose the same fields as `ChatbotEnhancedToolInvocation` and `ChatbotEnhancedMessage`; the fix for those is the same deletion.
+  
+  | FROM | TO |
+  |:--|:--|
+  | `detectDraftResult`, `detectProposedPlan`, `detectProposedChanges`, `detectBuilderHandoff`, `detectBuiltAppPackage`, `detectAuthoringVerdict`, `detectReplayOutcome` | delete the import; a tool result is read as plain output, and a pending approval still through `detectPendingApproval` |
+  | `buildProgressFromDraftReview` | delete the call; nothing draws a build panel any more |
+  | `DraftReview`, `ProposedPlan`, `ProposedChanges`, `BuilderHandoff`, `ReplayOutcome`, `PublishOutcome` | delete the type import |
+  | `FloatingChatbotProps.onBuildMaterialized`, `FloatingChatbotProps.onBuildResult`, `FloatingChatbotProps.onDesignBuiltApp`, `FloatingChatbotProps.onDiscardDrafts`, `FloatingChatbotProps.onDraftArtifacts`, `FloatingChatbotProps.onOpenBuilder`, `FloatingChatbotProps.onOpenBuiltApp`, `FloatingChatbotProps.onPlanApprovalPendingChange`, `FloatingChatbotProps.onPreviewDraft`, `FloatingChatbotProps.onPreviewDraftApp`, `FloatingChatbotProps.onPublishDrafts`, `FloatingChatbotProps.onReviewDraft`, `FloatingChatbotProps.onReviewDrafts` | delete the handler; the chat raises no build event any more |
+  | `FloatingChatbotProps.builderHandoffOpenLabel`, `FloatingChatbotProps.builderHandoffSupersededTitle`, `FloatingChatbotProps.builderHandoffTitleLabel`, `FloatingChatbotProps.changesAppliedLabel`, `FloatingChatbotProps.changesApplyingLabel`, `FloatingChatbotProps.changesConfirmedLabel`, `FloatingChatbotProps.changesConfirmHintLabel`, `FloatingChatbotProps.changesConfirmLabel`, `FloatingChatbotProps.changesConfirmMessage`, `FloatingChatbotProps.changesDraftedLabel`, `FloatingChatbotProps.changesFailedLabel`, `FloatingChatbotProps.changesTitleLabel`, `FloatingChatbotProps.changeVerbLabels`, `FloatingChatbotProps.designBuiltAppLabel`, `FloatingChatbotProps.nextStepsLabel`, `FloatingChatbotProps.openBuiltAppLabel`, `FloatingChatbotProps.planAdjustLabel`, `FloatingChatbotProps.planAnswerMessage`, `FloatingChatbotProps.planApproveDefaultsMessage`, `FloatingChatbotProps.planApproveHintLabel`, `FloatingChatbotProps.planApproveLabel`, `FloatingChatbotProps.planApproveMessage`, `FloatingChatbotProps.planAssumptionsLabel`, `FloatingChatbotProps.planBuildingLabel`, `FloatingChatbotProps.planBuildNewAppMessage`, `FloatingChatbotProps.planBuiltLabel`, `FloatingChatbotProps.planDeferredLabel`, `FloatingChatbotProps.planExtendExistingMessage`, `FloatingChatbotProps.planExtendLabel`, `FloatingChatbotProps.planQuestionsLabel`, `FloatingChatbotProps.planReadyLabel`, `FloatingChatbotProps.planTitleLabel`, `FloatingChatbotProps.previewDraftLabel`, `FloatingChatbotProps.publishDraftsLabel`, `FloatingChatbotProps.publishedLabel`, `FloatingChatbotProps.resolveAppLabel`, `FloatingChatbotProps.resolveFieldLabel`, `FloatingChatbotProps.resolveFieldTypeLabel`, `FloatingChatbotProps.resolveObjectLabel`, `FloatingChatbotProps.toolReviewLabel`, `FloatingChatbotProps.verifiedLabel` | delete the label or message; the card that read it is gone |
+  | `FloatingChatbotProps.autoPublishDrafts`, `FloatingChatbotProps.fetchPendingDraftCount`, `FloatingChatbotProps.getArtifactAction`, `FloatingChatbotProps.publishFromShellBar`, `FloatingChatbotProps.subscribeMetadataRefresh` | delete the prop; the build panel that read it is gone |
+  | `ChatbotEnhancedToolInvocation.builderHandoff`, `ChatbotEnhancedToolInvocation.draftReview`, `ChatbotEnhancedToolInvocation.proposedChanges`, `ChatbotEnhancedToolInvocation.proposedPlan`, `ChatbotEnhancedToolInvocation.replayOutcome` | stop reading or setting the field; the mapper no longer lifts it out of a tool result |
+  | `ChatbotEnhancedMessage.blueprintProgress`, `ChatbotEnhancedMessage.buildProgress` | stop reading or setting the field; no message carries build progress any more |
+  | `ChatbotLabels.designingPlanHints`, `ChatbotLabels.designingPlanLabel` | delete the label; the plan-design wait is gone |
+  
+  The one-line fix: delete every import, prop and field named above. Keeping one fails `tsc` after the upgrade, because none of them is declared any more.
+- 5064289: fix(console): a closed row in a grid reads as closed, not as in approval, and a save that closes a master writes its lines first
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The grid and the line grid now ask the data layer's one lock read (`POST /api/v1/data/{object}/locks`, on the first cell or row selection) for the edit and delete affordances of a row, and word the reason from its `lockReason`. They no longer ask the approvals lock read for this.
+  
+  - A closed row (`lockReason: 'closed_state'`, its own state or its master's) opens no cell editor, and the cell says "This record is closed, so it can't be changed." Its row menu offers neither Edit nor Delete, for either `lockSource`. A row that is closed and also held by an approval reads as closed.
+  - A row held by an approval behaves as before: its own approval keeps Delete, and a line of a held master does not.
+  - The answer is read above the caller's field permissions, so a reader who may not see the state field still gets the closed wording.
+  - A master-detail edit save that sets a closing state on the header (a value its object lists in `closedStates`) writes every line first and the header last, in one batch, so the save is not refused against the record it is closing. A save that does not close keeps the header first.
+  - New string `grid.readOnlyReason.closedLocked` in every console locale.
+  
+  The grid's lock read is gated on the `data` route in discovery, not on the approvals service, and makes the same number of requests as before. The record page is unchanged here.
+- 9609c13: feat(spec)!: retire the `ask_ai` action type — the shell's 「问 AI」 entry is the one way into the assistant
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #37857
+  
+  <!-- adr-0087: registered action-type-ask-ai-removed, ui-action-type-ask-ai-retired -->
+  
+  **BREAKING** enum value removal on `ActionType` (`@objectstack/spec/ui`), ADR-0160 D7 as its seventh amendment rules. `ask_ai` was published only on the 19 prerelease line (`19.0.0-next.0`) and in no stable release; it leaves before 19.0.0 with no compatibility shim. A button per page is a second entry to the assistant, and the shell's 「问 AI」 entry in the page header already opens on the record in view. The accepted cost: a list row has no ask-AI action of its own.
+  
+  | FROM | TO |
+  |:--|:--|
+  | `{ name: 'ask_about_case', type: 'ask_ai', locations: ['record_page'] }` | nothing: delete the action and every reference to it; the shell's 「问 AI」 entry opens on the record |
+  | `{ type: 'action:button', properties: { actionType: 'ask_ai' } }` | nothing: delete the row |
+  
+  The one-line fix: delete each `ask_ai` action and every name that points at it (a page header's `actions`, a list view's `rowActions` / `bulkActions`, a related list's `actions`, a quick-actions list, a record alert's `actionName`, an app navigation entry). `os migrate meta --from 18` lists the edits; `--write` deletes an `ask_ai` action that nothing in the stack names and every inline row and container member that spells it, and leaves a named one, with its references, for you to delete by hand.
+  
+  - **`@objectstack/spec`**: every slot that takes an action type refuses `ask_ai` with one prescription: a declared or inline action's `type`, an `action:button` / `action:icon` row's `actionType`, an `action:group` / `action:menu` member's `type`, and a dashboard header action's `actionType`. The D2 conversion `action-type-ask-ai-removed` (retired from the load path) deletes, over sources, only what nothing names and, at rest (stored rows, built artifacts), every `ask_ai` action, row and member. The D3 entry `ui-action-type-ask-ai-retired` names what is done by hand. `applyConversionsToStoredItem` now answers `undefined` when the chain leaves no item of a row, which a stored `action` row of this type is; `ConversionContext` gains `atRest`. `ActionSchema`'s ask_ai refinements and the dashboard's record-less refusal leave with the type.
+  - **`@objectstack/metadata-protocol`**, **`@objectstack/metadata`**, **`@objectstack/core`**, **`@objectstack/service-datasource`**: a stored row the seam yields no item of is registered and served as nothing. The database loader still finds it by name, so `DELETE /api/v1/meta/action/<name>` removes it, and `migrateStoredMetadata` lists it `skipped` with that instruction instead of re-saving it.
+  - **`@objectstack/runtime`**: the action-execution branches for `ask_ai` are gone.
+  - **`@object-ui/core`**: `ActionRunner.setAssistantFocusHandler`, `ActionRunner.drawsAction`, `ActionRunner.bulkRefusal`, `isAskAiAction` and the `AssistantFocus` / `AssistantFocusHandler` types are removed; `ActionEngine` no longer filters undrawn actions or refuses a bulk run of one.
+  - **`@object-ui/react`**: `<ActionProvider onAskAi>` and `useDrawsAction()` are removed.
+  - **`@object-ui/components`**, **`@object-ui/plugin-grid`**, **`@object-ui/plugin-detail`**: the renderers drop their drawn-action gates.
+  - **`@object-ui/app-shell`**: `setChatFocus` and its `follow` option are removed; the conversation's record pin is set from the composer chip only. `useAskAiHandler`, `AiSurfaceState.focusServed` and the catalog `focus` lookup behind them leave with the type. This also closes #37827, the record page that dropped the shell's ask-AI handler: there is no handler left to drop.
+  
+  Correction to two prerelease notes already published in `19.0.0-next.0` (`.changeset/pre/37142-ask-ai-action-type.md` and the `setChatFocus` line of `.changeset/pre/36999-conversation-focus.md`): the `ask_ai` action type and the `setChatFocus` setter they announce do not ship in 19.0.0. The in-composer record pin from #36999 stays.
+- 77edd2a: Clause-②: no
+  Metadata-protocol: none
+  
+  Phone list cards now put a line's total in the amount slot. The slot used to take only a column whose field type is literally `currency`, so on an order-line list the card showed the unit price (6,000.00) where the line total (10,800.00) belonged, and with no plain currency column there was no amount at all. A column now counts as money when its cell draws a number as currency: a `currency` field, a formula declaring `returnType: 'currency'`, or a summary declaring its currency (`currencyConfig`). The first such column the view shows is the amount, as before. A view that presents the field as another type, a masked column and a number-returning formula are still not promoted. Nothing changes on desktop.
+- 9957484: Clause-②: no
+  Metadata-protocol: none
+  
+  Phone list cards now follow the object's `highlightFields`. When an object declares them, a card's amount is the first of those fields that draws as money, and its subtitle is the next three, in that order, with empty values dropped and each number, currency or percent part under its field label (`Quantity 2 · Sales Price ¥6,000.00 · Discount % 10.00%`). The view's column order no longer decides the card, so an order line that declares `highlightFields: ['total_price', 'quantity', 'unit_price', 'discount']` shows its line total bottom right while its wide table keeps its columns. A highlighted field no column shows is drawn too: the grid's own fetch, the list page's fetch and the related list's fetch now ask for the object's `highlightFields` beside its name field, through the same field-level security gate.
+  
+  This changes the phone card of every object that declares `highlightFields` and shows its fields in a different order, or shows more than two of them: review an object's `highlightFields` order if its phone list now reads differently. An object without `highlightFields` keeps the column-order card. Nothing changes on desktop tables, apart from the fetch asking for the highlighted fields.
+- d38006b: fix(plugin-grid): a list on a deployment with no approvals service sends no batch lock read, so the browser logs no 501 error
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The list's approval lock read (`POST /api/v1/approvals/records/:object/locks`, sent on the first cell or row selection) is no longer sent once discovery has answered without `routes.approvals`. Discovery leaves that key out exactly when the server runs no approvals service. The read used to go out and come back 501. The hook latched that answer, but the browser had already logged the failed request as a red console error on every page load. Until discovery answers, the read goes out as before, and the latched 501 stays as the fallback. `@object-ui/react` exports `isRouteWithheld(discovery, key)`, the shared check: it is true only when a discovery document with a `routes` map has answered without the key.
+- 878aebd: fix(plugin-grid, plugin-detail): on a phone, a related tab's cards follow the relationship's columns and leave out the reference back to the page's record
+  
+  Clause-②: yes (widening) — new optional member only: `ObjectGridComponentProps.cardFields` on `@object-ui/plugin-grid`; nothing removed or renamed
+  Metadata-protocol: none
+  
+  On a phone, a record page's related tab draws each row as a card. Since 19.0.0-next.3 the card body read the child object's `highlightFields`, so the relationship's own `relatedListColumns` were ignored. The card also drew the lookup back to the record the page is showing: the same value on every card, and one the list never expands, so it showed as a raw id or an unresolved reference. A product's opportunity lines, for example, showed the product on every card and never the deal.
+  
+  The card body now reads the relationship's `relatedListColumns` when they are declared, and the child's `highlightFields` otherwise. This is the same order the tab's table follows. The reference back to the page's record is left out. A lookup on the card is one the list expands, so it shows the record's name. Other lists keep the `highlightFields` card, and the desktop table is unchanged. No metadata change is needed.
+- 758cd97: fix(plugin-grid): list pages lift record_row actions without a selection column
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On an object's list page the rows draw no actions of their own: one selected row brings up its actions in the selection bar. A list with no selection had no way to select a row, so its declared row actions (`locations: ['record_row']`) could be reached only through the row's right-click menu. Setup lists such as sessions, invitations and API keys were affected: their rows had no checkbox and no selection bar, so Revoke session, Copy invitation link and Revoke API key were hidden.
+  
+  - A list page grid whose view declares no `selection` (and no legacy `selectable`), and whose bulk actions open no selection, now lets you select one row at a time when a row on screen offers a declared row action. Selecting a row brings up its actions in the selection bar.
+  - A list page grid whose view switches selection off (`selection: { type: 'none' }`, or legacy `selectable: false`) draws the row's own actions menu at the end of each row instead, because no selection can show them there.
+  - Nothing changes on a list whose rows offer only the built-in Edit or Delete, or nothing at all. The same goes for a view that declares its own selection, and for a grid outside a list page (a related list, a page block, the record drawer).
+- 6eb313c: fix(fields): a number, currency or percent editor stays where its value was, a toggle reads as a switch, a tag reads as it is stored, a date/time writes its day as a date does, and a time reads as a clock — on the record page and in the list grid
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone who edits a `number`, `currency` or `percent` field in place, or reads a `toggle`, `tags`, `datetime` or `time` field, on a record page or in a list.
+  
+  - **Number, currency, percent — before:** on the record page the value read on the left (`420`, `US$1,299.95`, `75%`) and its in-place editor typed it on the right, so the value jumped across the row when the editor opened. **Now:** the editor keeps the side of the value it replaces: the left on the record page, the right in a list column that lines its figures up on the right (a figure column authored `align: 'left'` edits on the left). `@object-ui/fields` declares the side as a new optional widget prop, `inCellAlign: 'start' | 'end'` on `FieldWidgetComponentProps`, which `FieldEditWidget` forwards; a host that passes nothing gets `start`.
+  
+  - **Toggle — before:** a `toggle` field read as the same disabled checkbox a `boolean` field reads as, while its form control is a switch. **Now:** it reads as a disabled switch, the control its form draws. A `boolean` keeps the checkbox, an explicit boolean `widget` decides both faces the same way, and a read-only record row still shows the Yes / No word for either type.
+  - **Tags — before:** a tag with no declared option was humanized on its read face (`alpha` read `Alpha`, `in_progress` read `In Progress`) while its editor listed the stored text. **Now:** it reads as stored, the text its editor lists. A tag that names a declared option still reads as that option's label; `select` / `multiselect` codes keep their humanized words.
+  - **Date/time — before:** the compact date/time face wrote its day numerically (`2026/6/17 下午10:30`, `6/17/2026 10:30 pm`) while a date field beside it read `2026年6月17日` / `Jun 17, 2026`. **Now:** the date/time face writes its day the way the date face does, always with the year: `2026年6月17日 下午10:30`, `Jun 17, 2026 10:30 pm`. Every caller of the compact face moves with it (list cells, group headings and aggregates, the line-items sub-grid, the approval timeline, `formatDateTime(value, { style: 'compact' })` and `formatDateTimeCompactParts`). The time half and the audit log's timestamp face are unchanged.
+  - **Time — before:** a `time` field read as its stored text (`14:30:00`). **Now:** it reads as a clock in the display locale, by the date/time face's time-half rule (`下午2:30`, `2:30 pm`), with seconds only when the stored value has some (`2:30:15 pm`). `@object-ui/core` exports the rule as `formatTimeOfDay(value, options?)`; a value that is not a stored time of day keeps its text.
+- cfcbd0b: feat(plugin-grid): a related list's enlarged table has no Actions column, and an overflowing list shows its row actions at the row's right edge instead of beside the name column
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A related list's enlarged table (on the record page's related tab, in its right rail and in the drawer) no longer draws an "Actions" column; the related list's plain data-table and compact faces keep their row actions as before. In the enlarged table, a row's actions show in a small cluster at the row's right edge while the pointer is over the row, while the row holds the keyboard focus and while its "⋮" menu is open. On a touch device with no hover, the "⋮" is always shown. Before, in the record page's narrow right rail, the related list's table almost always overflowed, and the Actions column was drawn second, between the name and the next data column, taking a column's width where there was least to spare.
+  
+  A list grid whose table overflows its box now uses the same row-edge cluster. It no longer moves the Actions column into the frozen zone right after the name column (the placement objectstack#35446 chose). Nothing covers a data column at rest, which is what #35446 asked for. A list whose table fits keeps the right-edge Actions column with its inline buttons, and returns to it when it is widened again.
+  
+  - The cluster holds the row's "⋮" menu and, when the row has a primary action with an icon, that action as an icon button named by its label (shown in a tooltip). A primary action without an icon is the first item in the menu. Every action a row offered before is still reachable.
+  - The Actions header has no visible text and no width. Its "Actions" label is kept for screen readers.
+  - An author's own right-pinned columns are unchanged. The cluster sits over the last visible column's right edge only while it is shown.
+  - `ObjectGrid` takes a new optional host prop, `rowActionsPlacement: 'column' | 'overlay'` (default `'column'`). It is passed by the host component, never authored in metadata. `RelatedList` passes `'overlay'` for its enlarged face.
+- dcf643a: fix(plugin-grid, plugin-detail): a phone card's subtitle wraps so no number is cut, and a related tab's card is not titled by the record it hangs under
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading a list of records as cards on a phone (below 768 px) — every list page and every enlarged related tab, since they share one card renderer.
+  
+  - **Every phone card's subtitle (`@object-ui/plugin-grid`).** Before, the parts under the title (for example deal · quantity · total) shared one line that ended in an ellipsis. A number could be cut to `Quanti…` with its value hidden, and a cut value had no tooltip. Now the parts wrap onto further lines. A number, currency or percent part, its label included, is never cut. Only a text or lookup part that alone is wider than the card is truncated, and it carries its full text as a tooltip (`title`) and as `aria-label`. The table at desktop widths is unchanged.
+  - **A related tab's card title (`@object-ui/plugin-detail`, `@object-ui/plugin-grid`).** Before, a child whose name field repeats the parent titled every card with the parent's name: HotCRM's opportunity line items, whose name field mirrors the product, showed the product name on every card of a product's page. Now the child's declared name field still titles the card unless it repeats the parent: it is the key back to the parent, a formula that reads that key, or every loaded row carries the parent's title in it. Then the card is titled by the list's first column that is not the key back to the parent (the deal, in HotCRM's case), and the subtitle no longer repeats that column. The grid takes this as a new host prop, `cardTitleField`, which is not authored metadata. No metadata changes, and no app needs to change anything.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
+- Updated dependencies [c7478b3]
+- Updated dependencies [1332e2c]
+- Updated dependencies [bcb7e7f]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
 - Updated dependencies [2b57044]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
 - Updated dependencies [a0b4ecf]
+- Updated dependencies [f38a3ca]
 - Updated dependencies [ee5fdc8]
+- Updated dependencies [5b32625]
 - Updated dependencies [d6d9645]
+- Updated dependencies [23cefa0]
+- Updated dependencies [5f48cb0]
+- Updated dependencies [1cbcf46]
+- Updated dependencies [6123f2b]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
 - Updated dependencies [c3fb37a]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [b68f9ae]
@@ -1695,9 +1127,13 @@
 - Updated dependencies [8896822]
 - Updated dependencies [f4dbcc2]
 - Updated dependencies [9c29d73]
+- Updated dependencies [74cd5b6]
 - Updated dependencies [dc53d4a]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
 - Updated dependencies [ad15579]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -1715,11 +1151,17 @@
 - Updated dependencies [99a0e4f]
 - Updated dependencies [a9b36ef]
 - Updated dependencies [9f352e8]
+- Updated dependencies [a8fddca]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [fd471d3]
 - Updated dependencies [1b2cd80]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [6ffa816]
@@ -1737,6 +1179,7 @@
 - Updated dependencies [eb1f85d]
 - Updated dependencies [58d00db]
 - Updated dependencies [3819afe]
+- Updated dependencies [be2df75]
 - Updated dependencies [a5ddeb6]
 - Updated dependencies [61722e9]
 - Updated dependencies [f6902e9]
@@ -1773,7 +1216,9 @@
 - Updated dependencies [a0b01fa]
 - Updated dependencies [ec24363]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [e01b8be]
 - Updated dependencies [238661f]
 - Updated dependencies [d96c878]
@@ -1809,6 +1254,7 @@
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
 - Updated dependencies [f909734]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [a03c3d4]
 - Updated dependencies [c9b0a23]
@@ -1848,9 +1294,11 @@
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
 - Updated dependencies [9ed18a5]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [c261a7c]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [76cb366]
 - Updated dependencies [32409a9]
 - Updated dependencies [cf45e4f]
@@ -1885,6 +1333,7 @@
 - Updated dependencies [15b7f51]
 - Updated dependencies [c297dff]
 - Updated dependencies [1cd4762]
+- Updated dependencies [81c68b3]
 - Updated dependencies [3f7fdd0]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [9ae874a]
@@ -1893,12 +1342,15 @@
 - Updated dependencies [eebb893]
 - Updated dependencies [493ad09]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
 - Updated dependencies [3543b51]
 - Updated dependencies [4ab2c82]
 - Updated dependencies [04f9861]
 - Updated dependencies [c30ce97]
 - Updated dependencies [28749e3]
+- Updated dependencies [c06dac7]
 - Updated dependencies [e605773]
 - Updated dependencies [0628e08]
 - Updated dependencies [713545f]
@@ -1956,12 +1408,14 @@
 - Updated dependencies [8a741ab]
 - Updated dependencies [60e79ed]
 - Updated dependencies [3cf6a44]
+- Updated dependencies [561fe12]
 - Updated dependencies [5fecc22]
 - Updated dependencies [595844b]
 - Updated dependencies [53733c1]
 - Updated dependencies [6cfa758]
 - Updated dependencies [4f19091]
 - Updated dependencies [e377918]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [9c283a1]
@@ -1980,6 +1434,8 @@
 - Updated dependencies [7501d0c]
 - Updated dependencies [4ef1ea9]
 - Updated dependencies [cb909d7]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [41dd132]
 - Updated dependencies [45ef94e]
 - Updated dependencies [d7411fa]
@@ -1999,11 +1455,16 @@
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
 - Updated dependencies [f77d078]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
 - Updated dependencies [3110de5]
 - Updated dependencies [1948c5f]
 - Updated dependencies [0e83fe0]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [9f84e5f]
 - Updated dependencies [368deee]
@@ -2014,6 +1475,8 @@
 - Updated dependencies [53257a5]
 - Updated dependencies [8aecf6d]
 - Updated dependencies [03cb550]
+- Updated dependencies [5f741ed]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [115d387]
 - Updated dependencies [e0050ba]
 - Updated dependencies [2f8e8ba]
@@ -2023,6 +1486,9 @@
 - Updated dependencies [183ed23]
 - Updated dependencies [08bf7d2]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
 - Updated dependencies [4d4ec16]
 - Updated dependencies [d763ee7]
 - Updated dependencies [8018e00]
@@ -2030,6 +1496,10 @@
 - Updated dependencies [8cce05b]
 - Updated dependencies [0d727b7]
 - Updated dependencies [ff0d1f1]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [4f7d6f7]
 - Updated dependencies [b848b47]
@@ -2068,6 +1538,7 @@
 - Updated dependencies [ff04943]
 - Updated dependencies [ab91323]
 - Updated dependencies [fbb62e1]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [57445a6]
 - Updated dependencies [01967c3]
@@ -2077,6 +1548,7 @@
 - Updated dependencies [1f3e9f6]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [305fe60]
 - Updated dependencies [227e952]
 - Updated dependencies [e91149e]
@@ -2089,20 +1561,30 @@
 - Updated dependencies [c0dd417]
 - Updated dependencies [0439a04]
 - Updated dependencies [517e415]
+- Updated dependencies [0f2778c]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
 - Updated dependencies [6ddb97b]
 - Updated dependencies [2af9729]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
+- Updated dependencies [e68d23b]
+- Updated dependencies [fce6f78]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [f339060]
 - Updated dependencies [40914bd]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [6161010]
@@ -2111,11 +1593,14 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [8316d3d]
 - Updated dependencies [da50177]
 - Updated dependencies [6cc6177]
 - Updated dependencies [057cedf]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [5cf9941]
 - Updated dependencies [5f34d65]
@@ -2133,27 +1618,431 @@
 - Updated dependencies [2d18ba8]
 - Updated dependencies [6361b99]
 - Updated dependencies [c2f8bff]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
 - Updated dependencies [68b2430]
+- Updated dependencies [bebc2cf]
+- Updated dependencies [ffa9559]
 - Updated dependencies [bbb4ad3]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
 - Updated dependencies [276174a]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
 - Updated dependencies [c385d3b]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [4e10d4b]
+- Updated dependencies [4111380]
 - Updated dependencies [061e342]
+- Updated dependencies [9a65a48]
+- Updated dependencies [079edad]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [c2bfa3e]
+- Updated dependencies [579b857]
+- Updated dependencies [68aa1be]
+- Updated dependencies [d92684a]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [3eb778d]
+- Updated dependencies [91875c7]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [c573d28]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [6e8f663]
+- Updated dependencies [6e8f663]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [eb03564]
+- Updated dependencies [5df10ec]
+- Updated dependencies [2980483]
+- Updated dependencies [1028438]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [5064289]
+- Updated dependencies [67d87f3]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [e50ab8f]
+- Updated dependencies [21ad7c5]
+- Updated dependencies [d2caaec]
+- Updated dependencies [0a3ea67]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [1f97fce]
+- Updated dependencies [8361dfc]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [4af32b9]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [3df181b]
+- Updated dependencies [bb13a30]
+- Updated dependencies [da08375]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [b316afa]
+- Updated dependencies [d1139f9]
+- Updated dependencies [8b47659]
+- Updated dependencies [9957484]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [ce51400]
+- Updated dependencies [d528ebc]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [ccdfe62]
+- Updated dependencies [7e4df28]
+- Updated dependencies [eec2bc3]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [3d1de0b]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [7b90456]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [887f4de]
+- Updated dependencies [9603893]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [bc31d45]
+- Updated dependencies [d9c5f45]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [ea82c96]
+- Updated dependencies [0124851]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [3fbcce2]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [28c2fe8]
+- Updated dependencies [714124a]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [dee7531]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [e542b7b]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [e130fd4]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [d7d4605]
+- Updated dependencies [0b30bb6]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [878aebd]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d79520c]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [444dce6]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [1f92981]
+- Updated dependencies [dc4a2cd]
+- Updated dependencies [93e0354]
+- Updated dependencies [ee43199]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [53ca731]
+- Updated dependencies [3818f27]
+- Updated dependencies [06d5dff]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b98173c]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [599a005]
+- Updated dependencies [6a3e3ac]
+- Updated dependencies [1a66d75]
+- Updated dependencies [4b1be66]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [9743edf]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [1b8349f]
+- Updated dependencies [291563f]
+- Updated dependencies [d07ece7]
+- Updated dependencies [6b2e596]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [37a2151]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [05e97de]
+- Updated dependencies [531d132]
+- Updated dependencies [91954d3]
+- Updated dependencies [31a291a]
+- Updated dependencies [dee265e]
+- Updated dependencies [6aa7b9f]
+- Updated dependencies [bc67b32]
+- Updated dependencies [d7ac4ab]
+- Updated dependencies [4868231]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [801dda1]
+- Updated dependencies [9e6a192]
+- Updated dependencies [bbc6411]
+- Updated dependencies [c335a23]
+- Updated dependencies [64188fb]
+- Updated dependencies [3787cb6]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [91d5e9b]
+- Updated dependencies [09a1d7b]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [4494911]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [6477f39]
+- Updated dependencies [0b9a11b]
+- Updated dependencies [e57fb78]
+- Updated dependencies [d582996]
+- Updated dependencies [44cf0fc]
+- Updated dependencies [e15e96e]
+- Updated dependencies [4b7826d]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [9cd8e52]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [f61773f]
+- Updated dependencies [d11b7fd]
+- Updated dependencies [1177710]
+- Updated dependencies [789893a]
+- Updated dependencies [8d081ed]
+- Updated dependencies [259cc46]
+- Updated dependencies [fcfe54b]
+- Updated dependencies [b92c9b8]
+- Updated dependencies [ec3df88]
+- Updated dependencies [c0724ea]
+- Updated dependencies [14de0ff]
+- Updated dependencies [347998b]
+- Updated dependencies [5796b9b]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [fb26c1c]
+- Updated dependencies [9979315]
+- Updated dependencies [6e9dd28]
+- Updated dependencies [73bb48c]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [22d5eee]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [2475dac]
+- Updated dependencies [1224c54]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [cadf919]
+- Updated dependencies [715cb7f]
+- Updated dependencies [0632f7e]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8e8b136]
+- Updated dependencies [38dc0b5]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [b37e2a0]
+- Updated dependencies [b4fe7d7]
+- Updated dependencies [b8b7727]
+- Updated dependencies [9d033b7]
+- Updated dependencies [43b0afa]
+- Updated dependencies [3d1482a]
+- Updated dependencies [04c6bb7]
+- Updated dependencies [7e7f128]
+- Updated dependencies [c8bd98f]
+- Updated dependencies [ac67006]
+- Updated dependencies [b1df2c9]
+- Updated dependencies [1265a30]
+- Updated dependencies [4bdc776]
+- Updated dependencies [a817739]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [b0478d0]
+- Updated dependencies [adfb29e]
+- Updated dependencies [51ec127]
+- Updated dependencies [10023a6]
+- Updated dependencies [e913b3b]
+- Updated dependencies [14fce1d]
+- Updated dependencies [b9183ea]
+- Updated dependencies [08f57e2]
+- Updated dependencies [3591ecf]
+- Updated dependencies [5b66451]
+- Updated dependencies [6eb313c]
+- Updated dependencies [04bd17a]
+- Updated dependencies [c385d91]
+- Updated dependencies [e4ac351]
+- Updated dependencies [4e8b349]
+- Updated dependencies [e5d395d]
+- Updated dependencies [39f28e8]
+- Updated dependencies [a7886d3]
+- Updated dependencies [7b7b4c0]
+- Updated dependencies [cfcbd0b]
+- Updated dependencies [81c37c2]
+- Updated dependencies [9804d81]
+- Updated dependencies [af545ea]
+- Updated dependencies [d4e6020]
+- Updated dependencies [296c0e9]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [3dbe4fe]
+- Updated dependencies [a660413]
+- Updated dependencies [57bffa6]
+- Updated dependencies [cf323ff]
+- Updated dependencies [dcf643a]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [48f8bd4]
+- Updated dependencies [c39a23b]
+- Updated dependencies [3fd287b]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [c0f7d0e]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [b4077a5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [6642e7a]
+- Updated dependencies [58c5982]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [809c0d5]
+- Updated dependencies [0ef4264]
+- Updated dependencies [727ac98]
+- Updated dependencies [5e48ee7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [b89f1b5]
 - Updated dependencies [da7c559]
 - Updated dependencies [e8740c5]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [5baf187]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
+- Updated dependencies [398a798]
 - Updated dependencies [3aa008d]
+- Updated dependencies [57357ab]
+- Updated dependencies [04eba3d]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
 - Updated dependencies [7d3b8d6]
 - Updated dependencies [15f8357]
 - Updated dependencies [378c955]
 - Updated dependencies [56fa31b]
+- Updated dependencies [babd660]
+- Updated dependencies [0defe10]
+- Updated dependencies [5fbb899]
 - Updated dependencies [7d50dc8]
+- Updated dependencies [425b0ab]
 - Updated dependencies [5315599]
 - Updated dependencies [595e9cb]
 - Updated dependencies [20d025f]
@@ -2161,21 +2050,24 @@
 - Updated dependencies [695b9db]
 - Updated dependencies [39e9a82]
 - Updated dependencies [9c5fb3e]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
 - Updated dependencies [abb5449]
+- Updated dependencies [d5be690]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @object-ui/plugin-detail@19.0.0-next.0
-  - @object-ui/i18n@19.0.0-next.0
-  - @object-ui/fields@19.0.0-next.0
-  - @object-ui/types@19.0.0-next.0
-  - @object-ui/core@19.0.0-next.0
-  - @object-ui/components@19.0.0-next.0
-  - @object-ui/react@19.0.0-next.0
-  - @object-ui/mobile@19.0.0-next.0
-  - @object-ui/permissions@19.0.0-next.0
+  - @objectstack/spec@19.0.0
+  - @object-ui/i18n@19.0.0
+  - @object-ui/plugin-detail@19.0.0
+  - @object-ui/fields@19.0.0
+  - @object-ui/types@19.0.0
+  - @object-ui/core@19.0.0
+  - @object-ui/components@19.0.0
+  - @object-ui/react@19.0.0
+  - @object-ui/permissions@19.0.0
+  - @object-ui/mobile@19.0.0
 
 ## 18.6.0
 

@@ -1,81 +1,6 @@
 # @objectstack/http-conformance
 
-## 0.1.15-next.7
-
-### Patch Changes
-
-- Updated dependencies [bc3a0ac]
-  - @objectstack/core@19.0.0-next.7
-
-## 0.1.15-next.6
-
-### Patch Changes
-
-- Updated dependencies [9e0ca91]
-- Updated dependencies [d99b3da]
-- Updated dependencies [b9be251]
-- Updated dependencies [91734b2]
-- Updated dependencies [c0847eb]
-- Updated dependencies [6f32107]
-  - @objectstack/core@19.0.0-next.6
-
-## 0.1.15-next.5
-
-### Patch Changes
-
-- Updated dependencies [f00ab66]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [011532e]
-- Updated dependencies [3adf532]
-  - @objectstack/core@19.0.0-next.5
-
-## 0.1.15-next.4
-
-### Patch Changes
-
-- Updated dependencies [440574f]
-- Updated dependencies [d7d4605]
-- Updated dependencies [f28c39f]
-- Updated dependencies [7341b89]
-- Updated dependencies [c99c8a5]
-  - @objectstack/core@19.0.0-next.4
-
-## 0.1.15-next.3
-
-### Patch Changes
-
-- Updated dependencies [191235b]
-- Updated dependencies [9609c13]
-- Updated dependencies [d085e6c]
-- Updated dependencies [f5f77c8]
-- Updated dependencies [91fc398]
-- Updated dependencies [c35318c]
-  - @objectstack/core@19.0.0-next.3
-
-## 0.1.15-next.2
-
-### Patch Changes
-
-- Updated dependencies [abf1eeb]
-- Updated dependencies [dbe0716]
-  - @objectstack/core@19.0.0-next.2
-
-## 0.1.15-next.1
-
-### Patch Changes
-
-- Updated dependencies [eb683b8]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [87af66e]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [6b7b305]
-- Updated dependencies [520cf3f]
-- Updated dependencies [8071f35]
-- Updated dependencies [709a087]
-  - @objectstack/core@19.0.0-next.1
-
-## 0.1.15-next.0
+## 0.1.15
 
 ### Patch Changes
 
@@ -91,24 +16,57 @@
 - Updated dependencies [7c122ff]
 - Updated dependencies [d7c257e]
 - Updated dependencies [78437e2]
+- Updated dependencies [eb683b8]
 - Updated dependencies [81eae2b]
 - Updated dependencies [d12ac84]
+- Updated dependencies [abf1eeb]
 - Updated dependencies [ec545de]
 - Updated dependencies [7c9b22b]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
 - Updated dependencies [422df61]
 - Updated dependencies [0439a04]
+- Updated dependencies [87af66e]
 - Updated dependencies [2a6f26a]
 - Updated dependencies [d15e439]
 - Updated dependencies [efaafe3]
 - Updated dependencies [7e9c50c]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [191235b]
+- Updated dependencies [6b7b305]
+- Updated dependencies [520cf3f]
+- Updated dependencies [8071f35]
+- Updated dependencies [709a087]
+- Updated dependencies [440574f]
+- Updated dependencies [9609c13]
+- Updated dependencies [d085e6c]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [91fc398]
+- Updated dependencies [c35318c]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [d7d4605]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [f00ab66]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [3adf532]
+- Updated dependencies [d99b3da]
+- Updated dependencies [b9be251]
+- Updated dependencies [91734b2]
+- Updated dependencies [c0847eb]
+- Updated dependencies [bc3a0ac]
 - Updated dependencies [df8a1b8]
 - Updated dependencies [75925e1]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
 - Updated dependencies [ecd4b2b]
+- Updated dependencies [6f32107]
 - Updated dependencies [d280de9]
-  - @objectstack/core@19.0.0-next.0
+  - @objectstack/core@19.0.0
 
 ## 0.1.14
 

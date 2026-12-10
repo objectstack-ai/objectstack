@@ -1,619 +1,46 @@
 # @objectstack/formula
 
-## 19.0.0-next.7
+## 19.0.0
 
 ### Minor Changes
 
-- eec55aa: fix(formula)!: a date equated with text validates beside any other shape, and `date-text-ordering` always names an ordering (#38959)
+- 919e7a0: fix(formula)!: a flow condition that orders a date against a number beside a shape the run answers takes the date-number finding, not `date-text-ordering`
   
   Clause-②: yes (narrowing)
   Metadata-protocol: narrowed
   
-  <!-- adr-0087: not-required (already-registered cel-equality-ahead-of-a-mismatch-refused) the shapes this change refuses are bare-name flow conditions where an equality between a date field and a text field comes first, ahead of a shape the run answers and a record.FIELD comparison the check judges; each now takes the finding that comparison takes alone (a type-mismatch code, or date-text-ordering for a date ordered against text), the codes that entry names; a date ordered against a number in that spelling is served date-text-ordering, a pre-existing defect tracked by #40520; the replacement (compare text with text and numbers with numbers) is the fix -->
+  <!-- adr-0087: not-required (already-registered flow-condition-date-number-ordering-refused) that entry registers a flow condition ordering a date or datetime field against a number as refused under date-number-ordering-run-fails or -run-may-fail in every spelling (bare name, record.FIELD, index, macro variable); this change serves that same finding where a shape the run answers sat ahead of the ordering and hid it, so the entry's surface, replacement and acceptance criteria are this change's -->
   
-  **BREAKING** accept-set narrowing, for one flow-condition spelling only, beside a wider accept-set widening. No switch restores the old behaviour.
+  **BREAKING** accept-set narrowing, in flow conditions only. No switch restores the old behaviour.
   
-  **Widened.** A date or datetime field equated (`==` / `!=`) with a text field or computed text validated clean on its own. It was refused as `date-text-ordering` when the same expression also held another shape the check looks at and the run answers. Examples are a date ordered against a text literal and a concatenation with a date:
+  A flow condition that orders a `date` or `datetime` field against a number faults on every run: the run holds the field as its text, and no overload orders that text against a number. Alone, `record.due_date > 5` is refused as `date-number-ordering-run-fails` (or `-run-may-fail` at a flow with no declared outcome). Beside a shape the type check flags and the run answers, such as a date ordered against a text literal or a concatenation with a date, the check took the ordering for a date ordered against text. It served it as `date-text-ordering`, whose sentence says the comparison "does not fault", and only as a warning at a flow condition with no declared outcome:
   
-  - `record.due_date < '2026-01-01' && record.due_date == record.title`, and the `!=` form under `||`
-  - `record.due_date < '2026-01-01' && [record.title].exists(x, record.due_date == x)`
-  - `'Due: ' + record.due_date == 'x' && record.due_date == record.title`
-  - `record.picked_up_at < '2026-01-01' && record.picked_up_at == upper(record.title)`
-  - `record.due_date < '2026-01-01' && record.due_date == 5`
+  - `due_date < '2026-01-01' && record.due_date > 5`, `record.due_date < '2026-01-01' && record.due_date > 5`, and the same with a leading equality, `due_date == title && due_date < '2026-01-01' && record.due_date > 5`
+  - `>=` against `5.5`, a datetime field (`record.picked_up_at > 5`), the number first (`5 < record.due_date`), the bare name (`due_date < '2026-01-01' && due_date > 5`) and a macro variable (`[record.due_date].exists(d, d > 5)`)
+  - a concatenation ahead of it, `'Due: ' + record.due_date == 'x' && record.due_date > 5`
   
-  The refusal's sentence said the equality "orders" the date and "answers which text sorts first", which is untrue of an equality. The run answers an equality: it compares the date's text with the text. This was an error at a validation rule, a record-triggered flow condition, a time-relative sweep and an unproven bare name, and a warning at a formula field and a flow condition with no declared outcome. `os validate`, `os build` and the metadata publish door now pass these expressions wherever they are written.
+  **Now:** these conditions take the finding the ordering takes alone, with its code, operator and field, at a record-triggered flow, a time-relative sweep, a flow with no declared outcome and a flow whose bare names are unproven:
   
-  - An equality of a date with text is never judged. `date-text-ordering` is served only for an ordering (`<`, `<=`, `>`, `>=`) of a date against a text counterpart. That #32595 verdict is unchanged, and it is still served when an equality sits in the same expression: `record.due_date < record.notes && record.due_date == record.title` names `<` and `record.notes`. Where an expression orders a date against text more than once, the first ordering is the one named.
+  | Expression shape | Site | Before | Now |
+  |:---|:---|:---|:---|
+  | `record.FIELD` date ordered against a number, behind a run-answered shape | record-triggered flow, sweep | error `date-text-ordering` | error `date-number-ordering-run-fails` |
+  | the same | no declared outcome | **warning** `date-text-ordering` | error `date-number-ordering-run-may-fail` |
+  | the same | bare names unproven | error `date-number-ordering-run-fails` with a bare prefix; with an all-`record.FIELD` prefix, **warning** `date-text-ordering`, or error `date-text-ordering` with a leading `record.FIELD` equality | error `date-number-ordering-run-fails` |
+  | bare date name ordered against a number, behind a bare run-answered shape | record-triggered flow, sweep / no declared outcome / bare names unproven | error / **warning** / **warning** `date-text-ordering` | error `date-number-ordering-run-fails` / `-run-may-fail` / `-run-may-fail` |
+  | `due_date == title && due_date < '2026-01-01' && record['due_date'] > 5` (index read) | all four flow sites | **clean** | error `date-number-ordering-*` |
+  | `record.due_date < record.notes && record.due_date > 5` (a text ordering ahead of the number ordering) | record-triggered flow, sweep, bare names unproven | error `date-text-ordering` naming `<` | error `date-number-ordering-run-fails` naming `>`, as a flow with no declared outcome already served |
+  | `record.due_date < '2026-01-01' && record.title > 5 && record.due_date > 5` | no declared outcome | **warning** `type-mismatch-run-may-fail` | error `date-number-ordering-run-may-fail` |
   
-  **Narrowed.** One flow-condition spelling was masked by the equality and is now judged. It mixes bare names with `record.FIELD` reads: a bare equality of a date with text comes first, then a shape the run answers (a date ordered against a text literal, or a concatenation with a date), then a `record.FIELD` comparison the check judges. The equality no longer ends the check, so the rest of the expression takes the finding it takes alone, at the grade the site gives it. Each of these validated clean before:
+  **Unchanged:** in a flow condition, a date ordered against a text counterpart keeps `date-text-ordering`, alone or beside a run-answered shape (`record.due_date < '2026-01-01' && record.due_date < record.notes`). The exception: when the same expression also orders a date against a number, that finding is served instead, whichever ordering comes first, after a literal ordering too and under `||` (`record.due_date < record.notes && record.due_date > 5`, `record.due_date < record.notes || record.due_date > 5`), as the table row above shows. A flow value envelope keeps its answer. A stored flow with such a condition still registers: conditions are judged as advisories there.
   
-  - a date field ordered against a text field, for example `due_date == title && due_date < '2026-01-01' && record.due_date < record.notes`: now `date-text-ordering` naming `<` and `record.notes`, an error at a record-triggered flow condition, a time-relative sweep and an unproven bare name, and a warning at a flow condition with no declared outcome. The run answers this one: it compares the text. The counterpart `upper(record.notes)`, the `record['due_date']` spelling and a datetime field (`record.picked_up_at >= record.title`) take their alone-finding the same way.
-  - a text field ordered against a number (`record.title > 5`), text arithmetic (`record.title - 5 > 0`), a boolean ordered against a number (`record.done > 5`) and boolean arithmetic (`record.done + 1 > 0`): now the `type-mismatch*` finding the part takes alone. That part fails the run wherever it is reached.
+  **Record scope is not fixed here.** At a formula field, a fail-closed validation rule and an advisory (fail-open) validation rule, nothing in this change moves. Alone, `record.due_date > 5` validates clean at those three sites, although the run faults on it. Beside a run-answered shape, `record.due_date < '2026-01-01' && record.due_date > 5` is still served `date-text-ordering` naming `>`: a warning at a formula field, and an error at a fail-closed rule and an advisory rule. Its message still says the ordering is against a text value, which is wrong: the counterpart is a number, and the run faults. Record scope is tracked by #40542.
   
-  With the equality last, the same expressions were served `date-text-ordering` naming `==` at a record-triggered flow condition, a sweep and a flow condition with no declared outcome. They now take the finding listed above, so for a consumer that matches codes, the code or its operator moves there. One further move, at a flow whose bare names are unproven: `due_date < '2026-01-01' && record.due_date + 1 > 0 && due_date == title` moves from `date-arithmetic-run-fails` to `date-text-arithmetic-run-fails`, an error both times. A stored flow with any of these in a condition still registers: conditions are judged as advisories there.
+  Fix: write the date side as a span in days or compare a date with a date: `daysBetween(record.due_date, today()) > 5`, `record.due_date < daysFromNow(5)`.
   
-  - **Not its own finding:** a date ordered against a number in that spelling, for example `due_date == title && due_date < '2026-01-01' && record.due_date > 5`. Alone, `record.due_date > 5` is `date-number-ordering-run-fails`, or `date-number-ordering-run-may-fail` at a flow with no declared outcome. In the mixed spelling it validated clean before, and it is now served `date-text-ordering` naming `>`: an error at a record-triggered flow condition and a sweep, and only a warning at a flow condition with no declared outcome, although the run fails. At an unproven bare name it takes its own `date-number-ordering-run-fails`. This is a pre-existing defect, not one this change adds: with no equality at all, `due_date < '2026-01-01' && record.due_date > 5` is already served `date-text-ordering` naming `>` at a record-triggered flow condition, a sweep and a flow condition with no declared outcome before this change. With the equality last it is served `date-text-ordering` naming `>` at those three flow sites too. It is tracked by #40520.
-  - **Unchanged:** every flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) keeps the answer it had.
+  **The released `@objectstack/formula` 19.0.0-next.7 note** for #40483 ("a date equated with text validates beside any other shape") stays as shipped. This change makes the following parts of it out of date. Two errors in that entry as written are amended in the entry itself by #40605.
   
-  Fix for the narrowed spelling: compare text with text and numbers with numbers, for example `size(record.title) > 5`.
-- d78a817: fix(formula): an equality between two types no longer hides the type verdict of what follows it
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: narrowed
-  
-  <!-- adr-0087: registered cel-equality-ahead-of-a-mismatch-refused -->
-  
-  **BREAKING** accept-set narrowing: an expression that validated clean is now refused (or warned, where the site grades the finding a warning) when the part after an equality between two types is refused on its own. No switch restores the old behaviour.
-  
-  The type check of a CEL expression reported the first fault it met, and an equality between two different types (`record.due_date == record.title`, `record.title == 5`) was such a fault, one it does not report because the run answers the equality. So the rest of the expression went unjudged:
-  
-  - `record.due_date == record.title && record.due_date < record.notes` validated clean, while `record.due_date < record.notes` alone is refused (`date-text-ordering`). The macro spelling `[record.title].exists(x, record.due_date == x) && …` and a bare flow condition `due_date == title && due_date < notes` did the same.
-  - `record.title == 5 && record.title > 5` and `record.due_date == record.title && record.due_date + 1 > 3` validated clean too, while the second part alone is a `type-mismatch*` or `date-arithmetic*` finding; in a flow condition `due_date == 5 && due_date > 5` hid `date-number-ordering*`.
-  - `record.title != 5 && record.due_date - record.borrow_date > duration('1h')` validated clean and fails on every run, while the subtraction alone is `date-text-arithmetic*`. `record.title == 5 && record.due_date - duration('24h') > now()` validated clean too; its run answers false without reaching the subtraction, and it is refused now because the subtraction is refused alone.
-  - A formula field `record.title == 5 ? today() - record.due_date : today() - record.borrow_date` validated clean and read `{}` on every row, while either branch alone is `date-duration-value`: a field cannot hold a duration.
-  
-  - **Now:** `os validate`, `os build` and the metadata publish door reach past such an equality, and the expression takes the finding the rest of it takes alone, with the same code and operator, at the grade the site gives it (a flow condition, a validation rule, a hook condition, a formula field, a visibility or action predicate, a sharing rule condition). The field the finding names is read off the expression as a whole, so it can be the equality's: `record.title == 5 && record.notes > 5` names `record.title`. The equality itself is still never judged.
-  - **Unchanged:** the equality alone; an equality beside a shape the run answers (`record.due_date == record.title && record.due_date < '2026-01-01'`), which keeps its answer; every flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value).
-  - **Stored flows:** a flow stored with the shape in a condition still registers, as conditions are judged as advisories there.
-  
-  Fix: write the rest of the expression as it would pass alone, for a date against text `record.due_date < date(record.notes)`.
-
-### Patch Changes
-
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [951cd61]
-- Updated dependencies [c69722e]
-- Updated dependencies [51a31e0]
-- Updated dependencies [aca32d2]
-- Updated dependencies [b9292dd]
-- Updated dependencies [d78a817]
-- Updated dependencies [2475dac]
-- Updated dependencies [2affdcd]
-- Updated dependencies [860fa47]
-- Updated dependencies [33a4274]
-- Updated dependencies [04a5aaf]
-- Updated dependencies [5c80f89]
-- Updated dependencies [00347b5]
-- Updated dependencies [2c9ddde]
-- Updated dependencies [b5b76c3]
-- Updated dependencies [92fef93]
-- Updated dependencies [7692477]
-- Updated dependencies [1fa1195]
-- Updated dependencies [bc3a0ac]
-- Updated dependencies [01e2725]
-- Updated dependencies [98a4b0c]
-  - @objectstack/spec@19.0.0-next.7
-
-## 19.0.0-next.6
-
-### Minor Changes
-
-- 1e0063f: fix(formula): a macro over a date read no longer hides a date-text fault in a flow value envelope at validate and publish
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: narrowed
-  
-  <!-- adr-0087: registered flow-value-envelope-macro-date-read-date-text-fault-refused -->
-  
-  A flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) on a record-triggered flow is checked for the date-text faults: a date field handed to a call that does not take its text, or arithmetic on that text. The check stood down where the type check found a mismatch, and a macro over a date read (`[record.due_date].exists(d, d > '2026-01-01')`) showed a mismatch the run never meets. So these values validated clean and failed the run on every row where the macro answered true:
-  
-  - `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'`
-  - `[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')`
-  
-  - **Now:** `os validate`, `os build` and the metadata publish door type the macro variable as an element of its list, and refuse each value as `date-text-call-value-run-may-fail` or `date-text-arithmetic-value-run-may-fail`, naming the field and the `date(...)` rewrite. New in `@objectstack/formula`: the `ExprSchemaHint.flowValueEnvelopeWriteDoor` key, which the write doors set.
-  - **Stored flows:** a flow stored with such a value still loads. `registerFlow` registers it as before and logs the verdict as a warning, naming the flow, the node and the value. The value keeps failing at that step until the flow is rewritten and published.
-  - **Not refused:** the macro alone, the same value with the date field parsed first, and every value the check already refused or passed.
-  
-  Fix: parse the date field before the call or the arithmetic: `isoDate(record.picked_up_at)` → `isoDate(date(record.picked_up_at))`; for a span in whole days, `record.due_date - record.borrow_date` → `daysBetween(record.borrow_date, record.due_date)`.
-
-### Patch Changes
-
-- 170be52: Clause-②: no
-  Metadata-protocol: none
-  
-  fix(formula): a date field's text now meets any Timestamp in an expression, not only one written as a direct call
-  
-  A date or date-time field's value is its text, and the evaluator coerces that text to its date when the other operand of `-`, `+` or an ordering is a Timestamp. It recognised a Timestamp only when it was written as a direct call such as `now()`. So these flow conditions validated clean and failed on every run, while `now() - record.picked_up_at > duration('1h')` evaluated:
-  
-  - `(record.status == 'open' ? now() : today()) - record.picked_up_at > duration('1h')`
-  - `(now() + duration('1h')) - record.picked_up_at > duration('1h')`
-  - `[now()][0] - record.picked_up_at > duration('1h')`
-  
-  The evaluator now reads the other operand's value when the expression does not name it a Timestamp, so all of these evaluate, on either side of the operator, under an ordering as under a subtraction. A ternary whose other branch is `null` evaluates on the rows its branch is a Timestamp and still fails where it is `null`. Text that is no date, and an operand that is no Timestamp, still fail as before. Validation already accepted every one of these spellings and is unchanged.
-- 1d3472c: fix(plugin-auth): a sign-up audience domain list or permission set saved alone under a declared posture that does not read it logs that it is ignored again
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an operator of a deployment that declares its sign-up audience in stack config (`open` or `invite_only`) and then stores only the allowed email domain list (or, under `invite_only`, only the self-registration permission set), through Setup or an `OS_AUTH_*` override, without a posture.
-  
-  - **Before:** the stored value was left out of the running audience with no log line, so nothing said that no domain wall stands.
-  - **Now:** the server logs one `error` line, `[auth] audience settings IGNORED`, naming the stored key and the declared posture that does not read it. The running audience is unchanged. A posture saved beside it logs nothing, as before (closing the wall leaves the hidden field's text behind on purpose).
-  
-  Also in this release, prose only, no behaviour change: the `auth` settings page comments and plugin-auth's declared-defaults notes state the current rule (a sibling runs under the stored posture, else the declared one). `@objectstack/formula`'s hand-lock TSDoc and the `describe_object` notes in `@objectstack/mcp` and `@objectstack/runtime` no longer say that the in-app AI assistant ignores the hand lock: it binds a person at the console and through the in-app assistant acting for one, while REST, import, action, flow and MCP agent writes still set the field, judged by the object's validations.
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [ac67006]
-- Updated dependencies [478d982]
-- Updated dependencies [c385d91]
-- Updated dependencies [e5d395d]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [cf323ff]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [d5be690]
-  - @objectstack/spec@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Minor Changes
-
-- c19307a: fix(formula)!: a flow condition that orders a `date` or `datetime` field against a number is now refused, in every spelling
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: none — `skills/objectstack-formula/SKILL.md` already teaches a date field as its ISO text and prescribes `daysBetween(today(), record.due)` for days remaining and `daysFromNow(n)` for a date ahead, and no skill teaches ordering a date against a number
-  
-  <!-- adr-0087: registered flow-condition-date-number-ordering-refused -->
-  
-  **BREAKING** accept-set narrowing. In a flow condition (a start, edge or `decision` branch condition) a `date` or `datetime` field reaches the run as its text (`YYYY-MM-DD`, or an ISO-8601 instant), and no overload orders that text against a number. So `due_date > 5` faults on every run, and the flow stops at the condition after the write that fired it has landed. The type check saw the fault and dropped it, so the condition passed `os validate` and the publish door with no finding, in all four spellings: the bare name (`due_date > 5`), `record.FIELD` / `previous.FIELD` (`record.due_date > 5`), an index read (`record['due_date'] > 5`) and a macro variable ranging over the field (`[due_date].exists(d, d > 5)`).
-  
-  - **The verdict.** Two new codes, graded as date arithmetic is (an error at every flow condition): `date-number-ordering-run-fails` on a record-triggered flow or a sweep of the typed object, `date-number-ordering-run-may-fail` elsewhere. A `record.FIELD` / `previous.FIELD` read keeps the row's arm where bare names are unproven; a bare name a flow variable holds is not judged. Params: `operands`, `operator`, and `reference` (the field as written; an index read is named by its member spelling). The message prescribes `daysBetween(a, b)` or a date-to-date comparison with `daysFromNow(n)` / `addDays(d, n)`.
-  - **Masking.** A text or boolean mismatch graded a warning no longer hides the ordering behind it: `title > 5 && due_date > 5` gets the error. A mismatch graded an error keeps its code and words.
-  - **Where.** `os validate` / `os build` (`validateStackExpressions`) report an `error`, and the flow publish door refuses the publish with `INVALID_METADATA` (422). `registerFlow` logs it as an advisory and still registers the flow, so a stored flow keeps its run-time behaviour until it is next published.
-  - **Not refused.** An ordering against a date or a date text (`due_date > today()`, `due_date > '2026-01-01'`), equality, `daysBetween` / `addDays` / `daysFromNow` over the field. Record-scoped sites (formula fields, validation rules, `visibleWhen` / `requiredWhen`) are not judged by this change. The run-time evaluator is unchanged.
-  
-  ## FROM → TO
-  
-  | FROM | TO |
-  |:---|:---|
-  | `due_date > 5` (more than five days past due) | `daysBetween(due_date, today()) > 5` |
-  | `record.due_date < 7` (due within the week) | `record.due_date < daysFromNow(7)` |
-  | `[due_date].exists(d, d > 5)` | `[due_date].exists(d, daysBetween(d, today()) > 5)` |
-  
-  One-line fix: in a flow condition, never compare a date field with a number; compare a span from `daysBetween(a, b)` with the number, or compare the date with a date from `daysFromNow(n)` / `addDays(d, n)`.
-
-### Patch Changes
-
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [14de0ff]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/spec@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Minor Changes
-
-- be2df75: fix(formula)!: a flow condition's date arithmetic that mixes a bare date field with `record.FIELD` / `previous.FIELD`, and a field read by index (`record['FIELD']`), now take the verdicts their consistent spellings already took
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: none — `skills/objectstack-formula/SKILL.md` already states "The build refuses date arithmetic (`end - start`, `date + n`)" and that a `date` / `datetime` field is refused in a timestamp-only call, naming no spelling those rules are limited to, so they now hold for the mixed and index spellings as written; no skill teaches the index spelling
-  
-  <!-- adr-0087: registered flow-condition-mixed-or-index-spelling-date-text-refused -->
-  
-  **BREAKING** accept-set narrowing. In a flow condition (a start, edge or `decision` branch condition) the run binds the record's fields under their bare names and also as `record`, with the row before the write as `previous`. A `date` or `datetime` field reaches the run as its text, so subtracting one from another faults on every run and fails the flow. Two spellings of that mistake passed `os validate` and the publish door with no finding:
-  
-  - **Mixed operands.** `due_date - record.borrow_date > duration('24h')`, `previous.due_date - due_date > duration('24h')`. The all-bare (`due_date - borrow_date …`) and all-root (`record.due_date - record.borrow_date …`) spellings were refused already. The check typed the bare names and the root reads in two separate passes, each leaving the other spelling untyped; they are now typed against the object's field table in one pass.
-  - **Index reads.** `timestamp(record['borrow_date']) < now()`, `record['due_date'] - record['borrow_date'] > duration('24h')`, `isoDate(record['picked_up_at']) == '2026-11-16'`, `record['due_date'] + 1 > 5`. The record-root date-text pass only looked at the member spelling; it now has a gate of its own that admits an index read of `record` or `previous`, so the index read takes the date-text verdicts the member read takes, named by its member spelling, and those only (`record['due_date'] + 1 > 5` takes `date-text-arithmetic`, where its member spelling takes `date-arithmetic`; both prescribe `daysBetween` / `addDays`). The text and boolean mismatch keeps its member-only gate: through an index read, `record['title'] > 5` and an ordering against a text field (`record['due_date'] > record['title']`) are judged exactly as before, and no refusal an expression had before is stood down to a warning.
-  
-  - **The verdict.** The code, outcome arm and words of the consistent spelling: `date-text-arithmetic-run-fails` on a record-triggered flow or a sweep of the typed object, `-run-may-fail` elsewhere. A mixed verdict that rests on a bare name takes the bare name's `-run-may-fail` arm where a node can rebind it.
-  - **Where.** `os validate` / `os build` (`validateStackExpressions`) report an `error`, and the flow publish door refuses the publish with `INVALID_METADATA` (422). `registerFlow` logs it as an advisory and still registers the flow, so a stored flow keeps its run-time behaviour until it is next published.
-  - **Not refused.** An operand the field table does not type keeps passing: a flow variable or node output holding an instant (`cutoff - record.due_date > duration('24h')`, `get_policy.effective_at - record.due_date > duration('24h')`), a bare name a flow variable shadows, a concatenation of the date text (`prefix + record.due_date`); through an index read, the text or boolean mismatch, an ordering against a text field and equality. The run-time evaluator is unchanged.
-  
-  ## FROM → TO
-  
-  | FROM | TO |
-  |:---|:---|
-  | `due_date - record.borrow_date > duration('24h')` | `daysBetween(record.borrow_date, due_date) > 1` |
-  | `timestamp(record['borrow_date']) < now()` | `date(record['borrow_date']) < now()` |
-  | `record['due_date'] - record['borrow_date'] > duration('24h')` | `daysBetween(record['borrow_date'], record['due_date']) > 1` |
-  
-  One-line fix: in a flow condition, never subtract one date field from another or hand one to a timestamp-only call, whichever way it is spelled; use `daysBetween(a, b)` for a span, `addDays(d, n)` to shift a date and `date(…)` to parse it.
-- 4374517: fix(formula)!: a date-text fault is no longer hidden behind a type-mismatch warning, a text or boolean field read by index (`record['FIELD']`) takes the type-mismatch verdict, and a macro variable ordered against a text literal is no longer refused
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: none — `skills/objectstack-formula/SKILL.md` rule 5 already states "The build refuses date arithmetic (`end - start`, `date + n`)" and refuses a `date` / `datetime` field in a timestamp-only call, with no exception for a source that also carries a type mismatch; no skill teaches the index spelling, the type-mismatch warning, or ordering a macro variable over date fields
-  
-  <!-- adr-0087: registered flow-condition-mismatch-warning-and-index-mismatch-refused -->
-  
-  **BREAKING** accept-set narrowing. A flow condition that faults fails the run. Two shapes that published and then failed every run are refused:
-  
-  - **A date-text fault behind a type-mismatch warning.** The authoring check reported one finding per source and asked the text / boolean type mismatch first; the date-text check was asked only when that answered nothing. Where the mismatch is a warning, `due_date - borrow_date > duration('1h') && record.title > 5` and `record.active > 5 && isoDate(picked_up_at) == 'x'` published with the warning alone. The more severe verdict now wins: the date-text error is reported instead of the warning, also when the mismatch comes first in the source. The mismatch is a warning, so the change reaches: a flow condition on a flow that is not record-triggered (`date-text-arithmetic-run-may-fail`, `date-text-call-run-may-fail`); a flow condition whose bare name a node can rebind (`bareNamesUnproven`: `date-text-arithmetic-run-fails` / `date-text-call-run-fails` over a `record.FIELD` read, the `-run-may-fail` codes over a bare one); and every record-scoped site that declares no fault outcome (`date-text-arithmetic`, `date-text-call`): a formula field `expression`, a field `visibleWhen` / `settledWhen` / `uiReadonlyWhen`, a field `conditionalFormatting[].condition`, a field group `visibleWhen`, an action `visible` / `disabled` / `pressed`, a sharing rule `condition`, and the object `uiReadonlyWhen`. Where the mismatch is an error already (a record-triggered flow, a sweep of the typed object, a site with a declared fault outcome) it keeps its code.
-  - **A type mismatch through an index read.** `record['title'] > 5`, `record['active'] + 1 > 3`, `previous['title'] > 5`, `record['title'] > record['active']` passed while their member spellings were judged: a text or boolean field read by index under an arithmetic or ordering operator the run has no overload for (against a number or a boolean), which faults on every row. An index read of `record` / `previous` now takes the text / boolean type-mismatch verdict its member spelling takes (`type-mismatch-run-fails`, `-sweep-run-fails`, or the `-run-may-fail` warning), named as its member spelling is named: by the member spelling, also where a member read sits beside it (`record['title'] > 5 && record.status == 'open'` names `record.title` and takes `type-mismatch-run-fails` under `bareNamesUnproven`, as `record.title > 5 && record.status == 'open'` does; before, it took the warning, and `record['title'] > 5 && record.notes == 'n'` named `record.notes`). Stated limit, carried by #39105: the name is the first field of the faulting type in the field table that the source reads, in either spelling, which need not be the operand (`previous.notes > 5 && record['title'] == 'x'` names `record.title`; it named `previous.notes`). The date-text verdicts an index read took before keep their codes. An ordering of a date read against a text field, which the run answers, with either side read by index keeps the verdict it had: unjudged where no member read is in the source (`record['due_date'] > record['title']`), otherwise the mismatch kept as before, named only by a member read, so under `bareNamesUnproven` it stays the `type-mismatch-run-may-fail` warning (`record.due_date > record['title']`, `record['due_date'] > record['title'] && record.status == 'open'`, `record.due_date > title && record['notes'] == 'n'`).
-  
-  Widened in the same change, for flow conditions and record-scoped sites only: a variable a macro binds (`exists`, `all`, `exists_one`, `map`, `filter`) is typed as an element of the list it ranges over, so `[due_date, record.borrow_date].exists(d, d > '2026-01-01')`, which the runtime answers, is no longer refused as a type mismatch; `[title].exists(t, t > 5)` stays refused. A flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) keeps the verdict it had: its date-text check stands down where the mismatch check finds a mismatch and asks that check with the macro typing it had before, so `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'` as a value registers and validates as it did. That envelope shape is carried by #39107.
-  
-  - **Where.** `os validate` / `os build` report an `error`, and a door that runs the same expression pass refuses the write (the flow publish door with `INVALID_METADATA`, 422). For flow conditions `registerFlow` logs it as an advisory and still registers the flow, so a stored flow keeps its run-time behaviour until it is next published; no flow value envelope verdict changes, so no stored flow that registered before is refused at registration. The run-time evaluator is unchanged.
-  
-  ## FROM → TO
-  
-  | FROM | TO |
-  |:---|:---|
-  | `due_date - borrow_date > duration('1h') && record.title > 5` | `daysBetween(borrow_date, due_date) >= 1 && size(record.title) > 5` |
-  | `record['title'] > 5` | `size(record['title']) > 5` |
-  | `record['active'] + 1 > 3` | `record['active'] == true` |
-  
-  One-line fix: compare like with like in a flow condition, whichever way a field is spelled; use `size(…)` / `double(…)` to make text a number, `true` / `false` for a boolean, and `daysBetween(a, b)` / `addDays(d, n)` / `date(…)` for a date.
-
-### Patch Changes
-
-- 0c6f679: fix(formula): a date ordered against a text field gets its own refusal code, `date-text-ordering`, with a sentence that says what the run does (#38959 item 4)
-  
-  Clause-②: yes
-  Metadata-protocol: none
-  
-  **What changed.** `validateExpression` keeps refusing a date or datetime field ordered (`<`, `<=`, `>`, `>=`) against a text counterpart that is not a literal — a text field read directly or through a ternary, or text computed by `+`, `upper(…)`, `string(…)` or `isoDate(…)` (the #32595 verdict, unchanged) — at the same grade at every site: an error where the site declares its fault outcome (a fail-closed rule, an advisory rule, a record-triggered flow, a time-relative sweep of the typed object), a warning elsewhere (a formula field, a flow condition with no declared outcome, an unproven bare name). Until now it was served under the `type-mismatch*` code of the site, whose sentence says the field is "used against a number" and that "the expression faults". Neither is true: the runtime holds a date field as its text, so the comparison evaluates as a text comparison and does not fault. It is now served under one new code in the closed `EXPRESSION_REFUSAL_CODES` set, `date-text-ordering`, with params `operands`, `operator` and, when the counterpart is a field read, `reference`. Its sentence says that the comparison is answered by spelling, not by date, and prescribes `date(…)` to compare dates or `string(…)` on the date side to compare text on purpose.
-  
-  **The code move, for a consumer that matches the old code on this shape.** Where you matched `type-mismatch`, `type-mismatch-fail-closed`, `type-mismatch-fail-open`, `type-mismatch-run-fails`, `type-mismatch-sweep-run-fails` or `type-mismatch-run-may-fail` and the source orders a date field against text, the refusal now carries `date-text-ordering`; it arrives in `errors[]` or `warnings[]` exactly as the old one did. Add a catalogue row for `date-text-ordering`: its params carry no `held`. A real type mismatch (text or a boolean against a number, text against `today()`) keeps its `type-mismatch*` code. Where the same source also holds a date-text fault (`record.due_date > record.title && record.due_date - record.borrow_date > duration('1h')`), that fault's `date-text-arithmetic*` / `date-text-call*` error is the finding at every site, as it already was where the ordering was a warning; where the ordering was an error this moves the code from `type-mismatch*` to the date-text one, at the same grade.
-  
-  **`@objectstack/lint`.** A time-relative flow that sweeps another object than the one its conditions are typed against still gets its note saying why a condition's verdict is a warning there, when that warning is `date-text-ordering`, as it did when the same verdict was served as `type-mismatch-run-may-fail`.
-- cf90b4b: feat(formula): the field hand-lock verdict `fieldReadOnlyByHand` is exported from `@objectstack/formula`
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  "May a person edit this field by hand, now?" was answered only in `@object-ui/core`, so a server that links `@objectstack/formula` and no UI package could not judge `uiReadonlyWhen` the way the console does. The verdict and the predicate evaluator it runs through now live in `@objectstack/formula`. `@object-ui/core` re-exports every name, so no console import changes and every answer stays the same.
-  
-  New exports of `@objectstack/formula`:
-  
-  - The verdict: `fieldReadOnlyByHand(def, record, { object, previous?, scope?, fieldContext? })`, `fieldStaticallyReadOnlyByHand`, `fieldHasConditionalHandLock`, `effectiveUiReadonlyWhen`, `fieldLockPredicates`, and the types `FieldHandLockDef`, `ObjectHandLockDef`, `FieldHandLockContext`. It covers the static locks (`readonly`, `uiReadonly`), the field's `readonlyWhen`, and the field's `uiReadonlyWhen` or else the object's `uiReadonlyWhen`. The predicates are judged over the record, with the stored row bound as `previous`. A `uiReadonlyWhen` that cannot be evaluated locks the field. A `readonlyWhen` that cannot be evaluated leaves it open, because the server drops that write.
-  - `resolveFieldLockState(rules, record, statics, previous?, scope?, fieldContext?)` with the type `FieldLockFaults`. This is the lock half of `@object-ui/core`'s `resolveFieldRuleState`, which now calls it. It returns `{ readonly, faults }`.
-  - The field-rule predicate evaluator: `evalFieldPredicate`, `isBlankPredicateText`, `isUnevaluablePredicate`, `UNEVALUABLE_PREDICATE_REASON`, and the types `FieldRulePredicate` and `FieldPredicateDiagnostic`.
-  - The acting-subject binding that `current_user.can(...)` and `current_user.hasCapability(...)` read: `bindSubjectPermissions`, `subjectPermissionsOf`, `bindSubjectCapabilities`, `subjectCapabilitiesOf`, `SUBJECT_PERMISSIONS` and `SUBJECT_CAPABILITIES`. The symbol keys keep their `@object-ui/core:` registry names, so a subject bound by an older console copy is still read.
-  
-  A predicate that cannot be evaluated still logs one `console.warn` per predicate text, with the same `[object-ui]` wording, now from `@objectstack/formula`.
-- ad4984f: fix: runtime messages and help text name the Setup path Setup shows
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an author reading a refusal or a lint finding, and an administrator reading a boot banner, a sign-in error or a field's help text. Setup was regrouped, and these messages still sent the reader to paths that no longer exist. Each now names the group and entry Setup shows:
-  
-  - **File storage** (`@objectstack/spec` stack-key guidance for a top-level `storage` key, the `os serve` local-driver warning): Setup → Audit & Data → File Storage, was Setup → Settings → Storage.
-  - **SMS provider** (`@objectstack/spec` `sms` description, the phone-code refusal in `@objectstack/plugin-auth`): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery.
-  - **Default currency** (`@objectstack/formula` template refusal, `@objectstack/objectql` validation-message warning): Setup → Company Settings → Language & Region, was Setup → Localization.
-  - **API key lifetime** (help text on the API key and user expiry fields in `@objectstack/platform-objects`): Setup → Login & Security → Sign-in Methods → API keys, was Setup → Authentication → API keys.
-  - **Membership policy** (the `@objectstack/organizations` boot refusal): Setup → Login & Security → Sign-in Methods → Membership, was Setup → Authentication → Membership.
-  - **Connector credentials** (the `@objectstack/lint` stdio-credential finding, the `@objectstack/driver-odata` README): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
-  
-  Only message text changes; no accepted value, code or status moves.
-- Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [44d0f88]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [77d1564]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-  - @objectstack/spec@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Minor Changes
-
-- 7d6692e: fix(formula): a date field compared with `addDays(today(), N)`, `addMonths(…)`, `date(…)`, `timestamp(…)` or the working-day functions evaluates the way the `today()` comparison does
-  
-  Clause-②: no
-  Metadata-protocol: semantic
-  
-  A `date` field reaches a flow condition, a validation rule or a formula as its `YYYY-MM-DD` text. The runtime already converts that text when it meets `today()`, `now()`, `daysFromNow()` or `daysAgo()`. It missed every other call that returns a timestamp, though every save door (`os validate`, publish, flow registration) accepted the condition:
-  
-  - An ordering such as `record.due_date < addDays(today(), 30)` failed on every run with `no such overload: dyn<string> < google.protobuf.Timestamp`. A flow with it as its start condition never ran its steps.
-  - An equality such as `record.due_date == addDays(today(), 1)` answered `false` on the very day it names (and `!=` answered `true`), with no error, so the flow was skipped as "condition not met". `== date("2026-06-21")` and `== timestamp("2026-06-21T00:00:00Z")` did the same.
-  
-  Both now answer what the `daysFromNow(N)` spelling of the same comparison answers. The set of functions converted is read from the functions the engine declares as returning a timestamp, so a function added later is covered too.
-  
-  **What changes for a deployed app.** Nothing to rewrite. A flow, validation rule or formula that already uses one of these comparisons starts behaving as written: a flow whose start or decision condition failed or was skipped on every run now fires on the records the condition names. Review such flows before upgrading if they send email, create records or call out, since they will start doing so. An author who worked around the defect with `date(record.due_date) < addDays(today(), 30)` keeps the same answer.
-
-### Patch Changes
-
-- 6ee2a63: fix(formula): `inferFormulaReturn` answers `number` for a proven plain number whose CEL type is `dyn`, so Studio withdraws a stale `currency` on a field-over-field quantity edit
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A field read is `dyn` to cel-js, so an operator over two field reads types `dyn`. `inferFormulaReturn` answered such an expression `{}` (unproven) even when its unit proof had read every operand as a declared number. Studio's formula inspector withdraws a declared `currency` only on a `number` answer, so an author who edited `record.amount * 0.1` into `record.quantity * record.hours` kept `returnType: 'currency'` and its `currencyConfig`, and the value was still drawn as money.
-  
-  FROM `inferFormulaReturn('record.quantity * record.hours', fields)` → `{}` TO → `{ returnType: 'number' }`, over a field map that declares both as plain numeric fields. The same holds for every expression the unit proof proves a plain number whose CEL type is `dyn`: `record.quantity / record.hours`, `record.quantity + record.hours`, `quantity * hours`, a ternary or `max` over two quantities, and a ratio of two amounts in one currency (`record.amount / record.tax`). Money over two field reads (`record.amount * record.quantity`) still answers `currency`. What the proof cannot follow still answers `{}`: a ratio across two currencies, anything divided by an amount, an amount times an amount, an operand whose unit cannot be read.
-  
-  A quantity read through a relationship (`record.account.employee_count * 2`) still answers `{}`: the related object's fields are not an input to `inferFormulaReturn`, so the leaf's unit cannot be read, and a declared `currency` is kept on that edit. The function's header now records this as an accepted limit.
-  
-  Nothing to migrate. A caller that read `{}` for these shapes as "keep the declaration" now gets `number`, which means proved not money.
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [62eecbc]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-  - @objectstack/spec@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @objectstack/spec@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Minor Changes
-
-- 561fe12: fix(formula)!: a flow condition that orders a bare date field against text before date arithmetic on `record.FIELD` or `previous.FIELD` is now refused, as its all-bare and all-root spellings already were
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: none — `skills/objectstack-formula/SKILL.md` already states "The build refuses `end - start`, `date + n`, `today() + 30`" and names no site or spelling it is limited to, so it now holds for this flow-condition spelling as written
-  
-  <!-- adr-0087: registered flow-condition-bare-ordering-before-record-date-arithmetic-refused -->
-  
-  **BREAKING** accept-set narrowing. In a flow condition (a start, edge or `decision` branch condition) the run binds the record's fields under their bare names and also as `record`, with the row before the write as `previous`. A condition that first orders a `date` or `datetime` field's bare name against a text literal and then does arithmetic against a number on a `record.FIELD` / `previous.FIELD` read, such as `due_date > "2026-01-01" && record.due_date + 1 > 5`, passed `os validate` and the publish door with no finding. The flow then failed on every run, because the field reaches the run as its text and the evaluator cannot add a number to it. The all-bare spelling (`due_date > "2026-01-01" && due_date + 1 > 5`) and the all-root spelling (`record.due_date > "2026-01-01" && record.due_date + 1 > 5`) were refused already.
-  
-  - **The verdict.** The mixed spelling now gets the all-root spelling's verdict: `date-text-arithmetic-run-fails` on a record-triggered flow or a sweep of the typed object, `date-text-arithmetic-run-may-fail` elsewhere, naming the read as written. A root read keeps the row's arm where bare names are unproven. Where a flow variable holds the bare name, the ordering is not the field's, and the root read's arithmetic takes `date-arithmetic-run-fails`, as `record.due_date + 1 > 5` alone does.
-  - **Where.** `os validate` / `os build` (`validateStackExpressions`) report an `error`, and the flow publish door refuses the publish with `INVALID_METADATA` (422). `registerFlow` logs it as an advisory and still registers the flow, so a stored flow keeps its run-time behaviour until it is next published.
-  - **Not refused.** The same bare ordering beside an ordering of the root read (`due_date > "2026-01-01" && record.due_date < today()`), and `daysBetween` / `addDays` over it. The run-time evaluator is unchanged.
-  
-  ## FROM → TO
-  
-  | FROM | TO |
-  |:---|:---|
-  | `due_date > "2026-01-01" && record.due_date + 1 > 5` | `due_date > "2026-01-01" && daysBetween(record.due_date, today()) > 5` (days past due) or `due_date > "2026-01-01" && addDays(record.due_date, 1) < today()` (a shifted date) |
-  | `due_date > "2026-01-01" && previous.due_date - 7 < today()` | `due_date > "2026-01-01" && addDays(previous.due_date, -7) < today()` |
-  
-  One-line fix: in a flow condition, never add or subtract a number on a date field read through `record` or `previous`, whatever precedes it; use `daysBetween(a, b)` for a span and `addDays(d, n)` to shift a date.
-
-### Patch Changes
-
-- 0196476: fix(studio): a list condition built in Studio is the membership the validator prescribes for its site, so it no longer faults on a sparse action row or on a `previous` that is null on a create
-  
-  Clause-②: yes
-  Metadata-protocol: none
-  
-  `@objectstack/formula` exports `listMembershipSource(read, member, contains, filterCompiled?)` and its `ListSubjectRead` type: the list-membership test for one site, unparenthesised. The `list-equality` refusal's rewrite is this text in parentheses. The Studio builders now take their spelling from the same place, for the two sites they write: `has(S) && S != null && V in S` (complement `!has(S) || S == null || !(V in S)`) for a `record.` or `previous.` read, and `S != null && V in S` for a bare name in a flow. The third arm, `S.contains(…)` where the condition compiles to a query filter (a sharing rule's `condition`), is the validator's alone: no Studio host tells the builder that a mount is filter-compiled, so the builders never write it (follow-up: objectstack-ai/objectstack#37847).
-  
-  The Studio condition builder and the flow edge's condition rows (`@object-ui/app-shell`) write membership through it. Before, both wrote `S != null && V in S` for every subject, and on an action's `visible` / `disabled` / `pressed`, whose row carries only the fields the list fetched, `record.labels != null` faults with "No such key" when `labels` is absent; on a create `previous` is null and `previous.labels != null` faults the same way. A bare name in a flow's start condition is written as before.
-  
-  A `record.` or `previous.` condition the builder stored in the old unguarded spelling opens in the raw CEL editor unchanged instead of as a row. Nothing else to migrate: rebuilding the row in the builder writes the guarded form.
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [91875c7]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [b620c4b]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-
-## 19.0.0-next.0
-
-### Minor Changes
-
+  - Its "Not its own finding" item, `due_date == title && due_date < '2026-01-01' && record.due_date > 5`, now takes `date-number-ordering-run-fails`, an error, at a record-triggered flow condition, a time-relative sweep and an unproven bare name, and `date-number-ordering-run-may-fail`, an error, at a flow condition with no declared outcome. It is no longer served `date-text-ordering`.
+  - At a record-scoped site (a formula field or a validation rule), a date ordered against a number is not judged as one; that is tracked by #40542.
 - c809deb: fix(formula)!: a flow condition that hands `timestamp()` a date field through `record.FIELD` or `previous.FIELD` is now refused, as the bare field name already was
   
   Clause-②: no (narrowing)
@@ -658,6 +85,32 @@
   | `previous.due_date - 7 < today()` | `addDays(previous.due_date, -7) < today()` |
   
   One-line fix: in a flow condition, never add or subtract a number on a date field read through `record` or `previous`; use `daysBetween(a, b)` for a span and `addDays(d, n)` to shift a date.
+- be2df75: fix(formula)!: a flow condition's date arithmetic that mixes a bare date field with `record.FIELD` / `previous.FIELD`, and a field read by index (`record['FIELD']`), now take the verdicts their consistent spellings already took
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-formula/SKILL.md` already states "The build refuses date arithmetic (`end - start`, `date + n`)" and that a `date` / `datetime` field is refused in a timestamp-only call, naming no spelling those rules are limited to, so they now hold for the mixed and index spellings as written; no skill teaches the index spelling
+  
+  <!-- adr-0087: registered flow-condition-mixed-or-index-spelling-date-text-refused -->
+  
+  **BREAKING** accept-set narrowing. In a flow condition (a start, edge or `decision` branch condition) the run binds the record's fields under their bare names and also as `record`, with the row before the write as `previous`. A `date` or `datetime` field reaches the run as its text, so subtracting one from another faults on every run and fails the flow. Two spellings of that mistake passed `os validate` and the publish door with no finding:
+  
+  - **Mixed operands.** `due_date - record.borrow_date > duration('24h')`, `previous.due_date - due_date > duration('24h')`. The all-bare (`due_date - borrow_date …`) and all-root (`record.due_date - record.borrow_date …`) spellings were refused already. The check typed the bare names and the root reads in two separate passes, each leaving the other spelling untyped; they are now typed against the object's field table in one pass.
+  - **Index reads.** `timestamp(record['borrow_date']) < now()`, `record['due_date'] - record['borrow_date'] > duration('24h')`, `isoDate(record['picked_up_at']) == '2026-11-16'`, `record['due_date'] + 1 > 5`. The record-root date-text pass only looked at the member spelling; it now has a gate of its own that admits an index read of `record` or `previous`, so the index read takes the date-text verdicts the member read takes, named by its member spelling, and those only (`record['due_date'] + 1 > 5` takes `date-text-arithmetic`, where its member spelling takes `date-arithmetic`; both prescribe `daysBetween` / `addDays`). The text and boolean mismatch keeps its member-only gate: through an index read, `record['title'] > 5` and an ordering against a text field (`record['due_date'] > record['title']`) are judged exactly as before, and no refusal an expression had before is stood down to a warning.
+  
+  - **The verdict.** The code, outcome arm and words of the consistent spelling: `date-text-arithmetic-run-fails` on a record-triggered flow or a sweep of the typed object, `-run-may-fail` elsewhere. A mixed verdict that rests on a bare name takes the bare name's `-run-may-fail` arm where a node can rebind it.
+  - **Where.** `os validate` / `os build` (`validateStackExpressions`) report an `error`, and the flow publish door refuses the publish with `INVALID_METADATA` (422). `registerFlow` logs it as an advisory and still registers the flow, so a stored flow keeps its run-time behaviour until it is next published.
+  - **Not refused.** An operand the field table does not type keeps passing: a flow variable or node output holding an instant (`cutoff - record.due_date > duration('24h')`, `get_policy.effective_at - record.due_date > duration('24h')`), a bare name a flow variable shadows, a concatenation of the date text (`prefix + record.due_date`); through an index read, the text or boolean mismatch, an ordering against a text field and equality. The run-time evaluator is unchanged.
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `due_date - record.borrow_date > duration('24h')` | `daysBetween(record.borrow_date, due_date) > 1` |
+  | `timestamp(record['borrow_date']) < now()` | `date(record['borrow_date']) < now()` |
+  | `record['due_date'] - record['borrow_date'] > duration('24h')` | `daysBetween(record['borrow_date'], record['due_date']) > 1` |
+  
+  One-line fix: in a flow condition, never subtract one date field from another or hand one to a timestamp-only call, whichever way it is spelled; use `daysBetween(a, b)` for a span, `addDays(d, n)` to shift a date and `date(…)` to parse it.
 - 3d6dea2: feat(formula): `addWorkingDays()`, `workingDaysBetween()` and `addWorkingHours()` count with the organization's working calendar (ADR-0157 D4)
   
   Clause-②: yes (widening)
@@ -745,6 +198,161 @@
   - `record.account.labels != 'vip'` → `(!has(record.account.labels) || record.account.labels == null || !("vip" in record.account.labels))`
   
   One-line fix: test membership with `in` on the hop read, guarded as the refusal prescribes.
+- 561fe12: fix(formula)!: a flow condition that orders a bare date field against text before date arithmetic on `record.FIELD` or `previous.FIELD` is now refused, as its all-bare and all-root spellings already were
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-formula/SKILL.md` already states "The build refuses `end - start`, `date + n`, `today() + 30`" and names no site or spelling it is limited to, so it now holds for this flow-condition spelling as written
+  
+  <!-- adr-0087: registered flow-condition-bare-ordering-before-record-date-arithmetic-refused -->
+  
+  **BREAKING** accept-set narrowing. In a flow condition (a start, edge or `decision` branch condition) the run binds the record's fields under their bare names and also as `record`, with the row before the write as `previous`. A condition that first orders a `date` or `datetime` field's bare name against a text literal and then does arithmetic against a number on a `record.FIELD` / `previous.FIELD` read, such as `due_date > "2026-01-01" && record.due_date + 1 > 5`, passed `os validate` and the publish door with no finding. The flow then failed on every run, because the field reaches the run as its text and the evaluator cannot add a number to it. The all-bare spelling (`due_date > "2026-01-01" && due_date + 1 > 5`) and the all-root spelling (`record.due_date > "2026-01-01" && record.due_date + 1 > 5`) were refused already.
+  
+  - **The verdict.** The mixed spelling now gets the all-root spelling's verdict: `date-text-arithmetic-run-fails` on a record-triggered flow or a sweep of the typed object, `date-text-arithmetic-run-may-fail` elsewhere, naming the read as written. A root read keeps the row's arm where bare names are unproven. Where a flow variable holds the bare name, the ordering is not the field's, and the root read's arithmetic takes `date-arithmetic-run-fails`, as `record.due_date + 1 > 5` alone does.
+  - **Where.** `os validate` / `os build` (`validateStackExpressions`) report an `error`, and the flow publish door refuses the publish with `INVALID_METADATA` (422). `registerFlow` logs it as an advisory and still registers the flow, so a stored flow keeps its run-time behaviour until it is next published.
+  - **Not refused.** The same bare ordering beside an ordering of the root read (`due_date > "2026-01-01" && record.due_date < today()`), and `daysBetween` / `addDays` over it. The run-time evaluator is unchanged.
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `due_date > "2026-01-01" && record.due_date + 1 > 5` | `due_date > "2026-01-01" && daysBetween(record.due_date, today()) > 5` (days past due) or `due_date > "2026-01-01" && addDays(record.due_date, 1) < today()` (a shifted date) |
+  | `due_date > "2026-01-01" && previous.due_date - 7 < today()` | `due_date > "2026-01-01" && addDays(previous.due_date, -7) < today()` |
+  
+  One-line fix: in a flow condition, never add or subtract a number on a date field read through `record` or `previous`, whatever precedes it; use `daysBetween(a, b)` for a span and `addDays(d, n)` to shift a date.
+- 7d6692e: fix(formula): a date field compared with `addDays(today(), N)`, `addMonths(…)`, `date(…)`, `timestamp(…)` or the working-day functions evaluates the way the `today()` comparison does
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  A `date` field reaches a flow condition, a validation rule or a formula as its `YYYY-MM-DD` text. The runtime already converts that text when it meets `today()`, `now()`, `daysFromNow()` or `daysAgo()`. It missed every other call that returns a timestamp, though every save door (`os validate`, publish, flow registration) accepted the condition:
+  
+  - An ordering such as `record.due_date < addDays(today(), 30)` failed on every run with `no such overload: dyn<string> < google.protobuf.Timestamp`. A flow with it as its start condition never ran its steps.
+  - An equality such as `record.due_date == addDays(today(), 1)` answered `false` on the very day it names (and `!=` answered `true`), with no error, so the flow was skipped as "condition not met". `== date("2026-06-21")` and `== timestamp("2026-06-21T00:00:00Z")` did the same.
+  
+  Both now answer what the `daysFromNow(N)` spelling of the same comparison answers. The set of functions converted is read from the functions the engine declares as returning a timestamp, so a function added later is covered too.
+  
+  **What changes for a deployed app.** Nothing to rewrite. A flow, validation rule or formula that already uses one of these comparisons starts behaving as written: a flow whose start or decision condition failed or was skipped on every run now fires on the records the condition names. Review such flows before upgrading if they send email, create records or call out, since they will start doing so. An author who worked around the defect with `date(record.due_date) < addDays(today(), 30)` keeps the same answer.
+- eec55aa: fix(formula)!: a date equated with text validates beside any other shape, and `date-text-ordering` always names an ordering (#38959)
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered cel-equality-ahead-of-a-mismatch-refused) the shapes this change refuses are bare-name flow conditions where an equality between a date field and a text field comes first, ahead of a shape the run answers and a record.FIELD comparison the check judges; each now takes the finding that comparison takes alone (a type-mismatch code, or date-text-ordering for a date ordered against text), the codes that entry names; a date ordered against a number in that spelling is served date-text-ordering, a pre-existing defect tracked by #40520; the replacement (compare text with text and numbers with numbers) is the fix -->
+  
+  **BREAKING** accept-set narrowing, for one flow-condition spelling only, beside a wider accept-set widening. No switch restores the old behaviour.
+  
+  **Widened.** A date or datetime field equated (`==` / `!=`) with a text field or computed text validated clean on its own. It was refused as `date-text-ordering` when the same expression also held another shape the check looks at and the run answers. Examples are a date ordered against a text literal and a concatenation with a date:
+  
+  - `record.due_date < '2026-01-01' && record.due_date == record.title`, and the `!=` form under `||`
+  - `record.due_date < '2026-01-01' && [record.title].exists(x, record.due_date == x)`
+  - `'Due: ' + record.due_date == 'x' && record.due_date == record.title`
+  - `record.picked_up_at < '2026-01-01' && record.picked_up_at == upper(record.title)`
+  - `record.due_date < '2026-01-01' && record.due_date == 5`
+  
+  The refusal's sentence said the equality "orders" the date and "answers which text sorts first", which is untrue of an equality. The run answers an equality: it compares the date's text with the text. This was an error at a validation rule, a record-triggered flow condition, a time-relative sweep and an unproven bare name, and a warning at a formula field and a flow condition with no declared outcome. `os validate`, `os build` and the metadata publish door now pass these expressions wherever they are written.
+  
+  - An equality of a date with text is never judged. `date-text-ordering` is served only for an ordering (`<`, `<=`, `>`, `>=`) of a date against a text counterpart. That #32595 verdict is unchanged, and it is still served when an equality sits in the same expression: `record.due_date < record.notes && record.due_date == record.title` names `<` and `record.notes`. Where an expression orders a date against text more than once, the first ordering is the one named.
+  
+  **Narrowed.** One flow-condition spelling was masked by the equality and is now judged. It mixes bare names with `record.FIELD` reads: a bare equality of a date with text comes first, then a shape the run answers (a date ordered against a text literal, or a concatenation with a date), then a `record.FIELD` comparison the check judges. The equality no longer ends the check, so the rest of the expression takes the finding it takes alone, at the grade the site gives it. Each of these validated clean before:
+  
+  - a date field ordered against a text field, for example `due_date == title && due_date < '2026-01-01' && record.due_date < record.notes`: now `date-text-ordering` naming `<` and `record.notes`, an error at a record-triggered flow condition, a time-relative sweep and an unproven bare name, and a warning at a flow condition with no declared outcome. The run answers this one: it compares the text. The counterpart `upper(record.notes)`, the `record['due_date']` spelling and a datetime field (`record.picked_up_at >= record.title`) take their alone-finding the same way.
+  - a text field ordered against a number (`record.title > 5`), text arithmetic (`record.title - 5 > 0`), a boolean ordered against a number (`record.done > 5`) and boolean arithmetic (`record.done + 1 > 0`): now the `type-mismatch*` finding the part takes alone. That part fails the run wherever it is reached.
+  
+  With the equality last, the same expressions were served `date-text-ordering` naming `==` at a record-triggered flow condition, a sweep and a flow condition with no declared outcome. They now take the finding listed above, so for a consumer that matches codes, the code or its operator moves there. One further move, at a flow whose bare names are unproven: `due_date < '2026-01-01' && record.due_date + 1 > 0 && due_date == title` moves from `date-arithmetic-run-fails` to `date-text-arithmetic-run-fails`, an error both times. A stored flow with any of these in a condition still registers: conditions are judged as advisories there.
+  
+  - **Not its own finding:** a date ordered against a number in that spelling, for example `due_date == title && due_date < '2026-01-01' && record.due_date > 5`. Alone, `record.due_date > 5` is `date-number-ordering-run-fails`, or `date-number-ordering-run-may-fail` at a flow with no declared outcome. In the mixed spelling it validated clean before, and it is now served `date-text-ordering` naming `>`: an error at a record-triggered flow condition and a sweep, and only a warning at a flow condition with no declared outcome, although the run fails. At an unproven bare name it takes its own `date-number-ordering-run-fails`. This is a pre-existing defect, not one this change adds: with no equality at all, `due_date < '2026-01-01' && record.due_date > 5` is already served `date-text-ordering` naming `>` at a record-triggered flow condition, a sweep and a flow condition with no declared outcome before this change. With the equality last it is served `date-text-ordering` naming `>` at those three flow sites too. It is tracked by #40520.
+  - **Unchanged:** every flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) keeps the answer it had.
+  
+  Fix for the narrowed spelling: compare text with text and numbers with numbers, for example `size(record.title) > 5`.
+- d78a817: fix(formula): an equality between two types no longer hides the type verdict of what follows it
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered cel-equality-ahead-of-a-mismatch-refused -->
+  
+  **BREAKING** accept-set narrowing: an expression that validated clean is now refused (or warned, where the site grades the finding a warning) when the part after an equality between two types is refused on its own. No switch restores the old behaviour.
+  
+  The type check of a CEL expression reported the first fault it met, and an equality between two different types (`record.due_date == record.title`, `record.title == 5`) was such a fault, one it does not report because the run answers the equality. So the rest of the expression went unjudged:
+  
+  - `record.due_date == record.title && record.due_date < record.notes` validated clean, while `record.due_date < record.notes` alone is refused (`date-text-ordering`). The macro spelling `[record.title].exists(x, record.due_date == x) && …` and a bare flow condition `due_date == title && due_date < notes` did the same.
+  - `record.title == 5 && record.title > 5` and `record.due_date == record.title && record.due_date + 1 > 3` validated clean too, while the second part alone is a `type-mismatch*` or `date-arithmetic*` finding; in a flow condition `due_date == 5 && due_date > 5` hid `date-number-ordering*`.
+  - `record.title != 5 && record.due_date - record.borrow_date > duration('1h')` validated clean and fails on every run, while the subtraction alone is `date-text-arithmetic*`. `record.title == 5 && record.due_date - duration('24h') > now()` validated clean too; its run answers false without reaching the subtraction, and it is refused now because the subtraction is refused alone.
+  - A formula field `record.title == 5 ? today() - record.due_date : today() - record.borrow_date` validated clean and read `{}` on every row, while either branch alone is `date-duration-value`: a field cannot hold a duration.
+  
+  - **Now:** `os validate`, `os build` and the metadata publish door reach past such an equality, and the expression takes the finding the rest of it takes alone, with the same code and operator, at the grade the site gives it (a flow condition, a validation rule, a hook condition, a formula field, a visibility or action predicate, a sharing rule condition). The field the finding names is read off the expression as a whole, so it can be the equality's: `record.title == 5 && record.notes > 5` names `record.title`. The equality itself is still never judged.
+  - **Unchanged:** the equality alone; an equality beside a shape the run answers (`record.due_date == record.title && record.due_date < '2026-01-01'`), which keeps its answer; every flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value).
+  - **Stored flows:** a flow stored with the shape in a condition still registers, as conditions are judged as advisories there.
+  
+  Fix: write the rest of the expression as it would pass alone, for a date against text `record.due_date < date(record.notes)`.
+- 4374517: fix(formula)!: a date-text fault is no longer hidden behind a type-mismatch warning, a text or boolean field read by index (`record['FIELD']`) takes the type-mismatch verdict, and a macro variable ordered against a text literal is no longer refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-formula/SKILL.md` rule 5 already states "The build refuses date arithmetic (`end - start`, `date + n`)" and refuses a `date` / `datetime` field in a timestamp-only call, with no exception for a source that also carries a type mismatch; no skill teaches the index spelling, the type-mismatch warning, or ordering a macro variable over date fields
+  
+  <!-- adr-0087: registered flow-condition-mismatch-warning-and-index-mismatch-refused -->
+  
+  **BREAKING** accept-set narrowing. A flow condition that faults fails the run. Two shapes that published and then failed every run are refused:
+  
+  - **A date-text fault behind a type-mismatch warning.** The authoring check reported one finding per source and asked the text / boolean type mismatch first; the date-text check was asked only when that answered nothing. Where the mismatch is a warning, `due_date - borrow_date > duration('1h') && record.title > 5` and `record.active > 5 && isoDate(picked_up_at) == 'x'` published with the warning alone. The more severe verdict now wins: the date-text error is reported instead of the warning, also when the mismatch comes first in the source. The mismatch is a warning, so the change reaches: a flow condition on a flow that is not record-triggered (`date-text-arithmetic-run-may-fail`, `date-text-call-run-may-fail`); a flow condition whose bare name a node can rebind (`bareNamesUnproven`: `date-text-arithmetic-run-fails` / `date-text-call-run-fails` over a `record.FIELD` read, the `-run-may-fail` codes over a bare one); and every record-scoped site that declares no fault outcome (`date-text-arithmetic`, `date-text-call`): a formula field `expression`, a field `visibleWhen` / `settledWhen` / `uiReadonlyWhen`, a field `conditionalFormatting[].condition`, a field group `visibleWhen`, an action `visible` / `disabled` / `pressed`, a sharing rule `condition`, and the object `uiReadonlyWhen`. Where the mismatch is an error already (a record-triggered flow, a sweep of the typed object, a site with a declared fault outcome) it keeps its code.
+  - **A type mismatch through an index read.** `record['title'] > 5`, `record['active'] + 1 > 3`, `previous['title'] > 5`, `record['title'] > record['active']` passed while their member spellings were judged: a text or boolean field read by index under an arithmetic or ordering operator the run has no overload for (against a number or a boolean), which faults on every row. An index read of `record` / `previous` now takes the text / boolean type-mismatch verdict its member spelling takes (`type-mismatch-run-fails`, `-sweep-run-fails`, or the `-run-may-fail` warning), named as its member spelling is named: by the member spelling, also where a member read sits beside it (`record['title'] > 5 && record.status == 'open'` names `record.title` and takes `type-mismatch-run-fails` under `bareNamesUnproven`, as `record.title > 5 && record.status == 'open'` does; before, it took the warning, and `record['title'] > 5 && record.notes == 'n'` named `record.notes`). Stated limit, carried by #39105: the name is the first field of the faulting type in the field table that the source reads, in either spelling, which need not be the operand (`previous.notes > 5 && record['title'] == 'x'` names `record.title`; it named `previous.notes`). The date-text verdicts an index read took before keep their codes. An ordering of a date read against a text field, which the run answers, with either side read by index keeps the verdict it had: unjudged where no member read is in the source (`record['due_date'] > record['title']`), otherwise the mismatch kept as before, named only by a member read, so under `bareNamesUnproven` it stays the `type-mismatch-run-may-fail` warning (`record.due_date > record['title']`, `record['due_date'] > record['title'] && record.status == 'open'`, `record.due_date > title && record['notes'] == 'n'`).
+  
+  Widened in the same change, for flow conditions and record-scoped sites only: a variable a macro binds (`exists`, `all`, `exists_one`, `map`, `filter`) is typed as an element of the list it ranges over, so `[due_date, record.borrow_date].exists(d, d > '2026-01-01')`, which the runtime answers, is no longer refused as a type mismatch; `[title].exists(t, t > 5)` stays refused. A flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) keeps the verdict it had: its date-text check stands down where the mismatch check finds a mismatch and asks that check with the macro typing it had before, so `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'` as a value registers and validates as it did. That envelope shape is carried by #39107.
+  
+  - **Where.** `os validate` / `os build` report an `error`, and a door that runs the same expression pass refuses the write (the flow publish door with `INVALID_METADATA`, 422). For flow conditions `registerFlow` logs it as an advisory and still registers the flow, so a stored flow keeps its run-time behaviour until it is next published; no flow value envelope verdict changes, so no stored flow that registered before is refused at registration. The run-time evaluator is unchanged.
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `due_date - borrow_date > duration('1h') && record.title > 5` | `daysBetween(borrow_date, due_date) >= 1 && size(record.title) > 5` |
+  | `record['title'] > 5` | `size(record['title']) > 5` |
+  | `record['active'] + 1 > 3` | `record['active'] == true` |
+  
+  One-line fix: compare like with like in a flow condition, whichever way a field is spelled; use `size(…)` / `double(…)` to make text a number, `true` / `false` for a boolean, and `daysBetween(a, b)` / `addDays(d, n)` / `date(…)` for a date.
+- c19307a: fix(formula)!: a flow condition that orders a `date` or `datetime` field against a number is now refused, in every spelling
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-formula/SKILL.md` already teaches a date field as its ISO text and prescribes `daysBetween(today(), record.due)` for days remaining and `daysFromNow(n)` for a date ahead, and no skill teaches ordering a date against a number
+  
+  <!-- adr-0087: registered flow-condition-date-number-ordering-refused -->
+  
+  **BREAKING** accept-set narrowing. In a flow condition (a start, edge or `decision` branch condition) a `date` or `datetime` field reaches the run as its text (`YYYY-MM-DD`, or an ISO-8601 instant), and no overload orders that text against a number. So `due_date > 5` faults on every run, and the flow stops at the condition after the write that fired it has landed. The type check saw the fault and dropped it, so the condition passed `os validate` and the publish door with no finding, in all four spellings: the bare name (`due_date > 5`), `record.FIELD` / `previous.FIELD` (`record.due_date > 5`), an index read (`record['due_date'] > 5`) and a macro variable ranging over the field (`[due_date].exists(d, d > 5)`).
+  
+  - **The verdict.** Two new codes, graded as date arithmetic is (an error at every flow condition): `date-number-ordering-run-fails` on a record-triggered flow or a sweep of the typed object, `date-number-ordering-run-may-fail` elsewhere. A `record.FIELD` / `previous.FIELD` read keeps the row's arm where bare names are unproven; a bare name a flow variable holds is not judged. Params: `operands`, `operator`, and `reference` (the field as written; an index read is named by its member spelling). The message prescribes `daysBetween(a, b)` or a date-to-date comparison with `daysFromNow(n)` / `addDays(d, n)`.
+  - **Masking.** A text or boolean mismatch graded a warning no longer hides the ordering behind it: `title > 5 && due_date > 5` gets the error. A mismatch graded an error keeps its code and words.
+  - **Where.** `os validate` / `os build` (`validateStackExpressions`) report an `error`, and the flow publish door refuses the publish with `INVALID_METADATA` (422). `registerFlow` logs it as an advisory and still registers the flow, so a stored flow keeps its run-time behaviour until it is next published.
+  - **Not refused.** An ordering against a date or a date text (`due_date > today()`, `due_date > '2026-01-01'`), equality, `daysBetween` / `addDays` / `daysFromNow` over the field. Record-scoped sites (formula fields, validation rules, `visibleWhen` / `requiredWhen`) are not judged by this change. The run-time evaluator is unchanged.
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `due_date > 5` (more than five days past due) | `daysBetween(due_date, today()) > 5` |
+  | `record.due_date < 7` (due within the week) | `record.due_date < daysFromNow(7)` |
+  | `[due_date].exists(d, d > 5)` | `[due_date].exists(d, daysBetween(d, today()) > 5)` |
+  
+  One-line fix: in a flow condition, never compare a date field with a number; compare a span from `daysBetween(a, b)` with the number, or compare the date with a date from `daysFromNow(n)` / `addDays(d, n)`.
+- 1e0063f: fix(formula): a macro over a date read no longer hides a date-text fault in a flow value envelope at validate and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered flow-value-envelope-macro-date-read-date-text-fault-refused -->
+  
+  A flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) on a record-triggered flow is checked for the date-text faults: a date field handed to a call that does not take its text, or arithmetic on that text. The check stood down where the type check found a mismatch, and a macro over a date read (`[record.due_date].exists(d, d > '2026-01-01')`) showed a mismatch the run never meets. So these values validated clean and failed the run on every row where the macro answered true:
+  
+  - `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'`
+  - `[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')`
+  
+  - **Now:** `os validate`, `os build` and the metadata publish door type the macro variable as an element of its list, and refuse each value as `date-text-call-value-run-may-fail` or `date-text-arithmetic-value-run-may-fail`, naming the field and the `date(...)` rewrite. New in `@objectstack/formula`: the `ExprSchemaHint.flowValueEnvelopeWriteDoor` key, which the write doors set.
+  - **Stored flows:** a flow stored with such a value still loads. `registerFlow` registers it as before and logs the verdict as a warning, naming the flow, the node and the value. The value keeps failing at that step until the flow is rewritten and published.
+  - **Not refused:** the macro alone, the same value with the date field parsed first, and every value the check already refused or passed.
+  
+  Fix: parse the date field before the call or the arithmetic: `isoDate(record.picked_up_at)` → `isoDate(date(record.picked_up_at))`; for a span in whole days, `record.due_date - record.borrow_date` → `daysBetween(record.borrow_date, record.due_date)`.
 
 ### Patch Changes
 
@@ -790,15 +398,116 @@
   Widened: the published `FormulaSourceField` type gains one optional member, `summaryOperations` (a `summary` field's roll-up, as declared). A `count` roll-up is read as a plain number only when it is passed. A roll-up passed without `summaryOperations`, a `count` included, is read as possibly money, so an expression over it answers `{}`.
   
   The stamp still runs only after the author edits the expression; selecting a field writes nothing. The `returnType` description in `@objectstack/spec` now says the same: `currency` is stamped when the expression provably computes money and withdrawn for `number` when an edit leaves it a plain number, and a declared `percent` is kept under a money verdict.
+- 6ee2a63: fix(formula): `inferFormulaReturn` answers `number` for a proven plain number whose CEL type is `dyn`, so Studio withdraws a stale `currency` on a field-over-field quantity edit
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A field read is `dyn` to cel-js, so an operator over two field reads types `dyn`. `inferFormulaReturn` answered such an expression `{}` (unproven) even when its unit proof had read every operand as a declared number. Studio's formula inspector withdraws a declared `currency` only on a `number` answer, so an author who edited `record.amount * 0.1` into `record.quantity * record.hours` kept `returnType: 'currency'` and its `currencyConfig`, and the value was still drawn as money.
+  
+  FROM `inferFormulaReturn('record.quantity * record.hours', fields)` → `{}` TO → `{ returnType: 'number' }`, over a field map that declares both as plain numeric fields. The same holds for every expression the unit proof proves a plain number whose CEL type is `dyn`: `record.quantity / record.hours`, `record.quantity + record.hours`, `quantity * hours`, a ternary or `max` over two quantities, and a ratio of two amounts in one currency (`record.amount / record.tax`). Money over two field reads (`record.amount * record.quantity`) still answers `currency`. What the proof cannot follow still answers `{}`: a ratio across two currencies, anything divided by an amount, an amount times an amount, an operand whose unit cannot be read.
+  
+  A quantity read through a relationship (`record.account.employee_count * 2`) still answers `{}`: the related object's fields are not an input to `inferFormulaReturn`, so the leaf's unit cannot be read, and a declared `currency` is kept on that edit. The function's header now records this as an accepted limit.
+  
+  Nothing to migrate. A caller that read `{}` for these shapes as "keep the declaration" now gets `number`, which means proved not money.
+- 0196476: fix(studio): a list condition built in Studio is the membership the validator prescribes for its site, so it no longer faults on a sparse action row or on a `previous` that is null on a create
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `@objectstack/formula` exports `listMembershipSource(read, member, contains, filterCompiled?)` and its `ListSubjectRead` type: the list-membership test for one site, unparenthesised. The `list-equality` refusal's rewrite is this text in parentheses. The Studio builders now take their spelling from the same place, for the two sites they write: `has(S) && S != null && V in S` (complement `!has(S) || S == null || !(V in S)`) for a `record.` or `previous.` read, and `S != null && V in S` for a bare name in a flow. The third arm, `S.contains(…)` where the condition compiles to a query filter (a sharing rule's `condition`), is the validator's alone: no Studio host tells the builder that a mount is filter-compiled, so the builders never write it (follow-up: objectstack-ai/objectstack#37847).
+  
+  The Studio condition builder and the flow edge's condition rows (`@object-ui/app-shell`) write membership through it. Before, both wrote `S != null && V in S` for every subject, and on an action's `visible` / `disabled` / `pressed`, whose row carries only the fields the list fetched, `record.labels != null` faults with "No such key" when `labels` is absent; on a create `previous` is null and `previous.labels != null` faults the same way. A bare name in a flow's start condition is written as before.
+  
+  A `record.` or `previous.` condition the builder stored in the old unguarded spelling opens in the raw CEL editor unchanged instead of as a row. Nothing else to migrate: rebuilding the row in the builder writes the guarded form.
+- 0c6f679: fix(formula): a date ordered against a text field gets its own refusal code, `date-text-ordering`, with a sentence that says what the run does (#38959 item 4)
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  **What changed.** `validateExpression` keeps refusing a date or datetime field ordered (`<`, `<=`, `>`, `>=`) against a text counterpart that is not a literal — a text field read directly or through a ternary, or text computed by `+`, `upper(…)`, `string(…)` or `isoDate(…)` (the #32595 verdict, unchanged) — at the same grade at every site: an error where the site declares its fault outcome (a fail-closed rule, an advisory rule, a record-triggered flow, a time-relative sweep of the typed object), a warning elsewhere (a formula field, a flow condition with no declared outcome, an unproven bare name). Until now it was served under the `type-mismatch*` code of the site, whose sentence says the field is "used against a number" and that "the expression faults". Neither is true: the runtime holds a date field as its text, so the comparison evaluates as a text comparison and does not fault. It is now served under one new code in the closed `EXPRESSION_REFUSAL_CODES` set, `date-text-ordering`, with params `operands`, `operator` and, when the counterpart is a field read, `reference`. Its sentence says that the comparison is answered by spelling, not by date, and prescribes `date(…)` to compare dates or `string(…)` on the date side to compare text on purpose.
+  
+  **The code move, for a consumer that matches the old code on this shape.** Where you matched `type-mismatch`, `type-mismatch-fail-closed`, `type-mismatch-fail-open`, `type-mismatch-run-fails`, `type-mismatch-sweep-run-fails` or `type-mismatch-run-may-fail` and the source orders a date field against text, the refusal now carries `date-text-ordering`; it arrives in `errors[]` or `warnings[]` exactly as the old one did. Add a catalogue row for `date-text-ordering`: its params carry no `held`. A real type mismatch (text or a boolean against a number, text against `today()`) keeps its `type-mismatch*` code. Where the same source also holds a date-text fault (`record.due_date > record.title && record.due_date - record.borrow_date > duration('1h')`), that fault's `date-text-arithmetic*` / `date-text-call*` error is the finding at every site, as it already was where the ordering was a warning; where the ordering was an error this moves the code from `type-mismatch*` to the date-text one, at the same grade.
+  
+  **`@objectstack/lint`.** A time-relative flow that sweeps another object than the one its conditions are typed against still gets its note saying why a condition's verdict is a warning there, when that warning is `date-text-ordering`, as it did when the same verdict was served as `type-mismatch-run-may-fail`.
+- 170be52: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(formula): a date field's text now meets any Timestamp in an expression, not only one written as a direct call
+  
+  A date or date-time field's value is its text, and the evaluator coerces that text to its date when the other operand of `-`, `+` or an ordering is a Timestamp. It recognised a Timestamp only when it was written as a direct call such as `now()`. So these flow conditions validated clean and failed on every run, while `now() - record.picked_up_at > duration('1h')` evaluated:
+  
+  - `(record.status == 'open' ? now() : today()) - record.picked_up_at > duration('1h')`
+  - `(now() + duration('1h')) - record.picked_up_at > duration('1h')`
+  - `[now()][0] - record.picked_up_at > duration('1h')`
+  
+  The evaluator now reads the other operand's value when the expression does not name it a Timestamp, so all of these evaluate, on either side of the operator, under an ordering as under a subtraction. A ternary whose other branch is `null` evaluates on the rows its branch is a Timestamp and still fails where it is `null`. Text that is no date, and an operand that is no Timestamp, still fail as before. Validation already accepted every one of these spellings and is unchanged.
+- cf90b4b: feat(formula): the field hand-lock verdict `fieldReadOnlyByHand` is exported from `@objectstack/formula`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  "May a person edit this field by hand, now?" was answered only in `@object-ui/core`, so a server that links `@objectstack/formula` and no UI package could not judge `uiReadonlyWhen` the way the console does. The verdict and the predicate evaluator it runs through now live in `@objectstack/formula`. `@object-ui/core` re-exports every name, so no console import changes and every answer stays the same.
+  
+  New exports of `@objectstack/formula`:
+  
+  - The verdict: `fieldReadOnlyByHand(def, record, { object, previous?, scope?, fieldContext? })`, `fieldStaticallyReadOnlyByHand`, `fieldHasConditionalHandLock`, `effectiveUiReadonlyWhen`, `fieldLockPredicates`, and the types `FieldHandLockDef`, `ObjectHandLockDef`, `FieldHandLockContext`. It covers the static locks (`readonly`, `uiReadonly`), the field's `readonlyWhen`, and the field's `uiReadonlyWhen` or else the object's `uiReadonlyWhen`. The predicates are judged over the record, with the stored row bound as `previous`. A `uiReadonlyWhen` that cannot be evaluated locks the field. A `readonlyWhen` that cannot be evaluated leaves it open, because the server drops that write.
+  - `resolveFieldLockState(rules, record, statics, previous?, scope?, fieldContext?)` with the type `FieldLockFaults`. This is the lock half of `@object-ui/core`'s `resolveFieldRuleState`, which now calls it. It returns `{ readonly, faults }`.
+  - The field-rule predicate evaluator: `evalFieldPredicate`, `isBlankPredicateText`, `isUnevaluablePredicate`, `UNEVALUABLE_PREDICATE_REASON`, and the types `FieldRulePredicate` and `FieldPredicateDiagnostic`.
+  - The acting-subject binding that `current_user.can(...)` and `current_user.hasCapability(...)` read: `bindSubjectPermissions`, `subjectPermissionsOf`, `bindSubjectCapabilities`, `subjectCapabilitiesOf`, `SUBJECT_PERMISSIONS` and `SUBJECT_CAPABILITIES`. The symbol keys keep their `@object-ui/core:` registry names, so a subject bound by an older console copy is still read.
+  
+  A predicate that cannot be evaluated still logs one `console.warn` per predicate text, with the same `[object-ui]` wording, now from `@objectstack/formula`.
+- ad4984f: fix: runtime messages and help text name the Setup path Setup shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author reading a refusal or a lint finding, and an administrator reading a boot banner, a sign-in error or a field's help text. Setup was regrouped, and these messages still sent the reader to paths that no longer exist. Each now names the group and entry Setup shows:
+  
+  - **File storage** (`@objectstack/spec` stack-key guidance for a top-level `storage` key, the `os serve` local-driver warning): Setup → Audit & Data → File Storage, was Setup → Settings → Storage.
+  - **SMS provider** (`@objectstack/spec` `sms` description, the phone-code refusal in `@objectstack/plugin-auth`): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery.
+  - **Default currency** (`@objectstack/formula` template refusal, `@objectstack/objectql` validation-message warning): Setup → Company Settings → Language & Region, was Setup → Localization.
+  - **API key lifetime** (help text on the API key and user expiry fields in `@objectstack/platform-objects`): Setup → Login & Security → Sign-in Methods → API keys, was Setup → Authentication → API keys.
+  - **Membership policy** (the `@objectstack/organizations` boot refusal): Setup → Login & Security → Sign-in Methods → Membership, was Setup → Authentication → Membership.
+  - **Connector credentials** (the `@objectstack/lint` stdio-credential finding, the `@objectstack/driver-odata` README): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
+  
+  Only message text changes; no accepted value, code or status moves.
+- 1d3472c: fix(plugin-auth): a sign-up audience domain list or permission set saved alone under a declared posture that does not read it logs that it is ignored again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator of a deployment that declares its sign-up audience in stack config (`open` or `invite_only`) and then stores only the allowed email domain list (or, under `invite_only`, only the self-registration permission set), through Setup or an `OS_AUTH_*` override, without a posture.
+  
+  - **Before:** the stored value was left out of the running audience with no log line, so nothing said that no domain wall stands.
+  - **Now:** the server logs one `error` line, `[auth] audience settings IGNORED`, naming the stored key and the declared posture that does not read it. The running audience is unchanged. A posture saved beside it logs nothing, as before (closing the wall leaves the hidden field's text behind on purpose).
+  
+  Also in this release, prose only, no behaviour change: the `auth` settings page comments and plugin-auth's declared-defaults notes state the current rule (a sibling runs under the stored posture, else the declared one). `@objectstack/formula`'s hand-lock TSDoc and the `describe_object` notes in `@objectstack/mcp` and `@objectstack/runtime` no longer say that the in-app AI assistant ignores the hand lock: it binds a person at the console and through the in-app assistant acting for one, while REST, import, action, flow and MCP agent writes still set the field, judged by the object's validations.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
+- Updated dependencies [c7478b3]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [1cbcf46]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [b68f9ae]
@@ -806,7 +515,10 @@
 - Updated dependencies [8e46424]
 - Updated dependencies [f4dbcc2]
 - Updated dependencies [9c29d73]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -819,7 +531,12 @@
 - Updated dependencies [50f85e9]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [09ba0c7]
@@ -827,6 +544,7 @@
 - Updated dependencies [e75a528]
 - Updated dependencies [5dd856f]
 - Updated dependencies [5dd856f]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [f6902e9]
 - Updated dependencies [df81f4c]
@@ -844,7 +562,9 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [c99156e]
 - Updated dependencies [c8e9bec]
 - Updated dependencies [7ee7a61]
@@ -858,6 +578,7 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [bb1c55d]
 - Updated dependencies [d7c257e]
@@ -874,16 +595,22 @@
 - Updated dependencies [8df7bf2]
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
 - Updated dependencies [f2a990b]
 - Updated dependencies [a23164e]
 - Updated dependencies [8c5a81e]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
+- Updated dependencies [c06dac7]
 - Updated dependencies [0628e08]
 - Updated dependencies [b7fe94a]
 - Updated dependencies [0b2118f]
@@ -903,7 +630,9 @@
 - Updated dependencies [70d07fd]
 - Updated dependencies [73f2cf4]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
 - Updated dependencies [595844b]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -911,6 +640,8 @@
 - Updated dependencies [cb2d6aa]
 - Updated dependencies [d463c46]
 - Updated dependencies [7501d0c]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [45ef94e]
 - Updated dependencies [573a376]
 - Updated dependencies [cbc06ff]
@@ -918,13 +649,25 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [8644ce7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -940,11 +683,13 @@
 - Updated dependencies [66452df]
 - Updated dependencies [4f9a3f8]
 - Updated dependencies [1cda7ea]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [01967c3]
 - Updated dependencies [5078f2f]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [06c1f54]
@@ -954,14 +699,20 @@
 - Updated dependencies [0439a04]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -969,30 +720,259 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [204356a]
 - Updated dependencies [59571b2]
 - Updated dependencies [c94191d]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [9a65a48]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [91875c7]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [e542b7b]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [0c45d66]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [2475dac]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
+- Updated dependencies [398a798]
+- Updated dependencies [57357ab]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [babd660]
 - Updated dependencies [7d50dc8]
 - Updated dependencies [595e9cb]
 - Updated dependencies [20d025f]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+- Updated dependencies [d5be690]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
+  - @objectstack/spec@19.0.0
 
 ## 18.6.0
 

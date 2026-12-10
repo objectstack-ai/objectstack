@@ -1,9 +1,106 @@
 # create-objectstack
 
-## 19.0.0-next.7
+## 19.0.0
+
+### Minor Changes
+
+- 6ffa816: feat(create-objectstack): the blank scaffold lists no connector plugins until the app declares a connector
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A new project's `objectstack.config.ts` no longer lists `ConnectorRestPlugin`, `ConnectorOpenApiPlugin` and `ConnectorMcpPlugin`, and its `package.json` no longer depends on the three connector packages. A plugin is code, so an app that lists any plugin installs managed only. The scaffold's own plugin list therefore kept every AI-built app from installing as an unmanaged copy, such as a marketplace trial.
+  
+  To use a connector, install its provider package and add it to `plugins:`, for example `plugins: [new ConnectorRestPlugin()]`. The template's README and the comment in `objectstack.config.ts` show how. The install contract is unchanged: a stack that lists plugins still validates for managed install only.
 
 ### Patch Changes
 
+- c0053a1: Clause-②: no
+  Metadata-protocol: none
+  
+  The Starter's every-member permission set (`biz_member`, `isDefault`: read, add and edit companies, contacts and help articles) is now part of the Starter app itself (`examples/app-starter`), not something only `npm create objectstack` adds. An environment that installs the Starter as a package — a hosted ObjectOS system installing it from the marketplace — now gets the set too, so a colleague the owner invites opens the companies and contacts instead of being told they do not exist. A project made by `npm create objectstack` gets the same two permission sets as before; its `src/security/index.ts` now carries the Starter's copyright line.
+- afbd903: feat(skills): a process skill for running a metadata-app project
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The skills catalog gains `objectstack-project`. The domain skills teach how to write each kind of metadata; this one teaches how a change moves through an app project: whether it belongs in the app or the platform, what to write at each stage, what the app tests itself (with `bootStack` from `@objectstack/verify`) and what `os validate`, `os lint` and `os verify` already check, how a platform defect is handled without a workaround, how a change is described for customers, and how to bump `@objectstack/*` and carry customer data across an upgrade with a backfill. Steps that matter only to an app shipped to customers are marked, and the light path is the default.
+  
+  A project that already syncs its skills gets the new one on its next `npx skills@1.7.2 experimental_sync --agent <runtime> --copy -y` after bumping `@objectstack/skills`.
+  
+  `npm create objectstack` projects now:
+  
+  - point `AGENTS.md` at `objectstack-project` in place of its hand-written skill table, which listed nine of the catalog's skills;
+  - carry a three-line `.github/pull_request_template.md`: what a user can do now, how it was checked, which docs changed.
+  
+  Existing projects are not changed.
+- 0188989: feat(scaffold): new projects run their tests in CI
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `npm create objectstack` projects now run `pnpm test` in `.github/workflows/ci.yml`, after `validate`, `lint` and `typecheck`, so the starter `note.test.ts` and every test you add run on each push.
+  
+  `os init -t app` and `os init -t empty` now declare a `test` script (`vitest run`), list `vitest` in `devDependencies`, and ship one starter test (`app.test.ts`, `project.test.ts`) that reads the project's definition, so the same CI workflow passes on a project made either way. To test what the engine does with a record, add `@objectstack/verify` and boot the stack with `bootStack`; the `objectstack-project` skill shows how.
+  
+  Existing projects are not changed. To take the CI step, add `- run: pnpm test` after `- run: pnpm typecheck` in your `ci.yml`; a project with no `test` script adds vitest and the script first.
+- 54ea3c8: feat(scaffold): new projects start with companies and contacts, with the platform's tasks and notes in the menu
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `npm create objectstack` no longer ships the sample `note` object, whose name clashed with the platform's own notes. A new project now starts with the companies and contacts of the platform's Starter app, as source it owns: `src/objects/company.object.ts` and `contact.object.ts`, a grid and a board for each in `src/views/`, and a menu in `src/apps/main.app.ts` listing Companies, Contacts, Tasks and Notes. Tasks and Notes are the platform's `sys_task` and `sys_note`: the project declares no copy of them, so a task or a note never changes who may see the record it is about. The starter test is now `starter.test.ts`, and it boots the project and checks that a company needs a name, that a contact belongs to a company, and that the menu carries the four entries.
+  
+  Scaffolding now moves every quoted name under the template's namespace onto the project's, references included: a lookup's target, a related list, a view's object and a menu entry move with the object they name (`blank_company` becomes `my_app_company` everywhere). Before, only `name: '…'` literals moved. A literal that is not a whole namespaced name (a platform object, a navigation id, a longer string) is left alone.
+  
+  The closing summary prints what the project starts with, and the README's "What this project starts with" section says how to reshape or remove companies and contacts.
+  
+  Existing projects are not changed.
+- 65d9617: feat(example-starter, create-objectstack): help articles in the Starter app and the blank template
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Starter app and the project `npm create objectstack` scaffolds now start with help articles: an Article object (`biz_article` in the Starter, `<namespace>_article` in a new project) with a title, a Markdown body, a category (How-to, FAQ, Reference) and a status (Draft by default, Published), a grid of every article, an Articles entry in the menu between Contacts and Tasks, and four sample articles of generic office help (setting up a laptop, a Wi-Fi and printing FAQ, a meeting rooms reference, and a draft on sharing files). Each sample body opens with the article's title as a `#` heading, then one `##` section per topic. The Starter labels the articles in English and Simplified Chinese; a new project's labels are the English ones in its source. A new project also gains `src/data/`, the sample rows seeded on each boot, listed by name in `data` in `objectstack.config.ts`. Neither app declares a knowledge source.
+- 27bfd02: feat(create-objectstack): the blank template's help articles are a knowledge source, served only where an embedder is configured
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer who scaffolds a project with `npm create objectstack`.
+  
+  - **New file `src/knowledge/articles.knowledge-source.ts`**, listed in `knowledgeSources` in `objectstack.config.ts`. It indexes the body of each published help article, one passage per `##` section, with the article's category kept beside each passage. Drafts are not indexed. It names no store, so the deployment's own store holds the index, and the stack does not add `requires: ['knowledge']`.
+  - **With no embedder configured** (a fresh project, `pnpm dev`, `pnpm test`) the source is held: nothing is indexed or sent anywhere, and AI clients connected to the app's MCP server are offered no `search_knowledge` tool.
+  - **To enable search on a self-hosted deployment**, save an embedder provider in Settings under AI, Embedder, and restart the server. The body of every published article is then sent to that provider. The README's "Search the help articles" section says how.
+  - `starter.test.ts` gains two cases: with no embedder the boot prints no warning about knowledge and MCP lists no `search_knowledge`; with a small test embedder each published section is found by search.
+  - To remove the help articles, also delete `src/knowledge/articles.knowledge-source.ts` and its `knowledgeSources` entry; the README's removal steps say so.
+- 75108ea: fix(create-objectstack, example-starter): the scaffold summary and the descriptions name the help articles
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `npm create objectstack` now lists the help articles in the "Your project starts with:" block it prints after creating a project: an Articles line beside Companies and Contacts, pointing at `src/objects/` and `src/views/` and at the sample articles in `src/data/`. The `Template: blank — …` line it prints first, the template table and the "What you get" tree in this package's README (the tree now lists `article.object.ts` and the `src/data/` seed), the blank template's description in `objectstack.config.ts` and in `objectstack.manifest.json`, and the Starter's package description (in English and in Simplified Chinese), its app description (in English and in Simplified Chinese) and its `package.json` description now read companies, contacts and help articles, with tasks and notes from the platform in the menu. A scaffolded project still drops the template's description from its own files.
+- 25e8931: feat(create-objectstack): a new project starts in all 11 platform languages, with a translation file per language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who creates a project with `npm create objectstack` and works, or ships to users, in a language other than English.
+  
+  - **`src/translations/` holds one file per platform language** — `en`, `zh-Hans`, `zh-Hant`, `es`, `ar`, `fr`, `pt-BR`, `ru`, `de`, `ja`, `ko` — and `objectstack.config.ts` lists them in `i18n.supportedLocales`, written out, so the Console's language menu offers all eleven. The companies, contacts and help articles are translated as in the platform's Starter app; a fresh project passes `objectstack i18n check --strict` at 100% in every language.
+  - **`pnpm i18n:check`** (`objectstack i18n check --strict`) is a new package script, the release-time check for labels a language still lacks; `objectstack generate` writes English only. It is not added to the project's CI. The README's new "Languages" section says how to ship fewer languages.
+  - **Scaffolding moves the translations with the project's identity**: an unquoted key under the template's namespace (`blank_company:`) moves to the project's namespace like a quoted name does, and the package entry (`packages: { 'com.example.blank': { name } }`) takes the project's package id and name. Scaffolding fails loudly if either is left behind.
+- a630b68: fix(create-objectstack, example-starter): the app a new project starts with is named Starter (入门应用), the same name as the platform's starter app
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer who runs `npm create objectstack` and opens the Console, and an organization that installs the platform's starter app.
+  
+  - **Before:** the project's one app read **Main** (主应用, Haupt-App, Principal …) on the Workbench home and in the app switcher, while the same app installed from the platform's starter package read **Starter** (起步应用). One app had two names.
+  - **Now:** both read **Starter** in English and **入门应用** in Simplified Chinese, with matching wording in the other nine languages, and both carry the same description. The starter's own labels change too in Chinese and in several other languages, to shorter words that fit under a Workbench tile. A test holds the two equal, so they cannot drift again.
+  - A new project's app is named `NAMESPACE_starter_app` (was `NAMESPACE_main_app`); `os init` writes the same name. The file stays `src/apps/main.app.ts`. Projects already scaffolded keep their own files: nothing in an existing project changes.
+  - The starter package keeps its id and its app keeps the name `biz_app`. An environment that already installed it shows the new label once it upgrades the package.
 - a370bb0: fix(create-objectstack): a new project lets an invited member open its companies, contacts and articles, and ships the Starter's export set
   
   Clause-②: no
@@ -58,135 +155,10 @@
   What to do: nothing for a new project. For a project that has a `<db>.telemetry.<ext>` file, start it once and read the boot line. To keep the two-file layout instead, set `OS_TELEMETRY_DB` to that file before that boot.
   
   The scaffold README and the audit plugin README now say where these rows live. ADR-0057 §3.6 carries the amendment.
-
-## 19.0.0-next.6
-
-### Patch Changes
-
-- 25e8931: feat(create-objectstack): a new project starts in all 11 platform languages, with a translation file per language
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: anyone who creates a project with `npm create objectstack` and works, or ships to users, in a language other than English.
-  
-  - **`src/translations/` holds one file per platform language** — `en`, `zh-Hans`, `zh-Hant`, `es`, `ar`, `fr`, `pt-BR`, `ru`, `de`, `ja`, `ko` — and `objectstack.config.ts` lists them in `i18n.supportedLocales`, written out, so the Console's language menu offers all eleven. The companies, contacts and help articles are translated as in the platform's Starter app; a fresh project passes `objectstack i18n check --strict` at 100% in every language.
-  - **`pnpm i18n:check`** (`objectstack i18n check --strict`) is a new package script, the release-time check for labels a language still lacks; `objectstack generate` writes English only. It is not added to the project's CI. The README's new "Languages" section says how to ship fewer languages.
-  - **Scaffolding moves the translations with the project's identity**: an unquoted key under the template's namespace (`blank_company:`) moves to the project's namespace like a quoted name does, and the package entry (`packages: { 'com.example.blank': { name } }`) takes the project's package id and name. Scaffolding fails loudly if either is left behind.
-- a630b68: fix(create-objectstack, example-starter): the app a new project starts with is named Starter (入门应用), the same name as the platform's starter app
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: a developer who runs `npm create objectstack` and opens the Console, and an organization that installs the platform's starter app.
-  
-  - **Before:** the project's one app read **Main** (主应用, Haupt-App, Principal …) on the Workbench home and in the app switcher, while the same app installed from the platform's starter package read **Starter** (起步应用). One app had two names.
-  - **Now:** both read **Starter** in English and **入门应用** in Simplified Chinese, with matching wording in the other nine languages, and both carry the same description. The starter's own labels change too in Chinese and in several other languages, to shorter words that fit under a Workbench tile. A test holds the two equal, so they cannot drift again.
-  - A new project's app is named `NAMESPACE_starter_app` (was `NAMESPACE_main_app`); `os init` writes the same name. The file stays `src/apps/main.app.ts`. Projects already scaffolded keep their own files: nothing in an existing project changes.
-  - The starter package keeps its id and its app keeps the name `biz_app`. An environment that already installed it shows the new label once it upgrades the package.
 - edccee9: Clause-②: no
   Metadata-protocol: none
   
   A new project now boots with the approvals service. The blank `create-objectstack` template and `os init -t app` add `'approvals'` to `requires`, so a fresh project's Workbench reads 首页 · 审批 · 任务 · 备忘 and 审批 opens the approvals inbox, as on a hosted environment. On a stack without the approvals service, the Workbench home no longer draws its 待审批 column or counts approvals in its greeting: it follows the Workbench menu, which drops 审批 there.
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- 27bfd02: feat(create-objectstack): the blank template's help articles are a knowledge source, served only where an embedder is configured
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: a developer who scaffolds a project with `npm create objectstack`.
-  
-  - **New file `src/knowledge/articles.knowledge-source.ts`**, listed in `knowledgeSources` in `objectstack.config.ts`. It indexes the body of each published help article, one passage per `##` section, with the article's category kept beside each passage. Drafts are not indexed. It names no store, so the deployment's own store holds the index, and the stack does not add `requires: ['knowledge']`.
-  - **With no embedder configured** (a fresh project, `pnpm dev`, `pnpm test`) the source is held: nothing is indexed or sent anywhere, and AI clients connected to the app's MCP server are offered no `search_knowledge` tool.
-  - **To enable search on a self-hosted deployment**, save an embedder provider in Settings under AI, Embedder, and restart the server. The body of every published article is then sent to that provider. The README's "Search the help articles" section says how.
-  - `starter.test.ts` gains two cases: with no embedder the boot prints no warning about knowledge and MCP lists no `search_knowledge`; with a small test embedder each published section is found by search.
-  - To remove the help articles, also delete `src/knowledge/articles.knowledge-source.ts` and its `knowledgeSources` entry; the README's removal steps say so.
-
-## 19.0.0-next.4
-
-No changes in this release.
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- 65d9617: feat(example-starter, create-objectstack): help articles in the Starter app and the blank template
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The Starter app and the project `npm create objectstack` scaffolds now start with help articles: an Article object (`biz_article` in the Starter, `<namespace>_article` in a new project) with a title, a Markdown body, a category (How-to, FAQ, Reference) and a status (Draft by default, Published), a grid of every article, an Articles entry in the menu between Contacts and Tasks, and four sample articles of generic office help (setting up a laptop, a Wi-Fi and printing FAQ, a meeting rooms reference, and a draft on sharing files). Each sample body opens with the article's title as a `#` heading, then one `##` section per topic. The Starter labels the articles in English and Simplified Chinese; a new project's labels are the English ones in its source. A new project also gains `src/data/`, the sample rows seeded on each boot, listed by name in `data` in `objectstack.config.ts`. Neither app declares a knowledge source.
-- 75108ea: fix(create-objectstack, example-starter): the scaffold summary and the descriptions name the help articles
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  `npm create objectstack` now lists the help articles in the "Your project starts with:" block it prints after creating a project: an Articles line beside Companies and Contacts, pointing at `src/objects/` and `src/views/` and at the sample articles in `src/data/`. The `Template: blank — …` line it prints first, the template table and the "What you get" tree in this package's README (the tree now lists `article.object.ts` and the `src/data/` seed), the blank template's description in `objectstack.config.ts` and in `objectstack.manifest.json`, and the Starter's package description (in English and in Simplified Chinese), its app description (in English and in Simplified Chinese) and its `package.json` description now read companies, contacts and help articles, with tasks and notes from the platform in the menu. A scaffolded project still drops the template's description from its own files.
-
-## 19.0.0-next.2
-
-No changes in this release.
-
-## 19.0.0-next.1
-
-No changes in this release.
-
-## 19.0.0-next.0
-
-### Minor Changes
-
-- 6ffa816: feat(create-objectstack): the blank scaffold lists no connector plugins until the app declares a connector
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A new project's `objectstack.config.ts` no longer lists `ConnectorRestPlugin`, `ConnectorOpenApiPlugin` and `ConnectorMcpPlugin`, and its `package.json` no longer depends on the three connector packages. A plugin is code, so an app that lists any plugin installs managed only. The scaffold's own plugin list therefore kept every AI-built app from installing as an unmanaged copy, such as a marketplace trial.
-  
-  To use a connector, install its provider package and add it to `plugins:`, for example `plugins: [new ConnectorRestPlugin()]`. The template's README and the comment in `objectstack.config.ts` show how. The install contract is unchanged: a stack that lists plugins still validates for managed install only.
-
-### Patch Changes
-
-- afbd903: feat(skills): a process skill for running a metadata-app project
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The skills catalog gains `objectstack-project`. The domain skills teach how to write each kind of metadata; this one teaches how a change moves through an app project: whether it belongs in the app or the platform, what to write at each stage, what the app tests itself (with `bootStack` from `@objectstack/verify`) and what `os validate`, `os lint` and `os verify` already check, how a platform defect is handled without a workaround, how a change is described for customers, and how to bump `@objectstack/*` and carry customer data across an upgrade with a backfill. Steps that matter only to an app shipped to customers are marked, and the light path is the default.
-  
-  A project that already syncs its skills gets the new one on its next `npx skills@1.7.2 experimental_sync --agent <runtime> --copy -y` after bumping `@objectstack/skills`.
-  
-  `npm create objectstack` projects now:
-  
-  - point `AGENTS.md` at `objectstack-project` in place of its hand-written skill table, which listed nine of the catalog's skills;
-  - carry a three-line `.github/pull_request_template.md`: what a user can do now, how it was checked, which docs changed.
-  
-  Existing projects are not changed.
-- 0188989: feat(scaffold): new projects run their tests in CI
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  `npm create objectstack` projects now run `pnpm test` in `.github/workflows/ci.yml`, after `validate`, `lint` and `typecheck`, so the starter `note.test.ts` and every test you add run on each push.
-  
-  `os init -t app` and `os init -t empty` now declare a `test` script (`vitest run`), list `vitest` in `devDependencies`, and ship one starter test (`app.test.ts`, `project.test.ts`) that reads the project's definition, so the same CI workflow passes on a project made either way. To test what the engine does with a record, add `@objectstack/verify` and boot the stack with `bootStack`; the `objectstack-project` skill shows how.
-  
-  Existing projects are not changed. To take the CI step, add `- run: pnpm test` after `- run: pnpm typecheck` in your `ci.yml`; a project with no `test` script adds vitest and the script first.
-- 54ea3c8: feat(scaffold): new projects start with companies and contacts, with the platform's tasks and notes in the menu
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  `npm create objectstack` no longer ships the sample `note` object, whose name clashed with the platform's own notes. A new project now starts with the companies and contacts of the platform's Starter app, as source it owns: `src/objects/company.object.ts` and `contact.object.ts`, a grid and a board for each in `src/views/`, and a menu in `src/apps/main.app.ts` listing Companies, Contacts, Tasks and Notes. Tasks and Notes are the platform's `sys_task` and `sys_note`: the project declares no copy of them, so a task or a note never changes who may see the record it is about. The starter test is now `starter.test.ts`, and it boots the project and checks that a company needs a name, that a contact belongs to a company, and that the menu carries the four entries.
-  
-  Scaffolding now moves every quoted name under the template's namespace onto the project's, references included: a lookup's target, a related list, a view's object and a menu entry move with the object they name (`blank_company` becomes `my_app_company` everywhere). Before, only `name: '…'` literals moved. A literal that is not a whole namespaced name (a platform object, a navigation id, a longer string) is left alone.
-  
-  The closing summary prints what the project starts with, and the README's "What this project starts with" section says how to reshape or remove companies and contacts.
-  
-  Existing projects are not changed.
 
 ## 18.6.0
 
