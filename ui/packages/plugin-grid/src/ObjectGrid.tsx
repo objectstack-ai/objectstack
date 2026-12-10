@@ -128,7 +128,7 @@ import {
 import { useObjectGridRowHeightSync } from './objectGridRowHeight';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
-import { phoneCardHostTitleKey, phoneCardPartIsNumeric, PhoneCardSubtitle } from './objectGridPhoneCardFace';
+import { phoneCardHostTitleKey, phoneCardPartIsNumeric, phoneCardPercentPart, PhoneCardFigures, PhoneCardSubtitle } from './objectGridPhoneCardFace';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
@@ -4759,7 +4759,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               {cardSelected && <Check className="h-3 w-3" strokeWidth={3} />}
             </span>
           )}
-          <div className="min-w-0 flex-1">
+          {/* objectstack#39024 — a card that follows highlightFields spreads
+              its figures by its own box's width (`@container`). */}
+          <div className={cn('min-w-0 flex-1', followsHighlights && '@container')}>
             {titleKey !== undefined && (
               <div data-testid="grid-card-title" className="truncate text-sm font-semibold">
                 {isMaskedCardColumn(titleKey)
@@ -4773,28 +4775,30 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                 {rowAdornment ? <span className="ml-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
               </div>
             )}
-            {/* objectstack#40193 — the parts wrap; a number is never cut. */}
-            <PhoneCardSubtitle
-              parts={subtitle.map((col) => ({
-                key: col.accessorKey,
-                label: subtitlePartLabel(col),
-                value: cardCell(col, row),
-                numeric: phoneCardPartIsNumeric(col, objectFields),
-              }))}
+            {/* objectstack#40193 — the parts wrap; a number is never cut.
+                objectstack#39024 — a percent part is plain text, and a card
+                that follows highlightFields spreads into columns when wide. */}
+            <PhoneCardFigures
+              spread={followsHighlights}
+              subtitle={(
+                <PhoneCardSubtitle
+                  spread={followsHighlights}
+                  parts={subtitle.map((col) => {
+                    const percent = phoneCardPercentPart(col, row[col.accessorKey], objectFields);
+                    return {
+                      key: col.accessorKey,
+                      label: subtitlePartLabel(col),
+                      value: percent ? percent.value : cardCell(col, row),
+                      numeric: phoneCardPartIsNumeric(col, objectFields),
+                      zero: percent?.zero,
+                    };
+                  })}
+                />
+              )}
+              status={statusOnAmountLine && showStatus ? statusChip('min-w-0 truncate text-xs') : undefined}
+              amount={statusOnAmountLine && showAmount ? cardCell(amountCol, row) : undefined}
+              amountLabel={typeof amountCol?.header === 'string' && amountCol.header !== '' ? amountCol.header : undefined}
             />
-            {statusOnAmountLine && (showStatus || showAmount) && (
-              <div data-testid="grid-card-amount-line" className="mt-1 flex min-w-0 items-center gap-2">
-                {showStatus && statusChip('min-w-0 truncate text-xs')}
-                {showAmount && (
-                  <div
-                    data-testid="grid-card-amount"
-                    className="ml-auto shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums"
-                  >
-                    {cardCell(amountCol, row)}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
           {showStatus && !statusOnAmountLine && statusChip('max-w-[45%] shrink-0 truncate text-xs')}
           {/* objectstack#29150 — the row's actions, the desktop row's own
