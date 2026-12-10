@@ -28,8 +28,10 @@ import {
   type ObjectContributorLike,
   type SettingsManifestLike,
   type UpgradeImpactRegistry,
+  type UpgradeImpactReport,
 } from './upgrade-impact-report.js';
 import type { UpgradeReportNotifier } from './upgrade-report-delivery.js';
+import { UPGRADE_IMPACT_NOTICE_LISTED_LIMIT, upgradeImpactNotice } from './upgrade-impact-notice.js';
 
 const OWNER_ENV = 'OS_PLATFORM_OWNER_EMAIL';
 const OPERATOR = 'operator@vendor.example';
@@ -762,5 +764,45 @@ describe('the finding set', () => {
     const d = deployment({ ledger: [switchedOff('flow', 'acme_gone')] });
     await boot(d, 'single');
     expect(Object.keys(d.engine).sort()).toEqual(['find', 'getObject', 'registry']);
+  });
+});
+
+// [#40531] The notice an administrator reads: each item listed itself with the
+// step it suggests, plainly saying so when none needs their action, and bounded.
+describe('[#40531] the upgrade impact notice', () => {
+  const report = (over: Partial<UpgradeImpactReport>): UpgradeImpactReport => ({
+    orphans: [], reEnablements: [], sharedActionSwitches: [], shadowedFlows: [], withheldWebhooks: [],
+    overlayOrphans: [], fieldCollisions: [], refusedObjectRows: [], relocatedNavContributions: [], settingOrphans: [],
+    absent: [], ...over,
+  });
+
+  it('a switch that covers nothing and has no effect: the notice says nothing needs the administrator\'s action', () => {
+    const notice = upgradeImpactNotice(report({
+      orphans: [{ type: 'action', name: 'old_convert', packageId: 'com.acme', switchedOff: false }],
+    }));
+    expect(notice.keyedText.bodyKey).toBe('messages.securityUpgradeImpactNoticeBodyNoAction');
+    expect(notice.body).toBe('A package upgrade removed items your customizations name. Nothing was changed, and nothing '
+      + "here needs your action:\n• Action 'old_convert': its switch names an item no installed package ships any more "
+      + 'and has no effect. No action is needed.');
+  });
+
+  it('CONTROL: a switched-off orphan asks for a review, so the body asks for action', () => {
+    const notice = upgradeImpactNotice(report({
+      orphans: [{ type: 'flow', name: 'old_router', packageId: 'com.acme', switchedOff: true }],
+    }));
+    expect(notice.keyedText.bodyKey).toBe('messages.securityUpgradeImpactNoticeBody');
+    expect(notice.body).not.toContain('server log');
+  });
+
+  it(`lists at most ${UPGRADE_IMPACT_NOTICE_LISTED_LIMIT} items, then says how many more and where they are`, () => {
+    const settingOrphans = Array.from({ length: UPGRADE_IMPACT_NOTICE_LISTED_LIMIT + 5 }, (_, i) => ({
+      store: 'sys_setting' as const, namespace: 'mail', name: `key_${i}`, rows: 1, organizations: [],
+    }));
+    const notice = upgradeImpactNotice(report({ settingOrphans }));
+    const list = notice.keyedText.params.findings.list;
+    expect(list).toHaveLength(UPGRADE_IMPACT_NOTICE_LISTED_LIMIT + 1);
+    expect(list.at(-1)).toMatchObject({ key: 'messages.securityUpgradeImpactItemMore', params: { count: '5' } });
+    expect(notice.body.split('\n').at(-1)).toBe('• 5 more item(s) are not listed here; the full list is in this '
+      + "notification's event under Setup › Diagnostics › Notification Events.");
   });
 });
