@@ -125,6 +125,7 @@ import {
   percentScaleOf,
   parseNumericString,
   classifyFilterToken,
+  normalizeUrlFieldValue,
 } from '@objectstack/spec/data';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 // [#24131] `isMissing` / `isEmptyForRequired` — the emptiness rule `required`
@@ -1095,6 +1096,17 @@ function receivedObjectShape(value: object): string {
  * refuses it with `invalid_boolean` as before. ⛔ No driver copy: a row already
  * stored as text is the read side's to present (driver-sql `formatOutput`).
  *
+ * ## The url arm's half: a bare domain on a `url` field
+ *
+ * A string on a `url` field that is a scheme-less, host-shaped value
+ * (`acme.example`, `www.acme.example/path`) is written as `https://` + the
+ * trimmed value, by the spec's `normalizeUrlFieldValue` — the one rule the
+ * Console's `UrlField` applies on blur, so client and server cannot drift.
+ * Every value the url arm accepted before (`scheme://…`, `/…`, `data:`,
+ * `blob:`) is not host-shaped and is written as sent; a value still not a URL
+ * after the rule (`not a url`, `javascript:alert(1)`) is refused
+ * `invalid_url` as before.
+ *
  * Same contract as {@link normalizeBlankTypedValues}: one record or an array of
  * them, pure — the same reference comes back when nothing changed, else a
  * shallow copy (per row, and a copied array).
@@ -1145,6 +1157,15 @@ function normalizeNumericStringRow(fields: Record<string, FieldDef>, row: unknow
       continue;
     }
     if (isString) {
+      if (def.type === 'url') {
+        // A bare domain on a `url` field is stored with `https://` — the
+        // spec's one rule, shared with the Console's `UrlField`
+        // (`normalizeUrlFieldValue`, `@objectstack/spec/data`). Anything the
+        // rule does not read stays as sent, for the url arm to judge.
+        const url = normalizeUrlFieldValue(value);
+        if (url !== value) (out ??= { ...row })[name] = url;
+        continue;
+      }
       if (!isJudgedNumberType(def.type)) continue;
       const n = parseNumericString(value);
       if (n === undefined) continue;
