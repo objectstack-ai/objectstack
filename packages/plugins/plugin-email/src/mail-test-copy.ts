@@ -17,6 +17,9 @@ import { EMAIL_TRANSPORT_PROVIDERS, unsupportedProviderFix } from './transports/
  * fails this file's type-check until it gains an entry here too. A language
  * with no entry is answered in English.
  *
+ * Beside them, the test mail's own subject and text (#40302), in the same
+ * language and named with the sender's brand rather than "ObjectStack".
+ *
  * The English entry keeps the words these refusals have always had, and its
  * provider fix is `unsupportedProviderFix` itself, the sentence the capability
  * argument and the transport factory share.
@@ -38,6 +41,10 @@ export interface MailTestCopy {
   providerFix(provider: string, providers: string): string;
   /** An API provider with no API key on the form. */
   apiKeyRequired(provider: string): string;
+  /** The test mail's subject; `brand` is the name the mail goes out under (the From name). */
+  testMailSubject(brand: string): string;
+  /** The test mail's text; `brand` as in {@link MailTestCopy.testMailSubject}. */
+  testMailText(brand: string): string;
 }
 
 /** The two retired provider tags, each with its SMTP route (`RETIRED_EMAIL_PROVIDERS`). */
@@ -67,6 +74,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       + `sent (and nothing has been sent through it since it was saved). Fix: ${fix}`,
     providerFix: (provider) => unsupportedProviderFix(provider),
     apiKeyRequired: (provider) => `${provider}: api_key is required.`,
+    testMailSubject: (brand) => `${brand} mail test`,
+    testMailText: (brand) => `This is a test email from ${brand}, sent from Setup → Email. If you are reading it, ${brand} can deliver mail.`,
   },
   'zh-CN': {
     noRecipient: '没有收件人，未发送任何邮件。测试邮件发往当前登录管理员自己的邮箱，而这次请求没有登录用户。'
@@ -89,6 +98,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       (providers) => `在「服务商」中选择 ${providers} 之一并保存。`,
     ),
     apiKeyRequired: (provider) => `${provider} 需要填写 API 密钥（api_key），未发送任何邮件。`,
+    testMailSubject: (brand) => `${brand} 测试邮件`,
+    testMailText: (brand) => `这是来自 ${brand} 的测试邮件，由设置 › 邮件页面发出。能读到这封邮件，说明 ${brand} 已经可以发送邮件。`,
   },
   'zh-Hant': {
     noRecipient: '沒有收件人，未寄出任何郵件。測試郵件寄往目前登入管理員自己的信箱，而這次請求沒有登入的使用者。'
@@ -111,6 +122,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       (providers) => `在「服務商」中選擇 ${providers} 之一並儲存。`,
     ),
     apiKeyRequired: (provider) => `${provider} 需要填寫 API 金鑰（api_key），未寄出任何郵件。`,
+    testMailSubject: (brand) => `${brand} 測試郵件`,
+    testMailText: (brand) => `這是來自 ${brand} 的測試郵件，由設定 › 郵件頁面寄出。能讀到這封郵件，表示 ${brand} 已經可以寄送郵件。`,
   },
   'ja-JP': {
     noRecipient: '宛先がないため、何も送信されていません。テストメールはサインイン中の管理者自身のアドレスに送られますが、'
@@ -136,6 +149,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       (providers) => `「プロバイダー」で ${providers} のいずれかを選んで保存してください。`,
     ),
     apiKeyRequired: (provider) => `${provider} には API キー（api_key）が必要です。何も送信されていません。`,
+    testMailSubject: (brand) => `${brand} テストメール`,
+    testMailText: (brand) => `これは ${brand} のテストメールで、設定 › メール画面から送信されました。このメールが届いていれば、${brand} はメールを送信できます。`,
   },
   'es-ES': {
     noRecipient: 'No hay destinatario: no se ha enviado nada. El correo de prueba va a la dirección del propio '
@@ -162,6 +177,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       (providers) => `elija uno de ${providers} en «Proveedor» y guarde.`,
     ),
     apiKeyRequired: (provider) => `${provider}: hace falta la clave de API (api_key); no se ha enviado nada.`,
+    testMailSubject: (brand) => `Correo de prueba de ${brand}`,
+    testMailText: (brand) => `Este es un correo de prueba de ${brand}, enviado desde Configuración → Correo. Si lo está leyendo, ${brand} puede enviar correo.`,
   },
   ar: {
     noRecipient: 'لا يوجد مستلم، فلم يُرسَل أي شيء. يُرسَل البريد التجريبي إلى عنوان المسؤول المسجِّل دخوله نفسه، ولا يوجد '
@@ -186,6 +203,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       (providers) => `اختر أحد ${providers} في «الموفّر» واحفظ.`,
     ),
     apiKeyRequired: (provider) => `${provider}: مفتاح API ‏(api_key) مطلوب، فلم يُرسَل أي شيء.`,
+    testMailSubject: (brand) => `رسالة اختبار من ${brand}`,
+    testMailText: (brand) => `هذه رسالة بريد إلكتروني تجريبية من ${brand}، أُرسلت من الإعدادات ← البريد الإلكتروني. إذا كنت تقرؤها، فإن ${brand} قادر على إرسال البريد.`,
   },
   fr: {
     noRecipient: 'Aucun destinataire : rien n’a été envoyé. L’e-mail de test part vers l’adresse de l’administrateur '
@@ -212,6 +231,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       (providers) => `choisissez l’un de ${providers} dans « Fournisseur » et enregistrez.`,
     ),
     apiKeyRequired: (provider) => `${provider} : la clé d’API (api_key) est obligatoire ; rien n’a été envoyé.`,
+    testMailSubject: (brand) => `E-mail de test de ${brand}`,
+    testMailText: (brand) => `Ceci est un e-mail de test de ${brand}, envoyé depuis Configuration → E-mail. Si vous le lisez, ${brand} peut envoyer des e-mails.`,
   },
   'pt-BR': {
     noRecipient: 'Sem destinatário: nada foi enviado. O e-mail de teste vai para o endereço do próprio administrador '
@@ -238,6 +259,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       (providers) => `escolha um de ${providers} em "Provedor" e salve.`,
     ),
     apiKeyRequired: (provider) => `${provider}: a chave de API (api_key) é obrigatória; nada foi enviado.`,
+    testMailSubject: (brand) => `E-mail de teste do ${brand}`,
+    testMailText: (brand) => `Este é um e-mail de teste do ${brand}, enviado em Configuração → E-mail. Se você está lendo esta mensagem, o ${brand} consegue enviar e-mails.`,
   },
   ru: {
     noRecipient: 'Нет получателя — ничего не отправлено. Тестовое письмо отправляется на адрес самого вошедшего '
@@ -264,6 +287,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       (providers) => `выберите один из вариантов ${providers} в поле «Провайдер» и сохраните.`,
     ),
     apiKeyRequired: (provider) => `${provider}: требуется API-ключ (api_key) — ничего не отправлено.`,
+    testMailSubject: (brand) => `Тестовое письмо ${brand}`,
+    testMailText: (brand) => `Это тестовое письмо от ${brand}, отправленное из раздела «Настройка → Почта». Если вы его читаете, ${brand} может отправлять почту.`,
   },
   de: {
     noRecipient: 'Kein Empfänger – es wurde nichts gesendet. Die Test-E-Mail geht an die eigene Adresse des '
@@ -290,6 +315,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       (providers) => `wählen Sie unter „Anbieter“ einen von ${providers} und speichern Sie.`,
     ),
     apiKeyRequired: (provider) => `${provider}: Der API-Schlüssel (api_key) ist erforderlich – es wurde nichts gesendet.`,
+    testMailSubject: (brand) => `Testmail von ${brand}`,
+    testMailText: (brand) => `Dies ist eine Testmail von ${brand}, gesendet über Einrichtung → E-Mail. Wenn Sie sie lesen, kann ${brand} E-Mails zustellen.`,
   },
   ko: {
     noRecipient: '받는 사람이 없어 아무것도 보내지 않았습니다. 테스트 메일은 로그인한 관리자 본인의 주소로 가는데, 이 요청에는 '
@@ -313,6 +340,8 @@ export const MAIL_TEST_COPY: Record<MailDeliveryCopyLocale, MailTestCopy> = {
       (providers) => `「공급자」에서 ${providers} 중 하나를 선택하고 저장하세요.`,
     ),
     apiKeyRequired: (provider) => `${provider}에는 API 키(api_key)가 필요합니다. 아무것도 보내지 않았습니다.`,
+    testMailSubject: (brand) => `${brand} 테스트 메일`,
+    testMailText: (brand) => `${brand}에서 보낸 테스트 메일입니다. 설정 › 이메일 화면에서 보냈습니다. 이 메일을 읽고 있다면 ${brand}에서 메일을 보낼 수 있습니다.`,
   },
 };
 

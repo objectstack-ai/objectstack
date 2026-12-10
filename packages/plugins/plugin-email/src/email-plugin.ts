@@ -1028,14 +1028,18 @@ export class EmailServicePlugin implements Plugin {
                 // ALWAYS inline, never the queue (#5160). The operator pressed
                 // a button and is waiting for the SMTP server's own answer;
                 // "queued" would be the same non-answer #5087 removed here.
+                // The mail itself is in the caller's language too, and named
+                // with the name it goes out under (#40302): an English,
+                // vendor-named message reads as a misconfiguration.
+                const brand = this.testSenderName(merged);
                 const result = await target.sendInline({
                   to,
                   from: merged.from_email ? {
                     address: String(merged.from_email),
-                    name: this.testSenderName(merged),
+                    name: brand,
                   } : undefined,
-                  subject: 'ObjectStack mail test',
-                  text: 'This is a test email from the ObjectStack settings page.',
+                  subject: refusals.testMailSubject(brand),
+                  text: refusals.testMailText(brand),
                 });
                 if (result.status === 'failed') {
                   // Carry the transport's own words (SMTP reply codes,

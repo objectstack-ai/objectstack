@@ -17,6 +17,8 @@ function sentences(copy: MailTestCopy): string[] {
     mailTestProviderFix(copy, 'sendgrid'),
     mailTestProviderFix(copy, 'ses'),
     copy.apiKeyRequired('resend'),
+    copy.testMailSubject('Acme CRM'),
+    copy.testMailText('Acme CRM'),
   ];
 }
 
@@ -44,6 +46,15 @@ describe('MAIL_TEST_COPY — the refusals "Send test email" answers before a sen
     for (const copy of Object.values(MAIL_TEST_COPY)) {
       expect(mailTestProviderFix(copy, 'sendgrid')).toContain('smtp.sendgrid.net');
       expect(mailTestProviderFix(copy, 'ses')).toContain('email-smtp.<region>.amazonaws.com');
+    }
+  });
+
+  it('the test mail names the brand it goes out under, never "ObjectStack" (#40302)', () => {
+    for (const copy of Object.values(MAIL_TEST_COPY)) {
+      for (const text of [copy.testMailSubject('星海 CRM'), copy.testMailText('星海 CRM')]) {
+        expect(text).toContain('星海 CRM');
+        expect(text).not.toContain('ObjectStack');
+      }
     }
   });
 

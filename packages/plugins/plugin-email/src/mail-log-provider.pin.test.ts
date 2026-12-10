@@ -275,6 +275,28 @@ describe('Setup → Email answers in the caller\'s language (zh-CN)', () => {
     expect(answer.message).not.toMatch(/Sent test email/);
   });
 
+  // #40302: the mail the button sends was English and named "ObjectStack"
+  // whatever the deployment's language and brand.
+  it('the test mail itself is Chinese and names the brand it goes out under', async () => {
+    const h = await boot(SMTP_SAVED, { defaultTemplateContext: { appName: '星海 CRM' } });
+    nm.sendMail.mockClear();
+    await h.settings.sendTest({ provider: 'smtp', smtp_host: 'smtp.form.test', smtp_port: 587 }, 'zh-CN');
+    expect(nm.sendMail).toHaveBeenCalledTimes(1);
+    const mail = nm.sendMail.mock.calls[0][0];
+    expect(mail.subject).toBe('星海 CRM 测试邮件');
+    expect(mail.text).toMatch(/^这是来自 星海 CRM 的测试邮件/);
+    expect(`${mail.subject} ${mail.text}`).not.toContain('ObjectStack');
+  });
+
+  it('CONTROL — no locale: the test mail is English, still under the brand', async () => {
+    const h = await boot(SMTP_SAVED, { defaultTemplateContext: { appName: 'Acme CRM' } });
+    nm.sendMail.mockClear();
+    await h.settings.sendTest({ provider: 'smtp', smtp_host: 'smtp.form.test', smtp_port: 587 });
+    const mail = nm.sendMail.mock.calls[0][0];
+    expect(mail.subject).toBe('Acme CRM mail test');
+    expect(mail.text).toContain('This is a test email from Acme CRM');
+  });
+
   it('"None (log only)" on the form: the warning is Chinese and names the live transport in Chinese', async () => {
     const h = await boot(SMTP_SAVED);
     nm.sendMail.mockClear();
