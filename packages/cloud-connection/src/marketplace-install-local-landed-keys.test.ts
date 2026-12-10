@@ -28,6 +28,7 @@ import { tmpdir } from 'node:os';
 // seed loader through a dynamic `import()`.
 import '@objectstack/runtime';
 import { assertEngineDeleteDispatch } from '@objectstack/metadata-core';
+import { LocalManifestSource } from './local-manifest-source.js';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { INSTALLER_ORGANIZATION, installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 
@@ -255,21 +256,16 @@ const removeRow = (object: string, name: string, org: string = ORG) => {
 };
 
 /**
- * What a boot's restart heal recorded for `manifestId` on the kernel's
- * `seed-summary`: the outcome the boot banner, `objectstack:seed-settled`,
- * `GET /ready` and `os verify` judge, an `emptyInstall` or a `rejected` row
- * reading as a failed seed in each.
+ * What a boot recorded for `manifestId` on the kernel's `seed-summary`, if
+ * anything. [#39798 D2] A restore seeds nothing, so it records nothing.
  */
-const healOutcome = (rt: { ctx: any }, manifestId: string) =>
-    (rt.ctx.getService('seed-summary') as Array<Record<string, unknown>>).find((s) => s.source === manifestId && s.marketplace === true);
-/** The heal's own log lines for `manifestId` at `level`. */
-const healLines = (rt: { logger: Record<string, any> }, level: 'info' | 'warn', manifestId: string) =>
-    (rt.logger[level].mock.calls as unknown[][])
-        .map((c) => String(c[0]))
-        .filter((line) => line.includes('[MarketplaceInstallLocal]') && line.includes(manifestId) && /heal/.test(line));
-/** The outcome a heal that withheld every row records: the real `skipped`, nothing flagged. */
-const withheldOutcome = (manifestId: string) =>
-    ({ source: manifestId, marketplace: true, inserted: 0, updated: 0, skipped: 4, rejected: 0, droppedRefs: 0 });
+const bootSeedOutcome = (rt: { ctx: any }, manifestId: string) => {
+    let summary: Array<Record<string, unknown>> | undefined;
+    try { summary = rt.ctx.getService('seed-summary'); } catch { /* none recorded */ }
+    return (summary ?? []).find((s) => s.source === manifestId && s.marketplace === true);
+};
+/** The install record's mark for a package whose sample data was not loaded. */
+const notLoadedMark = (manifestId: string) => new LocalManifestSource(dir).read(manifestId).entry?.sampleDataNotLoaded;
 
 const BUNDLES = [
     { kind: 'flat', id: 'com.example.lkflat', body: flat },
@@ -340,29 +336,27 @@ describe.each(BUNDLES)('$kind bundle: install-local keeps and honours the record
         expect(names('lk_account')).toEqual(['Acme']);
     });
 
-    it('a restart does not heal back the seed rows a person deleted, and still heals a database that never held them', async () => {
+    // [#39798, ruling 7591829901 D2] A restart restores the package and loads no
+    // sample data — rows a person deleted stay deleted, and a database that
+    // never held them gets none either, only the mark Setup offers the load by.
+    it('a restart loads no sample data back: deleted rows stay deleted, a new database is restored without them', async () => {
         const first = await boot();
         await first.install(body('1.0.0'));
         for (const r of ['Acme', 'Globex']) removeRow('lk_account', r);
         for (const r of ['SO-1', 'SO-2']) removeRow('lk_order', r);
 
-        // Every seeded object empty, the purge never run: the heal's own trigger.
         const restart = await boot();
         expect(names('lk_account')).toEqual([]);
         expect(names('lk_order')).toEqual([]);
-        // The withheld rows are the declared outcome, so the restart reports a
-        // settled seed: the real `skipped`, no `emptyInstall`, said at `info`.
-        expect(healOutcome(restart, id)).toEqual(withheldOutcome(id));
-        expect(healLines(restart, 'warn', id)).toEqual([]);
-        expect(healLines(restart, 'info', id)).toHaveLength(1);
+        expect(bootSeedOutcome(restart, id)).toBeUndefined();
+        expect(notLoadedMark(id)).toEqual({ reason: 'restored' });
 
-        // Control: a new database (no row, no record) is healed from the ledger body.
+        // A new database (no row, no record): restored, still without its rows.
         for (const object of Object.keys(store)) if (object !== 'sys_organization') delete store[object];
         const fresh = await boot();
-        expect(names('lk_account')).toEqual(['Acme', 'Globex']);
-        expect(names('lk_order')).toEqual(['SO-1', 'SO-2']);
-        expect(healOutcome(fresh, id)).toEqual(expect.objectContaining({ inserted: 4, rejected: 0, healed: true }));
-        expect(healOutcome(fresh, id)).not.toHaveProperty('emptyInstall');
+        expect(names('lk_account')).toEqual([]);
+        expect(names('lk_order')).toEqual([]);
+        expect(bootSeedOutcome(fresh, id)).toBeUndefined();
     });
 
     it('a purge stays purged across a reinstall and a restart', async () => {
@@ -378,13 +372,14 @@ describe.each(BUNDLES)('$kind bundle: install-local keeps and honours the record
         expect(names('lk_account')).toEqual([]);
         expect(names('lk_order')).toEqual([]);
 
-        // Every seeded object empty again: the restart's heal runs, and leaves it,
-        // reporting a settled seed rather than an empty install.
+        // Every seeded object empty again: the restart leaves it empty. (The
+        // reinstall cleared the purge flag, so the restore marks the sample data
+        // as not loaded — an offer to load, which loads nothing by itself.)
         const restart = await boot();
         expect(names('lk_account')).toEqual([]);
         expect(names('lk_order')).toEqual([]);
-        expect(healOutcome(restart, id)).toEqual(withheldOutcome(id));
-        expect(healLines(restart, 'warn', id)).toEqual([]);
+        expect(bootSeedOutcome(restart, id)).toBeUndefined();
+        expect(notLoadedMark(id)).toEqual({ reason: 'restored' });
     });
 
     it('the per-organization replayer honours it per organization, and `{ reseed: true }` brings a removed row back', async () => {

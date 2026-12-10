@@ -8403,31 +8403,6 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     };
 
     /**
-     * [#30324] The person a boot heal names as its rows' owner: the installer
-     * the ledger entry records (`installedBy`), when that is a person who can
-     * still sign in — a `sys_user` row a system read finds. No boot request
-     * carries a person, so this is the one the heal has; an entry with none,
-     * or an installer since removed, names nobody (the rows keep no owner, as
-     * before) and says which.
-     */
-    private resolveRecordedInstaller = async (ctx: PluginContext, entry: InstalledEntry): Promise<SeedOwnerOfLoad> => {
-        const door = 'sample-data heal';
-        const installedBy = entry?.installedBy;
-        if (!isStampableOwner(installedBy)) {
-            return { userId: null, door, none: `the install ledger records no installer for ${entry?.manifestId}` };
-        }
-        try {
-            const ql = ctx.getService<IObjectQLEngine>('objectql');
-            const rows: unknown = await ql.find('sys_user', { where: { id: installedBy }, fields: ['id'], limit: 1 }, { context: { isSystem: true } });
-            const found = (Array.isArray(rows) ? rows[0] : (rows as { items?: unknown[] } | null)?.items?.[0]) as { id?: unknown } | undefined;
-            if (found && String(found.id) === installedBy) return { userId: installedBy, door };
-            return { userId: null, door, none: `the recorded installer ${installedBy} of ${entry.manifestId} is no longer a user` };
-        } catch (err: any) {
-            return { userId: null, door, none: `the recorded installer ${installedBy} of ${entry.manifestId} could not be looked up: ${err?.message ?? err}` };
-        }
-    };
-
-    /**
      * One SeedLoaderService run over `datasets` (multi-pass, each dataset in
      * its own `mode`, the spec default `ignore` when it declares none) — the
      * shared engine behind install-time seeding, the reseed endpoint, the
