@@ -296,10 +296,10 @@ Reach at the publish door reads what the environment has installed:
   reads it when the artifact does not carry the base app. If another installed
   package declares that target, the publish is refused instead, with
   `ai-tool-binding-target-out-of-reach`.
-- A record bound to no package is not judged at publish. A package-less create
-  is refused before any check runs; an update of a package-less row already
-  stored publishes unjudged, and the tool-record door refuses such a record at
-  every call.
+- A record bound to no package is not judged at publish: no binding check runs
+  for it. A package-less create is refused (ADR-0070 D1) whatever its binding
+  names; an update of a package-less row already stored publishes unjudged, and
+  the tool-record door refuses such a record at every call.
 
 One more warning belongs to this door alone:
 
