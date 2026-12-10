@@ -213,7 +213,7 @@ export function PhoneCardSubtitle({ parts, spread = false }: { parts: readonly P
                 <span
                   data-testid="grid-card-subtitle-part"
                   data-part-kind="numeric"
-                  className={cn('whitespace-nowrap', spread && (zero ? 'text-muted-foreground' : '@lg:text-sm @lg:text-foreground'))}
+                  className={cn('whitespace-nowrap', spread && (zero ? 'text-muted-foreground @lg:text-sm' : '@lg:text-sm @lg:text-foreground'))}
                 >
                   {content}
                 </span>
@@ -270,7 +270,8 @@ export function PhoneCardFigures({
               {amountLabel}
             </span>
           )}
-          <div data-testid="grid-card-amount" className={amountClass}>{amount}</div>
+          {/* Bold through the cell's own weight (a currency cell draws medium). */}
+          <div data-testid="grid-card-amount" className={cn(amountClass, '**:font-semibold')}>{amount}</div>
         </div>
       ) : (
         <div data-testid="grid-card-amount" className={cn('ml-auto', amountClass)}>{amount}</div>

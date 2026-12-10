@@ -418,7 +418,8 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
     expect(column).toHaveClass('ml-auto', 'items-end');
     expect(within(column).getByTestId('grid-card-amount-label')).toHaveTextContent('Total');
     expect(within(column).getByTestId('grid-card-amount-label')).toHaveClass('hidden', '@lg:block');
-    expect(within(column).getByTestId('grid-card-amount')).toHaveClass('font-semibold');
+    // Bold through the cell's own weight: a currency cell draws medium.
+    expect(within(column).getByTestId('grid-card-amount')).toHaveClass('font-semibold', '**:font-semibold');
     expect(within(column).getByTestId('grid-card-amount').textContent).toBe('$10,800.00');
     // The narrow line reads as before: the label is the same element.
     expect(subtitle.textContent).toMatch(/^Quantity 2 · Sales Price \$6,000\.00 · Discount % 10\.00\s?%$/);
@@ -431,7 +432,7 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
     expect(slot).toHaveAttribute('data-zero-percent', 'true');
     expect(slot).toHaveClass('hidden', '@lg:flex');
     expect(within(discount).getByTestId('grid-card-subtitle-zero')).toHaveTextContent('—');
-    expect(discount).toHaveClass('text-muted-foreground');
+    expect(discount).toHaveClass('text-muted-foreground', '@lg:text-sm');
     expect(discount.textContent).not.toMatch(/0\.00/);
     // The other parts are untouched.
     expect(partByLabel(second, 'Quantity').parentElement).not.toHaveClass('hidden');
