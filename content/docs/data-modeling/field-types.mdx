@@ -73,7 +73,13 @@ The address shape is checked on the server's write path, so a malformed address 
 save whatever the client sent.
 
 ### `url`
-URL with format validation.
+URL with format validation. Accepted on write: `scheme://…` (any scheme — `https://`, `ftp://`,
+`libsql://`), a root- or protocol-relative path (`/api/v1/storage/files/…`, `//cdn…`), and
+`data:` / `blob:` URIs. A **bare domain** is accepted too and stored with `https://`:
+`acme.example` is stored as `https://acme.example`, `www.acme.example/path` as
+`https://www.acme.example/path`. That rule is `normalizeUrlFieldValue` in `@objectstack/spec/data`,
+and every write path applies it — form, inline cell, REST, MCP and import. A value that is still
+not a URL after it (`not a url`, `javascript:alert(1)`) is refused with `invalid_url`.
 
 | Property | Type | Default | Description |
 |:---|:---|:---|:---|
@@ -83,9 +89,11 @@ URL with format validation.
 { name: 'website', label: 'Website', type: 'url' }
 ```
 
-**In the Console:** a URL input. Read-only, and in a grid, an `http://` or `https://` value is a
-link that opens in a new tab with `rel="noopener noreferrer"`. Any other scheme (`javascript:`,
-`data:`) is shown as plain text, never as a link.
+**In the Console:** a text input with the URL keyboard; on leaving the field a bare domain is shown
+in its `https://` form, and a value that is not a URL is refused by the server's localized
+`invalid_url` message, never by a browser tooltip. Read-only, an `http://` or `https://` value is a
+link that opens in a new tab with `rel="noopener noreferrer"`; a stored bare domain links to its
+`https://` form. Any other scheme (`javascript:`, `data:`) is shown as plain text, never as a link.
 
 ### `phone`
 Phone number field.
