@@ -60,6 +60,7 @@ import type { EngineCollaborators } from './engine-collaborators.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { AutomationEngine } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 
 /** Enablement and the activation ledger of one `AutomationEngine`. */
 export class EnablementModule {
@@ -262,8 +263,8 @@ export class EnablementModule {
         private readonly collaborators: EngineCollaborators,
         private readonly readFlows: () => AutomationEngine['flows'],
         private readonly readFlowSlots: () => AutomationEngine['flowSlots'],
-        private readonly readFlowArms: () => AutomationEngine['flowArms'],
-        private readonly readFlowStatusDisabled: () => AutomationEngine['flowStatusDisabled'],
+        private readonly readFlowArms: FlowCatalogModule['readFlowArms'],
+        private readonly readFlowStatusDisabled: FlowCatalogModule['readFlowStatusDisabled'],
         private readonly readFlowNameResolver: () => AutomationEngine['flowNameResolver'],
         private readonly packagedFlowOwner: AutomationEngine['packagedFlowOwner'],
         private readonly packagedFlowDefault: AutomationEngine['packagedFlowDefault'],
@@ -286,8 +287,8 @@ export class EnablementModule {
     private get logger(): Logger { return this.collaborators.logger; }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
     private get flowSlots(): AutomationEngine['flowSlots'] { return this.readFlowSlots(); }
-    private get flowArms(): AutomationEngine['flowArms'] { return this.readFlowArms(); }
-    private get flowStatusDisabled(): AutomationEngine['flowStatusDisabled'] { return this.readFlowStatusDisabled(); }
+    private get flowArms(): ReturnType<FlowCatalogModule['readFlowArms']> { return this.readFlowArms(); }
+    private get flowStatusDisabled(): ReturnType<FlowCatalogModule['readFlowStatusDisabled']> { return this.readFlowStatusDisabled(); }
     private get flowNameResolver(): AutomationEngine['flowNameResolver'] { return this.readFlowNameResolver(); }
 
     /** `AutomationEngine#setFlowActivationStore`; the method's docblock there is its contract. */

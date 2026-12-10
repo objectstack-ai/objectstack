@@ -41,6 +41,7 @@ import {
     type NodeExecutionResult,
     type StepLogEntry,
 } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
@@ -207,10 +208,10 @@ function decisionTakesEveryBranch(node: FlowNodeParsed): boolean {
  */
 export interface DagTraversalHost {
     readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
-    readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'];
+    readonly renderRefusalMessage: FlowCatalogModule['renderRefusalMessage'];
     readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
     readonly executeWithTimeout: RunModule['executeWithTimeout'];
-    readonly setNodeError: AutomationEngine['setNodeError'];
+    readonly setNodeError: FlowCatalogModule['setNodeError'];
     readonly executeNode: ExtensionsModule['executeNode'];
     readonly refuseUndeclaredSuspension: SuspensionModule['refuseUndeclaredSuspension'];
     readonly traverseNext: RunModule['traverseNext'];
@@ -226,11 +227,11 @@ export interface DagTraversalHost {
     readonly noteRunStarted: DispatchModule['noteRunStarted'];
     readonly seedRunVariables: FlowEvaluation['seedRunVariables'];
     readonly resolveRunContext: FlowEvaluation['resolveRunContext'];
-    readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
+    readonly validateNodeInputSchemas: FlowCatalogModule['validateNodeInputSchemas'];
     readonly recordLog: RunModule['recordLog'];
     readonly finishRefusedRun: RunModule['finishRefusedRun'];
     readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'];
-    readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
+    readonly flowChecksumOf: FlowCatalogModule['flowChecksumOf'];
     readonly renderFlowTerminalMessage: FlowEvaluation['renderFlowTerminalMessage'];
     readonly resolveSuspensionChainForCancel: SuspensionModule['resolveSuspensionChainForCancel'];
     readonly cancelRun: AutomationEngine['cancelRun'];
