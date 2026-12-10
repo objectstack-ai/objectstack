@@ -35,7 +35,7 @@ import {
 } from './cel-engine';
 import { templateEngine } from './template-engine';
 import { findTraversalConflicts, hopMemberOf, readRootMembers, rootMemberOf, traversalsOf, type RootMemberRead } from './relationship-traversal';
-import { MULTI_OPTION_TYPES, REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
+import { MULTI_OPTION_TYPES, NUMERIC_VALUE_TYPES, REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
 // #13594 — the one reader of cel-js's `found no matching overload for '…'`
 // template. Both this module (which asks whether the name is ADVERTISED, to word
 // a hint) and `firstUnknownFunctionCall` (which asks whether the environment
@@ -498,6 +498,59 @@ function toCelFieldTypes(fieldTypes: Readonly<Record<string, string>>): Record<s
 }
 
 /**
+ * [#40560] A flow condition's date ordered against a number FIELD
+ * (`record.due_date > record.amount`, `amount` a `NUMERIC_VALUE_TYPES` field),
+ * or against an expression over one, as `date-ordering`; `null` where there is
+ * none, or where `mismatch` (the verdict the default typing gave) is the one
+ * the number literal in the same place would lose to.
+ *
+ * {@link toCelFieldTypes} leaves a number field `dyn`, since an ordering
+ * against a number is no fault there, so the date-number verdict (#39099) saw
+ * only a number LITERAL. The run holds a date field as its text and a number
+ * field as a number, and no overload orders the one against the other, so it
+ * faults on every row. Asked here with the number fields typed `double`, and
+ * only a `date-ordering` answer is kept, so typing them adds no other verdict
+ * (`record.title > record.amount` stays unjudged here):
+ *  - first with every other field typed as before: where the date ordering is
+ *    the first fault there, it is the finding, as the literal in its place is
+ *    (`record.due_date > record.amount && record.title > 5`);
+ *  - else with only the dates and the numbers typed, so a text or boolean
+ *    field ordered against a number field (which the default typing never
+ *    faults) does not mask it. That answer is kept where the literal's would
+ *    be kept behind `mismatch`: no mismatch, a mismatch graded a warning
+ *    (`outcome` undefined), or the date-text ordering, which a date-number
+ *    ordering in the same source answers over (#40520).
+ */
+function dateNumberFieldOrdering(
+  source: string,
+  fieldTypes: Readonly<Record<string, string>>,
+  celFieldTypes: Readonly<Record<string, FieldCelType>>,
+  scope: 'record' | 'flattened',
+  shadowed: ReadonlySet<string> | undefined,
+  mismatch: ReturnType<typeof firstTypeMismatch>,
+  outcome: ExprSchemaHint['faultOutcome'],
+): ReturnType<typeof firstTypeMismatch> {
+  const numbers = Object.keys(fieldTypes).filter((name) => NUMERIC_VALUE_TYPES.has(fieldTypes[name]));
+  if (numbers.length === 0) return null;
+  const typed = (base: Readonly<Record<string, FieldCelType>>): Record<string, FieldCelType> => ({
+    ...base,
+    ...Object.fromEntries(numbers.map((name): [string, FieldCelType] => [name, 'double'])),
+  });
+  const ask = (types: Readonly<Record<string, FieldCelType>>) => {
+    const found = firstTypeMismatch(source, types, scope, shadowed, { dateOrdering: true });
+    return found?.category === 'date-ordering' ? found : null;
+  };
+  const first = ask(typed(celFieldTypes));
+  if (first) return first;
+  const maskable = !mismatch || mismatch.dateTextOrdering === true
+    || (mismatch.category === 'type-mismatch' && outcome === undefined);
+  if (!maskable) return null;
+  return ask(typed(Object.fromEntries(
+    Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? t : 'dyn']),
+  )));
+}
+
+/**
  * [#29926] The `type-mismatch` verdict at a site that declares its fault
  * outcome ({@link ExprSchemaHint.faultOutcome}): the code each outcome is
  * served under, and the clause that says what the runtime really does. Keyed
@@ -644,6 +697,15 @@ function typeSoundnessIssue(
     );
     const ordering = firstTypeMismatch(source, datesOnly, scope, shadowed, { dateOrdering });
     if (ordering?.category === 'date-ordering') mismatch = ordering;
+  }
+  // [#40560] A number FIELD as the counterpart (`record.due_date >
+  // record.amount`, or an expression over one) faults on every row as the
+  // number literal does, but the typing above leaves number fields `dyn`. Asked
+  // again with them typed `double`, and only a date-number ordering is taken
+  // from that answer, so no other verdict moves.
+  if (dateOrdering && mismatch?.category !== 'date-ordering') {
+    const ordering = dateNumberFieldOrdering(source, fieldTypes, celFieldTypes, scope, shadowed, mismatch, outcome);
+    if (ordering) mismatch = ordering;
   }
   /** The date-text family's verdict with the fields typed by `types`: the bare names, then the record roots. */
   const dateTextVerdict = (types: Readonly<Record<string, FieldCelType>>) => {

@@ -903,9 +903,14 @@ export function detectBareReference(source: string): string | null {
  *    Ordering against a date or text, equality and concatenation of a date
  *    field are runtime-tolerated and never flagged; ordering against a NUMBER
  *    faults on every row (`options.dateOrdering` of {@link firstTypeMismatch}).
+ *  - `double` — [#40560] a number field (`NUMERIC_VALUE_TYPES`), which every
+ *    read door hands out as a JS number. Never part of the default typing:
+ *    `validate.ts` types number fields `double` only to ask
+ *    {@link firstTypeMismatch} for a date ordered against a number field
+ *    (`record.due_date > record.amount`), and keeps that answer alone.
  * See {@link firstTypeMismatch}.
  */
-export type FieldCelType = 'string' | 'bool' | 'timestamp' | 'dyn';
+export type FieldCelType = 'string' | 'bool' | 'timestamp' | 'double' | 'dyn';
 
 /** The cel-js type name a {@link FieldCelType} declares in a typed env. */
 function celTypeName(t: FieldCelType): string {
@@ -933,8 +938,11 @@ const NUMERIC_CEL_TYPES = new Set(['int', 'uint', 'double']);
 /** Arithmetic operators (excludes ordering `< > <= >=`, which dates tolerate). */
 const ARITH_OPS = new Set(['+', '-', '*', '/', '%']);
 
-/** Concrete types the soundness env pins — each needs a `== null` overload below. */
-const NULL_GUARD_TYPES = ['string', 'bool', 'google.protobuf.Timestamp', 'google.protobuf.Duration'];
+/**
+ * Concrete types the soundness env pins — each needs a `== null` overload below.
+ * `double`: [#40560] a number field the date-number pass types.
+ */
+const NULL_GUARD_TYPES = ['string', 'bool', 'double', 'google.protobuf.Timestamp', 'google.protobuf.Duration'];
 
 /**
  * cel-js has no `<scalar/message> == null` overload, so a `record.<field> != null`
