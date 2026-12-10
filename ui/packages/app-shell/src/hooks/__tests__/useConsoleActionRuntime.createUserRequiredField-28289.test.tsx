@@ -22,11 +22,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, cleanup, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
-import { ActionRunner, type ActionResult } from '@object-ui/core';
+import { ActionRunner, type ActionParamDef, type ActionResult } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
 // Module scope, per AGENTS.md 测试纪律: the dialog's widgets sit behind
 // `React.lazy`, and this barrel statically re-exports them.
-import '@object-ui/fields';
+import { getLazyFieldWidget } from '@object-ui/fields';
+import { paramToField } from '../../utils/paramToField';
 
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 
@@ -82,6 +83,20 @@ const CREATE_USER = {
 const EMAIL = { name: 'email', label: '邮箱', type: 'email' };
 const PHONE = { name: 'phoneNumber', label: '手机号', type: 'text' };
 const NAME = { name: 'name', label: '姓名', type: 'text' };
+
+// The dialog draws each param through `getLazyFieldWidget` behind `<Suspense>`.
+// The barrel import above loads the widget modules, but each lazy face still
+// settles its own `import()` on first mount, and on a loaded shard that ran
+// past `findByLabelText`'s window: the label was drawn beside the input's
+// skeleton, so it had no control yet. Settle the faces these params draw here,
+// at module scope, where no test or hook timeout applies. The widget is asked
+// for exactly as the dialog asks (`paramToField(param).type`), so the face
+// settled here is the one the dialog mounts.
+await Promise.all(
+  [EMAIL, PHONE, NAME].map((param) =>
+    (getLazyFieldWidget(paramToField(param as ActionParamDef).type) as unknown as { load(): Promise<unknown> }).load(),
+  ),
+);
 
 /** The refusal Create User answers for neither an email nor a phone number. */
 function requiredRefusal(fields: string[], message: string) {
