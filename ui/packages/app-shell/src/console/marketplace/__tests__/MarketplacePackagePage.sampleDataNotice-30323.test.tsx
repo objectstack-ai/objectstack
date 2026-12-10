@@ -69,6 +69,7 @@ import {
 const LEDGER = '/api/v1/marketplace/install-local';
 const PURGE = `${LEDGER}/com.acme.crm/purge-sample-data`;
 const COUNT = `${LEDGER}/com.acme.crm/sample-data`;
+const RESEED = `${LEDGER}/com.acme.crm/reseed-sample-data`;
 const CATALOG_PACKAGE = {
   package: { id: 'pkg_crm', manifest_id: 'com.acme.crm', display_name: 'Acme CRM', latest_version: { id: 'ver_1', version: '6.0.0' } },
   versions: [{ id: 'ver_1', version: '6.0.0' }],
@@ -86,7 +87,7 @@ const answer = (status: number, body: unknown) => ({
   text: async () => JSON.stringify(body),
 });
 
-let calls: Array<{ method: string; path: string }> = [];
+let calls: Array<{ method: string; path: string; body?: any }> = [];
 
 /**
  * `installed`: the ledger before the install; the install puts the entry (with sample data) in it.
@@ -98,10 +99,10 @@ async function boot(installData: Record<string, unknown>, opts: { installed?: Re
   resetRuntimeConfigForTesting();
   calls = [];
   let ledger: Array<Record<string, unknown>> = opts.installed ? [opts.installed] : [];
-  vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { method?: string }) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { method?: string; body?: unknown }) => {
     const path = new URL(String(input), 'http://console.test').pathname;
     const method = (init?.method ?? 'GET').toUpperCase();
-    calls.push({ method, path });
+    calls.push({ method, path, ...(typeof init?.body === 'string' ? { body: JSON.parse(init.body) } : {}) });
     if (path === '/api/v1/runtime/config') {
       return answer(200, {
         cloudUrl: '', singleEnvironment: true,
@@ -121,6 +122,10 @@ async function boot(installData: Record<string, unknown>, opts: { installed?: Re
       return typeof body === 'number'
         ? answer(body, { success: false, error: { code: 'FORBIDDEN', message: 'refused' } })
         : answer(200, { success: true, data: { manifestId: 'com.acme.crm', unidentified: 0, ...body } });
+    }
+    if (path === RESEED && method === 'POST') {
+      ledger = ledger.map(({ sampleDataNotLoaded: _held, ...e }) => ({ ...e, withSampleData: true }));
+      return answer(200, { success: true, data: { manifestId: 'com.acme.crm', inserted: 482, updated: 0, skipped: 0, errors: 0, withSampleData: true } });
     }
     if (path === PURGE && method === 'POST') {
       ledger = ledger.map((e) => ({ ...e, withSampleData: false }));
@@ -446,5 +451,76 @@ describe('a count read before an answer of this session is older than it (object
     expect(sampleDataNotice('com.acme.crm')?.count).toBe(12);
     noteServedSampleCount({ ...notice, count: 0 }, sampleDataGeneration('com.acme.crm'));
     expect(sampleDataNotice('com.acme.crm')).toBeUndefined();
+  });
+});
+
+describe('an earlier install\'s sample rows: the install asks, and a restored app offers the load (objectstack#39798)', () => {
+  const EARLIER = { mode: 'skipped', reason: 'earlier-sample-data', earlierSampleData: { count: 239, locales: ['en'] } };
+  const posts = (path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
+
+  it('a first install asks the runtime first; a reinstall does not', async () => {
+    await boot({ ...MANAGED, seeded: SEEDED_369 });
+    await install();
+    await screen.findByText('«marketplace.install.localSuccess|name=Acme CRM»');
+    expect(posts(LEDGER)[0].body).toMatchObject({ earlierSampleData: 'ask' });
+    cleanup();
+
+    await boot({ ...MANAGED, seeded: SEEDED_369 }, { installed: { ...ENTRY, withSampleData: true } });
+    await install();
+    await screen.findByText('«marketplace.install.localSuccess|name=Acme CRM»');
+    expect(posts(LEDGER)[0].body).not.toHaveProperty('earlierSampleData');
+  });
+
+  it('rows found: the dialog names the count; nothing is loaded or deleted until a button is pressed', async () => {
+    await boot({ ...MANAGED, seeded: EARLIER });
+    await install();
+
+    const dialog = await screen.findByTestId('earlier-sample-data-dialog');
+    expect(within(dialog).getByTestId('earlier-sample-data-count')).toHaveTextContent('count=239');
+    expect(within(dialog).getByTestId('earlier-sample-data-clear')).toHaveTextContent('«marketplace.earlierSampleData.clear|count=239»');
+    expect(posts(RESEED)).toHaveLength(0);
+    expect(posts(PURGE)).toHaveLength(0);
+  });
+
+  it('keep: loads the new sample data beside them, deleting nothing', async () => {
+    await boot({ ...MANAGED, seeded: EARLIER });
+    await install();
+    fireEvent.click(await screen.findByTestId('earlier-sample-data-keep'));
+
+    await waitFor(() => expect(screen.queryByTestId('earlier-sample-data-dialog')).not.toBeInTheDocument());
+    expect(posts(RESEED)).toHaveLength(1);
+    expect(posts(PURGE)).toHaveLength(0);
+  });
+
+  it('clear: deletes them first, then loads', async () => {
+    await boot({ ...MANAGED, seeded: EARLIER });
+    await install();
+    fireEvent.click(await screen.findByTestId('earlier-sample-data-clear'));
+
+    await waitFor(() => expect(posts(RESEED)).toHaveLength(1));
+    const order = calls.filter((c) => c.method === 'POST' && (c.path === PURGE || c.path === RESEED)).map((c) => c.path);
+    expect(order).toEqual([PURGE, RESEED]);
+  });
+
+  it('no sample data: nothing is called', async () => {
+    await boot({ ...MANAGED, seeded: EARLIER });
+    await install();
+    fireEvent.click(await screen.findByTestId('earlier-sample-data-none'));
+
+    await waitFor(() => expect(screen.queryByTestId('earlier-sample-data-dialog')).not.toBeInTheDocument());
+    expect(posts(RESEED)).toHaveLength(0);
+    expect(posts(PURGE)).toHaveLength(0);
+  });
+
+  it('an app restored without its sample data says so, and its one click loads it', async () => {
+    await boot({ ...MANAGED }, { installed: { ...ENTRY, withSampleData: false, sampleDataNotLoaded: { reason: 'restored' } } });
+    render(<MarketplacePackagePage />);
+
+    const notice = await screen.findByTestId('sample-data-not-loaded');
+    expect(notice).toHaveTextContent('«marketplace.earlierSampleData.notLoadedRestored»');
+    fireEvent.click(within(notice).getByTestId('sample-data-not-loaded-load'));
+
+    await waitFor(() => expect(posts(RESEED)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByTestId('sample-data-not-loaded')).not.toBeInTheDocument());
   });
 });

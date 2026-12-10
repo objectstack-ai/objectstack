@@ -11,6 +11,27 @@
  */
 const fr = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "Des données d'exemple d'une installation précédente sont toujours là",
+      body: "{{count}} enregistrements d'exemple d'une installation précédente de {{name}} sont toujours là. Cette installation n'a pas encore chargé ses propres données d'exemple. Que faut-il en faire ?",
+      body_one: "{{count}} enregistrement d'exemple d'une installation précédente de {{name}} est toujours là. Cette installation n'a pas encore chargé ses propres données d'exemple. Que faut-il en faire ?",
+      body_many: "{{count}} enregistrements d'exemple d'une installation précédente de {{name}} sont toujours là. Cette installation n'a pas encore chargé ses propres données d'exemple. Que faut-il en faire ?",
+      body_other: "{{count}} enregistrements d'exemple d'une installation précédente de {{name}} sont toujours là. Cette installation n'a pas encore chargé ses propres données d'exemple. Que faut-il en faire ?",
+      bodyInLanguages: "{{count}} enregistrements d'exemple d'une installation précédente de {{name}} sont toujours là, en {{languages}}. Cette installation n'a pas encore chargé ses propres données d'exemple. Que faut-il en faire ?",
+      bodyInLanguages_one: "{{count}} enregistrement d'exemple d'une installation précédente de {{name}} est toujours là, en {{languages}}. Cette installation n'a pas encore chargé ses propres données d'exemple. Que faut-il en faire ?",
+      bodyInLanguages_many: "{{count}} enregistrements d'exemple d'une installation précédente de {{name}} sont toujours là, en {{languages}}. Cette installation n'a pas encore chargé ses propres données d'exemple. Que faut-il en faire ?",
+      bodyInLanguages_other: "{{count}} enregistrements d'exemple d'une installation précédente de {{name}} sont toujours là, en {{languages}}. Cette installation n'a pas encore chargé ses propres données d'exemple. Que faut-il en faire ?",
+      keep: "Les conserver et charger aussi les nouvelles données d'exemple",
+      clear: "Supprimer ces {{count}} enregistrements et charger les nouvelles données d'exemple",
+      clear_one: "Supprimer cet enregistrement ({{count}}) et charger les nouvelles données d'exemple",
+      clear_many: "Supprimer ces {{count}} enregistrements et charger les nouvelles données d'exemple",
+      clear_other: "Supprimer ces {{count}} enregistrements et charger les nouvelles données d'exemple",
+      none: "Continuer sans données d'exemple",
+      notLoadedRestored: "Cette application a été restaurée après une réinitialisation de la base de données. Ses données d'exemple n'ont pas été chargées.",
+      notLoadedHeld: "Cette application a été installée sans ses données d'exemple.",
+      load: "Charger les données d'exemple",
+    },
     objectExtensions: {
       title: "Modifie des objets existants",
       intro: "L’installation modifie ces objets qui existent déjà dans cet environnement :",

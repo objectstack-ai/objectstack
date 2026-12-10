@@ -242,7 +242,7 @@ describe.each<Posture>(['group', 'isolated'])(
       fireEvent.click(await screen.findByTestId('install-preview-confirm'));
 
       await expectReasonShown('Installing', posture);
-      expect(writes).toEqual([{ method: 'POST', path: INSTALL_PATH, body: { packageId: PKG } }]);
+      expect(writes).toEqual([{ method: 'POST', path: INSTALL_PATH, body: { packageId: PKG, earlierSampleData: 'ask' } }]);
       expect(screen.queryByText('«marketplace.install.localSuccess»')).not.toBeInTheDocument();
       expect(screen.queryByText('«marketplace.install.localLoadsAtRestart»')).not.toBeInTheDocument();
     });

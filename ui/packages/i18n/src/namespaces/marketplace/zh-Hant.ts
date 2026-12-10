@@ -8,6 +8,24 @@
  */
 const zhHant = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "之前安裝留下的示例資料還在",
+      body: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      body_one: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      body_other: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      bodyInLanguages: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄（{{languages}}）。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      bodyInLanguages_one: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄（{{languages}}）。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      bodyInLanguages_other: "{{name}} 之前的安裝留下了 {{count}} 條示例記錄（{{languages}}）。本次安裝還沒有載入自己的示例資料。要怎麼處理？",
+      keep: "保留它們，同時載入新的示例資料",
+      clear: "刪除這 {{count}} 條記錄，再載入新的示例資料",
+      clear_one: "刪除這 {{count}} 條記錄，再載入新的示例資料",
+      clear_other: "刪除這 {{count}} 條記錄，再載入新的示例資料",
+      none: "不要示例資料",
+      notLoadedRestored: "資料庫重置後，此應用已恢復，但沒有載入示例資料。",
+      notLoadedHeld: "此應用安裝時沒有載入示例資料。",
+      load: "載入示例資料",
+    },
       title: '應用市場',
       subtitle: '瀏覽已通過稽核、釋出到 ObjectStack 目錄中的應用。點選應用檢視詳情並安裝到你的某個環境中。',
       searchPlaceholder: '按名稱或標識搜尋應用…',

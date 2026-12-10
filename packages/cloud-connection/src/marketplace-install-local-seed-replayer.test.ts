@@ -557,7 +557,10 @@ describe('#30281 — the install paths seed for the organization\'s locale', () 
         expect(loadCalls[0].config).toMatchObject({ organizationId: 'org_zh', locale: 'en-US' });
     });
 
-    it('the rehydrate heal asks with no organization and no user — nobody started it — and the package\'s default', async () => {
+    // [#39798, ruling 7591829901 D2] A boot restores the package and loads no
+    // sample data, so it asks no language: the load is Setup's (the reseed
+    // door, pinned above), in the organization's language.
+    it('the rehydrate restore asks no language and loads nothing', async () => {
         localeAnswer = async () => ({ locale: 'zh-CN', source: 'organization-setting' });
         new LocalManifestSource(dir).write({
             packageId: 'pkg_saas',
@@ -573,15 +576,8 @@ describe('#30281 — the install paths seed for the organization\'s locale', () 
 
         await startPlugin(harness);
 
-        expect(localeQuestions).toHaveLength(1);
-        expect(asked(0)).toEqual({
-            seeds: LOCALE_MANIFEST.data,
-            organizationId: undefined,
-            userId: undefined,
-            appDefaultLocale: 'en-US',
-        });
-        expect(loadCalls).toHaveLength(1);
-        expect(loadCalls[0].config.locale).toBe('zh-CN');
+        expect(localeQuestions).toHaveLength(0);
+        expect(loadCalls).toHaveLength(0);
     });
 
     it('the replayer asks per organization — two organizations, two locales, one process', async () => {
