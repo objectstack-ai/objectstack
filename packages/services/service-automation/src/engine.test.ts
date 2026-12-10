@@ -4602,7 +4602,7 @@ describe('#38905 item 8 — each engine owns its flow catalogue', () => {
         expect(withdrawSlot).toHaveBeenCalledWith('iso_cat');
         expect(await engine.getFlow('iso_cat')).toBeNull();
         expect(engine.getFlowVersionHistory('iso_cat')).toEqual([]);
-        expect(engine.getFlowSlots().some((slot) => slot.name === 'iso_cat'), 'the slot went with its flow').toBe(false);
+        expect(engine.getFlowSlots('iso_cat'), 'the slot went with its flow').toEqual([]);
     });
 
     it('a slot change moves the catalogue\'s records through its rekeyFlow', () => {
