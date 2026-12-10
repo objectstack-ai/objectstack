@@ -50,6 +50,11 @@
  *   the flow declares `isInput`: the engine binds a start param only to such a
  *   variable, so the value is dropped and the run never reads it. A flow that
  *   declares no input takes no key, so every key is judged.
+ *   An action bound to no object (a top-level action) takes no record key:
+ *   the door refuses `recordId` and `_selectedIds` on it before its param
+ *   contract (`objectLessActionRecordKeyFailure`), built-ins or not, so a key
+ *   of either that carries a value (anything but a `null` or `''` constant)
+ *   is refused there too.
  * - {@link AI_TOOL_BINDING_MCP_UNNARROWED} (`warning`): a record that fixes an
  *   `input` value (a constant, or `{ context: 'current_user' }`) on an action
  *   that also declares `ai.exposed`. The record narrows the in-product tool
@@ -436,13 +441,50 @@ function fixedInputs(input: AnyRec): string[] {
 interface AcceptedInputs {
   accepts: ReadonlySet<string>;
   passThrough: boolean;
+  /**
+   * The action is bound to no object, so the door refuses a call carrying a
+   * record key ({@link OBJECT_LESS_RECORD_KEYS}) before its param contract
+   * reads the bag, built-in or not, pass-through or not.
+   */
+  objectLess?: boolean;
   /** The declared names (built-ins aside), listed in the verdict and read for a near-miss hint. */
   known: readonly string[];
   /** What the target calls a key it takes, for the verdict. */
   noun: 'param' | 'input';
 }
 
-function actionInputKeys(action: AnyRec): AcceptedInputs {
+/**
+ * The record keys an action bound to no object never takes: `recordId` (the
+ * action door's record key, which the tool-record door forwards beside the
+ * params) and `_selectedIds` (a selection, read from the params). The runtime's
+ * `objectLessActionRecordKeyFailure` (`@objectstack/runtime`,
+ * `action-execution.ts`) refuses a call carrying either, before the param
+ * contract and whatever the action declares; `objectName`, the third
+ * built-in, it does not judge.
+ */
+const OBJECT_LESS_RECORD_KEYS: readonly string[] = ['recordId', '_selectedIds'];
+
+/**
+ * Is the owner key an action is bound under the key of no object? Spelled as
+ * `isObjectLessActionKey` (`@objectstack/objectql`, `action-governance.ts`),
+ * which this package does not depend on: absent, the canonical `'global'`
+ * key, or `'*'`.
+ */
+function isObjectLessOwner(objectName: string | undefined): boolean {
+  return objectName === undefined || objectName === 'global' || objectName === '*';
+}
+
+/**
+ * Does a `binding.input` value put a record key on the call, as the door reads
+ * one? Absent, `null` and `''` carry none (the door's `carries`); a `{ param }`
+ * carries whatever the model supplies, so it is judged as the door judges the
+ * calls that supply it, and `{ context: 'current_user' }` always carries an id.
+ */
+function carriesRecordKey(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== '';
+}
+
+function actionInputKeys(action: AnyRec, objectName?: string): AcceptedInputs {
   const declared: string[] = [];
   for (const param of recordsOf(action.params)) {
     const name = strName(param.name) ?? strName(param.field);
@@ -452,6 +494,7 @@ function actionInputKeys(action: AnyRec): AcceptedInputs {
   return {
     accepts: new Set([...declared, ...ACTION_PARAM_BUILTIN_KEYS]),
     passThrough,
+    objectLess: isObjectLessOwner(objectName),
     known: declared,
     noun: 'param',
   };
@@ -498,14 +541,19 @@ function builtinNearMiss(key: string): string | undefined {
 function unknownInputs(
   where: string,
   at: string,
-  keys: readonly string[],
+  input: AnyRec,
   label: string,
   candidates: readonly AcceptedInputs[],
   actions?: readonly AnyRec[],
 ): AiToolRecordFinding[] {
   const findings: AiToolRecordFinding[] = [];
-  for (const key of keys) {
+  for (const key of Object.keys(input)) {
+    // The door's record-key check runs before its param contract, so on an
+    // object-less action it decides the key whatever the contract would say.
+    const recordKeyRefused = (c: AcceptedInputs) =>
+      c.objectLess === true && OBJECT_LESS_RECORD_KEYS.includes(key) && carriesRecordKey(input[key]);
     const refusedBy = candidates.filter((c, i) => {
+      if (recordKeyRefused(c)) return true;
       if (c.passThrough) return builtinNearMiss(key) !== undefined;
       return !c.accepts.has(key) && !foldsDecisionOutput(actions?.[i], key);
     });
@@ -515,7 +563,12 @@ function unknownInputs(
     const declares = first.known.length === 0 ? 'it declares none' : `it declares ${listNames(first.known)}`;
     let message: string;
     let hint: string;
-    if (first.passThrough) {
+    if (recordKeyRefused(first)) {
+      message =
+        `\`binding.input\` names '${key}', a record key, and ${label} is bound to no object, so it accepts no ` +
+        'record: the action door refuses every call that carries it.';
+      hint = 'Remove the key, or bind an action declared on the records\' object (`binding.objectName`) to act on records';
+    } else if (first.passThrough) {
       message =
         `\`binding.input\` names '${key}', one underscore away from the built-in '${builtin}': ${label} declares ` +
         'no params, and its door refuses that spelling on every call that carries it.';
@@ -577,7 +630,7 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
       const flows = inReach.flatMap((p) => (p.flows.has(name) ? [p.flows.get(name)!] : []));
       if (flows.length > 0) {
         const input = isRec(binding.input) ? binding.input : {};
-        findings.push(...unknownInputs(where, at, Object.keys(input), `flow '${name}'`, flows.map(flowInputKeys)));
+        findings.push(...unknownInputs(where, at, input, `flow '${name}'`, flows.map(flowInputKeys)));
         continue;
       }
       const holder = outside.find((p) => p.flows.has(name));
@@ -658,8 +711,8 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
       });
     }
 
-    findings.push(...unknownInputs(where, at, Object.keys(input), targetLabel(name, objectName),
-      resolved.map((r) => actionInputKeys(r.target.action)), resolved.map((r) => r.target.action)));
+    findings.push(...unknownInputs(where, at, input, targetLabel(name, objectName),
+      resolved.map((r) => actionInputKeys(r.target.action, r.target.objectName)), resolved.map((r) => r.target.action)));
 
     const fixed = fixedInputs(input);
     const exposed = resolved.find((r) => isRec(r.target.action.ai) && (r.target.action.ai as AnyRec).exposed === true);

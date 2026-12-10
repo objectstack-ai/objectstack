@@ -89,7 +89,10 @@ export const AI_TOOL_BINDING_INPUT_UNKNOWN_EXPLANATION: RuleExplanation = {
       'door\'s param contract refuses a call carrying any other key, so the tool fails on every call that ' +
       'carries it. An action that declares no `params` and has a handler reads its own bag, so only a spelling ' +
       'one underscore away from a built-in (`selectedIds`) is refused there, as the door refuses it; a ' +
-      'declarative `operation: \'update\'` action takes exactly the params it declares.',
+      'declarative `operation: \'update\'` action takes exactly the params it declares. An action bound to no ' +
+      'object (a top-level action) accepts no record, so `recordId` and `_selectedIds` are refused on it, built-ins ' +
+      'or not, unless the record fixes them to `null` or an empty string: the action door refuses a call carrying ' +
+      'either before it reads the params. Bind an action declared on the records\' object to act on records.',
     'For a flow the key must name a variable the flow declares with `isInput: true`: the engine binds a start ' +
       'value only to such a variable, so any other key is dropped and the run never reads it. A flow that ' +
       'declares no input takes no key. A key that names nothing the target takes is refused at error, with the ' +
