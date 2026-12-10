@@ -1,7 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { isBareDomainUrl, normalizeUrlFieldValue, URL_FIELD_DEFAULT_SCHEME } from './url-value';
+import {
+  isBareDomainUrl,
+  normalizeUrlFieldValue,
+  URL_FIELD_ACCEPTED_VALUE_RE,
+  URL_FIELD_DEFAULT_SCHEME,
+  URL_FIELD_STORED_VALUE_RE,
+} from './url-value';
 
 describe('normalizeUrlFieldValue — the url field bare-domain rule', () => {
   it.each([
@@ -64,5 +70,54 @@ describe('normalizeUrlFieldValue — the url field bare-domain rule', () => {
 
   it('stores https, never http', () => {
     expect(URL_FIELD_DEFAULT_SCHEME).toBe('https://');
+  });
+});
+
+// The client's accept rule is the server's verdict after the rule, as one
+// RegExp: accepted ⇔ the stored-value pattern matches the normalized value.
+describe('URL_FIELD_ACCEPTED_VALUE_RE — the server accept set, after the rule', () => {
+  const accepted = [
+    'acme.example',
+    '  acme.example  ',
+    'www.acme.example/path?q=1',
+    'acme.example:8080',
+    '192.168.0.1:3000/admin',
+    '例子.中国',
+    'https://acme.example',
+    'HTTP://ACME.EXAMPLE',
+    'ftp://x',
+    'libsql://db.turso.io',
+    '/api/v1/storage/files/1',
+    '//cdn.example/a.png',
+    'data:image/png;base64,iVBORw0KGgo',
+    'data:text/html,x',
+    'blob:https://app.example/8f3c-1a2b',
+  ];
+  const refused = [
+    'not a url',
+    'notaurl',
+    'javascript:alert(1)',
+    'mailto:bob@acme.example',
+    'bob@acme.example',
+    '3.14',
+    'localhost:3000',
+    ' https://acme.example',
+    'https://acme.example ',
+    '',
+    '   ',
+  ];
+
+  it.each(accepted)('accepts %j, as the server does', (value) => {
+    expect(URL_FIELD_STORED_VALUE_RE.test(normalizeUrlFieldValue(value))).toBe(true);
+    expect(URL_FIELD_ACCEPTED_VALUE_RE.test(value)).toBe(true);
+  });
+
+  it.each(refused)('refuses %j, as the server does', (value) => {
+    expect(URL_FIELD_STORED_VALUE_RE.test(normalizeUrlFieldValue(value))).toBe(false);
+    expect(URL_FIELD_ACCEPTED_VALUE_RE.test(value)).toBe(false);
+  });
+
+  it('the stored-value pattern alone still refuses a bare domain', () => {
+    expect(URL_FIELD_STORED_VALUE_RE.test('acme.example')).toBe(false);
   });
 });

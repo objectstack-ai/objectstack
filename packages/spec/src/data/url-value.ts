@@ -53,7 +53,35 @@ const LABEL = String.raw`[^\s/?#:@.]+`;
 const IPV4 = String.raw`\d{1,3}(?:\.\d{1,3}){3}`;
 // A host whose LAST label carries a letter (so `3.14` is not a host), or an IPv4.
 const HOST = String.raw`(?:(?:${LABEL}\.)+(?=[^\s/?#:@.]*[^\d\s/?#:@.])${LABEL}|${IPV4})`;
-const HOST_SHAPED_RE = new RegExp(String.raw`^${HOST}(?::\d{1,5})?(?:[/?#]\S*)?$`, 'u');
+
+// The record validator's `url` pattern, as alternatives: `scheme://…`, a
+// same-origin `/…` path (the storage service's file URLs), `data:…` and
+// `blob:…`. Written once here so the server's pattern and the client's
+// accept rule are built from the same text.
+const STORED_URL = String.raw`[a-z][a-z0-9+.\-]*:\/\/[^\s]+|\/[^\s]*|data:[^\s]+|blob:[^\s]+`;
+const BARE_DOMAIN = String.raw`${HOST}(?::\d{1,5})?(?:[/?#]\S*)?`;
+const HOST_SHAPED_RE = new RegExp(String.raw`^${BARE_DOMAIN}$`, 'u');
+
+/**
+ * The pattern a `url` field's STORED value must match — what the record
+ * validator accepts after the write doors have applied
+ * {@link normalizeUrlFieldValue}, and refuses with `invalid_url` otherwise.
+ * A scheme-less string with no leading `/` (`notaurl`) does not match.
+ */
+export const URL_FIELD_STORED_VALUE_RE = new RegExp(String.raw`^(?:${STORED_URL})$`, 'i');
+
+/**
+ * The pattern a `url` field's WRITTEN value must match for the server to
+ * accept it: a stored-value match ({@link URL_FIELD_STORED_VALUE_RE}), or a
+ * value {@link normalizeUrlFieldValue} turns into one (a bare domain, with
+ * surrounding whitespace). Exactly
+ * `URL_FIELD_STORED_VALUE_RE.test(normalizeUrlFieldValue(v))`, as one RegExp
+ * so a client form rule can carry it.
+ */
+export const URL_FIELD_ACCEPTED_VALUE_RE = new RegExp(
+  String.raw`^(?:\s*${BARE_DOMAIN}\s*|${STORED_URL})$`,
+  'iu',
+);
 
 /**
  * Whether a trimmed string is a scheme-less, host-shaped URL — the values

@@ -1,0 +1,41 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * The `url` field's two client-side rules (objectstack#40630), both read from
+ * `@objectstack/spec/data` so the Console and the server cannot drift:
+ *
+ * - {@link urlFieldLinkHref}: where a read-only url value links to. The value
+ *   goes through the spec's bare-domain rule (`acme.example` →
+ *   `https://acme.example`), and links only http(s) values: anything else
+ *   renders as plain text. `UrlField` (read-only) and the url cell renderer
+ *   (list and detail views) both ask it.
+ * - {@link URL_FIELD_CLIENT_PATTERN}: the pattern the record form and the
+ *   inline grid check a written url value against — the server's accept set
+ *   after the rule, not a narrower `http(s)` copy of it.
+ */
+import { normalizeUrlFieldValue, URL_FIELD_ACCEPTED_VALUE_RE } from '@objectstack/spec/data';
+
+const LINKABLE_RE = /^https?:\/\//i;
+
+/**
+ * The link target for a read-only url value, or `undefined` when the value
+ * must render as plain text. Links only http(s) values.
+ */
+export function urlFieldLinkHref(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const href = normalizeUrlFieldValue(value);
+  return LINKABLE_RE.test(href) ? href : undefined;
+}
+
+/**
+ * The client-side url check: the server's accept set after the bare-domain
+ * rule (`acme.example`, `ftp://x`, `/api/v1/storage/files/1` and `data:…` are
+ * accepted; `not a url` is refused).
+ */
+export const URL_FIELD_CLIENT_PATTERN: RegExp = URL_FIELD_ACCEPTED_VALUE_RE;

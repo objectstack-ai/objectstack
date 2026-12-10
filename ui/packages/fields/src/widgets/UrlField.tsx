@@ -5,9 +5,7 @@ import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { InCellTextInput } from './InCellTextInput.js';
-
-/** Only an http(s) target is ever a link — never `javascript:` or `data:`. */
-const LINKABLE_RE = /^https?:\/\//i;
+import { urlFieldLinkHref } from '../urlFieldRules.js';
 
 /**
  * UrlField - URL input with clickable link in readonly mode.
@@ -22,15 +20,16 @@ const LINKABLE_RE = /^https?:\/\//i;
  *
  * Read-only, a stored scheme-less host (written before that rule, by a driver,
  * or synced from an external source) links to its `https://` form; anything
- * that is not then an http(s) URL renders as plain text, never as a link.
+ * that is not then an http(s) URL renders as plain text, never as a link —
+ * the same `urlFieldLinkHref` the url cell renderer asks.
  */
 export function UrlField({ value, onChange, field, readonly, error, inCell, onCommit: _onCommit, ...props }: FieldWidgetComponentProps<string>) {
   const config = field;
   if (readonly) {
     if (!value) return <EmptyValue />;
 
-    const href = typeof value === 'string' ? normalizeUrlFieldValue(value) : '';
-    if (!LINKABLE_RE.test(href)) {
+    const href = urlFieldLinkHref(value);
+    if (href === undefined) {
       return <span className="text-sm">{value}</span>;
     }
 

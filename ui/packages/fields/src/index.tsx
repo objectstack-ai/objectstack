@@ -16,6 +16,7 @@ import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type Perc
 // means is the protocol's answer, not this package's (objectui#9843).
 import { valueSchemaFor, resolveFieldScale } from '@objectstack/spec/data';
 import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
+import { urlFieldLinkHref, URL_FIELD_CLIENT_PATTERN } from './urlFieldRules.js';
 import { useLocalization, useDisplayLocale, formatDisplayNumber, readHomeAmountSource } from '@object-ui/i18n';
 import { Avatar, AvatarImage, AvatarFallback, Button, Checkbox, Switch, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver } from '@object-ui/components';
 import { Check, Copy, Phone as PhoneIcon, MapPin, CircleQuestionMark, Lock, Star } from 'lucide-react';
@@ -1855,6 +1856,10 @@ function UrlCellRenderer({ value }: CellRendererProps): React.ReactElement {
   // `EmailCellRenderer`: a `target="_blank"` anchor whose `href` is `[Object]`
   // navigates nowhere, so the coerced text prints without one.
   if (isPlainObjectValue(value)) return <TruncatedText text={safe} />;
+  // A stored bare domain links to its `https://` form; links only http(s)
+  // values — any other value prints as text (`urlFieldLinkHref`).
+  const href = urlFieldLinkHref(safe);
+  if (href === undefined) return <TruncatedText text={safe} />;
   // Same single-line convention as `EmailCellRenderer` (objectui#12523). This
   // anchor is the cell's root, so it stays inline-level: `inline-block` is a
   // block container that draws its own ellipsis, `max-w-full` bounds it to its
@@ -1867,7 +1872,7 @@ function UrlCellRenderer({ value }: CellRendererProps): React.ReactElement {
       asChild
     >
       <a
-        href={safe}
+        href={href}
         target="_blank"
         rel="noopener noreferrer"
         onClick={(e) => e.stopPropagation()}
@@ -4498,10 +4503,11 @@ export function buildValidationRules(field: any): any {
     };
   }
 
-  // URL validation
+  // URL validation: the server's accept set after the bare-domain rule
+  // (`URL_FIELD_CLIENT_PATTERN`), read from the spec, never a narrower copy.
   if (field.type === 'url') {
     rules.pattern = {
-      value: /^https?:\/\/.+/,
+      value: URL_FIELD_CLIENT_PATTERN,
       message: undefined,
       messageKey: 'validation.url',
     };

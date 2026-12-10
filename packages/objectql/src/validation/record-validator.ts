@@ -126,6 +126,7 @@ import {
   parseNumericString,
   classifyFilterToken,
   normalizeUrlFieldValue,
+  URL_FIELD_STORED_VALUE_RE,
 } from '@objectstack/spec/data';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 // [#24131] `isMissing` / `isEmptyForRequired` — the emptiness rule `required`
@@ -172,7 +173,9 @@ const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 //   4. `blob:` object-URLs.
 // A bare scheme-less string with no leading `/` (e.g. "notaurl") is still
 // rejected. Stricter per-field checks can be enforced via custom validators.
-const URL_RE = /^(?:[a-z][a-z0-9+.\-]*:\/\/[^\s]+|\/[^\s]*|data:[^\s]+|blob:[^\s]+)$/i;
+// The pattern is the spec's (`URL_FIELD_STORED_VALUE_RE`, built from the same
+// text as the Console's client-side url rule), so the two cannot drift.
+const URL_RE = URL_FIELD_STORED_VALUE_RE;
 const PHONE_RE = /^[+()\-\s\d.]{5,}$/;
 
 export interface FieldValidationError {
