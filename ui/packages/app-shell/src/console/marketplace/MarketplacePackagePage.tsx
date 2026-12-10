@@ -1671,9 +1671,9 @@ function MarketplacePackagePageBody() {
   const cloudUpdateAvailable = updateTarget(cloudInstalledVersion, latestVersion) !== null;
   // objectstack#39472 — a loaded local install at the latest version (or one
   // of higher precedence) has nothing to install: the page says so as a
-  // status, and Reinstall moves into the local menu. A not-loaded install, an
-  // older one and a version that does not compare keep Reinstall as the
-  // page's button: there it is the repair or the update.
+  // status, and Reinstall moves into the local menu. A not-loaded install and
+  // a version that does not compare keep Reinstall as the page's button (the
+  // repair); an older loaded one gets the update (`localUpdate` below).
   const localUpToDate = !!localInstall && !localInstall.notLoaded && !!latestVersion
     && (compareVersionPrecedence(localInstall.version, latestVersion) ?? -1) >= 0;
   // objectstack#39472 — a loaded local install at a version that compares
