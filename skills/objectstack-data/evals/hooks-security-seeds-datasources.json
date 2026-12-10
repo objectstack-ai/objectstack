@@ -28,7 +28,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineDatasource", "datasource", "remoteName", "columnMap", "schemaMode"],
-        "must_contain_any": [["_PASSWORD", "credentialsRef"]],
+        "must_contain_any": [["OS_DATASOURCE_", "credentialsRef"]],
         "must_not_contain": ["columnName:"]
       }
     },
@@ -261,7 +261,7 @@
       "assertions": {
         "must_contain": ["summaryOperations"],
         "must_contain_any": [["function: 'count'", "\"function\": \"count\""], ["'project.task_count': { readable: false }", "\"project.task_count\": { \"readable\": false }"]],
-        "must_not_contain": ["task: { allowRead: true }"]
+        "must_not_contain": ["task: { allowRead: true }", "\"task\": { \"allowRead\": true }"]
       }
     },
     {

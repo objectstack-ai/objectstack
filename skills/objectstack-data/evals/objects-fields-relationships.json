@@ -38,7 +38,10 @@
         "must_not_contain": [
           "type: 'many_to_many'",
           "deleteBehavior: 'set_null'",
-          "reference: 'user'"
+          "reference: 'user'",
+          "\"type\": \"many_to_many\"",
+          "\"deleteBehavior\": \"set_null\"",
+          "\"reference\": \"user\""
         ]
       }
     },
@@ -199,6 +202,7 @@
         "must_contain_any": [["type: 'select'", "Field.select("]],
         "must_not_contain": [
           "reference: 'order_status'",
+          "Field.lookup('order_status'",
           "name: 'approval_record'",
           "approved: ['已发货']"
         ]
