@@ -60,6 +60,8 @@ vi.mock('../utils/getIcon', () => ({
     },
 }));
 
+// Pay the lazy detail-surface transform during collection (check:test-source-alias).
+import '@object-ui/plugin-detail';
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 
