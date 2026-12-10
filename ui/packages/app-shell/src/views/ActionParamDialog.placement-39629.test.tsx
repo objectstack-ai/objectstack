@@ -78,7 +78,7 @@ const PLANT_ADMIN: DelegableScope = {
   assignablePositions: ['line_operator', 'shift_lead'],
 };
 
-function mount(run = vi.fn(async () => ({ success: true }))) {
+function mount(run = vi.fn(async (_values: Record<string, unknown>) => ({ success: true }))) {
   const resolve = vi.fn();
   render(
     <ActionParamDialog
@@ -166,7 +166,7 @@ describe('Invite User placement params (objectstack#39629)', () => {
     fireEvent.change(screen.getByTestId('widget-email'), { target: { value: 'lee@example.com' } });
     fireEvent.click(confirm());
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-    expect(run.mock.calls[0][0].businessUnitId).toBeUndefined();
+    expect(run.mock.calls[0]?.[0]?.businessUnitId).toBeUndefined();
   });
 });
 
