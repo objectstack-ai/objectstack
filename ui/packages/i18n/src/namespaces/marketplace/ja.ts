@@ -11,6 +11,18 @@
  */
 const ja = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "以前のインストールのサンプルデータが残っています",
+      body: "{{name}} の以前のインストールで作成されたサンプルレコードが {{count}} 件残っています。このインストールではまだ自身のサンプルデータを読み込んでいません。どうしますか？",
+      bodyInLanguages: "{{name}} の以前のインストールで作成されたサンプルレコードが {{count}} 件残っています（{{languages}}）。このインストールではまだ自身のサンプルデータを読み込んでいません。どうしますか？",
+      keep: "残したまま、新しいサンプルデータも読み込む",
+      clear: "この {{count}} 件を削除して、新しいサンプルデータを読み込む",
+      none: "サンプルデータなしで続行",
+      notLoadedRestored: "このアプリはデータベースのリセット後に復元されました。サンプルデータは読み込まれていません。",
+      notLoadedHeld: "このアプリはサンプルデータなしでインストールされました。",
+      load: "サンプルデータを読み込む",
+    },
     objectExtensions: {
       title: "既存のオブジェクトを変更します",
       intro: "インストールすると、この環境に既にある次のオブジェクトが変更されます：",

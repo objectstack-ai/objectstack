@@ -11,6 +11,18 @@
  */
 const es = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "Siguen aquí los datos de ejemplo de una instalación anterior",
+      body: "Siguen aquí {{count}} registros de ejemplo de una instalación anterior de {{name}}. Esta instalación aún no ha cargado sus propios datos de ejemplo. ¿Qué hacemos con ellos?",
+      bodyInLanguages: "Siguen aquí {{count}} registros de ejemplo de una instalación anterior de {{name}}, en {{languages}}. Esta instalación aún no ha cargado sus propios datos de ejemplo. ¿Qué hacemos con ellos?",
+      keep: "Conservarlos y cargar también los nuevos datos de ejemplo",
+      clear: "Eliminar esos {{count}} registros y cargar los nuevos datos de ejemplo",
+      none: "Continuar sin datos de ejemplo",
+      notLoadedRestored: "Esta aplicación se restauró tras restablecer la base de datos. Sus datos de ejemplo no se cargaron.",
+      notLoadedHeld: "Esta aplicación se instaló sin sus datos de ejemplo.",
+      load: "Cargar datos de ejemplo",
+    },
     objectExtensions: {
       title: "Modifica objetos existentes",
       intro: "La instalación modifica estos objetos que ya existen en este entorno:",

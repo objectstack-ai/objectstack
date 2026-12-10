@@ -13,6 +13,18 @@
  */
 const zh = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "之前安装留下的示例数据还在",
+      body: "{{name}} 之前的安装留下了 {{count}} 条示例记录。本次安装还没有载入自己的示例数据。要怎么处理？",
+      bodyInLanguages: "{{name}} 之前的安装留下了 {{count}} 条示例记录（{{languages}}）。本次安装还没有载入自己的示例数据。要怎么处理？",
+      keep: "保留它们，同时载入新的示例数据",
+      clear: "删除这 {{count}} 条记录，再载入新的示例数据",
+      none: "不要示例数据",
+      notLoadedRestored: "数据库重置后，此应用已恢复，但没有载入示例数据。",
+      notLoadedHeld: "此应用安装时没有载入示例数据。",
+      load: "载入示例数据",
+    },
       title: '应用市场',
       subtitle: '浏览已通过审核、发布到 ObjectStack 目录中的应用。点击应用查看详情并安装到你的某个环境中。',
       searchPlaceholder: '按名称或标识搜索应用…',

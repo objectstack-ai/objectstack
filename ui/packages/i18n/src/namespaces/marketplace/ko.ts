@@ -11,6 +11,18 @@
  */
 const ko = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "이전 설치의 샘플 데이터가 아직 남아 있습니다",
+      body: "{{name}}의 이전 설치에서 만든 샘플 레코드 {{count}}개가 아직 남아 있습니다. 이번 설치는 아직 자체 샘플 데이터를 불러오지 않았습니다. 어떻게 할까요?",
+      bodyInLanguages: "{{name}}의 이전 설치에서 만든 샘플 레코드 {{count}}개가 아직 남아 있습니다({{languages}}). 이번 설치는 아직 자체 샘플 데이터를 불러오지 않았습니다. 어떻게 할까요?",
+      keep: "그대로 두고 새 샘플 데이터도 불러오기",
+      clear: "이 레코드 {{count}}개를 삭제하고 새 샘플 데이터 불러오기",
+      none: "샘플 데이터 없이 계속",
+      notLoadedRestored: "이 앱은 데이터베이스 초기화 후 복원되었습니다. 샘플 데이터는 불러오지 않았습니다.",
+      notLoadedHeld: "이 앱은 샘플 데이터 없이 설치되었습니다.",
+      load: "샘플 데이터 불러오기",
+    },
     objectExtensions: {
       title: "기존 개체를 변경합니다",
       intro: "설치하면 이 환경에 이미 있는 다음 개체가 변경됩니다:",
