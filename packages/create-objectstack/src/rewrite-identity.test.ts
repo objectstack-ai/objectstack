@@ -18,6 +18,7 @@ import {
   readTemplatePackageIdentity,
   rewritePackageIdentity,
   findStalePackageIdentity,
+  filesUnder,
 } from './rewrite-identity.js';
 
 let dir: string;
@@ -425,5 +426,44 @@ describe('the bundled blank template', () => {
     const after = fs.readFileSync(path.join(src, 'translations', 'ja.translation.ts'), 'utf8');
     expect(after).toMatch(/^ {4}tasks_app_app: \{/m);
     expect(after).toContain("'com.example.tasks-app': { name: 'Tasks App' }");
+  });
+});
+
+describe('a rewrite limited to the files the scaffold wrote', () => {
+  // A scaffold into the current directory keeps the person's own files; the
+  // identity move names the files the template copy wrote and reads no other.
+  const from = { id: 'com.example.blank', name: 'Blank' };
+  const to = { id: 'com.example.my-app', name: 'My App' };
+  const MINE = "export const m = { name: 'blank_mine', blank_key: 1, packages: { 'com.example.blank': { name: 'Blank' } } };\n";
+
+  it('rewrites the named files only, and the stale checks read no other', () => {
+    writeObject('ours.object.ts', 'blank_ours');
+    fs.writeFileSync(path.join(dir, 'src', 'objects', 'mine.object.ts'), MINE);
+    const src = path.join(dir, 'src');
+    const only = ['objects/ours.object.ts'];
+
+    expect(rewriteObjectNamePrefix(src, 'blank', 'my_app', only)).toBe(1);
+    expect(rewritePackageIdentity(src, from, to, only)).toBe(0);
+    expect(fs.readFileSync(path.join(src, 'objects', 'ours.object.ts'), 'utf8')).toContain("name: 'my_app_ours'");
+    expect(fs.readFileSync(path.join(src, 'objects', 'mine.object.ts'), 'utf8')).toBe(MINE);
+    expect(findStaleNamespacePrefixes(src, 'blank', 'my_app', only)).toEqual([]);
+    expect(findStalePackageIdentity(src, from, to, only)).toEqual([]);
+    // Unlimited, the same checks do read the person's file.
+    expect(findStaleNamespacePrefixes(src, 'blank', 'my_app').map((s) => s.file)).toEqual([
+      path.join('objects', 'mine.object.ts'),
+    ]);
+  });
+
+  it('skips a named file that is not TypeScript or is gone', () => {
+    fs.writeFileSync(path.join(dir, 'src', 'objects', 'notes.md'), "'blank_x'\n");
+    expect(rewriteObjectNamePrefix(path.join(dir, 'src'), 'blank', 'my_app', ['objects/notes.md', 'objects/gone.ts'])).toBe(0);
+    expect(fs.readFileSync(path.join(dir, 'src', 'objects', 'notes.md'), 'utf8')).toBe("'blank_x'\n");
+  });
+
+  it('filesUnder keeps the paths under a directory, relative to it', () => {
+    expect(filesUnder(['package.json', 'src/index.ts', 'src/objects/a.object.ts', 'srcx/b.ts'], 'src')).toEqual([
+      'index.ts',
+      'objects/a.object.ts',
+    ]);
   });
 });
