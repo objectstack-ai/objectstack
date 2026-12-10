@@ -19,8 +19,8 @@
  * ## What it reads — REST only, every page
  *
  *   1. every OPEN issue of the board: `GET /repos/{repo}/issues?state=open&per_page=100&page=N`, page after page
- *      until a short page, pull requests dropped (the endpoint lists both). GraphQL is never used: sessions are
- *      refused it.
+ *      until a short page, pull requests kept apart (the endpoint lists both): the count and ①–⑤ take the issues,
+ *      the asks row reads the pull requests. GraphQL is never used: sessions are refused it.
  *   2. the platform's own count: `GET /search/issues?q=repo:{repo} is:issue is:open`'s `total_count`. The walk's
  *      count must EQUAL it and the search must not say `incomplete_results`; anything else is `sweep INCOMPLETE`
  *      (exit 4) naming both numbers — ⛔ never a clean verdict on a partial walk. A walk that reaches its page
@@ -56,6 +56,9 @@
  * touches (newest first when the sweep clears, oldest first when it does not) is triage's, not this file's.
  * A ①–⑤ row card that has an assignee prints it (`assigned …`; the area-list row and the two backstops print none):
  * an assigned or claimed card is touched into `pm:dispatched`, ⛔ never `pm:queue`, and the line is where the touch sees that.
+ * Every OWED row (①–⑤ and the area list) prints the field the touch's audit answers first (`owes If-never-done:`,
+ * `OWED_FIELD_NOTE`): the existence test comes before any grade, so the question is on the line the seat reads. The
+ * key is IMPORTED from `issue-create.filing-gate.mjs`, the one home of its vocabulary; the backstops print none.
  *
  * ## The area and type backstop — two more rows, daily, and NOT part of the verdict
  *
@@ -87,6 +90,20 @@
  * card is ①/② and the area backstop's. Asked only on the boards this North Star governs (`NORTH_STAR_REPOS`): cloud
  * follows the same rule with its own areas (`NORTH_STAR_OTHER_REPOS_PHRASE`), which this table does not list.
  *
+ * ## The asks row — a question to the maintainer written outside the decision box, and IN the verdict
+ *
+ * A card or topic body that asks the maintainer to confirm or choose, or an open pull request whose 维护者速读 does,
+ * held nothing while its card carried no `needs-user-decision`: the execution card was dispatched and the pull
+ * request merged before any ruling was written down. This row lists them at first touch (`ASK_RULE_PHRASE`, pinned
+ * like the disjunctions). The phrases, the mention rule and what counts as a ruling on record are
+ * `check-pr-ruling-ref.mjs`'s — its header is the authority, and `sweepAsks` is CALLED, ⛔ never re-spelled here.
+ * A listed card prints the phrase it fired and the open execution cards under it (its sub-issues in this walk): the
+ * touch moves the ask into the decision box and sets each of those `pm:blocked` with its `Blocked-by:` line. The
+ * pull requests ride the walk already paid for (the listing returns them, and they were dropped); the one new read is
+ * the thread of each card that asks, to see a ruling recorded as a comment. A thread that cannot be read leaves its
+ * card listed and makes the run INCOMPLETE. The cards and pull requests join the `owed` set, and the verdict names
+ * how many of them the row found.
+ *
  * ## Exit codes — capture them BEFORE any pipe
  *
  *   0  the walk is complete and all five ran; the lines say what each disjunction found (zero or more)
@@ -106,8 +123,12 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+// The field every owed row prints (header): its key lives with its vocabulary, in the filing door's module.
+import { IF_NEVER_DONE_KEY } from './issue-create.filing-gate.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
 import { DECISION_INBOX_LABEL, EXIT_PREREQUISITE_NOT_MET, PM_EXCLUSIVE_STATE_LABELS, PROXY_FLAG, proxyRearmPlan, resolveSweepRepo, RUN_RECORD_LABELS } from './check-half-states.mjs';
+// The asks row (header): the phrase roster and the ruling-record reading live in ONE file, called from here.
+import { ASK_ROW, sweepAsks } from './check-pr-ruling-ref.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = new URL('../../', import.meta.url);
@@ -131,6 +152,9 @@ export const TRIAGE_RULE_PHRASES = Object.freeze([
   '析取 ⑤:窗内新建且 `pm:queue`/`priority:*` 与建卡同分钟',
   '不等 ⇒ 报 `sweep INCOMPLETE`',
 ]);
+
+/** The asks row's sentence in the same rule file (the self-test pins it). */
+export const ASK_RULE_PHRASE = '请裁行(sweep 的 asks 行)';
 
 /** The daily backstop's sentence in the same rule file (the self-test pins it), and how many cards a row prints. */
 export const AREA_BACKSTOP_PHRASE = '日对账扫缺 `area:*` 或 type 的公开卡';
@@ -289,11 +313,13 @@ export function sameMinuteLabelled(issue, events) {
 }
 
 /** The verdict line, from the counts. Pure. */
-export function verdictLine({ complete, why = [], hits, fifthRun, offListRun = false, offList = [] }) {
+export function verdictLine({ complete, why = [], hits, fifthRun, offListRun = false, offList = [], asks = null }) {
   if (!complete) return `sweep INCOMPLETE — ${why.join('; ')}. ⛔ Not a clean sweep: re-run when the reads answer.`;
   const n = hits.size;
   const k = offList.length;
-  const ofThem = k ? ` — ${k} of them off the North Star area list` : '';
+  const a = (asks?.cards?.length ?? 0) + (asks?.pulls?.length ?? 0);
+  const parts = [k ? `${k} of them off the North Star area list` : null, a ? `${a} of them asking the maintainer outside the decision box` : null].filter(Boolean);
+  const ofThem = parts.length ? ` — ${parts.join(', ')}` : '';
   if (!fifthRun) return `sweep PARTIAL — ⑤ NOT RUN: no --since window; ①–④${offListRun ? ' and the area list' : ''} found ${n} card(s) owed a first touch${ofThem}. ⛔ Not a clean sweep: re-run with --since=ISO.`;
   return n === 0 ? 'sweep CLEAN — no card owed a first touch' : `sweep FOUND ${n} card(s) owed a first touch${ofThem}`;
 }
@@ -329,13 +355,14 @@ export async function sweep({ repo, nowMs, sinceMs = NaN, get, readNorthStar = r
     areas = parsed.areas;
   }
   const issues = [];
+  const pulls = [];
   let pages = 0;
   let exhausted = false;
   for (let page = 1; page <= PAGE_CEILING; page++) {
     const r = await get(`/repos/${repo}/issues?state=open&per_page=${PAGE_SIZE}&page=${page}`);
     pages += 1;
     if (r.status !== 200 || !Array.isArray(r.json)) return { prerequisite: `GET /repos/${repo}/issues page ${page} answered HTTP ${r.status}` };
-    for (const row of r.json) if (!row?.pull_request) issues.push(row);
+    for (const row of r.json) (row?.pull_request ? pulls : issues).push(row);
     if (r.json.length < PAGE_SIZE) {
       exhausted = true;
       break;
@@ -379,10 +406,13 @@ export async function sweep({ repo, nowMs, sinceMs = NaN, get, readNorthStar = r
   }
 
   const offList = offListRun ? issues.filter((i) => offListArea(i, { areas, nowMs })) : [];
-  const hits = new Set([...Object.values(found).flat(), ...offList].map((i) => i.number));
+  // The asks row (header): over the rows of this walk, one thread read per card that asks outside the box.
+  const asks = await sweepAsks({ issues, pulls, repo, excluded: EXCLUDED_LABELS, get });
+  if (asks.unread.length) why.push(`the asks row could not read the thread of ${asks.unread.map((n) => `#${n}`).join(', ')}`);
+  const hits = new Set([...Object.values(found).flat(), ...offList, ...asks.cards.map((c) => c.issue), ...asks.pulls.map((p) => p.pull)].map((i) => i.number));
   const noArea = issues.filter(lacksArea);
   const noType = issues.filter(lacksType);
-  return { repo, nowMs, sinceMs, pages, enumerated: issues.length, totalCount, complete: why.length === 0, why, found, fifthRun, hits, unjudged, noArea, noType, offListRun, areas, offList };
+  return { repo, nowMs, sinceMs, pages, enumerated: issues.length, totalCount, complete: why.length === 0, why, found, fifthRun, hits, unjudged, noArea, noType, offListRun, areas, offList, asks };
 }
 
 /**
@@ -393,6 +423,9 @@ export const assignedNote = (issue) => {
   const logins = (Array.isArray(issue?.assignees) ? issue.assignees : []).map((a) => (typeof a === 'string' ? a : a?.login)).filter(Boolean);
   return logins.length ? ` · assigned ${logins.join(', ')}` : '';
 };
+
+/** The field every owed row prints: the first question the touch's audit answers (triage-duties.md, the first-touch order). */
+export const OWED_FIELD_NOTE = ` · owes ${IF_NEVER_DONE_KEY}:`;
 
 export function renderText(r) {
   const at = (ms) => new Date(ms).toISOString().slice(0, 16) + 'Z';
@@ -410,13 +443,23 @@ export function renderText(r) {
     }
     const cards = [...r.found[d]].sort((a, b) => a.number - b.number);
     lines.push(`${marks[d]} ${DISJUNCTIONS[d]}: ${cards.length}`);
-    for (const c of cards) lines.push(`    #${c.number} · updated ${String(c.updated_at ?? '').slice(0, 16)}Z${assignedNote(c)} · ${String(c.title ?? '').slice(0, 100)}`);
+    for (const c of cards) lines.push(`    #${c.number} · updated ${String(c.updated_at ?? '').slice(0, 16)}Z${assignedNote(c)}${OWED_FIELD_NOTE} · ${String(c.title ?? '').slice(0, 100)}`);
   }
   if (!r.offListRun) lines.push(`area list — ${AREA_LIST_ROW}: not asked — ${r.repo}'s areas are not ${NORTH_STAR_PATH}'s`);
   else {
     const cards = [...r.offList].sort((a, b) => a.number - b.number);
     lines.push(`area list (${NORTH_STAR_PATH}: ${r.areas.length} areas) — ${AREA_LIST_ROW}: ${cards.length}`);
-    for (const c of cards) lines.push(`    #${c.number} · ${areasOf(c).join(', ')} · ${String(c.title ?? '').slice(0, 100)}`);
+    for (const c of cards) lines.push(`    #${c.number} · ${areasOf(c).join(', ')}${OWED_FIELD_NOTE} · ${String(c.title ?? '').slice(0, 100)}`);
+  }
+  const asked = r.asks ?? { cards: [], pulls: [] };
+  lines.push(`asks — ${ASK_ROW}: ${asked.cards.length + asked.pulls.length}`);
+  const stateOf = (c) => labelsOf(c).filter((l) => l.startsWith('pm:')).join(', ') || 'no pm state';
+  for (const c of [...asked.cards].sort((x, y) => x.issue.number - y.issue.number)) {
+    const under = c.children.length ? ` · execution cards under it → pm:blocked + Blocked-by: #${c.issue.number}: ${c.children.map((x) => `#${x.number} (${stateOf(x)}${assignedNote(x)})`).join(', ')}` : '';
+    lines.push(`    #${c.issue.number} · asks 「${c.phrases[0].quote}」 (${c.phrases.map((x) => x.id).join(', ')})${under} · ${String(c.issue.title ?? '').slice(0, 100)}`);
+  }
+  for (const p of [...asked.pulls].sort((x, y) => x.pull.number - y.pull.number)) {
+    lines.push(`    PR #${p.pull.number} · its 速读 asks 「${p.line}」 with no Ruling-ref: line · names ${p.cards.length ? p.cards.map((c) => `#${c.number} (${c.how})`).join(', ') : 'no card'}`);
   }
   const backstop = (what, rows) => {
     const bare = (rows ?? []).map((i) => i.number).sort((a, b) => a - b);
@@ -443,6 +486,10 @@ export function renderJson(r) {
     no_type: (r.noType ?? []).map((i) => i.number).sort((a, b) => a - b),
     north_star_areas: r.offListRun ? [...r.areas] : null,
     off_list_area: (r.offList ?? []).map((i) => i.number).sort((a, b) => a - b),
+    asks_outside_box: {
+      cards: (r.asks?.cards ?? []).map((c) => ({ number: c.issue.number, phrases: c.phrases.map((x) => x.id), execution_cards: c.children.map((x) => x.number) })),
+      pulls: (r.asks?.pulls ?? []).map((p) => ({ number: p.pull.number, cards: p.cards.map((c) => c.number) })),
+    },
     verdict: verdictLine(r),
   };
 }
@@ -552,12 +599,14 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the classifier: ①–④ exactly as written — ① is not "no labels", ③ is asked, exclusions first, ②③④ settle': 22,
   'the fifth: created in the window, pm:queue or priority:* applied in the creation minute, whoever applied it — the touch it is owed adds area and type and keeps a grade a person set': 8,
   // 10 → 12: a row card's assignees are printed, and an unassigned card's line carries none.
-  'the walk: every page, pull requests dropped, the count checked — INCOMPLETE on any gap, never clean': 12,
+  // 12 → 14: every owed row prints the field the touch answers first (`If-never-done:`), and the backstops print none.
+  'the walk: every page, pull requests dropped, the count checked — INCOMPLETE on any gap, never clean': 14,
   'the CLI: what a typo must never mean, and the exits a patrol reads': 9,
   'the area and type backstop: an open card with no area:* or no issue type is listed daily, and never moves the first-touch verdict': 17,
   'the North Star area list: the labels are read from its table, and a retired or a second area:* is owed a first touch in the verdict': 16,
+  'the asks row: a question to the maintainer outside the decision box is owed a first touch, with its execution cards and its pull request': 10,
 });
-const SELF_TEST_BATTERY_FLOOR = 7;
+const SELF_TEST_BATTERY_FLOOR = 8;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const batteryCases = new Map();
 let openBattery = null;
@@ -665,8 +714,10 @@ export async function selfTest() {
     t('⭐ a ⑤ card whose events cannot be read is UNJUDGED and the run INCOMPLETE', [unread.complete, unread.unjudged], [false, [77]]);
     const held = await sweep({ repo: REPO, nowMs: NOW, get: board([[card(500, ['area:fleet'], { assignees: [{ login: 'os-justin' }, { login: 'os-elon' }] }), card(501, ['area:fleet'], { assignees: [] })]], 2).get });
     const rowLines = renderText(held).split('\n').filter((l) => l.startsWith('    #50'));
-    t('⭐ a row card\'s assignees are printed on its line — the touch puts it in pm:dispatched, never pm:queue', rowLines[0], '    #500 · updated 2026-11-14T18:00Z · assigned os-justin, os-elon · card 500');
-    t('…and an unassigned card\'s line carries no assignee words', rowLines[1], '    #501 · updated 2026-11-14T18:00Z · card 501');
+    t('⭐ a row card\'s assignees are printed on its line — the touch puts it in pm:dispatched, never pm:queue', rowLines[0], '    #500 · updated 2026-11-14T18:00Z · assigned os-justin, os-elon · owes If-never-done: · card 500');
+    t('…and an unassigned card\'s line carries no assignee words', rowLines[1], '    #501 · updated 2026-11-14T18:00Z · owes If-never-done: · card 501');
+    t('⭐ every owed row prints the field the touch answers first, the key imported from the filing door, never spelled here', [rowLines.every((l) => l.includes(OWED_FIELD_NOTE)), OWED_FIELD_NOTE === ` · owes ${IF_NEVER_DONE_KEY}:`, readFileSync(SELF_PATH, 'utf8').includes("import { IF_NEVER_DONE_KEY } from './issue-create.filing-gate.mjs';")], [true, true, true]);
+    t('…and the backstop rows print none: they are a daily read, not a touch owed', renderText(held).split('\n').filter((l) => l.includes('backstop')).some((l) => l.includes('owes')), false);
   }
 
   battery('the area and type backstop: an open card with no area:* or no issue type is listed daily, and never moves the first-touch verdict');
@@ -719,12 +770,56 @@ export async function selfTest() {
     const boardOf = (list) => async (p) => (p.startsWith('/search') ? { status: 200, json: { total_count: list.length, incomplete_results: false } } : { status: 200, json: p.endsWith('page=1') ? list : [] });
     const r = await sweep({ repo: REPO, nowMs: NOW, sinceMs: Date.parse('2026-11-14T20:00:00Z'), get: boardOf(rows) });
     t('⭐ against the live table: the legacy-area card and the two-area card are listed, the one-area control is not, and the verdict counts them', [live.ok && !live.areas.includes('area:studio'), r.offList.map((i) => i.number), [...r.hits].sort(), verdictLine(r), sweepExit(r)], [true, [61, 62], [61, 62], 'sweep FOUND 2 card(s) owed a first touch — 2 of them off the North Star area list', EXIT_OK]);
-    t('the text prints the row with each card\'s areas, before the backstops; the JSON carries the list read and the cards', [renderText(r).split('\n').filter((l) => l.startsWith('area list') || l.startsWith('    #61')), renderJson(r).off_list_area, renderJson(r).owed, renderJson(r).north_star_areas], [[`area list (${NORTH_STAR_PATH}: ${live.ok ? live.areas.length : 0} areas) — ${AREA_LIST_ROW}: 2`, '    #61 · area:studio · card 61'], [61, 62], [61, 62], live.ok ? [...live.areas] : null]);
+    t('the text prints the row with each card\'s areas, before the backstops; the JSON carries the list read and the cards', [renderText(r).split('\n').filter((l) => l.startsWith('area list') || l.startsWith('    #61')), renderJson(r).off_list_area, renderJson(r).owed, renderJson(r).north_star_areas], [[`area list (${NORTH_STAR_PATH}: ${live.ok ? live.areas.length : 0} areas) — ${AREA_LIST_ROW}: 2`, '    #61 · area:studio · owes If-never-done: · card 61'], [61, 62], [61, 62], live.ok ? [...live.areas] : null]);
     const elsewhere = await sweep({ repo: 'objectstack-ai/cloud', nowMs: NOW, sinceMs: Date.parse('2026-11-14T20:00:00Z'), get: boardOf(rows), readNorthStar: () => { throw new Error('must not be read'); } });
     t('⛔ another board\'s areas are its own: the row is not asked, the North Star not read, and its cards owe nothing here', [elsewhere.prerequisite, elsewhere.offListRun, elsewhere.offList, [...elsewhere.hits], renderJson(elsewhere).north_star_areas, renderText(elsewhere).includes('area list — ' + AREA_LIST_ROW + ': not asked')], [undefined, false, [], [], null, true]);
     const unread = await sweep({ repo: REPO, nowMs: NOW, get: boardOf(rows), readNorthStar: () => { throw new Error('ENOENT'); } });
     const tableless = await sweep({ repo: REPO, nowMs: NOW, get: boardOf(rows), readNorthStar: () => 'a North Star with no area table' });
     t('⭐ a North Star that cannot be read, or carries no table, is PREREQUISITE NOT MET — never a row that passes every card', [typeof unread.prerequisite, typeof tableless.prerequisite, String(tableless.prerequisite).includes(NORTH_STAR_TABLE_HEADER)], ['string', 'string', true]);
+  }
+
+  battery('the asks row: a question to the maintainer outside the decision box is owed a first touch, with its execution cards and its pull request');
+  {
+    const rule = readFileSync(new URL(TRIAGE_RULE_PATH, REPO_ROOT), 'utf8');
+    t('the asks sentence is a substring of triage-duties.md (a reworded rule reds here)', rule.includes(ASK_RULE_PHRASE));
+    // The measured case: a topic whose body asks, the execution card under it, and the pull request whose 速读 asks.
+    const SINCE = Date.parse('2026-11-14T20:00:00Z');
+    const ASKING = '与原约定不同的一点:本专题让旁白在步骤里可见,请维护者在评审时确认。';
+    const BRIEF = 'Fixes #40245\n\nPart of #40244\n\n## 维护者速读\n- 为什么做:现在答复要整篇写完才一次性出现。\n- 要你做什么:请确认一点。这里让旁白显示在展开的步骤里,仍不保存。\n';
+    const topic = (labels = ['pm:epic', 'area:ai'], extra = {}) => card(40244, labels, { body: ASKING, ...extra });
+    const child = card(40245, ['pm:dispatched', 'area:ai', 'priority:p2'], { parent_issue_url: `https://api.github.com/repos/${REPO}/issues/40244`, assignees: [{ login: 'os-example' }], body: 'Part of the topic.' });
+    const pull = (body = BRIEF) => ({ number: 40277, title: 'pull 40277', pull_request: {}, labels: [], created_at: OLD, updated_at: OLD, body });
+    const boardOf = (rows, threads = {}, extra = {}) => {
+      const seen = [];
+      const get = async (p) => {
+        seen.push(p);
+        if (p in extra) return extra[p];
+        if (p.startsWith('/search')) return { status: 200, json: { total_count: rows.filter((x) => !x.pull_request).length, incomplete_results: false } };
+        const m = /\/issues\/(\d+)\/comments\?/.exec(p);
+        if (m) return { status: 200, json: p.endsWith('page=1') ? (threads[m[1]] ?? []) : [] };
+        return { status: 200, json: p.endsWith('page=1') ? rows : [] };
+      };
+      return { get, seen };
+    };
+    const run = (rows, threads, extra) => sweep({ repo: REPO, nowMs: NOW, sinceMs: SINCE, get: boardOf(rows, threads, extra).get });
+    const r = await run([topic(), child, pull()]);
+    t('⭐ the topic that asks and the pull request whose 速读 asks are both owed a first touch, and the verdict counts them', [[...r.hits].sort(), verdictLine(r), sweepExit(r)], [[40244, 40277], 'sweep FOUND 2 card(s) owed a first touch — 2 of them asking the maintainer outside the decision box', EXIT_OK]);
+    t('⭐ the pull request is still dropped from the count the platform is compared with', [r.enumerated, r.complete], [2, true]);
+    const text = renderText(r).split('\n');
+    t('⭐ the row prints the phrase, and the execution card under the topic with its state and assignee — the card the touch blocks', text.filter((l) => l.startsWith('asks —') || l.startsWith('    #40244')), [`asks — ${ASK_ROW}: 2`, '    #40244 · asks 「请维护者在评审时确认」 (zh-please-confirm) · execution cards under it → pm:blocked + Blocked-by: #40244: #40245 (pm:dispatched · assigned os-example) · card 40244']);
+    t('…and the pull request with the cards it names', text.find((l) => l.startsWith('    PR #40277')), '    PR #40277 · its 速读 asks 「请确认一点。这里让旁白显示在展开的步骤里,仍不保存。」 with no Ruling-ref: line · names #40244 (Part of), #40245 (Fixes)');
+    t('the JSON carries the row: the card, its phrase ids, its execution cards, and the pull request', [renderJson(r).asks_outside_box, renderJson(r).owed], [{ cards: [{ number: 40244, phrases: ['zh-please-confirm'], execution_cards: [40245] }], pulls: [{ number: 40277, cards: [40244, 40245] }] }, [40244, 40277]]);
+    const boxed = await run([topic(['pm:epic', 'area:ai', 'needs-user-decision']), child, pull()]);
+    t('⭐ control: with the topic in the decision box nothing is listed — the ask is where it belongs, and the pull request\'s card is under it', [[...boxed.hits], boxed.asks.cards.length + boxed.asks.pulls.length, verdictLine(boxed)], [[], 0, 'sweep CLEAN — no card owed a first touch']);
+    const RULING = { id: 7511929181, user: { login: 'objectstack-fleet[bot]' }, created_at: '2026-11-14T19:00:00Z', body: 'triage@os-example · os-example · session_01EXAMPLE0000000000000000\n\n## Ruling: A\n\n> 就是 A' };
+    const ruled = await run([topic(), child], { 40244: [RULING] });
+    t('⭐ control: a ruling recorded on the topic as a comment answers it — one thread read, nothing listed', [[...ruled.hits], ruled.asks.cards], [[], []]);
+    const stranger = await run([topic(), child], { 40244: [{ ...RULING, user: { login: 'someone-else' } }] });
+    t('⛔ …while the same comment from an account the record leg does not trust answers nothing', stranger.asks.cards.map((c) => c.issue.number), [40244]);
+    const unread = await run([topic(), child], {}, { [`/repos/${REPO}/issues/40244/comments?per_page=100&page=1`]: { status: 500, json: null } });
+    t('⛔ a thread that cannot be read leaves the card listed and the run INCOMPLETE, never clean', [unread.complete, unread.why, unread.asks.cards.length], [false, ['the asks row could not read the thread of #40244'], 1]);
+    const quiet = await run([card(7, ['area:data', 'pm:queue', 'priority:p2'], { body: 'A defect with a repro. The sweep reads 「请维护者确认」 as an ask.' })]);
+    t('control: a card that only MENTIONS such a phrase asks nothing, and no thread is read for it', [quiet.asks, verdictLine(quiet)], [{ cards: [], pulls: [], unread: [] }, 'sweep CLEAN — no card owed a first touch']);
   }
 
   battery('the CLI: what a typo must never mean, and the exits a patrol reads');

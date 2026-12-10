@@ -1,127 +1,6 @@
 # @objectstack/console
 
-## 19.0.0-next.6
-
-### Patch Changes
-
-- d2d30c6: fix(console): charts draw again on dashboards, pages and chart reports
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: anyone who opens a dashboard, page or report with a chart in the Console.
-  
-  - **Before:** a chart showed "Something went wrong" with "kt is not iterable" (the name varies by build) where the chart should be. A recent change moved Console modules that the first screen does not use out of the first download. Some of those modules then landed in the dashboard plugin's chunk, and the dashboard plugin and the shared validators chunk imported each other. A page that loaded the dashboard plugin first read a value before it was defined.
-  - **Now:** those modules go to their own lazy chunks (`framework-lazy`, `ui-components-lazy`, `infrastructure-lazy`), which import no plugin chunk, so no two lazy chunks import each other. The first download is unchanged in size (within a kilobyte).
-  - Nothing to do on upgrade.
-
-## 19.0.0-next.5
-
-No changes in this release.
-
-## 19.0.0-next.4
-
-No changes in this release.
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- 04ca403: perf(app-shell): every Console page stops loading the Studio designer's English strings before its first screen
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Since the Studio forms list gained its "On" column, every Console page fetched the Studio designer's string table (about 81 KB gzip in two files) before its first screen, though only that list shows the words. The column's words now load the first time the column draws. By then the Studio list has already loaded the same strings, so they show at once.
-  
-  Nothing a user sees or saves changes. Nothing to migrate.
-- 1afd9c1: perf(app-shell): an object list stops loading the package ask, the view settings panel and the create-view dialog before its first screen
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  An object list page fetched about 183 KB (brotli) of authoring code before its first screen, though it only needs that code when someone opens it. Three pieces did this. The "pick or create a package" ask that a view create may open was drawn closed on every list, and it brought in the package page's create dialog, its form and the Studio strings. The view settings panel and the create-view dialog were also drawn closed on every list. Now each one loads the first time it is opened, and after that it stays mounted, so closing it works as before. When a view create is refused, the reason loads with the refusal, and its toast shows once those strings arrive.
-  
-  Nothing a user sees or saves changes, apart from a short wait the first time one of these opens. Nothing to migrate.
-- 1b516cf: perf(plugin-view, app-shell): an object list stops loading the form package before its first screen
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  An object list page fetched the whole form package (about 46 KB gzip) before its first screen, though it draws a form only when someone creates or edits a record. Two things did this. The object view imported its create and edit form statically, and the console drew a closed record-form dialog on every object page. Now the object view loads its form the first time one opens, and the console mounts the record-form dialog the first time it opens and keeps it mounted after that, so closing it works as before.
-  
-  Nothing a user sees or saves changes, apart from a short wait the first time a form opens on a page. Nothing to migrate.
-- 2efcedd: perf(console): the chat UI, the sign-in pages and the QR encoder leave the Console's first load
-  
-  Clause-②: no (load order only)
-  Metadata-protocol: none
-  
-  The chunks every Console page fetches before it can draw are about 326 KB smaller gzipped. Nothing a user sees or saves changes; some code now loads when it is first needed instead of on every page.
-  
-  - **`@object-ui/console`, `@objectstack/console`.** The chat UI (the `plugin-chatbot` chunk and the markdown highlighter behind it) had come back into every first load, because two helpers the chat package's side-effect-free entry re-exports were missing from the chunk group that keeps that entry apart from the chat UI. They are listed now, so the chat UI loads when a chat panel first opens. The sign-in, sign-up, password, e-mail verification, OAuth consent and device sign-in pages, and the four developer harness pages, load with their own routes; a visitor who opens `/login` sees the loading screen for a moment while that page's chunk arrives.
-  - **`@object-ui/app-shell`.** The QR encoder used by the two-factor setup and the action result dialog loads when a QR code is first drawn. If it cannot load, the message shows in place of the code, as an encoding error already did.
-  
-  Nothing to migrate.
-- 2052c89: fix(app-shell): an unset switch on a Studio metadata form shows the default its schema declares
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A switch on a Studio metadata form drew every unset value as off. Where the schema gives the key a default of `true`, that is the opposite of what runs: a knowledge source that stores neither `aiExposed` nor `refresh.onRecordChange` is searched by AI agents and kept in step with its records, while both switches read off beside help text saying "On by default". Such a switch now draws the default in effect, in edit and in read-only mode. It holds for every boolean row of a form whose schema default is `true`, among them an agent's, skill's, app's and email template's `active`, an object's capability switches such as `enable.apiEnabled`, and a dashboard header's `showTitle`.
-  
-  Nothing is written for it: an item you open and save without touching the switch still stores no value for the key and keeps following the default. Toggling the switch stores an explicit `true` or `false`, as before. A boolean with no declared default still draws off when unset, and a stored `false` draws off.
-
-## 19.0.0-next.2
-
-No changes in this release.
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- 50b4bf8: perf(console): the first load no longer downloads spec schemas the Console never reads, nor the whole form package
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  The Console's first load (the chunks every page fetches before it can draw) is 97,612 bytes smaller gzipped: 1,899,348 across 123 chunks, from 1,996,960 across 124 on `main`.
-  
-  - **`@objectstack/spec`.** The build now marks each module-scope initializer it cannot otherwise prove side-effect free (a spread of another schema's shape, an `.extend()` / `.pick()` chain, a table derived from a schema) as droppable, so a bundler that tree-shakes leaves out the ones an application never reads, together with the schema graphs they hold. Initializers that write into an object that already exists (`Object.assign(Existing, …)`, `Object.defineProperty(Existing, …)`) are never marked. Nothing changes for code that reads an export: every export that is used evaluates exactly as before. `TRANSLATABLE_METADATA_TYPES` is now built from a plain list of names instead of from the translator table, so reading it no longer keeps every metadata translator.
-  - **`@object-ui/plugin-form`.** One new export on the published `@object-ui/plugin-form/core` subpath, `createKeepsField` (the same function the package root already exports); nothing is removed or renamed, and the package root exports the same names as before. This is the widening the `Clause-②` line names; `@objectstack/spec`'s public surface does not change.
-  - **`@object-ui/app-shell`.** The record page's related-record actions read `createKeepsField` from `@object-ui/plugin-form/core`, so the form package is no longer part of the first load.
-  - **`@object-ui/console`, `@objectstack/console`.** The Console's `plugin-form-core` chunk group also claims `createKeepsField`, so it lands with the other side-effect-free form helpers; the Console build `@objectstack/console` ships carries the smaller first load.
-  
-  Nothing to migrate.
-- 3eb778d: perf(console): a list page draws its rows once before they paint, and the shell re-renders less during first load
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value, metadata type or stored row is added, removed or renamed, so there is nothing for `objectstack migrate meta` to rewrite. What narrows is the value two React hooks of @object-ui/i18n return: `useObjectTranslation()` and `useI18nContext()` no longer carry `appContentLanguages`, which moved to its own hook. Its consumer is code, and the compiler names every reader left behind. `runtime-interface-only` does not fit on a checked fact: the context value's interface is not exported, so it cannot be named by path. -->
-  
-  On a list page's first load the grid drew its whole table several times between the rows' first render and their first paint: once with row-end controls before the list page scope was known, once when the inline-action fold found its host, and once when the record verdicts were republished with nothing new in them. The rows now draw once, without row-end controls, and those passes are gone.
-  
-  The shell does less during first load too. The app's own locale list lands after the console has drawn; it used to re-render every component that reads a translation, about 1,900 of them. It is now read with `useAppContentLanguages()` from `@object-ui/i18n`, and only the language menus re-render for it. `useObjectTranslation()` and `useI18nContext()` no longer carry `appContentLanguages`. A sidebar entry is not redrawn when a new capability checker gives it the same answer.
-  
-  Nothing changes in what the list, the sidebar or the language menus show.
-  
-  **BREAKING** (`@object-ui/i18n`, and `@object-ui/react`, which re-exports the same two hooks: their return values), shipped as `patch`: the change is not to the metadata protocol (`Metadata-protocol: none`).
-  
-  - Removed: the `appContentLanguages` field from what `useObjectTranslation()` and `useI18nContext()` return, whether they are imported from `@object-ui/i18n` or from `@object-ui/react`. It was added there by #36040.
-  - Use instead: `useAppContentLanguages()`, which both entries now export: `@object-ui/i18n`, and `@object-ui/react` beside the two hooks. It returns the same value, the app's declared content languages or `null` while they are unknown, and `null` outside an `I18nProvider`.
-  - Why: the list lands after the console has drawn. While it rode on the translation context, its arrival re-rendered every component that reads a translation, about 1,900 of them on first load. In its own context only the components that read it re-render.
-- ce4d8c7: perf(console): the sidebar no longer redraws every entry each time the console re-renders during first load
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  While a console page first loads, the shell re-renders about ten times as its boot reads land. Each time, the sidebar redrew every navigation entry, and with each entry its ⋯ menu and tooltip: about 2,700 components per pass, several passes before the page could paint.
-  
-  Now an entry is redrawn only when what it shows changes: its label, icon, colour, address, or the gates that decide whether it shows. The ⋯ menu redraws its menu tree only when its own text or entries change. The console's expression evaluator is no longer rebuilt on every render, because that rebuild alone made every entry redraw.
-  
-  On a list page's first load this halves the components drawn before first paint. Nothing changes in what the sidebar shows or does.
-
-## 19.0.0-next.0
+## 19.0.0
 
 ### Patch Changes
 
@@ -172,6 +51,110 @@ No changes in this release.
   Opening an object list or a record page downloaded the Studio designer's English string table (about 69 KB gzipped) and the designer's header and Customize controls with it, before the page could paint, for every user, designer or not. The running app's save paths that load with those pages (a list's view save, the record page's tabs and arrangement saves, the header-pin save) read small pure helpers that lived inside the designer's component modules, and importing a helper loaded the whole module.
   
   Those helpers now live in modules of their own, so each page's first load is about 94 KB gzipped lighter on the Console build this was measured on. Nothing changes in what the pages show or save: every name is still exported from where it was, and the designer loads its string table when it opens, as before.
+- 04ca403: perf(app-shell): every Console page stops loading the Studio designer's English strings before its first screen
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Since the Studio forms list gained its "On" column, every Console page fetched the Studio designer's string table (about 81 KB gzip in two files) before its first screen, though only that list shows the words. The column's words now load the first time the column draws. By then the Studio list has already loaded the same strings, so they show at once.
+  
+  Nothing a user sees or saves changes. Nothing to migrate.
+- 1afd9c1: perf(app-shell): an object list stops loading the package ask, the view settings panel and the create-view dialog before its first screen
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object list page fetched about 183 KB (brotli) of authoring code before its first screen, though it only needs that code when someone opens it. Three pieces did this. The "pick or create a package" ask that a view create may open was drawn closed on every list, and it brought in the package page's create dialog, its form and the Studio strings. The view settings panel and the create-view dialog were also drawn closed on every list. Now each one loads the first time it is opened, and after that it stays mounted, so closing it works as before. When a view create is refused, the reason loads with the refusal, and its toast shows once those strings arrive.
+  
+  Nothing a user sees or saves changes, apart from a short wait the first time one of these opens. Nothing to migrate.
+- 1b516cf: perf(plugin-view, app-shell): an object list stops loading the form package before its first screen
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object list page fetched the whole form package (about 46 KB gzip) before its first screen, though it draws a form only when someone creates or edits a record. Two things did this. The object view imported its create and edit form statically, and the console drew a closed record-form dialog on every object page. Now the object view loads its form the first time one opens, and the console mounts the record-form dialog the first time it opens and keeps it mounted after that, so closing it works as before.
+  
+  Nothing a user sees or saves changes, apart from a short wait the first time a form opens on a page. Nothing to migrate.
+- 2efcedd: perf(console): the chat UI, the sign-in pages and the QR encoder leave the Console's first load
+  
+  Clause-②: no (load order only)
+  Metadata-protocol: none
+  
+  The chunks every Console page fetches before it can draw are about 326 KB smaller gzipped. Nothing a user sees or saves changes; some code now loads when it is first needed instead of on every page.
+  
+  - **`@object-ui/console`, `@objectstack/console`.** The chat UI (the `plugin-chatbot` chunk and the markdown highlighter behind it) had come back into every first load, because two helpers the chat package's side-effect-free entry re-exports were missing from the chunk group that keeps that entry apart from the chat UI. They are listed now, so the chat UI loads when a chat panel first opens. The sign-in, sign-up, password, e-mail verification, OAuth consent and device sign-in pages, and the four developer harness pages, load with their own routes; a visitor who opens `/login` sees the loading screen for a moment while that page's chunk arrives.
+  - **`@object-ui/app-shell`.** The QR encoder used by the two-factor setup and the action result dialog loads when a QR code is first drawn. If it cannot load, the message shows in place of the code, as an encoding error already did.
+  
+  Nothing to migrate.
+- 50b4bf8: perf(console): the first load no longer downloads spec schemas the Console never reads, nor the whole form package
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The Console's first load (the chunks every page fetches before it can draw) is 97,612 bytes smaller gzipped: 1,899,348 across 123 chunks, from 1,996,960 across 124 on `main`.
+  
+  - **`@objectstack/spec`.** The build now marks each module-scope initializer it cannot otherwise prove side-effect free (a spread of another schema's shape, an `.extend()` / `.pick()` chain, a table derived from a schema) as droppable, so a bundler that tree-shakes leaves out the ones an application never reads, together with the schema graphs they hold. Initializers that write into an object that already exists (`Object.assign(Existing, …)`, `Object.defineProperty(Existing, …)`) are never marked. Nothing changes for code that reads an export: every export that is used evaluates exactly as before. `TRANSLATABLE_METADATA_TYPES` is now built from a plain list of names instead of from the translator table, so reading it no longer keeps every metadata translator.
+  - **`@object-ui/plugin-form`.** One new export on the published `@object-ui/plugin-form/core` subpath, `createKeepsField` (the same function the package root already exports); nothing is removed or renamed, and the package root exports the same names as before. This is the widening the `Clause-②` line names; `@objectstack/spec`'s public surface does not change.
+  - **`@object-ui/app-shell`.** The record page's related-record actions read `createKeepsField` from `@object-ui/plugin-form/core`, so the form package is no longer part of the first load.
+  - **`@object-ui/console`, `@objectstack/console`.** The Console's `plugin-form-core` chunk group also claims `createKeepsField`, so it lands with the other side-effect-free form helpers; the Console build `@objectstack/console` ships carries the smaller first load.
+  
+  Nothing to migrate.
+- 3eb778d: perf(console): a list page draws its rows once before they paint, and the shell re-renders less during first load
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value, metadata type or stored row is added, removed or renamed, so there is nothing for `objectstack migrate meta` to rewrite. What narrows is the value two React hooks of @object-ui/i18n return: `useObjectTranslation()` and `useI18nContext()` no longer carry `appContentLanguages`, which moved to its own hook. Its consumer is code, and the compiler names every reader left behind. `runtime-interface-only` does not fit on a checked fact: the context value's interface is not exported, so it cannot be named by path. -->
+  
+  On a list page's first load the grid drew its whole table several times between the rows' first render and their first paint: once with row-end controls before the list page scope was known, once when the inline-action fold found its host, and once when the record verdicts were republished with nothing new in them. The rows now draw once, without row-end controls, and those passes are gone.
+  
+  The shell does less during first load too. The app's own locale list lands after the console has drawn; it used to re-render every component that reads a translation, about 1,900 of them. It is now read with `useAppContentLanguages()` from `@object-ui/i18n`, and only the language menus re-render for it. `useObjectTranslation()` and `useI18nContext()` no longer carry `appContentLanguages`. A sidebar entry is not redrawn when a new capability checker gives it the same answer.
+  
+  Nothing changes in what the list, the sidebar or the language menus show.
+  
+  **BREAKING** (`@object-ui/i18n`, and `@object-ui/react`, which re-exports the same two hooks: their return values), shipped as `patch`: the change is not to the metadata protocol (`Metadata-protocol: none`).
+  
+  - Removed: the `appContentLanguages` field from what `useObjectTranslation()` and `useI18nContext()` return, whether they are imported from `@object-ui/i18n` or from `@object-ui/react`. It was added there by #36040.
+  - Use instead: `useAppContentLanguages()`, which both entries now export: `@object-ui/i18n`, and `@object-ui/react` beside the two hooks. It returns the same value, the app's declared content languages or `null` while they are unknown, and `null` outside an `I18nProvider`.
+  - Why: the list lands after the console has drawn. While it rode on the translation context, its arrival re-rendered every component that reads a translation, about 1,900 of them on first load. In its own context only the components that read it re-render.
+- ce4d8c7: perf(console): the sidebar no longer redraws every entry each time the console re-renders during first load
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  While a console page first loads, the shell re-renders about ten times as its boot reads land. Each time, the sidebar redrew every navigation entry, and with each entry its ⋯ menu and tooltip: about 2,700 components per pass, several passes before the page could paint.
+  
+  Now an entry is redrawn only when what it shows changes: its label, icon, colour, address, or the gates that decide whether it shows. The ⋯ menu redraws its menu tree only when its own text or entries change. The console's expression evaluator is no longer rebuilt on every render, because that rebuild alone made every entry redraw.
+  
+  On a list page's first load this halves the components drawn before first paint. Nothing changes in what the sidebar shows or does.
+- 2052c89: fix(app-shell): an unset switch on a Studio metadata form shows the default its schema declares
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A switch on a Studio metadata form drew every unset value as off. Where the schema gives the key a default of `true`, that is the opposite of what runs: a knowledge source that stores neither `aiExposed` nor `refresh.onRecordChange` is searched by AI agents and kept in step with its records, while both switches read off beside help text saying "On by default". Such a switch now draws the default in effect, in edit and in read-only mode. It holds for every boolean row of a form whose schema default is `true`, among them an agent's, skill's, app's and email template's `active`, an object's capability switches such as `enable.apiEnabled`, and a dashboard header's `showTitle`.
+  
+  Nothing is written for it: an item you open and save without touching the switch still stores no value for the key and keeps following the default. Toggling the switch stores an explicit `true` or `false`, as before. A boolean with no declared default still draws off when unset, and a stored `false` draws off.
+- d2d30c6: fix(console): charts draw again on dashboards, pages and chart reports
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who opens a dashboard, page or report with a chart in the Console.
+  
+  - **Before:** a chart showed "Something went wrong" with "kt is not iterable" (the name varies by build) where the chart should be. A recent change moved Console modules that the first screen does not use out of the first download. Some of those modules then landed in the dashboard plugin's chunk, and the dashboard plugin and the shared validators chunk imported each other. A page that loaded the dashboard plugin first read a value before it was defined.
+  - **Now:** those modules go to their own lazy chunks (`framework-lazy`, `ui-components-lazy`, `infrastructure-lazy`), which import no plugin chunk, so no two lazy chunks import each other. The first download is unchanged in size (within a kilobyte).
+  - Nothing to do on upgrade.
+- 37fc860: fix(console): "Use the deployment default" language switches the Console back to the deployment language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a signed-in person who picks another language on Account › Preferences and then picks "Use the deployment default".
+  
+  - **Before:** the person's saved language was cleared on the server, but the Console stayed in the language picked before, also after a reload. This browser still held that language under `objectui-locale`, `objectui-locale-seed` and `os:boot:lang`, and the boot read them. The person was stuck until they picked the deployment language by hand, which saved it as their own.
+  - **Now:** "Use the deployment default" forgets those three cached values, asks the server which language a person with no language of their own is served, and switches the Console to it at once. Later boots follow the deployment default, so a later change to it reaches the person. A failed save leaves everything as it was.
+  - Someone already in that state picks "Use the deployment default" once more. Nothing else to do on upgrade.
 
 ## 18.6.0
 

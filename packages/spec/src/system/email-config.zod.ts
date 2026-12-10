@@ -130,9 +130,9 @@ export const EmailServiceConfigSchema = lazySchema(() => z.object({
    * a preference — declaring it here is a deployment declaration, so a boot
    * with no durable `queue` service (or with `persist: false`, which leaves
    * a queued job no row to deliver) FAILS on `kernel:ready` rather than
-   * silently delivering inline. The Settings → Mail toggle is the opposite
-   * trade: it degrades to inline and says so, because one save must not stop
-   * the mail.
+   * silently delivering inline. The "Durable queue delivery" toggle
+   * (Setup → Notifications → Email Channel) is the opposite trade: it
+   * degrades to inline and says so, because one save must not stop the mail.
    */
   queueDelivery: z.boolean().optional()
     .describe(

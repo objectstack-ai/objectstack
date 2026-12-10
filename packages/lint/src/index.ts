@@ -1122,12 +1122,27 @@ export {
   AI_SKILL_TOOL_UNRESOLVED,
   AI_SKILL_TOOL_WILDCARD,
   AI_SKILL_CONTEXT_UNKNOWN,
+  AI_SKILL_ANSWERS_FROM_UNKNOWN,
   AI_SKILL_CONTEXT_OMITTED,
 } from './validate-ai-tool-references.js';
 export type {
   AiToolRefFinding,
   AiToolRefSeverity,
 } from './validate-ai-tool-references.js';
+
+export {
+  validateAiToolRecords,
+  AI_TOOL_BINDING_TARGET_UNKNOWN,
+  AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
+  AI_TOOL_BINDING_NOT_HEADLESS,
+  AI_TOOL_BINDING_INPUT_UNSOURCED,
+  AI_TOOL_BINDING_INPUT_UNKNOWN,
+  AI_TOOL_BINDING_MCP_UNNARROWED,
+} from './validate-ai-tool-records.js';
+export type {
+  AiToolRecordFinding,
+  AiToolRecordSeverity,
+} from './validate-ai-tool-records.js';
 
 export {
   validateAiAgentAuthoring,

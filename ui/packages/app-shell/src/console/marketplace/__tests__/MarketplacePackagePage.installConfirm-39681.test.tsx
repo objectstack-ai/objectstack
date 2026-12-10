@@ -197,13 +197,16 @@ describe('a reinstall confirm describes a reinstall and offers no grant already 
     render(<MarketplacePackagePage />);
     await waitFor(() => expect(calls).toContain(`GET ${MANIFEST_PATH}`));
     await act(async () => {});
-    fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' }));
+    // objectstack#39472 — at the current version Reinstall is the local menu's
+    // first item (over an older one the page's button is the update).
+    fireEvent.keyDown(await screen.findByRole('button', { name: '«marketplace.detail.moreOptions»' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: '«marketplace.action.reinstall»' }));
     return screen.findByTestId('install-preview-dialog');
   }
 
   it('an accepted Everyone grant is not suggested again, and the opening line is the reinstall\'s', async () => {
     accepted = [{ id: 's1', package_id: PKG, permission_set_name: 'crm_user', anchor: 'everyone', status: 'confirmed' }];
-    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('5.0.0')]);
+    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('6.0.0')]);
     const dialog = await openReinstall();
 
     expect(within(dialog).getByText('«marketplace.install.preview.reinstallIntro»')).toBeInTheDocument();
@@ -211,7 +214,7 @@ describe('a reinstall confirm describes a reinstall and offers no grant already 
   });
 
   it('CONTROL: a grant not yet accepted is still suggested on a reinstall', async () => {
-    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('5.0.0')]);
+    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('6.0.0')]);
     const dialog = await openReinstall();
 
     expect(within(dialog).getByTestId('install-preview-suggestions')).toHaveTextContent('«marketplace.install.preview.suggestsEveryone|set=crm_user»');

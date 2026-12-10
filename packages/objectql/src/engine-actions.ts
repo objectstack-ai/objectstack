@@ -418,10 +418,10 @@ export class ActionsFacet {
   }
 
   /** The body of `ObjectQL#listRegisteredActions`; the method's docblock there is its contract. */
-  static listRegisteredActions(this: Pick<ActionsHost, 'actions' | 'packageActions'>, options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> {
+  static listRegisteredActions(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'registry'>, options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> {
     const out: Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> = [];
     const entries: Iterable<[string, ActionHandlerEntry, string?]> = options?.packageId === undefined
-      ? this.actions.entries()
+      ? ActionsFacet.unqualifiedEntries.call(this)
       : ActionsFacet.packageScopedEntries.call(this, options.packageId);
     for (const [key, entry, coordinate] of entries) {
       const sep = key.indexOf(':');
@@ -432,6 +432,29 @@ export class ActionsFacet {
         ...(entry.package ? { package: entry.package } : {}),
         ...(coordinate !== undefined ? { coordinate } : {}),
       });
+    }
+    return out;
+  }
+
+  /**
+   * Every key the unqualified slot holds, with the entry a call that names no
+   * package runs for it — {@link unqualifiedHandler}'s answer, the one
+   * resolution that dispatch reads, so a reader gating such a call judges the
+   * handler it runs (a disabled package's handler held there while an enabled
+   * owner remains is reported as that owner's). A key whose dispatch is
+   * refused as ambiguous keeps the entry the slot holds: the dispatch stops at
+   * that key and runs nothing.
+   */
+  static unqualifiedEntries(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'registry'>): Array<[string, ActionHandlerEntry]> {
+    const out: Array<[string, ActionHandlerEntry]> = [];
+    for (const [key, held] of this.actions) {
+      let entry: ActionHandlerEntry = held;
+      try {
+        entry = ActionsFacet.unqualifiedHandler.call(this, key) ?? held;
+      } catch {
+        // Refused as ambiguous: the held entry, as the slot reports it.
+      }
+      out.push([key, entry]);
     }
     return out;
   }

@@ -29,7 +29,8 @@
  * ## The gestures, as the console makes them
  *
  * - install: the package page's Install (`installLocal`);
- * - upgrade: the package page's Reinstall over an installed OLDER version. On
+ * - upgrade: the package page's Update over an installed OLDER version (its
+ *   Reinstall before objectstack#39472). On
  *   an install-local runtime that is the console's upgrade: it names no
  *   version, so the door installs `latest` over the installed one;
  * - uninstall: the package page's local menu (`uninstallLocal`); the same
@@ -246,12 +247,12 @@ describe.each<Posture>(['group', 'isolated'])(
       expect(screen.queryByText('«marketplace.install.localLoadsAtRestart»')).not.toBeInTheDocument();
     });
 
-    it('upgrade: Reinstall over an older installed version shows the same `Installing` refusal', async () => {
+    it('upgrade: Update over an older installed version shows the same `Installing` refusal', async () => {
       await boot({ installed: [INSTALLED_OLDER], refusal: () => refused('Installing', posture) });
       render(<MarketplacePackagePage />);
       // The local install is listed (3.2.0) and the catalog's latest is 4.0.1: the
       // page's one install control now installs `latest` over it.
-      fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' }));
+      fireEvent.click(await screen.findByRole('button', { name: '«marketplace.install.updateTo»' }));
       fireEvent.click(await screen.findByTestId('install-preview-confirm'));
 
       await expectReasonShown('Installing', posture);

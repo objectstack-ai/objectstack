@@ -2,8 +2,7 @@
 
 /**
  * [#38667] Flow slots and holders: the `(package, name)` slot keys, arming holders, packaged flow ownership and defaults, and the name and connector-instance resolution: the bodies of
- * `flowArmHolder`, `loaderOwnerOf`, `placeFlowSlot`,
- * `bindPackagelessActivation`, `flowActivationBinds`, `moveFlowRecords`,
+ * `flowArmHolder`, `loaderOwnerOf`, `placeFlowSlot`, `moveFlowRecords`,
  * `flowKeyNow`, `sharedFlowNameRefusal`, `resolveFlowKey`, `bareFlowKey`,
  * `servedBareFlowKey`, `isDisabledHolderSlot`, `isDisabledSoleHolder`,
  * `flowSlotPackage`, `flowSlotName`, `flowSlotKeysOf`, `loneSharedFlowKey`,
@@ -42,7 +41,6 @@
 
 import type { FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult } from '@objectstack/spec/contracts';
-import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import type { RegistrationCheckRefusal } from './flow-registration-checks.js';
 import type { PackageScopedRefusal, PackageScopedResolution } from '@objectstack/objectql';
 import { packageScopedRefusalMessage, PackageScopedNameRefusedError } from '@objectstack/core';
@@ -55,8 +53,10 @@ import type {
     ConnectorInstanceResolution,
 } from './engine-registration.js';
 import type { AutomationEngine } from './engine.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
+import type { EnablementModule } from './engine-enablement.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link FlowSlotsFacet} read — every one
@@ -66,13 +66,16 @@ import type { RunModule } from './engine-run.js';
  * registries own (#38905 item 3) off `ExtensionsModule`, arming and disarming
  * as its methods and the connector instances as what its read accessor
  * answers, and a member the run module owns (#38905 item 4) off `RunModule`,
- * the run log's rekey included. `readonly` members are the getters; the others
- * are fields a body assigns.
+ * the run log's rekey included, and a member the enablement module owns
+ * (#38905 item 7) off `EnablementModule`: the enablement gate, the re-judging
+ * of subflow callers, the package-less bind and its refusal, and the rekey of
+ * its records. `readonly` members are the getters; the others are fields a
+ * body assigns.
  */
 export interface FlowSlotsHost {
     readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
     readonly armedFlowPackage: AutomationEngine['armedFlowPackage'];
-    readonly bindPackagelessActivation: AutomationEngine['bindPackagelessActivation'];
+    readonly bindPackagelessActivation: EnablementModule['bindPackagelessActivation'];
     readonly codeRegisteredInstance: AutomationEngine['codeRegisteredInstance'];
     readonly connectorNameResolver: AutomationEngine['connectorNameResolver'];
     readonly connectors: ReturnType<ExtensionsModule['readConnectors']>;
@@ -80,7 +83,6 @@ export interface FlowSlotsHost {
     readonly disabledHolderHookRefused: AutomationEngine['disabledHolderHookRefused'];
     readonly durableFlowHolder: AutomationEngine['durableFlowHolder'];
     readonly executeKey: RunModule['executeKey'];
-    readonly flowActivationStore: AutomationEngine['flowActivationStore'];
     readonly flowArmHolder: AutomationEngine['flowArmHolder'];
     readonly flowArms: AutomationEngine['flowArms'];
     readonly flowCallerPackage: AutomationEngine['flowCallerPackage'];
@@ -88,7 +90,6 @@ export interface FlowSlotsHost {
     readonly flowHoldersSealed: AutomationEngine['flowHoldersSealed'];
     readonly flowKeyNow: AutomationEngine['flowKeyNow'];
     readonly flowKeyOfRun: AutomationEngine['flowKeyOfRun'];
-    readonly flowLedgerDisabled: AutomationEngine['flowLedgerDisabled'];
     readonly flowNameRefusal: AutomationEngine['flowNameRefusal'];
     readonly flowNameResolver: AutomationEngine['flowNameResolver'];
     readonly flowShadowing: AutomationEngine['flowShadowing'];
@@ -99,7 +100,7 @@ export interface FlowSlotsHost {
     readonly flows: AutomationEngine['flows'];
     readonly isDisabledHolderSlot: AutomationEngine['isDisabledHolderSlot'];
     readonly isDisabledSoleHolder: AutomationEngine['isDisabledSoleHolder'];
-    readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
+    readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
     readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
     readonly isShippedFlowName: AutomationEngine['isShippedFlowName'];
     readonly loaderOwnerOf: AutomationEngine['loaderOwnerOf'];
@@ -111,21 +112,16 @@ export interface FlowSlotsHost {
     readonly packagedFlowOwner: AutomationEngine['packagedFlowOwner'];
     readonly packagedFlowSlotOwner: AutomationEngine['packagedFlowSlotOwner'];
     packagedFlowSource: AutomationEngine['packagedFlowSource'];
-    readonly pendingFlowActivationBinds: AutomationEngine['pendingFlowActivationBinds'];
-    readonly policyDisabledFlows: AutomationEngine['policyDisabledFlows'];
-    readonly rejudgeSubflowCallers: AutomationEngine['rejudgeSubflowCallers'];
+    readonly refusePackagelessBind: EnablementModule['refusePackagelessBind'];
+    readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'];
+    readonly rekeyEnablement: EnablementModule['rekeyFlow'];
     readonly rekeyFlow: RunModule['rekeyFlow'];
+    readonly rekeySuspensions: SuspensionModule['rekeyFlow'];
     readonly resolveConnectorInstanceFor: AutomationEngine['resolveConnectorInstanceFor'];
     readonly resolveFlowKey: AutomationEngine['resolveFlowKey'];
     readonly settleFlowName: AutomationEngine['settleFlowName'];
     readonly sharedFlowNameRefusal: AutomationEngine['sharedFlowNameRefusal'];
     readonly sharedSlotTriggerWarned: AutomationEngine['sharedSlotTriggerWarned'];
-    readonly subflowDeclinedFlows: AutomationEngine['subflowDeclinedFlows'];
-    readonly subflowNoticeDeclinedFlows: AutomationEngine['subflowNoticeDeclinedFlows'];
-    readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
-    readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
-    readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
-    readonly suspendedRuns: AutomationEngine['suspendedRuns'];
 }
 
 /** The bodies of the "Flow slots and holders" members of `AutomationEngine`: a stateless facet, called by the class's stubs. */
@@ -164,7 +160,7 @@ export class FlowSlotsFacet {
      * picks whose customization it is), or where the resolver refuses the
      * bare name for a caller with no package (E1).
      */
-    static placeFlowSlot(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'bindPackagelessActivation' | 'flowArmHolder' | 'flowHoldersSealed' | 'flowKeyNow' | 'flowLedgerDisabled' | 'flowNameRefusal' | 'flowSlots' | 'flows' | 'moveFlowRecords' | 'settleFlowName' | 'sharedFlowNameRefusal' | 'sharedSlotTriggerWarned'>, name: string, arm: FlowContender): string {
+    static placeFlowSlot(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'bindPackagelessActivation' | 'flowArmHolder' | 'flowHoldersSealed' | 'flowKeyNow' | 'flowNameRefusal' | 'flowSlots' | 'flows' | 'moveFlowRecords' | 'refusePackagelessBind' | 'settleFlowName' | 'sharedFlowNameRefusal' | 'sharedSlotTriggerWarned'>, name: string, arm: FlowContender): string {
         // E1 (#31677 Q1), unchanged for every arm that names no slot: a name
         // the resolver refuses for a caller with no package is refused, never
         // armed by package id or by arrival. Only precedence's per-package
@@ -205,64 +201,8 @@ export class FlowSlotsFacet {
             this.sharedSlotTriggerWarned.delete(incumbentKey);
             this.activateFlowTrigger(incumbentKey);
         }
-        if (incumbent !== null && !this.flowHoldersSealed) this.flowLedgerDisabled.refusePackagelessBind(name, incumbent);
+        if (incumbent !== null && !this.flowHoldersSealed) this.refusePackagelessBind(name, incumbent);
         return key;
-    }
-
-    /**
-     * [#31696, ADR-0150 D4, epic red line 1] After the boot's holders have
-     * converged ({@link sealFlowHolders}), a name's one holder is getting a
-     * second: an activation row naming no package was that holder's switch
-     * (D8), so it is bound to it, in the ledger first and in the projection
-     * once that write lands. Until then the row keeps every holder off
-     * ({@link FlowActivationProjection}); a failed write leaves it so (past a
-     * restart too), said once. A row read over two holders is never bound.
-     * {@link flowActivationBinds} settles once the write has.
-     */
-    static bindPackagelessActivation(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'flowActivationStore' | 'flowLedgerDisabled' | 'flowSlots' | 'flows' | 'logger' | 'pendingFlowActivationBinds' | 'rejudgeSubflowCallers'>, name: string, holder: string): void {
-        if (!this.flowLedgerDisabled.canBindPackageless(name, holder)) return;
-        const store = this.flowActivationStore;
-        const bound = () => {
-            this.flowLedgerDisabled.bindPackageless(name, holder);
-            this.logger.info(
-                `[Automation] The flow "${name}" is switched off by an activation row that names no package, and a second `
-                    + `package now holds a flow of that name: the row is now the switch of package "${holder}", which held `
-                    + 'the name alone.',
-                { flow: name, packageId: holder },
-            );
-            // The other holders were held off while the row named no package.
-            for (const key of this.flowSlots.keysOf(name)) {
-                if (!this.flows.has(key) || this.flowLedgerDisabled.has(key)) continue;
-                this.activateFlowTrigger(key);
-                this.rejudgeSubflowCallers(key);
-            }
-        };
-        if (!store) {
-            bound();
-            return;
-        }
-        this.flowLedgerDisabled.beginBindPackageless(name);
-        const write = Promise.resolve()
-            .then(() => store.setActive({ name, packageId: holder, active: false }, { adoptPackageless: true }))
-            .then(bound, (err: unknown) => {
-                this.flowLedgerDisabled.failBindPackageless(name);
-                this.logger.warn(
-                    `[Automation] The flow "${name}" is switched off by an activation row that names no package, and a `
-                        + `second package now holds a flow of that name. Writing that row as package "${holder}"'s own `
-                        + 'row failed, so the row still names no package and keeps every package\'s flow of that name '
-                        + 'off. To turn one on, switch that package\'s flow: that writes its own row.',
-                    { flow: name, packageId: holder, ...describeThrownForLog(err) },
-                );
-            })
-            .finally(() => this.pendingFlowActivationBinds.delete(write));
-        this.pendingFlowActivationBinds.add(write);
-    }
-
-    /** The body of `AutomationEngine#flowActivationBinds`; the method's docblock there is its contract. */
-    static async flowActivationBinds(this: Pick<FlowSlotsHost, 'pendingFlowActivationBinds'>): Promise<void> {
-        while (this.pendingFlowActivationBinds.size > 0) {
-            await Promise.allSettled([...this.pendingFlowActivationBinds]);
-        }
     }
 
     /**
@@ -271,7 +211,7 @@ export class FlowSlotsFacet {
      * under the old key first and armed under the new one after, through the
      * one arming gate.
      */
-    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flowShadowing' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'movedFlowKeys' | 'policyDisabledFlows' | 'rekeyFlow' | 'sharedSlotTriggerWarned' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'suspendedRuns'>, moved: readonly FlowKeyMove[]): void {
+    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flowShadowing' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'movedFlowKeys' | 'rekeyEnablement' | 'rekeyFlow' | 'rekeySuspensions' | 'sharedSlotTriggerWarned'>, moved: readonly FlowKeyMove[]): void {
         if (moved.length === 0) return;
         for (const { from } of moved) {
             this.deactivateFlowTrigger(from);
@@ -284,12 +224,6 @@ export class FlowSlotsFacet {
             this.flowShadowing,
             this.flowStatusDisabled,
             this.flowVersionHistory,
-            this.policyDisabledFlows,
-            this.subflowDeclinedFlows,
-            this.subflowNoticeDeclinedFlows,
-            this.subflowRegionDeclinedFlows,
-            this.subflowBranchDeclinedFlows,
-            this.subflowRetryDeclinedFlows,
         ];
         for (const { from, to } of moved) {
             for (const map of maps) {
@@ -298,9 +232,14 @@ export class FlowSlotsFacet {
                 records.set(to, records.get(from));
                 records.delete(from);
             }
-            for (const [runId, run] of this.suspendedRuns) {
-                if (run.flowName === from) this.suspendedRuns.set(runId, { ...run, flowName: to });
-            }
+            // The policy refusal and the arming gate's decline records move
+            // with it; they are the enablement module's, so it moves its own
+            // entries (#38905 item 7).
+            this.rekeyEnablement(from, to);
+            // Every run parked under the key moves with it; the parked runs
+            // are the suspension module's, so it moves its own entries
+            // (#38905 item 5).
+            this.rekeySuspensions(from, to);
             // Every run the ring holds moves with it, finished runs included;
             // a run still in flight, or a consumed pause put back later, is
             // filed where it lands ({@link flowKeyNow}). The ring is the run
@@ -364,7 +303,7 @@ export class FlowSlotsFacet {
      * holder ({@link flowSlots}, amendment 7): a disable re-points no slot, it
      * only moves which slot a bare name reaches. `durable` asks over every
      * holder instead, as `main` did: the subflow guards' recorded arming
-     * verdicts ({@link flowCallKey}), which a reversible disable re-judges
+     * verdicts ({@link EnablementModule.flowCallKey}), which a reversible disable re-judges
      * nowhere.
      */
     static resolveFlowKey(
@@ -689,7 +628,7 @@ export class FlowSlotsFacet {
      * With no reader attached, only an armed loader's body answers.
      *
      * [L2 N9] The reader's answer is asked once per armed body
-     * ({@link packagedFlowDefaults}), not on every {@link isFlowEnabled},
+     * ({@link packagedFlowDefaults}), not on every {@link EnablementModule.isFlowEnabled},
      * and asked again after each change to the loader's set
      * ({@link refreshPackagedFlowDefaults}).
      */

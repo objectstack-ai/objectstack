@@ -1,77 +1,40 @@
 ---
 title: v19
-description: "The v19 line, which opens with the 19.0.0-next prereleases: the breaking changes it carries over 18.6.0, each with its pull request, and the path from 18.x — protocol 19, an engines.protocol range of '^19', and the build that tells you what else to fix."
+description: "19.0.0, the GA release of the v19 line: protocol 19, the breaking changes it carries over 18.6.0, and how to upgrade from 18.x."
 ---
 
-> **Release status: prereleases only.** This page covers the
-> `19.0.0-next.N` prerelease line. Read on 2026-12-06, npm's `latest` tag
-> carries 18.6.0 and its `next` tag `19.0.0-next.5`. The line's prereleases on
-> npm are `19.0.0-next.0` (2026-11-26), `19.0.0-next.2` (2026-11-28),
-> `19.0.0-next.3` (2026-12-01), `19.0.0-next.4` (2026-12-03) and
-> `19.0.0-next.5` (2026-12-05);
-> `19.0.0-next.1` was versioned on `main` and is
-> not on npm, so its changes first ship in `19.0.0-next.2`. A plain install
-> stays on 18.x until 19.0 GA;
-> a prerelease is installed only on request, at an exact `19.0.0-next.N`. The
-> [v18](/docs/releases/v18) line is the current release.
+> **Release status: 19.0.0 is GA.** It is published to npm's `latest`
+> dist-tag, which moved from 18.x to 19 with it, and it closes the
+> `19.0.0-next.N` prerelease train. The [v18](/docs/releases/v18) line ends at
+> 18.6.0.
 
-**The v19 line** opened on `main` with two changes. The first,
-[#37230](https://github.com/objectstack-ai/objectstack/pull/37230) (merged
-2026-11-25), put Changesets in pre mode with the tag `next` and carries the
-line's two `major` changesets; every package versions in lockstep, so the
-whole train moves to 19, and each cut until 19.0 GA is a `19.0.0-next.N`
-prerelease. The second,
-[#37314](https://github.com/objectstack-ai/objectstack/pull/37314) (merged
-2026-11-26), moved `PROTOCOL_VERSION` to `19.0.0`. Every other breaking change
-below landed on `main` after 18.6.0, each with its own changeset saying what
-breaks and how to move. It ships in a `19.0.0-next.N` prerelease. A line
-marked "on `main`" landed after `19.0.0-next.2` and first ships in
-`19.0.0-next.3`; a line marked "`next.4`" first ships in `19.0.0-next.4`, and
-one marked "`next.5`" in `19.0.0-next.5`. A line marked "`next.2`" or
-"`next.3`", and the line of
-[#39788](https://github.com/objectstack-ai/objectstack/pull/39788) marked
-"`next.5`", first ships in that prerelease, and its
-`CHANGELOG.md` entry comes one prerelease late
-([Listed one prerelease late](#listed-one-prerelease-late)).
+**To upgrade,** move every `@objectstack/*` dependency to 19 together: a `^18`
+range never moves to 19 by itself. [Coming from 18.x](#coming-from-18x) walks
+the steps in order.
+
+**What changed at a glance:**
+
+- **Protocol 19.** `PROTOCOL_VERSION` is `19.0.0`, so a manifest's
+  `engines.protocol` must admit 19 (`'^19'`); a runtime, `os validate` and
+  `os build` refuse `'^18'`. A database an earlier release created switches
+  its stored forms to protocol 19 once, by command.
+  [What makes it a major](#what-makes-it-a-major) has both.
+- **[Action required](#action-required)** — 125 listed changes you act on
+  yourself, grouped by area.
+- **[Migrated for you](#migrated-for-you)** — 78 listed changes, each with a
+  registered ADR-0087 entry that `os migrate meta` lists for you.
+
+26 more breaking changesets (19 from the `19.0.0-next.3` pass, 7 from
+`next.7`) are recorded only in each package's `CHANGELOG.md`;
+[How this list was built](#how-this-list-was-built) says where.
 
 ## Breaking changes
 
-**How this list was built.** From the 1,404 changesets on `main` at
-`6eb23c87` (2026-11-29): the 1,185 that the `19.0.0-next.0`, `next.1` and
-`next.2` version passes consumed (`.changeset/pre/`), and the 219 still
-pending for the next cut. Each changeset body was classified by
-`classifyReleaseBullet` in `scripts/release-github-releases.mjs`, the
-function that groups a GitHub Release body: **159 are breaking**, from 155
-pull requests. 98 need you to act and 61 carry a registered ADR-0087 entry
-that `os migrate meta` lists for you. 30 of the 159 (13 to act on, 17
-registered) are among the pending changesets. Four of the 30 landed before
-the `19.0.0-next.2` version commit and shipped in it, and their lines say
-"`next.2`"; the lines of the others say "on `main`". The `19.0.0-next.3`
-version pass (2026-12-01) consumed all 219
-pending changesets. It also consumed 76 that landed after `6eb23c87`, and 19
-of those are breaking (6 to act on, 13 registered). This list does not carry
-those 19 yet: read them in each package's `CHANGELOG.md` under
-`19.0.0-next.3`. The pull requests titled with `!` that first ship in
-`19.0.0-next.4` (`git log ea6e312a..779ff419`, the `19.0.0-next.3` and
-`19.0.0-next.4` release commits) are listed, marked "`next.4`", under the
-section the same function puts their changesets in; the other changesets of
-that pass are in each package's `CHANGELOG.md` under `19.0.0-next.4`. The
-nine pull requests titled with `!` that first ship in `19.0.0-next.5`
-(`git log 779ff419..bd27ebe5`, the `19.0.0-next.4` and `19.0.0-next.5`
-release commits) are listed the same way, marked "`next.5`": two under
-需手动处理, and seven, each carrying a registered ADR-0087 entry, under
-自动迁移. One line marked "`next.4`" under the Console heading, Setup's
-regrouped navigation, is listed although its changesets do not call it
-breaking, because it renames the Setup paths that docs and manuals name. Of the other 1,245 changesets at `6eb23c87`, 403 add
-capabilities, 12 declare a semantic change and 830 are other fixes; they are
-not listed here. Each line below is the
-changeset's own summary, shortened, with the pull request that landed it; the
-changeset, and the `CHANGELOG.md` entry the version pass writes from it,
-carries the whole before and after. The 135 pull requests titled with `!`
-since 18.6.0 are all in this list. The page's first count, at `a46efa8c`
-(2026-11-26) over the 950 changesets that were the input of the
-`19.0.0-next.0` version pass, found 102 breaking; the same function finds
-the same 102 among those changesets at `6eb23c87`.
+Each line below is the changeset's own summary, shortened, with the pull
+request that landed it; the changeset, and the `CHANGELOG.md` entry written
+from it, carries the whole before and after. A marker after the link, such as
+"`next.4`", names the prerelease the change first shipped in
+([The prerelease train](#the-prerelease-train) explains each marker).
 
 ### What makes it a major
 
@@ -101,7 +64,7 @@ the same 102 among those changesets at `6eb23c87`.
   of them no longer applies. The changeset lists every key.
   [#37230](https://github.com/objectstack-ai/objectstack/pull/37230)
 
-### 需手动处理 — breaking changes you must act on [#action-required]
+### Action required — breaking changes you must act on [#action-required]
 
 #### Sign-in, accounts and SSO
 
@@ -144,6 +107,71 @@ the same 102 among those changesets at `6eb23c87`.
   answers a receipt, not the user.
   [#38431](https://github.com/objectstack-ai/objectstack/pull/38431) — on
   `main`
+- A host's `databaseHooks.session.create.before` that returns `false` refuses
+  the session under either setting of `autoActiveOrganization`. The
+  operator's reset (`os user set-password`), an administrator's forced reset
+  with revocation and the development seed retirement end every session that
+  acts for the account, those it opened acting as another account included.
+  [#40500](https://github.com/objectstack-ai/objectstack/pull/40500) — `next.7`
+- On a deployment whose email service does not report live delivery
+  (`isConfigured()`; the default boot's logging transport does not),
+  `POST /api/v1/auth/admin/import-users` with `passwordPolicy: 'invite'` is
+  refused `400 EMAIL_SERVICE_REQUIRED` before any row is written (with SMS
+  delivery set up, each email row fails on its own), where it answered `200`
+  and created accounts nobody could sign in to; under `auto` an email row
+  gets a one-time password. Use `auto` or `temporary`, or configure a mail
+  transport that delivers; a custom email service implements `isConfigured()`.
+  [#40465](https://github.com/objectstack-ai/objectstack/pull/40465) — `next.7`
+
+#### Composing a kernel: security, sharing and auth
+
+These move a deployment that composes its own kernel, or boots
+`os serve --preset minimal` with `auth`; `os serve` with the default preset
+moves nothing.
+
+- A kernel that composes `SecurityPlugin` boots only with an enforcing
+  record-sharing service: without `SharingServicePlugin`
+  (`@objectstack/plugin-sharing`), `bootstrap()` is refused with
+  `SecurityWithoutSharingError` before any socket opens, where it used to
+  boot. There is no switch. Under `--preset minimal` with `auth`, list
+  `sharing` in `requires` (`requires: ['auth', 'sharing']`); a hand-composed
+  kernel mounts `SharingServicePlugin` beside `SecurityPlugin`, on every
+  environment kernel of a host that runs one per environment. A kernel that
+  mounts it for the first time scopes rows by each object's sharing model,
+  answers a by-id write to a row the caller cannot read
+  `404 RECORD_NOT_FOUND`, and creates the sharing objects' tables at its
+  first boot. `DevPlugin` now mounts it, so a dev stack enforces record
+  sharing.
+  [#39850](https://github.com/objectstack-ai/objectstack/pull/39850) — `next.6`
+- `SharingServicePlugin` has no `enforce` option; its enforcement middleware
+  and sharing-rule hooks are always installed.
+  `new SharingServicePlugin({ enforce: false })` →
+  `new SharingServicePlugin()`: the key no longer compiles.
+  [#39789](https://github.com/objectstack-ai/objectstack/pull/39789) — `next.6`
+- A stack that mounts `AuthPlugin` refuses to boot when its security plugin
+  fails to import, construct or register, where it used to boot without it:
+  `os serve` on the `auth` tier exits non-zero before any plugin starts or
+  the database opens, naming `SecurityPlugin` and the plugin's own message, in
+  every posture, `--dev` included, and `DevPlugin` with auth mounted throws
+  from `init()` or `start()`. Correct what the error names: a configuration
+  the plugin refuses (an `isDefault` permission set whose name is reserved
+  for an AI assistant's permission ceiling) in the stack config, a broken
+  install by reinstalling the deployment's dependencies. A boot that composes
+  no security plugin (`--preset minimal`, or `services.security: false` under
+  `DevPlugin`) is unchanged.
+  [#39931](https://github.com/objectstack-ai/objectstack/pull/39931) — `next.6`
+- A host whose `kernel-resolver` places requests on kernels of their own (one
+  per environment) serves every dispatcher door from the request's own kernel
+  alone, where a door used to fall back to the host kernel: a service
+  registered on the host kernel only now gets the door's answer for an absent
+  service (`501`, `503` or an empty capability), and an optional posture,
+  policy or ledger slot the request kernel lacks reads as none (no wall
+  refusal, no invocation audit row). Identity is judged with one `auth` per
+  request, the request kernel's, or the host kernel's when the request kernel
+  registers none; a request kernel's `auth` that fails to resolve answers
+  `503`. Register each service a door uses on every environment kernel whose
+  requests it serves. A host with one kernel reads as before.
+  [#39786](https://github.com/objectstack-ai/objectstack/pull/39786) — `next.6`
 
 #### Access: security, sharing, approvals and the data doors
 
@@ -211,6 +239,77 @@ the same 102 among those changesets at `6eb23c87`.
   record). Write the option's value; an update that leaves the criteria alone
   still saves, so a stored rule can still be switched off.
   [#39543](https://github.com/objectstack-ai/objectstack/pull/39543) — `next.5`
+- An app-authored elevation (an action body, a hook that runs as system,
+  `ctx.api.sudo()`) whose caller acts on behalf of a delegator
+  (`onBehalfOf.userId`) is bounded by the delegator's organization wall as
+  well as the caller's, on every verb; it used to be judged by the caller's
+  wall alone. Its reads answer only rows both walls admit, a by-id write
+  outside them answers `404 RECORD_NOT_FOUND`, and an insert or a write
+  naming an organization outside them is refused `403 PERMISSION_DENIED`, as
+  is every operation whose delegator does not exist or is not a member of the
+  caller's active organization, and an envelope that names a delegator and
+  carries no principal of its own. The recycle bin's `purge` and `empty` keep
+  to both walls, and its `restore` is refused where the delegator's wall
+  narrows the caller's. If an elevation is refused, run it for a caller whose
+  organizations the delegator's memberships back, in an active organization
+  the delegator is a member of.
+  [#39899](https://github.com/objectstack-ai/objectstack/pull/39899) — `next.6`
+- Under a walled tenancy posture (`isolated`, `group`), a non-system insert,
+  update, delete or purge on a tenant-scoped object whose option bag carries
+  `tenantId` or `tenantIds`, passed by the caller or set by a before-hook, is
+  held to the caller's organization wall, and for an on-behalf-of insert,
+  predicate update or predicate delete to the delegator's wall as well. A key
+  naming an organization outside it, or clearing the scope (`null`, `''`, a
+  value that is not an organization id), refuses the whole write
+  `403 PERMISSION_DENIED` and writes nothing, where the driver used to be
+  handed it. Keep `tenantId` / `tenantIds` inside the caller's organizations,
+  or leave them unset so the write lands in the active organization. System
+  contexts, the `single` posture and a write that sets no tenant option are
+  unchanged.
+  [#39779](https://github.com/objectstack-ai/objectstack/pull/39779) — `next.6`
+- A declared sharing rule's grants are written once per rule version, by a
+  background pass after the server starts serving, where they used to be
+  reconciled on every boot before it listened. On the first boot after the
+  upgrade, and on the first boot of a release that adds a declared rule or
+  changes one to grant more, the recipient the rule names cannot read those
+  records until the pass reaches them; nobody gains access early, and access
+  a changed rule takes away is still removed before the server serves. Every
+  kernel that composes the sharing service has such a rule, the platform's
+  own `sys_task_assignee`. Nothing is rewritten: expect the delay, and read
+  `SharingServicePlugin: declared rule backfill done` in the boot log; a pass
+  that does not complete runs again at the next boot.
+  [#39860](https://github.com/objectstack-ai/objectstack/pull/39860) — `next.6`
+- On a deployment whose platform administrators all hold their standing
+  through the Default Organization's `admin_full_access` grants (the stock
+  `single` deployment with no `OS_PLATFORM_OWNER_EMAIL`), deleting the last
+  such grant (`DELETE /api/v1/data/sys_user_permission_set/ID`, or any engine
+  delete of it), or editing it until it no longer counts, is refused
+  `403 PERMISSION_DENIED` even while an organization owner or admin remains.
+  It used to land, and then nobody could grant `admin_full_access` back or
+  enter Studio. Grant another user `admin_full_access` first, or declare a
+  verified platform owner in `OS_PLATFORM_OWNER_EMAIL`; the revoke then
+  lands. A walled posture is unchanged.
+  [#40136](https://github.com/objectstack-ai/objectstack/pull/40136) — `next.6`
+- An action call, on every route (`POST /api/v1/actions/OBJECT/ACTION`, the
+  addressed and package-addressed forms, the MCP `run_action` call), is judged
+  as the item its resolved owner key names, and the handler it reaches answers
+  with the `requiredPermissions` and activation switch of every other
+  declaration that owns that handler: a caller one of them refuses gets its
+  `403 PERMISSION_DENIED` or `409 ACTION_DISABLED`, and nothing runs. Grant
+  the caller the owning action's `requiredPermissions`, or address the item
+  that owns the handler.
+  [#40493](https://github.com/objectstack-ai/objectstack/pull/40493) — `next.7`
+- A business unit's parent change that would make the unit its own ancestor
+  (the unit itself, or a unit below it) is refused `400 VALIDATION_FAILED` on
+  `parent_business_unit_id`, by every write shape, where it was saved. Loops
+  already stored are not repaired; re-parent from the top down.
+  [#40397](https://github.com/objectstack-ai/objectstack/pull/40397) — `next.7`
+- Deleting a business unit that still anchors a position assignment or a
+  pending, unexpired invitation is refused `409 DELETE_RESTRICTED`, naming
+  the blocking object, where it answered `200` and cleared the unit from
+  them. Reassign or end the assignments and cancel or move the invitations
+  first.
+  [#40408](https://github.com/objectstack-ai/objectstack/pull/40408) — `next.7`
 
 #### A disabled package's objects
 
@@ -233,6 +332,18 @@ the same 102 among those changesets at `6eb23c87`.
 - The MCP stdio data bridge refuses a disabled package's data to every caller,
   a system context included, with `404 OBJECT_PACKAGE_DISABLED`.
   [#37900](https://github.com/objectstack-ai/objectstack/pull/37900)
+- While a package is disabled, the values its picklist extension adds (a
+  `picklistExtensions` entry, or a stored `picklist_extension` row) leave
+  every field bound to the extended list and the registry's resolved list,
+  and a `/data` insert or update that supplies one to a bound field is
+  refused `400 VALIDATION_FAILED` (issue `invalid_option`), where it used to
+  be accepted. Records keep the values they hold, an edit that does not send
+  the field still lands, and enabling the package serves the values again. A
+  write that sends the value back (a full-form resubmit, an import or sync
+  that writes every field, a client that copies a record's current values
+  into its update) drops the field, picks a value the list still serves, or
+  waits until the package is enabled.
+  [#40283](https://github.com/objectstack-ai/objectstack/pull/40283) — `next.6`
 
 #### Namespaces, bundles and metadata saves
 
@@ -274,6 +385,60 @@ the same 102 among those changesets at `6eb23c87`.
 - `==` / `!=` between a list-valued field reached through a lookup hop and a
   scalar is refused, as the root-field case is.
   [#36673](https://github.com/objectstack-ai/objectstack/pull/36673)
+- A rollback of an object extension
+  (`POST /api/v1/meta/object_extension/NAME/rollback`) while two or more
+  packages hold an active row of the name answers `409 RESOURCE_CONFLICT`,
+  naming each package, and writes nothing, as `picklist_extension` does. It
+  used to answer `200` and could restore one package's version into the other
+  package's row. To return one package's extension to an earlier version,
+  save the fields and rules it had then as a draft of that package's item,
+  naming the package, and publish it.
+  [#40323](https://github.com/objectstack-ai/objectstack/pull/40323) — `next.6`
+- A rollback of an object or picklist extension, once only one of the
+  packages that extended the name holds it, restores only that package's own
+  versions: a version the other package wrote is refused
+  `404 VERSION_NOT_FOUND`, naming its package, where it was restored into the
+  remaining package's row. New history versions of both types record their
+  package; versions written before record none and stay restorable while one
+  package holds the name.
+  [#40485](https://github.com/objectstack-ai/objectstack/pull/40485) — `next.7`
+- A package-less stored `doc` row under a name exactly one enabled package
+  ships is that package's unserved leftover: every read naming no package
+  (`GET /api/v1/meta/doc/NAME`, its layers and published reads, the registry
+  and metadata facade reads) answers the package's doc, and the boot report
+  (`metadata_sealed_overlay_unserved`) names the row, which is kept at rest.
+  To keep its wording, save it as a declared override in the package's
+  `PACKAGE.custom` pair.
+  [#40372](https://github.com/objectstack-ai/objectstack/pull/40372) — `next.7`
+- The same holds when a later install, enable or uninstall leaves one enabled
+  holder of the name: the row's entry is taken down then, not at the next
+  boot. The metadata facade read does not follow a late install or an
+  uninstall yet, and a disable that leaves one holder is not covered.
+  [#40467](https://github.com/objectstack-ai/objectstack/pull/40467) — `next.7`
+
+#### Switching an item or a flow on and off
+
+These move a script, an integration or an agent that calls a switch door with
+no body; the Console and `client.automation.toggle` always send `enabled`.
+
+- The packaged-metadata switch doors,
+  `POST /api/v1/actions/_activation/:object/:action` and
+  `POST /api/v1/security/_activation/:type/:name` (positions, permission sets,
+  declared sharing rules, webhooks, queues and assignment rules, and the
+  addressed `webhook/:ns/:name` form), refuse an empty body, no body or
+  `null`: they answer `400 VALIDATION_FAILED` with one field row
+  `{ field: 'enabled', code: 'required' }` and switch nothing, where such a
+  request used to switch the item on and record it as the administrator's
+  choice. Send `{ "enabled": true }` to switch it on, `{ "enabled": false }`
+  to switch it off. `@objectstack/spec/api` gains `ActivationRequestSchema`,
+  the body both doors read.
+  [#40281](https://github.com/objectstack-ai/objectstack/pull/40281) — `next.6`
+- `POST /api/v1/automation/:name/toggle` refuses an empty body, no body or
+  `null`: it answers `400 VALIDATION_FAILED` naming `enabled` (`required`)
+  and leaves the flow as it was, where such a request used to switch the flow
+  on. Send `{ "enabled": true }` or `{ "enabled": false }`, as
+  `client.automation.toggle(name, enabled)` already does.
+  [#40190](https://github.com/objectstack-ai/objectstack/pull/40190) — `next.6`
 
 #### The data engine, filters, formulas and drivers
 
@@ -340,6 +505,23 @@ the same 102 among those changesets at `6eb23c87`.
 - A `lookupAutofill` written by hand on a standalone form node's field is not
   run.
   [#37090](https://github.com/objectstack-ai/objectstack/pull/37090)
+- An equality (`==` / `!=`) of a date or datetime field with text is never
+  judged, and `date-text-ordering` names only an ordering, so expressions it
+  refused beside another run-answered shape now pass. One flow-condition
+  spelling is narrowed: a bare date equated with text, then a run-answered
+  shape, then a `record.FIELD` comparison takes the finding that comparison
+  takes alone (`date-text-ordering`, or a `type-mismatch*` code), where it
+  validated clean. Compare text with text and numbers with numbers
+  (`size(record.title) > 5`).
+  [#40483](https://github.com/objectstack-ai/objectstack/pull/40483) — `next.7`
+- A flow condition that orders a `date` or `datetime` field against a number
+  beside a run-answered shape (`record.due_date < '2026-01-01' &&
+  record.due_date > 5`) takes `date-number-ordering-run-fails` (or
+  `-run-may-fail`), an error, where it was served `date-text-ordering`, at
+  one site only a warning. Write the date side as a span in days or compare
+  a date with a date (`daysBetween(record.due_date, today()) > 5`). A formula
+  field or validation rule is not judged this way yet.
+  [#40541](https://github.com/objectstack-ai/objectstack/pull/40541) — `19.0.0`
 
 #### Analytics
 
@@ -366,7 +548,7 @@ the same 102 among those changesets at `6eb23c87`.
 - A flow opens full-screen in its own page; the Automations pillar's flow list
   is gone.
   [#37169](https://github.com/objectstack-ai/objectstack/pull/37169)
-- Home no longer offers 「Build with AI」 or 「Build an app」.
+- Home no longer offers **Build with AI** or **Build an app**.
   [#37249](https://github.com/objectstack-ai/objectstack/pull/37249)
 - `NavigationOverlay` drops its `comments` prop, which no caller fills.
   [#37275](https://github.com/objectstack-ai/objectstack/pull/37275)
@@ -401,6 +583,13 @@ the same 102 among those changesets at `6eb23c87`.
   [#39161](https://github.com/objectstack-ai/objectstack/pull/39161),
   [#39202](https://github.com/objectstack-ai/objectstack/pull/39202),
   [#39304](https://github.com/objectstack-ai/objectstack/pull/39304) — `next.4`
+- Five shared-view draft keys (`console.objectView.draft.saveToViewConfirmTitle`,
+  `saveToViewConfirm`, `saveToViewConfirmButton`, `savedForEveryone` and
+  `pendingDraft`) are removed from every `@object-ui/i18n` locale; an
+  override of one no longer applies. They shipped only in the
+  `19.0.0-next.N` prereleases, so a deployment coming from 18.x has none to
+  remove.
+  [#39561](https://github.com/objectstack-ai/objectstack/pull/39561) — `next.5`
 
 #### Forms, flows and printing
 
@@ -436,6 +625,94 @@ the same 102 among those changesets at `6eb23c87`.
   it the browser opens no print page and the door answers `504 TIMEOUT`
   after 30 seconds.
   [#39076](https://github.com/objectstack-ai/objectstack/pull/39076) — `next.4`
+
+#### Sub-flows, approvals and delegated agents
+
+The first two move an app whose flow starts a child flow from a `subflow` or
+`map` step; no switch restores the old behaviour.
+
+- A child flow that declares `requiredPermissions`, started from a parent's
+  `subflow` step or a `map` step, admits the acting user (the trigger's user,
+  or the decider after a human decision) against them, whatever the parent's
+  `runAs`; it used to start for any user. A user who lacks a capability fails
+  the step with `PERMISSION_DENIED`, the child never starts, a `fault` edge
+  routes the failure, and a door that answers the parent's failure
+  (`400 FLOW_FAILED`) names it in `details.innerRefusal`. Grant every
+  capability the child names, through a permission set's `systemPermissions`,
+  to each user who runs the parent, or declare the same `requiredPermissions`
+  on the parent so its start door refuses first. A child that declares none
+  is unchanged.
+  [#39839](https://github.com/objectstack-ai/objectstack/pull/39839) — `next.6`
+- At a `subflow` or `map` step, a run that names no user counts as a system
+  start only with the server-set mark `AutomationContext.startedBySystem` (a
+  schedule, a time-relative sweep, a door the system principal itself calls);
+  a record-change run never carries it, whatever wrote the record. Such a run
+  used to start a gated or elevated child. Now a child that declares
+  `requiredPermissions` fails the step `PERMISSION_DENIED`, and a child
+  declared `runAs: 'system'` is refused for a run that began for a guest, an
+  unmarked run that names no user, an AI service account's run, and a run
+  whose user's principal kind cannot be read (no grants resolver wired, or one
+  that throws or answers nothing). Put the elevated steps in the record-change
+  flow itself, declared `runAs: 'system'`, or start the work from a schedule;
+  for a gated child, declare `requiredPermissions` on the parent and none on
+  the child. Server code that starts a flow in process for the system
+  principal sets `startedBySystem: true`; code that builds an
+  `AutomationEngine` itself, as a test harness does, wires a resolver with
+  `setUserGrantsResolver`. An elevated hook or action body under a public form
+  submission is now judged as the guest by the organization wall: keep it
+  non-elevated, or do the elevated work in a record-change flow declared
+  `runAs: 'system'`. A run paused before the upgrade that names no user and
+  resumes at such a step is refused there: start it again from its trigger.
+  [#39870](https://github.com/objectstack-ai/objectstack/pull/39870) — `next.6`
+
+The rest move an app where an OAuth-delegated agent (an agent client a person
+consented to) starts, resumes or decides flows and approvals for that person.
+Its act used to be taken as the person's own; now it runs as that delegation
+(ADR-0090 D10), bounded by the agent's consented scope and by the person's own
+grants, or is refused. To admit a step that is now refused, grant it to the
+person and have the agent consent to the scope, or have the person act in
+person.
+
+- A flow the agent starts at a launch door
+  (`POST /api/v1/automation/:flow/trigger`, also reached by an `api` action
+  forwarding to it, and the flow action door behind REST `/actions` and MCP
+  `run_action`) runs as the delegation, through a pause and its resume and in
+  its `subflow` and `map` children. Under `runAs: 'user'` every data operation
+  is bounded; under `runAs: 'system'` its own operations stay elevated, while
+  its writes carry the delegation and the `runAs: 'user'` hooks they fire are
+  bounded. A delegated run paused before the upgrade resumes as before.
+  [#39952](https://github.com/objectstack-ai/objectstack/pull/39952) — `next.6`
+- An approval decision the agent makes moves the run to a segment bounded as
+  the delegation: the flow nodes after it, the hooks a `runAs: 'system'`
+  segment's writes fire, and a stranded decision's replay. `ResumeSignal`
+  (`@objectstack/spec/contracts`) and `@objectstack/plugin-approvals`'
+  `ApprovalResumeSurface` and `StrandedContinuationSignal` gain the optional
+  `onBehalfOf`, `performedBy` and `permissions`.
+  [#39994](https://github.com/objectstack-ai/objectstack/pull/39994) — `next.6`
+- The agent resumes only a paused run it started for the same person: any
+  other resume through MCP `resume_run` or
+  `POST /api/v1/automation/:name/runs/:runId/resume` answers
+  `403 PERMISSION_DENIED` and leaves the run paused for its person to
+  continue. A delegated run paused before the upgrade records no agent
+  client, so only its person can continue it.
+  [#39994](https://github.com/objectstack-ai/objectstack/pull/39994) — `next.6`
+- A recall or a resubmit the agent asks for runs the rest of the request's run
+  as the delegation; a send-back it asks for is refused
+  `403 PERMISSION_DENIED` before anything is recorded, and so is a decision,
+  recall, resubmit or send-back whose delegation names no person.
+  [#40034](https://github.com/objectstack-ai/objectstack/pull/40034) — `next.6`
+- A `subflow` child or `map` item ended by the agent's decision, recall or
+  resubmit, or by its record delete, wakes its parent bounded as the
+  delegation, at every level up the chain. `ApprovalService.cancelForDeletedRecord`
+  takes an optional execution context.
+  [#40052](https://github.com/objectstack-ai/objectstack/pull/40052) — `next.6`
+- The agent never moves another person's run: its decision (a vote that does
+  not end the request included) or recall on an approval inside a `subflow`
+  child or `map` item answers `403 PERMISSION_DENIED` and writes nothing when
+  any parent run above belongs to another person, or when the parent chain
+  cannot be read to its end (more than 32 parents, a loop, a parent that is
+  not parked). The person the run belongs to acts in person.
+  [#40223](https://github.com/objectstack-ai/objectstack/pull/40223) — `next.6`
 
 #### Knowledge
 
@@ -477,6 +754,16 @@ the same 102 among those changesets at `6eb23c87`.
   error in `AiChatRequest` / `AiCompleteRequest`. Delete it: the hosted doors
   never read it, so the request behaves the same.
   [#39359](https://github.com/objectstack-ai/objectstack/pull/39359) — `next.5`
+- A tool record whose `binding` is of type `flow` must declare
+  `effect: 'read' | 'write'`, and is refused at parse without it
+  (`defineStack`, `os validate`, `os build`, the metadata save door): add
+  `effect: 'write'` when the flow can change anything (every call is
+  confirmed), `effect: 'read'` when it only reads. `effect` on an `action`
+  binding, `requiresConfirmation: false`, and either key on a record with no
+  `binding` are refused at their own key. `binding` shipped in no 18.x
+  release, so only records written against a prerelease that carries it
+  move.
+  [#40582](https://github.com/objectstack-ai/objectstack/pull/40582) — `19.0.0`
 
 #### The CLI and `verify`
 
@@ -502,7 +789,7 @@ the same 102 among those changesets at `6eb23c87`.
   managed datasource on a plugin's driver id refuses the boot.
   [#36171](https://github.com/objectstack-ai/objectstack/pull/36171)
 
-### 自动迁移 — listed for you by `os migrate meta` [#migrated-for-you]
+### Migrated for you — listed by `os migrate meta` [#migrated-for-you]
 
 Each carries a registered ADR-0087 entry. Of the 61 registered changesets,
 31 put their entries on the protocol-19 step: `protocol-18-range-refused`
@@ -510,8 +797,8 @@ Each carries a registered ADR-0087 entry. Of the 61 registered changesets,
 every registered changeset that landed after the first count, from
 `data-table-staged-edit-retired`
 ([#37437](https://github.com/objectstack-ai/objectstack/pull/37437)) on. The
-registered changesets after that count, the lines marked "`next.4`" and
-"`next.5`" below among them, put theirs on the same step, and
+registered changesets after that count, the lines marked "`next.4`",
+"`next.5`", "`next.6`" and "`next.7`" below among them, put theirs on the same step, and
 `os migrate meta` lists every entry the installed release carries. The entries
 of the other 30 landed after 18.6.0 on the protocol-18 step, which
 `os migrate meta --from 18` does not replay and `--from 17` does.
@@ -570,7 +857,7 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   [#37783](https://github.com/objectstack-ai/objectstack/pull/37783)
 - A book audience names one gate, and a gated book claims its pages by name.
   [#37870](https://github.com/objectstack-ai/objectstack/pull/37870)
-- The `ask_ai` action type is retired; the shell's 「问 AI」 entry is the one
+- The `ask_ai` action type is retired; the shell's **Ask AI** entry is the one
   way into the assistant.
   [#37924](https://github.com/objectstack-ai/objectstack/pull/37924) — on
   `main`
@@ -618,6 +905,15 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   words. Leave the key out; an empty list never matched a search or
   translated anything.
   [#39356](https://github.com/objectstack-ai/objectstack/pull/39356) — `next.5`
+- A tool record (`stack.tools`, `*.tool.ts`, `defineTool`, a saved `tool`
+  item) without `binding` is refused at parse: name the action or flow it
+  runs (`binding: { type: 'action', objectName: 'OBJECT', name: 'ACTION' }`
+  or `{ type: 'flow', name: 'FLOW' }`), or delete the record, which never
+  ran. A record named like a platform or MCP tool, and `_provenance` on a
+  tool record in a stack, are refused too. Studio's create form cannot
+  complete a tool in this release; save one through `/meta` or MCP, or ship
+  it in a package.
+  [#40498](https://github.com/objectstack-ai/objectstack/pull/40498) — `next.7`
 
 #### Composition and packages
 
@@ -683,6 +979,16 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   `PUT /api/v1/meta/object_extension/OBJECT?package=BASE.custom`, then
   publish; the upgrade notice is `pair-validation-rule-suffix`.
   [#39729](https://github.com/objectstack-ai/objectstack/pull/39729) — `next.5`
+- `PATCH /api/v1/packages/:id` refuses `name`, `description` or `version`
+  (flat, or under the `manifest` wrapper) sent with a value that is not a
+  string, `null` included: it answers `400 VALIDATION_ERROR`, naming each such
+  key and the type it got, and saves nothing. It used to answer `200`, save
+  the keys beside it and drop that one without a word. Send the three as
+  strings or leave them out (`"version": 2` → `"version": "2.0.0"`); an empty
+  `description` still clears it, and Studio's package dialog and the SDK's
+  `packages.update` already send strings. The upgrade notice is
+  `package-patch-string-body-key-type-refused`.
+  [#40184](https://github.com/objectstack-ai/objectstack/pull/40184) — `next.6`
 
 #### Checks at the build and publish doors
 
@@ -767,8 +1073,9 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   rule evaluates as before until its next publish.
   [#39688](https://github.com/objectstack-ai/objectstack/pull/39688) — `next.5`
 - The same label comparison in a field's `requiredWhen`, `readonlyWhen` or
-  `visibleWhen`, or in an option's `visibleWhen`, is refused at the same
-  doors as `field-rule-option-label`; write the option's value.
+  `visibleWhen`, or in an option's `visibleWhen`, is refused as
+  `field-rule-option-label`, at the doors the bullet above names; write the
+  option's value.
   [#39788](https://github.com/objectstack-ai/objectstack/pull/39788) — `next.5`
 - A flow condition that orders a `date` or `datetime` field against a number
   is refused in every spelling (`due_date > 5`, `record.due_date < 7`,
@@ -779,6 +1086,82 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   the date with a date (`record.due_date < daysFromNow(7)`). A stored flow
   keeps its run-time behaviour until it is next published.
   [#39585](https://github.com/objectstack-ai/objectstack/pull/39585) — `next.5`
+- A display rule that compares a `select`, `radio`, `multiselect` or
+  `checkboxes` field with an option's label, where records hold its value, is
+  refused as `display-rule-option-label`: an object's or a field's
+  `uiReadonlyWhen`, a field's `settledWhen`, a `fieldGroups[].visibleWhen`,
+  and a `master_detail` field's `inlineColumns[]` `readonlyWhen` /
+  `requiredWhen` (`parent.FIELD` against the header's options). A field
+  rule's `parent.FIELD`, on an object with exactly one `master_detail` field,
+  is refused as `field-rule-option-label`. Such a rule never applied (or,
+  written with `!=`, held on every record) and published with no finding; now
+  `os validate`, `os build` and `os lint` report it as an error, and the
+  publish door answers an `object` or `object_extension` publish
+  `422 INVALID_METADATA`. Write the option's value
+  (`record.status == 'Confirmed'` → `record.status == 'confirmed'`). A stored
+  object still loads and its rule evaluates as before; its next publish is
+  refused until the rule is fixed. The upgrade notice is
+  `display-rule-option-label-refused`.
+  [#40286](https://github.com/objectstack-ai/objectstack/pull/40286) — `next.6`
+- A flow value envelope on a record-triggered flow (an `assignment` value, a
+  `create_record` / `update_record` `fields.*` value) that pairs a macro over
+  a date read (`[record.due_date].exists(d, d > '2026-01-01')`) with a
+  date-text fault (a date field handed to a call that does not take its text,
+  or arithmetic on that text) is refused: `os validate` and `os build` report
+  `date-text-call-value-run-may-fail` or
+  `date-text-arithmetic-value-run-may-fail`, and the publish door answers
+  `422 INVALID_METADATA`. Such a value used to validate clean and fail the run
+  at that step on every row where the macro answered true. Parse the date
+  field first (`isoDate(record.picked_up_at)` →
+  `isoDate(date(record.picked_up_at))`; for a span in whole days,
+  `daysBetween(record.borrow_date, record.due_date)`). A stored flow carrying
+  one still loads, logging the verdict as a warning, and keeps failing at that
+  step until it is rewritten and published. The upgrade notice is
+  `flow-value-envelope-macro-date-read-date-text-fault-refused`.
+  [#40233](https://github.com/objectstack-ai/objectstack/pull/40233) — `next.6`
+- `os validate`, `os lint` and `os build` refuse a tool record whose
+  `binding` names an action or flow its own package does not declare
+  (`ai-tool-binding-target-unknown`), one another package declares
+  (`ai-tool-binding-target-out-of-reach`), an action the server cannot run
+  headlessly (`ai-tool-binding-not-headless`), or an action input with no
+  source in the record (`ai-tool-binding-input-unsourced`). A tool record
+  saved in an environment is not judged at publish in this release.
+  [#40547](https://github.com/objectstack-ai/objectstack/pull/40547) — `next.7`
+- The `url` of a `type: 'url'` navigation entry (an app's or area's
+  `navigation`, a package's `navigationContributions[].items`) takes only an
+  `http://` or `https://` URL, a `mailto:` address or an in-app path that
+  starts with a single `/`; any other value is refused at publish, and the
+  Console opens a stored one nowhere. Write an `https://` URL or a rooted
+  in-app path (`./thanks` → `/apps/APP/page/thanks`, `help` → `/help`).
+  [#40251](https://github.com/objectstack-ai/objectstack/pull/40251) — `next.7`
+
+#### Field locks and states on update
+
+- A field's `readonlyWhen` lock holds when its predicate is true on the
+  stored record before the write or on the record it stores; a bulk update
+  keeps the field for the batch when any matched row is locked. On update, a
+  non-empty state written onto an empty stored state is an entry: a
+  `state_machine` rule that declares `initialStates` refuses any other with
+  `invalid_initial_state`, as on insert. Nothing to rewrite in metadata:
+  write a locked field once its lock is false, or write one of the
+  `initialStates` first.
+  [#40505](https://github.com/objectstack-ai/objectstack/pull/40505) — `next.7`
+
+#### Record pages
+
+- A record page's body table totals a `currency` column only when the
+  parent object declares a `summary` field with
+  `summaryOperations.function: 'sum'` over that column of the child, as a
+  `number` column already did; it used to total every `currency` column, so
+  a unit price was summed. A body table whose parent rolls none of its
+  columns up draws no totals row. To keep a total, declare the `sum` roll-up
+  on the parent; a formula column cannot be rolled up, so store the amount as
+  a `currency` field carrying the same `expression`; a `record`-mode amount
+  whose rows carry their own currency code in a sibling field is not totalled
+  at all. The editable line-item grid's Subtotal, Tax and Total, and list
+  views' column summaries, are unchanged. The upgrade notice is
+  `body-table-currency-total-needs-sum-roll-up`.
+  [#39858](https://github.com/objectstack-ai/objectstack/pull/39858) — `next.6`
 
 #### Knowledge sources
 
@@ -850,10 +1233,10 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
 says "from `next.4`", it describes `19.0.0-next.4`, and the step says what
 `19.0.0-next.3` does instead. Then:
 
-1. **Move every pin together, to one exact `19.0.0-next.N`.** Every
+1. **Move every pin together, to 19.0.0.** Every
    `@objectstack/*` and `@object-ui/*` dependency, with `@objectstack/skills`
-   and `create-objectstack` where you use them. A caret range never moves you
-   onto a prerelease by itself; pin the exact version.
+   and `create-objectstack` where you use them. A `^18` range never moves you
+   to 19 by itself; pin the exact version.
 2. **Declare protocol 19.** In each manifest you author, `objectstack.config.ts`
    and every package manifest of a multi-package app, move
    `engines: { protocol: '^18' }` to `engines: { protocol: '^19' }`. Move it
@@ -890,8 +1273,8 @@ says "from `next.4`", it describes `19.0.0-next.4`, and the step says what
    os build
    ```
 
-   Fix each refusal with its line in [需手动处理](#action-required) or
-   [自动迁移](#migrated-for-you). The command flow is the loop in
+   Fix each refusal with its line in [Action required](#action-required) or
+   [Migrated for you](#migrated-for-you). The command flow is the loop in
    [Upgrading](/docs/upgrading#the-loop).
 
    A project that commits `access-matrix.json` meets one more gate here. The
@@ -929,13 +1312,17 @@ says "from `next.4`", it describes `19.0.0-next.4`, and the step says what
 7. **Read the sign-in and access entries before the first boot.** A
    development seed credential is refused and retired outside development
    mode, and the doors listed under
-   [需手动处理](#action-required) answer differently for a disabled package, an
-   environment you are not a member of, and a reject without a reason.
+   [Action required](#action-required) answer differently for a disabled package, an
+   environment you are not a member of, and a reject without a reason. From
+   `next.6`, a kernel that composes `SecurityPlugin` boots only with
+   `SharingServicePlugin` beside it, which the default `os serve` preset
+   already mounts
+   ([Composing a kernel](#composing-a-kernel-security-sharing-and-auth)).
 8. **Decide where Change Owner is offered.** 18.x offered it nowhere in the
    Console. On 19 a record whose object has a reassignable owner shows
    **Change Owner** in its page header, beside the owner on its edit form, and
    in a list's selection bar for the selected rows, as a button or under
-   「More」 beside Delete, by what else the bar holds. It is drawn for a user the
+   **More** beside Delete, by what else the bar holds. It is drawn for a user the
    server lets transfer the record (`allowTransfer` or `modifyAllRecords`), and
    it makes the rows of such an object selectable even where the view offers
    no other bulk action. An object turns it off with
@@ -963,20 +1350,33 @@ says "from `next.4`", it describes `19.0.0-next.4`, and the step says what
    [#39136](https://github.com/objectstack-ai/objectstack/pull/39136)
 
 <Callout type="warn">
-**Compiled from the changesets, then walked once.** These steps were compiled
+**Compiled from the changesets, then walked.** These steps were compiled
 from the changesets and walked on 2026-12-01 from 18.6.0 to `19.0.0-next.3`,
 over two apps: a blank app given data and Studio customizations, and the
 18.6.0 showcase. Both reached a working 19 with their data and
 customizations, but only after edits this page did not name then; steps 2, 4,
-8, 9 and 10 now carry them. The walk has not been repeated after `next.3`, so
-step 5, the switch `19.0.0-next.4` added, was not walked here.
+8, 9 and 10 now carry them. The same two apps were walked again, step 5
+included, on `19.0.0-next.5`
+([#39809](https://github.com/objectstack-ai/objectstack/issues/39809)) and
+`19.0.0-next.7`
+([#40602](https://github.com/objectstack-ai/objectstack/issues/40602)), and an
+app given data, a stored form row and Studio customizations was walked
+through steps 1, 2, 4, 5 and 10 on the published 19.0.0
+([#40631](https://github.com/objectstack-ai/objectstack/issues/40631)); each
+reached a working 19 by the steps as written. On those walks, a 19 boot on a
+database not yet switched exits before listening and names the command, but
+its output does not carry the code `FORM_TYPE_SWITCH_REQUIRED`, and it creates
+tables before it refuses
+([#39813](https://github.com/objectstack-ai/objectstack/issues/39813)).
 </Callout>
 
 ## How a breaking change lands on this line
 
-- **Prereleases until GA.** Changesets is in pre mode with the tag `next`
-  (`.changeset/pre.json`), so each cut versions as `19.0.0-next.N`. 19.0 GA
-  exits pre mode and publishes to `latest`.
+- **Prereleases until GA.** While Changesets was in pre mode with the tag
+  `next` (`.changeset/pre.json`), each cut versioned as `19.0.0-next.N`.
+  19.0.0 is the GA cut: it leaves pre mode and publishes the line to
+  `latest`, and `check-changeset-no-major.mjs` again fails a pull request
+  that declares a `major` bump.
 - **One change, one changeset, one migration.** Each breaking change says so
   in its own changeset, with what breaks and how to move, under the level rule
   the v18 line used: a metadata-protocol change takes `minor`, every other
@@ -984,6 +1384,89 @@ step 5, the switch `19.0.0-next.4` added, was not walked here.
   ADR-0087 disposition.
 - **Protocol 19.** `PROTOCOL_VERSION` is `19.0.0`, so the handshake admits
   `engines.protocol: '^19'` and refuses `'^18'`.
+
+### The prerelease train [#the-prerelease-train]
+
+The v19 line opened on `main` with two changes.
+[#37230](https://github.com/objectstack-ai/objectstack/pull/37230) (merged
+2026-11-25) put Changesets in pre mode with the tag `next` and carries the
+line's two `major` changesets; every package versions in lockstep, so the
+whole train moved to 19.
+[#37314](https://github.com/objectstack-ai/objectstack/pull/37314) (merged
+2026-11-26) moved `PROTOCOL_VERSION` to `19.0.0`. Every other breaking change
+on this page landed on `main` after 18.6.0, each with its own changeset.
+
+The train published as `19.0.0-next.N` on npm's `next` dist-tag from
+`19.0.0-next.0` (2026-11-26) on. `19.0.0-next.1` was versioned on `main` and
+never reached npm, so its changes first shipped in `19.0.0-next.2`. The 19.0.0
+cut left pre mode, so the packages stopped publishing as `19.0.0-next.N`.
+
+Every listed change ships in 19.0.0. The marker on its line says where it
+first shipped:
+
+- **No marker:** an earlier `19.0.0-next.N` prerelease.
+- **"on `main`":** landed after `19.0.0-next.2` and first shipped in
+  `19.0.0-next.3`.
+- **"`next.2`" … "`next.7`":** first shipped in that prerelease.
+- **"`19.0.0`":** first ships in 19.0.0 itself (two lines).
+
+A line marked "`next.2`" or "`next.3`", and the line of
+[#39788](https://github.com/objectstack-ai/objectstack/pull/39788) marked
+"`next.5`", got its `CHANGELOG.md` entry one prerelease late
+([Listed one prerelease late](#listed-one-prerelease-late)). At 19.0.0, most
+packages' `CHANGELOG.md` holds the `19.0.0-next.N` entries under the one
+`19.0.0` heading, so look there for an entry this section places under a
+prerelease heading.
+
+### How this list was built [#how-this-list-was-built]
+
+**The base count.** At `6eb23c87` (2026-11-29), `main` held 1,404
+changesets: 1,185 that the `19.0.0-next.0`, `next.1` and `next.2` version
+passes consumed (`.changeset/pre/`), and 219 still pending. Each body was
+classified by `classifyReleaseBullet` in `scripts/release-github-releases.mjs`,
+the function that groups a GitHub Release body: **159 are breaking**, from 155
+pull requests — 98 to act on and 61 with a registered ADR-0087 entry. 30 of
+the 159 (13 to act on, 17 registered) were pending; four of those landed
+before the `19.0.0-next.2` version commit and are marked "`next.2`", the rest
+"on `main`". Of the other 1,245, 403 add capabilities, 12 declare a semantic
+change and 830 are other fixes; they are not listed. The page's first count,
+at `a46efa8c` (2026-11-26) over the 950 changesets that were the input of the
+`19.0.0-next.0` pass, found 102 breaking, and the same function finds the same
+102 among those changesets at `6eb23c87`.
+
+**Later passes.** For each, the pull requests titled with `!` between two
+release commits are listed under the section the same function puts their
+changesets in, with that pass's marker:
+
+- **`19.0.0-next.3`** (2026-12-01) consumed all 219 pending changesets and 76
+  that landed after `6eb23c87`. 19 of those 76 are breaking (6 to act on, 13
+  registered); this list does not carry them yet, so read them in each
+  package's `CHANGELOG.md` under `19.0.0-next.3`.
+- **`next.4`** (`git log ea6e312a..779ff419`): its `!` pull requests; the
+  pass's other changesets are in `CHANGELOG.md` under `19.0.0-next.4`.
+- **`next.5`** (`git log 779ff419..bd27ebe5`): ten `!` pull requests, three to
+  act on and seven registered.
+- **`next.6`** (`git log bd27ebe5..2e3666d3`): fifteen `!` pull requests,
+  thirteen to act on — one of them,
+  [#39994](https://github.com/objectstack-ai/objectstack/pull/39994), with two
+  changesets and two lines — and two registered. Eight more breaking
+  changesets, one each from eight pull requests not titled with `!`, are
+  listed the same way: six to act on, two registered.
+- **`next.7`** (`git log 2e3666d3..6e966bbb`): thirteen `!` pull requests,
+  nine to act on and four registered. Seven more breaking changesets, from
+  pull requests not titled with `!`, are not listed: read them in each
+  package's `CHANGELOG.md`.
+- **`19.0.0`** (`git log 6e966bbb..da049327`): two `!` pull requests, both to
+  act on, the only breaking changesets of that pass.
+
+One line marked "`next.4`" under the Console heading, Setup's regrouped
+navigation, is listed although its changesets do not call it breaking,
+because it renames the Setup paths that docs and manuals name.
+
+**Cross-check.** Of the 205 pull requests titled with `!` between the 18.6.0
+and 19.0.0 release commits (`git log 958ee035..da049327`), 187 are in this
+list; the other 18 landed after `6eb23c87` and are among the 19 breaking
+changesets of the `19.0.0-next.3` pass that this list does not carry yet.
 
 ### Listed one prerelease late [#listed-one-prerelease-late]
 
@@ -1007,7 +1490,7 @@ changeset stays pending; the next pass writes its `CHANGELOG.md` entry, led by
   [#38810](https://github.com/objectstack-ai/objectstack/pull/38810)
   (`closedStates`), listed under `19.0.0-next.4`. One is breaking, the
   approval hold refused `409 RECORD_LOCKED`, marked "`next.3`" under
-  需手动处理.
+  Action required.
 - **`19.0.0-next.4`** (`779ff419`): 1 changeset, from
   [#39342](https://github.com/objectstack-ai/objectstack/pull/39342): a record
   discussion's reaction read counts the row budget over the whole thread, as
@@ -1018,7 +1501,14 @@ changeset stays pending; the next pass writes its `CHANGELOG.md` entry, led by
   [#39785](https://github.com/objectstack-ai/objectstack/pull/39785) and
   [#39788](https://github.com/objectstack-ai/objectstack/pull/39788); the next
   version pass lists them. One is breaking, a field rule compared with an
-  option label, marked "`next.5`" under 自动迁移.
+  option label, marked "`next.5`" under Migrated for you.
+- **`19.0.0-next.6`** (`2e3666d3`): 7 changesets, from
+  [#40348](https://github.com/objectstack-ai/objectstack/pull/40348),
+  [#40366](https://github.com/objectstack-ai/objectstack/pull/40366) (two),
+  [#40176](https://github.com/objectstack-ai/objectstack/pull/40176),
+  [#40272](https://github.com/objectstack-ai/objectstack/pull/40272) (two) and
+  [#40335](https://github.com/objectstack-ai/objectstack/pull/40335); the next
+  version pass lists them. None is breaking.
 
 ## Per-release notes
 

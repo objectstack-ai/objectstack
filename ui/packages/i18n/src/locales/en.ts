@@ -571,6 +571,21 @@ const en = {
         linkRemove: 'Remove',
         clearFormatting: 'Clear formatting',
         sourceNotice: 'This text has formatting the editor cannot show, so it opens as HTML. Nothing is removed when you save.',
+        // The `markdown` field's visual / source editor (objectstack#40474).
+        mode: 'Editing mode',
+        modeVisual: 'Visual',
+        modeSource: 'Source',
+        markdownSourceNotice: 'This content has formatting the visual editor cannot keep, so it opened in source mode.',
+        imageDropped: 'Images are not supported here yet, so the pasted image was left out.',
+        forceVisualTitle: 'Open in the visual editor?',
+        forceVisualBody: 'The visual editor cannot keep some of this formatting. Your first edit there rewrites it, and what it cannot keep is removed.',
+        forceVisualCancel: 'Keep source',
+        forceVisualConfirm: 'Open visually',
+        sectionHeading: 'Section heading',
+        subsectionHeading: 'Subsection heading',
+        codeBlock: 'Code block',
+        table: 'Insert table',
+        horizontalRule: 'Divider',
       },
     },
     // objectui#3231 — the "this option list cannot be filled" copy shared by
@@ -2256,6 +2271,7 @@ const en = {
     showEmptyFields_other: 'Show {{count}} empty fields',
     hideEmptyFields: 'Hide empty fields',
     noValue: 'No value',
+    longTextTabAdd: 'Add {{field}}',
     unresolvedReference: 'Unresolved reference: {{value}} was not resolved to a user',
     unresolvedLookupReference: 'Unresolved reference: {{value}} was not resolved to a record on this screen',
     restrictedLookupReference: 'Restricted record',
@@ -3505,6 +3521,12 @@ const en = {
       positionsHint: 'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.',
       managerHint: 'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, or cannot be linked, is reported on its row, and the user is still created.',
       passwordsDownload: 'Download CSV',
+      deliveryTitle: 'How each created user signs in',
+      delivery: {
+        email: 'Email invitation',
+        sms: 'SMS invitation',
+        temporary: 'One-time password',
+      },
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -4063,6 +4085,7 @@ const en = {
       // ForgotPasswordForm's own hole (packages/auth/src/ForgotPasswordForm.tsx:367).
       phoneLabel: 'Phone number',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: "Enter your phone number and we'll text you a verification code.",
       otpCodeLabel: 'Verification code',
       otpCodePlaceholder: '6-digit code',
       sendOtpButton: 'Get code',
@@ -6082,6 +6105,7 @@ const en = {
       create_seed: 'Generate sample data',
       delete_field: 'Delete a field',
       delete_package: 'Delete a package',
+      describe_flow: 'Read flow definition',
       describe_metadata: 'Look at the metadata',
       describe_object: 'Look at the object structure',
       get_active_package: 'Check the active package',
@@ -6091,6 +6115,7 @@ const en = {
       get_record_history: 'Read the record history',
       list_flow_runs: 'Check automation runs',
       list_metadata: 'List the existing metadata',
+      list_my_approvals: 'Check my approvals',
       list_objects: 'List the existing objects',
       list_packages: 'List the existing packages',
       load_tools: 'Load more tools',
@@ -7055,6 +7080,25 @@ const en = {
     notFound: '"{{name}}" is not in this list.',
     retry: 'Try again',
     refresh: 'Refresh',
+    // objectstack#39833 — PositionHoldersSection on a position's Setup page:
+    // who holds the position, and adding or removing them.
+    holders: {
+      title: 'Position holders',
+      add: 'Add holder',
+      remove: 'Remove',
+      empty: 'Nobody holds this position yet.',
+      pickTitle: 'Select organization members to assign this position to (people who already hold it are not listed)',
+      nameColumn: 'Name',
+      emailColumn: 'Email',
+      noMembers: 'This organization has no members to assign yet.',
+      allMembersHold: 'Every member of this organization already holds this position.',
+      membersFailed: 'Could not read the members of this organization.',
+      removeTitle: 'Remove {{name}} from this position?',
+      removeBody: '{{name}} will no longer hold this position or the permission sets it distributes. You can add them again later.',
+      addFailed: 'Failed to assign. Please try again.',
+      removeFailed: 'Failed to remove. Please try again.',
+      loadFailed: 'Could not read the holders of this position.',
+    },
   },
   element: {
     // objectui#10951 — `element:number` authored with an aggregate and no

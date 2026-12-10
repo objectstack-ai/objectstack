@@ -20,9 +20,9 @@ const rule: StateMachineValidation = {
   type: 'state_machine',
   name: 'case_lifecycle',
   label: 'Case Lifecycle',
-  field: 'status',                 // the field that holds the state
+  field: 'status',
   message: 'Invalid status transition.',
-  initialStates: ['new'],          // states a record may be CREATED in
+  initialStates: ['new'],
   transitions: {
     new:       ['open'],
     open:      ['escalated', 'resolved'],
@@ -201,15 +201,17 @@ kind, bare keys included); without it, one value. Any other non-blank value is
 
 A page over a record under approval must not offer an edit the server then
 refuses with `409 RECORD_LOCKED`. The request row tells only a participant,
-or any reader once the object declares `enable.approvalsVisibleToReaders`;
-everyone else is served no row. Ask the lock itself —
+or any reader once the object declares `enable.approvalsVisibleToReaders`.
+Ask the lock itself —
 `GET /api/v1/approvals/records/:object/:recordId/lock`, in the SDK
 `client.approvals.getRecordLock(object, recordId)` — answered to anyone who
-can read the record as `{ success: true, data: { locked } }`: `locked` and
-nothing else (request, approvers and history stay behind that switch), the
-same judgement the lock hook applies to an edit. The record is read as the
-caller: one they cannot read answers `404 RECORD_NOT_FOUND`, the same body
-an id that does not exist gets.
+can read the record as `{ success: true, data: { locked, lockSource? } }`:
+`locked`, on a locked row `lockSource` (`'record'`: its own approval holds
+it; `'master'`: its master's, so hide Delete) and nothing else (request,
+approvers and history stay behind that switch), the same judgement the lock
+hook applies to an edit. The record is read as the caller: one they cannot
+read answers `404 RECORD_NOT_FOUND`, the same body an id that does not
+exist gets.
 
 ### Approver Types
 

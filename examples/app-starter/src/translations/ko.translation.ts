@@ -146,6 +146,7 @@ export const ko: TranslationData = {
     },
   },
   permissions: {
+    biz_member: { label: '스타터 구성원', description: '회사, 연락처, 도움말 문서를 조회하고 만들고 편집합니다.' },
     biz_staff: { label: '스타터 직원', description: '회사, 연락처, 도움말 문서를 조회하고 내보냅니다.' },
   },
 };

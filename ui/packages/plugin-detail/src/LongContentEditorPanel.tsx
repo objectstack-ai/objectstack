@@ -15,9 +15,12 @@
  * width rule of the other faces is not touched. The panel has:
  *
  * - a header: the field's label, the type's mode toggle and an "Expand" button
- *   that opens the same editing in the fullscreen dialog. `markdown` and `html`
- *   toggle "Write | Preview"; `richtext` is written in its formatted editor
- *   and toggles "Source" for its raw HTML (objectstack#40012);
+ *   that opens the same editing in the fullscreen dialog. `html` toggles
+ *   "Write | Preview"; `richtext` is written in its formatted editor and
+ *   toggles "Source" for its raw HTML (objectstack#40012); `markdown` is
+ *   written in the form's own visual / source editor (objectstack#40474),
+ *   which carries its own "Visual | Source" switch, so the header adds none
+ *   (objectstack#40590);
  * - Write: the type's editor ({@link LONG_CONTENT_FACES});
  * - Preview: the type's READ renderer (`getCellRenderer`, which serves the
  *   rich-text types from `RICH_TEXT_CELL_RENDERERS`), so what the person
@@ -95,8 +98,12 @@ function SourceWriteFace({ field, value, onChange, autoFocus, fill, aria }: Long
 }
 
 /**
- * The formatted editor: the fields package's `RichTextField`, which edits
- * `richtext` with a toolbar and loads its editor lazily (objectstack#40012).
+ * The formatted editor: the fields package's `RichTextField`, the record
+ * form's own widget, which picks the editor by the field's type and loads it
+ * lazily: `richtext` with a toolbar (objectstack#40012), `markdown` in the
+ * visual / source editor with its pre-check and source fallback
+ * (objectstack#40474). Mounting that widget, never a copy of it, is what keeps
+ * the page and the form on one editor.
  */
 function FormattedWriteFace({ field, value, onChange, autoFocus, fill, aria }: LongContentWriteFaceProps) {
   return (
@@ -122,14 +129,16 @@ export interface LongContentFace {
 }
 
 export const LONG_CONTENT_FACES: Readonly<Record<string, LongContentFace>> = {
-  markdown: { Write: SourceWriteFace, preview: true },
+  // The form's visual / source editor: visual mode is its own preview, and its
+  // "Visual | Source" switch is the editor's, inside the face (objectstack#40590).
+  markdown: { Write: FormattedWriteFace, preview: false },
   html: { Write: SourceWriteFace, preview: true },
   // The formatted editor is its own preview; the raw HTML is one toggle away.
   richtext: { Write: FormattedWriteFace, preview: false, Source: SourceWriteFace },
 };
 
 function faceFor(type: string): LongContentFace {
-  return LONG_CONTENT_FACES[type] ?? LONG_CONTENT_FACES.markdown;
+  return LONG_CONTENT_FACES[type] ?? LONG_CONTENT_FACES.html;
 }
 
 /** The value as the source editor holds it: a string. */

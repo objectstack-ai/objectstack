@@ -1037,6 +1037,49 @@ describe('persona grants — what the card has each persona read and write, agai
   });
 });
 
+describe('persona grants — a read the set grants on a private object, read against the seeded rows the persona owns', () => {
+  const { card: loaded, refusals } = loadScenarioFile(resolve(SCENARIOS_DIR, 'order_to_cash.json'), { areas: readCapabilityAreas(AREAS_DIR), library: 'open' });
+  if (!loaded) throw new Error(refusals.map(formatRefusal).join('\n'));
+  // order_to_cash: the sales rep (employee e03) answers questions over invoices and sales orders.
+  // A sales order names its owner (`owner` → employee), so the seed binds e03's orders to the rep;
+  // an invoice names no person, so every seeded invoice stays the admin's.
+  const O2C = loaded.card;
+  const facts = (objects: Record<string, Bag>, set: Bag = { objects: { invoice: { allowRead: true }, sales_order: { allowRead: true } } }) =>
+    readArtifactFacts({ objects: Object.entries(objects).map(([name, o]) => ({ name, fields: {}, ...o })), permissions: [{ name: 'sales_rep', label: 'Sales rep', ...set }] });
+  const read = (f: ReturnType<typeof readArtifactFacts>, object: string) => gradePersonaGrants(f, O2C).find((c) => c.check === `persona-grant:sales_rep:${object}:read`)!;
+
+  it('allowRead alone on a private invoice the seed binds to nobody but the admin: not measured, never a pass', () => {
+    const c = read(facts({ invoice: { sharingModel: 'private' }, sales_order: { sharingModel: 'private' } }), 'invoice');
+    expect(c.pass).toBe(false);
+    expect(c.notMeasured).toEqual(expect.stringContaining('invoice'));
+    // An object that declares no org-wide default is private too (`effectiveSharingModel`).
+    expect(read(facts({ invoice: {}, sales_order: {} }), 'invoice').notMeasured).toBeDefined();
+  });
+
+  it('a private sales order the seed binds to the rep by its owner: the grant reaches the rep\'s own rows and passes', () => {
+    const c = read(facts({ invoice: { sharingModel: 'private' }, sales_order: { sharingModel: 'private' } }), 'sales_order');
+    expect([c.pass, c.notMeasured]).toEqual([true, undefined]);
+  });
+
+  it('control: an open org-wide default, View All, Modify All, an org read depth or an owner-less object lets the grant reach every row', () => {
+    const open = (o: Bag, set?: Bag) => {
+      const c = read(facts({ invoice: o, sales_order: {} }, set), 'invoice');
+      return [c.pass, c.notMeasured];
+    };
+    expect(open({ sharingModel: 'public_read' })).toEqual([true, undefined]);
+    expect(open({ sharingModel: 'public_read_write' })).toEqual([true, undefined]);
+    expect(open({ ownership: 'none' })).toEqual([true, undefined]);
+    for (const lift of [{ viewAllRecords: true }, { modifyAllRecords: true }, { readScope: 'org' }]) {
+      expect(open({}, { objects: { invoice: { allowRead: true, ...lift }, sales_order: { allowRead: true } } }), JSON.stringify(lift)).toEqual([true, undefined]);
+    }
+  });
+
+  it('control: a set that grants no read still fails, whatever the rows', () => {
+    const c = read(facts({ invoice: {}, sales_order: {} }, { objects: { sales_order: { allowRead: true } } }), 'invoice');
+    expect([c.pass, c.notMeasured]).toEqual([false, undefined]);
+  });
+});
+
 describe("persona grants — a delete the set grants, read against the platform's owner-only delete floor", () => {
   // leave_balances: the hr_officer deletes withdrawn requests LR-0100
   // (`delete_withdrawn_request`, applied) and LR-0003 (waiting on

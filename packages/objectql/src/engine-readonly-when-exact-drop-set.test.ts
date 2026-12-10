@@ -155,12 +155,13 @@ describe('a chain of readonlyWhen locks settles on the drop set the stored row a
         tag: { type: 'text' },
       },
     } as any);
-    // A cycle with NO exact set.
+    // A cycle with NO exact set. `b` also reads its own incoming value, so
+    // neither lock is TRUE on the stored row.
     engine.registry.registerObject({
       name: 'cycle_none',
       fields: {
         a: { type: 'text', readonlyWhen: "record.b == 'x'" },
-        b: { type: 'text', readonlyWhen: "record.a == 'old_a'" },
+        b: { type: 'text', readonlyWhen: "record.a == 'old_a' && record.b == 'x'" },
         tag: { type: 'text' },
       },
     } as any);
@@ -174,12 +175,13 @@ describe('a chain of readonlyWhen locks settles on the drop set the stored row a
       },
     } as any);
     // A cycle with TWO exact sets, {} and {a, b}: the fixpoint's first pass
-    // locks nothing, so {} is the answer.
+    // locks nothing, so {} is the answer. Each lock also reads its own
+    // incoming value, so neither is TRUE on the stored row.
     engine.registry.registerObject({
       name: 'cycle_empty',
       fields: {
-        a: { type: 'text', readonlyWhen: "record.b == 'old'" },
-        b: { type: 'text', readonlyWhen: "record.a == 'old'" },
+        a: { type: 'text', readonlyWhen: "record.b == 'old' && record.a == 'new_a'" },
+        b: { type: 'text', readonlyWhen: "record.a == 'old' && record.b == 'new_b'" },
       },
     } as any);
     // The cascade through #19853's settlement: the FK's own lock reads a value

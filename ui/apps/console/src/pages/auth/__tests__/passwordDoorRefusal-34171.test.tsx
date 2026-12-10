@@ -263,6 +263,8 @@ describe('Reset and set-password pages — a server length refusal names no numb
     const description = await toastDescription();
     expect(description).toBe(zh.login.errors.passwordTooShort);
     expect(String(description)).not.toMatch(/\d/);
+    // The cached minimum is stale now: the field states no number.
+    expect(screen.queryByText(zh.passwordRule.atLeast.replace('{{min}}', '12'))).toBeNull();
   });
 
   it('set-password: a served minimum of 12 and a server PASSWORD_TOO_SHORT refusal read the no-number sentence', async () => {
@@ -277,6 +279,8 @@ describe('Reset and set-password pages — a server length refusal names no numb
     const description = await toastDescription();
     expect(description).toBe(zh.login.errors.passwordTooShort);
     expect(String(description)).not.toMatch(/\d/);
+    // The cached minimum is stale now: the field states no number.
+    expect(screen.queryByText(zh.passwordRule.atLeast.replace('{{min}}', '12'))).toBeNull();
   });
 
   async function typeSetPair(password: string) {

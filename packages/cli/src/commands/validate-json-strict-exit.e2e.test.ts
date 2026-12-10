@@ -276,12 +276,21 @@ export default defineStack({
   }],
 ${finding === 'info'
     ? `  permissions: [{ name: 'strictexit_reader', label: 'Reader', objects: { strictexit_ticket: { allowRead: true } } }],`
-    : `  tools: [{
+    : `  flows: [{
+    name: 'strictexit_flow',
+    label: 'Lookup flow',
+    type: 'autolaunched',
+    nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
+    edges: [{ id: 'e1', source: 'start', target: 'end', type: 'default' }],
+  }],
+  tools: [{
     name: 'strictexit_lookup',
     label: 'Lookup',
     description: 'Look up a ticket',
     parameters: { type: 'object', properties: {} },
     outputSchema: { type: 'object' },
+    binding: { type: 'flow', name: 'strictexit_flow' },
+    effect: 'read',
   }],`}
 }, { strict: false });
 `;

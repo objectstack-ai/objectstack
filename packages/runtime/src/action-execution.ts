@@ -6383,6 +6383,29 @@ export interface ActionHandlerOwnerRefusal {
     message: string;
 }
 
+/**
+ * One declaration that could own a handler entry: the declaration, the object
+ * key it is declared under, and the package whose item it is
+ * ({@link actionDeclaringPackage}; `undefined` for no known package).
+ */
+interface HandlerOwnerCandidate { action: any; objectName: string; declaringPackage?: string }
+
+/** One snapshot of the engine's handler listing: the `OBJECT:KEY` entries, with the owner label of each. */
+interface HandlerListing { entries: Set<string>; ownerOf: Map<string, string | undefined> }
+
+/** Read {@link HandlerListing} from `listRegisteredActions(options)`. */
+function readHandlerListing(ql: any, options?: { packageId: string }): HandlerListing {
+    const entries = new Set<string>();
+    const ownerOf = new Map<string, string | undefined>();
+    const listing = (options === undefined ? ql.listRegisteredActions() : ql.listRegisteredActions(options)) as
+        Array<{ objectName: string; actionName: string; package?: string }> | undefined;
+    for (const row of listing ?? []) {
+        entries.add(`${row.objectName}:${row.actionName}`);
+        ownerOf.set(`${row.objectName}:${row.actionName}`, row.package);
+    }
+    return { entries, ownerOf };
+}
+
 /** The one protocol verb {@link collectHandlerOwnerCandidates} reads: the merged listing `GET /api/v1/meta/TYPE` serves. */
 type HandlerOwnerListingRead = Partial<Pick<MetadataProtocol, 'getMetaItems'>>;
 
@@ -6411,7 +6434,7 @@ async function collectHandlerOwnerCandidates(
     deps: ActionExecutionDeps,
     requestContext: HttpProtocolContext,
     args: { ql: any; entryObjectKey: string; routedObjectName: string; routedObject?: any; envId?: string },
-): Promise<{ rows: Array<{ action: any; objectName: string }>; planeError?: unknown }> {
+): Promise<{ rows: HandlerOwnerCandidate[]; planeError?: unknown }> {
     const { ql, entryObjectKey, routedObjectName, routedObject, envId } = args;
     const protocol = await deps.resolveService(requestContext, 'protocol', envId) as HandlerOwnerListingRead | undefined;
     const meta = await deps.resolveService(requestContext, 'metadata', envId);
@@ -6455,16 +6478,18 @@ async function collectHandlerOwnerCandidates(
         ...await fromPlane(async () => (await mergedListing('action')) ?? (await meta?.loadMany?.('action'))),
     ];
 
-    const rows: Array<{ action: any; objectName: string }> = [];
+    const rows: HandlerOwnerCandidate[] = [];
     for (const obj of objects) {
         const objectName: unknown = obj?.name;
         if (typeof objectName !== 'string' || objectName === '') continue;
         for (const action of Array.isArray(obj?.actions) ? obj.actions : []) {
-            if (action && typeof action.name === 'string') rows.push({ action, objectName });
+            if (action && typeof action.name === 'string') rows.push({ action, objectName, declaringPackage: actionDeclaringPackage(action, obj) });
         }
     }
     for (const action of standalone) {
-        if (action && typeof action.name === 'string') rows.push({ action, objectName: standaloneActionOwnerKey(action) });
+        if (action && typeof action.name === 'string') {
+            rows.push({ action, objectName: standaloneActionOwnerKey(action), declaringPackage: actionDeclaringPackage(action, undefined) });
+        }
     }
     return planeError === undefined ? { rows } : { rows, planeError };
 }
@@ -6492,11 +6517,16 @@ const PLANE_AUTHORED_HANDLER_PACKAGE = 'metadata-service';
  *
  * ADR-0110 D2 makes a handler KEY an addressing fact, not an identity — so
  * ownership is read at the handler ENTRY the dispatch actually reaches
- * (`object:key`, one snapshot of `listRegisteredActions()`, walked in
- * {@link executeRegisteredAction}'s own rotation), never at every key a
- * declaration names. A declared `script` action owns the entry ITS OWN
- * dispatch would reach. Consequences, each pinned by
- * `domains/action-handler-owner-gates.test.ts`:
+ * (`object:key`, walked in {@link executeRegisteredAction}'s own rotation),
+ * never at every key a declaration names. A declared `script` action owns
+ * the entry ITS OWN dispatch would reach, holding the same handler: that
+ * dispatch is read in the listing it reads — this call's
+ * (`listRegisteredActions(options)` with this call's package), the
+ * unqualified one (a call naming no package, each key's entry resolved the
+ * way that call's dispatch resolves it), or the declaration's own package's
+ * — so ownership spans more than one listing snapshot. Consequences, pinned
+ * by `domains/action-handler-owner-gates.test.ts` and
+ * `action-package-addressing.test.ts`:
  *
  *  - a declaration is one identity — its owning object key and its name — so
  *    the same declaration reaching the population twice (object-embedded and
@@ -6551,9 +6581,17 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
          * package-keyed listing. Omitted: the unqualified slot, as before.
          */
         packageId?: string;
+        /**
+         * The owner key of the declaration the door resolved
+         * ({@link RouteActionDeclaration.ownerKey}): the invoked declaration
+         * IS the item at that key, so a door that knows it is judged as that
+         * item, never as one the routed object declares under the same name.
+         * Omitted: read from the declaration and the routed object, as before.
+         */
+        ownerKey?: string;
     },
 ): Promise<ActionHandlerOwnerRefusal | undefined> {
-    const { ql, action, objectName, candidates, ec, envId, obj, packageId } = args;
+    const { ql, action, objectName, candidates, ec, envId, obj, packageId, ownerKey } = args;
     if (!dispatchesThroughHandlerRegistry(action)) return undefined;
     if (!ql || typeof ql.listRegisteredActions !== 'function') return undefined;
 
@@ -6570,13 +6608,20 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     const entry = reachedHandlerEntry(registered, objectName, candidates);
     if (!entry) return undefined;
 
-    // The invoked declaration's identity: the routed object key when the routed
-    // object embeds that name (both doors resolve object-embedded first, so
-    // the invoked declaration IS that entry), else its own standalone owner
-    // key — an object-less item is routable at any object.
+    // The invoked declaration's identity: the owner key the door's resolution
+    // picked, when the door names one — an addressed call may resolve an item
+    // other than the one the routed object declares under that name, and is
+    // judged as the item it resolved. A door that names none: the routed
+    // object key when the routed object embeds that name (the bare route
+    // resolves object-embedded first, so the invoked declaration IS that
+    // entry), else its own standalone owner key — an object-less item is
+    // routable at any object.
     const embeddedInRouted = Array.isArray(obj?.actions)
         && obj.actions.some((a: any) => a === action || (a && a.name === action?.name));
-    const invokedIdentity = `${embeddedInRouted ? objectName : standaloneActionOwnerKey(action)}:${action?.name}`;
+    const invokedOwnerKey = typeof ownerKey === 'string'
+        ? (isObjectLessActionKey(ownerKey) ? GLOBAL_ACTION_OBJECT_KEY : ownerKey)
+        : (embeddedInRouted ? objectName : standaloneActionOwnerKey(action));
+    const invokedIdentity = `${invokedOwnerKey}:${action?.name}`;
 
     const { rows: population, planeError } = await collectHandlerOwnerCandidates(deps, requestContext, {
         ql, entryObjectKey: entry.slice(0, entry.indexOf(':')), routedObjectName: objectName, routedObject: obj, envId,
@@ -6618,13 +6663,51 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
         return typeof declared !== 'string' || declared === '' || declared === dispatchedPackage;
     };
 
-    const owners = new Map<string, { action: any; objectName: string }[]>();
+    // A declaration owns the dispatched handler only when ITS OWN dispatch
+    // reaches that handler — read in the listing that dispatch reads, never in
+    // this call's alone. Its own call reads the listing of its own package
+    // (a call naming that package) or the unqualified listing (a call naming
+    // none); this call's listing is its own too when it names no package, the
+    // declaration's package, or a coordinate a declaration of no known package
+    // may be attributed to. In a listing other than this call's, the entry it
+    // reaches must also hold the same handler (its owner label), so a
+    // same-keyed handler of another holder is not mistaken for this one. The
+    // engine's unqualified listing reports, per key, the handler a call naming
+    // no package runs (its own unqualified resolution), so that label is the
+    // handler such a call really runs.
+    const dispatchedLabel = packageOf.get(entry);
+    let unqualified: HandlerListing | undefined;
+    const packageListings = new Map<string, HandlerListing>();
+    const reachesSameHandler = (listing: HandlerListing, row: HandlerOwnerCandidate, keys: string[]): boolean => {
+        const reached = reachedHandlerEntry(listing.entries, row.objectName, keys);
+        return reached === entry && listing.ownerOf.get(reached) === dispatchedLabel;
+    };
+    const ownDispatchReaches = (row: HandlerOwnerCandidate): boolean => {
+        const keys = resolveActionHandlerKeys(row.action);
+        const declared = row.declaringPackage === undefined || row.declaringPackage === '' || row.declaringPackage === 'sys_metadata'
+            ? undefined
+            : row.declaringPackage;
+        if ((packageId === undefined || declared === undefined || declared === packageId)
+            && reachedHandlerEntry(registered, row.objectName, keys) === entry) return true;
+        if (packageId !== undefined) {
+            unqualified ??= readHandlerListing(ql);
+            if (reachesSameHandler(unqualified, row, keys)) return true;
+        }
+        if (declared === undefined || declared === packageId) return false;
+        let own = packageListings.get(declared);
+        if (own === undefined) {
+            own = readHandlerListing(ql, { packageId: declared });
+            packageListings.set(declared, own);
+        }
+        return reachesSameHandler(own, row, keys);
+    };
+    const owners = new Map<string, HandlerOwnerCandidate[]>();
     for (const row of population) {
         const identity = `${row.objectName}:${row.action.name}`;
         if (identity === invokedIdentity) continue;
         if (!ownsDispatched(row)) continue;
         if (!dispatchesThroughHandlerRegistry(row.action)) continue;
-        if (reachedHandlerEntry(registered, row.objectName, resolveActionHandlerKeys(row.action)) !== entry) continue;
+        if (!ownDispatchReaches(row)) continue;
         const copies = owners.get(identity) ?? [];
         copies.push(row);
         owners.set(identity, copies);

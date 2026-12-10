@@ -8,9 +8,9 @@
  * [#25222] Slice 7 of the `engine.ts` split. Each function here is the body of
  * the `AutomationEngine` method of the same name, moved there unedited; a body
  * edited since says so in its own docblock, which then drops "moved unedited"
- * (`describeDisabledFlow`, `subflowTargets`, `rejudgeSubflowCallers`). The
- * class keeps that method (its name, docblock and position are in the
- * published `.d.ts`) and calls the body with a {@link SubflowGuardsHost}
+ * (`describeDisabledFlow`, `subflowTargets`, `rejudgeSubflowCallers`). Those
+ * methods are `EnablementModule`'s now (#38905 item 7), which keeps each one's
+ * docblock and calls the body with a {@link SubflowGuardsHost}
  * literal holding exactly the members the body reads. An async method's stub is
  * no longer `async`: it returns the promise the moved function makes.
  */
@@ -18,6 +18,8 @@
 import type { FlowParsed } from '@objectstack/spec/automation';
 import { describeTurnedOffPackagedItem } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
+import type { EnablementModule } from './engine-enablement.js';
+import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import { subflowNoticeTrap, transitiveSubflowCallers } from './subflow-notice-guard.js';
 import { regionSuspendingCall, subflowCalls } from './subflow-region-guard.js';
@@ -27,39 +29,43 @@ import { subflowRetriedCallout } from './subflow-retry-guard.js';
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
  * member itself, so a renamed or respelled member is a compile error. A member
+ * the enablement module owns (#38905 item 7) is typed off `EnablementModule`:
+ * the activation projection, the gate, the decline records, the subflow scans
+ * and the caller-to-flow key function. A member
  * the extension registries own (#38905 item 3) is typed off `ExtensionsModule`
  * instead: arming and disarming, and the flow-to-trigger bindings as what its
- * read accessor answers. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those. Methods go as late-bound closures, so a spy or test
+ * read accessor answers. The parked-run read is typed off `SuspensionModule`
+ * (#38905 item 5), which owns the parked runs and calls {@link parkedRunsOf}.
+ * Each function takes the `Pick` of the members its own body reads, and its
+ * caller passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
  * passed is the field, including where an async body reads it after an `await`.
  */
 export interface SubflowGuardsHost {
-    readonly flowLedgerDisabled: AutomationEngine['flowLedgerDisabled'];
+    readonly flowLedgerDisabled: EnablementModule['flowLedgerDisabled'];
     readonly flows: AutomationEngine['flows'];
     readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
-    readonly subflowTargets: AutomationEngine['subflowTargets'];
-    readonly readSuspendedRuns: AutomationEngine['readSuspendedRuns'];
-    readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
+    readonly subflowTargets: EnablementModule['subflowTargets'];
+    readonly readSuspendedRuns: SuspensionModule['readSuspendedRuns'];
+    readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
     readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
-    readonly ledgerDisabledChainReaches: AutomationEngine['ledgerDisabledChainReaches'];
-    readonly disabledPackagedSubflows: AutomationEngine['disabledPackagedSubflows'];
-    readonly describeDisabledSubflows: AutomationEngine['describeDisabledSubflows'];
+    readonly ledgerDisabledChainReaches: EnablementModule['ledgerDisabledChainReaches'];
+    readonly disabledPackagedSubflows: EnablementModule['disabledPackagedSubflows'];
+    readonly describeDisabledSubflows: EnablementModule['describeDisabledSubflows'];
     readonly boundFlowTriggers: ReturnType<ExtensionsModule['readBoundFlowTriggers']>;
-    readonly subflowDeclinedFlows: AutomationEngine['subflowDeclinedFlows'];
-    readonly subflowNoticeDeclinedFlows: AutomationEngine['subflowNoticeDeclinedFlows'];
-    readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
-    readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
-    readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
-    readonly packagedSubflowCallers: AutomationEngine['packagedSubflowCallers'];
+    readonly subflowDeclinedFlows: EnablementModule['subflowDeclinedFlows'];
+    readonly subflowNoticeDeclinedFlows: EnablementModule['subflowNoticeDeclinedFlows'];
+    readonly subflowRegionDeclinedFlows: EnablementModule['subflowRegionDeclinedFlows'];
+    readonly subflowBranchDeclinedFlows: EnablementModule['subflowBranchDeclinedFlows'];
+    readonly subflowRetryDeclinedFlows: EnablementModule['subflowRetryDeclinedFlows'];
+    readonly packagedSubflowCallers: EnablementModule['packagedSubflowCallers'];
     readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
     readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
-    readonly flowCallKey: AutomationEngine['flowCallKey'];
+    readonly flowCallKey: EnablementModule['flowCallKey'];
 }
 
-/** The body of {@link AutomationEngine.describeDisabledFlow}; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.describeDisabledFlow}; that method's docblock is its contract. */
 export function describeDisabledFlow(this: Pick<SubflowGuardsHost, 'flowLedgerDisabled'>, flowName: string): string {
     // [#27966] The ledger sentence is the one switched-off packaged item
     // sentence the action refusal reads as too; the ledger table and the ADR
@@ -70,14 +76,14 @@ export function describeDisabledFlow(this: Pick<SubflowGuardsHost, 'flowLedgerDi
     return `Flow '${flowName}' is disabled`;
 }
 
-/** The body of {@link AutomationEngine.subflowTargets}; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.subflowTargets}; that method's docblock is its contract. */
 export function subflowTargets(flow: FlowParsed): string[] {
     // [#28846] The top-level graph and every region body, in walk order.
     // [#28897] Through the reading the arming gate's region half shares.
     return subflowCalls(flow).map((call) => call.flowName);
 }
 
-/** The body of {@link AutomationEngine.packagedSubflowCallers}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.packagedSubflowCallers}, moved unedited; that method's docblock is its contract. */
 export function packagedSubflowCallers(this: Pick<SubflowGuardsHost, 'flows' | 'isPackagedFlow' | 'subflowTargets'>, name: string): string[] {
     const callers: string[] = [];
     for (const [callerName, flow] of this.flows) {
@@ -88,7 +94,7 @@ export function packagedSubflowCallers(this: Pick<SubflowGuardsHost, 'flows' | '
     return callers;
 }
 
-/** The body of {@link AutomationEngine.parkedRunsOf}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#parkedRunsOf`, moved unedited; that method's docblock is its contract. */
 export async function parkedRunsOf(this: Pick<SubflowGuardsHost, 'readSuspendedRuns'>, flowNames: ReadonlySet<string>): Promise<Map<string, string[]>> {
     const parked = new Map<string, string[]>();
     if (flowNames.size === 0) return parked;
@@ -100,7 +106,7 @@ export async function parkedRunsOf(this: Pick<SubflowGuardsHost, 'readSuspendedR
     return parked;
 }
 
-/** The body of {@link AutomationEngine.refuseUnderReachingCallers}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.refuseUnderReachingCallers}, moved unedited; that method's docblock is its contract. */
 export function refuseUnderReachingCallers(
     this: Pick<SubflowGuardsHost, 'isFlowEnabled'>,
     name: string,
@@ -163,7 +169,7 @@ export function refuseUnderReachingCallers(
     );
 }
 
-/** The body of {@link AutomationEngine.disabledPackagedSubflows}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.disabledPackagedSubflows}, moved unedited; that method's docblock is its contract. */
 export function disabledPackagedSubflows(this: Pick<SubflowGuardsHost, 'flows' | 'flowLedgerDisabled' | 'subflowTargets' | 'isPackagedFlow' | 'isFlowEnabled' | 'flowStatusDisabled' | 'ledgerDisabledChainReaches'>, name: string): Array<{ name: string; ledger: boolean; status?: string }> {
     const flow = this.flows.get(name);
     if (!flow) return [];
@@ -182,7 +188,7 @@ export function disabledPackagedSubflows(this: Pick<SubflowGuardsHost, 'flows' |
     return disabled;
 }
 
-/** The body of {@link AutomationEngine.ledgerDisabledChainReaches}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.ledgerDisabledChainReaches}, moved unedited; that method's docblock is its contract. */
 export function ledgerDisabledChainReaches(this: Pick<SubflowGuardsHost, 'flows' | 'subflowTargets' | 'flowLedgerDisabled' | 'isPackagedFlow'>, from: string, to: string): boolean {
     const seen = new Set<string>([from]);
     const pending = [from];
@@ -201,7 +207,7 @@ export function ledgerDisabledChainReaches(this: Pick<SubflowGuardsHost, 'flows'
     return false;
 }
 
-/** The body of {@link AutomationEngine.refuseEnableOntoDisabledSubflow}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.refuseEnableOntoDisabledSubflow}, moved unedited; that method's docblock is its contract. */
 export function refuseEnableOntoDisabledSubflow(this: Pick<SubflowGuardsHost, 'flowLedgerDisabled' | 'isPackagedFlow' | 'disabledPackagedSubflows' | 'describeDisabledSubflows'>, name: string): void {
     if (!this.flowLedgerDisabled.has(name)) return;
     if (!this.isPackagedFlow(name)) return;
@@ -221,7 +227,7 @@ export function refuseEnableOntoDisabledSubflow(this: Pick<SubflowGuardsHost, 'f
     );
 }
 
-/** The body of {@link AutomationEngine.describeDisabledSubflows}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.describeDisabledSubflows}, moved unedited; that method's docblock is its contract. */
 export function describeDisabledSubflows(
     disabled: Array<{ name: string; ledger: boolean; status?: string }>,
     switchPhrase: 'this switch' | 'the activation switch',
@@ -254,7 +260,7 @@ export function describeDisabledSubflows(
     return { reasons, remedy };
 }
 
-/** The body of {@link AutomationEngine.rejudgeSubflowCallers}; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.rejudgeSubflowCallers}; that method's docblock is its contract. */
 export function rejudgeSubflowCallers(this: Pick<SubflowGuardsHost, 'boundFlowTriggers' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'flows' | 'subflowTargets' | 'packagedSubflowCallers' | 'disabledPackagedSubflows' | 'deactivateFlowTrigger' | 'activateFlowTrigger' | 'flowCallKey'>, subflow: string): void {
     if (
         this.boundFlowTriggers.size === 0 &&
@@ -296,7 +302,7 @@ export function rejudgeSubflowCallers(this: Pick<SubflowGuardsHost, 'boundFlowTr
     }
 }
 
-/** The body of {@link AutomationEngine.refuseCustomerAuthoredToggle}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link EnablementModule.refuseCustomerAuthoredToggle}, moved unedited; that method's docblock is its contract. */
 export function refuseCustomerAuthoredToggle(this: Pick<SubflowGuardsHost, 'isPackagedFlow' | 'flowLedgerDisabled'>, name: string, enabled: boolean): void {
     if (this.isPackagedFlow(name)) return;
     const updateDoor = `its update door, PUT /automation/${name}, which takes the complete definition`;

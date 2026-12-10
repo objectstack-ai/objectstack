@@ -8,8 +8,11 @@ import { articles } from './articles.js';
 // Sample data, so the menu, the boards and the dashboard have something to
 // show on first open; the help articles are in `articles.ts`. Business data:
 // no `mode`, so a replay (each boot, an install or upgrade) inserts a missing
-// row and leaves an existing one as the organization left it. Delete the rows, or the whole package, when they are
-// no longer wanted.
+// row and leaves an existing one as the organization left it. Delete the rows,
+// or a seed and its export line below, when they are no longer wanted.
+//
+// Each seed is exported on its own: the config hands every export of this
+// file to `data`, so a seed exported here is loaded.
 
 const companies = defineSeed(Company, {
   externalId: 'name',
@@ -34,4 +37,4 @@ const contacts = defineSeed(Contact, {
   ],
 });
 
-export const StarterSeedData = [companies, contacts, articles];
+export { companies, contacts, articles };

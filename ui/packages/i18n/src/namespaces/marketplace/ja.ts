@@ -230,7 +230,7 @@ const ja = {
       preview: {
         title: "{{name}} をインストールしますか？",
         reinstallTitle: "{{name}} を再インストールしますか？",
-        keepsCustomizations: "この環境での {{name}} のカスタマイズは保持されます。再インストールで置き換わるのはパッケージ自体のメタデータのみで、カスタマイズパッケージに保存された変更はそのまま残ります。",
+        keepsCustomizations: "この環境での {{name}} のカスタマイズは保持されます。上書きインストールで置き換わるのはパッケージ自体のメタデータのみで、カスタマイズパッケージに保存された変更はそのまま残ります。",
         intro: "インストールすると、このランタイムに次のものが追加されます。",
         reading: "このパッケージが追加する内容を読み込んでいます…",
         unreadable: "このパッケージが追加する内容をインストール前に読み取れませんでした。インストール結果に、読み込まれた内容が表示されます。",
@@ -243,6 +243,8 @@ const ja = {
         suggestsEveryone: "インストール後、サインイン済みの全ユーザー（Everyone ポジション）に「{{set}}」を付与することが提案されます。承認するまで何も付与されません。",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: '再インストールすると、このパッケージが次の内容で再登録されます：',
+        // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+        updateIntro: '更新すると、インストール済みの v{{from}} の上に v{{version}} が次の内容でインストールされます：',
         sampleLanguage: 'サンプルデータの言語',
         sampleLanguageReading: '読み込み中…',
         sampleLanguageAll: 'アプリに含まれるすべての言語',

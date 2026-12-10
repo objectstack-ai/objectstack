@@ -1506,17 +1506,22 @@ generic data import (`rows[]` / `csv` / `xlsxBase64`, `dryRun`), but writes
 every row through better-auth so the accounts are login-capable:
 
 - `passwordPolicy: 'auto'` (**default**) — decides **per row**: a row with a
-  deliverable channel (a real email + a wired email service, or a phone + a
-  wired SMS service) is **invited** (no shared secret leaves the server); a row
+  deliverable channel (a real email + an email service that delivers, or a
+  phone + a wired SMS service) is **invited** (no shared secret leaves the server); a row
   with no deliverable channel (placeholder email, phone-only without SMS, or an
-  email row when no email service is wired) falls back to a **temporary**
+  email row when no email service delivers — a wired transport that only logs,
+  or a service whose `isConfigured()` answers false or is not implemented, does
+  not count) falls back to a **temporary**
   password. This keeps the temporary-password blast radius to only the rows
   that genuinely can't be reached, and — unlike `invite` — it never fails the
   request for missing infrastructure (undeliverable rows just degrade). The
   per-row outcome is reported as `rows[].delivery` (`email` / `sms` /
   `temporary`), with a batch breakdown on `summary.delivery`.
 - `passwordPolicy: 'invite'` — force the invite path for **every** row: a real
-  email gets a set-your-password email (requires an email service), a phone-only
+  email gets a set-your-password email (requires an email service that
+  delivers; otherwise each email row fails `EMAIL_SERVICE_REQUIRED`, and with
+  no SMS delivery either the whole request is refused `400` before any row is
+  written), a phone-only
   row an invitation SMS (requires a wired SMS service + phone-OTP first sign-in).
   Rows that aren't reachable are **failed per-row** (never downgraded) — pick
   this when a temporary-password fallback is unacceptable.

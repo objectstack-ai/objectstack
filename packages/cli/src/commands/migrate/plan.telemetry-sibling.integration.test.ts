@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 80 — spawns the real producer once per single-cause fixture: two serving boots (development, and the no-sibling control) and five spawns of the source CLI (plan and apply after the development boot; the control plan, and the plan with the sibling on, after the control boot), every one a distinct triple; slowest CI reading 62.26 s (run 41217827347) of the five scheduled CI runs 41199450735, 41217827347, 41237094739, 41255489006, 41271604267, x 1.25, rounded up
+// test-budget: 80 — spawns the real producer once per single-cause fixture: two serving boots (development with the sibling on, and the no-sibling control) and five spawns of the source CLI (plan and apply after the development boot; the control plan, and the plan with the sibling on, after the control boot), every one a distinct triple; slowest CI reading 62.26 s (run 41217827347) of the five scheduled CI runs 41199450735, 41217827347, 41237094739, 41255489006, 41271604267, x 1.25, rounded up
 
 import { describe, it, expect, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -27,14 +27,17 @@ import Database from 'better-sqlite3';
  *
  * ## What is pinned
  *
- *  - after a development boot, the plan names the sibling, lists no
- *    lifecycle-classed object for the primary, and examines both databases'
- *    objects; `apply` creates nothing, and neither database moves;
+ *  - after a development boot with the sibling on (`OS_TELEMETRY_DB=<path>`,
+ *    the only thing that provisions one: ADR-0057 §3.6 amendment), the plan
+ *    names the sibling, lists no lifecycle-classed object for the primary, and
+ *    examines both databases' objects; `apply` creates nothing, and neither
+ *    database moves;
  *  - [#22580] its unmanaged-tables sweep reads the sibling's catalog too: a
  *    retired lifecycle-classed object strands its table there, and a sweep of
  *    the primary alone answered `read` without ever looking;
- *  - the CONTROL: a deployment with no sibling (`OS_TELEMETRY_DB=0`) plans as
- *    it always did — no sibling named, nothing pending;
+ *  - the CONTROL: a development boot with no `OS_TELEMETRY_DB` has no sibling
+ *    (not even the old default `<primary>.telemetry.<ext>`) and plans every
+ *    object on the primary — no sibling named, nothing pending;
  *  - a plan with the sibling on over a deployment that has none yet plans the
  *    lifecycle-classed objects into it, and brings no file into existence (the
  *    read-only probe, #6743, holds for the sibling as for the primary).
@@ -42,7 +45,8 @@ import Database from 'better-sqlite3';
  * Each step runs through the public door — `serve`'s provision-and-exit
  * (`OS_MIGRATE_AND_EXIT=1`), then the commands — from the source entry, which
  * pins `NODE_ENV=development`: a development boot on both sides, as `os dev`
- * followed by `os migrate plan` in that environment is.
+ * followed by `os migrate plan` in that environment is. Development is the
+ * mode that used to default the sibling on, so the control is read there.
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -87,9 +91,13 @@ function fixture(): Fixture {
   dirs.push(dir);
   mkdirSync(join(dir, 'dist'), { recursive: true });
   writeFileSync(join(dir, 'objectstack.config.ts'), CONFIG);
-  // `resolveTelemetryDbPath`'s dev default: `<primary>.telemetry.<ext>`.
-  return { dir, primary: join(dir, 'boot.db'), sibling: join(dir, 'boot.telemetry.db') };
+  // The sibling is the file `OS_TELEMETRY_DB` names ({@link siblingOn}); no
+  // boot has a default one.
+  return { dir, primary: join(dir, 'boot.db'), sibling: join(dir, 'lifecycle.db') };
 }
+
+/** The sibling on: the one setting that provisions it, for the serving boot and the commands alike. */
+const siblingOn = (f: Fixture): NodeJS.ProcessEnv => ({ OS_TELEMETRY_DB: f.sibling });
 
 /** The child's environment: the fixture's database, nothing inherited that retargets it or the sibling. */
 function childEnv(f: Fixture, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -174,9 +182,9 @@ function state(file: string): unknown {
 const pendingTables = (payload: any): string[] => (payload.pending ?? []).map((p: any) => `${p.kind}:${p.table}`).sort();
 
 describe('os migrate plan / apply plan each object against the database it lives in (#22579)', () => {
-  it('after a development boot: the sibling is named and planned, nothing lifecycle-classed is planned for the primary, apply creates nothing', () => {
+  it('after a development boot with the sibling on: the sibling is named and planned, nothing lifecycle-classed is planned for the primary, apply creates nothing', () => {
     const f = fixture();
-    const booted = serveBoot(f);
+    const booted = serveBoot(f, siblingOn(f));
 
     // The serving boot's layout — the thing the plan must describe.
     expect(existsSync(f.sibling), afterBoot(booted, 'the development boot provisioned no telemetry sibling: nothing to plan against')).toBe(true);
@@ -191,7 +199,7 @@ describe('os migrate plan / apply plan each object against the database it lives
     try { db.exec(`CREATE TABLE ${retired} (id TEXT PRIMARY KEY)`); } finally { db.close(); }
     const before = { primary: state(f.primary), sibling: state(f.sibling) };
 
-    const plan = command(f, ['plan', '--json']);
+    const plan = command(f, ['plan', '--json'], siblingOn(f));
     expect(plan.exit, JSON.stringify(plan.payload).slice(0, 800)).toBe(0);
     // Nothing to create anywhere — above all no lifecycle-classed object for the primary.
     expect(pendingTables(plan.payload), afterBoot(booted, 'a table the serving boot did not provision')).toEqual([]);
@@ -208,7 +216,7 @@ describe('os migrate plan / apply plan each object against the database it lives
     // A plan writes nothing, to either database.
     expect({ primary: state(f.primary), sibling: state(f.sibling) }).toEqual(before);
 
-    const apply = command(f, ['apply', '--yes', '--json']);
+    const apply = command(f, ['apply', '--yes', '--json'], siblingOn(f));
     expect(apply.exit, JSON.stringify(apply.payload).slice(0, 800)).toBe(0);
     expect(apply.payload.created).toEqual([]);
     expect(apply.payload.applied).toEqual([]);
@@ -220,13 +228,14 @@ describe('os migrate plan / apply plan each object against the database it lives
 
   it('the control — a deployment with no sibling plans as it did; with the sibling on, an absent one is planned and not created', () => {
     const f = fixture();
-    const booted = serveBoot(f, { OS_TELEMETRY_DB: '0' });
+    const booted = serveBoot(f);
     expect(existsSync(f.sibling)).toBe(false);
+    expect(existsSync(join(f.dir, 'boot.telemetry.db')), 'a development boot left the old default sibling').toBe(false);
     const primaryTables = tables(f.primary);
     expect(primaryTables, afterBoot(booted, 'the primary the boot provisioned')).toEqual(expect.arrayContaining(['sys_audit_log', 'sys_metadata_audit']));
 
     // No sibling: no sibling named, nothing pending, every object on the primary.
-    const control = command(f, ['plan', '--json'], { OS_TELEMETRY_DB: '0' });
+    const control = command(f, ['plan', '--json']);
     expect(control.exit, JSON.stringify(control.payload).slice(0, 800)).toBe(0);
     expect('telemetryDatabase' in control.payload).toBe(false);
     expect(pendingTables(control.payload), afterBoot(booted, 'a table the serving boot did not provision')).toEqual([]);
@@ -237,7 +246,7 @@ describe('os migrate plan / apply plan each object against the database it lives
     // the lifecycle-classed objects in a sibling that does not exist yet, so
     // the plan creates them there — and, being a dry run, creates no file.
     const before = state(f.primary);
-    const plan = command(f, ['plan', '--json']);
+    const plan = command(f, ['plan', '--json'], siblingOn(f));
     expect(plan.exit, JSON.stringify(plan.payload).slice(0, 800)).toBe(0);
     const pending = pendingTables(plan.payload);
     expect(pending).toEqual(expect.arrayContaining(['create_table:sys_audit_log', 'create_table:sys_metadata_audit']));

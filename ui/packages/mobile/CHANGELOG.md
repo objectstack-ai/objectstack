@@ -1,65 +1,6 @@
 # @object-ui/mobile
 
-## 19.0.0-next.6
-
-### Patch Changes
-
-- Updated dependencies [b88d069]
-- Updated dependencies [478d982]
-- Updated dependencies [28ed967]
-- Updated dependencies [cf323ff]
-  - @object-ui/types@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- Updated dependencies [c9ea363]
-- Updated dependencies [05e97de]
-- Updated dependencies [8f241d4]
-  - @object-ui/types@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [67d87f3]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [b98173c]
-- Updated dependencies [599a005]
-  - @object-ui/types@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [fe0473d]
-- Updated dependencies [079edad]
-- Updated dependencies [319b06f]
-- Updated dependencies [3fbcce2]
-- Updated dependencies [28c2fe8]
-  - @object-ui/types@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- @object-ui/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- Updated dependencies [8fbae19]
-  - @object-ui/types@19.0.0-next.1
-
-## 19.0.0-next.0
+## 19.0.0
 
 ### Patch Changes
 
@@ -80,15 +21,50 @@
 - Updated dependencies [7e89bc6]
 - Updated dependencies [f2ef7d8]
 - Updated dependencies [70d07fd]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [7a7ab47]
 - Updated dependencies [021524c]
 - Updated dependencies [4ed453d]
 - Updated dependencies [81c1ae9]
 - Updated dependencies [57445a6]
 - Updated dependencies [1f3e9f6]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [fe0473d]
 - Updated dependencies [2d18ba8]
 - Updated dependencies [c385d3b]
-  - @object-ui/types@19.0.0-next.0
+- Updated dependencies [079edad]
+- Updated dependencies [67d87f3]
+- Updated dependencies [8fbae19]
+- Updated dependencies [319b06f]
+- Updated dependencies [3fbcce2]
+- Updated dependencies [28c2fe8]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [b98173c]
+- Updated dependencies [599a005]
+- Updated dependencies [c9ea363]
+- Updated dependencies [05e97de]
+- Updated dependencies [8f241d4]
+- Updated dependencies [b88d069]
+- Updated dependencies [478d982]
+- Updated dependencies [28ed967]
+- Updated dependencies [cf323ff]
+  - @object-ui/types@19.0.0
+
+## 19.0.0-next.7
+
+### Patch Changes
+
+- @object-ui/types@19.0.0-next.7
+
+## 19.0.0-next.2
+
+### Patch Changes
+
+- @object-ui/types@19.0.0-next.2
 
 ## 18.6.0
 

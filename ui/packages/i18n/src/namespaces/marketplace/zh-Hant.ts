@@ -192,7 +192,7 @@ const zhHant = {
         preview: {
           title: "安裝 {{name}}？",
           reinstallTitle: "重新安裝 {{name}}？",
-          keepsCustomizations: "此環境對 {{name}} 的定製會保留：重新安裝只替換軟體包自身的中繼資料，儲存在其定製包中的更改保持不變。",
+          keepsCustomizations: "此環境對 {{name}} 的定製會保留：覆蓋安裝只替換軟體包自身的中繼資料，儲存在其定製包中的更改保持不變。",
           intro: "安裝會向此執行環境加入以下內容：",
           reading: "正在讀取此軟體包將加入的內容…",
           unreadable: "安裝前無法讀取此軟體包將加入的內容。安裝結果會說明載入了什麼。",
@@ -205,6 +205,8 @@ const zhHant = {
           suggestsEveryone: "安裝後會建議將「{{set}}」授予所有已登入使用者（Everyone 職位）。在你接受之前不會授予任何權限。",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: '重新安裝會再次註冊此軟體包，包含以下內容：',
+          // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+          updateIntro: '更新會在已安裝的 v{{from}} 之上安裝 v{{version}}，包含以下內容：',
           sampleLanguage: '示例資料語言',
           sampleLanguageReading: '正在讀取…',
           sampleLanguageAll: '應用自帶的所有語言',

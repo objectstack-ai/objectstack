@@ -158,7 +158,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         description: "Invita a alguien por su dirección de correo electrónico. Se une a esta organización con el rol elegido cuando acepta la invitación.",
         successMessage: "Invitación enviada a {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitación enviada a {{ result.email }}",
+          sent: "Invitación creada para {{ result.email }}. El correo se está enviando; el estado de entrega aparece en la invitación.",
           link_only: "Invitación creada para {{ result.email }}. El correo no está configurado en este servidor, así que no ha salido ningún mensaje. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
         },
         notices: {
@@ -732,7 +732,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         description: "Invita a alguien por su dirección de correo electrónico. Se une a esta organización con el rol elegido cuando acepta la invitación.",
         successMessage: "Invitación enviada a {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitación enviada a {{ result.email }}",
+          sent: "Invitación creada para {{ result.email }}. El correo se está enviando; el estado de entrega aparece en la invitación.",
           link_only: "Invitación creada para {{ result.email }}. El correo no está configurado en este servidor, así que no ha salido ningún mensaje. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
         },
         notices: {
@@ -844,7 +844,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         description: "Invita a alguien por su dirección de correo electrónico. Se une a esta organización con el rol elegido cuando acepta la invitación.",
         successMessage: "Invitación enviada a {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitación enviada a {{ result.email }}",
+          sent: "Invitación creada para {{ result.email }}. El correo se está enviando; el estado de entrega aparece en la invitación.",
           link_only: "Invitación creada para {{ result.email }}. El correo no está configurado en este servidor, así que no ha salido ningún mensaje. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
         },
         notices: {
@@ -957,6 +957,20 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Equipo",
         help: "Equipo opcional que se asignará al aceptar."
       },
+      delivery_status: {
+        label: "Entrega del correo",
+        help: "Qué ha pasado con el correo de invitación: «Enviando» hasta que responde el servidor de correo y, después, «Enviado» o «Error». Si ha fallado, reenvía la invitación o copia su enlace y compártelo por otro medio.",
+        options: {
+          sending: "Enviando",
+          sent: "Enviado",
+          failed: "Error",
+          not_sent: "No enviado (el correo no está configurado)"
+        }
+      },
+      delivery_error: {
+        label: "Motivo del error de envío",
+        help: "El motivo que dio el servidor de correo por el que no se pudo enviar la invitación. Vacío salvo que «Entrega del correo» indique «Error»."
+      },
       business_unit_id: {
         label: "Unidad de negocio de asignación",
         help: "Unidad de negocio en la que se asigna a la persona invitada al aceptar. Debe estar dentro del subárbol delegado de quien emite la invitación. Una unidad de negocio en la que una invitación pendiente asigna a alguien no se puede eliminar hasta que la invitación se cancele o se cambie a otra unidad; las invitaciones aceptadas, rechazadas, canceladas y caducadas no lo impiden."
@@ -1002,7 +1016,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         description: "Invita a alguien por su dirección de correo electrónico. Se une a esta organización con el rol elegido cuando acepta la invitación.",
         successMessage: "Invitación enviada a {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitación enviada a {{ result.email }}",
+          sent: "Invitación creada para {{ result.email }}. El correo se está enviando; el estado de entrega aparece en la invitación.",
           link_only: "Invitación creada para {{ result.email }}. El correo no está configurado en este servidor, así que no ha salido ningún mensaje. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
         },
         notices: {
@@ -1035,7 +1049,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         description: "¿Reenviar la invitación a {{ record.email }}? El plazo de vencimiento vuelve a empezar, y una invitación que ya ha vencido se sustituye por una nueva.",
         successMessage: "Invitación reenviada",
         outcomeMessages: {
-          sent: "Invitación reenviada a {{ result.email }}",
+          sent: "Invitación renovada para {{ result.email }}. El correo se está enviando; el estado de entrega aparece en la invitación.",
           link_only: "Invitación renovada para {{ result.email }}. El correo no está configurado en este servidor, así que no ha salido ningún mensaje. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
         },
         notices: {
@@ -1055,6 +1069,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "Enlace de invitación"
           }
         }
+      },
+      admit_invitation: {
+        label: "Añadir directamente a la organización",
+        confirmText: "Para quien ya se ha registrado con esta dirección ({{ record.email }}). Primero, asegúrese de que quien registró esta cuenta es la persona a la que invitó. Se une a esta organización con el rol de la invitación, y la invitación se marca como aceptada. Unirse no cambia el estado de verificación de su dirección; podrá entrar tras volver a iniciar sesión. Si todavía no hay ninguna cuenta con esta dirección, use «Crear usuario».",
+        successMessage: "Se ha añadido {{ result.email }} a la organización. Podrá entrar tras volver a iniciar sesión."
       },
       accept_invitation: {
         label: "Aceptar invitación",

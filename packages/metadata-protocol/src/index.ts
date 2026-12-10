@@ -72,6 +72,9 @@ export { judgeExtensionArrangement, extensionArrangementRefusalError, type Exten
 // `object_extension` save doors here and by `os validate` / `os build`.
 export { judgePairValidationRuleNames, packageRuleHolders, pairValidationRuleNameRefusalError, type PairValidationRuleNameRefusal, type PairValidationRuleNameRule, type PairValidationRuleNameSubject } from './protocol-object-extension-item.js';
 export { PAIR_VALIDATION_RULE_RENAME_ID, renameStoredPairValidationRules, withStoredPairRuleRenames, type StoredPairRuleRenameRegistry, type StoredPairRuleRenameResult, type StoredPairRuleRenameSubject } from './protocol-stored-pair-validation-rule-rename.js';
+// [#39738] Each served validation rule's package, and the `.custom` copies the fold holds: the
+// registry fold writes it on the object it serves, the served object read reads it.
+export { SERVED_VALIDATION_RULE_PROVENANCE, servedValidationRuleProvenanceOf, type ValidationRuleProvenance } from './protocol-meta-item-face.js';
 // [ADR-0146 D10, second rule] An extension's `fields` entry re-declaring an
 // owner's field beyond the display-property whitelist: one judge, asked by the
 // save doors here and by `os validate` and the marketplace install outside.

@@ -3387,6 +3387,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       schemas: {
         label: "スキーマ",
         description: "ツールが受け取る入力と出力の形状。"
+      },
+      binding: {
+        label: "バインド",
+        description: "ツールが実行するアクションまたはフロー（必須）。このパッケージが宣言するもの、またはアプリのカスタマイズパッケージ内のツールではそのアプリが宣言するものです。"
       }
     },
     fields: {
@@ -3408,11 +3412,19 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       parameters: {
         label: "パラメーター",
-        helpText: "入力パラメーター — 次のようなプロパティを定義: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "モデルがツールを呼び出すときに渡す値です。パラメーターごとに 1 行で、型、説明、必須かどうかを指定します"
       },
       outputSchema: {
         label: "出力スキーマ",
         helpText: "検証用出力スキーマ（任意）"
+      },
+      binding: {
+        label: "バインド",
+        helpText: "このパッケージ（またはカスタマイズパッケージがカスタマイズするアプリ）のアクション（オブジェクト付きまたはトップレベル）かフローを選び、その各入力を定数、上のパラメーター、または現在のユーザーに対応付けます。"
+      },
+      effect: {
+        label: "影響",
+        helpText: "フローのバインドでは必須、アクションのバインドでは指定できません。read：呼び出しは何も変更しないため、このパッケージのフローは確認なしで実行されます。write：呼び出しのたびに本人の確認を待ちます。"
       }
     }
   },
@@ -3464,11 +3476,21 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       tools: {
         label: "ツール",
-        helpText: "ツール名（ワイルドカード対応: action_*）"
+        helpText: "ツール名（1 項目に 1 つ。オブジェクトのアクションは action_<object>__<action>）"
       },
       context: {
         label: "コンテキストパック",
         helpText: "このスキルが参照するコンテキストパック（名前）。ツールに get_record_context が必要です。MCP 経由では、プロンプトが任意のレコード ID を受け取ります"
+      },
+      answersFrom: {
+        label: "回答の根拠",
+        helpText: "回答の根拠となる本文を保持するオブジェクトとフィールド。設定すると、製品内アシスタントは本文を検索または参照するまで回答しません。ツールに search_knowledge が必要です"
+      },
+      "answersFrom.object": {
+        label: "オブジェクト"
+      },
+      "answersFrom.fields": {
+        label: "本文フィールド"
       },
       triggerConditions: {
         label: "トリガー条件",

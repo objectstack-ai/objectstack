@@ -230,7 +230,7 @@ const de = {
       preview: {
         title: "{{name}} installieren?",
         reinstallTitle: "{{name}} neu installieren?",
-        keepsCustomizations: "Die Anpassungen dieser Umgebung an {{name}} bleiben erhalten: Die Neuinstallation ersetzt nur die eigenen Metadaten des Pakets, die in seinem Anpassungspaket gespeicherten Änderungen bleiben unverändert.",
+        keepsCustomizations: "Die Anpassungen dieser Umgebung an {{name}} bleiben erhalten: Eine Installation darüber ersetzt nur die eigenen Metadaten des Pakets, die in seinem Anpassungspaket gespeicherten Änderungen bleiben unverändert.",
         intro: "Die Installation fügt diesem Laufzeitsystem Folgendes hinzu:",
         reading: "Es wird gelesen, was dieses Paket hinzufügt…",
         unreadable: "Was dieses Paket hinzufügt, konnte vor der Installation nicht gelesen werden. Das Installationsergebnis nennt, was geladen wurde.",
@@ -243,6 +243,8 @@ const de = {
         suggestsEveryone: "Danach wird empfohlen, den Berechtigungssatz {{set}} allen angemeldeten Benutzern (Position Everyone) zu gewähren. Gewährt wird nichts, bevor Sie zustimmen.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'Bei der Neuinstallation wird dieses Paket erneut registriert, mit Folgendem:',
+        // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+        updateIntro: 'Das Update installiert v{{version}} über die installierte v{{from}}, mit Folgendem:',
         sampleLanguage: 'Sprache der Beispieldaten',
         sampleLanguageReading: 'Wird gelesen…',
         sampleLanguageAll: 'alle Sprachen, die die App mitbringt',

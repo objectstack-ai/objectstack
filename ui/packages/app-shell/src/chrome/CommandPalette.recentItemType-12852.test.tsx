@@ -24,7 +24,10 @@
  *
  *  - two records with the same title and different objects show different
  *    type text and different icons — the card's acceptance;
- *  - the type is the object's label in the viewer's language (zh-CN, en);
+ *  - the type is the object's label in the viewer's language (zh-CN, en) —
+ *    its SINGULAR, since the row is one record: the objects below declare a
+ *    `pluralLabel` that differs from `label`, so a row that took the
+ *    navigation's object rung (the plural, objectstack#40629) fails here;
  *  - CONTROL: an entry whose object cannot be read off its address shows no
  *    type and the neutral record glyph;
  *  - CONTROL: the group still lists the first five record entries, in order,
@@ -57,14 +60,18 @@ vi.mock('../utils/getIcon', () => ({
     },
 }));
 
+// Pay the lazy detail-surface transform during collection (check:test-source-alias).
+import '@object-ui/plugin-detail';
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 
 const APP = { name: 'cloud', label: 'Cloud', navigation: [] };
 
+// `pluralLabel` differs from `label` on purpose: the recent row names ONE
+// record, so it must read the singular, never the list's plural.
 const OBJECTS = [
-  { name: 'sys_organization', label: { en: 'Organization', 'zh-CN': '组织' }, icon: 'Building2' },
-  { name: 'sys_environment', label: { en: 'Environment', 'zh-CN': '环境' }, icon: 'Server' },
+  { name: 'sys_organization', label: { en: 'Organization', 'zh-CN': '组织' }, pluralLabel: 'Organizations', icon: 'Building2' },
+  { name: 'sys_environment', label: { en: 'Environment', 'zh-CN': '环境' }, pluralLabel: 'Environments', icon: 'Server' },
 ];
 
 const METADATA = {

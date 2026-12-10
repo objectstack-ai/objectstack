@@ -44,6 +44,9 @@ import {
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EnablementModule } from './engine-enablement.js';
 import { createEvalUser, type EvalUserParsed } from '@objectstack/spec/identity';
 import { DroppedFieldsEventSchema, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import { structuralConditionRefusal } from '@objectstack/spec/automation';
@@ -54,7 +57,7 @@ import { structuralConditionRefusal } from '@objectstack/spec/automation';
 // `validateExpression` reads as "not authored"), and the CEL rule is
 // `validateExpression('value', …)` (formula). `registerFlow` and the run-time
 // evaluator call the SAME composition
-// ({@link AutomationEngine.valueEnvelopeRefusals}), so a flow that registers can
+// ({@link FlowEvaluation.valueEnvelopeRefusals}), so a flow that registers can
 // never be refused at run time and vice versa — for every value slot the ledger
 // declares (`assignment.assignments.*`, `create_record` / `update_record`
 // `fields.*`).
@@ -187,8 +190,16 @@ function decisionTakesEveryBranch(node: FlowNodeParsed): boolean {
  * {@link executeNode} with its own state, and a run member (the traversal, a
  * node's timeout race, the run id, the run log writer and the refused-run
  * finish) off `RunModule` (#38905 item 4), which calls {@link traverseNext},
- * {@link runRegion} and {@link executeWithoutRetry} with its own members. Each
- * function takes the `Pick` of the members its own body reads, and its caller
+ * {@link runRegion} and {@link executeWithoutRetry} with its own members, and
+ * a suspension member (storing a pause, its late-branch watch, the cancel's
+ * chain walk and the `supportsPause` gate) off `SuspensionModule` (#38905
+ * item 5), and an evaluation member (the run context and variables, the CEL
+ * scope, the envelope refusals and the terminal message) off
+ * `FlowEvaluation` (#38905 item 6), which calls {@link celScope},
+ * {@link evaluateCondition}, {@link evaluateValueEnvelope},
+ * {@link seedDeclaredVariables} and {@link seedRunVariables} itself, and the
+ * enablement gate and its refusal message off `EnablementModule` (#38905
+ * item 7). Each function takes the `Pick` of the members its own body reads, and its caller
  * passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. Fields go by value: each
  * is assigned once, at construction, and never reassigned, so the value passed
@@ -201,30 +212,30 @@ export interface DagTraversalHost {
     readonly executeWithTimeout: RunModule['executeWithTimeout'];
     readonly setNodeError: AutomationEngine['setNodeError'];
     readonly executeNode: ExtensionsModule['executeNode'];
-    readonly refuseUndeclaredSuspension: AutomationEngine['refuseUndeclaredSuspension'];
+    readonly refuseUndeclaredSuspension: SuspensionModule['refuseUndeclaredSuspension'];
     readonly traverseNext: RunModule['traverseNext'];
     readonly logger: AutomationEngine['logger'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
-    readonly valueEnvelopeRefusals: AutomationEngine['valueEnvelopeRefusals'];
-    readonly celScope: AutomationEngine['celScope'];
-    readonly seedDeclaredVariables: AutomationEngine['seedDeclaredVariables'];
+    readonly valueEnvelopeRefusals: FlowEvaluation['valueEnvelopeRefusals'];
+    readonly celScope: FlowEvaluation['celScope'];
+    readonly seedDeclaredVariables: FlowEvaluation['seedDeclaredVariables'];
     readonly flows: AutomationEngine['flows'];
-    readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
-    readonly describeDisabledFlow: AutomationEngine['describeDisabledFlow'];
+    readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
+    readonly describeDisabledFlow: EnablementModule['describeDisabledFlow'];
     readonly nextRunId: RunModule['nextRunId'];
     readonly noteRunStarted: DispatchModule['noteRunStarted'];
-    readonly seedRunVariables: AutomationEngine['seedRunVariables'];
-    readonly resolveRunContext: AutomationEngine['resolveRunContext'];
+    readonly seedRunVariables: FlowEvaluation['seedRunVariables'];
+    readonly resolveRunContext: FlowEvaluation['resolveRunContext'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
     readonly recordLog: RunModule['recordLog'];
     readonly finishRefusedRun: RunModule['finishRefusedRun'];
-    readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
+    readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'];
     readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
-    readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'];
-    readonly resolveSuspensionChainForCancel: AutomationEngine['resolveSuspensionChainForCancel'];
+    readonly renderFlowTerminalMessage: FlowEvaluation['renderFlowTerminalMessage'];
+    readonly resolveSuspensionChainForCancel: SuspensionModule['resolveSuspensionChainForCancel'];
     readonly cancelRun: AutomationEngine['cancelRun'];
     /** [#38876] Arm the late-branch watch on a pause just stored (`watchLateBranches`). */
-    readonly watchLateBranches: AutomationEngine['watchLateBranches'];
+    readonly watchLateBranches: SuspensionModule['watchLateBranches'];
 }
 
 /**
@@ -1104,7 +1115,7 @@ export async function executeWithTimeout(
     }
 }
 
-/** The body of {@link AutomationEngine.celScope}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.celScope}, moved unedited; that method's docblock is its contract. */
 export function celScope(
     variables: Map<string, unknown>,
     context?: AutomationContext,
@@ -1157,7 +1168,7 @@ export interface ValueEnvelopeRefusal {
     readonly code?: ExprValidationCode;
 }
 
-/** The body of {@link AutomationEngine.valueEnvelopeRefusals}; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.valueEnvelopeRefusals}; that method's docblock is its contract. */
 export function valueEnvelopeRefusals(
     value: unknown,
     fieldTypes?: Readonly<Record<string, string>>,
@@ -1320,7 +1331,7 @@ export function evaluateCondition(
     }
 }
 
-/** The body of {@link AutomationEngine.seedDeclaredVariables}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.seedDeclaredVariables}, moved unedited; that method's docblock is its contract. */
 export function seedDeclaredVariables(
     flow: FlowParsed,
     context?: AutomationContext,
@@ -1341,7 +1352,7 @@ export function seedDeclaredVariables(
     return variables;
 }
 
-/** The body of {@link AutomationEngine.seedRunVariables}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.seedRunVariables}, moved unedited; that method's docblock is its contract. */
 export function seedRunVariables(
     this: Pick<DagTraversalHost, 'seedDeclaredVariables'>,
     flow: FlowParsed,
@@ -1476,7 +1487,19 @@ export async function executeWithoutRetry(
     // when it has no parent, as `execute()` stamps it.
     stampRootRun(runContext, { runId, flowName, startedAt });
     // The body this attempt runs, by content, as `execute()` stamps it.
-    stampRunFlowChecksum(runContext, runId, this.flowChecksumOf(flow));
+    const flowChecksum = this.flowChecksumOf(flow);
+    stampRunFlowChecksum(runContext, runId, flowChecksum);
+    // [#40501] The context this attempt's TERMINAL records are written with:
+    // the caller's, carrying the stamp just written on the attempt's own run
+    // context, as `executeKey` builds it for attempt 1. The stamp is what the
+    // record's `flowChecksum` (and so `getRunFlowChecksum`) is read from, and
+    // the caller's context never carries it, so a run that ended on a retry
+    // attempt recorded no body. Only the stamp is carried: the record's other
+    // context-derived columns keep their caller-context reading, and the
+    // caller's object is not written. The paused exit is unchanged: it writes
+    // its continuation from `runContext`, which carries the stamp.
+    const terminalContext: AutomationContext = { ...(context ?? {}) };
+    stampRunFlowChecksum(terminalContext, runId, flowChecksum);
 
     try {
         const startNode = flow.nodes.find(n => n.type === 'start');
@@ -1576,7 +1599,7 @@ export async function executeWithoutRetry(
                 trigger: buildRunTrigger(context),
                 steps,
                 output,
-            }, context);
+            }, terminalContext);
         } catch (bookkeeping) {
             // #4632 verdict: DURABILITY, so `error` — see the `execute()`
             // site for why this is outside the sink ruling's (commit e238c79f0) class. The message
@@ -1635,7 +1658,7 @@ export async function executeWithoutRetry(
                 runId, flowName, flowVersion: flow.version,
                 startedAt, durationMs: Date.now() - startTime, waitMs: 0,
                 steps, flow, variables,
-                refusalMessage: err.message, context,
+                refusalMessage: err.message, context: terminalContext,
             });
         }
         // [#9510] A node asked to suspend the run (ADR-0019 durable pause)
@@ -1762,7 +1785,7 @@ export async function executeWithoutRetry(
             trigger: buildRunTrigger(context),
             steps,
             error: errorMessage,
-        }, context);
+        }, terminalContext);
         } catch (bookkeeping) {
             // #4632 verdict: DURABILITY, so `error` — see the `execute()`
             // site for why this is outside the sink ruling's (commit e238c79f0) class and why a failure

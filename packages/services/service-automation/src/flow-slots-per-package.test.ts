@@ -358,11 +358,11 @@ describe('#31696 two packages\' flows of one name — both armed, each its own',
         expect(engine.getActiveTriggerBindings()).toEqual([]);
         expect(engine.getFlowRegistration('f')).toMatchObject({ state: 'refused' });
         // [S2] The guards never read P1's call as P2's flow; a stored run naming no package is not P2's.
-        expect((engine as unknown as { flowCallKey(c: string, n: string): string }).flowCallKey('c', 'f')).not.toBe('f');
+        expect((engine as unknown as { enablement: { flowCallKey(c: string, n: string): string } }).enablement.flowCallKey('c', 'f')).not.toBe('f');
         const legacy = new InMemorySuspendedRunStore();
         await legacy.save({ runId: 'legacy', flowName: 'f', nodeId: 'hold', steps: [] } as unknown as SuspendedRun);
         engine.setSuspendedRunStore(legacy);
-        expect((await (engine as unknown as { store: InMemorySuspendedRunStore }).store.load('legacy'))?.flowName).not.toBe('f');
+        expect((await (engine as unknown as { suspension: { store: InMemorySuspendedRunStore } }).suspension.store.load('legacy'))?.flowName).not.toBe('f');
         await engine.cancelRun('legacy');
         // [N8] Written back under its name and no package: the lone slot's package is not stamped on it.
         expect((await legacy.listHistory('f', 10)).map((r) => [r.flowName, r.flowPackage])).toEqual([['f', undefined]]);

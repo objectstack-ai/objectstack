@@ -289,6 +289,13 @@ export type { ActionDispatchRequest, ActionDispatchAnswer, ActionDispatchPosture
 // `resume_run` gates.
 export { dispatchActionResume } from './action-dispatch.js';
 export type { ActionResumeRequest } from './action-dispatch.js';
+// [ADR-0109 amendment A10] The tool-record door: a host that runs a bound
+// tool record for an AI caller (the in-product assistant's registration of a
+// record as a tool) calls this, and the door resolves the record by
+// (package, name), checks its reach and guards, maps its input, refuses a call
+// that lacks a person's confirmation, and forwards to the target's own door.
+export { dispatchToolRecord } from './tool-record-door.js';
+export type { ToolRecordCallRequest, ToolRecordCallAnswer } from './tool-record-door.js';
 // [#37944] The light authoring door's five tools (the MCP draft door's
 // list/get/list-drafts reads and draft save/discard) for a host's in-process
 // AI assistant, as the signed-in person: one implementation with the MCP

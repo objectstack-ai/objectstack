@@ -197,7 +197,7 @@ const zh = {
         preview: {
           title: "安装 {{name}}？",
           reinstallTitle: "重新安装 {{name}}？",
-          keepsCustomizations: "此环境对 {{name}} 的定制会保留：重新安装只替换软件包自身的元数据，保存在其定制包中的更改保持不变。",
+          keepsCustomizations: "此环境对 {{name}} 的定制会保留：覆盖安装只替换软件包自身的元数据，保存在其定制包中的更改保持不变。",
           intro: "安装会向此运行时加入以下内容：",
           reading: "正在读取此软件包将加入的内容…",
           unreadable: "安装前无法读取此软件包将加入的内容。安装结果会说明加载了什么。",
@@ -210,6 +210,8 @@ const zh = {
           suggestsEveryone: "安装后会建议将「{{set}}」授予所有已登录用户（Everyone 岗位）。在你接受之前不会授予任何权限。",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: '重新安装会再次注册此软件包，包含以下内容：',
+          // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+          updateIntro: '更新会在已安装的 v{{from}} 之上安装 v{{version}}，包含以下内容：',
           sampleLanguage: '示例数据语言',
           sampleLanguageReading: '正在读取…',
           sampleLanguageAll: '应用自带的所有语言',

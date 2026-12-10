@@ -5,9 +5,10 @@
  * (ADR-0057 §3.6), and the primary a standalone stack keys it on.
  *
  * `provisionTelemetryDatasource` used to be inline in `serve.ts`'s config-load
- * fallback, so the standalone stack — every plain `os dev` — never got the
- * sibling `content/docs/deployment/cli.mdx` promises for a file-backed SQLite
- * dev database. Both boots now call it; this file pins what it registers.
+ * fallback, so the standalone stack — every plain `os dev` — never provisioned
+ * the sibling the fallback did. Both boots now call it; this file pins what it
+ * registers: a sibling only where `OS_TELEMETRY_DB=<path>` names one, in a
+ * development boot and a production boot alike (ADR-0057 §3.6 amendment).
  *
  * Integration tier: it starts a real SQLite driver for the sibling (the
  * `@objectstack/driver-sql` import below is what the tier partition measures).
@@ -62,40 +63,55 @@ async function provision(primaryPath: string | undefined, env: Record<string, st
 }
 
 describe('provisionTelemetryDatasource — the one telemetry provision (#21733)', () => {
-  it('a dev boot on a file-backed primary registers `driver.telemetry` next to it, under the dev self-heal', async () => {
+  it('no OS_TELEMETRY_DB: neither a dev boot nor a production boot registers a sibling or creates a file', async () => {
     const dir = scratch();
-    const { path, used } = await provision(join(dir, 'A.db'), {}, true);
-    expect(path).toBe(join(dir, 'A.telemetry.db'));
+    for (const dev of [true, false]) {
+      const { path, used } = await provision(join(dir, 'A.db'), {}, dev);
+      expect(path, `dev=${dev}`).toBeUndefined();
+      expect(used, `dev=${dev}`).toEqual([]);
+    }
+    expect(existsSync(join(dir, 'A.telemetry.db'))).toBe(false);
+  });
+
+  it('OS_TELEMETRY_DB=<path> registers `driver.telemetry` at that path in a dev boot, under the dev self-heal', async () => {
+    const dir = scratch();
+    const explicit = join(dir, 'split.db');
+    const { path, used } = await provision(join(dir, 'A.db'), { OS_TELEMETRY_DB: explicit }, true);
+    expect(path).toBe(explicit);
     expect(used).toHaveLength(1);
     expect(used[0].name).toBe('com.objectstack.driver.telemetry');
     expect(used[0].driver).toBeInstanceOf(SqlDriver);
     expect(used[0].driver.name).toBe('telemetry');
     // The SAME decision the primary reads (`devAutoMigrateConfig`).
     expect(used[0].driver.autoMigrate).toBe('safe');
-    expect(existsSync(join(dir, 'A.telemetry.db'))).toBe(true);
+    expect(existsSync(explicit)).toBe(true);
   });
 
-  it('OS_TELEMETRY_DB=0 opts out: nothing registered, no file', async () => {
+  it('OS_TELEMETRY_DB=<path> registers it in a production boot too, and never self-heals there', async () => {
     const dir = scratch();
-    const { path, used } = await provision(join(dir, 'A.db'), { OS_TELEMETRY_DB: '0' }, true);
-    expect(path).toBeUndefined();
-    expect(used).toEqual([]);
-    expect(existsSync(join(dir, 'A.telemetry.db'))).toBe(false);
-  });
-
-  it('production provisions only on an explicit OS_TELEMETRY_DB path, and never self-heals', async () => {
-    const dir = scratch();
-    expect((await provision(join(dir, 'A.db'), {}, false)).used).toEqual([]);
     const explicit = join(dir, 'elsewhere.db');
     const { path, used } = await provision(join(dir, 'A.db'), { OS_TELEMETRY_DB: explicit }, false);
     expect(path).toBe(explicit);
     expect(used).toHaveLength(1);
+    expect(used[0].driver.name).toBe('telemetry');
     expect(used[0].driver.autoMigrate).toBe('off');
+  });
+
+  it('OS_TELEMETRY_DB=0|false|off opts out in both modes: nothing registered, no file', async () => {
+    const dir = scratch();
+    for (const off of ['0', 'false', 'off']) {
+      for (const dev of [true, false]) {
+        const { path, used } = await provision(join(dir, 'A.db'), { OS_TELEMETRY_DB: off }, dev);
+        expect(path, `${off} dev=${dev}`).toBeUndefined();
+        expect(used, `${off} dev=${dev}`).toEqual([]);
+      }
+    }
+    expect(existsSync(join(dir, 'A.telemetry.db'))).toBe(false);
   });
 
   it('no file-backed primary, no sibling', async () => {
     expect((await provision(undefined, {}, true)).used).toEqual([]);
-    expect((await provision(':memory:', {}, true)).used).toEqual([]);
+    expect((await provision(undefined, { OS_TELEMETRY_DB: '/nowhere/t.db' }, true)).used).toEqual([]);
   });
 });
 

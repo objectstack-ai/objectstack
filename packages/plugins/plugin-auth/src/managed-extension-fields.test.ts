@@ -930,6 +930,21 @@ describe('managed extension fields (ADR-0105 D7)', () => {
     }
   });
 
+  it('the invitation\'s delivery projection is declared, judged by D7, and NOT generically editable', () => {
+    // The D7 assertion above compares every declared field; this states that
+    // these two are among them and that the comparison is not vacuous for
+    // `sys_invitation` (better-auth's invitation surface is derived).
+    expect(byObject.sys_invitation?.size ?? 0).toBeGreaterThan(0);
+    for (const field of ['delivery_status', 'delivery_error']) {
+      expect(managedExtensionFields('sys_invitation')).toContain(field);
+      expect(managedExtensionEditableFields('sys_invitation')).not.toContain(field);
+      expect(findCollisions({ sys_invitation: new Set([field]) }, byObject)).toEqual([]);
+    }
+    // The write guard registers only the editable map, which has no
+    // `sys_invitation` entry: declaring the two opens no write.
+    expect(MANAGED_EXTENSION_EDITABLE_FIELDS.sys_invitation).toBeUndefined();
+  });
+
   it('returns empty sets for an object with no extensions', () => {
     expect(managedExtensionFields('sys_session').size).toBe(0);
     expect(managedExtensionEditableFields('sys_session').size).toBe(0);
@@ -969,6 +984,10 @@ describe('the collision rule goes red on a FUTURE overlap (#7820)', () => {
     expect(
       findCollisions({ sys_user: new Set(['phone_number']) }, byObject),
     ).toEqual(['sys_user.phone_number']);
+  });
+
+  it('reports a better-auth invitation column re-declared as ours, so the sys_invitation entries are really judged', () => {
+    expect(findCollisions({ sys_invitation: new Set(['status']) }, byObject)).toEqual(['sys_invitation.status']);
   });
 
   it('stays silent on a genuine extension field, so the pin is not vacuous', () => {

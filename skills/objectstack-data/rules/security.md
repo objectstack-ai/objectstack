@@ -152,8 +152,11 @@ traversal or subqueries: a compile error (ADR-0055), never silently dropped.
 | `current_user.queues` | the ownership queues the caller sits in (ADR-0142 D3) |
 | `current_user.KEY` | the set an object's `membershipKeys.KEY` declares |
 
-- Prefer `member_default` owner scoping (`owner_only_writes`) and the object's
-  `sharingModel` (ADR-0056 D1) over hand-written policies.
+- ⚠️ A `select` policy only narrows the rows `sharingModel` gives: on
+  `private`, a caller's own and shared rows. For others' rows choose
+  `public_read` / `public_read_write` and narrow it, or widen `private` by
+  `readScope` or a sharing rule. ⛔ Never a literal person id (`rep == 'e03'`):
+  scope by `current_user.*`.
 
 ## Membership keys — a `current_user.KEY` set the roster object declares
 
@@ -384,8 +387,7 @@ switched off, or a disabled claimant.
 
 ## Access depth — `readScope` / `writeScope`
 
-Beyond `SKILL.md` § Access depth: a scope
-widens the owner match declaratively instead of a hand-written RLS policy
+Beyond `SKILL.md` § Access depth: a scope widens the owner match
 (ADR-0057 D1): it resolves at request time into an `owner_id IN (…)` set and
 AND-injects like RLS. Open-core boundary ADR-0016: the plugin goes in
 `plugins[]`, and `defineStack` errors unless the stack declares
@@ -407,16 +409,16 @@ organization adds users and teams through `sys_queue_member` rows:
 import { defineQueue } from '@objectstack/spec/security';
 
 export const supportIntake = defineQueue({
-  name: 'crm_support_intake', // the one name the `queue` column, a rule, an approver and a sharing recipient use
+  name: 'crm_support_intake', // the name the `queue` column, rules, approvers and sharing recipients use
   label: 'Support Intake',
   members: [{ type: 'position', value: 'crm_service_agent' }],
 });
-// defineStack({ queues: [supportIntake], assignmentRules: [...] }) — routing rows in: objectstack-automation
+// defineStack({ queues: [supportIntake], assignmentRules }): an entry's assignTo: { type: 'queue', value } and no strategy parks rows (objectstack-automation)
 ```
 
-**Claim** is an ordinary by-id update, `{ owner_id: <your id> }`, admitted to a
-member while the record is unowned; one writer wins, the other gets `409
-CONCURRENT_UPDATE`. **Release**: the owner writes `owner_id: null` and the record
+**Claim** is an ordinary by-id update, `{ owner_id: <your id> }`, open to a
+member while unowned; the loser gets a `409
+CONCURRENT_UPDATE`. **Release**: the owner writes `owner_id: null` and it
 sits in its home queue again. **Move**: writing another `queue` is a transfer
 (`allowTransfer` or `modifyAllRecords`). ⛔ Never a per-record `assigned_to`
 picklist, a round-robin counter field, or a hook that picks an owner.

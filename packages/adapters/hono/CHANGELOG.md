@@ -1,63 +1,19 @@
 # @objectstack/hono
 
-## 19.0.0-next.6
+## 19.0.0
 
 ### Patch Changes
 
-- Updated dependencies [d412014]
-- Updated dependencies [28d9947]
-- Updated dependencies [c24c527]
-- Updated dependencies [1d3472c]
-- Updated dependencies [e090bdd]
-- Updated dependencies [c0847eb]
-- Updated dependencies [03e32b3]
-- Updated dependencies [a071255]
-- Updated dependencies [c8bb9a5]
-- Updated dependencies [793e077]
-- Updated dependencies [425f170]
-- Updated dependencies [92b9906]
-- Updated dependencies [d5be690]
-  - @objectstack/runtime@19.0.0-next.6
-  - @objectstack/types@19.0.0-next.6
-  - @objectstack/plugin-hono-server@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- Updated dependencies [a549983]
-- Updated dependencies [bb2c500]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [259cc46]
-- Updated dependencies [259cc46]
-  - @objectstack/runtime@19.0.0-next.5
-  - @objectstack/plugin-hono-server@19.0.0-next.5
-  - @objectstack/types@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- Updated dependencies [f42afe7]
-- Updated dependencies [440574f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [670bc89]
-- Updated dependencies [0fff9ae]
-- Updated dependencies [270d160]
-- Updated dependencies [3c3a154]
-- Updated dependencies [4a3b532]
-- Updated dependencies [7814822]
-- Updated dependencies [cef9a80]
-- Updated dependencies [93a189f]
-- Updated dependencies [c99c8a5]
-  - @objectstack/runtime@19.0.0-next.4
-  - @objectstack/plugin-hono-server@19.0.0-next.4
-  - @objectstack/types@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
+- c2436f0: fix(hono): authenticated answers are private to the caller
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An answer under the API namespace to a request that carries a credential (`Cookie`, `Authorization`, `X-Api-Key`, `X-Admin-Session-Token`) is now sent with `Cache-Control: private, no-store`, and its `Vary` names `Cookie` and `Authorization` (plus any other credential header the request carried) merged with the values it already had. Error answers to such a request carry the same policy. A route that set its own private policy (`private, …` or `no-store`, such as the metadata reads' `private, no-cache`) keeps it, a replaced policy keeps its `no-transform` (`private, no-store, no-transform`), a route that declares its answer `public` is left as it is, a `304` is left as sent, and anonymous answers and paths outside the API namespace are unchanged. Both HTTP doors install it: `HonoHttpServer` and `createHonoApp`.
+  
+  The API namespace is `/api` plus each door's configured mount points: `createHonoApp`'s `prefix`; on `HonoServerPlugin`, its `restConfig.api.basePath` / `apiPath` and the auth service's base path. A deployment that moves the REST plugin's base or the dispatcher's `prefix` outside `/api` names that base to `HonoServerPlugin` as well, or calls `HonoHttpServer.addApiNamespace(base)`.
+  
+  `@objectstack/plugin-hono-server` exports the lane as `installCredentialedAnswerCache(app, { prefix? })`, which returns its `ApiNamespaceReach`, with `CREDENTIALED_ANSWER_CACHE_CONTROL`, `CREDENTIAL_REQUEST_HEADERS` and `CREDENTIAL_VARY_HEADERS`; `HonoHttpServer` gains `addApiNamespace(prefix)`.
 - 98099ea: fix: an error answer whose body carries a `userMessage` sends `Vary: Accept-Language`
   
   Clause-②: yes (widening) — `@objectstack/types` gains the exports `LOCALIZED_ANSWER_VARY` and `answerVariesByLanguage`
@@ -78,80 +34,13 @@
   Metadata-protocol: none
   
   An error answer whose body carries a `userMessage` is in the caller's language, so it now carries `Vary: Accept-Language`, as the thrown refusals already do. This covers the answers a dispatcher domain catches and composes itself: `HttpDispatcher.errorFromThrown`, a `deps.error` call carrying a `userMessage` (the automation resume and trigger doors' `FLOW_FAILED`), the `/actions` door, and the dispatch foot's marked `PERMISSION_DENIED`. Both exits that send such an answer ask the body: `@objectstack/runtime`'s dispatcher plugin and `@objectstack/hono`'s `createHonoApp`. The token is appended, so a `Vary` that CORS, compression or the route writes keeps its own tokens. Status codes, error codes and bodies are unchanged, and an answer with no `userMessage` gets no new header.
-- Updated dependencies [f3028c5]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [58b513a]
-- Updated dependencies [c279520]
-- Updated dependencies [98099ea]
-- Updated dependencies [9609c13]
-- Updated dependencies [da08375]
-- Updated dependencies [32dc5d8]
-- Updated dependencies [93fa911]
-- Updated dependencies [898b056]
-- Updated dependencies [887f4de]
-- Updated dependencies [bd46e3d]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [923c406]
-- Updated dependencies [6c5a317]
-- Updated dependencies [f5f77c8]
-- Updated dependencies [0771cdd]
-- Updated dependencies [d89d3e2]
-- Updated dependencies [c35318c]
-- Updated dependencies [1dccbb1]
-- Updated dependencies [b993a58]
-- Updated dependencies [a5e71ae]
-- Updated dependencies [2d6102c]
-- Updated dependencies [4b57756]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [f72f335]
-- Updated dependencies [560b558]
-  - @objectstack/runtime@19.0.0-next.3
-  - @objectstack/types@19.0.0-next.3
-  - @objectstack/plugin-hono-server@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [dbe0716]
-- Updated dependencies [ecd10e9]
-  - @objectstack/runtime@19.0.0-next.2
-  - @objectstack/plugin-hono-server@19.0.0-next.2
-  - @objectstack/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- Updated dependencies [81c68b3]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [adb65d1]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [712df42]
-- Updated dependencies [be61425]
-- Updated dependencies [6b7b305]
-- Updated dependencies [1bc265f]
-- Updated dependencies [92b4167]
-- Updated dependencies [14badad]
-- Updated dependencies [54dc93a]
-- Updated dependencies [5e1d58a]
-- Updated dependencies [b620c4b]
-  - @objectstack/runtime@19.0.0-next.1
-  - @objectstack/types@19.0.0-next.1
-  - @objectstack/plugin-hono-server@19.0.0-next.1
-
-## 19.0.0-next.0
-
-### Patch Changes
-
+- Updated dependencies [1a55571]
+- Updated dependencies [c2436f0]
 - Updated dependencies [8236d9b]
 - Updated dependencies [9abc732]
 - Updated dependencies [4c2d8d7]
 - Updated dependencies [a998964]
+- Updated dependencies [f3028c5]
 - Updated dependencies [cceb5c6]
 - Updated dependencies [d558de0]
 - Updated dependencies [4ffe9d3]
@@ -159,10 +48,12 @@
 - Updated dependencies [2d33205]
 - Updated dependencies [78f3ab2]
 - Updated dependencies [3c038eb]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [5ecf937]
 - Updated dependencies [96faf44]
 - Updated dependencies [961f474]
 - Updated dependencies [8596c80]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [ec227fc]
 - Updated dependencies [8856afc]
 - Updated dependencies [65b67be]
@@ -174,12 +65,15 @@
 - Updated dependencies [ea58563]
 - Updated dependencies [7c122ff]
 - Updated dependencies [fe19096]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [c4d6acc]
 - Updated dependencies [c261a7c]
+- Updated dependencies [81c68b3]
 - Updated dependencies [ddceb22]
 - Updated dependencies [d463c46]
 - Updated dependencies [ac43336]
 - Updated dependencies [a3ee862]
+- Updated dependencies [58b513a]
 - Updated dependencies [3f568c1]
 - Updated dependencies [573a376]
 - Updated dependencies [cbc06ff]
@@ -187,6 +81,7 @@
 - Updated dependencies [8644ce7]
 - Updated dependencies [e343ab7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b1c41e5]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [76eea0f]
@@ -194,20 +89,93 @@
 - Updated dependencies [84b1e0c]
 - Updated dependencies [51b67f1]
 - Updated dependencies [9c57bd2]
+- Updated dependencies [adb65d1]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [7e9c50c]
 - Updated dependencies [f131c83]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
+- Updated dependencies [c279520]
+- Updated dependencies [712df42]
+- Updated dependencies [be61425]
+- Updated dependencies [6b7b305]
+- Updated dependencies [1bc265f]
+- Updated dependencies [92b4167]
+- Updated dependencies [14badad]
+- Updated dependencies [54dc93a]
+- Updated dependencies [5e1d58a]
+- Updated dependencies [440574f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [98099ea]
+- Updated dependencies [9609c13]
+- Updated dependencies [da08375]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [ecd10e9]
+- Updated dependencies [93fa911]
+- Updated dependencies [898b056]
+- Updated dependencies [887f4de]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [a549983]
+- Updated dependencies [923c406]
+- Updated dependencies [6c5a317]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [0771cdd]
+- Updated dependencies [d89d3e2]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [b993a58]
+- Updated dependencies [e542b7b]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [670bc89]
+- Updated dependencies [0fff9ae]
+- Updated dependencies [270d160]
+- Updated dependencies [3c3a154]
+- Updated dependencies [4a3b532]
+- Updated dependencies [7814822]
+- Updated dependencies [cef9a80]
+- Updated dependencies [93a189f]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [bb2c500]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [259cc46]
+- Updated dependencies [259cc46]
+- Updated dependencies [d412014]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [1d3472c]
+- Updated dependencies [e090bdd]
+- Updated dependencies [c0847eb]
+- Updated dependencies [03e32b3]
+- Updated dependencies [5a6c3bf]
+- Updated dependencies [77cffda]
 - Updated dependencies [c448c61]
+- Updated dependencies [a071255]
+- Updated dependencies [9fd31c7]
+- Updated dependencies [5d8d69d]
+- Updated dependencies [c8bb9a5]
+- Updated dependencies [793e077]
+- Updated dependencies [f72f335]
+- Updated dependencies [425f170]
 - Updated dependencies [c059e60]
+- Updated dependencies [92b9906]
+- Updated dependencies [560b558]
 - Updated dependencies [595e9cb]
 - Updated dependencies [64b278e]
 - Updated dependencies [d2bc1ff]
-  - @objectstack/runtime@19.0.0-next.0
-  - @objectstack/types@19.0.0-next.0
-  - @objectstack/plugin-hono-server@19.0.0-next.0
+- Updated dependencies [d5be690]
+  - @objectstack/runtime@19.0.0
+  - @objectstack/plugin-hono-server@19.0.0
+  - @objectstack/types@19.0.0
 
 ## 18.6.0
 

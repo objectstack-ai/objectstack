@@ -25,6 +25,19 @@
 // the row stays at rest. ⛔ The stamp-less registration (no stored row) and
 // every entry beside two or more holders keep the environment's envelope.
 //
+// [#40387, ruling 7520215027 (A)] …and the same holds when the holder set
+// changes AFTER the hydration: the leftover's entry is taken down inside the
+// registry verb that leaves one enabled holder, so every read answers the
+// holder's doc right after it, with no hydration between. Pinned for a late
+// install (the row hydrated while no package held the name), a late enable
+// (hydrated while the one holder was disabled: the entry no longer wears the
+// disabled holder's envelope) and an uninstall that leaves one of two holders,
+// and for a late install whose artifact run a later member refuses: the run
+// puts the entry back still recorded, so the retried install takes it down.
+// CONTROL: a stamp-less registration (no stored row) keeps the environment's
+// envelope across a late install. ⛔ A disable that leaves one of two holders
+// is not pinned: the registry announces no disable (reported on the card).
+//
 // Booted the way `createStandaloneStack` composes a compiled artifact, as the
 // sibling `meta-disabled-holder-artifact-door.test.ts` rig is.
 //
@@ -36,6 +49,14 @@
 // carried no package envelope; the save naming no package answered `403
 // NOT_OVERRIDABLE` (and the delete, where a stored row exists), and the
 // envelope said `lock: full`, `editable` and `deletable` false.
+//
+// FROM (#40387, origin/main 6ebbd5cb4b on this rig, measured): late install,
+// the plain read and the registry's `getItem` and `resolveItem` answered the
+// stored row (`environment doc`, `_provenance` `org`) until the next
+// hydration; late enable, the registry's two reads answered the row's body
+// stamped `com.qa.alpha` (`_provenance` `package`), and a hydration did not
+// heal it; uninstall of one of two holders, the plain read and the registry's
+// two reads answered the row until the next hydration.
 //
 // FROM (#38952, origin/main 57357aba's hydration on this rig, measured by
 // reverting it): beside one holder, in both hydration orders, the plain read
@@ -700,4 +721,122 @@ describe.each([
         expect(await treeOf(MANUAL)).toEqual([200, { start: [labelOf(ALPHA)] }]);
         for (const holder of ships) expect(await treeOf(holder)).toEqual([200, { all: [labelOf(holder)] }]);
     });
+});
+
+/**
+ * [#40387, ruling 7520215027 (A)] The holder set changes after the hydration.
+ * Each cell boots its own kernel: the transition is the thing under test.
+ */
+describe('[#40387] a package-less stored doc row is taken down when a late install, enable or uninstall leaves one enabled holder', () => {
+    const live: Booted[] = [];
+    const bootCell = async (order: readonly string[], ships: readonly string[]) => {
+        const booted = await bootArtifactKernel(order, ships);
+        live.push(booted);
+        return booted;
+    };
+
+    afterAll(async () => {
+        for (const booted of live) {
+            if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+            rmSync(booted.root, { recursive: true, force: true });
+        }
+    });
+
+    /** Alpha's package body, shipping the doc, as a late install door hands it to the engine. */
+    const alphaBody = () => docBodyOf([ALPHA])(ALPHA).manifest;
+
+    /** Every read naming no package answers alpha's doc under alpha's envelope, and the row stays at rest. */
+    async function expectHolderServed(booted: Booted, transition: string): Promise<void> {
+        for (const answer of await plainReads(booted)) {
+            const seen = envelopeOf(answer);
+            expect([transition, answer.door, seen.status, seen.packageId, seen.provenance], JSON.stringify(answer.body))
+                .toEqual([transition, answer.door, 200, ALPHA, 'package']);
+            expect(JSON.stringify(answer.body), `${transition} ${answer.door}`).not.toContain('environment doc');
+        }
+        const direct: any = booted.engine.registry.getItem('doc', NAME);
+        expect([transition, 'registry.getItem', direct?.label, direct?._packageId]).toEqual([transition, 'registry.getItem', labelOf(ALPHA), ALPHA]);
+        const resolved: any = booted.engine.registry.resolveItem('doc', NAME);
+        expect([transition, 'registry.resolveItem', resolved?.label, resolved?._packageId]).toEqual([transition, 'registry.resolveItem', labelOf(ALPHA), ALPHA]);
+        const rows: any[] = await booted.engine.find('sys_metadata', { where: { type: 'doc', name: NAME }, context: { isSystem: true } });
+        expect(rows.map((r) => [r.package_id ?? null, r.state, JSON.parse(String(r.metadata)).label]), `${transition}: the stored row`).toEqual([[null, 'active', 'environment doc']]);
+    }
+
+    it('late install: a row hydrated while no package held the name is taken down inside the install', async () => {
+        const booted = await bootCell([BETA], []);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        // Precondition: no holder, the environment's own doc.
+        const before: any = booted.engine.registry.getItem('doc', NAME);
+        expect([before?.label, before?._provenance, before?._packageId]).toEqual(['environment doc', 'org', undefined]);
+        booted.engine.registerApp(alphaBody());
+        await expectHolderServed(booted, 'after the install');
+        // The metadata facade is not asserted here: it does not see a body
+        // registered after the boot through the engine (it answers no doc of
+        // the name, row or none), which is no part of this card.
+    }, 120_000);
+
+    it('late install refused by a later member of its artifact, then installed again: the put-back entry is still taken down', async () => {
+        // An artifact registers its packages in ONE run (the `manifest`
+        // service): alpha's install announces inside it and the heal takes the
+        // entry down, then a later member is refused and the run puts the
+        // entry back. The retried install must still find it to heal.
+        const booted = await bootCell([BETA], []);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        const manifests = booted.kernel.getService<{ register(artifact: unknown): unknown }>('manifest');
+        const alphaWithObject = () => ({ ...alphaBody(), objects: [{ name: 'qa_alpha_thing', label: 'Thing', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }] });
+        const colliding = { id: 'com.qa.alpha.extra', name: 'alpha_extra', namespace: 'alpha', version: '1.0.0', type: 'app',
+            objects: [{ name: 'qa_alpha_thing', label: 'Thing (extra)', fields: { size: { name: 'size', label: 'Size', type: 'number' } } }] };
+        const refused = await settle(Promise.resolve().then(() => manifests.register({ packages: [{ manifest: alphaWithObject() }, { manifest: colliding }] })));
+        expect(refused, 'the later member is refused, and the run with it').toEqual({ ok: false, code: 'DUPLICATE_ARTIFACT_OBJECT_NAME', status: 422 });
+        // Precondition: the refused run left nothing of alpha, and the entry back as it was.
+        expect(booted.engine.registry.getPackage(ALPHA), 'alpha after the refused run').toBeUndefined();
+        const putBack: any = booted.engine.registry.getItem('doc', NAME);
+        expect([putBack?.label, putBack?._provenance, putBack?._packageId], 'the entry after the refused run').toEqual(['environment doc', 'org', undefined]);
+        // The artifact, corrected, is installed again.
+        await manifests.register({ packages: [{ manifest: alphaWithObject() }] });
+        await expectHolderServed(booted, 'after the retried install');
+    }, 120_000);
+
+    it('late enable: a row hydrated while the one holder was disabled wears no envelope, and is taken down inside the enable', async () => {
+        const booted = await bootCell([ALPHA, BETA], [ALPHA]);
+        booted.engine.registry.disablePackage(ALPHA);
+        try {
+            await storeEnvironmentRow(booted);
+            await hydrate(booted);
+            // While the holder is disabled it holds no name (ADR-0150 D3): the
+            // registry answers the environment's row as its own, never stamped
+            // as the disabled holder's doc.
+            const disabled: any = booted.engine.registry.getItem('doc', NAME);
+            expect([disabled?.label, disabled?._provenance, disabled?._packageId]).toEqual(['environment doc', 'org', undefined]);
+        } finally {
+            booted.engine.registry.enablePackage(ALPHA);
+        }
+        await expectHolderServed(booted, 'after the enable');
+        const facade = await booted.kernel.getService<IMetadataService>('metadata').get('doc', NAME) as { label?: unknown; _packageId?: unknown } | undefined;
+        expect([facade?.label, facade?._packageId], 'metadata facade get').toEqual([labelOf(ALPHA), ALPHA]);
+    }, 120_000);
+
+    it('uninstall of one of two holders: the environment\'s entry becomes the remaining holder\'s leftover and is taken down inside the uninstall', async () => {
+        const booted = await bootCell([ALPHA, BETA], [ALPHA, BETA]);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        // Precondition: beside two holders the row is the environment's own entry.
+        const before: any = booted.engine.registry.getItem('doc', NAME);
+        expect([before?.label, before?._provenance, before?._packageId]).toEqual(['environment doc', 'org', undefined]);
+        booted.engine.registry.uninstallPackage(BETA);
+        await expectHolderServed(booted, 'after the uninstall');
+    }, 120_000);
+
+    it('CONTROL: a stamp-less registration (no stored row) keeps the environment\'s envelope across a late install', async () => {
+        const booted = await bootCell([BETA], []);
+        booted.engine.registry.registerItem('doc', { name: NAME, label: 'bare entry', content: '# bare' } as never, 'name' as never);
+        booted.engine.registerApp(alphaBody());
+        for (const answer of await plainReads(booted)) {
+            const seen = envelopeOf(answer);
+            expect([answer.door, seen.status, seen.label, seen.packageId], JSON.stringify(answer.body)).toEqual([answer.door, 200, 'bare entry', undefined]);
+        }
+        const direct: any = booted.engine.registry.getItem('doc', NAME);
+        expect(direct?.label, 'registry.getItem').toBe('bare entry');
+    }, 120_000);
 });

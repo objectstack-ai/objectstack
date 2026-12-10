@@ -1159,7 +1159,9 @@ describe('set-user-password: the revoke-sessions-and-keys switch (#23287)', () =
   /** The data engine with a read surface over the user's sessions and keys. */
   function withCredentials(m: ReturnType<typeof makeDeps>) {
     const find = vi.fn(async (object: string, q: any) => {
+      // The user's own sessions; it opened none acting as another account.
       if (object === 'sys_session') {
+        if (q?.where?.user_id !== 'user-9') return [];
         return [
           { id: 'sess_live', expires_at: FUTURE() },
           { id: 'sess_no_expiry' },

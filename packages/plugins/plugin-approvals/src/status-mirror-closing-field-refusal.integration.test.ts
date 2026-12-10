@@ -182,7 +182,7 @@ describe('[ADR-0162 item 8] a refused write of the status mirror on a field the 
       engine: ql, logger: logger as any,
       messaging: { emit: async (e: any) => { emits.push(e); } } as any,
     });
-    (svc as any).organizationAdministrators = async (org: unknown) => ({ ids: org === ORG ? ['org_admin'] : [] });
+    (svc as any).holders.organizationAdministrators = async (org: unknown) => ({ ids: org === ORG ? ['org_admin'] : [] });
     // [#37766 slice B] The host runs the plugin's sweeps, as one with a `job`
     // service does: an approval on a closing object does not open on a host
     // that runs none (ADR-0162 item 7), which is not what this file pins.

@@ -147,6 +147,12 @@ const SITES: ReadonlyArray<Site & {
             + 'package (withRowBinding with none), and it wears the one served holder\'s envelope or, with two, none',
     },
     {
+        file: 'protocol-leftover-doc-heal.ts', member: 'healLeftoverDocRows', args: '\'doc\', sitting, \'name\'', disposition: 'no',
+        path: '[#40387] the put-back the heal records for a registration run (recordRestoreOnRefusal), run only when a later member of an artifact run is refused after an install announcement took the entry down',
+        why: 'the same package-less doc row entry the hydrator registered in the bare slot, put back as it was, only while the '
+            + 'slot no longer holds it; a doc is no view, and the entry binds to no package',
+    },
+    {
         // [#23198] Moved from hydrateExpandedViewItems into the one reconcile, which that hydration calls.
         // [#30147] The reconcile's body moved to its facet module by the codemod's members pass; the disposition is unchanged.
         file: 'protocol-registry-hydration.ts', member: 'reconcileViewExpansions', args: 'type, item, \'name\' as any',

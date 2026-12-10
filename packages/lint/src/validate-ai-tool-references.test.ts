@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   validateAiToolReferences as validateAiToolReferencesUnrecorded,
+  AI_SKILL_ANSWERS_FROM_UNKNOWN,
   AI_SKILL_CONTEXT_OMITTED,
   AI_SKILL_CONTEXT_UNKNOWN,
   AI_SKILL_TOOL_UNRESOLVED,
@@ -715,6 +716,27 @@ describe('validate-ai-tool-references', () => {
 // [#31531] An object-bound action's tool is `action_<object>__<action>`
 // (spec's `actionToolName`, the cloud runtime's spelling); the legacy
 // `action_<action>` still resolves because the cloud runtime still resolves it.
+describe('ai-skill-answers-from-unknown', () => {
+  const objects = [{ name: 'acme_handbook', fields: { title: { type: 'text' }, body: { type: 'markdown' } } }];
+  const run = (answersFrom: unknown) => validateAiToolReferences({
+    objects, skills: [{ name: 'handbook_qa', tools: ['search_knowledge'], answersFrom }],
+  }).filter((f) => f.rule === AI_SKILL_ANSWERS_FROM_UNKNOWN);
+
+  it('is silent when every object and field exists', () => {
+    expect(run([{ object: 'acme_handbook', fields: ['body'] }])).toEqual([]);
+    expect(run(undefined)).toEqual([]);
+  });
+
+  it('reports an object or a field the stack does not define', () => {
+    expect(run([{ object: 'acme_handbok', fields: ['body'] }])).toMatchObject([
+      { severity: 'warning', path: 'skills[0].answersFrom[0].object', message: expect.stringContaining('acme_handbook') },
+    ]);
+    expect(run([{ object: 'acme_handbook', fields: ['body', 'text'] }])).toMatchObject([
+      { path: 'skills[0].answersFrom[0].fields[1]' },
+    ]);
+  });
+});
+
 describe('[#31531] the qualified action tool name — ai-skill-tool-unresolved', () => {
   const exposedOn = (name: string) => ({
     name,
@@ -995,6 +1017,7 @@ describe('[#22161] one-line fixes — ai-skill-tool-unresolved', () => {
       'refused before it is resolved, whatever it matches',
       '`action_<object>__<action>`',
       'the old `action_<action>` spelling stands for the qualified name of each object-bound action',
+      'and for itself too when that spelling is also a tool\'s own name',
       'a top-level action as `action_<name>`',
       'a platform tool by its registered name',
       'matches nothing',

@@ -429,13 +429,22 @@ export class HttpApp implements AppHarness {
     for (const plural of collections) {
       const type = PLURAL_TO_SINGULAR[plural];
       if (!type) continue;
-      const r = await this.call('GET', `/api/v1/meta/${type}`, undefined, { session: this.admin });
+      const include = LIST_BODY_INCLUDE[type];
+      const r = await this.call('GET', `/api/v1/meta/${type}${include ? `?include=${include}` : ''}`, undefined, { session: this.admin });
       const items = (r.body as { items?: unknown } | null)?.items;
       out[plural] = Array.isArray(items) ? items.filter((i) => !String((i as { name?: unknown }).name ?? '').match(/^(sys_|ai_)/)) : [];
     }
     return out;
   }
 }
+
+/**
+ * The list reads that serve an item's body only when asked: ADR-0046's doc list omits `content` unless
+ * `?include=content` (`packages/rest/src/meta-item-read-gate.ts`, step 6). {@link HttpApp.metadataAsArtifact} builds
+ * an installable artifact, so it asks for the body; a doc served without it is refused by the install door
+ * (`content: expected string`).
+ */
+const LIST_BODY_INCLUDE: Readonly<Record<string, string>> = { doc: 'content' };
 
 /** The redirect URI the runner registers for its token: never served, the code is read off the redirect itself. */
 const DOOR_REDIRECT_URI = 'http://127.0.0.1:33419/callback';

@@ -239,7 +239,7 @@ const pt = {
       preview: {
         title: "Instalar {{name}}?",
         reinstallTitle: "Reinstalar {{name}}?",
-        keepsCustomizations: "As personalizações de {{name}} neste ambiente são mantidas: a reinstalação substitui apenas os metadados do próprio pacote, e as alterações salvas no pacote de personalização permanecem como estão.",
+        keepsCustomizations: "As personalizações de {{name}} neste ambiente são mantidas: instalar por cima substitui apenas os metadados do próprio pacote, e as alterações salvas no pacote de personalização permanecem como estão.",
         intro: "A instalação adiciona o seguinte a este runtime:",
         reading: "Lendo o que este pacote adiciona…",
         unreadable: "Não foi possível ler, antes da instalação, o que este pacote adiciona. O resultado da instalação informa o que foi carregado.",
@@ -252,6 +252,8 @@ const pt = {
         suggestsEveryone: "Depois, ele sugere conceder \"{{set}}\" a todos os usuários autenticados (a posição Everyone). Nada é concedido até que você aceite.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'A reinstalação registra este pacote novamente, com o seguinte:',
+        // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+        updateIntro: 'A atualização instala a v{{version}} sobre a v{{from}} instalada, com o seguinte:',
         sampleLanguage: 'Idioma dos dados de exemplo',
         sampleLanguageReading: 'Lendo…',
         sampleLanguageAll: 'todos os idiomas que o aplicativo inclui',

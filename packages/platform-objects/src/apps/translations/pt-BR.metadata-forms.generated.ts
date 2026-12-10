@@ -3387,6 +3387,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       schemas: {
         label: "Esquemas",
         description: "As entradas que a ferramenta aceita e o formato da saída dela."
+      },
+      binding: {
+        label: "Vinculação",
+        description: "A ação ou o fluxo que a ferramenta executa (obrigatório): um declarado por este pacote ou, para uma ferramenta no pacote de personalização de um aplicativo, um declarado por esse aplicativo."
       }
     },
     fields: {
@@ -3408,11 +3412,19 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       parameters: {
         label: "Parâmetros",
-        helpText: "Parâmetros de entrada — defina propriedades como: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "O que o modelo fornece ao chamar a ferramenta: uma linha por parâmetro, com tipo, descrição e se é obrigatório"
       },
       outputSchema: {
         label: "Esquema de saída",
         helpText: "Esquema de saída para validação (opcional)"
+      },
+      binding: {
+        label: "Vinculação",
+        helpText: "Escolha uma ação (de um objeto ou de nível superior) ou um fluxo deste pacote (ou do aplicativo que um pacote de personalização personaliza) e mapeie cada uma das entradas para uma constante, um dos parâmetros acima ou o usuário atual."
+      },
+      effect: {
+        label: "Efeito",
+        helpText: "Obrigatório em um vínculo de fluxo e recusado em um vínculo de ação. read: uma chamada não altera nada, então um fluxo deste pacote é executado sem perguntar. write: cada chamada aguarda a confirmação da pessoa."
       }
     }
   },
@@ -3464,11 +3476,21 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       tools: {
         label: "Ferramentas",
-        helpText: "Nomes das ferramentas (aceita curinga: action_*)"
+        helpText: "Nomes das ferramentas, um por entrada (uma ação de um objeto como action_<object>__<action>)"
       },
       context: {
         label: "Pacote de contexto",
         helpText: "Pacote de contexto com o qual esta skill trabalha (seu nome). Requer get_record_context em Ferramentas. Via MCP, o prompt passa a aceitar um ID de registro opcional"
+      },
+      answersFrom: {
+        label: "Base das respostas",
+        helpText: "Objetos e campos que contêm o texto em que as respostas devem se basear. O assistente do produto só responde depois de pesquisar ou ler esse texto. Requer search_knowledge em Ferramentas"
+      },
+      "answersFrom.object": {
+        label: "Objeto"
+      },
+      "answersFrom.fields": {
+        label: "Campos de texto"
       },
       triggerConditions: {
         label: "Condições de ativação",

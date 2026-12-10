@@ -72,7 +72,7 @@ const item = (p: string) => ({
 });
 const agent = (p: string, name = AGENT) => ({ name, label: `${p} agent`, role: `${p} role`, instructions: `${p} agent instructions` });
 const skill = (p: string, name = SKILL) => ({ name, label: `${p} skill`, description: `${p} skill`, instructions: `${p} skill instructions`, tools: [] });
-const tool = (p: string, name = TOOL) => ({ name, label: `${p} tool`, description: `${p} tool`, parameters: { type: 'object', properties: {} } });
+const tool = (p: string, name = TOOL) => ({ name, label: `${p} tool`, description: `${p} tool`, parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: 'qa_shared_flow' }, effect: 'write' });
 
 /** One of the two packages the cold boot registers, each shipping the shared agent, skill and tool names. */
 function bootPackage(p: 'alpha' | 'beta') {

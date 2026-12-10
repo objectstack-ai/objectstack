@@ -3387,6 +3387,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "Schémas",
         description: "Entrées acceptées par l’outil et forme de sa sortie."
+      },
+      binding: {
+        label: "Liaison",
+        description: "L’action ou le flux que l’outil exécute (obligatoire) : un élément déclaré par ce package ou, pour un outil d’un package de personnalisation d’application, par cette application."
       }
     },
     fields: {
@@ -3408,11 +3412,19 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Paramètres",
-        helpText: "Paramètres d’entrée — définissez des propriétés comme : {name: {type: \"string\", description: \"...\"}}"
+        helpText: "Ce que le modèle fournit lorsqu’il appelle l’outil : une ligne par paramètre, avec son type, sa description et s’il est obligatoire"
       },
       outputSchema: {
         label: "Schéma de sortie",
         helpText: "Schéma de sortie pour la validation (facultatif)"
+      },
+      binding: {
+        label: "Liaison",
+        helpText: "Choisissez une action (liée à un objet ou de premier niveau) ou un flux de ce package (ou de l’application qu’un package de personnalisation personnalise), puis associez chacune de ses entrées à une constante, à l’un des paramètres ci-dessus ou à l’utilisateur actuel."
+      },
+      effect: {
+        label: "Effet",
+        helpText: "Obligatoire sur une liaison de flux, refusé sur une liaison d'action. read : un appel ne modifie rien, donc un flux de ce package s'exécute sans demander. write : chaque appel attend la confirmation de la personne."
       }
     }
   },
@@ -3464,11 +3476,21 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "Outils",
-        helpText: "Noms des outils (prend en charge le joker : action_*)"
+        helpText: "Noms des outils, un par entrée (une action sur un objet s’écrit action_<object>__<action>)"
       },
       context: {
         label: "Pack de contexte",
         helpText: "Pack de contexte sur lequel s'appuie cette compétence (son nom). Nécessite get_record_context dans Outils. Via MCP, le prompt accepte alors un ID d'enregistrement facultatif"
+      },
+      answersFrom: {
+        label: "Source des réponses",
+        helpText: "Objets et champs contenant le texte sur lequel les réponses doivent reposer. L'assistant intégré ne répond alors qu'après avoir recherché ou lu ce texte. Nécessite search_knowledge dans les outils"
+      },
+      "answersFrom.object": {
+        label: "Objet"
+      },
+      "answersFrom.fields": {
+        label: "Champs de texte"
       },
       triggerConditions: {
         label: "Conditions de déclenchement",

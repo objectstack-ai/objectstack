@@ -130,7 +130,7 @@ describe('[#38988] a suspension held in memory keeps the step log it was parked 
 
   it('each read of a held suspension hands out its own step log: what a reader writes into it leaves the pause as it was', async () => {
     const { engine, runId } = await parkThenLogLate();
-    const load = (id: string) => (engine as any).loadSuspendedRunStrict(id) as Promise<SuspendedRun | null>;
+    const load = (id: string) => (engine as any).suspension.loadSuspendedRunStrict(id) as Promise<SuspendedRun | null>;
     const first = await load(runId);
     expect(first!.steps.map((s) => s.nodeId)).toEqual(['start', 'fork', 'park']);
     first!.steps.push({ ...first!.steps[0], nodeId: 'written_by_a_reader' });
