@@ -17,7 +17,7 @@
  * 4. Branding (logo, primary color, favicon)
  */
 
-import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import type {
   AppWizardDraft,
   AppWizardStep,
@@ -46,6 +46,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { resolveNavItemLabel, type NavTargetLabelResolver } from '@object-ui/layout';
+import { servedObjectPluralLabel } from '@object-ui/core';
+import { useObjectLabel } from '@object-ui/i18n';
 import { useDesignerTranslation } from './hooks/useDesignerTranslation';
 import { useConfirmDialog } from './hooks/useConfirmDialog';
 
@@ -75,17 +77,14 @@ export interface AppCreationWizardProps {
   /** CSS class */
   className?: string;
   /**
-   * Reads an object's definition as its author stored it: the untranslated
-   * layers, never the served object, which is translated for the console's
-   * locale (objectstack#35101). The plural label of each generated object
-   * entry is decided from this answer alone. Absent, refused or empty ⇒ the
-   * entry carries no label and inherits the object's label at render time.
+   * @deprecated Not read (objectstack#40663). It answered which plural label a
+   * generated object entry was written with; a generated entry is now written
+   * with no label at all and inherits the object's plural label, else its
+   * label, at render time, in the viewer's language (objectstack#40629), so no
+   * authored read is made.
    */
   readAuthoredObject?: (objectName: string) => Promise<Record<string, unknown> | null>;
 }
-
-/** The authored text a generated entry's label is decided from, per object name. */
-type AuthoredEntryLabels = ReadonlyMap<string, string | undefined>;
 
 // ============================================================================
 // Constants
@@ -111,52 +110,27 @@ const DEFAULT_DRAFT: AppWizardDraft = {
 // ============================================================================
 
 /**
- * The label a generated object entry is written with, or `undefined` for none
- * (objectui#11201, ruling B).
+ * One object entry per selected object, each written with NO `label`
+ * (objectui#11201 ruling B, objectstack#40663).
  *
- * A generated entry is a standard entry, so by default it carries NO label: an
- * absent label inherits the object's CURRENT label at render time, in the
- * viewer's language. The one text inheritance cannot produce is the object's
- * declared plural label (nav entries open a list view: 'Projects' rather than
- * 'Project'), so that is written, unless it spells the object's singular label
- * or its machine name (trimmed, case-insensitive), which inheritance already
- * shows. The entry used to store `pluralLabel || label`, and a host's
- * `label` is the object's machine name when the object has none
- * (`CreateAppPage` / `EditAppPage`), so an unlabelled object's entry stored its
- * machine name.
- *
- * objectstack#35101 — the comparison and the stored text are the object's
- * AUTHORED definition, never the served one. The served object is translated
- * for the console's locale, so deciding from it stored a translation as the
- * app's source text (a zh-CN session wrote '项目列表'), and whether anything
- * was stored at all depended on the editor's language. An authored definition
- * the host could not read decides nothing: the entry inherits.
+ * A generated entry is a standard entry: an absent label inherits at render
+ * time, and since objectstack#40629 an object entry inherits what the object's
+ * list is called, its `pluralLabel`, else its `label`, translated for the
+ * viewer. The wizard used to write the authored `pluralLabel` in, as the one
+ * text inheritance could not produce; inheritance produces it now, so a
+ * written copy only froze the authored English plural into every locale and
+ * stopped following a later rename. A label the author typed into an entry is
+ * the author's, and {@link mergeNavWithObjects} keeps it.
  */
-function generatedEntryLabel(
-  objectName: string,
-  authored: Record<string, unknown> | null | undefined,
-): string | undefined {
-  const pluralLabel = authored?.pluralLabel;
-  if (typeof pluralLabel !== 'string') return undefined;
-  const plural = pluralLabel.trim().toLowerCase();
-  if (!plural) return undefined;
-  const spells = (text: unknown) => typeof text === 'string' && text.trim().toLowerCase() === plural;
-  return spells(authored?.label) || spells(objectName) ? undefined : pluralLabel;
-}
-
-function generateNavFromObjects(objects: ObjectSelection[], labels: AuthoredEntryLabels): NavigationItem[] {
+function generateNavFromObjects(objects: ObjectSelection[]): NavigationItem[] {
   return objects
     .filter((o) => o.selected)
-    .map((o) => {
-      const label = labels.get(o.name);
-      return {
-        id: o.name,
-        type: 'object' as const,
-        ...(label ? { label } : {}),
-        icon: o.icon,
-        objectName: o.name,
-      };
-    });
+    .map((o) => ({
+      id: o.name,
+      type: 'object' as const,
+      icon: o.icon,
+      objectName: o.name,
+    }));
 }
 
 /**
@@ -220,48 +194,12 @@ function dropDeselectedObjectEntries(
  *   and order, and an object entry for an object the Objects step does not
  *   list (nothing deselected it).
  */
-function mergeNavWithObjects(
-  navigation: NavigationItem[],
-  objects: ObjectSelection[],
-  labels: AuthoredEntryLabels,
-): NavigationItem[] {
+function mergeNavWithObjects(navigation: NavigationItem[], objects: ObjectSelection[]): NavigationItem[] {
   const deselected = new Set(objects.filter((o) => !o.selected).map((o) => o.name));
   const kept = dropDeselectedObjectEntries(navigation, deselected);
   const present = navObjectNames(kept);
-  const added = generateNavFromObjects(objects.filter((o) => !present.has(o.name)), labels);
+  const added = generateNavFromObjects(objects.filter((o) => !present.has(o.name)));
   return added.length === 0 ? kept : [...kept, ...added];
-}
-
-/**
- * The selected objects {@link mergeNavWithObjects} generates an entry for: the
- * ones with no object entry left in the tree. Only these need an authored read.
- */
-function objectsNeedingEntries(navigation: NavigationItem[], objects: ObjectSelection[]): ObjectSelection[] {
-  const deselected = new Set(objects.filter((o) => !o.selected).map((o) => o.name));
-  const present = navObjectNames(dropDeselectedObjectEntries(navigation, deselected));
-  return objects.filter((o) => o.selected && !present.has(o.name));
-}
-
-/**
- * The authored label of each object's generated entry (objectstack#35101).
- * One read per object; a read that is refused or finds nothing maps to
- * `undefined`, so that entry inherits. ⛔ Never falls back to the served
- * object's text: that is the translation the read exists to keep out.
- */
-async function readAuthoredEntryLabels(
-  objects: ObjectSelection[],
-  readAuthoredObject: (objectName: string) => Promise<Record<string, unknown> | null>,
-): Promise<AuthoredEntryLabels> {
-  const entries = await Promise.all(
-    objects.map(async (o): Promise<[string, string | undefined]> => {
-      try {
-        return [o.name, generatedEntryLabel(o.name, await readAuthoredObject(o.name))];
-      } catch {
-        return [o.name, undefined];
-      }
-    }),
-  );
-  return new Map(entries);
 }
 
 let navItemCounter = 0;
@@ -632,6 +570,8 @@ interface NavigationBuilderStepProps {
   items: NavigationItem[];
   /** The wizard's object list: what a label-less object entry inherits its text from. */
   objects: ObjectSelection[];
+  /** The console's language, which an inline-localized object label resolves in. */
+  language: string | undefined;
   readOnly: boolean;
   onAdd: (type: 'group' | 'url' | 'separator') => void;
   onRemove: (id: string) => void;
@@ -653,6 +593,7 @@ const TYPE_BADGE_COLORS: Record<string, string> = {
 function NavigationBuilderStep({
   items,
   objects,
+  language,
   readOnly,
   onAdd,
   onRemove,
@@ -661,12 +602,19 @@ function NavigationBuilderStep({
 }: NavigationBuilderStepProps) {
   // The host's answer to "what is this target called?" (objectui#11196): the
   // runtime's `resolveNavItemLabel` walks its own ladder and asks this about an
-  // entry with no `label`. The wizard holds each object's label, so an object
-  // entry inherits it, as the console's sidebar shows it; any other target
-  // falls to the rule's machine-name rung.
-  const labelOf = new Map(objects.map((o) => [o.name, o.label]));
-  const targetLabel: NavTargetLabelResolver = (target) =>
-    target.kind === 'object' ? labelOf.get(target.objectName) : undefined;
+  // entry with no `label`. An object entry opens the object's list, so the
+  // console's sidebar names it as the list page is titled (objectstack#40629):
+  // the served `pluralLabel`, else the served `label`, by the one
+  // served-object-label rule both read (`servedObjectPluralLabel`). The wizard
+  // holds each object as served, so the preview asks that rule of it
+  // (objectstack#40663); any other target falls to the machine-name rung.
+  const { objectPluralLabel } = useObjectLabel();
+  const objectByName = new Map(objects.map((o) => [o.name, o]));
+  const targetLabel: NavTargetLabelResolver = (target) => {
+    if (target.kind !== 'object') return undefined;
+    const object = objectByName.get(target.objectName);
+    return object ? servedObjectPluralLabel(object, language, objectPluralLabel) || undefined : undefined;
+  };
   return (
     <div data-testid="wizard-step-navigation-content" className="mx-auto max-w-lg space-y-4">
       {/* Add buttons */}
@@ -903,10 +851,9 @@ export function AppCreationWizard({
   onSaveDraft,
   readOnly = false,
   className,
-  readAuthoredObject,
 }: AppCreationWizardProps) {
   // ---- i18n ----
-  const { t } = useDesignerTranslation();
+  const { t, language } = useDesignerTranslation();
 
   // ---- Confirm dialog for cancel ----
   const confirmDialog = useConfirmDialog();
@@ -914,13 +861,6 @@ export function AppCreationWizard({
   // ---- State ----
   const [currentStep, setCurrentStep] = useState(0);
   const [objectSearch, setObjectSearch] = useState('');
-  // objectstack#35101 — the authored reads for the generated entries are in flight.
-  const [generatingNav, setGeneratingNav] = useState(false);
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
 
   const [draft, setDraft] = useState<AppWizardDraft>(() => ({
     ...DEFAULT_DRAFT,
@@ -1013,42 +953,25 @@ export function AppCreationWizard({
   }, []);
 
   // Leaving objects → navigation: fill an empty navigation from the selected
-  // objects, or merge the selection into the one the draft holds. The new
-  // entries' labels are decided from the objects' AUTHORED definitions
-  // (objectstack#35101), so the step waits for those reads; the step buttons
-  // and the object selection are disabled meanwhile, so neither the step nor
-  // the selection can move under them.
+  // objects, or merge the selection into the one the draft holds.
   const enterNavigationStep = useCallback(() => {
-    const pending = readAuthoredObject ? objectsNeedingEntries(draft.navigation, draft.objects) : [];
-    const advance = (labels: AuthoredEntryLabels) => {
-      setDraft((prev) => ({ ...prev, navigation: mergeNavWithObjects(prev.navigation, prev.objects, labels) }));
-      setCurrentStep(2);
-    };
-    if (!readAuthoredObject || pending.length === 0) {
-      advance(new Map());
-      return;
-    }
-    setGeneratingNav(true);
-    void readAuthoredEntryLabels(pending, readAuthoredObject).then((labels) => {
-      if (!mountedRef.current) return;
-      setGeneratingNav(false);
-      advance(labels);
-    });
-  }, [draft.navigation, draft.objects, readAuthoredObject]);
+    setDraft((prev) => ({ ...prev, navigation: mergeNavWithObjects(prev.navigation, prev.objects) }));
+    setCurrentStep(2);
+  }, []);
 
   const handleNext = useCallback(() => {
-    if (isLastStep || generatingNav) return;
+    if (isLastStep) return;
     if (currentStep === 1) {
       enterNavigationStep();
       return;
     }
     setCurrentStep((s) => s + 1);
-  }, [currentStep, isLastStep, generatingNav, enterNavigationStep]);
+  }, [currentStep, isLastStep, enterNavigationStep]);
 
   const handleBack = useCallback(() => {
-    if (isFirstStep || generatingNav) return;
+    if (isFirstStep) return;
     setCurrentStep((s) => s - 1);
-  }, [isFirstStep, generatingNav]);
+  }, [isFirstStep]);
 
   const handleComplete = useCallback(() => {
     onComplete?.(draft);
@@ -1074,7 +997,6 @@ export function AppCreationWizard({
 
   const handleStepClick = useCallback(
     (index: number) => {
-      if (generatingNav) return;
       // Only allow navigating to completed steps or the next valid step
       if (index <= currentStep) {
         setCurrentStep(index);
@@ -1087,7 +1009,7 @@ export function AppCreationWizard({
         setCurrentStep(index);
       }
     },
-    [currentStep, canProceed, generatingNav, enterNavigationStep]
+    [currentStep, canProceed, enterNavigationStep]
   );
 
   // ---- Render ----
@@ -1159,9 +1081,7 @@ export function AppCreationWizard({
         {currentStep === 1 && (
           <ObjectSelectionStep
             objects={draft.objects}
-            // The selection is frozen while its entries' authored reads run:
-            // an object toggled mid-read would get an entry nobody read for.
-            readOnly={readOnly || generatingNav}
+            readOnly={readOnly}
             onToggle={toggleObject}
             onToggleAll={toggleAllObjects}
             search={objectSearch}
@@ -1173,6 +1093,7 @@ export function AppCreationWizard({
           <NavigationBuilderStep
             items={draft.navigation}
             objects={draft.objects}
+            language={language}
             readOnly={readOnly}
             onAdd={addNavItem}
             onRemove={removeNavItem}
@@ -1221,7 +1142,7 @@ export function AppCreationWizard({
               type="button"
               data-testid="wizard-back"
               onClick={handleBack}
-              disabled={readOnly || generatingNav}
+              disabled={readOnly}
               className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -1244,8 +1165,7 @@ export function AppCreationWizard({
               type="button"
               data-testid="wizard-next"
               onClick={handleNext}
-              disabled={readOnly || !canProceed || generatingNav}
-              aria-busy={generatingNav || undefined}
+              disabled={readOnly || !canProceed}
               className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {t('common.next')}
