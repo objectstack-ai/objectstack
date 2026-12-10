@@ -2402,8 +2402,12 @@ export class ProtocolPackageCommitsFacet {
                 // [#29848, #29414] The row the binding above names, and no other
                 // package's row of the name: its parent hash, and the write.
                 packageId: rollbackPackageId,
-                // [#32905] …and only a version of that row's slot.
-                ...(slot?.addressed ? { versionOf: slot.owner } : {}),
+                // [#32905] …and only a version of that row's slot: named by
+                // the request, or, named bare, the name's one remaining slot
+                // ({@link historySlotOf}'s sole owner), so a version recorded
+                // as a deleted holder's is refused `404 VERSION_NOT_FOUND`
+                // naming that holder, never written into the remaining row.
+                ...(slot !== undefined ? { versionOf: slot.owner } : {}),
                 // [#40349] …and, for an extension name one package holds, only
                 // a version that package wrote (or one recorded before the
                 // writer was), refused with the type's remedy.

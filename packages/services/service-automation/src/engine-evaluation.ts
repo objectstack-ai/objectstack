@@ -57,7 +57,6 @@ import {
     renderFlowTextSlot,
     translatedFlowTemplate,
 } from './node-text-rendering.js';
-import { RegistrationFacet } from './engine-registration-facet.js';
 import type {
     FlowFunctionRegistration,
     FlowFunctionResolver,
@@ -321,7 +320,9 @@ export class FlowEvaluation {
      * Get the runtime type name of a value for schema validation.
      */
     getValueType(value: unknown): string {
-        return RegistrationFacet.getValueType(value);
+        if (Array.isArray(value)) return 'array';
+        if (typeof value === 'object' && value !== null) return 'object';
+        return typeof value;
     }
 
     /**

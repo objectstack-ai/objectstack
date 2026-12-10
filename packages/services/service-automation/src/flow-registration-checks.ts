@@ -46,6 +46,7 @@ import type { ExprValidationCode } from '@objectstack/formula';
 // refuses to register is refused at publish, in the same words.
 import { findUndeclaredFlowCycle } from '@objectstack/metadata-core';
 import type { AutomationEngine } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
@@ -211,20 +212,20 @@ function storedGraphMemberPath(graph: FlowGraph, list: 'nodes' | 'edges', index:
  */
 export interface RegistrationCheckHost {
     readonly validateNodeConfigKeys: ExtensionsModule['validateNodeConfigKeys'];
-    readonly validateDecisionModes: AutomationEngine['validateDecisionModes'];
-    readonly validateFlowExpressions: AutomationEngine['validateFlowExpressions'];
-    readonly validateApiTriggerSecret: AutomationEngine['validateApiTriggerSecret'];
+    readonly validateDecisionModes: FlowCatalogModule['validateDecisionModes'];
+    readonly validateFlowExpressions: FlowCatalogModule['validateFlowExpressions'];
+    readonly validateApiTriggerSecret: FlowCatalogModule['validateApiTriggerSecret'];
     readonly refuseUnpackagedDefaultActive: AutomationEngine['refuseUnpackagedDefaultActive'];
-    readonly registrationChecks: AutomationEngine['registrationChecks'];
+    readonly registrationChecks: FlowCatalogModule['registrationChecks'];
     readonly actionDescriptors: ExtensionsModule['actionDescriptors'];
-    readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'];
+    readonly collectUndeclaredConfigKeys: FlowCatalogModule['collectUndeclaredConfigKeys'];
     readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'];
     readonly logger: AutomationEngine['logger'];
     readonly objectSchemaResolver: EngineCollaborators['objectSchemaResolver'];
     readonly valueEnvelopeRefusals: FlowEvaluation['valueEnvelopeRefusals'];
 }
 
-/** The body of {@link AutomationEngine.registrationChecks}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.registrationChecks}, moved unedited; that method's docblock is its contract. */
 export function registrationChecks(
     this: Pick<RegistrationCheckHost, 'validateNodeConfigKeys' | 'validateDecisionModes' | 'validateFlowExpressions' | 'validateApiTriggerSecret' | 'refuseUnpackagedDefaultActive'>,
     { advisory }: { advisory: boolean },
@@ -277,7 +278,7 @@ export function registrationChecks(
     ];
 }
 
-/** The body of {@link AutomationEngine.registrationCheckRefusals}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.registrationCheckRefusals}, moved unedited; that method's docblock is its contract. */
 export function registrationCheckRefusals(this: Pick<RegistrationCheckHost, 'registrationChecks'>, flowName: string, flow: FlowParsed): RegistrationCheckRefusal[] {
     const refusals: RegistrationCheckRefusal[] = [];
     for (const check of this.registrationChecks({ advisory: false })) {
@@ -863,7 +864,7 @@ function isBraceRuleCode(code: ExprValidationCode | undefined): boolean {
     return code !== undefined && BRACE_RULE_REFUSAL_CODES.has(code);
 }
 
-/** The body of {@link AutomationEngine.validateFlowExpressions}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.validateFlowExpressions}, moved unedited; that method's docblock is its contract. */
 export function validateFlowExpressions(
     this: Pick<RegistrationCheckHost, 'logger' | 'objectSchemaResolver' | 'valueEnvelopeRefusals' | 'deriveTriggerBinding'>,
     flowName: string,
@@ -1297,7 +1298,7 @@ function envelopeNamesNonCelDialect(value: unknown): boolean {
 }
 
 /**
- * The body of {@link AutomationEngine.detectCycles}; that method's docblock is
+ * The body of {@link FlowCatalogModule.detectCycles}; that method's docblock is
  * its contract. [#29025] The walk itself moved to `findUndeclaredFlowCycle`
  * (`@objectstack/metadata-core`), the judge the publish gate asks too: this
  * throws its sentence, unchanged.

@@ -57,6 +57,7 @@ import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
 import type { EnablementModule } from './engine-enablement.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 
 /**
  * The `AutomationEngine` members the bodies of {@link FlowSlotsFacet} read — every one
@@ -84,7 +85,7 @@ export interface FlowSlotsHost {
     readonly durableFlowHolder: AutomationEngine['durableFlowHolder'];
     readonly executeKey: RunModule['executeKey'];
     readonly flowArmHolder: AutomationEngine['flowArmHolder'];
-    readonly flowArms: AutomationEngine['flowArms'];
+    readonly flowArms: ReturnType<FlowCatalogModule['readFlowArms']>;
     readonly flowCallerPackage: AutomationEngine['flowCallerPackage'];
     readonly flowHolder: AutomationEngine['flowHolder'];
     readonly flowHoldersSealed: AutomationEngine['flowHoldersSealed'];
@@ -92,11 +93,8 @@ export interface FlowSlotsHost {
     readonly flowKeyOfRun: AutomationEngine['flowKeyOfRun'];
     readonly flowNameRefusal: AutomationEngine['flowNameRefusal'];
     readonly flowNameResolver: AutomationEngine['flowNameResolver'];
-    readonly flowShadowing: AutomationEngine['flowShadowing'];
     readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
     readonly flowSlots: AutomationEngine['flowSlots'];
-    readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
-    readonly flowVersionHistory: AutomationEngine['flowVersionHistory'];
     readonly flows: AutomationEngine['flows'];
     readonly isDisabledHolderSlot: AutomationEngine['isDisabledHolderSlot'];
     readonly isDisabledSoleHolder: AutomationEngine['isDisabledSoleHolder'];
@@ -114,6 +112,7 @@ export interface FlowSlotsHost {
     packagedFlowSource: AutomationEngine['packagedFlowSource'];
     readonly refusePackagelessBind: EnablementModule['refusePackagelessBind'];
     readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'];
+    readonly rekeyCatalog: FlowCatalogModule['rekeyFlow'];
     readonly rekeyEnablement: EnablementModule['rekeyFlow'];
     readonly rekeyFlow: RunModule['rekeyFlow'];
     readonly rekeySuspensions: SuspensionModule['rekeyFlow'];
@@ -211,7 +210,7 @@ export class FlowSlotsFacet {
      * under the old key first and armed under the new one after, through the
      * one arming gate.
      */
-    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flowShadowing' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'movedFlowKeys' | 'rekeyEnablement' | 'rekeyFlow' | 'rekeySuspensions' | 'sharedSlotTriggerWarned'>, moved: readonly FlowKeyMove[]): void {
+    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flows' | 'movedFlowKeys' | 'rekeyCatalog' | 'rekeyEnablement' | 'rekeyFlow' | 'rekeySuspensions' | 'sharedSlotTriggerWarned'>, moved: readonly FlowKeyMove[]): void {
         if (moved.length === 0) return;
         for (const { from } of moved) {
             this.deactivateFlowTrigger(from);
@@ -219,19 +218,11 @@ export class FlowSlotsFacet {
             // a later share of the name says the decline again.
             this.sharedSlotTriggerWarned.delete(from);
         }
-        const maps: Array<Map<string, unknown>> = [
-            this.flows,
-            this.flowShadowing,
-            this.flowStatusDisabled,
-            this.flowVersionHistory,
-        ];
         for (const { from, to } of moved) {
-            for (const map of maps) {
-                const records: Map<string, unknown> = map;
-                if (!records.has(from)) continue;
-                records.set(to, records.get(from));
-                records.delete(from);
-            }
+            // The held flow, its shadowing receipt, its status disable and its
+            // version history move with it; they are the flow catalogue's, so
+            // it moves its own entries (#38905 item 8).
+            this.rekeyCatalog(from, to);
             // The policy refusal and the arming gate's decline records move
             // with it; they are the enablement module's, so it moves its own
             // entries (#38905 item 7).
@@ -251,6 +242,16 @@ export class FlowSlotsFacet {
         for (const { to } of moved) {
             if (this.flows.has(to)) this.activateFlowTrigger(to);
         }
+    }
+
+    /**
+     * [#38905 item 8] Withdraw the slot `key` files, with its flow: remove it
+     * from the slot table and move the records of every key the removal
+     * moved ({@link moveFlowRecords}). The flow catalogue calls it once it has
+     * dropped the flow's own records.
+     */
+    static withdrawSlot(this: Pick<FlowSlotsHost, 'flowSlots' | 'moveFlowRecords'>, key: string): void {
+        this.moveFlowRecords(this.flowSlots.remove(key));
     }
 
     /**

@@ -1776,12 +1776,6 @@ export const UNTYPED_RECEIVERS = [
     what: 'the automation engine\'s own in-memory `Set<string>` field `sharedSlotTriggerWarned` (`AutomationEngine[\'sharedSlotTriggerWarned\']`, read through the facet host) -- `delete(key)` drops an entry from it',
   },
   {
-    file: 'packages/services/service-automation/src/engine-registration-facet.ts',
-    receiver: 'this.flowRefusals',
-    engine: false,
-    what: 'the automation engine\'s own in-memory `Map<string, FlowRegistrationRefusal>` field `flowRefusals` (`AutomationEngine[\'flowRefusals\']`, read through the facet host) -- `delete(key)` drops an entry from it',
-  },
-  {
     file: 'packages/services/service-messaging/src/memory-http-outbox.ts',
     receiver: 'this',
     engine: false,

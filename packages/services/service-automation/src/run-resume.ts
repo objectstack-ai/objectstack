@@ -70,6 +70,7 @@ import {
     type SuspendedRun,
     type SuspensionReleaseReason,
 } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspensionModule } from './engine-suspension.js';
@@ -149,7 +150,7 @@ export interface RunResumeHost {
     readonly bubbleToParent: SuspensionModule['bubbleToParent'];
     readonly finishRefusedRun: RunModule['finishRefusedRun'];
     readonly failAncestors: SuspensionModule['failAncestors'];
-    readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
+    readonly flowChecksumOf: FlowCatalogModule['flowChecksumOf'];
     readonly recoverStoredFlow: SuspensionModule['recoverStoredFlow'];
     readonly heldFlowVersion: SuspensionModule['heldFlowVersion'];
     readonly resolveResumeTarget: SuspensionModule['resolveResumeTarget'];

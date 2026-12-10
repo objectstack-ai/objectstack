@@ -411,6 +411,40 @@ describe('ai-tool-binding-input-unknown', () => {
     expect(rulesOf(pair({ lead: 'x' }, [triage([{ name: 'deal', isInput: true }])]))).toEqual([]);
     expect(rulesOf(pair({ deal: 'x' }, []))).toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.deal`]);
   });
+
+  // The runtime's `objectLessActionRecordKeyFailure` refuses `recordId` and
+  // `_selectedIds` on an action bound to no object, before the param contract.
+  const notify = { name: 'notify_team', label: 'Notify', type: 'script', target: 'notify_handler', params: [{ name: 'note', type: 'text' }] };
+  const topLevel = (actions: AnyRec[], tools: AnyRec[]) => stackWith(tools, { actions });
+
+  it('an object-less action takes no record key: recordId and _selectedIds are refused, declared params or pass-through', () => {
+    const findings = validateAiToolRecords(topLevel([notify], [bindAction({ note: 'x', recordId: { param: 'title' }, _selectedIds: 'r1' }, 'notify_team', null)]));
+    expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`)).toEqual([
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.recordId`,
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input._selectedIds`,
+    ]);
+    expect(findings[0].message).toContain('bound to no object');
+    expect(rulesOf(stackWith([bindAction({ recordId: { context: 'current_user' } }, 'sync_all', null)])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.recordId`]);
+    expect(rulesOf(stackWith([bindAction({ _selectedIds: { param: 'title' } }, 'sync_all', null)])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input._selectedIds`]);
+    // `'global'` is an object-less owner key too, as the door reads it.
+    const global = { ...notify, objectName: 'global' };
+    expect(rulesOf(topLevel([global], [bindAction({ recordId: 'r1' }, 'notify_team', 'global')])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.recordId`]);
+  });
+
+  it('an object-less action keeps what the door keeps: objectName, and a record key fixed to null or an empty string', () => {
+    expect(rulesOf(topLevel([notify], [bindAction({ objectName: 'support_case', recordId: null, _selectedIds: '' }, 'notify_team', null)])))
+      .toEqual([]);
+  });
+
+  it('control: an object-bound action takes both record keys', () => {
+    expect(rulesOf(stackWith([bindAction({ subject: 'x', recordId: { param: 'title' }, _selectedIds: 'r1' })]))).toEqual([]);
+    const bound = { ...notify, objectName: 'support_case' };
+    expect(rulesOf(topLevel([bound], [bindAction({ recordId: 'r1', _selectedIds: { param: 'title' } }, 'notify_team', 'support_case')])))
+      .toEqual([]);
+  });
 });
 
 describe('ai-tool-binding-mcp-unnarrowed (advisory, A12)', () => {

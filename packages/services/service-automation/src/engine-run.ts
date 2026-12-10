@@ -87,6 +87,7 @@ import { isSuspendSignal, isRefusalSignal, InputSchemaViolationError } from './e
 import { type SuspendedRun, type RunRecord, activeMsAtPause, isTerminalRunStatus } from './engine-resume.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
 import type { AutomationEngine } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { SuspensionModule } from './engine-suspension.js';
@@ -154,8 +155,8 @@ export class RunModule {
         private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
         private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
         private readonly describeDisabledFlow: EnablementModule['describeDisabledFlow'],
-        private readonly flowChecksumOf: AutomationEngine['flowChecksumOf'],
-        private readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'],
+        private readonly flowChecksumOf: FlowCatalogModule['flowChecksumOf'],
+        private readonly validateNodeInputSchemas: FlowCatalogModule['validateNodeInputSchemas'],
         private readonly resolveRunContext: FlowEvaluation['resolveRunContext'],
         private readonly seedRunVariables: FlowEvaluation['seedRunVariables'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],

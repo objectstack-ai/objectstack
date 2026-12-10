@@ -37,6 +37,7 @@ import {
     type FlowContender,
     type FlowFunctionRegistration,
 } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
@@ -74,18 +75,18 @@ export interface FlowDefinitionsHost {
     readonly functionResolver: EngineCollaborators['functionResolver'];
     readonly connectorProviders: ExtensionsModule['connectorProviders'];
     readonly logger: AutomationEngine['logger'];
-    readonly canonicalizeFlow: AutomationEngine['canonicalizeFlow'];
-    readonly registrationCheckRefusals: AutomationEngine['registrationCheckRefusals'];
-    readonly detectCycles: AutomationEngine['detectCycles'];
+    readonly canonicalizeFlow: FlowCatalogModule['canonicalizeFlow'];
+    readonly registrationCheckRefusals: FlowCatalogModule['registrationCheckRefusals'];
+    readonly detectCycles: FlowCatalogModule['detectCycles'];
     readonly flows: AutomationEngine['flows'];
     readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
     readonly packagedSubflowCallers: EnablementModule['packagedSubflowCallers'];
     readonly refuseUnderReachingCallers: EnablementModule['refuseUnderReachingCallers'];
     readonly withdrawFlow: AutomationEngine['withdrawFlow'];
     readonly forgetFlow: EnablementModule['forgetFlow'];
-    readonly flowRefusals: AutomationEngine['flowRefusals'];
+    readonly flowRefusals: FlowCatalogModule['flowRefusals'];
     readonly resolveTriggerBinding: ExtensionsModule['resolveTriggerBinding'];
-    readonly flowShadowing: AutomationEngine['flowShadowing'];
+    readonly flowShadowing: ReturnType<FlowCatalogModule['readFlowShadowing']>;
     readonly describeUnboundReason: EnablementModule['describeUnboundReason'];
     readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
     readonly boundFlowTriggers: ReturnType<ExtensionsModule['readBoundFlowTriggers']>;
@@ -96,9 +97,9 @@ export interface FlowDefinitionsHost {
     readonly subflowBranchDeclinedFlows: EnablementModule['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: EnablementModule['subflowRetryDeclinedFlows'];
     readonly triggers: ReturnType<ExtensionsModule['readTriggers']>;
-    readonly flowVersionHistory: AutomationEngine['flowVersionHistory'];
+    readonly flowVersionHistory: FlowCatalogModule['flowVersionHistory'];
     readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
-    readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
+    readonly flowStatusDisabled: ReturnType<FlowCatalogModule['readFlowStatusDisabled']>;
     readonly flowActivationStore: EnablementModule['flowActivationStore'];
     readonly flowLedgerDisabled: EnablementModule['flowLedgerDisabled'];
     readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'];
@@ -111,6 +112,22 @@ export interface FlowDefinitionsHost {
     readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
     readonly flowSlotKeysOf: AutomationEngine['flowSlotKeysOf'];
     readonly isSharedFlowKey: AutomationEngine['isSharedFlowKey'];
+}
+
+/**
+ * [#38905 item 8] The host of the two bodies that WRITE the flow catalogue's
+ * maps ({@link withdrawFlow}, {@link rollbackFlow}): the members they read,
+ * typed as the catalogue's own maps where {@link FlowDefinitionsHost} serves
+ * its read-only views. Only `FlowCatalogModule` builds it.
+ */
+export interface FlowCatalogWriteHost {
+    readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
+    readonly flows: FlowCatalogModule['flows'];
+    readonly flowStatusDisabled: FlowCatalogModule['flowStatusDisabled'];
+    readonly flowVersionHistory: FlowCatalogModule['flowVersionHistory'];
+    readonly forgetFlow: EnablementModule['forgetFlow'];
+    readonly flowRefusals: FlowCatalogModule['flowRefusals'];
+    readonly logger: AutomationEngine['logger'];
 }
 
 /** The body of {@link AutomationEngine.resolveFunction}, moved unedited; that method's docblock is its contract. */
@@ -209,7 +226,7 @@ export function canonicalizeStoredFlow(this: Pick<FlowDefinitionsHost, 'canonica
     };
 }
 
-/** The body of {@link AutomationEngine.canonicalizeFlow}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.canonicalizeFlow}, moved unedited; that method's docblock is its contract. */
 export function canonicalizeFlow(this: Pick<FlowDefinitionsHost, 'logger' | 'detectCycles'>, name: string, definition: unknown, options: FlowCanonicalizeOptions): {
     parsed: FlowParsed;
     storable: unknown;
@@ -440,7 +457,7 @@ export function getTriggerBindingAudit(this: Pick<FlowDefinitionsHost, 'flows' |
 }
 
 /** The body of {@link AutomationEngine.rollbackFlow}, moved unedited; that method's docblock is its contract. */
-export function rollbackFlow(this: Pick<FlowDefinitionsHost, 'flowVersionHistory' | 'flows' | 'logger'>, name: string, version: number): void {
+export function rollbackFlow(this: Pick<FlowCatalogWriteHost, 'flowVersionHistory' | 'flows' | 'logger'>, name: string, version: number): void {
     const history = this.flowVersionHistory.get(name);
     if (!history) {
         throw new Error(`Flow '${name}' has no version history`);
@@ -460,7 +477,7 @@ export function unregisterConnectorProvider(this: Pick<FlowDefinitionsHost, 'con
 }
 
 /** The body of {@link AutomationEngine.withdrawFlow}; that method's docblock is its contract. */
-export function withdrawFlow(this: Pick<FlowDefinitionsHost, 'deactivateFlowTrigger' | 'flows' | 'flowStatusDisabled' | 'flowVersionHistory' | 'forgetFlow' | 'flowRefusals' | 'logger'>, name: string): void {
+export function withdrawFlow(this: Pick<FlowCatalogWriteHost, 'deactivateFlowTrigger' | 'flows' | 'flowStatusDisabled' | 'flowVersionHistory' | 'forgetFlow' | 'flowRefusals' | 'logger'>, name: string): void {
     this.deactivateFlowTrigger(name);
     this.flows.delete(name);
     // [ADR-0126 §7.2] `flowLedgerDisabled` is deliberately NOT cleared. It
