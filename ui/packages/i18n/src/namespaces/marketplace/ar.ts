@@ -266,7 +266,7 @@ const ar = {
       preview: {
         title: "تثبيت {{name}}؟",
         reinstallTitle: "إعادة تثبيت {{name}}؟",
-        keepsCustomizations: "يتم الاحتفاظ بتخصيصات {{name}} في هذه البيئة: تستبدل إعادة التثبيت بيانات الحزمة الوصفية الخاصة بها فقط، وتبقى التغييرات المحفوظة في حزمة التخصيص الخاصة بها كما هي.",
+        keepsCustomizations: "يتم الاحتفاظ بتخصيصات {{name}} في هذه البيئة: يستبدل التثبيت فوقها بيانات الحزمة الوصفية الخاصة بها فقط، وتبقى التغييرات المحفوظة في حزمة التخصيص الخاصة بها كما هي.",
         intro: "يضيف التثبيت ما يلي إلى وقت التشغيل هذا:",
         reading: "جارٍ قراءة ما تضيفه هذه الحزمة…",
         unreadable: "تعذّرت قراءة ما تضيفه هذه الحزمة قبل التثبيت. ستذكر نتيجة التثبيت ما تم تحميله.",
@@ -279,6 +279,8 @@ const ar = {
         suggestsEveryone: "بعد التثبيت سيقترح منح «{{set}}» لجميع المستخدمين المسجّلين (موضع Everyone). لن يُمنح أي شيء حتى توافق.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'تعيد إعادة التثبيت تسجيل هذه الحزمة بما يلي:',
+        // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+        updateIntro: 'يثبّت التحديث الإصدار v{{version}} فوق الإصدار المثبّت v{{from}}، مع ما يلي:',
         sampleLanguage: 'لغة البيانات التجريبية',
         sampleLanguageReading: 'جارٍ القراءة…',
         sampleLanguageAll: 'كل اللغات التي يتضمنها التطبيق',
