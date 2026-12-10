@@ -229,9 +229,9 @@
     },
     {
       "file": "packages/services/service-automation/src/engine.ts",
-      "baseLines": 3796,
-      "baseCommit": "d35ee754b1",
-      "maxLines": 3796,
+      "baseLines": 3356,
+      "baseCommit": "6cbb2bd54a",
+      "maxLines": 3356,
       "ruling": "6897467376"
     }
   ]
