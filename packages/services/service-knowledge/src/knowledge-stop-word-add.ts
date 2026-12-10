@@ -2,9 +2,9 @@
 
 /**
  * Add as Stop Word (objectstack#38710, step 3; the maintainer's ruling: a hint
- * while a question is tried, no whole-source list): Setup → Search Terms →
- * Add as Stop Word. The administrator names a question, a knowledge source and
- * one term the term preview of that question offers as a stop word
+ * while a question is tried, no whole-source list):
+ * Setup → Apps & AI → Search Terms → Add as Stop Word. The administrator names
+ * a question, a knowledge source and one term the term preview of that question offers as a stop word
  * (`stopWordCandidates`, `knowledge-term-preview.ts`: more than half of the
  * source's passages hold it), and this writes ONE enabled `sys_search_term`
  * entry, `kind: stop_word`, scoped to that source. Nothing is written by the
