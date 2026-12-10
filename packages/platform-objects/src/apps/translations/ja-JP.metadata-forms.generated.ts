@@ -3482,6 +3482,16 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "コンテキストパック",
         helpText: "このスキルが参照するコンテキストパック（名前）。ツールに get_record_context が必要です。MCP 経由では、プロンプトが任意のレコード ID を受け取ります"
       },
+      answersFrom: {
+        label: "回答の根拠",
+        helpText: "回答の根拠となる本文を保持するオブジェクトとフィールド。設定すると、製品内アシスタントは本文を検索または参照するまで回答しません。ツールに search_knowledge が必要です"
+      },
+      "answersFrom.object": {
+        label: "オブジェクト"
+      },
+      "answersFrom.fields": {
+        label: "本文フィールド"
+      },
       triggerConditions: {
         label: "トリガー条件",
         helpText: "プログラム条件（例: objectName == \"case\"）"

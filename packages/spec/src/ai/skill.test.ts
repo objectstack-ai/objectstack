@@ -310,3 +310,28 @@ describe('[ADR-0160 D8] SkillSchema.context — the pack a skill works from', ()
     expect(skillBindsRecordContextTool(undefined)).toBe(false);
   });
 });
+
+describe('SkillSchema.answersFrom — the text a skill\'s answers rest on', () => {
+  const base = { name: 'handbook_qa', label: 'Handbook', instructions: 'Answer from the handbook.' };
+  const answersFrom = [{ object: 'acme_handbook', fields: ['body'] }];
+
+  it('parses beside a bound search_knowledge, by name or wildcard', () => {
+    for (const tools of [['search_knowledge'], ['search_*']]) {
+      const result = SkillSchema.safeParse({ ...base, tools, answersFrom });
+      expect(result.success && result.data.answersFrom).toEqual(answersFrom);
+    }
+  });
+
+  it('is refused at parse, located on tools, when search_knowledge is not bound', () => {
+    const result = SkillSchema.safeParse({ ...base, tools: ['query_records'], answersFrom });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(['tools']);
+    expect(result.error?.issues[0]?.message).toContain('search_knowledge');
+  });
+
+  it('refuses an empty list, an entry with no field, and an unknown key', () => {
+    for (const bad of [[], [{ object: 'acme_handbook', fields: [] }], [{ object: 'acme_handbook' }], [{ ...answersFrom[0], mode: 'x' }]]) {
+      expect(SkillSchema.safeParse({ ...base, tools: ['search_knowledge'], answersFrom: bad }).success).toBe(false);
+    }
+  });
+});
