@@ -105,6 +105,8 @@ export interface UpgradeReportNotifier {
     dedupKey: string;
     organizationId?: string;
     payload: Record<string, unknown>;
+    /** The title and body as catalog keys, rendered per recipient (service-messaging's `EmitInput.keyedText`). */
+    keyedText?: Record<string, unknown>;
   }): Promise<unknown>;
 }
 
@@ -131,6 +133,8 @@ export interface UpgradeReportNotice {
   operatorReason: string;
   /** The notification's payload: its title and body, and the report's own data. */
   payload: { title: string; body: string } & Record<string, unknown>;
+  /** The payload's title and body as catalog keys, in the recipient's language; absent, the literal is what everyone reads. */
+  keyedText?: Record<string, unknown>;
 }
 
 /** What the delivery did with a finding set. */
@@ -365,6 +369,7 @@ async function deliverSingle(
       dedupKey: findingSet,
       ...(audience.organizationId !== undefined ? { organizationId: audience.organizationId } : {}),
       payload: notice.payload,
+      ...(notice.keyedText !== undefined ? { keyedText: notice.keyedText } : {}),
     });
   } catch (e) {
     return undelivered(
@@ -488,6 +493,7 @@ async function deliverWalled(
       dedupKey: findingSet,
       organizationId,
       payload: notice.payload,
+      ...(notice.keyedText !== undefined ? { keyedText: notice.keyedText } : {}),
     });
   } catch (e) {
     return notRaisedInApp(
