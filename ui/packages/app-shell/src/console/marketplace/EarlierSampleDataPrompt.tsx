@@ -33,7 +33,7 @@ import {
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { Database, Loader2 } from 'lucide-react';
-import type { EarlierSampleData, LocalSampleDataNotLoaded } from './marketplaceApi';
+import type { EarlierSampleData, LocalSampleDataNotLoaded } from './marketplaceApi.js';
 
 /** The installer's answer. */
 export type EarlierSampleDataChoice = 'keep' | 'clear' | 'none';
