@@ -1,6 +1,7 @@
 ---
 "@objectstack/spec": minor
 "@objectstack/lint": minor
+"@objectstack/cli": minor
 "@object-ui/i18n": minor
 "@object-ui/app-shell": minor
 ---

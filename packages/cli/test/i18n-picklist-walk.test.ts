@@ -72,6 +72,11 @@ describe('i18n extract — the `picklists` group', () => {
     const bare = picklistEntries(config()).find((e) => e.path.join('.') === 'picklists.industry.description');
     expect(bare?.sourceValue).toBeUndefined();
     expect(bare?.inline).toBeUndefined();
+    // The extract filter drops the seed-less entry: a list with no description scaffolds no row.
+    const bareOut = extractTranslations(config(), { locales: ['zh-CN'] });
+    const barePicklist = (bareOut.bundles['zh-CN'] as any)?.picklists?.industry;
+    expect(barePicklist?.label).toBeDefined();
+    expect(barePicklist).not.toHaveProperty('description');
     const out = extractTranslations(described, { locales: ['zh-CN'] });
     expect((out.bundles['zh-CN'] as any)?.picklists?.industry?.description).toBeDefined();
     expect(TranslationDataSchema.safeParse({ picklists: (out.bundles['zh-CN'] as any).picklists }).success).toBe(true);
