@@ -8,10 +8,14 @@
 
 /**
  * objectstack#40011 — on the record page a `markdown`, `html` or `richtext`
- * value opens the long-content panel: its own size, Write | Preview, Save and
- * Cancel in a footer, Expand to the fullscreen dialog. Preview draws the read
- * renderer, so HTML is sanitized as on the read face. Esc over a changed value
- * asks first; an unchanged value writes nothing.
+ * value opens the long-content panel: its own size, Save and Cancel in a
+ * footer, Expand to the fullscreen dialog. `html` is written as source beside
+ * Write | Preview; Preview draws the read renderer, so HTML is sanitized as on
+ * the read face. Esc over a changed value asks first; an unchanged value writes
+ * nothing. The save rules are the panel's, the same for every type, so they are
+ * driven here through the source editor; `markdown` is written in the record
+ * form's visual / source editor (markdownEditorSurfaces-40590.test.tsx) and
+ * `richtext` in its formatted editor (LongContentEditorPanel.richtext-40012.test.tsx).
  */
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -129,10 +133,10 @@ afterEach(() => {
 
 describe('the long-content panel opens on one click (objectstack#40011)', () => {
   it.each([
-    ['f_markdown', 'markdown', 'bold'],
     ['f_html', 'html', 'Hello html'],
     // `richtext` opens its formatted editor instead (objectstack#40012,
-    // LongContentEditorPanel.richtext-40012.test.tsx).
+    // LongContentEditorPanel.richtext-40012.test.tsx), and `markdown` the
+    // record form's visual / source editor (markdownEditorSurfaces-40590.test.tsx).
   ])('%s opens the panel at its own size, with the source editor', async (name, type, text) => {
     setup();
     const area = await open(name, text);
@@ -153,10 +157,12 @@ describe('the long-content panel opens on one click (objectstack#40011)', () => 
 });
 
 describe('Preview draws the read face', () => {
-  it('the faces table offers Preview for the source-edited types, drawn by the read renderer', () => {
+  it('the faces table offers Preview for the source-edited type, drawn by the read renderer', () => {
     for (const type of LONG_CONTENT_TYPES) {
-      // `richtext` is written formatted, so its toggle is "Source" (objectstack#40012).
-      expect(LONG_CONTENT_FACES[type]?.preview, type).toBe(type !== 'richtext');
+      // `richtext` is written formatted, so its toggle is "Source"
+      // (objectstack#40012); `markdown`'s visual mode is its own preview, and
+      // its "Visual | Source" switch is the editor's (objectstack#40590).
+      expect(LONG_CONTENT_FACES[type]?.preview, type).toBe(type === 'html');
     }
     // The read face of all three is the rich-text table's renderer, the one the
     // grid and the record page's read row resolve too.
@@ -196,12 +202,12 @@ describe('Preview draws the read face', () => {
 describe('save rules', () => {
   it('Save writes the field once, closes the panel and reads the record again', async () => {
     const { dataSource, reread } = setup();
-    const area = await open('f_markdown', 'bold');
-    fireEvent.change(area, { target: { value: '# New' } });
+    const area = await open('f_html', 'Hello html');
+    fireEvent.change(area, { target: { value: '<h2>New</h2>' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
-    expect(dataSource.update).toHaveBeenCalledWith(OBJECT, 'r1', { f_markdown: '# New' }, { ifMatch: record.updated_at });
-    await waitFor(() => expect(layerOf('f_markdown')).toBeNull());
+    expect(dataSource.update).toHaveBeenCalledWith(OBJECT, 'r1', { f_html: '<h2>New</h2>' }, { ifMatch: record.updated_at });
+    await waitFor(() => expect(layerOf('f_html')).toBeNull());
     expect(reread).toHaveBeenCalledTimes(1);
   });
 
@@ -238,39 +244,39 @@ describe('save rules', () => {
 
   it('Esc over an unchanged value closes at once', async () => {
     const { dataSource } = setup();
-    const area = await open('f_markdown', 'bold');
+    const area = await open('f_html', 'Hello html');
     fireEvent.keyDown(area, { key: 'Escape' });
-    await waitFor(() => expect(layerOf('f_markdown')).toBeNull());
+    await waitFor(() => expect(layerOf('f_html')).toBeNull());
     expect(dataSource.update).not.toHaveBeenCalled();
   });
 
   it('Esc over a changed value asks "Discard changes?" first; Keep editing keeps the text', async () => {
     const { dataSource } = setup();
-    const area = await open('f_markdown', 'bold');
+    const area = await open('f_html', 'Hello html');
     fireEvent.change(area, { target: { value: 'draft text' } });
     fireEvent.keyDown(area, { key: 'Escape' });
     expect(await screen.findByText('Discard changes?')).toBeTruthy();
-    expect(layerOf('f_markdown')).not.toBeNull();
+    expect(layerOf('f_html')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(screen.queryByText('Discard changes?')).toBeNull();
-    expect((layerOf('f_markdown')!.querySelector('textarea') as HTMLTextAreaElement).value).toBe('draft text');
+    expect((layerOf('f_html')!.querySelector('textarea') as HTMLTextAreaElement).value).toBe('draft text');
     expect(dataSource.update).not.toHaveBeenCalled();
   });
 
   it('asked, Discard (or Esc again) throws the edit away and writes nothing', async () => {
     const { dataSource } = setup();
-    let area = await open('f_markdown', 'bold');
+    let area = await open('f_html', 'Hello html');
     fireEvent.change(area, { target: { value: 'draft text' } });
     fireEvent.keyDown(area, { key: 'Escape' });
     fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
-    await waitFor(() => expect(layerOf('f_markdown')).toBeNull());
+    await waitFor(() => expect(layerOf('f_html')).toBeNull());
 
-    area = await open('f_markdown', 'bold');
+    area = await open('f_html', 'Hello html');
     fireEvent.change(area, { target: { value: 'second draft' } });
     fireEvent.keyDown(area, { key: 'Escape' });
     await screen.findByText('Discard changes?');
-    fireEvent.keyDown(layerOf('f_markdown')!, { key: 'Escape' });
-    await waitFor(() => expect(layerOf('f_markdown')).toBeNull());
+    fireEvent.keyDown(layerOf('f_html')!, { key: 'Escape' });
+    await waitFor(() => expect(layerOf('f_html')).toBeNull());
     expect(dataSource.update).not.toHaveBeenCalled();
   });
 });
@@ -278,11 +284,11 @@ describe('save rules', () => {
 describe('Expand opens the fullscreen editor', () => {
   it('with the typed text; Save there writes once and returns to the page', async () => {
     const { dataSource } = setup();
-    const area = await open('f_markdown', 'bold');
+    const area = await open('f_html', 'Hello html');
     fireEvent.change(area, { target: { value: 'typed in the panel' } });
     fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
     const dialog = await screen.findByTestId('long-content-fullscreen-dialog');
-    expect(layerOf('f_markdown')).toBeNull();
+    expect(layerOf('f_html')).toBeNull();
     const dialogArea = await waitFor(() => {
       const el = dialog.querySelector('textarea');
       expect(el).not.toBeNull();
@@ -294,9 +300,9 @@ describe('Expand opens the fullscreen editor', () => {
     fireEvent.change(dialogArea, { target: { value: 'finished in fullscreen' } });
     fireEvent.click(screen.getByTestId('long-content-fullscreen-save'));
     await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
-    expect(dataSource.update.mock.calls[0][2]).toEqual({ f_markdown: 'finished in fullscreen' });
+    expect(dataSource.update.mock.calls[0][2]).toEqual({ f_html: 'finished in fullscreen' });
     await waitFor(() => expect(screen.queryByTestId('long-content-fullscreen-dialog')).toBeNull());
-    expect(layerOf('f_markdown')).toBeNull();
+    expect(layerOf('f_html')).toBeNull();
     expect(dataSource.update).toHaveBeenCalledTimes(1);
   });
 

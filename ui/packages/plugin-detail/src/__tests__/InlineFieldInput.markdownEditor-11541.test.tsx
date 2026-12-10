@@ -27,10 +27,16 @@
  * `html` and `richtext` stay excluded, unchanged; the grid cell keeps the
  * exclusion for `markdown` too (pinned in `plugin-grid`'s
  * `inline-edit-options.test.ts`, at the grid's own gate).
+ *
+ * Since objectstack#40590 the multi-line editor a markdown row gets is the
+ * record form's own: `RichTextField`'s visual / source editor
+ * (objectstack#40474). It opens visually and writes nothing on open; its
+ * source mode is the textarea, and the byte-for-byte pins below are driven
+ * there, with the browser-wide mode preference set to source.
  */
 
 import * as React from 'react';
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
 import type { DetailViewSection } from '@object-ui/types';
@@ -38,6 +44,9 @@ import { DetailSection } from '../DetailSection';
 import { HeaderHighlight } from '../HeaderHighlight';
 import { InlineEditSaveBar } from '../InlineEditSaveBar';
 import { InlineFieldInput, INLINE_PLAIN_TEXT_INPUT_TESTID } from '../InlineFieldInput';
+import { MODE_STORAGE_KEY } from '../../../fields/src/widgets/rich-text-editor/MarkdownEditor';
+// The editor loads behind `import()`: imported at module scope (above) so the
+// lazy boundary resolves at once (ui/AGENTS.md, flaky-test discipline).
 
 /** Blank lines inside, and a trailing newline: the bytes a one-line box drops. */
 const STORED = '# Deal notes\n\nFirst paragraph.\n\n- one\n- two\n';
@@ -54,38 +63,59 @@ beforeAll(() => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
 });
 
+/** The markdown editor's source mode, where the textarea pins below are driven. */
+beforeEach(() => localStorage.setItem(MODE_STORAGE_KEY, 'source'));
+afterEach(() => localStorage.removeItem(MODE_STORAGE_KEY));
+
+/** The source textarea, once the lazily loaded editor has drawn it. */
+const sourceArea = (root: ParentNode = document) =>
+  waitFor(() => {
+    const el = root.querySelector('[data-testid="markdown-editor-source"] textarea');
+    expect(el).not.toBeNull();
+    return el as HTMLTextAreaElement;
+  });
+
 // ---------------------------------------------------------------------------
 // The editor itself
 // ---------------------------------------------------------------------------
 
-describe('objectui#11541 — InlineFieldInput edits markdown in a multi-line textarea', () => {
-  it('renders a textarea seeded with the stored value, byte for byte, never the terminal input', () => {
-    const { container } = render(
-      <InlineFieldInput field={{ name: 'notes', type: 'markdown' }} value={STORED} onChange={vi.fn()} />,
-    );
-    expect(plainInput(container)).toBeNull();
-    const textarea = container.querySelector('textarea');
-    expect(textarea).not.toBeNull();
-    expect((textarea as HTMLTextAreaElement).value).toBe(STORED);
-  });
-
-  it('emits the typed string exactly, newlines included', () => {
+describe('objectui#11541 — InlineFieldInput edits markdown in a multi-line editor', () => {
+  it('opens the form\'s visual editor by default and writes nothing on open (objectstack#40590)', async () => {
+    localStorage.removeItem(MODE_STORAGE_KEY);
     const onChange = vi.fn();
     const { container } = render(
       <InlineFieldInput field={{ name: 'notes', type: 'markdown' }} value={STORED} onChange={onChange} />,
     );
-    fireEvent.change(container.querySelector('textarea') as HTMLTextAreaElement, {
+    await waitFor(() => expect(container.querySelector('[data-testid="markdown-editor-visual"] [contenteditable="true"]')).not.toBeNull());
+    expect(plainInput(container)).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('its source mode is a textarea seeded with the stored value, byte for byte, never the terminal input', async () => {
+    const { container } = render(
+      <InlineFieldInput field={{ name: 'notes', type: 'markdown' }} value={STORED} onChange={vi.fn()} />,
+    );
+    expect(plainInput(container)).toBeNull();
+    expect((await sourceArea(container)).value).toBe(STORED);
+  });
+
+  it('emits the typed string exactly, newlines included', async () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <InlineFieldInput field={{ name: 'notes', type: 'markdown' }} value={STORED} onChange={onChange} />,
+    );
+    fireEvent.change(await sourceArea(container), {
       target: { value: EDITED },
     });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0][0]).toBe(EDITED);
   });
 
-  it('takes the entered field’s focus, like the other routed editors', () => {
+  it('takes the entered field’s focus, like the other routed editors', async () => {
     const { container } = render(
       <InlineFieldInput field={{ name: 'notes', type: 'markdown' }} value={STORED} onChange={vi.fn()} autoFocus />,
     );
-    expect(container.querySelector('textarea')).toBe(document.activeElement);
+    expect(await sourceArea(container)).toBe(document.activeElement);
   });
 });
 
@@ -108,7 +138,7 @@ describe('objectui#11541 — both detail hosts offer the markdown editor', () =>
     expect(hasPencil()).toBe(true);
   });
 
-  it('the details body renders one editor for the markdown row in edit mode', () => {
+  it('the details body renders one editor for the markdown row in edit mode', async () => {
     const { container } = render(
       <DetailSection
         section={{ fields: [{ name: 'notes', label: 'Notes' }] } as unknown as DetailViewSection}
@@ -118,11 +148,11 @@ describe('objectui#11541 — both detail hosts offer the markdown editor', () =>
         onEnterInlineEdit={vi.fn()}
       />,
     );
+    expect((await sourceArea(container)).value).toBe(STORED);
     expect(editors(container)).toHaveLength(1);
-    expect((container.querySelector('textarea') as HTMLTextAreaElement).value).toBe(STORED);
   });
 
-  it('the highlights strip opens the same editor inside the edit session', () => {
+  it('the highlights strip opens the same editor inside the edit session', async () => {
     function EnterEdit() {
       const inline = useInlineEdit();
       return <button type="button" onClick={() => inline!.enter('notes')}>enter-edit</button>;
@@ -135,7 +165,7 @@ describe('objectui#11541 — both detail hosts offer the markdown editor', () =>
     );
     fireEvent.click(screen.getByText('enter-edit'));
     expect(plainInput(container)).toBeNull();
-    expect((container.querySelector('textarea') as HTMLTextAreaElement).value).toBe(STORED);
+    expect((await sourceArea(container)).value).toBe(STORED);
   });
 });
 
@@ -185,7 +215,7 @@ describe('objectui#11541 — a markdown save reads back unchanged, newlines incl
 
     const { container } = render(<Page />);
     fireEvent.click(screen.getByText('enter-edit'));
-    const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
+    const textarea = await sourceArea(container);
     expect(textarea.value).toBe(STORED);
     fireEvent.change(textarea, { target: { value: EDITED } });
 
@@ -199,7 +229,7 @@ describe('objectui#11541 — a markdown save reads back unchanged, newlines incl
     // Save leaves edit mode; re-entering seeds the editor from the refetched record.
     await waitFor(() => expect(container.querySelector('textarea')).toBeNull());
     fireEvent.click(screen.getByText('enter-edit'));
-    expect((container.querySelector('textarea') as HTMLTextAreaElement).value).toBe(EDITED);
+    expect((await sourceArea(container)).value).toBe(EDITED);
   });
 });
 
