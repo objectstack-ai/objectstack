@@ -3843,7 +3843,19 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // The bulk bar's delete is one batch call to the data source, so it reads
   // the child object's `relatedRowDelete` row itself, beside the row delete
   // the host hands in (objectstack#35892).
+  //
+  // objectstack#40447 — that batch call is gated by the server on the
+  // child's `bulk` operation, so the bar's delete also asks for `bulk` in the
+  // same effective operation set Add's `addBatchServed` reads
+  // (`/me/permissions` `apiOperations`, never the raw `apiMethods`). Without
+  // `bulk` no bulk delete is offered: the confirm would only end in a 405,
+  // and a loop of single deletes is the non-transactional fallback Add was
+  // kept from too. Each row's own delete stays. No set handed down
+  // (unrestricted object, no provider) keeps the default-allow answer.
+  const tabDeleteOps = api ? perms?.getObjectApiOperations?.(api) : undefined;
+  const tabBulkDeleteServed = !Array.isArray(tabDeleteOps) || tabDeleteOps.includes('bulk');
   const tabBulkDelete = !!onRowDelete
+    && tabBulkDeleteServed
     && resolveAffordance('relatedRowDelete', { objectSchema, objectName: api, perms }).allowed;
   const viewSchema = React.useMemo(() => {
     if (schema) return schema;
