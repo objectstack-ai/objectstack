@@ -40,6 +40,19 @@ export const skillForm = defineMetadataForm({
         // [ADR-0160 D8] `context` names the context pack the skill works from
         // (#19331's precedent: a declared key gets its control).
         { field: 'context', helpText: 'Context pack this skill works from (its name). Requires get_record_context in Tools. Over MCP the prompt then takes an optional record id' },
+        {
+          field: 'answersFrom',
+          type: 'repeater',
+          helpText: 'Objects and fields that hold the text the answers must rest on. The in-product assistant then gives no answer before it has searched or read that text. Requires search_knowledge in Tools',
+          // Row-property names as on `triggerConditions` below: `label` equals
+          // the item schema's `.meta({ title })`.
+          fields: [
+            { field: 'object', label: 'Object', widget: 'ref:object' },
+            // Typed, not picked: a field picker draws the form's one bound object,
+            // never a row's.
+            { field: 'fields', label: 'Text Fields', widget: 'string-tags' },
+          ],
+        },
       ],
     },
     {

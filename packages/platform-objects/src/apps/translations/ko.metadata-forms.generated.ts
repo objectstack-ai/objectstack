@@ -3482,6 +3482,16 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "컨텍스트 팩",
         helpText: "이 스킬이 사용하는 컨텍스트 팩(이름). 도구에 get_record_context가 필요합니다. MCP에서는 프롬프트가 선택적 레코드 ID를 받습니다"
       },
+      answersFrom: {
+        label: "답변 근거",
+        helpText: "답변의 근거가 되는 본문을 담은 오브젝트와 필드입니다. 설정하면 제품 내 어시스턴트는 본문을 검색하거나 읽기 전에는 답변하지 않습니다. 도구에 search_knowledge가 필요합니다"
+      },
+      "answersFrom.object": {
+        label: "오브젝트"
+      },
+      "answersFrom.fields": {
+        label: "본문 필드"
+      },
       triggerConditions: {
         label: "트리거 조건",
         helpText: "프로그래밍 방식 조건(예: objectName == \"case\")"
