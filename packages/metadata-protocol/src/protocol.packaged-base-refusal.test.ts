@@ -529,7 +529,9 @@ describe('the override write gate — only the base\'s paired .custom declares a
     const BASE_ACTION_GATES = { requiredPermissions: ['crm_admin'], ai: { exposed: false, requiresConfirmation: true } };
     const artifact = (type: string, name: string) =>
         BASE_ITEMS.some((i) => i.type === type && i.name === name)
-            ? { name, label: name, _packageId: BASE, _provenance: 'package', ...(type === 'action' ? BASE_ACTION_GATES : {}) }
+            // [ADR-0109 M2 publish half] The base's action runs headlessly (a
+            // script with a handler), so a tool record may bind it.
+            ? { name, label: name, _packageId: BASE, _provenance: 'package', ...(type === 'action' ? { type: 'script', target: 'crm_action_handler', ...BASE_ACTION_GATES } : {}) }
             : undefined;
 
     interface GateRow { type: string; name: string; package_id: string | null; state: string; metadata: string; id?: string }
@@ -892,17 +894,21 @@ describe('the override write gate — only the base\'s paired .custom declares a
         });
         expect(openings(flow), JSON.stringify(flow.advisories)).toHaveLength(1);
         expect(openings(flow)[0].message).toContain("flow 'crm_flow'");
-        const elsewhere = await gateProtocol().protocol.saveMetaItem({
+        // A flow the pair itself holds (a stored row): its own, so nothing is opened.
+        const { protocol } = gateProtocol();
+        await protocol.saveMetaItem({ type: 'flow', name: 'pair_only_flow', packageId: PAIR, item: body('flow', 'pair_only_flow') });
+        const elsewhere = await protocol.saveMetaItem({
             type: 'tool', name: 'run_other', packageId: PAIR, item: { ...toolBody('run_other', { type: 'flow', name: 'pair_only_flow' }), effect: 'write' },
         });
         expect(openings(elsewhere)).toEqual([]);
     });
 
-    it('the same record written by a package that is not the base\'s pair opens nothing to name (G-f)', async () => {
-        const result = await gateProtocol().protocol.saveMetaItem({
+    it('the same record written by a package that is not the base\'s pair is refused as out of reach, opening nothing (G-f, A1)', async () => {
+        const e = await thrown(gateProtocol().protocol.saveMetaItem({
             type: 'tool', name: 'close_it', packageId: PARTNER, item: toolBody('close_it', { type: 'action', name: 'crm_action' }),
-        });
-        expect(openings(result)).toEqual([]);
+        }));
+        expect({ code: e?.code, status: e?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect((e?.issues ?? []).map((i: any) => i.rule)).toEqual(['ai-tool-binding-target-out-of-reach']);
     });
 
     it('publishMetaItem refuses a widening action override draft laid down before the gate (#30065)', async () => {

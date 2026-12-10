@@ -1,0 +1,286 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0109 amendment, the M2 row's publish half; ruled A′ on
+ * objectstack#40552] A tool record saved in an environment is judged at
+ * publish by the rule `os validate` runs on project files.
+ *
+ * Through the real save, publish and batch doors over a stub engine whose
+ * registry lists each package's items with the `_packageId` stamp a code
+ * package's items carry, and whose `sys_metadata` double holds stored rows.
+ * What is pinned: the host's read on a `tool` write (registry and stored rows
+ * folded, bucketed by package, the pair's base app read beside its pair), the
+ * batch's own action drafts joining it, the G-f listing fed from the same
+ * read, the verdict equal to the CLI's on the same packages, and the two
+ * cases where nothing is judged (a host that cannot list says so; a write
+ * bound to no package is the tool-record door's to refuse at call time).
+ */
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
+import { describe, expect, it } from 'vitest';
+import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+import { validateAiToolRecords } from '@objectstack/lint';
+import { ObjectStackProtocolImplementation } from './protocol.js';
+import { TOOL_RECORD_BINDING_UNJUDGED } from './protocol-tool-record-targets.js';
+
+type Rec = Record<string, any>;
+
+const BASE = 'com.acme.crm';
+const PAIR = 'com.acme.crm.custom';
+const SIBLING = 'com.acme.billing';
+const MANIFESTS: Record<string, Rec> = {
+    [BASE]: { type: 'app', dependencies: {}, version: '3.2.0', namespace: 'acme' },
+    [PAIR]: { type: 'module', dependencies: { [BASE]: '^3' }, version: '0.1.0', namespace: 'acme_custom' },
+    [SIBLING]: { type: 'app', dependencies: {}, version: '1.0.0', namespace: 'billing' },
+};
+
+/** What the code packages ship, as their bodies: the CLI's per-package pass reads these. */
+const BODIES: Record<string, Rec> = {
+    [BASE]: {
+        objects: [{
+            name: 'crm_case',
+            fields: { subject: { type: 'text', required: true } },
+            actions: [{ name: 'close_case', label: 'Close', type: 'script', target: 'close_handler', params: [{ field: 'subject' }] }],
+        }],
+        actions: [{ name: 'sync_all', label: 'Sync', type: 'script', target: 'sync_handler' }],
+        flows: [{ name: 'crm_case_escalation', label: 'Escalate', type: 'autolaunched' }],
+    },
+    [PAIR]: {},
+    [SIBLING]: { actions: [{ name: 'invoice', label: 'Invoice', type: 'script', target: 'invoice_handler' }] },
+};
+
+/** The registry's listing of a type: each package's items, `_packageId` stamped as the registry stamps them. */
+function registryItems(type: string): Rec[] {
+    const items: Rec[] = [];
+    for (const [id, body] of Object.entries(BODIES)) {
+        const key = type === 'object' ? 'objects' : type === 'action' ? 'actions' : type === 'flow' ? 'flows' : undefined;
+        for (const item of key ? (body[key] ?? []) : []) {
+            items.push({
+                ...item,
+                _packageId: id,
+                _provenance: 'package',
+                ...(type === 'object' ? { actions: (item.actions ?? []).map((a: Rec) => ({ ...a, _packageId: id })) } : {}),
+            });
+        }
+    }
+    return items;
+}
+
+interface Row { type: string; name: string; package_id: string | null; state: string; metadata: string; id?: string }
+
+function harness(options: { canList?: boolean } = {}) {
+    const rows = new Map<string, Row>();
+    let nextId = 0;
+    const keyOf = (w: Rec) => `${w.type}|${w.name}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
+    const matches = (r: Row, where: Rec): boolean => Object.entries(where).every(([k, v]) => {
+        if (v === undefined) return true;
+        if (k === '$or') return (v as Rec[]).some((c) => matches(r, c));
+        if (v !== null && typeof v === 'object' && Array.isArray(v.$in)) return v.$in.includes((r as Rec)[k]);
+        return (r as Rec)[k] === v;
+    });
+    const findRow = (w: Rec) => {
+        if (w.id !== undefined) {
+            for (const [k, r] of rows) if (r.id === w.id) return { key: k, row: r };
+            return null;
+        }
+        for (const [k, r] of rows) if (matches(r, w)) return { key: k, row: r };
+        return null;
+    };
+    const packageRecord = (id: string) => (MANIFESTS[id] ? { manifest: { id, ...MANIFESTS[id] } } : undefined);
+    const registry: Rec = {
+        registerItem: () => {},
+        registerObject: () => {},
+        unregisterItem: () => {},
+        getItem: () => undefined,
+        getObject: () => undefined,
+        getPackage: packageRecord,
+        getAllPackages: () => Object.keys(MANIFESTS).map(packageRecord),
+        isPackageDisabled: () => false,
+        getArtifactItem: () => undefined,
+    };
+    if (options.canList !== false) registry.listItems = (type: string) => registryItems(type);
+    const engine: Rec = {
+        // The base app is a booted code package (read-only); the sibling app takes runtime writes.
+        manifests: new Map([[BASE, {}]]),
+        async findOne(table: string, opts: { where: Rec }) {
+            assertEngineFindOnePredicate(table, opts);
+            if (table !== 'sys_metadata') return null;
+            return findRow(opts.where)?.row ?? null;
+        },
+        async find(table: string, opts?: { where?: Rec; limit?: number }) {
+            if (table !== 'sys_metadata') return [];
+            const hits = Array.from(rows.values()).filter((r) => matches(r, opts?.where ?? {}));
+            return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
+        },
+        async insert(table: string, data: Rec) {
+            if (table !== 'sys_metadata') return { id: 'side_effect_skip' };
+            nextId += 1;
+            const row = { ...(data as Row), id: `r_${nextId}` };
+            rows.set(keyOf(data), row);
+            return { id: row.id };
+        },
+        async update(_t: string, data: Rec, opts: { where: Rec }) {
+            assertEngineUpdateDispatch(data, opts);
+            const found = findRow(opts.where);
+            if (!found) return { id: null };
+            const merged = { ...found.row, ...(data as Row) };
+            rows.delete(found.key);
+            rows.set(keyOf(merged), merged);
+            return { id: found.row.id };
+        },
+        async delete(_t: string, opts: { where: Rec }) {
+            assertEngineDeleteDispatch(opts);
+            const found = findRow(opts.where);
+            if (!found) return { deleted: 0 };
+            rows.delete(found.key);
+            return { deleted: 1 };
+        },
+        async transaction<T>(cb: (ctx: unknown, info: { owned: boolean }) => Promise<T>): Promise<T> {
+            return cb(undefined, { owned: true });
+        },
+        async syncObjectSchema() { return true; },
+        registry,
+    };
+    const protocol = new ObjectStackProtocolImplementation(engine as any, () => new Map(), 'env_1') as any;
+    const seedDraft = (type: string, name: string, packageId: string, body: Rec) => {
+        nextId += 1;
+        const row: Row = { type, name, package_id: packageId, state: 'draft', metadata: JSON.stringify(body), id: `r_${nextId}` };
+        rows.set(keyOf(row as Rec), row);
+    };
+    const stored = () => Array.from(rows.values()).map((r) => ({ type: r.type, name: r.name, package_id: r.package_id, state: r.state }));
+    return { protocol, seedDraft, stored };
+}
+
+const record = (name: string, binding: Rec, extra: Rec = {}): Rec => ({
+    name,
+    label: name,
+    description: `Runs ${String(binding.name)}.`,
+    parameters: { type: 'object', properties: {} },
+    binding,
+    ...extra,
+});
+const thrown = (run: Promise<unknown>) => run.then(() => undefined, (e: any) => e);
+const REFUSED = { code: 'INVALID_METADATA', status: 422 };
+const shape = (e: any) => (e ? { code: e.code, status: e.status } : null);
+const rulesOf = (issues: ReadonlyArray<Rec> | undefined) => (issues ?? []).map((i) => i.rule);
+
+/** `os validate`'s per-package pass over the same packages: the package body as the stack, the artifact's packages. */
+const cliVerdict = (packageId: string, tool: Rec, carried: string[]) => {
+    const body = { id: packageId, ...MANIFESTS[packageId], ...BODIES[packageId] };
+    const stack = {
+        ...body,
+        manifest: body,
+        packages: carried.map((id) => (id === packageId ? { manifest: body } : { manifest: { id, ...MANIFESTS[id], ...BODIES[id] } })),
+        tools: [tool],
+    };
+    return validateAiToolRecords(stack).map((f) => ({ rule: f.rule, severity: f.severity, message: f.message }));
+};
+const doorVerdict = (issues: ReadonlyArray<Rec>) =>
+    issues.map((i) => ({ rule: i.rule, severity: i.severity, message: i.message }));
+
+// The #40552 scenario: a customer in the CRM's `.custom` pair asks the
+// assistant for a tool and it writes `crm_case_escalate` for the base app's
+// flow `crm_case_escalation`.
+const MISSPELT = record('escalate_case', { type: 'flow', name: 'crm_case_escalate' }, { effect: 'write' });
+const CORRECTED = record('escalate_case', { type: 'flow', name: 'crm_case_escalation' }, { effect: 'write' });
+
+describe('a tool record saved in an environment is judged at publish (ADR-0109 M2 publish half)', () => {
+    it('the #40552 record saved active is refused with the prescription, and nothing is stored', async () => {
+        const { protocol, stored } = harness();
+        const e = await thrown(protocol.saveMetaItem({ type: 'tool', name: 'escalate_case', packageId: PAIR, item: MISSPELT }));
+        expect(shape(e)).toEqual(REFUSED);
+        expect(rulesOf(e.issues)).toEqual(['ai-tool-binding-target-unknown']);
+        expect(e.issues[0].message).toContain('Did you mean "crm_case_escalation"?');
+        expect(stored()).toEqual([]);
+    });
+
+    it('saved as a draft (the MCP save) it lands, and its publish is refused the same way', async () => {
+        const { protocol, stored } = harness();
+        await protocol.saveMetaItem({ type: 'tool', name: 'escalate_case', packageId: PAIR, item: MISSPELT, mode: 'draft' });
+        const e = await thrown(protocol.publishMetaItem({ type: 'tool', name: 'escalate_case', packageId: PAIR }));
+        expect(shape(e)).toEqual(REFUSED);
+        expect(rulesOf(e.issues)).toEqual(['ai-tool-binding-target-unknown']);
+        expect(stored()).toEqual([{ type: 'tool', name: 'escalate_case', package_id: PAIR, state: 'draft' }]);
+    });
+
+    it('the corrected record publishes clean and carries the G-f advisory naming what it opens', async () => {
+        const { protocol, stored } = harness();
+        const result = await protocol.saveMetaItem({ type: 'tool', name: 'escalate_case', packageId: PAIR, item: CORRECTED });
+        expect(rulesOf(result.advisories)).toEqual(['tool-record-opens-base-target']);
+        expect(result.advisories[0].message).toContain("flow 'crm_case_escalation'");
+        expect(stored()).toEqual([{ type: 'tool', name: 'escalate_case', package_id: PAIR, state: 'active' }]);
+    });
+
+    // The same two verdicts `os validate` gives the same records in the pair's
+    // package pass, the base app carried: one rule, two doors.
+    for (const [what, tool, packageId] of [
+        ['the misspelt flow', MISSPELT, PAIR],
+        ['the corrected flow', CORRECTED, PAIR],
+        ['an object-bound base action with no objectName (A8)', record('close', { type: 'action', name: 'close_case' }), PAIR],
+        ['a required input with no source', record('close', { type: 'action', objectName: 'crm_case', name: 'close_case' }), PAIR],
+        ['another app\'s action', record('bill', { type: 'action', name: 'invoice' }), PAIR],
+        ['an app\'s own action', record('bill', { type: 'action', name: 'invoice' }), SIBLING],
+        ['an app reaching into another app', record('sync', { type: 'action', name: 'sync_all' }), SIBLING],
+    ] as const) {
+        it(`${what}: the publish verdict is os validate's`, async () => {
+            const { protocol } = harness();
+            const cli = cliVerdict(packageId, tool, [BASE, PAIR, SIBLING]);
+            const e = await thrown(protocol.saveMetaItem({ type: 'tool', name: tool.name, packageId, item: tool }));
+            const errors = cli.filter((f) => f.severity === 'error');
+            if (errors.length === 0) {
+                expect(e, String(e?.message)).toBeUndefined();
+                return;
+            }
+            expect(shape(e)).toEqual(REFUSED);
+            expect(doorVerdict(e.issues)).toEqual(errors);
+        });
+    }
+
+    it('a target the package holds only as a stored row resolves (registry and stored rows folded)', async () => {
+        const { protocol } = harness();
+        await protocol.saveMetaItem({
+            type: 'flow', name: 'pair_flow', packageId: PAIR,
+            item: { name: 'pair_flow', label: 'Pair flow', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] },
+        });
+        const result = await protocol.saveMetaItem({
+            type: 'tool', name: 'run_pair_flow', packageId: PAIR, item: record('run_pair_flow', { type: 'flow', name: 'pair_flow' }, { effect: 'write' }),
+        });
+        expect(rulesOf(result.advisories)).toEqual([]);
+    });
+
+    it('a batch publishing an action beside the record that binds it resolves its sibling; without it the batch is refused', async () => {
+        const action = { name: 'pair_ping', label: 'Ping', type: 'script', body: { language: 'js', source: 'return { success: true };' } };
+        const tool = record('ping', { type: 'action', name: 'pair_ping' });
+
+        const withSibling = harness();
+        withSibling.seedDraft('action', 'pair_ping', PAIR, action);
+        withSibling.seedDraft('tool', 'ping', PAIR, tool);
+        const res = await withSibling.protocol.publishPackageDrafts({ packageId: PAIR });
+        expect(res.success, JSON.stringify(res)).toBe(true);
+        expect(withSibling.stored().filter((r) => r.state === 'active').map((r) => `${r.type}/${r.name}`).sort())
+            .toEqual(['action/pair_ping', 'tool/ping']);
+
+        const alone = harness();
+        alone.seedDraft('tool', 'ping', PAIR, tool);
+        const refused = await alone.protocol.publishPackageDrafts({ packageId: PAIR });
+        expect(refused.success).toBe(false);
+        expect(JSON.stringify(refused)).toContain('ai-tool-binding-target-unknown');
+        expect(alone.stored().filter((r) => r.state === 'active')).toEqual([]);
+    });
+
+    it('a host whose registry cannot list judges nothing, and says so on the verdict', async () => {
+        const { protocol } = harness({ canList: false });
+        const result = await protocol.saveMetaItem({ type: 'tool', name: 'escalate_case', packageId: PAIR, item: MISSPELT });
+        expect(rulesOf(result.advisories)).toEqual([TOOL_RECORD_BINDING_UNJUDGED]);
+        expect(result.advisories[0].severity).toBe('warning');
+    });
+
+    it('another write type reads no tool targets and hears nothing of them', async () => {
+        const { protocol } = harness({ canList: false });
+        const result = await protocol.saveMetaItem({
+            type: 'flow', name: 'pair_flow', packageId: PAIR,
+            item: { name: 'pair_flow', label: 'Pair flow', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] },
+        });
+        expect(rulesOf(result.advisories)).not.toContain(TOOL_RECORD_BINDING_UNJUDGED);
+    });
+});
