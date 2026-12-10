@@ -28,10 +28,18 @@ type Rec = Record<string, any>;
 const BASE = 'com.acme.crm';
 const PAIR = 'com.acme.crm.custom';
 const SIBLING = 'com.acme.billing';
+/** A base app installed but declaring nothing, and its pair. */
+const EMPTY_BASE = 'com.acme.blank';
+const EMPTY_PAIR = 'com.acme.blank.custom';
+/** A pair whose base app is not installed on this host. */
+const ORPHAN_PAIR = 'com.acme.gone.custom';
 const MANIFESTS: Record<string, Rec> = {
     [BASE]: { type: 'app', dependencies: {}, version: '3.2.0', namespace: 'acme' },
     [PAIR]: { type: 'module', dependencies: { [BASE]: '^3' }, version: '0.1.0', namespace: 'acme_custom' },
     [SIBLING]: { type: 'app', dependencies: {}, version: '1.0.0', namespace: 'billing' },
+    [EMPTY_BASE]: { type: 'app', dependencies: {}, version: '1.0.0', namespace: 'blank' },
+    [EMPTY_PAIR]: { type: 'module', dependencies: { [EMPTY_BASE]: '^1' }, version: '0.1.0', namespace: 'blank_custom' },
+    [ORPHAN_PAIR]: { type: 'module', dependencies: { 'com.acme.gone': '^1' }, version: '0.1.0', namespace: 'gone_custom' },
 };
 
 /** What the code packages ship, as their bodies: the CLI's per-package pass reads these. */
@@ -142,13 +150,14 @@ function harness(options: { canList?: boolean } = {}) {
         registry,
     };
     const protocol = new ObjectStackProtocolImplementation(engine as any, () => new Map(), 'env_1') as any;
-    const seedDraft = (type: string, name: string, packageId: string, body: Rec) => {
+    const seedRow = (type: string, name: string, packageId: string | null, state: string, body: Rec) => {
         nextId += 1;
-        const row: Row = { type, name, package_id: packageId, state: 'draft', metadata: JSON.stringify(body), id: `r_${nextId}` };
+        const row: Row = { type, name, package_id: packageId, state, metadata: JSON.stringify(body), id: `r_${nextId}` };
         rows.set(keyOf(row as Rec), row);
     };
+    const seedDraft = (type: string, name: string, packageId: string, body: Rec) => seedRow(type, name, packageId, 'draft', body);
     const stored = () => Array.from(rows.values()).map((r) => ({ type: r.type, name: r.name, package_id: r.package_id, state: r.state }));
-    return { protocol, seedDraft, stored };
+    return { protocol, seedDraft, seedRow, stored };
 }
 
 const record = (name: string, binding: Rec, extra: Rec = {}): Rec => ({
@@ -264,6 +273,9 @@ describe('a tool record saved in an environment is judged at publish (ADR-0109 M
         alone.seedDraft('tool', 'ping', PAIR, tool);
         const refused = await alone.protocol.publishPackageDrafts({ packageId: PAIR });
         expect(refused.success).toBe(false);
+        expect(refused.outcome).toBe('refused');
+        const failedTool = (refused.failed ?? []).find((f: Rec) => f.type === 'tool' && f.name === 'ping');
+        expect(failedTool?.code, JSON.stringify(refused.failed)).toBe('INVALID_METADATA');
         expect(JSON.stringify(refused)).toContain('ai-tool-binding-target-unknown');
         expect(alone.stored().filter((r) => r.state === 'active')).toEqual([]);
     });
@@ -291,6 +303,41 @@ describe('a tool record saved in an environment is judged at publish (ADR-0109 M
         const result = await protocol.saveMetaItem({ type: 'tool', name: 'escalate_case', packageId: PAIR, item: MISSPELT });
         expect(rulesOf(result.advisories)).toEqual([TOOL_RECORD_BINDING_UNJUDGED]);
         expect(result.advisories[0].severity).toBe('warning');
+    });
+
+    // Whether the pair's base app is read is the host's call: installed, it is
+    // read even when it declares nothing (a missing target is then an error);
+    // not installed, it reads as unreadable (a warning, as `os validate` says
+    // of a base the artifact does not carry).
+    it('a pair whose base app is installed but declares nothing: the base is read, an unknown target is refused', async () => {
+        const { protocol } = harness();
+        const e = await thrown(protocol.saveMetaItem({
+            type: 'tool', name: 'run_blank', packageId: EMPTY_PAIR, item: record('run_blank', { type: 'flow', name: 'blank_flow' }, { effect: 'write' }),
+        }));
+        expect(shape(e)).toEqual(REFUSED);
+        expect(rulesOf(e.issues)).toEqual(['ai-tool-binding-target-unknown']);
+    });
+
+    it('a pair whose base app is not installed: the base reads as unreadable, warned and not refused', async () => {
+        const { protocol, stored } = harness();
+        const result = await protocol.saveMetaItem({
+            type: 'tool', name: 'run_gone', packageId: ORPHAN_PAIR, item: record('run_gone', { type: 'flow', name: 'gone_flow' }, { effect: 'write' }),
+        });
+        const issues = [...(result.advisories ?? [])];
+        expect(issues.length, JSON.stringify(issues)).toBeGreaterThan(0);
+        expect(issues.every((i: Rec) => i.severity === 'warning'), JSON.stringify(issues)).toBe(true);
+        expect(rulesOf(issues)).not.toContain(TOOL_RECORD_BINDING_UNJUDGED);
+        expect(stored()).toEqual([{ type: 'tool', name: 'run_gone', package_id: ORPHAN_PAIR, state: 'active' }]);
+    });
+
+    it('a write bound to no package is not judged here (the tool-record door refuses it at call time)', async () => {
+        // A package-less create is refused before any judging (ADR-0070), so
+        // the write here is an update of a package-less row already stored.
+        const { protocol, seedRow, stored } = harness();
+        seedRow('tool', 'escalate_case', null, 'active', CORRECTED);
+        const result = await protocol.saveMetaItem({ type: 'tool', name: 'escalate_case', item: MISSPELT });
+        expect(rulesOf(result.advisories)).toEqual([]);
+        expect(stored()).toEqual([{ type: 'tool', name: 'escalate_case', package_id: null, state: 'active' }]);
     });
 
     it('another write type reads no tool targets and hears nothing of them', async () => {

@@ -6,7 +6,7 @@
 
 feat(lint,metadata-protocol)!: a tool record saved in an environment is judged at publish
 
-Clause-②: no
+Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered tool-record-binding-judged-at-publish -->
