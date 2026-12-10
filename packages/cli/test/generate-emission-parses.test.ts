@@ -209,7 +209,7 @@ describe('the barrel line resolves under Node ESM (`moduleResolution: "NodeNext"
    * The starter's barrels name every module with its `.js` extension
    * (`export { Company } from './company.object.js'`), and so does the line
    * `os g` appends beside them. `NodeNext` — the resolution Node's own ESM
-   * loader implies — refuses an extensionless relative specifier with TS2835;
+   * loader implies — refuses an extensionless relative specifier;
    * `bundler`, the starter's own setting, accepts either, which is how an
    * extensionless generated line used to pass the starter's typecheck while
    * breaking the same project under `NodeNext`.
@@ -253,13 +253,17 @@ describe('the barrel line resolves under Node ESM (`moduleResolution: "NodeNext"
     expect(await nodeNextDiagnostics(fileName, 'orderLine', barrel.source)).toEqual([]);
   });
 
-  it('CONTROL: the extensionless spelling this command used to write is refused (TS2835)', async () => {
-    // Without this a program that resolved nothing would read as a pass.
+  it('CONTROL: the extensionless spelling this command used to write does not resolve', async () => {
+    // Without this a program that resolved nothing would read as a pass. The
+    // code is not pinned: TypeScript 5 (the starter's range) answers TS2835,
+    // the 6.x this repository compiles with answers TS2307 — both name the
+    // specifier that did not resolve, and that is what is asserted.
     const object = ROSTER.find((t) => t.type === 'object');
     if (!object) throw new Error('the `object` generator is gone');
     const { fileName } = emissionsFor('object', object.generate, 'order_line');
-    const bare = barrelExportLine('object', 'order_line', `./${fileName.replace(/\.ts$/, '')}`).line;
+    const bareSpecifier = `./${fileName.replace(/\.ts$/, '')}`;
+    const bare = barrelExportLine('object', 'order_line', bareSpecifier).line;
     const diagnostics = await nodeNextDiagnostics(fileName, 'orderLine', bare);
-    expect(diagnostics.some((d) => d.startsWith('TS2835:')), diagnostics.join('\n')).toBe(true);
+    expect(diagnostics.some((d) => d.includes(`'${bareSpecifier}'`)), diagnostics.join('\n')).toBe(true);
   });
 });

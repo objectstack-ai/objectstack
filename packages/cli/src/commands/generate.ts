@@ -1124,8 +1124,8 @@ export function barrelExportLine(type: string, name: string, moduleSpecifier: st
  * shape every line of the starter's barrels carries
  * (`export { Company } from './company.object.js'`). Node's own ESM resolution
  * (`moduleResolution: "NodeNext"`) requires that extension on a relative
- * specifier and refuses the bare one with TS2835; `bundler` resolution, the
- * one the starter's `tsconfig.json` uses, accepts both. So the extensionless
+ * specifier and refuses the bare one (TS2835 under TypeScript 5); `bundler`
+ * resolution, the one the starter's `tsconfig.json` uses, accepts both. So the extensionless
  * line this command used to append compiled only under the starter's
  * resolution, and was the one line of the barrel unlike its neighbours.
  *
