@@ -2506,39 +2506,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     };
 
     /**
-     * Append a per-source outcome onto the kernel's `seed-summary` service so
-     * the CLI boot banner can print it (#3430). Resolved lazily through the
-     * runtime's shared writer contract; guarded so a runtime that predates the
-     * helper — or a test that mocks `@objectstack/runtime` without it — simply
-     * skips the banner line instead of crashing the heal path.
-     */
-    private recordSeedSummary = async (
-        ctx: PluginContext,
-        outcome: {
-            source: string;
-            marketplace?: boolean;
-            inserted: number;
-            updated: number;
-            skipped: number;
-            rejected: number;
-            droppedRefs?: number;
-            healed?: boolean;
-            emptyInstall?: boolean;
-        },
-    ): Promise<void> => {
-        try {
-            const mod: any = await import('@objectstack/runtime');
-            if (typeof mod?.recordSeedOutcome === 'function') mod.recordSeedOutcome(ctx, outcome);
-        } catch { /* banner summary is best-effort — never break the heal */ }
-    };
-
-    /**
      * Merge `datasets` onto the SHARED `seed-datasets` service via the runtime's
      * register-once-then-mutate helper (#3453), so THIS package's seeds accumulate
      * alongside every config app's and every other package's rather than clobbering
      * them — a per-org replayer replays the whole union on the next
      * `sys_organization` insert. Resolved lazily through `@objectstack/runtime` and
-     * guarded exactly like {@link recordSeedSummary}: a runtime that predates the
+     * guarded: a runtime that predates the
      * helper — or a test that mocks the module without it — falls back to an
      * equivalent inline merge. Returns the post-merge total for the log line.
      *
