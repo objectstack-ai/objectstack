@@ -1017,6 +1017,7 @@ describe('[#22161] one-line fixes — ai-skill-tool-unresolved', () => {
       'refused before it is resolved, whatever it matches',
       '`action_<object>__<action>`',
       'the old `action_<action>` spelling stands for the qualified name of each object-bound action',
+      'and for itself too when that spelling is also a tool\'s own name',
       'a top-level action as `action_<name>`',
       'a platform tool by its registered name',
       'matches nothing',
