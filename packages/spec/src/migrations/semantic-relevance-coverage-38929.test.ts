@@ -470,7 +470,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'tools[]',
     stack: { tools: [{ name: 't', label: 'T', description: 'd', parameters: {}, binding: { type: 'flow', name: 'f' } }] },
-    entries: ['tool-record-binding-required', 'tool-record-binding-target-checked', 'tool-record-binding-judged-at-publish'],
+    entries: ['tool-record-binding-required', 'tool-record-binding-target-checked', 'tool-record-binding-judged-at-publish', 'tool-record-binding-input-key-checked'],
   },
 ];
 

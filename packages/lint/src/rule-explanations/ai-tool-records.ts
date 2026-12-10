@@ -79,6 +79,26 @@ export const AI_TOOL_BINDING_INPUT_UNSOURCED_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const AI_TOOL_BINDING_INPUT_UNKNOWN_EXPLANATION: RuleExplanation = {
+  rule: 'ai-tool-binding-input-unknown',
+  covers: 'why each input key must name an input its target takes',
+  paragraphs: [
+    'Each key of `binding.input` is the name the value reaches the target under, so it must be one the target ' +
+      'takes. For an action that is a param the action declares (its `name`, or its `field` when it has no ' +
+      '`name`) or a built-in the dispatcher supplies (`recordId`, `objectName`, `_selectedIds`): the action ' +
+      'door\'s param contract refuses a call carrying any other key, so the tool fails on every call that ' +
+      'carries it. An action that declares no `params` and has a handler reads its own bag, so only a spelling ' +
+      'one underscore away from a built-in (`selectedIds`) is refused there, as the door refuses it; a ' +
+      'declarative `operation: \'update\'` action takes exactly the params it declares.',
+    'For a flow the key must name a variable the flow declares with `isInput: true`: the engine binds a start ' +
+      'value only to such a variable, so any other key is dropped and the run never reads it. A flow that ' +
+      'declares no input takes no key. A key that names nothing the target takes is refused at error, with the ' +
+      'closest declared name when one is near. Rename the key, declare the param or input on the target, or ' +
+      'remove the key.',
+    DOORS,
+  ],
+};
+
 export const AI_TOOL_BINDING_MCP_UNNARROWED_EXPLANATION: RuleExplanation = {
   rule: 'ai-tool-binding-mcp-unnarrowed',
   covers: 'why a record does not narrow an exposed action over MCP',

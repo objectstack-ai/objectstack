@@ -10,6 +10,7 @@ import { ToolSchema } from '@objectstack/spec/ai';
 import { AUTHORING_RULES } from './authoring-rules.js';
 import { explainRule } from './rule-explanations.js';
 import {
+  AI_TOOL_BINDING_INPUT_UNKNOWN,
   AI_TOOL_BINDING_INPUT_UNSOURCED,
   AI_TOOL_BINDING_MCP_UNNARROWED,
   AI_TOOL_BINDING_NOT_HEADLESS,
@@ -333,6 +334,85 @@ describe('ai-tool-binding-input-unsourced', () => {
   });
 });
 
+describe('ai-tool-binding-input-unknown', () => {
+  const bindAction = (input: AnyRec, name = 'open_case', objectName: string | null = 'support_case') =>
+    tool({ type: 'action', ...(objectName ? { objectName } : {}), name, input }, { parameters: { type: 'object', properties: { title: {} } } });
+  const bindFlow = (input: AnyRec) => tool({ type: 'flow', name: 'triage_flow', input }, { name: 'triage_tool' });
+  const withActions = (actions: AnyRec[], tools: AnyRec[]) =>
+    stackWith(tools, { objects: [{ name: 'support_case', fields: {}, actions: [openCase, ...actions] }] });
+  const triage = (variables: AnyRec[] | undefined) =>
+    ({ name: 'triage_flow', label: 'Triage', type: 'autolaunched', ...(variables ? { variables } : {}) });
+
+  it('passes a key naming a declared param, a field-backed param, or a dispatcher built-in', () => {
+    expect(rulesOf(stackWith([bindAction({ subject: 'From AI', recordId: { param: 'title' } })]))).toEqual([]);
+    const fieldBacked = { ...openCase, name: 'assign_case', params: [{ field: 'owner' }] };
+    expect(rulesOf(withActions([fieldBacked], [bindAction({ owner: { context: 'current_user' }, _selectedIds: { param: 'title' } }, 'assign_case')]))).toEqual([]);
+  });
+
+  it('refuses a key the action declares no param for, one finding per key, with the near name', () => {
+    const findings = validateAiToolRecords(stackWith([bindAction({ subject: 'x', subjet: 'y', priority: 'high' })]));
+    expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`)).toEqual([
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.subjet`,
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.priority`,
+    ]);
+    expect(findings[0].message).toContain('Did you mean "subject"?');
+    expect(findings[1].message).toContain('it declares subject');
+  });
+
+  it('a { param } key is judged too: the door refuses it whenever the model supplies the value', () => {
+    expect(rulesOf(stackWith([bindAction({ subject: 'x', note: { param: 'title' } })])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.note`]);
+  });
+
+  it('a param-less handler action keeps the pass-through; only a built-in near-miss is refused, as the door refuses it', () => {
+    expect(rulesOf(stackWith([bindAction({ anything: 'x' }, 'sync_all', null)]))).toEqual([]);
+    const [finding] = validateAiToolRecords(stackWith([bindAction({ selectedIds: { param: 'title' } }, 'sync_all', null)]));
+    expect(`${finding.severity}:${finding.rule}:${finding.path}`).toBe(`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.selectedIds`);
+    expect(finding.hint).toContain('_selectedIds');
+  });
+
+  it('a declarative update takes exactly its declared params, none when it declares none', () => {
+    const close = { name: 'close_case', label: 'Close', operation: 'update', patch: { status: 'closed' } };
+    expect(rulesOf(withActions([close], [bindAction({ status: 'open' }, 'close_case')])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.status`]);
+    expect(rulesOf(withActions([close], [bindAction({ recordId: { param: 'title' } }, 'close_case')]))).toEqual([]);
+  });
+
+  it('an api action that folds decision outputs admits the outputs.KEY family, a wrapped one does not', () => {
+    const decide = { name: 'decide', label: 'Decide', type: 'api', target: '/api/v1/approvals/decide', params: [{ name: 'comment', type: 'text' }] };
+    expect(rulesOf(withActions([decide], [bindAction({ 'outputs.score': 3 }, 'decide')]))).toEqual([]);
+    const wrapped = { ...decide, bodyShape: { wrap: 'data' } };
+    expect(rulesOf(withActions([wrapped], [bindAction({ 'outputs.score': 3 }, 'decide')])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.outputs.score`]);
+  });
+
+  it('a flow takes only the variables it declares isInput, and a flow declaring none takes no key', () => {
+    const inputs = [{ name: 'case_id', type: 'text', isInput: true }, { name: 'tally', type: 'number' }];
+    expect(rulesOf(stackWith([bindFlow({ case_id: { param: 'subject' } })], { flows: [triage(inputs)] }))).toEqual([]);
+    const findings = validateAiToolRecords(stackWith([bindFlow({ case_ids: 'x', tally: 1 })], { flows: [triage(inputs)] }));
+    expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`)).toEqual([
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.case_ids`,
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.tally`,
+    ]);
+    expect(findings[0].message).toContain('Did you mean "case_id"?');
+    expect(rulesOf(stackWith([bindFlow({ case_id: 'x' })], { flows: [triage(undefined)] })))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.case_id`]);
+    expect(rulesOf(stackWith([bindFlow({})], { flows: [triage(undefined)] }))).toEqual([]);
+  });
+
+  it('a pair record is refused only when its own package and the base app both refuse the key', () => {
+    const base = { manifest: { id: 'com.acme.crm', type: 'app', flows: [triage([{ name: 'lead', isInput: true }])] } };
+    const pair = (input: AnyRec, own: AnyRec[]) => ({
+      manifest: { id: 'com.acme.crm.custom', type: 'app' },
+      flows: own,
+      packages: [base],
+      tools: [bindFlow(input)],
+    });
+    expect(rulesOf(pair({ lead: 'x' }, [triage([{ name: 'deal', isInput: true }])]))).toEqual([]);
+    expect(rulesOf(pair({ deal: 'x' }, []))).toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.deal`]);
+  });
+});
+
 describe('ai-tool-binding-mcp-unnarrowed (advisory, A12)', () => {
   const exposed: AnyRec = { ...openCase, ai: { exposed: true, description: 'Opens a support case for the caller' } };
   const stack = (action: AnyRec, input: AnyRec) => stackWith(
@@ -375,6 +455,7 @@ describe('wiring', () => {
       AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
       AI_TOOL_BINDING_NOT_HEADLESS,
       AI_TOOL_BINDING_INPUT_UNSOURCED,
+      AI_TOOL_BINDING_INPUT_UNKNOWN,
       AI_TOOL_BINDING_MCP_UNNARROWED,
     ]) {
       expect(explainRule(id)?.rule, id).toBe(id);

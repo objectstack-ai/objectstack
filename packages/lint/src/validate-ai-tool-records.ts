@@ -38,6 +38,18 @@
  *   door passes through ("What `input` does not name"). Without either, the
  *   door forwards no value and the action's param contract (ADR-0104 D2)
  *   refuses every call.
+ * - {@link AI_TOOL_BINDING_INPUT_UNKNOWN} (`error`): a `binding.input` key the
+ *   target never takes. On an `action` target the key names no declared param
+ *   and no dispatcher built-in (`ACTION_PARAM_BUILTIN_KEYS`), so the action
+ *   door's strict param contract (ADR-0104 D2) refuses every call that carries
+ *   it, a `{ param }` key whenever the model supplies its value. An action that
+ *   declares no `params` and has a handler keeps the D2 pass-through, so only a
+ *   near-miss of a built-in (`selectedIds`) is judged there, as the door judges
+ *   it; a declarative `operation: 'update'` takes exactly its declared `params`,
+ *   none when it declares none. On a `flow` target the key names no variable
+ *   the flow declares `isInput`: the engine binds a start param only to such a
+ *   variable, so the value is dropped and the run never reads it. A flow that
+ *   declares no input takes no key, so every key is judged.
  * - {@link AI_TOOL_BINDING_MCP_UNNARROWED} (`warning`): a record that fixes an
  *   `input` value (a constant, or `{ context: 'current_user' }`) on an action
  *   that also declares `ai.exposed`. The record narrows the in-product tool
@@ -90,6 +102,7 @@
  */
 
 import { customizationBasePackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
+import { ACTION_PARAM_BUILTIN_KEYS } from '@objectstack/spec/ui';
 import { isPairOf, type AppLookupManifest } from '@objectstack/metadata-core';
 
 import { listNames, packagesOf, recordsOf, suggestName } from './object-graph.js';
@@ -102,6 +115,8 @@ export const AI_TOOL_BINDING_TARGET_OUT_OF_REACH = 'ai-tool-binding-target-out-o
 export const AI_TOOL_BINDING_NOT_HEADLESS = 'ai-tool-binding-not-headless';
 /** An input the bound action requires has no source in the record. */
 export const AI_TOOL_BINDING_INPUT_UNSOURCED = 'ai-tool-binding-input-unsourced';
+/** A `binding.input` key names no param of the bound action, or no input of the bound flow. */
+export const AI_TOOL_BINDING_INPUT_UNKNOWN = 'ai-tool-binding-input-unknown';
 /** A record fixes an input of an action that is also AI-exposed, so MCP still runs it un-narrowed. */
 export const AI_TOOL_BINDING_MCP_UNNARROWED = 'ai-tool-binding-mcp-unnarrowed';
 
@@ -201,7 +216,8 @@ interface PackageTargets {
   /** The package id, or `undefined` for a stack that names none. */
   id?: string;
   actions: DeclaredAction[];
-  flows: Set<string>;
+  /** Each declared flow by name (the first declaration of a name), read for its `isInput` variables. */
+  flows: Map<string, AnyRec>;
   /** The stack's own objects, for a field-backed param's inherited `required`. */
   objects: AnyRec[];
 }
@@ -224,10 +240,10 @@ function targetsOf(body: AnyRec, id?: string): PackageTargets {
   walk(body.actions);
   const objects = recordsOf(body.objects);
   for (const obj of objects) walk(obj.actions, strName(obj.name));
-  const flows = new Set<string>();
+  const flows = new Map<string, AnyRec>();
   for (const flow of recordsOf(body.flows)) {
     const name = strName(flow.name);
-    if (name) flows.add(name);
+    if (name && !flows.has(name)) flows.set(name, flow);
   }
   return { id, actions, flows, objects };
 }
@@ -408,6 +424,119 @@ function fixedInputs(input: AnyRec): string[] {
     .map(([key]) => key);
 }
 
+/**
+ * The `binding.input` keys an action target takes, as the action door judges
+ * the bag (`enforceActionParams`, `@objectstack/runtime`): `accepts` is the
+ * declared params' names (each param's `name`, else its `field`) and the
+ * dispatcher built-ins; `passThrough` is set for an action that declares no
+ * `params` and is not a declarative update, whose handler reads its bag
+ * itself (ADR-0104 D2's boundary), where only a one-underscore near-miss of a
+ * built-in is refused.
+ */
+interface AcceptedInputs {
+  accepts: ReadonlySet<string>;
+  passThrough: boolean;
+  /** The declared names (built-ins aside), listed in the verdict and read for a near-miss hint. */
+  known: readonly string[];
+  /** What the target calls a key it takes, for the verdict. */
+  noun: 'param' | 'input';
+}
+
+function actionInputKeys(action: AnyRec): AcceptedInputs {
+  const declared: string[] = [];
+  for (const param of recordsOf(action.params)) {
+    const name = strName(param.name) ?? strName(param.field);
+    if (name && !declared.includes(name)) declared.push(name);
+  }
+  const passThrough = declared.length === 0 && action.operation !== 'update';
+  return {
+    accepts: new Set([...declared, ...ACTION_PARAM_BUILTIN_KEYS]),
+    passThrough,
+    known: declared,
+    noun: 'param',
+  };
+}
+
+/**
+ * The start inputs of a flow: each variable it declares `isInput`, the one
+ * kind the engine binds a start param to (`seedDeclaredVariables`,
+ * `@objectstack/service-automation`). A flow declaring none takes no key.
+ */
+function flowInputKeys(flow: AnyRec): AcceptedInputs {
+  const inputs: string[] = [];
+  for (const variable of recordsOf(flow.variables)) {
+    const name = strName(variable.name);
+    if (name && variable.isInput === true && !inputs.includes(name)) inputs.push(name);
+  }
+  return { accepts: new Set(inputs), passThrough: false, known: inputs, noun: 'input' };
+}
+
+/**
+ * The `api` decision-output family (`outputs.KEY`) a forwarded `api` action's
+ * request folds and the door leaves out of the param contract (#27738), read
+ * as the runtime's `foldsApiDecisionOutputs`: an `api` action with no
+ * `bodyShape.wrap`, not a declarative update.
+ */
+function foldsDecisionOutput(action: AnyRec | undefined, key: string): boolean {
+  if (!action || action.operation === 'update' || action.type !== 'api') return false;
+  const shape = isRec(action.bodyShape) ? action.bodyShape : undefined;
+  if (typeof shape?.wrap === 'string' && shape.wrap !== '') return false;
+  return key.startsWith('outputs.') && key.length > 'outputs.'.length;
+}
+
+/** Is `key` one leading underscore away from a built-in without being one, as the door reads it? */
+function builtinNearMiss(key: string): string | undefined {
+  if (ACTION_PARAM_BUILTIN_KEYS.includes(key)) return undefined;
+  return [`_${key}`, key.replace(/^_/, '')].find((candidate) => ACTION_PARAM_BUILTIN_KEYS.includes(candidate));
+}
+
+/**
+ * One finding per `binding.input` key that no candidate target takes. Like the
+ * checks above it, a key is judged only when every candidate refuses it, so
+ * the union pass never says more than a per-package pass.
+ */
+function unknownInputs(
+  where: string,
+  at: string,
+  keys: readonly string[],
+  label: string,
+  candidates: readonly AcceptedInputs[],
+  actions?: readonly AnyRec[],
+): AiToolRecordFinding[] {
+  const findings: AiToolRecordFinding[] = [];
+  for (const key of keys) {
+    const refusedBy = candidates.filter((c, i) => {
+      if (c.passThrough) return builtinNearMiss(key) !== undefined;
+      return !c.accepts.has(key) && !foldsDecisionOutput(actions?.[i], key);
+    });
+    if (candidates.length === 0 || refusedBy.length < candidates.length) continue;
+    const first = refusedBy[0];
+    const builtin = builtinNearMiss(key);
+    const declares = first.known.length === 0 ? 'it declares none' : `it declares ${listNames(first.known)}`;
+    let message: string;
+    let hint: string;
+    if (first.passThrough) {
+      message =
+        `\`binding.input\` names '${key}', one underscore away from the built-in '${builtin}': ${label} declares ` +
+        'no params, and its door refuses that spelling on every call that carries it.';
+      hint = `Write \`${builtin}\` (a built-in the dispatcher supplies, never declared on the action), or remove the key`;
+    } else if (first.noun === 'input') {
+      message =
+        `\`binding.input\` names '${key}', which ${label} does not declare as an input (${declares}): the engine ` +
+        `binds a start value only to a variable declared \`isInput: true\`, so the value is dropped and the run ` +
+        `never reads it.${suggestName(key, first.known)}`;
+      hint = 'Use the name of one of the flow\'s inputs (check the spelling), declare the variable with `isInput: true`, or remove the key';
+    } else {
+      message =
+        `\`binding.input\` names '${key}', which ${label} does not declare as a param (${declares}): ` +
+        `the action door's param contract refuses every call that carries it.${builtin ? ` Did you mean the built-in "${builtin}"?` : suggestName(key, first.known)}`;
+      hint = 'Use the name of one of the action\'s params (check the spelling), declare the param on the action, or remove the key';
+    }
+    findings.push({ severity: 'error', rule: AI_TOOL_BINDING_INPUT_UNKNOWN, where, path: `${at}.input.${key}`, message, hint });
+  }
+  return findings;
+}
+
 function targetLabel(name: string, objectName?: string): string {
   return objectName ? `action '${objectName}.${name}'` : `top-level action '${name}'`;
 }
@@ -445,7 +574,12 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
     if (!name) continue;
 
     if (binding.type === 'flow') {
-      if (inReach.some((p) => p.flows.has(name))) continue;
+      const flows = inReach.flatMap((p) => (p.flows.has(name) ? [p.flows.get(name)!] : []));
+      if (flows.length > 0) {
+        const input = isRec(binding.input) ? binding.input : {};
+        findings.push(...unknownInputs(where, at, Object.keys(input), `flow '${name}'`, flows.map(flowInputKeys)));
+        continue;
+      }
       const holder = outside.find((p) => p.flows.has(name));
       if (holder) {
         findings.push(outOfReach(where, at, `flow '${name}'`, holder.id, reach));
@@ -458,7 +592,7 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
         path: `${at}.name`,
         message:
           `\`binding\` names flow '${name}', which the record's package does not declare, so the tool can never ` +
-          `run it.${suggestName(name, inReach.flatMap((p) => [...p.flows]))}`,
+          `run it.${suggestName(name, inReach.flatMap((p) => [...p.flows.keys()]))}`,
         hint: reach.baseUnread
           ? 'Check the name against the base app\'s flows (the artifact does not carry the base app, so this is not proven), or bind a flow of this package'
           : 'Bind a flow this package declares (check the spelling), or declare the flow',
@@ -523,6 +657,9 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
           '`{ context: \'current_user\' }`), or declare a parameter of the same name under `parameters.properties`',
       });
     }
+
+    findings.push(...unknownInputs(where, at, Object.keys(input), targetLabel(name, objectName),
+      resolved.map((r) => actionInputKeys(r.target.action)), resolved.map((r) => r.target.action)));
 
     const fixed = fixedInputs(input);
     const exposed = resolved.find((r) => isRec(r.target.action.ai) && (r.target.action.ai as AnyRec).exposed === true);
