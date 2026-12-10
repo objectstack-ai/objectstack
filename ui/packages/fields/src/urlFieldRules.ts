@@ -27,6 +27,7 @@ import { normalizeUrlFieldValue, URL_FIELD_ACCEPTED_VALUE_RE } from '@objectstac
 // (another origin) and does not qualify; nor does `/\host`, which browsers
 // read as `//host`, nor a path carrying whitespace or a control character
 // (browsers drop tab and newline, so `/` TAB `/host` would become `//host`).
+// eslint-disable-next-line no-control-regex -- C0 controls and DEL are the characters rejected
 const LINKABLE_RE = /^(?:https?:\/\/|\/(?![/\\])[^\s\x00-\x1f\x7f]*$)/i;
 
 /**
