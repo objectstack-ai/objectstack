@@ -120,6 +120,7 @@ import {
   type NoApproverNote,
   type SubmitterApprovalRefusal,
 } from './no-approver-note.js';
+import { reassignSubmitterRefusalUserMessage, type ReassignSubmitterRefusal } from './reassign-refusal-user-message.js';
 import { RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
 import {
   flowNameOfProcess,
@@ -5950,11 +5951,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const handsBack = position !== undefined
       ? holders.every((holder) => slotsName(submitterSlots, holder))
       : slotsName(submitterSlots, to);
+    // [#40531] Beside each English `message` (unchanged byte for byte), the
+    // administrator's half in their language as the error's `userMessage`:
+    // the submitter by display name, never an id, a position by its label.
+    const refuse = async (refusal: ReassignSubmitterRefusal, message: string): Promise<never> => {
+      const reader = this.readerLabels(context);
+      const positionLabel = position !== undefined
+        ? (await this.notePositionLabels([position], reader)).get(position) ?? position
+        : undefined;
+      const submitterName = (await this.resolveUserNames([String(raw.submitter_id)])).get(String(raw.submitter_id));
+      const err = new Error(message) as Error & { userMessage?: string };
+      err.userMessage = reassignSubmitterRefusalUserMessage(refusal, { position: positionLabel }, submitterName, reader?.sentence);
+      throw err;
+    };
     if (handsBack && excludes) {
       const named = position !== undefined
         ? `the only holder of position '${position}' in this request's organization is`
         : 'it names';
-      throw new Error(
+      await refuse('excludeSubmitter',
         `VALIDATION_FAILED: cannot reassign to '${to}' — ${named} the request's submitter, and this approval `
         + `step sets excludeSubmitter, so the submitter cannot approve it. The request and its approvers are `
         + `unchanged. Reassign to someone else.`,
@@ -5971,7 +5985,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         ? slotsName(acting, to) || holders.some((holder) => slotsName(submitterSlots, holder))
         : slotsName(acting, to);
       if (canTake) {
-        throw new Error(
+        await refuse('overrideOwnRequest',
           `VALIDATION_FAILED: cannot reassign to '${to}' — ${position !== undefined
             ? `the request's submitter holds position '${position}'`
             : "it names the request's submitter"}, and a reassign the submitter makes through the administrator `
@@ -5984,7 +5998,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const named = position !== undefined
       ? `the only holder of position '${position}' in this request's organization is`
       : 'it names';
-    throw new Error(
+    await refuse('override',
       `VALIDATION_FAILED: cannot reassign to '${to}' — ${named} the request's submitter, and a reassign made `
       + `through the administrator override never hands a request to the person who submitted it. The request `
       + `and its approvers are unchanged. Reassign to someone else.`,
