@@ -22,7 +22,8 @@
 import { describe, expect, it } from 'vitest';
 import { SystemObjectName } from '@objectstack/spec/system';
 import type { CleanedWhere } from 'better-auth/adapters';
-import { AUTH_MODEL_TO_PROTOCOL, sessionUserJoinOf } from './objectql-adapter.js';
+import { AUTH_MODEL_TO_PROTOCOL } from './objectql-adapter.js';
+import { sessionUserJoinOf } from './session-user-join.js';
 import { authIdentityObjects } from './manifest.js';
 import { createSessionUserPrefetch, SESSION_USER_PREFETCH_MAX_ENTRIES } from './session-user-prefetch.js';
 

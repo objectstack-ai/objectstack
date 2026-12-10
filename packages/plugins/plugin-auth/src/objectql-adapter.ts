@@ -34,6 +34,7 @@ import { decodeOrganizationMetadataOnRead } from './organization-metadata-decode
 import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credential-change-ends-reset-tokens.js';
 import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
 import { createSessionUserPrefetch } from './session-user-prefetch.js';
+import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js';
 
 /**
  * Mapping from better-auth model names to ObjectStack protocol object names.
@@ -815,41 +816,6 @@ export interface ObjectQLAdapterFactoryOptions {
    * request created without reading the row back (ADR-0093 D7).
    */
   onRecordCreated?: (objectName: string, row: Record<string, unknown>) => void | Promise<void>;
-}
-
-/**
- * [#40648] The one join the adapter fills itself: better-auth's
- * `findSession` — the session by its token, with `join: { user: true }`,
- * no projection. `null` for every other read, whose join the factory then
- * answers with its own fallback query, as before `advanced.database.joins`
- * was turned on (`auth-manager-auth-instance.ts`).
- */
-export interface SessionUserJoin {
-  /** The join key the factory reads back: better-auth's model name for `user`. */
-  userModel: string;
-  /** The session column naming the user (the factory's `on.from`). */
-  from: string;
-}
-
-export function sessionUserJoinOf(
-  objectName: string,
-  where: readonly CleanedWhere[] | undefined,
-  select: readonly string[] | undefined,
-  join: unknown,
-): SessionUserJoin | null {
-  if (objectName !== SystemObjectName.SESSION) return null;
-  if (select && select.length > 0) return null;
-  if (!join || typeof join !== 'object') return null;
-  const entries = Object.entries(join as Record<string, any>);
-  if (entries.length !== 1) return null;
-  const [userModel, config] = entries[0]!;
-  if (resolveProtocolName(userModel) !== SystemObjectName.USER) return null;
-  if (!config || config.relation !== 'one-to-one' || config.on?.to !== 'id' || typeof config.on?.from !== 'string') return null;
-  if (!where || where.length !== 1) return null;
-  const [clause] = where;
-  if (clause!.field !== 'token' || (clause!.operator ?? 'eq') !== 'eq') return null;
-  if (typeof clause!.value !== 'string' || clause!.value.length === 0) return null;
-  return { userModel, from: config.on.from };
 }
 
 export function createObjectQLAdapterFactory(

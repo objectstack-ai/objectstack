@@ -270,7 +270,7 @@ async function signedInRig(options: RigOptions = {}) {
   // once. Every request after it is the request this file measures.
   await prelude();
   return {
-    engine, manager, api, probe, cookie, headers, prelude, preludeWith,
+    engine, driver, manager, api, probe, cookie, headers, prelude, preludeWith,
     userId: session.user.id as string, sessionId: session.session.id as string,
   };
 }
@@ -279,6 +279,9 @@ async function signedInRig(options: RigOptions = {}) {
  * The 8 reads of the prelude, in 3 round trips: the session row, the user row,
  * then the grant wave with the activation ledger in it ([#39981]).
  */
+/** The grant wave's objects: a request that answers no session reads none of them. */
+const GRANT_OBJECTS = new Set(['sys_member', 'sys_user_position', 'sys_user_permission_set', 'sys_metadata_activation']);
+
 const PRELUDE_READS = {
   sys_session: 1,
   sys_user: 2,
@@ -522,9 +525,29 @@ describe('[objectstack#40648] the session and its user in one round on a token s
     const rig = await signedInRig();
     await rig.engine.update('sys_session', { id: rig.sessionId, expires_at: new Date(Date.now() - 60_000).toISOString() }, SYS);
 
-    const read = await rig.api.getSession(inProcessSessionReadInput(rig.headers));
+    const read = await rig.probe.measure(() => rig.api.getSession(inProcessSessionReadInput(rig.headers)));
 
-    expect(read).toBeNull();
+    expect(read.result).toBeNull();
+    // The session row and the prefetched user, then better-auth's own clean-up
+    // of the expired row. No grant is read.
+    expect(read.objects.filter((o) => o === 'sys_user')).toHaveLength(1);
+    expect(read.objects.filter((o) => o.startsWith('sys_') && GRANT_OBJECTS.has(o))).toEqual([]);
+    expect(read.objects).toContain('sys_session');
+  }, 60_000);
+
+  it('a session whose user is gone, with a warm hint, answers no session, as without one', async () => {
+    const rig = await signedInRig();
+    // Below the engine (the engine refuses to orphan the session row): the user
+    // row the hint names is gone, the session row still names it.
+    await rig.driver.getKnex()('sys_user').where({ id: rig.userId }).delete();
+
+    const read = await rig.probe.measure(() => rig.api.getSession(inProcessSessionReadInput(rig.headers)));
+
+    expect(read.result).toBeNull();
+    // The prefetched user (no row), then the named user again, serially: the
+    // serial path. No grant is read.
+    expect(read.objects.filter((o) => o === 'sys_user')).toHaveLength(2);
+    expect(read.objects.filter((o) => GRANT_OBJECTS.has(o))).toEqual([]);
   }, 60_000);
 
   it('a session that names another user than the hint is answered with the user it names', async () => {
@@ -694,7 +717,8 @@ const CASES: Array<{ name: string; arrange(b: Booted): void; answer: unknown; ro
     name: 'a plain member',
     arrange: () => {},
     answer: signedIn(['everyone'], false),
-    // session · user · grants and ledger (was 4: the ledger after the grants)
+    // session ∥ user · grants and ledger (was 4: the ledger after the grants;
+    // 3 before objectstack#40648 read the warm token's user beside its session)
     rounds: 2,
     readsTheLedger: true,
   },
@@ -702,7 +726,7 @@ const CASES: Array<{ name: string; arrange(b: Booted): void; answer: unknown; ro
     name: 'a member holding positions and permission sets',
     arrange: withPositionsAndSets,
     answer: signedIn(['platform_admin', 'org_member', 'sales_rep', 'everyone'], true, 'org_default'),
-    // session · user · grants and ledger · the Default Organization (the grant is
+    // session ∥ user · grants and ledger · the Default Organization (the grant is
     // owned by it). A real engine memoises that read; this double has no registry.
     rounds: 3,
     readsTheLedger: true,
@@ -714,7 +738,7 @@ const CASES: Array<{ name: string; arrange(b: Booted): void; answer: unknown; ro
       rows(b, 'sys_metadata_activation').push({ id: 'act_1', metadata_type: 'position', name: 'sales_rep', active: false });
     },
     answer: signedIn(['platform_admin', 'org_member', 'everyone'], true, 'org_default'),
-    // session · user · grants and ledger · the Default Organization (the grant is
+    // session ∥ user · grants and ledger · the Default Organization (the grant is
     // owned by it). A real engine memoises that read; this double has no registry.
     rounds: 3,
     readsTheLedger: true,
@@ -726,7 +750,7 @@ const CASES: Array<{ name: string; arrange(b: Booted): void; answer: unknown; ro
       rows(b, 'sys_metadata_activation').push({ id: 'act_1', metadata_type: 'permission', name: ADMIN_FULL_ACCESS, active: false });
     },
     answer: signedIn(['org_member', 'sales_rep', 'everyone'], false, 'org_default'),
-    // session · user · grants and ledger · the Default Organization (the grant is
+    // session ∥ user · grants and ledger · the Default Organization (the grant is
     // owned by it). A real engine memoises that read; this double has no registry.
     rounds: 3,
     readsTheLedger: true,
@@ -741,6 +765,8 @@ const CASES: Array<{ name: string; arrange(b: Booted): void; answer: unknown; ro
     name: 'a session whose user is gone',
     arrange: (b) => { b.tables.set('sys_user', rows(b, 'sys_user').filter((r) => r.id !== b.fx.userId)); },
     answer: SIGNED_OUT,
+    // session ∥ the hinted user (gone) · the named user, read again serially
+    // (a prefetch that finds no row is the serial path): no session.
     rounds: 2,
   },
 ];
