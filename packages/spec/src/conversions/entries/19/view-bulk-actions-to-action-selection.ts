@@ -328,7 +328,7 @@ function planObject(
       + `them (${plan.names.map((n) => `\`${n}\``).join(', ')}), which is not their default order. Keeping it needs `
       + 'the object\'s `actionLayout.selection` to name them all in that order (`pinned`, then `more`), '
       + `as ${JSON.stringify(arm)} does, which `
-      + `${target ? `the arm it declares, ${JSON.stringify(declaredArm)}, is not` : 'this metadata does not declare the object to carry'}. `
+      + `${target ? `the arm it declares, ${JSON.stringify(declaredArm)}, does not` : 'this metadata does not declare the object to carry'}. `
       + 'Left as stored; add `\'selection\'` to the `locations` of each action they name, write the order you '
       + 'keep as the object\'s `actionLayout.selection`, and delete the key on each view.';
     return plan;
