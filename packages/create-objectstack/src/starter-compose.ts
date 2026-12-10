@@ -24,6 +24,7 @@ import path from 'node:path';
 
 import { copyDir, findTemplateCollisions } from './template-copy.js';
 import {
+  filesUnder,
   findStaleNamespacePrefixes,
   findStalePackageIdentity,
   readTemplateNamespace,
@@ -93,7 +94,9 @@ export function findStarterCollisions(templatesDir: string, targetDir: string): 
  * Turn a freshly copied Blank project in `targetDir` into a Starter project.
  * `blankFiles` are the project-relative paths the Blank copy just wrote: in
  * each `src/` directory the example replaces, only those are removed, so a
- * file the person already had there stays. Returns the paths it wrote.
+ * file the person already had there stays — and the identity moves below read
+ * and rewrite only the files the Blank copy and this composition wrote, so it
+ * stays byte-identical too. Returns the paths it wrote.
  */
 export function composeStarter(templatesDir: string, targetDir: string, blankFiles: Iterable<string>): string[] {
   const app = starterAppDir(templatesDir);
@@ -109,8 +112,14 @@ export function composeStarter(templatesDir: string, targetDir: string, blankFil
   fs.copyFileSync(path.join(layerDir(templatesDir), STARTER_TEST.from), path.join(targetDir, STARTER_TEST.to));
   written.push(STARTER_TEST.to);
 
-  untranslatePackageName(app, targetDir);
-  moveIdentityOntoTemplate(app, targetDir);
+  // Every `src/` file of the scaffold's own, relative to `src/`: the Blank's
+  // that are still there, and this composition's.
+  const ours = filesUnder(
+    [...blank.filter((rel) => fs.existsSync(path.join(targetDir, rel))), ...written],
+    'src',
+  );
+  untranslatePackageName(app, targetDir, ours);
+  moveIdentityOntoTemplate(app, targetDir, ours);
   spliceReadme(templatesDir, targetDir);
   return written;
 }
@@ -125,11 +134,11 @@ function quote(text: string): string {
  * which the identity rewrite then turns into the project's: the project's own
  * name in every language until someone translates it, as in a Blank project.
  */
-function untranslatePackageName(app: string, targetDir: string) {
+function untranslatePackageName(app: string, targetDir: string, ours: readonly string[]) {
   const { id, name } = readTemplatePackageIdentity(app);
   if (!id || !name) throw new Error("The Starter app's config names no package id or name.");
   const dir = path.join(targetDir, 'src', 'translations');
-  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.translation.ts'))) {
+  for (const file of filesUnder(ours, 'translations').filter((f) => f.endsWith('.translation.ts') && !f.includes('/'))) {
     const full = path.join(dir, file);
     const text = fs.readFileSync(full, 'utf8');
     const next = text.replace(
@@ -147,14 +156,14 @@ function untranslatePackageName(app: string, targetDir: string) {
  * missed. Checked here too: a name left on the example's prefix would be
  * renamed by nothing after this.
  */
-function moveIdentityOntoTemplate(app: string, targetDir: string) {
+function moveIdentityOntoTemplate(app: string, targetDir: string, ours: readonly string[]) {
   const srcDir = path.join(targetDir, 'src');
   const fromNs = readTemplateNamespace(app);
   const toNs = readTemplateNamespace(targetDir);
   if (!fromNs || !toNs) throw new Error('The Starter app or the Blank template names no namespace.');
   if (fromNs !== toNs) {
-    rewriteObjectNamePrefix(srcDir, fromNs, toNs);
-    const stale = findStaleNamespacePrefixes(srcDir, fromNs, toNs);
+    rewriteObjectNamePrefix(srcDir, fromNs, toNs, ours);
+    const stale = findStaleNamespacePrefixes(srcDir, fromNs, toNs, ours);
     if (stale.length > 0) {
       throw new Error(
         `The Starter app's '${fromNs}_' names were not all moved: ` +
@@ -167,8 +176,8 @@ function moveIdentityOntoTemplate(app: string, targetDir: string) {
   if (!fromPkg.id || !toPkg.id || !toPkg.name) throw new Error('The Starter app or the Blank template names no package id.');
   const from = { id: fromPkg.id, name: fromPkg.name };
   const to = { id: toPkg.id, name: toPkg.name };
-  rewritePackageIdentity(srcDir, from, to);
-  const stale = findStalePackageIdentity(srcDir, from, to);
+  rewritePackageIdentity(srcDir, from, to, ours);
+  const stale = findStalePackageIdentity(srcDir, from, to, ours);
   if (stale.length > 0) {
     throw new Error(
       `The Starter app's package id '${from.id}' was not all moved: ` +
