@@ -96,10 +96,12 @@ test.describe('record open path at 1280 px', () => {
     expect(Math.round(vp.height - (box.y + box.height))).toBe(8);
     expect(parseFloat(await card.evaluate((e) => getComputedStyle(e).borderTopLeftRadius))).toBeGreaterThanOrEqual(8);
 
-    // No full-width state: the frame holds 「整页打开」 and close, nothing else.
+    // No full-width state: the frame holds 「整页打开」 and nothing else; ✕ is
+    // the first control of the navigation row, at its left (objectstack#36603).
     const frame = card.locator('[data-record-top-bar-frame] button');
-    await expect(frame).toHaveCount(2);
-    await expect(card.getByTestId('record-pane-open-page')).toBeVisible();
+    await expect(frame).toHaveCount(1);
+    await expect(frame.first()).toHaveAttribute('data-testid', 'record-pane-open-page');
+    await expect(card.locator('[data-record-top-bar-close] button')).toHaveCount(1);
 
     // 「整页打开」 leaves for the page, which still knows its list.
     await card.getByTestId('record-pane-open-page').click();
