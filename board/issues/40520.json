@@ -2,8 +2,8 @@
   "number": 40520,
   "kind": "issue",
   "title": "CEL validate: a date ordered against a number beside a run-answered shape is served date-text-ordering, though the run faults",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T00:31:16Z",
-  "updated_at": "2026-12-09T19:28:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-09T23:13:09Z",
+  "closed_at": "2026-12-09T23:11:25Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 14,
   "locked": false,

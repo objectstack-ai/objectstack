@@ -2,8 +2,8 @@
   "number": 40593,
   "kind": "issue",
   "title": "The marketplace Starter ships no every-member set: an invited member of a cloud system opens 「入门应用」 and is told its objects do not exist — move biz_member from the scaffolder's overlay into examples/app-starter",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -21,9 +21,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T16:02:51Z",
-  "updated_at": "2026-12-09T16:41:44Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-09T23:16:51Z",
+  "closed_at": "2026-12-09T23:16:51Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 2,
   "locked": false,

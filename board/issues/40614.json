@@ -1,0 +1,33 @@
+{
+  "number": 40614,
+  "kind": "issue",
+  "title": "Eval run · GA test 3 · skill evals · five skills × 2 arms × 1 rep, misses re-run × 3 · published @objectstack/skills 19.0.0-next.7 · 1a55571c · 2026-12-09",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "eval-run",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-09T21:02:49Z",
+  "updated_at": "2026-12-09T21:05:13Z",
+  "closed_at": "2026-12-09T21:05:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40614",
+  "body": "eval@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nGA test 3 of #38907 on the final RC `19.0.0-next.7` (ruling 7555411691): `skill-evals` of the six skills rewritten after next.2, both arms. This record finishes the partial round #40608: it measures the five bundles #40608 left unfinished (data in full, formula, i18n, platform, upgrade) and cites #40608 for **automation** (with-skill 30/32, no-skill 0/32, triggers 7/7). Together the two records cover all six bundles.\n\n## Environment\n\n- **Runner:** `objectstack-ai/objectstack` `main` `1a55571c` (next.7 plus later commits). No commit after the next.7 version commit `6e966bbb` touches `skills/objectstack-data`, `-formula` or `-i18n`, so the cases match the published text.\n- **Bundles:** published `@objectstack/skills@19.0.0-next.7`, packed from npm (`--skills-from 19.0.0-next.7`). Cases are this checkout's `skills/*/evals/`.\n- **Driver:** `claude-code-cli 2.1.340`, login `oauth_token`, no API key. Served `claude-opus-5-5` at the CLI default effort.\n  - **Variable vs #40608:** that round served `claude-fable-5-1`. Its automation figures and these five bundles' figures come from different served models.\n- **Run:** `--max-turns 16`, `--concurrency 3`, `--max-utilization 0.9`. Trigger turns installed the round's five bundles (`--trigger-field selection`); #40608's had six.\n- **Cost:** CLI nominal $31.97 for the round and $10.43 for the re-run; not billed.\n\n## Scope\n\n- **Round:** 289 of 289 turns ran: 134 behaviour cases × 2 arms, plus 21 trigger cases on the with-skill arm, 1 rep. Wall time 27.1 min. No turn was `error` or `invalid`.\n- **Re-run:** each of the 15 with-skill misses ran 3 more times on both arms (`--case KEY,… --repeats 3`): 90 of 90 turns, 9.6 min.\n- Not measured: none.\n\n## Results\n\n**Round, 1 rep:**\n\n| bundle | cases | with-skill | no-skill |\n|:--|--:|--:|--:|\n| objectstack-data | 72 | 63/72 (88%) | 5/72 (7%) |\n| objectstack-formula | 14 | 13/14 (93%) | 1/14 (7%) |\n| objectstack-i18n | 19 | 16/19 (84%) | 0/19 (0%) |\n| objectstack-platform | 24 | 23/24 (96%) | 1/24 (4%) |\n| objectstack-upgrade | 5 | 4/5 (80%) | 0/5 (0%) |\n| **five bundles** | 134 | 119/134 (89%) | 7/134 (5%) |\n| objectstack-automation (#40608) | 32 | 30/32 (94%) | 0/32 |\n\n**Triggers:** 15/15 loaded when they should; 5/6 left alone when they should not. The one false load is `objectstack-data/triggers#6`.\n\n**The 15 misses, with skill, all 4 runs pooled (round + re-run):**\n\n| case | with-skill, 4 runs | reading |\n|:--|--:|:--|\n| data `hooks-security-seeds-datasources#3` | 0/4 | consistent miss → #40613 |\n| data `hooks-security-seeds-datasources#4` | 1/4 | carries `new Date(` |\n| data `hooks-security-seeds-datasources#8` | 0/4 | consistent miss → #40613 |\n| data `hooks-security-seeds-datasources#19` | 1/4 | |\n| data `hooks-security-seeds-datasources#20` | 0/4 | consistent miss → #40613 |\n| data `objects-fields-relationships#2` | 0/4 | consistent miss → #40613 |\n| data `objects-fields-relationships#8` | 0/4 | consistent miss → #40613 |\n| data `objects-fields-relationships#11` | 0/4 | consistent miss (helper `Field.select(` spelling) → #40613 |\n| data `objects-fields-relationships#29` | 2/4 | |\n| formula `cel-predicates-formulas#8` | 0/4 | right answer, warns with the forbidden literal → #40585 |\n| i18n `bundles-locales-coverage#4` | 2/4 | |\n| i18n `bundles-locales-coverage#5` | 0/4 | never names `--strict`; see Reading 3 |\n| i18n `bundles-locales-coverage#12` | 2/4 | |\n| platform `config-plugins-ops#24` | 1/4 | 3/3 on the re-run, so the round miss is variance |\n| upgrade `protocol-major-upgrade#4` | 1/4 | |\n\nThe no-skill arm went 0/45 on the re-run.\n\n## Reading\n\n1. **The skills carry the answers.** With the skill, the five bundles pass 89% (119/134); without it, 5% (7/134). The gap matches #40608's automation and data halves. This is a single-rep trend, not a ranking.\n2. **Eight cases miss on every run.** Of the 15 single-run misses, eight went 0/4 and seven passed at least once, so those seven are variance. Of the eight:\n   - six data cases are listed on #40613, to be judged per case as skill gap or case trap;\n   - formula #8 is a grading trap of #40585's family;\n   - i18n #5 is in Reading 3.\n3. **i18n #5 is not filed.** The answer explains the real cause (`extract` writes object keys only by default) but never names `--strict`, which the case demands. The bundle names `--strict` once. It is left to the i18n owner's next look, because one case does not make a card under the filing gate.\n4. **Not comparable with #40608 for data.** #40608 ran data's first 35 cases on `claude-fable-5-1` (29/35 with the skill). This round ran all 72 on `claude-opus-5-5` (63/72). The served model differs.\n\n## Findings filed from this run\n\n- #40613: six `objectstack-data` cases at 0/4 with the skill (skill gap or case trap, per case), `domain:skills`.\n- #40585 comment: formula `cel-predicates-formulas#8`, a right answer failed by a forbidden literal quoted as a warning.\n- Security: none.\n\n## Records\n\n`round.json`, `summary.md` and per-turn `runs/*.json` for the round and the re-run are in this seat's session scratch, outside the tree. `skill-evals --regrade DIR` can re-grade them."
+}

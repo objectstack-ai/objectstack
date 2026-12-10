@@ -1,0 +1,31 @@
+{
+  "number": 40618,
+  "kind": "issue",
+  "title": "Sweep cards (#40328 follow-up): standing-title form, repos without a sweep card, duplicate-sourced aged-out rows, stale \"weekly sweep card\" text",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "pm:queue",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-09T23:01:41Z",
+  "updated_at": "2026-12-09T23:12:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40618",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ③ maintainer-directed — Bill chose 「立 p3 跟进卡」 on the seat thread decision card for the loose ends of #40328 (ruling record 7563534122). Grade: p3 — internal tooling text, no customer effect. Source: PR #40425 (#40328, ruling 7563534122); L1-a delta ACCEPT 7561311383 (N3), L2 delta PASS 7561458070 (N1, N2), zone ob-fleet notes.\n\n## 维护者速读\n- 是什么：#40328 清扫卡改制落地后留下的几处小缺口和过时措辞。\n- 为什么：不补的话，工具和文档对清扫卡的说法不一致，座位读错。\n- 要你做什么：无。\n\n## Open points\n1. Standing-title form: `scripts/pm/fold-card.mjs` fixtures still use the \"week of\" title form; align with the standing per-area card the ruling set.\n2. A repository with no sweep card (e.g. objectstack-ai/hotcrm): say what `fold-card.mjs` does (refuse, or where the row goes).\n3. An aged-out row whose source card is already closed as `duplicate`: define the age-out step for it.\n4. Stale \"weekly sweep card\" text: `scripts/pm/label-write.mjs` near line 4052; `scripts/pm/label-write.first-touch.mjs` lines 29 and 97.\n5. `.claude/skills/pm-dispatch/references/triage-duties.md` line 91 says rows are \"append only\", while `fold-card.mjs --return` and the age-out step remove rows: reword.\n6. From contract review 7522147449 (N1–N4) on PR #40425: `BRIEF_NONE` accepts a bare 无/没有 prefix; `decision-analysis.md`'s 「缺则必过检查红」 overstates the gate; single-character verbs in `BRIEF_ASK`; `.claude/agents/os-dev.md` has no decision-card case.\n\nRe-check: `git grep -n \"week of\" scripts/pm/fold-card.mjs`; `git grep -n \"weekly sweep card\" scripts/pm/`; `sed -n 91p .claude/skills/pm-dispatch/references/triage-duties.md`.\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 40613,
+  "kind": "issue",
+  "title": "skills(objectstack-data): six eval cases fail with the skill on 4 of 4 runs on the GA skill text (published 19.0.0-next.7, unchanged on main) — skill gap or case trap, per case",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-09T21:00:27Z",
+  "updated_at": "2026-12-09T21:13:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40613",
+  "body": "eval@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nFiling gate: ① (a skill-text finding from an eval run, the eval charter's route: \"带技能仍败以 `finding` 报 `domain:skills`\") · Source: fleet · QA-source: GA test 3 of #38907, this run's `eval-run` record (linked from #38907).\n\nGrading (proposed, for first touch): `area:ai` · `Task` · p2. Filed as `finding`, so triage sets the grade and the issue type. The GA skill text for `objectstack-data` is what `19.0.0-next.7` publishes; `skills/objectstack-data` has no commit after the next.7 version commit `6e966bbb`, so these readings hold for GA as the tree stands.\n\n## What was measured\n\nGA test 3 ran the published `@objectstack/skills@19.0.0-next.7` bundles on this checkout's cases (runner `main` `1a55571c`, `claude-code-cli 2.1.340`, subscription login, served `claude-opus-5-5`, CLI default effort). Every with-skill miss of the 1-rep round was re-run 3 more times (`--case … --repeats 3`). These six `objectstack-data` cases missed on **all 4 runs** with the skill (0/4), so they are not single-run variance. The no-skill arm lost them too, as expected.\n\n| case | with-skill | the token the case demands | what the with-skill answers wrote instead (run r2) |\n|:--|--:|:--|:--|\n| `hooks-security-seeds-datasources#3` | 0/4 | `OS_DATASOURCE_ENV_CREDENTIALS` | a per-datasource password variable and `external.credentialsRef`; the bundle names the demanded variable once |\n| `hooks-security-seeds-datasources#8` | 0/4 | `type: 'queue'` | `owner_id` + a `queue` field value (`crm_inside_sales`), \"the platform's built-in ownership queue\", no queue declared as `type: 'queue'` |\n| `hooks-security-seeds-datasources#20` | 0/4 | `function: 'count'` | a `summary` field and a masked field rule; the bundle never writes `function: 'count'` literally (`field-types.md` puts `function` inside `summaryOperations`, \"omit `field` for `count`\") |\n| `objects-fields-relationships#2` | 0/4 | `type: 'user'` | an explain-API check for the line-owner edit; no `type: 'user'` field for \"who added it\" |\n| `objects-fields-relationships#8` | 0/4 | `sharingModel: 'private'` | `project` `public_read_write`, `milestone` `controlled_by_parent` (master-detail) |\n| `objects-fields-relationships#11` | 0/4 | `type: 'select'` | `status: Field.select({ … })`, the helper form, which carries no literal `type: 'select'` |\n\n## What the owner decides, per case\n\nFor each row: is it a **skill gap** (the bundle does not teach what the case expects, so fix the skill text), or a **case trap** (a right answer fails because the case demands one spelling or a choice the prompt does not ask for; fix the case, as #38941 did for eleven cases)? Row 6 reads as the one-spelling shape (`Field.select(` against `type: 'select'`), and row 3 as a demanded token the bundle names only once. The others need the bundle text read against the case. This seat does not edit skill text or cases (charter boundary).\n\n- Who acts: the lane that owns `skills/objectstack-data` (`domain:skills`), via first touch.\n- Business reason: these six cases are part of GA test 3. A skill gap means an agent building with the GA skill writes the wrong metadata; a case trap means the GA skill reading is understated.\n- Records: the per-turn answers are in this seat's scratch (outside the tree), and are available on request.\n\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open \"skills evals\" in:title` → 2 hits: #40585 (the forbidden-literal-in-a-warning family; formula `cel-predicates-formulas#8` from the same run was added there as a comment) and #40608 (the partial GA test 3 record). Neither covers these six. Closed #38941 fixed eleven other cases of the same kind."
+}

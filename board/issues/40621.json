@@ -1,0 +1,36 @@
+{
+  "number": 40621,
+  "kind": "pull_request",
+  "title": "docs(releases): state 19.0.0 as the v19 GA release, so the GA Version Packages PR renders",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-justin",
+    "id": 323634890,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T01:45:15Z",
+  "updated_at": "2026-12-10T02:08:33Z",
+  "closed_at": "2026-12-10T02:08:30Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-10T02:08:30Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40621",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-justin\"} -->\n_Requested by **Justin** · [project thread](https://claude.ai/code/project/chan_01XbJKNqXnfaWXKXjRwr6PxY?thread=cmsg_01XbJKNqXnfaWXKXjRwr6PxY5JB9CXoPDzydR8gYxgj9Zw)_\n\nPart of #39848\n\nThis replaces #39857, written by the os-elon-musk seat. That PR's branch conflicts with `main` and belongs to another seat, so this PR carries the same two files, with the conflict resolved. The maintainer chose on decision cards to land it now, so the 19.0.0 Version Packages PR can render (#40589), and chose to land it through this replacement PR. #39857 is closed when this merges, and the prose credit is its author's.\n\n#39848 stays open after this merge for the RC-lag finding in comment 7559789816: the breaking-change list lacks the next.7 `!` PRs, and the walk callout is stale. That finding is not part of this diff.\n\n## Why now\n\nRelease run 48427478712 (`refresh_version_pr` on `1d72d474`) rendered the 19.0.0 post-version tree, then refused it on one gate: `pnpm check:release-page-status`. The releases index had no v19 entry, and the v19 page never stated 19.0.0 as released. Until this lands, the 19.0.0 Version Packages PR cannot be generated. That Version PR stays open for the maintainer's GA ruling on #38907.\n\n## What changes\n\nTwo files under `content/docs/releases/`, prose only.\n\n`content/docs/releases/index.mdx`\n- A new v19 entry above v18, ending in the one status shape `sync-release-index-currency` reads and rewrites (`STATUS_SHAPE`): `(current series: 19.0.0, released 2026-12-06)`. Its prose says the breaking changes landed through the `19.0.0-next.N` prereleases on `next`, and that 19.0.0 publishes to `latest` and moves it from 18.x to 19.\n- The v18 entry is no longer current: `(current series: 18.6.0, released 2026-11-18)` becomes `(final release: 18.6.0)`, the form v16 and v17 carry.\n\n`content/docs/releases/v19/index.mdx`\n- `description`: the v19 line and its GA release, 19.0.0, which closes the prerelease train and publishes to `latest`.\n- The release-status blockquote: \"**Release status: 19.0.0 is GA — the release this page documents.**\", the train in the past tense (`19.0.0-next.1` never reached npm is kept), the cut leaves pre mode, `latest` moves from 18.x to 19, a `^18` range never moves by itself, and v18 ends at 18.6.0. The per-prerelease date list is gone from the blockquote, so it no longer collides with #39797's next.5 addition.\n- The intro paragraph above `## Breaking changes`: the prerelease regime in the past tense, and \"all of them ship in 19.0.0\".\n- `## Coming from 18.x` step 1: \"Move every pin together, to 19.0.0\" in place of \"to one exact `19.0.0-next.N`\".\n- `## How a breaking change lands on this line`, first bullet: pre mode in the past tense, 19.0.0 is the GA cut, and the no-major guard fails a `major` bump again.\n\n- `## Breaking changes`, the #39788 bullet: \"refused at the same doors as `field-rule-option-label`\" becomes \"refused as `field-rule-option-label`, at the doors the bullet above names\". This was #39857's fix for its L1 nit 7453347592, accepted in L1 delta ACCEPT 7454071982. It and the two edits above sit below the blockquote, and the claim amendment on #39848 covers them.\n\nEvery heading and anchor is unchanged.\n\n**Conflict resolution against `main`**, which #39857's head `b5e444da` did not have:\n- The release-status blockquote: the GA text is kept. Main's side was the prerelease status, updated for next.6, and the GA text replaces it, as #39857 intended.\n- The intro paragraph: the GA tense is kept, and main's \"one marked \"`next.6`\" in `19.0.0-next.6`\" clause is added.\n\n## Verification\n\n- `node scripts/check-release-page-status.mjs` on this head: OK for v16, v17 and v18. v19 is not yet GA on this tree.\n- Simulated locally on #39857 with `main` merged in (identical to these two files): `pnpm run version` exits 0 in 5 min 21 s and versions `19.0.0`. On that post-version tree, `check-release-page-status` reports OK for v16, v17, v18 and v19. That is the gate run 48427478712 refused.\n- #39857 holds L1 delta ACCEPT 7454071982 at `b5e444da`, from its own seat.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (n/a)\n- [x] 2. Every name I added uses the casing for its kind. (n/a)\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Docs only: `skip-changeset`.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (n/a)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`. (Exception: `content/docs/releases/` pages are this card's deliverable, as in #39857.)\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYpipWnR5sN13pF2FdL\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYpipWnR5sN13pF2FdL -->\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

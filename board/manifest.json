@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "objectstack-ai/objectstack",
-  "generated_at": "2026-12-09T20:19:22.455Z",
+  "generated_at": "2026-12-10T02:28:03.352Z",
   "walk_phase": "incremental",
   "walk": {
     "open_set": {
@@ -11,8 +11,8 @@
     },
     "delta": {
       "complete": true,
-      "cursor": "2026-12-09T20:03:42.728Z",
-      "since": "2026-12-09T14:06:27.373Z",
+      "cursor": "2026-12-10T02:12:39.566Z",
+      "since": "2026-12-09T20:03:42.728Z",
       "slice": 300
     },
     "history": {
@@ -20,28 +20,28 @@
       "cursor": "2026-09-23T20:24:00Z"
     }
   },
-  "since": "2026-12-09T14:06:27.373Z",
-  "since_reason": "incremental from the previous run's next_since (2026-12-09T14:06:27.373Z)",
-  "next_since": "2026-12-09T20:03:42.728Z",
+  "since": "2026-12-09T20:03:42.728Z",
+  "since_reason": "incremental from the previous run's next_since (2026-12-09T20:03:42.728Z)",
+  "next_since": "2026-12-10T02:12:39.566Z",
   "resume": null,
   "counts": {
-    "issues_open": 477,
-    "issues_closed": 18276,
+    "issues_open": 479,
+    "issues_closed": 18285,
     "issues_transferred": 14,
-    "pulls_open": 34,
-    "pulls_closed": 19692,
-    "records": 38493
+    "pulls_open": 33,
+    "pulls_closed": 19697,
+    "records": 38508
   },
   "board": {
-    "open_issues_count": 444,
-    "open_pull_requests": 29,
-    "read_at": "2026-12-09T20:19:13.421Z"
+    "open_issues_count": 445,
+    "open_pull_requests": 28,
+    "read_at": "2026-12-10T02:27:54.358Z"
   },
   "count_check": {
     "verdict": "ok",
     "reason": null,
-    "expected": 415,
-    "archived": 477,
+    "expected": 417,
+    "archived": 479,
     "shortfall": 0,
     "surplus": 0,
     "gone_ledger": 62,
@@ -52,10 +52,10 @@
     "pending_since": null,
     "reason": null
   },
-  "requests": 116,
+  "requests": 65,
   "run": {
-    "numbers_read": 68,
-    "files_written": 124,
+    "numbers_read": 35,
+    "files_written": 58,
     "walk_complete": true,
     "open_set_completed_here": false,
     "delta_ran": false,
@@ -65,12 +65,12 @@
     "reconcile": {
       "first": {
         "verdict": "ok",
-        "expected": 415,
-        "archived": 477,
+        "expected": 417,
+        "archived": 479,
         "shortfall": 0,
         "surplus": 0
       },
-      "listed": 444,
+      "listed": 445,
       "candidates": 5,
       "left": 0,
       "reread": [],

@@ -1,0 +1,36 @@
+{
+  "number": 40620,
+  "kind": "pull_request",
+  "title": "test(create-objectstack): explicit per-case timeout on the CLI-spawning --locale cases",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T01:06:32Z",
+  "updated_at": "2026-12-10T02:02:01Z",
+  "closed_at": "2026-12-10T02:01:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-10T02:01:59Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40620",
+  "body": "Fixes #40619\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只调整脚手架工具一个内部测试的等待时长,产品行为不变。\n- 为主干定时全量检查解决偶发变红:这条测试要真实启动一次命令行,繁忙时超过了默认的五秒等待。\n- 出错也只影响这几条测试本身,可直接撤回,不影响任何用户数据或功能。\n- 无\n\n## What changes\n\n`packages/create-objectstack/src/locale-choice.test.ts` only. The three cases under `the --locale flag` spawn the real CLI (`spawnSync` of tsx on `src/index.ts`) and now carry an explicit per-case timeout, `CLI_SPAWN_CASE_TIMEOUT = 30_000`, with the measurements, the CI reading and the reason in a comment beside the constant:\n\n- `generates the named languages, the first the default`: scaffolds a project. This is the case that timed out on `main`.\n- `refuses an unknown language with the list, and writes nothing`: spawns the CLI but writes nothing. It pays the same process start-up and CLI compile cost and measures in the same band, so it carries the same budget.\n- `without the flag, off a terminal, generates every language, as before the question existed`: scaffolds a project.\n\nThe other 16 cases run in-process (0-81 ms) and keep vitest's 5 s default. No skip, no quarantine, no file-wide or config-wide timeout raise, and no assertion changed.\n\nWhy 30 s: it is the per-case value the sibling tests that spawn this same CLI with `--skip-install` already use (`scaffold-current-dir-collision.test.ts` and `scaffold-namespace-customization-pair.test.ts`, `}, 30_000);`). It still stops a hung CLI well inside the shard. The pattern follows the merged fix #40099.\n\nThe CI reading: the 4-hourly full run 48437174760 on `main` at c0053a155 (shard Test Core 12/14, job 148779883280) failed `generates the named languages, the first the default` with `Test timed out in 5000ms` at 5270 ms, and no assertion failed. That points to process start-up on a loaded shard, not to product behaviour.\n\nFiles to read first: the one diff in `locale-choice.test.ts`. The risk hunk is the constant's comment and the three `}, CLI_SPAWN_CASE_TIMEOUT);` closers. Check that no in-process case received one.\n\n## Tests\n\nPer-case durations, verbose reporter, local container (shared box, verify lock held). Baseline is `origin/main` c0053a155 and the fix is branch head 78a9be5ff.\n\n| case | baseline runs 1-3 | fix runs 1-2 | share of the 5 s default (local max) |\n|---|---|---|---|\n| generates the named languages (scaffold) | 589 / 403 / 432 ms | 372 / 374 ms | 12% |\n| refuses an unknown language (spawn, no scaffold) | 369 / 334 / 475 ms | 331 / 327 ms | 10% |\n| without the flag, every language (scaffold) | 390 / 392 / 533 ms | 364 / 354 ms | 11% |\n| every other case (16, in-process) | 0-81 ms | similar | under 2% |\n\nEvery run: `Tests  19 passed (19)` (3 baseline, 2 fix).\n\nTypecheck: `pnpm --filter create-objectstack typecheck` exits 0 at 78a9be5ff after building the dependency closure (`pnpm --filter 'create-objectstack^...' build`, exit 0). `tsc --listFiles` includes `src/locale-choice.test.ts`.\n\n<details><summary>Ablation: a 100 ms testTimeout shows the per-case budgets carry exactly the CLI-spawning cases</summary>\n\nCommand, run in `packages/create-objectstack`: `pnpm exec vitest run --maxWorkers=2 --reporter=verbose --testTimeout=100 src/locale-choice.test.ts`\n\n- Baseline file (restored from c0053a155): exit 1, `Tests  3 failed | 16 passed (19)`. The 3 failures are exactly the three `--locale flag` cases, each with `Error: Test timed out in 100ms.`\n- Fix file (restored from HEAD, blob 953060331c matches the commit): exit 0, `Tests  19 passed (19)`.\n\nThe 16 in-process cases pass under 100 ms in both runs, so they do not need a budget.\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands at 78a9be5ff)</summary>\n\n54 derived families. 49 were run locally with exit 0. 5 are NOT MEASURED locally and left to CI:\n\n- `check:dual-build-cjs-loads` and `check:lean-entry-closure` exited 3 (PREREQUISITE NOT MET; they need a full-tree `dist/` that was not built here).\n- `check:query-options-erasure`, `check:slot-lookup` and `check:type-check-debt` are repo-wide scans that ran past a 120 s local cap.\n\n`dispatch-gates --ran` reads: `54 derived, 49 run, 5 NOT-MEASURED, 0 UNRUN`. `check-nul-bytes` reads OK.\n\n</details>\n\n## Acceptance notes\n\n- `skip-changeset`: this PR is test-only. The package's `files[]` is `dist`, `README.md` and `CHANGELOG.md`, so a `src/*.test.ts` is not shipped and nothing publishes.\n- `test:repo` was not run locally (it belongs to CI).\n\n## Verification\n\nTwo-minute check: in `packages/create-objectstack`, run `pnpm exec vitest run --reporter=verbose --testTimeout=100 src/locale-choice.test.ts`. Expect `19 passed`. On `origin/main`, expect exactly the three `the --locale flag` cases to fail with `Test timed out in 100ms`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01RKKVngFfp7HBk6JUUr5vfN)_\n"
+}

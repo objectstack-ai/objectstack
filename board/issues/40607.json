@@ -2,9 +2,9 @@
   "number": 40607,
   "kind": "pull_request",
   "title": "ci(release): the Version PR job checks out full history, so the 19.0.0 GA cut finishes inside its bound",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "os-justin",
     "id": 323634890,
@@ -12,7 +12,6 @@
   },
   "labels": [
     "ci/cd",
-    "pm:awaiting-merge",
     "size/s",
     "skip-changeset"
   ],
@@ -22,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-09T19:42:38Z",
-  "updated_at": "2026-12-09T20:16:27Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-09T23:27:35Z",
+  "closed_at": "2026-12-09T23:08:05Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-09T23:08:04Z",
   "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40607",
