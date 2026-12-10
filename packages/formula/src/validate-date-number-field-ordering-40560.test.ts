@@ -120,7 +120,9 @@ describe('a date ordered against a number field in a flow condition (#40560)', (
     it.each(FLOW_SITES)(`\`${prefix}…\` at %s: each tail takes the finding it takes alone`, (_site, hint) => {
       for (const [tail] of TAILS) {
         const source = prefix + tail;
-        expect(findings(source, hint), source).toEqual(findings(tail, hint));
+        const alone = findings(tail, hint);
+        expect(alone.errors.map((e) => e.code), tail).toEqual([expect.stringMatching(/^date-number-ordering-run-/)]);
+        expect(findings(source, hint), source).toEqual(alone);
         expect(run(source).ok, source).toBe(false);
       }
     });
