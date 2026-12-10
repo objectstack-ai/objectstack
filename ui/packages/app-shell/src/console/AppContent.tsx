@@ -494,13 +494,16 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // it moves to the reader's approvals host below instead of onto Setup's
   // address (`setupAliasApprovals.ts`).
   const setupAliasApprovalsTarget = useSetupAliasApprovalsTarget();
+  // objectstack#40661 — the canonical move is the alias's one redirect: until
+  // it commits, the app root's landing holds (`AppRootLanding`'s `addressMoving`).
+  const canonicalMovePending = !!canonicalPathname && setupAliasApprovalsTarget === undefined;
   useEffect(() => {
-    if (!canonicalPathname || setupAliasApprovalsTarget !== undefined) return;
+    if (!canonicalMovePending) return;
     navigate(`${canonicalPathname}${location.search}${location.hash}`, {
       replace: true,
       state: location.state,
     });
-  }, [canonicalPathname, setupAliasApprovalsTarget, location.search, location.hash, location.state, navigate]);
+  }, [canonicalMovePending, canonicalPathname, location.search, location.hash, location.state, navigate]);
 
   // objectui#12809 — the lazy metadata buckets the CURRENT route reads at
   // render (`appRouteMetadataReads.ts` declares them per route). This used to
@@ -1724,6 +1727,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                       app={activeApp}
                       ctx={{ currentUserId: user?.id ?? null }}
                       setupPath={isWorkspaceAdmin ? resolveSetupAppPath(apps) : null}
+                      addressMoving={canonicalMovePending}
                     />
                   }
                 />
@@ -2092,10 +2096,20 @@ function AppRootLanding({
   app,
   ctx,
   setupPath,
+  addressMoving,
 }: {
   app: any;
   ctx: NavTemplateContext;
   setupPath: string | null;
+  /**
+   * objectstack#40661 — the URL is on the app's name alias and the canonical
+   * move (`AppContent`) is under way. The landing is relative to the URL, so
+   * one chosen now would be built on the alias and need a canonical move of
+   * its own: two `replace` redirects from one root, the second rendered from a
+   * location the browser has already left, which dropped a `?palette=1` asked
+   * in between. The landing holds its skeleton until the move commits.
+   */
+  addressMoving: boolean;
 }) {
   const gates = useNavMemberGates();
   const location = useLocation();
@@ -2163,7 +2177,11 @@ function AppRootLanding({
   // `<Navigate>`, which empties the slot for the hand-off.
   // objectstack#39928 — and keeps that kind for the next load's app root.
   if (landing) {
-    return <RedirectWithRouteSkeleton to={carryQueryOntoLanding(landing, location.search, location.hash)} replace recordsLanding />;
+    const target = carryQueryOntoLanding(landing, location.search, location.hash);
+    if (addressMoving) {
+      return <RouteMetadataSkeleton kind={skeletonKindForTarget(target)} testId="app-landing-pending" />;
+    }
+    return <RedirectWithRouteSkeleton to={target} replace recordsLanding />;
   }
   // objectui#12079 — an app that shows this member NO navigation (every entry
   // gated away from them, or none served at all) is an app they have no access
