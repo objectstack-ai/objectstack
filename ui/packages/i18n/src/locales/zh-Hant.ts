@@ -5396,7 +5396,7 @@ const zhHant = {
       create_seed: '為物件生成示例資料',
       delete_field: '刪除一個欄位',
       delete_package: '刪除一個應用包',
-      describe_flow: '檢視流程設定',
+      describe_flow: '檢視流程配置',
       describe_metadata: '檢視中繼資料的內容',
       describe_object: '檢視物件的結構',
       get_active_package: '確認當前應用包',
