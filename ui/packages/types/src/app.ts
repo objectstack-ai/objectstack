@@ -109,9 +109,10 @@ export interface NavigationEntryItem {
    * OPTIONAL since `@objectstack/spec` 17.5.0 (the cloud#2021 / objectui#9868
    * letter-A ruling), with the spec's declared semantic: **absent** ⇒ the entry
    * inherits, at RENDER time, the current label of what it opens — the view's
-   * label when it names a labelled view, else the object's / dashboard's /
-   * report's / page's label (report and page since objectstack#39426), else
-   * the target's machine name (`resolveNavItemLabel` in
+   * label when it names a labelled view, else the object's plural label
+   * (`pluralLabel`, else its `label` when it declares none; objectstack#40629),
+   * else the dashboard's / report's / page's label (report and page since
+   * objectstack#39426), else the target's machine name (`resolveNavItemLabel` in
    * `@object-ui/layout`); **present** ⇒ rendered as authored (a string verbatim,
    * a map as its entry for the viewer's locale). Nothing is stored for
    * the absent case, so a renamed target shows its new name on the next render.

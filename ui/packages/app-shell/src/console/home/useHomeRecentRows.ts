@@ -14,7 +14,7 @@ import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
 import { useMetadata } from '../../providers/MetadataProvider.js';
 import { useRecentItems, type RecentItem } from '../../hooks/useRecentItems.js';
 import { useRecentItemLabel } from '../../hooks/useRecentItemLabel.js';
-import { useNavTargetLabel, type NavTargetLabelOptions } from '../../hooks/useNavTargetLabel.js';
+import { useObjectRecordNoun } from '../../hooks/useNavTargetLabel.js';
 import { readObjectsByName } from '../../hooks/useObjectPresence.js';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
 import { matchAppBySegment } from '../../utils/index.js';
@@ -22,9 +22,6 @@ import { readRecentObjects, type RecentObjectReading } from './readRecentObjects
 import { appSegmentOf } from './appLastOpened.js';
 import { recentItemObject, recentItemTypeLabel } from './recentItemTypeLabel.js';
 import type { RecentItemContext } from './HomeRail.js';
-
-/** Home's labels read each object they name by name (objectstack#29121). */
-const BY_NAME: NavTargetLabelOptions = { byName: true };
 
 export interface HomeRecentRows {
   /** The rows to list, newest first, at most six. */
@@ -49,11 +46,13 @@ export function useHomeRecentRows(activeApps: readonly any[]): HomeRecentRows {
   const recentLabel = useRecentItemLabel();
   // An `unread` recent row's text, before its object is read (objectstack#34692).
   const { objectLabel, objectPluralLabel } = useObjectLabel();
-  // A record row's trail names its object as the sidebar names an unlabelled
-  // navigation entry for it, and the app as its launcher tile does
-  // (objectui#12604). objectstack#29121 — by name: the object a row names is
-  // read alone (as its icon below is), so Home never loads the whole registry.
-  const targetLabel = useNavTargetLabel(BY_NAME);
+  // A record row's trail names its object by what ONE record of it is called,
+  // the singular (objectstack#40629 — an unlabelled navigation entry names the
+  // object's list, the plural, and a record is not a list), and the app as its
+  // launcher tile does (objectui#12604). objectstack#29121 — by name: the
+  // object a row names is read alone (as its icon below is), so Home never
+  // loads the whole registry.
+  const recordNoun = useObjectRecordNoun();
   const { appLabel } = useServedAppLabel();
 
   const recentCandidates = recentItems.filter(item =>
@@ -124,7 +123,7 @@ export function useHomeRecentRows(activeApps: readonly any[]): HomeRecentRows {
     return {
       context:
         item.type === 'record' && objectName
-          ? targetLabel({ kind: 'object', objectName }) ?? objectName
+          ? recordNoun(objectName) ?? objectName
           : recentItemTypeLabel(t, item.type),
       app: app ? appLabel(app) : undefined,
       icon: typeof objectIcon === 'string' && objectIcon !== '' ? objectIcon : undefined,
