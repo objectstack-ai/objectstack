@@ -1,0 +1,34 @@
+{
+  "number": 40634,
+  "kind": "pull_request",
+  "title": "fix(knowledge): name the live Setup paths for search terms and the AI model service",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T06:20:17Z",
+  "updated_at": "2026-12-10T08:00:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40634",
+  "body": "Fixes #40580\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在服务器日志和知识库文档里看到的设置路径，改成现在菜单里真实的位置（应用与 AI 分组下的检索词条、AI 模型服务和知识库）。\n- 为什么做：知识库检索的配置说明还写着旧路径，管理员照着找会找不到页面。\n- 出错会怎样：只改了提示文字、注释和文档，不影响功能；有问题可直接撤回。\n- 要你做什么：无。\n\n## What changes\n- `content/docs/ai/knowledge-rag.mdx`: the three \"Settings → AI & Embedder\" places now name `Setup → Apps & AI → AI Model Service`. Same file, same defect class (bounded in-place fix, all four conditions hold): the two \"Settings → Knowledge\" places now name `Setup → Apps & AI → Knowledge`, and \"Setup → Knowledge Sync Status\" gains its group (`Setup → Apps & AI → Knowledge Sync Status`). Two sentences were reworded so the path ends at punctuation, which the pin's whole-label reader needs.\n- `service-knowledge`: the unregistered-source warning in `knowledge-search-terms.ts` and the comments in `knowledge-service-plugin.ts`, `knowledge-stop-word-add.ts`, `knowledge-term-preview.ts` name `Setup → Apps & AI → Search Terms`, each path kept on one line.\n- `setup-paths-in-runtime-text.pin.test.ts`: `nav_search_terms` and `nav_settings_knowledge` join `CONTRIBUTOR`; new rows for `knowledge-search-terms.ts`, `knowledge-term-preview.ts`, `knowledge-stop-word-add.ts`, `knowledge-service-plugin.ts` (only at `Search Terms → Preview Terms`) and `knowledge-rag.mdx` (`nav_settings_ai`, `nav_settings_knowledge`).\n- Labels read from the tree: `group_apps_ai` = \"Apps & AI\", `nav_settings_ai` = \"AI Model Service\", `nav_search_terms` = \"Search Terms\", `nav_settings_knowledge` = \"Knowledge\" (`translations/en.ts`). The warning is a log line, not translated: no locale pack carries it.\n- Changeset: `@objectstack/service-knowledge` patch.\n\nRead first: (1) the pin rows near the knowledge embedder rows; (2) `knowledge-search-terms.ts` line 239; (3) `knowledge-rag.mdx` lines 36-40, 275.\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/ui/setup-paths-in-runtime-text.pin.test.ts`, expect 118 passed.\n\n## Tests\n<details><summary>Pin, ablation, service-knowledge</summary>\n\n- Pin: `Test Files 1 passed (1)`, `Tests 118 passed (118)` (VERDICT command-exit 0).\n- Ablation (via `scripts/ablation-replace.mjs`): `knowledge-search-terms.ts` anchor `in Setup → Apps & AI → Search Terms, or` replaced with the old `in Setup → Search Terms, or` (anchor 1 -> 0, blob 00c2a790 -> 00addd96): the row went red, `knowledge-search-terms.ts must name Setup → Apps & AI → Search Terms`, `Tests 1 failed | 117 passed`. Restored: blob equals HEAD, `git diff HEAD` empty.\n- `pnpm --filter @objectstack/service-knowledge typecheck` and `vitest run`: `Test Files 35 passed (35)`, `Tests 953 passed (953)` (VERDICT command-exit 0).\n</details>\n\n## Acceptance notes\n- Same family, outside this claim's file surface, not touched: `packages/plugins/knowledge-turso/src/turso-adapter.ts:1200` (runtime refusal says \"Settings → AI & Embedder\") and `content/docs/protocol/knowledge.mdx:650` (\"Setup → Search Terms\" without its group). Reported to the seat.\n\n## Verification\n<details><summary>Derived gates at tree 2c46fecac (identical tree to head 81ec8105f, reworded commit message only)</summary>\n\n`dispatch-gates --commands`: 125 commands, run each with exit captured before any pipe; `--ran` reconciliation: 125 derived, 125 run, 0 UNRUN. 120 exit 0. Not measured locally (CI owns): `check:skill-examples` and `check:dual-build-cjs-loads` (exit 3, PREREQUISITE NOT MET: unbuilt client SDK / whole-tree dist), `check:query-options-erasure` and `check:type-check-debt` (exit 124, 300 s local timeout). `check-plugin-teardown-shape.mjs --self-test` exit 3 on the shallow clone, exit 0 after fetching its pinned fixture commit.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Ca94pq4szpCcKu7cEt\n"
+}

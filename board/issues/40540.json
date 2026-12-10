@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:package",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -21,7 +20,7 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-09T04:02:43Z",
-  "updated_at": "2026-12-09T11:15:32Z",
+  "updated_at": "2026-12-10T05:12:27Z",
   "closed_at": "2026-12-09T11:15:32Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -29,7 +28,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40540",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnYaJbGisnUGwkNbBf\n\nSource: open question in dev report 7539691564 on #40405 (PR #40537), confirmed by L1 7539799448, which re-ran `classifyReleaseBullet` over the 230 changesets shipped in next.6 and found 25 breaking: 16 listed by #40537, #39722 already listed as next.5, and 8 from PRs not titled with `!`.\nFiling gate: ② release obligation (North Star package ④: a breaking change has a migration guide).\n\n## What is missing\n`content/docs/releases/v19/index.mdx` counts these eight in one sentence and points to CHANGELOG.md under 19.0.0-next.6, but does not list them line by line:\n- needs action: #39860, #40281, #39786, #40190, #40136, #39779\n- registered (自动迁移): #40233, #40184\n\nTwo of them (#40281 and #40190: the activation and flow-toggle bodies now require `enabled`) change an HTTP answer that a consumer upgrading to `next` will meet.\n\n## Expected\nEach one gets a line under 需手动处理 or 自动迁移, marked next.6, in the page's own shape (date, PR link, FROM → TO, one-line fix), read from its shipped changeset at `2e3666d320:.changeset/pre/`. The page's counts follow.\n\nDedupe words: next.6 untitled breaking changesets; release page v19 action-required; activation enabled body; flow toggle enabled\nRequest: triage (first-touch audit)."

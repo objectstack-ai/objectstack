@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:devx",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,7 +21,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T11:53:28Z",
-  "updated_at": "2026-12-09T04:19:54Z",
+  "updated_at": "2026-12-10T05:12:39Z",
   "closed_at": "2026-12-09T04:19:54Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -30,7 +29,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40414",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzefbNCUefM656yMh2V\n\nFiling gate: ① (b) violates a declared contract, out-of-scope finding of the os-dev report on #39766 (PR #40398, zone osa-fleet-c); confirmed class b by the seat. Source: fleet. ⛔ Not a claim; triage grades.\n\n## 维护者速读\n- 问题：PR #39836 把一条前端改动说明放进了 `ui/.changeset/`，而发版工具只读仓根 `.changeset/`，所以 app-shell、i18n、console 三个包的这条说明不会出现在下次发版里。\n- 规则本来就禁止往 `ui/.changeset/` 加新条目，但没有工具在合并前拦住。\n- 要你做什么：无。\n\n## What happens\n- `ui/.changeset/39710-zh-admin-copy.md` is on `main` (added by 65863c81, PR #39836); it names `@object-ui/app-shell`, `@object-ui/i18n` and `@object-ui/console`.\n- The root `.changeset/config.json` is what `changeset version` reads; it does not read `ui/.changeset/`, so this entry's three patch notes never reach a release.\n- Contract: `ui/AGENTS.md` Housekeeping 「changeset 写在仓根 `.changeset/` … `ui/.changeset/` 里只剩合并前留下、尚未迁到仓根的条目,根配置不读它 ⇒ ⛔ 别往里加新的」; `docs/releases-maintenance.md`: \"New frontend changesets go in the root `.changeset/`\".\n- Seam: contract:ui/AGENTS.md changeset directory → runtime: `changeset version` (`.changeset/config.json`) | consumer: none for `ui/.changeset/`.\n- reach: named producer — PR #39836's own entry, on `main` at `2f51b240`'s base.\n\n## Family gap\nNo guard refuses a newly added `ui/.changeset/*.md`; since PR #40398, `scripts/pm/l1-face.mjs` names such an entry as unread at L1, which is a reviewer hint only.\n\n## Ask (for triage to scope)\n1. Move the entry to the root `.changeset/` (same three packages and bump) before the next release.\n2. Whether a newly added `ui/.changeset/*.md` should be refused before merge is a separate question; per the North Star a new gate defaults to no unless the maintainer names it.\n\nDedupe: `39710-zh-admin-copy` → 3 open hits (#39802, #39766, #39279: none about the changeset directory); `ui/.changeset root changeset` → 15 hits, none about this entry. No open card."

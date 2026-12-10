@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:package",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -21,7 +20,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T16:02:51Z",
-  "updated_at": "2026-12-09T23:16:51Z",
+  "updated_at": "2026-12-10T05:12:15Z",
   "closed_at": "2026-12-09T23:16:51Z",
   "closed_by": {
     "login": "os-zhuang",
@@ -29,7 +28,7 @@
     "type": "User"
   },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40593",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer direct order** · Source: maintainer, 2026-12-10, desktop session (cloud onboarding + new-project walkthroughs). Asked whether the Starter should get the every-member set the scaffolded project already has, or merge into one set without export, verbatim: 「补全员权限」.\nRelated: #40413 (scaffolded projects get `*_member`, `isDefault`), #40513 (the Starter comes from `examples/app-starter`; the member set lives in `packages/create-objectstack/src/starter-layer/overlay/`, described there as \"what a scaffolded project needs and an installed package does not\"), cloud#3560 (the install box accepts a package's `isDefault` sets), cloud#2858.\n\nGrading: area:package · Bug · p1 candidate (left for triage) · reach: every cloud customer who installs the Starter and invites anyone · evidence: measured on a local two-plane cloud stack (cloud `cac7543a8f`, objectstack `5c80f89120`) and on a project scaffolded from `6e966bbb89`.\n\n## What happens\n\n- Cloud: owner installs 「入门应用」 from 开始使用 / the marketplace, invites an employee, admits them. The employee opens 入门应用 → 「未找到对象 — 对象\"…_company\"不存在，或者您无权访问它」.\n- Why: `examples/app-starter` (what `publish-starter` publishes to the marketplace) declares one set, `biz_staff` (read + export, not `isDefault`). The install box of cloud#3560 asks only when a package declares an `isDefault` set, so it never appears, and nothing binds the objects to `everyone`.\n- A project made by `npm create objectstack` works, because `starter-compose.ts` adds the overlay's `biz_member` (`isDefault`, read/create/edit) — so the installed package is the one place the set is missing. The overlay comment's premise (\"an installed package does not [need it]\") does not hold.\n\n## Change\n\n- Move `member.permission.ts` (`biz_member`, `isDefault: true`, read/create/edit on the three objects, no delete, no export) into `examples/app-starter/src/security/`, exported from its `index.ts`; its translations into the example's translation bundles.\n- Drop it from the scaffolder overlay (the example's layer now carries it); keep the scaffolded project's result identical (same files, same names after the namespace rewrite).\n- `biz_staff` stays as the export set.\n\n## Acceptance\n\n- `examples/app-starter` declares `biz_member` (`isDefault`) beside `biz_staff`; it passes the `everyone` anchor check; every language labels it.\n- A scaffolded Starter project is byte-identical in `src/security/` and translations to today's (parity tests green).\n- Cloud: installing the published Starter shows the cloud#3560 box (checked) and an invited member opens the three objects (to verify after the next marketplace publish)."

@@ -2,8 +2,8 @@
   "number": 40606,
   "kind": "issue",
   "title": "The Version PR job times out on the 19.0.0 GA cut: its shallow checkout makes `changeset version` deepen 50 commits at a time",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:build",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -21,9 +20,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T18:47:19Z",
-  "updated_at": "2026-12-10T02:25:21Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T02:28:01Z",
+  "closed_at": "2026-12-10T02:28:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 5,
   "locked": false,

@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T15:24:15Z",
-  "updated_at": "2026-12-09T16:12:49Z",
+  "updated_at": "2026-12-10T07:58:57Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40590",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (new-project walkthrough on the maintainer's order of 2026-12-09 「更新最新的代码，模拟新项目创建的完整过程，并测试创建出的新项目」; tarballs of objectstack `6e966bbb89` / 19.0.0-next.7 packed by `scripts/publish-smoke.sh`, project created interactively with the repo-built create-objectstack — template Starter, languages `zh-Hans,en` — then `pnpm install`, `pnpm run dev`, Console zh-Hans).\nDedupe: `inline edit markdown tab source editor` 30 hits, `record page long-text tab edit dual-mode` 1 hit — #40474 (closed, PR #40518), #40473 (closed), #40011 (closed, the editor panel). #40474's own Related line: \"#40473 (long-text fields get their own record-page tab; its in-place edit uses this editor)\". No open card on the gap.\n\nGrading: area:ux · Bug · p2 · reach: every markdown field's record page (knowledge articles first) · evidence: measured.\n\n## What happens\n\nStarter → 知识文章 → open \"Wi-Fi and printing FAQ\".\n\n- Header 「编辑」 (the full form): 正文 opens in the new editor — toolbar, 「可视 / 源码」 switch, visual by default. ✓ (#40474)\n- The 正文 tab (first right-side tab, #40473) → its own 「编辑」: a panel opens with a **plain source textarea** and 「编辑 / 预览」 tabs — the pre-#40474 editor (#40011's panel). The person who writes articles meets Markdown syntax on the surface they use most.\n\nBoth surfaces load the same field; the bundle carries the new editor (`fields-rich-editor-*.js` contains prosemirror).\n\n## Expected\n\nThe record page's in-place edit of a `markdown` field opens the same visual / source editor as the form, with the same pre-check and fallback rules (#40474 items 4–6).\n\n## Acceptance\n\n- From the 正文 tab, 「编辑」 opens the visual editor by default with the 「可视 / 源码」 switch; an unedited save writes the stored bytes.\n- Out-of-subset content opens in source with #40474's one-line reason.\n- `html` / `richtext` fields keep their current behaviour.\n- A test pins that every editing surface of a `markdown` field mounts the same editor."

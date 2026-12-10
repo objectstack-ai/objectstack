@@ -2,8 +2,8 @@
   "number": 40624,
   "kind": "issue",
   "title": "feat(spec): a skill declares where the text its answers rest on is stored (`answersFrom`)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "os-bob",
@@ -21,9 +21,13 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-10T02:01:05Z",
-  "updated_at": "2026-12-10T02:13:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T05:56:21Z",
+  "closed_at": "2026-12-10T05:56:21Z",
+  "closed_by": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 2,
   "locked": false,
