@@ -1,105 +1,40 @@
 ---
 title: v19
-description: "The v19 line and its GA release, 19.0.0, which closes the 19.0.0-next prerelease train and publishes to npm's latest tag: the breaking changes it carries over 18.6.0, each with its pull request, and the path from 18.x — protocol 19, an engines.protocol range of '^19', and the build that tells you what else to fix."
+description: "19.0.0, the GA release of the v19 line: protocol 19, the breaking changes it carries over 18.6.0, and how to upgrade from 18.x."
 ---
 
-> **Release status: 19.0.0 is GA — the release this page documents.** It
-> closes the v19 prerelease train, which published as `19.0.0-next.N` on npm's
-> `next` dist-tag from `19.0.0-next.0` (2026-11-26) on; `19.0.0-next.1` was
-> versioned on `main` and never reached npm, so its changes first shipped in
-> `19.0.0-next.2`. The 19.0.0 cut leaves Changesets pre mode, so the
-> `@objectstack/*` packages stop publishing as `19.0.0-next.N`, and 19.0.0
-> publishes to npm's `latest` dist-tag, which moves from 18.x to 19 with it. A
-> `^18` dependency range still never moves to 19 by itself: move every
-> `@objectstack/*` dependency to 19 together, by the steps in
-> [Coming from 18.x](#coming-from-18x). The [v18](/docs/releases/v18) line
-> ends at 18.6.0.
+> **Release status: 19.0.0 is GA.** It is published to npm's `latest`
+> dist-tag, which moved from 18.x to 19 with it, and it closes the
+> `19.0.0-next.N` prerelease train. The [v18](/docs/releases/v18) line ends at
+> 18.6.0.
 
-**The v19 line** opened on `main` with two changes. The first,
-[#37230](https://github.com/objectstack-ai/objectstack/pull/37230) (merged
-2026-11-25), put Changesets in pre mode with the tag `next` and carries the
-line's two `major` changesets; every package versions in lockstep, so the
-whole train moved to 19, and each cut until 19.0 GA was a `19.0.0-next.N`
-prerelease. The second,
-[#37314](https://github.com/objectstack-ai/objectstack/pull/37314) (merged
-2026-11-26), moved `PROTOCOL_VERSION` to `19.0.0`. Every other breaking change
-below landed on `main` after 18.6.0, each with its own changeset saying what
-breaks and how to move. Each first shipped in a `19.0.0-next.N` prerelease,
-except the two marked "`19.0.0`", which first ship in 19.0.0 itself, and all
-of them ship in 19.0.0. A line marked "on `main`" landed after
-`19.0.0-next.2` and first shipped in `19.0.0-next.3`; a line marked
-"`next.4`" first shipped in `19.0.0-next.4`, one marked "`next.5`" in
-`19.0.0-next.5`, one marked "`next.6`" in `19.0.0-next.6`, and one marked
-"`next.7`" in `19.0.0-next.7`. A line marked
-"`next.2`" or "`next.3`", and the line of
-[#39788](https://github.com/objectstack-ai/objectstack/pull/39788) marked
-"`next.5`", first shipped in that prerelease, and its `CHANGELOG.md` entry came
-one prerelease late
-([Listed one prerelease late](#listed-one-prerelease-late)).
+**To upgrade,** move every `@objectstack/*` dependency to 19 together: a `^18`
+range never moves to 19 by itself. [Coming from 18.x](#coming-from-18x) walks
+the steps in order.
+
+**What changed at a glance:**
+
+- **Protocol 19.** `PROTOCOL_VERSION` is `19.0.0`, so a manifest's
+  `engines.protocol` must admit 19 (`'^19'`); a runtime, `os validate` and
+  `os build` refuse `'^18'`. A database an earlier release created switches
+  its stored forms to protocol 19 once, by command.
+  [What makes it a major](#what-makes-it-a-major) has both.
+- **[Action required](#action-required)** — 125 listed changes you act on
+  yourself, grouped by area.
+- **[Migrated for you](#migrated-for-you)** — 78 listed changes, each with a
+  registered ADR-0087 entry that `os migrate meta` lists for you.
+
+26 more breaking changesets (19 from the `19.0.0-next.3` pass, 7 from
+`next.7`) are recorded only in each package's `CHANGELOG.md`;
+[How this list was built](#how-this-list-was-built) says where.
 
 ## Breaking changes
 
-**How this list was built.** From the 1,404 changesets on `main` at
-`6eb23c87` (2026-11-29): the 1,185 that the `19.0.0-next.0`, `next.1` and
-`next.2` version passes consumed (`.changeset/pre/`), and the 219 still
-pending for the next cut. Each changeset body was classified by
-`classifyReleaseBullet` in `scripts/release-github-releases.mjs`, the
-function that groups a GitHub Release body: **159 are breaking**, from 155
-pull requests. 98 need you to act and 61 carry a registered ADR-0087 entry
-that `os migrate meta` lists for you. 30 of the 159 (13 to act on, 17
-registered) are among the pending changesets. Four of the 30 landed before
-the `19.0.0-next.2` version commit and shipped in it, and their lines say
-"`next.2`"; the lines of the others say "on `main`". The `19.0.0-next.3`
-version pass (2026-12-01) consumed all 219
-pending changesets. It also consumed 76 that landed after `6eb23c87`, and 19
-of those are breaking (6 to act on, 13 registered). This list does not carry
-those 19 yet: read them in each package's `CHANGELOG.md` under
-`19.0.0-next.3`. The pull requests titled with `!` that first ship in
-`19.0.0-next.4` (`git log ea6e312a..779ff419`, the `19.0.0-next.3` and
-`19.0.0-next.4` release commits) are listed, marked "`next.4`", under the
-section the same function puts their changesets in; the other changesets of
-that pass are in each package's `CHANGELOG.md` under `19.0.0-next.4`. The
-ten pull requests titled with `!` that first ship in `19.0.0-next.5`
-(`git log 779ff419..bd27ebe5`, the `19.0.0-next.4` and `19.0.0-next.5`
-release commits) are listed the same way, marked "`next.5`": three under
-需手动处理, and seven, each carrying a registered ADR-0087 entry, under
-自动迁移. The fifteen pull requests titled with `!` that first ship in
-`19.0.0-next.6` (`git log bd27ebe5..2e3666d3`, the `19.0.0-next.5` and
-`19.0.0-next.6` release commits) are listed the same way, marked
-"`next.6`": thirteen under 需手动处理, one of them
-([#39994](https://github.com/objectstack-ai/objectstack/pull/39994)) with two
-changesets and two lines, and two, each carrying a registered ADR-0087 entry,
-under 自动迁移. The same function finds eight more breaking changesets in that
-pass, one each from eight pull requests not titled with `!`; they are listed
-the same way, marked "`next.6`": six under 需手动处理, and two, each carrying
-a registered ADR-0087 entry, under 自动迁移. The thirteen pull requests
-titled with `!` that first ship in `19.0.0-next.7`
-(`git log 2e3666d3..6e966bbb`, the `19.0.0-next.6` and `19.0.0-next.7`
-release commits) are listed the same way, marked "`next.7`": nine under
-需手动处理, and four, each carrying a registered ADR-0087 entry, under
-自动迁移. The same function finds seven more breaking changesets in that
-pass, from pull requests not titled with `!`; this list does not carry
-them: read them in each package's `CHANGELOG.md`. The two pull requests
-titled with `!` that first ship in 19.0.0 (`git log 6e966bbb..da049327`, the
-`19.0.0-next.7` and 19.0.0 release commits) are listed under 需手动处理,
-marked "`19.0.0`"; they are the only breaking changesets of that pass. One line marked "`next.4`" under the Console heading, Setup's
-regrouped navigation, is listed although its changesets do not call it
-breaking, because it renames the Setup paths that docs and manuals name. Of the other 1,245 changesets at `6eb23c87`, 403 add
-capabilities, 12 declare a semantic change and 830 are other fixes; they are
-not listed here. Each line below is the
-changeset's own summary, shortened, with the pull request that landed it; the
-changeset, and the `CHANGELOG.md` entry the version pass writes from it,
-carries the whole before and after. At 19.0.0, most packages'
-`CHANGELOG.md` holds the `19.0.0-next.N` entries under the one `19.0.0`
-heading, so read an entry this paragraph places under a prerelease heading
-there. Of the 205 pull requests titled with `!` between the 18.6.0 and
-19.0.0 release commits (`git log 958ee035..da049327`), 187 are in this list;
-the other 18 landed after `6eb23c87` and are among the 19 breaking
-changesets of the `19.0.0-next.3` pass that this list does not carry yet.
-The page's first count, at `a46efa8c`
-(2026-11-26) over the 950 changesets that were the input of the
-`19.0.0-next.0` version pass, found 102 breaking; the same function finds
-the same 102 among those changesets at `6eb23c87`.
+Each line below is the changeset's own summary, shortened, with the pull
+request that landed it; the changeset, and the `CHANGELOG.md` entry written
+from it, carries the whole before and after. A marker after the link, such as
+"`next.4`", names the prerelease the change first shipped in
+([The prerelease train](#the-prerelease-train) explains each marker).
 
 ### What makes it a major
 
@@ -129,7 +64,7 @@ the same 102 among those changesets at `6eb23c87`.
   of them no longer applies. The changeset lists every key.
   [#37230](https://github.com/objectstack-ai/objectstack/pull/37230)
 
-### 需手动处理 — breaking changes you must act on [#action-required]
+### Action required — breaking changes you must act on [#action-required]
 
 #### Sign-in, accounts and SSO
 
@@ -613,7 +548,7 @@ no body; the Console and `client.automation.toggle` always send `enabled`.
 - A flow opens full-screen in its own page; the Automations pillar's flow list
   is gone.
   [#37169](https://github.com/objectstack-ai/objectstack/pull/37169)
-- Home no longer offers 「Build with AI」 or 「Build an app」.
+- Home no longer offers **Build with AI** or **Build an app**.
   [#37249](https://github.com/objectstack-ai/objectstack/pull/37249)
 - `NavigationOverlay` drops its `comments` prop, which no caller fills.
   [#37275](https://github.com/objectstack-ai/objectstack/pull/37275)
@@ -854,7 +789,7 @@ person.
   managed datasource on a plugin's driver id refuses the boot.
   [#36171](https://github.com/objectstack-ai/objectstack/pull/36171)
 
-### 自动迁移 — listed for you by `os migrate meta` [#migrated-for-you]
+### Migrated for you — listed by `os migrate meta` [#migrated-for-you]
 
 Each carries a registered ADR-0087 entry. Of the 61 registered changesets,
 31 put their entries on the protocol-19 step: `protocol-18-range-refused`
@@ -922,7 +857,7 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   [#37783](https://github.com/objectstack-ai/objectstack/pull/37783)
 - A book audience names one gate, and a gated book claims its pages by name.
   [#37870](https://github.com/objectstack-ai/objectstack/pull/37870)
-- The `ask_ai` action type is retired; the shell's 「问 AI」 entry is the one
+- The `ask_ai` action type is retired; the shell's **Ask AI** entry is the one
   way into the assistant.
   [#37924](https://github.com/objectstack-ai/objectstack/pull/37924) — on
   `main`
@@ -1338,8 +1273,8 @@ says "from `next.4`", it describes `19.0.0-next.4`, and the step says what
    os build
    ```
 
-   Fix each refusal with its line in [需手动处理](#action-required) or
-   [自动迁移](#migrated-for-you). The command flow is the loop in
+   Fix each refusal with its line in [Action required](#action-required) or
+   [Migrated for you](#migrated-for-you). The command flow is the loop in
    [Upgrading](/docs/upgrading#the-loop).
 
    A project that commits `access-matrix.json` meets one more gate here. The
@@ -1377,7 +1312,7 @@ says "from `next.4`", it describes `19.0.0-next.4`, and the step says what
 7. **Read the sign-in and access entries before the first boot.** A
    development seed credential is refused and retired outside development
    mode, and the doors listed under
-   [需手动处理](#action-required) answer differently for a disabled package, an
+   [Action required](#action-required) answer differently for a disabled package, an
    environment you are not a member of, and a reject without a reason. From
    `next.6`, a kernel that composes `SecurityPlugin` boots only with
    `SharingServicePlugin` beside it, which the default `os serve` preset
@@ -1387,7 +1322,7 @@ says "from `next.4`", it describes `19.0.0-next.4`, and the step says what
    Console. On 19 a record whose object has a reassignable owner shows
    **Change Owner** in its page header, beside the owner on its edit form, and
    in a list's selection bar for the selected rows, as a button or under
-   「More」 beside Delete, by what else the bar holds. It is drawn for a user the
+   **More** beside Delete, by what else the bar holds. It is drawn for a user the
    server lets transfer the record (`allowTransfer` or `modifyAllRecords`), and
    it makes the rows of such an object selectable even where the view offers
    no other bulk action. An object turns it off with
@@ -1450,6 +1385,89 @@ tables before it refuses
 - **Protocol 19.** `PROTOCOL_VERSION` is `19.0.0`, so the handshake admits
   `engines.protocol: '^19'` and refuses `'^18'`.
 
+### The prerelease train [#the-prerelease-train]
+
+The v19 line opened on `main` with two changes.
+[#37230](https://github.com/objectstack-ai/objectstack/pull/37230) (merged
+2026-11-25) put Changesets in pre mode with the tag `next` and carries the
+line's two `major` changesets; every package versions in lockstep, so the
+whole train moved to 19.
+[#37314](https://github.com/objectstack-ai/objectstack/pull/37314) (merged
+2026-11-26) moved `PROTOCOL_VERSION` to `19.0.0`. Every other breaking change
+on this page landed on `main` after 18.6.0, each with its own changeset.
+
+The train published as `19.0.0-next.N` on npm's `next` dist-tag from
+`19.0.0-next.0` (2026-11-26) on. `19.0.0-next.1` was versioned on `main` and
+never reached npm, so its changes first shipped in `19.0.0-next.2`. The 19.0.0
+cut left pre mode, so the packages stopped publishing as `19.0.0-next.N`.
+
+Every listed change ships in 19.0.0. The marker on its line says where it
+first shipped:
+
+- **No marker:** an earlier `19.0.0-next.N` prerelease.
+- **"on `main`":** landed after `19.0.0-next.2` and first shipped in
+  `19.0.0-next.3`.
+- **"`next.2`" … "`next.7`":** first shipped in that prerelease.
+- **"`19.0.0`":** first ships in 19.0.0 itself (two lines).
+
+A line marked "`next.2`" or "`next.3`", and the line of
+[#39788](https://github.com/objectstack-ai/objectstack/pull/39788) marked
+"`next.5`", got its `CHANGELOG.md` entry one prerelease late
+([Listed one prerelease late](#listed-one-prerelease-late)). At 19.0.0, most
+packages' `CHANGELOG.md` holds the `19.0.0-next.N` entries under the one
+`19.0.0` heading, so look there for an entry this section places under a
+prerelease heading.
+
+### How this list was built [#how-this-list-was-built]
+
+**The base count.** At `6eb23c87` (2026-11-29), `main` held 1,404
+changesets: 1,185 that the `19.0.0-next.0`, `next.1` and `next.2` version
+passes consumed (`.changeset/pre/`), and 219 still pending. Each body was
+classified by `classifyReleaseBullet` in `scripts/release-github-releases.mjs`,
+the function that groups a GitHub Release body: **159 are breaking**, from 155
+pull requests — 98 to act on and 61 with a registered ADR-0087 entry. 30 of
+the 159 (13 to act on, 17 registered) were pending; four of those landed
+before the `19.0.0-next.2` version commit and are marked "`next.2`", the rest
+"on `main`". Of the other 1,245, 403 add capabilities, 12 declare a semantic
+change and 830 are other fixes; they are not listed. The page's first count,
+at `a46efa8c` (2026-11-26) over the 950 changesets that were the input of the
+`19.0.0-next.0` pass, found 102 breaking, and the same function finds the same
+102 among those changesets at `6eb23c87`.
+
+**Later passes.** For each, the pull requests titled with `!` between two
+release commits are listed under the section the same function puts their
+changesets in, with that pass's marker:
+
+- **`19.0.0-next.3`** (2026-12-01) consumed all 219 pending changesets and 76
+  that landed after `6eb23c87`. 19 of those 76 are breaking (6 to act on, 13
+  registered); this list does not carry them yet, so read them in each
+  package's `CHANGELOG.md` under `19.0.0-next.3`.
+- **`next.4`** (`git log ea6e312a..779ff419`): its `!` pull requests; the
+  pass's other changesets are in `CHANGELOG.md` under `19.0.0-next.4`.
+- **`next.5`** (`git log 779ff419..bd27ebe5`): ten `!` pull requests, three to
+  act on and seven registered.
+- **`next.6`** (`git log bd27ebe5..2e3666d3`): fifteen `!` pull requests,
+  thirteen to act on — one of them,
+  [#39994](https://github.com/objectstack-ai/objectstack/pull/39994), with two
+  changesets and two lines — and two registered. Eight more breaking
+  changesets, one each from eight pull requests not titled with `!`, are
+  listed the same way: six to act on, two registered.
+- **`next.7`** (`git log 2e3666d3..6e966bbb`): thirteen `!` pull requests,
+  nine to act on and four registered. Seven more breaking changesets, from
+  pull requests not titled with `!`, are not listed: read them in each
+  package's `CHANGELOG.md`.
+- **`19.0.0`** (`git log 6e966bbb..da049327`): two `!` pull requests, both to
+  act on, the only breaking changesets of that pass.
+
+One line marked "`next.4`" under the Console heading, Setup's regrouped
+navigation, is listed although its changesets do not call it breaking,
+because it renames the Setup paths that docs and manuals name.
+
+**Cross-check.** Of the 205 pull requests titled with `!` between the 18.6.0
+and 19.0.0 release commits (`git log 958ee035..da049327`), 187 are in this
+list; the other 18 landed after `6eb23c87` and are among the 19 breaking
+changesets of the `19.0.0-next.3` pass that this list does not carry yet.
+
 ### Listed one prerelease late [#listed-one-prerelease-late]
 
 A version pass reads the changesets on `main` when its Version Packages pull
@@ -1472,7 +1490,7 @@ changeset stays pending; the next pass writes its `CHANGELOG.md` entry, led by
   [#38810](https://github.com/objectstack-ai/objectstack/pull/38810)
   (`closedStates`), listed under `19.0.0-next.4`. One is breaking, the
   approval hold refused `409 RECORD_LOCKED`, marked "`next.3`" under
-  需手动处理.
+  Action required.
 - **`19.0.0-next.4`** (`779ff419`): 1 changeset, from
   [#39342](https://github.com/objectstack-ai/objectstack/pull/39342): a record
   discussion's reaction read counts the row budget over the whole thread, as
@@ -1483,7 +1501,7 @@ changeset stays pending; the next pass writes its `CHANGELOG.md` entry, led by
   [#39785](https://github.com/objectstack-ai/objectstack/pull/39785) and
   [#39788](https://github.com/objectstack-ai/objectstack/pull/39788); the next
   version pass lists them. One is breaking, a field rule compared with an
-  option label, marked "`next.5`" under 自动迁移.
+  option label, marked "`next.5`" under Migrated for you.
 - **`19.0.0-next.6`** (`2e3666d3`): 7 changesets, from
   [#40348](https://github.com/objectstack-ai/objectstack/pull/40348),
   [#40366](https://github.com/objectstack-ai/objectstack/pull/40366) (two),
