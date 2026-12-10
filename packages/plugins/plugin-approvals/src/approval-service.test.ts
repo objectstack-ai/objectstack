@@ -13,11 +13,13 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { APPROVAL_REVISE_NODE_TYPE, templateSlotSource } from '@objectstack/spec/automation';
 import {
   ApprovalService, ApproverDirectoryUnreadableError, REMIND_COOLDOWN_MS, ESCALATION_ENABLED_FLIP_CUTOFF_MS, SLA_ACTOR_ID,
+  slotLabelSourceOf,
 } from './approval-service.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
+import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
 import { filterApproversWhoCanRead } from './approver-org-scope.js';
@@ -8436,5 +8438,64 @@ describe('ApprovalRuns — the service\'s one runs module', () => {
       expect(woke).toHaveBeenCalledWith('batch_1', {});
       expect(errors).toHaveLength(1);
     });
+  });
+});
+
+describe('ApprovalDisplay — the service\'s one display module', () => {
+  const MOVED_DISPLAY = [
+    'servedFields', 'servedSubjectFields', 'redactPayloads', 'resolveDisplayField', 'resolveUserNames', 'readUserNames',
+    'slotLabels', 'slateLabels', 'actionRow', 'objectLabelOf', 'resolveFieldLabels', 'readerLabels', 'notePositionLabels',
+    'recipientContext',
+  ];
+  const MOVED_DISPLAY_STATIC = ['titleCandidates', 'pickTitle', 'titleAsServed'];
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    const svc = new ApprovalService({ engine: engine as any, ...extra });
+    return { engine, svc, display: (svc as any).display as ApprovalDisplay };
+  };
+
+  it('the service holds exactly one instance, carries none of the moved members, and the static title readers are the module\'s', () => {
+    const { svc, display } = build();
+    expect(display).toBeInstanceOf(ApprovalDisplay);
+    expect((svc as any).display).toBe(display);
+    expect(build().display).not.toBe(display);
+    for (const name of MOVED_DISPLAY) {
+      expect((svc as any)[name], name).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+    }
+    for (const name of MOVED_DISPLAY_STATIC) {
+      expect((ApprovalService as any)[name], name).toBeUndefined();
+      expect(typeof (ApprovalDisplay as any)[name], name).toBe('function');
+    }
+  });
+
+  it('the system reads use the host\'s one system context, the same object the other modules hold', () => {
+    const { svc, display } = build();
+    const shared = (display as any).systemContext;
+    expect(shared).toBeDefined();
+    expect(shared).toBe((svc as any).holders.systemContext);
+    expect(shared).toBe((svc as any).resolver.systemContext);
+  });
+
+  it('reads the field-visibility slot when it asks: a source attached after construction is the one read', async () => {
+    const { svc, display } = build();
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toBeUndefined();
+    svc.attachFieldVisibility({ async getReadableFields() { return ['name']; }, async getQueryableFields() { return ['name']; } } as any);
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual(['name']);
+    svc.attachFieldVisibility({ async getReadableFields() { return ['amount']; }, async getQueryableFields() { return ['amount']; } } as any);
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual(['amount']);
+  });
+
+  it('the slot-label source the backfill reads answers through the one instance', async () => {
+    const { svc, display } = build();
+    (display as any).slotLabels = async (slots: readonly string[]) => slots.map((x) => `planted:${x}`);
+    await expect(slotLabelSourceOf(svc).slotLabels(['u_alice'])).resolves.toEqual(['planted:u_alice']);
+  });
+
+  it('asks the tenancy-posture slot on every call', () => {
+    const { svc, display } = build();
+    expect((display as any).tenancyPosture()).toBeUndefined();
+    svc.attachTenancyPosture(() => 'strict');
+    expect((display as any).tenancyPosture()).toBe('strict');
   });
 });
