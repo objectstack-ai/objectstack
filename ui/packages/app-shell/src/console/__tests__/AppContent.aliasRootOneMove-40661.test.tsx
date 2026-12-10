@@ -42,6 +42,9 @@ import {
   UNSAFE_createMemoryHistory as createMemoryHistory,
 } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
+// Paid during collection, not inside a case's clock: the console's preview
+// chrome loads it lazily (`check:test-source-alias`).
+import '@objectstack/lint';
 
 vi.mock('../../context/RecentItemsProvider', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
