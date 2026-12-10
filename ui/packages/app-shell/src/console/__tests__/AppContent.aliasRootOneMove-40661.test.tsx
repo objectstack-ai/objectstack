@@ -8,25 +8,26 @@
 
 /**
  * objectstack-ai/objectstack#40661 — the app root reached through the app's
- * NAME alias moves to the app's one address first, and lands from there.
+ * NAME alias moves onto the app's one address and lands in ONE redirect.
  *
- * The alias root used to start two `replace` redirects at once: the canonical
- * move (`/apps/NAME` to `/apps/PACKAGE_ID`) and the app root's landing, which
- * is relative to the URL and so was built on the alias
- * (`/apps/NAME/LANDING`). In a browser the committed location lags the URL
- * for a moment after a `replace`; the alias landing then took a third
- * redirect, and a palette open (`?palette=1`) asked in that window was
- * resolved against the alias root and dropped by the canonical move of the
- * alias landing, replayed with that render's empty search. Now the landing
- * holds its skeleton while the canonical move is pending, so the alias root
- * makes one move, and the landing is built on the package id.
+ * The alias root used to start two `replace` redirects: the canonical move
+ * (`/apps/NAME` to `/apps/PACKAGE_ID`) and the app root's landing, which is
+ * relative to the URL. In a browser the committed location lags the URL for a
+ * moment after a `replace`, so the landing was built from the alias root the
+ * browser had already left (`/apps/NAME/LANDING`) and needed a move of its
+ * own; and a palette open (`?palette=1`) asked in that window was dropped by
+ * whichever of those redirects ran after it, from a render that still held the
+ * empty search. Now the alias root redirects once, straight to the landing on
+ * the package id; a root that opens no landing moves to the package id's root.
  *
  * Observed at the navigator (every `push` / `replace` the router is asked to
- * make, as the browser probe logged `history.replaceState`), so a navigation
- * React batches away before it commits is still seen.
+ * make, as the browser probe logged `history.replaceState`), with the router
+ * held behind the URL as the browser holds it, so a navigation asked from a
+ * stale render is seen even though nothing commits it.
  *
  * Direction, written before the run: on the pre-fix wiring the alias-root case
- * is RED (an alias landing is navigated to); the package-id root is GREEN on
+ * is RED (two redirects: the move, then a landing on the alias); the
+ * package-id root and the alias root of an app with no landing are GREEN on
  * both sides.
  */
 
@@ -127,6 +128,13 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 
 import { AppContent } from '../AppContent';
 
+// The no-landing screen reads the app's stored menu for a caller who can grant
+// access; one double for the whole file, never torn down while a tree is up.
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async () => new Response(JSON.stringify({ effective: { name: 'showcase_app', navigation: [] } }), { status: 200 })),
+);
+
 afterEach(cleanup);
 
 /**
@@ -185,30 +193,37 @@ async function askedWhileHeld(asked: string[], n: number): Promise<number> {
   return asked.length;
 }
 
-describe('the alias app root moves to the app\'s one address before it lands (objectstack-ai/objectstack#40661)', () => {
-  it('while the canonical move is not yet committed, the alias root asks no landing on the alias', async () => {
+describe('the alias app root moves onto the app\'s one address and lands in one redirect (objectstack-ai/objectstack#40661)', () => {
+  it('the alias root asks one navigation: the landing on the package id, search kept', async () => {
     serve([SHOWCASE]);
     const { history, asked, release } = visit('/apps/showcase_app?palette=1');
-    await waitFor(() => expect(asked[0]).toBe('/apps/com.example.showcase?palette=1'));
-    // The committed location is still the alias root: its landing waits for
-    // the move instead of building a landing on the alias.
+    // Held behind the URL, as the browser holds the router after a `replace`:
+    // nothing more may be asked from the alias root once its redirect is out.
     await askedWhileHeld(asked, 1);
-    expect(asked.filter((to) => to.startsWith('/apps/showcase_app'))).toEqual([]);
-    expect(asked).toEqual(['/apps/com.example.showcase?palette=1']);
-    // Once the move commits, the landing is built on the package id, search kept.
+    expect(asked).toEqual(['/apps/com.example.showcase/showcase_task?palette=1']);
     release();
     await screen.findByTestId('object-view', undefined, { timeout: 5000 });
     expect(history.location.pathname).toBe('/apps/com.example.showcase/showcase_task');
     expect(history.location.search).toBe('?palette=1');
-    expect(asked.filter((to) => to.startsWith('/apps/showcase_app'))).toEqual([]);
+    expect(asked).toEqual(['/apps/com.example.showcase/showcase_task?palette=1']);
   });
 
-  it('CONTROL: the package-id root lands while the router is held — the hold does not hide a landing', async () => {
+  it('CONTROL: the package-id root lands in one redirect', async () => {
     serve([SHOWCASE]);
     const { asked, release } = visit('/apps/com.example.showcase?palette=1');
-    await askedWhileHeld(asked, 0);
+    await askedWhileHeld(asked, 1);
     expect(asked).toEqual(['/apps/com.example.showcase/showcase_task?palette=1']);
     release();
     await screen.findByTestId('object-view', undefined, { timeout: 5000 });
+  });
+
+  it('CONTROL: the alias root of an app with no landing still moves onto the package id', async () => {
+    serve([{ ...SHOWCASE, navigation: [] }]);
+    const { history, asked, release } = visit('/apps/showcase_app?palette=1');
+    await askedWhileHeld(asked, 1);
+    expect(asked).toEqual(['/apps/com.example.showcase?palette=1']);
+    release();
+    await waitFor(() => expect(history.location.pathname).toBe('/apps/com.example.showcase'));
+    expect(history.location.search).toBe('?palette=1');
   });
 });

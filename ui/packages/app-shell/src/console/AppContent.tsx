@@ -494,16 +494,20 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // it moves to the reader's approvals host below instead of onto Setup's
   // address (`setupAliasApprovals.ts`).
   const setupAliasApprovalsTarget = useSetupAliasApprovalsTarget();
-  // objectstack#40661 — the canonical move is the alias's one redirect: until
-  // it commits, the app root's landing holds (`AppRootLanding`'s `addressMoving`).
+  // objectstack#40661 — at the app root the move and the landing are ONE
+  // redirect, made by `AppRootLanding` (`canonicalRoot`): this effect moving the
+  // root while the landing then redirected from it was two `replace`s, and the
+  // second ran from a location the browser had already left.
   const canonicalMovePending = !!canonicalPathname && setupAliasApprovalsTarget === undefined;
+  const canonicalRoot =
+    canonicalMovePending && location.pathname.split('/').filter(Boolean).length === 2 ? canonicalPathname : null;
   useEffect(() => {
-    if (!canonicalMovePending) return;
+    if (!canonicalMovePending || canonicalRoot) return;
     navigate(`${canonicalPathname}${location.search}${location.hash}`, {
       replace: true,
       state: location.state,
     });
-  }, [canonicalMovePending, canonicalPathname, location.search, location.hash, location.state, navigate]);
+  }, [canonicalMovePending, canonicalRoot, canonicalPathname, location.search, location.hash, location.state, navigate]);
 
   // objectui#12809 — the lazy metadata buckets the CURRENT route reads at
   // render (`appRouteMetadataReads.ts` declares them per route). This used to
@@ -1727,7 +1731,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                       app={activeApp}
                       ctx={{ currentUserId: user?.id ?? null }}
                       setupPath={isWorkspaceAdmin ? resolveSetupAppPath(apps) : null}
-                      addressMoving={canonicalMovePending}
+                      canonicalRoot={canonicalRoot}
                     />
                   }
                 />
@@ -2096,20 +2100,19 @@ function AppRootLanding({
   app,
   ctx,
   setupPath,
-  addressMoving,
+  canonicalRoot,
 }: {
   app: any;
   ctx: NavTemplateContext;
   setupPath: string | null;
   /**
-   * objectstack#40661 — the URL is on the app's name alias and the canonical
-   * move (`AppContent`) is under way. The landing is relative to the URL, so
-   * one chosen now would be built on the alias and need a canonical move of
-   * its own: two `replace` redirects from one root, the second rendered from a
-   * location the browser has already left, which dropped a `?palette=1` asked
-   * in between. The landing holds its skeleton until the move commits.
+   * objectstack#40661 — the app's one address when the URL reached this root
+   * through the app's name alias, else `null`. The root then moves onto it
+   * itself, and the move and the landing are one redirect: straight to the
+   * landing on the app's address. A root that opens no landing moves to the
+   * address's root; one still deciding holds, and moves when it lands.
    */
-  addressMoving: boolean;
+  canonicalRoot: string | null;
 }) {
   const gates = useNavMemberGates();
   const location = useLocation();
@@ -2118,13 +2121,24 @@ function AppRootLanding({
   // redirect to its first entry. Read synchronously, so the first frame does
   // not start a redirect a phone would then undo.
   const phone = usePhoneViewport();
+  // objectstack#40661 — on the name alias, a root that opens no landing moves
+  // onto the app's address as it renders, search, hash and state kept.
+  const onAddress = (page: ReactNode): ReactNode =>
+    canonicalRoot ? (
+      <>
+        {page}
+        <Navigate to={`${canonicalRoot}${location.search}${location.hash}`} replace state={location.state} />
+      </>
+    ) : (
+      page
+    );
   // objectstack#25338 — an app that names objects, none of which this member
   // may read, has nothing for them: its dashboards and pages would answer a
   // grid of "You don't have access" tiles. Say so once, before any landing is
   // chosen. The verdict is the object-read prune's own (`gates.can`), already
   // held for the whole shell, so nothing here waits on a read.
   if (appNamesOnlyUnreadableObjects(app, gates.can)) {
-    return <AppNoAccessEmptyState app={app} setupPath={setupPath} reason="no-readable-object" />;
+    return onAddress(<AppNoAccessEmptyState app={app} setupPath={setupPath} reason="no-readable-object" />);
   }
   const navigation = navEntriesShownToMember(app?.navigation || [], gates);
   const areas = (app?.areas || []) as Array<{ navigation?: NavigationItem[] } | null | undefined>;
@@ -2158,9 +2172,9 @@ function AppRootLanding({
   // reads answer, still says so.
   if (phone) {
     if (appServesNoNavigation(shownApp) && appServesNoNavigation(undecidedApp)) {
-      return <AppNoAccessEmptyState app={app} setupPath={setupPath} />;
+      return onAddress(<AppNoAccessEmptyState app={app} setupPath={setupPath} />);
     }
-    return <PhoneAppHome basePath={location.pathname.replace(/\/+$/, '')} />;
+    return onAddress(<PhoneAppHome basePath={location.pathname.replace(/\/+$/, '')} />);
   }
   if (
     undecidedLanding !== landing ||
@@ -2176,12 +2190,11 @@ function AppRootLanding({
   // keeps a skeleton shaped like the landing until it draws, never a bare
   // `<Navigate>`, which empties the slot for the hand-off.
   // objectstack#39928 — and keeps that kind for the next load's app root.
+  // objectstack#40661 — on the name alias, built on the app's address: one
+  // redirect, never a landing on the alias that would need a move of its own.
   if (landing) {
-    const target = carryQueryOntoLanding(landing, location.search, location.hash);
-    if (addressMoving) {
-      return <RouteMetadataSkeleton kind={skeletonKindForTarget(target)} testId="app-landing-pending" />;
-    }
-    return <RedirectWithRouteSkeleton to={target} replace recordsLanding />;
+    const onRoot = canonicalRoot && !landing.startsWith('/') ? `${canonicalRoot.replace(/\/+$/, '')}/${landing}` : landing;
+    return <RedirectWithRouteSkeleton to={carryQueryOntoLanding(onRoot, location.search, location.hash)} replace recordsLanding />;
   }
   // objectui#12079 — an app that shows this member NO navigation (every entry
   // gated away from them, or none served at all) is an app they have no access
@@ -2192,7 +2205,7 @@ function AppRootLanding({
   // member who can see no entry gets this answer, never a page the sidebar
   // hides.
   if (appServesNoNavigation(shownApp)) {
-    return <AppNoAccessEmptyState app={app} setupPath={setupPath} />;
+    return onAddress(<AppNoAccessEmptyState app={app} setupPath={setupPath} />);
   }
 
   // objectstack-ai/objectstack#29771 — a navigation with no in-app landing:
@@ -2202,7 +2215,7 @@ function AppRootLanding({
   // from its menu, instead of the empty `main` it used to render. The member
   // does have access here, so the screen offers no Setup link. Before
   // objectui#12113 this fell through to the Studio app's overview.
-  return <AppNoAccessEmptyState app={app} setupPath={setupPath} reason="menu-only" />;
+  return onAddress(<AppNoAccessEmptyState app={app} setupPath={setupPath} reason="menu-only" />);
 }
 
 /**
