@@ -35,7 +35,6 @@ import type {
   ApprovalResubmitResult,
   ApprovalStatus,
   ResumeFailureReport,
-  SecurityContext,
 } from '@objectstack/spec/contracts';
 // [#7135] The full `resolveAuthzContext` envelope — what `IApprovalService`
 // declares for every one of these context parameters since commit aa4b90d9a (the
@@ -56,7 +55,7 @@ import {
 import { DecisionAdmissions } from './decision-admission.js';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
 import {
-  canServeApiOperation, referenceTargetOf,
+  canServeApiOperation,
 } from '@objectstack/spec/data';
 import type { EnableLike, EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/spec/data';
 // [#11993] The SANCTIONED renderer for OPERATION-level refusal copy. The
@@ -68,7 +67,6 @@ import { renderOperationMessage, type ValidationMessageTranslator } from '@objec
 import {
   omitInternalFieldsFromWriteResponse,
   resolveReadableParentIds,
-  withoutOperationPrivateKeys,
 } from '@objectstack/core';
 // The ONE equivalence between a slot address and the caller's identity — read
 // by the acting path, the "My Pending" filter, the participant gate, the
@@ -126,10 +124,7 @@ import {
 } from './reader-locale-labels.js';
 import type { SlotLabelSource } from './display-label-backfill.js';
 import { recordsHeldByLockingApproval } from './lifecycle-hooks.js';
-import {
-  resolveReadableSnapshotFields,
-  type FieldVisibilitySource,
-} from './payload-redaction.js';
+import type { FieldVisibilitySource } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
 import {
   detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval,
@@ -164,7 +159,6 @@ import type {
   ApprovalResumeSurface,
   ApprovalServiceOptions,
   ApproverQueueSource,
-  ObjectReadAdmission,
   ObjectReadAdmissionSource,
 } from './approval-service/options.js';
 import {
@@ -577,6 +571,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       systemContext: SYSTEM_CTX,
       fieldVisibility: () => this.fieldVisibility,
       tenancyPosture: () => this.tenancyPosture?.(),
+      objectReadAdmission: () => this.objectReadAdmission,
       i18nServiceSource: opts.i18nServiceSource,
       positionLabelSource: opts.positionLabelSource,
     });
@@ -697,7 +692,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /**
    * [#23637] Attach (or replace) the resolver of the security service whose
    * object-level read admission (`canReadObject`) is asked before a lookup
-   * target is read as the reader ({@link ApprovalService.admittedTargetObjects}).
+   * target is read as the reader (`ApprovalDisplay.admittedTargetObjects`).
    * Resolved on every read, as {@link attachFieldVisibility}'s source is: the
    * security plugin may register after this one.
    */
@@ -793,7 +788,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // recipient never receives a text built around another recipient's title.
     const parts: Array<{ audience: string[]; payload: ApprovalNotificationPayload; keyedText: ApprovalKeyedText }> = [];
     if (about && text) {
-      const names = await this.subjectNamesFor(about, audience, organization);
+      const names = await this.display.subjectNamesFor(about, audience, organization);
       const byName = new Map<string, string[]>();
       for (const recipient of audience) {
         const name = names.get(recipient) ?? about.recordId;
@@ -4572,7 +4567,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * outcome and keep the other.
    *
    * The shape is the sibling notices': addressed to the request's own
-   * `submitter_id`, the record named by {@link ApprovalService.subjectNamesFor}
+   * `submitter_id`, the record named by `ApprovalDisplay.subjectNamesFor`
    * (#23556), a non-empty body (#21847), deep-linked to the request by
    * `notify()`, the decider as the actor. The body is one English sentence,
    * like every approval notification — none of them reads the caller's locale;
@@ -7591,80 +7586,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   // ── Display enrichment ───────────────────────────────────────
 
   /**
-   * Reference-typed fields (key + TARGET OBJECT) of an object's schema.
-   *
-   * The target is read through `referenceTargetOf` — the spec's single arbiter
-   * of "what does this field point at" — and NOT through the materialized
-   * `reference` carrier. For `user` the two differ, and the contract is
-   * explicit about which one answers: `IMPLICIT_REFERENCE_TARGETS`
-   * (`@objectstack/spec/data`) declares the target of a `user` field "a
-   * CONSTANT OF THE TYPE, so `reference` on a `user` field materializes that
-   * constant; it does not supply it. Metadata authored without it
-   * (hand-written JSON, an AI author, a Studio form) is fully specified, not
-   * under-specified." Gating on the carrier therefore dropped the spelling the
-   * contract calls COMPLETE: a `{ type: 'user' }` field with no `reference`
-   * was left out of inbox display enrichment with no refusal and no
-   * diagnostic, so the reviewer read a raw user id where every other reference
-   * field showed a name (Framework#4443 / cloud#983 is the same defect at the
-   * expand gate, fixed there by the same arbiter).
-   *
-   * The type gate stays the three types this enrichment has always carried.
-   * `tree` is a reference type too but is deliberately not added here: it takes
-   * an author-chosen target, so admitting it would widen what the inbox
-   * resolves rather than repair what it silently dropped.
-   *
-   * `referenceTargetOf` reads the carrier through `referenceCarrierOf`, so the
-   * unreadable-carrier behaviour below is unchanged. That carrier is read
-   * through the ONE arbiter instead of a truthiness gate: `String()` on an
-   * object-valued `reference` produced the literal target name
-   * `'[object Object]'`, and the sole consumer below hands the target straight
-   * to `engine.find(<object name>)` — so an unreadable carrier became a query
-   * for an object that can never exist, swallowed by that consumer's own
-   * `catch`. Absence is the contract's answer (`FieldSchema.reference` is an
-   * optional STRING) and is what this yields.
-   *
-   * The throw is caught PER FIELD, which is the deliberate difference between
-   * this reader and the cascade seams in `@objectstack/objectql` that let the
-   * arbiter propagate: those assert something positive about the schema on a
-   * write path, while this is a best-effort display enrichment whose outer
-   * `catch` returns `[]` — letting the throw reach it would drop EVERY
-   * reference field of the object over one unreadable carrier. The entry is
-   * dropped rather than pushed with the target absent because the consumer
-   * uses it as the object name argument and has nothing to do with an entry
-   * that carries none. The warning names THIS reader, because the message the
-   * arbiter throws names itself.
-   */
-  private resolveLookupFields(object: string): Array<{ key: string; reference: string }> {
-    try {
-      const schema: any = (this.engine as any).getSchema?.(object);
-      const fields = schema?.fields ?? {};
-      const out: Array<{ key: string; reference: string }> = [];
-      for (const [key, f] of Object.entries<any>(fields)) {
-        if (f?.type !== 'lookup' && f?.type !== 'master_detail' && f?.type !== 'user') continue;
-        let reference: string | undefined;
-        try {
-          reference = referenceTargetOf(f);
-        } catch (err: any) {
-          this.logger?.warn?.(
-            `[approvals] ApprovalService.resolveLookupFields: reference field "${object}.${key}" `
-            + `left out of inbox display enrichment: ${err?.message ?? err}`,
-          );
-          continue;
-        }
-        if (reference) out.push({ key, reference });
-      }
-      return out;
-    } catch { return []; }
-  }
-
-  /**
    * [#22738] May `payload_display` carry a title read from `target`, the object
    * a snapshot's lookup points at? Asked of the spec's one exposure decision
    * (ADR-0049) for `get`, the read `GET /data/{target}/{id}` performs and the
    * operation the data door's `$expand` and the dataset door's labels ask of
    * the same target. It takes no caller: the read runs under a system context.
    * [#23618] What is SERVED from that read is the reader's: the title is picked
-   * from the target as served to the reader ({@link titlesAsServed}).
+   * from the target as served to the reader (`ApprovalDisplay.titlesAsServed`).
    * [#23637] And only for a target record the reader may read, asked as the
    * reader after this gate ({@link ApprovalService.enrichRows}).
    *
@@ -7687,198 +7615,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * [#23637] The lookup-target objects of `objects` the reader may read at all,
-   * by the security service's object-level read admission, asked once per
-   * object before any of them is read as the reader
-   * ({@link ApprovalService.enrichRows}).
-   *
-   * A refused object is not read as the reader: its keys get no display value,
-   * exactly as its refused caller-scoped read would answer, and it logs no
-   * denial for a read the reader never asked for. ⛔ It is asked with the
-   * reader's own envelope (minus the operation-private keys, as
-   * `resolveReadableParentIds` sends it): no second derivation of authority,
-   * and no muting of the middleware's log.
-   *
-   * It only ever NARROWS what is read: an admitted object is still read as the
-   * reader, and that read still decides sharing, row-level rules and every gate
-   * after the object-level arms. Fails CLOSED: an admission that throws (said
-   * at `warn`, a fault rather than a denial), or answers anything but `true`,
-   * refuses that object. With no security service composed, or one without the
-   * optional `canReadObject`, every object is left to the caller-scoped read,
-   * which still decides, so the absence can never widen the answer.
-   */
-  private async admittedTargetObjects(objects: readonly string[], context: ExecutionContext): Promise<string[]> {
-    let admission: ObjectReadAdmission | null | undefined;
-    try {
-      admission = this.objectReadAdmission?.();
-    } catch {
-      admission = undefined;
-    }
-    const canReadObject = admission?.canReadObject;
-    if (typeof canReadObject !== 'function') return [...objects];
-    const envelope = withoutOperationPrivateKeys((context ?? {}) as Record<string, unknown>);
-    const admitted: string[] = [];
-    for (const object of objects) {
-      try {
-        // `=== true`: an answer that is not a plain yes refuses (fail closed).
-        if ((await canReadObject.call(admission, object, { ...envelope } as SecurityContext)) === true) {
-          admitted.push(object);
-        }
-      } catch (err: any) {
-        this.logger?.warn?.(
-          `[approvals] ApprovalService.enrichRows: the object-level read admission for "${object}" failed, `
-          + `so its titles are not resolved and the stored ids stand (fail-closed): ${err?.message ?? err}`,
-        );
-      }
-    }
-    return admitted;
-  }
-
-  /**
-   * The subject records' titles and their objects' labels, keyed
-   * `"<object> <id>"` and by object name: the LIVE half of how the approvals
-   * list names a request's record ({@link ApprovalService.enrichRows} sets
-   * `record_title` and `object_label` from it, then falls back to the reader's
-   * redacted payload snapshot for a title this read did not find).
-   *
-   * Batched: one read per object. Best-effort — an unregistered object or a
-   * failed read leaves its entries unset.
-   *
-   * [#23594] Narrowed by the READER, with the answer that narrows the payload
-   * snapshot (`served`, `ApprovalDisplay.servedSubjectFields`). The record
-   * is read under the system context — the approver routinely has no read on
-   * the subject object at all (#7497 ruling C: record access stays with object
-   * permissions, sharing and row-level rules) — so the read itself narrows
-   * nothing. The title is therefore picked from the record AS SERVED to this
-   * reader: `redactSnapshot` keeps exactly the fields the snapshot keeps, the
-   * snapshot fallback already picks from the redacted snapshot, and a display
-   * field the reader may not read, or is served masked, gives no title — the
-   * shape the redaction gives that field in the payload. A field the reader
-   * may be served still names the record. This narrows only; nothing here
-   * grants a reader anything.
-   *
-   * [#26181] A notification body names the record by the same rule, asked as
-   * each recipient ({@link ApprovalService.subjectNamesFor}).
-   */
-  private async resolveSubjectDisplays(
-    byObject: ReadonlyMap<string, ReadonlySet<string>>,
-    served: ReadonlyMap<string, string[] | undefined>,
-  ): Promise<{ titles: Map<string, string>; objectLabels: Map<string, string> }> {
-    const titles = new Map<string, string>();
-    const objectLabels = new Map<string, string>();
-    for (const [object, idSet] of byObject) {
-      const label = this.display.objectLabelOf(object);
-      if (label) objectLabels.set(object, label);
-      try {
-        await this.titlesAsServed(object, idSet, served.get(object), titles);
-      } catch { /* object may be unregistered — the caller's fallback applies */ }
-    }
-    return { titles, objectLabels };
-  }
-
-  /**
-   * [#23594 / #23618] Title the `ids` of `object` into `into` (keyed
-   * `"<object> <id>"`), each picked from the record AS SERVED to the reader:
-   * `readable` is the reader's served fields for `object`
-   * (`ApprovalDisplay.servedFields`), and `redactSnapshot` keeps exactly
-   * the fields the payload snapshot keeps, so a display field the reader may
-   * not read, or is served masked, gives no title, while a field the reader may
-   * be served still names the record. `undefined` is the seam's pass-through.
-   *
-   * The ONE spelling of how an approval read titles a record, shared by the
-   * subject's `record_title` ({@link ApprovalService.resolveSubjectDisplays})
-   * and the lookup targets' `payload_display` ({@link ApprovalService.enrichRows}).
-   * The records are read under the system context, so the read narrows nothing
-   * (#7497 ruling C: record access stays with object permissions, sharing and
-   * row-level rules); only what is served from it is narrowed. Which `ids` are
-   * read is the caller's: the subject's are every request's record, the
-   * targets' only those the reader may read ([#23637], {@link enrichRows}).
-   * Throws what the read throws; each caller keeps its own best-effort catch.
-   */
-  private async titlesAsServed(
-    object: string,
-    ids: Iterable<string>,
-    readable: string[] | undefined,
-    into: Map<string, string>,
-  ): Promise<void> {
-    const list = Array.from(ids);
-    const displayField = this.display.resolveDisplayField(object);
-    const recs = await this.engine.find(object, {
-      where: { id: { $in: list } }, limit: list.length, context: SYSTEM_CTX,
-    });
-    for (const rec of (recs ?? []) as any[]) {
-      const title = ApprovalDisplay.titleAsServed(rec, displayField, readable);
-      if (rec?.id && title) into.set(`${object} ${rec.id}`, title);
-    }
-  }
-
-  /**
-   * [#26181 ruling A′] The name each of `recipients` reads for the record
-   * `about` names in a notification body, the `{{record}}` beside the object's
-   * label: its display title (ADR-0079 `nameField`,
-   * `ApprovalDisplay.resolveDisplayField`) as THAT recipient may read it, else the
-   * record id. Each notification is delivered to one named recipient — the
-   * bell row and the e-mail alike — so, unlike the token-bearing action-link
-   * pages (`action-link-pages.ts`), it has a reader to narrow for.
-   *
-   * The inbox's own rule, asked as the recipient rather than the reading
-   * caller ({@link resolveSubjectDisplays}): the record is read under the
-   * system context (#7497 ruling C), and the title is picked from it AS SERVED
-   * to the recipient (`ApprovalDisplay.titleAsServed` over their `ApprovalDisplay.servedFields`
-   * answer), so a title field the recipient may not read, or is served
-   * masked, gives the id. So does a record with no title, one that cannot be
-   * read, and a recipient whose envelope cannot be resolved (at `warn`): every
-   * failure falls back to the id, never to a title.
-   *
-   * Cost: one record read per notice, and one envelope resolution
-   * (`ApprovalDisplay.recipientContext`) plus one field-visibility ask per recipient —
-   * only when a field-visibility source is composed and the record has a title
-   * at all. A notice reaches one recipient at most call sites, and a slate at
-   * the others; the envelope is the one the administrators' slate already
-   * resolves per member ({@link ApproverHolders.organizationAdministrators}).
-   */
-  private async subjectNamesFor(
-    about: { readonly object: string; readonly recordId: string },
-    recipients: readonly string[],
-    organizationId: string | undefined,
-  ): Promise<Map<string, string>> {
-    const names = new Map<string, string>();
-    const displayField = this.display.resolveDisplayField(about.object);
-    let record: any;
-    try {
-      const rows = await this.engine.find(about.object, {
-        where: { id: about.recordId }, limit: 1, context: SYSTEM_CTX,
-      });
-      record = Array.isArray(rows) ? rows[0] : undefined;
-    } catch (err: any) {
-      this.logger?.warn?.('[approvals] the record a notification names could not be read — it is named by its id', {
-        object: about.object, error: err?.message ?? String(err),
-      });
-      return names;
-    }
-    if (!record || !ApprovalDisplay.titleAsServed(record, displayField, undefined)) return names;
-    // No field-visibility source: the seam's pass-through (`servedFields`
-    // answers `undefined` for every caller), so every recipient reads the title
-    // the inbox serves them, and no envelope needs resolving to say so.
-    const authority = this.fieldVisibility;
-    const narrows = !!authority && typeof authority.getReadableFields === 'function';
-    for (const recipient of recipients) {
-      try {
-        const context = narrows ? await this.display.recipientContext(recipient, organizationId) : undefined;
-        if (narrows && !context) continue;
-        const readable = context ? (await this.display.servedFields([about.object], context)).get(about.object) : undefined;
-        const title = ApprovalDisplay.titleAsServed(record, displayField, readable);
-        if (title) names.set(recipient, title);
-      } catch (err: any) {
-        this.logger?.warn?.('[approvals] what a notification recipient may read could not be resolved — the record is named by its id', {
-          object: about.object, recipient, error: err?.message ?? String(err),
-        });
-      }
-    }
-    return names;
-  }
-
-  /**
    * Attach inbox display fields to rows so clients never render a raw
    * identifier: `record_title`, `submitter_name`, `object_label`,
    * `pending_approver_names` (user-id approvers, and the platform
@@ -7891,11 +7627,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * failing the list. [#22738] A referenced object whose declared exposure
    * does not serve `get` is not read ({@link servesPayloadDisplayTarget}).
    * [#23594] `record_title` is narrowed by the reader's `served` fields, the
-   * answer the payload was redacted by ({@link resolveSubjectDisplays}).
+   * answer the payload was redacted by (`ApprovalDisplay.resolveSubjectDisplays`).
    * [#23618] So is every `payload_display` title, by the reader's served fields
    * on the TARGET object: the lookup keys come from the already-redacted
    * snapshot, and the record a readable key points at is titled from the target
-   * as served to `context`'s caller ({@link titlesAsServed}). A target display
+   * as served to `context`'s caller (`ApprovalDisplay.titlesAsServed`). A target display
    * field the reader may not be served gives that key no display value, so the
    * snapshot's stored id stands — the answer a deleted or exposure-refused
    * target gets. The targets' answers are asked through
@@ -7908,7 +7644,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * read, sharing and row-level rules decide, as they do for the data door's
    * `$expand`. One ask per target object per read, of the objects the
    * security service's object-level read admission admits
-   * ({@link ApprovalService.admittedTargetObjects}), so an object the reader may
+   * (`ApprovalDisplay.admittedTargetObjects`), so an object the reader may
    * not read at all is not read as the reader. An unreadable target gets
    * no display value and its stored id stands, as a deleted one does. The
    * SUBJECT is not asked: its title and snapshot are served whatever the
@@ -7929,14 +7665,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (!set) { set = new Set(); byObject.set(r.object_name, set); }
       set.add(r.record_id);
     }
-    const { titles, objectLabels } = await this.resolveSubjectDisplays(byObject, served);
+    const { titles, objectLabels } = await this.display.resolveSubjectDisplays(byObject, served);
 
     // Lookup foreign keys inside payload snapshots → referenced record titles.
     const lookupFieldsByObject = new Map<string, Array<{ key: string; reference: string }>>();
     // Field key → label per object, for the snapshot summary's field names.
     const fieldLabelsByObject = new Map<string, Record<string, string>>();
     for (const object of byObject.keys()) {
-      const lookups = this.resolveLookupFields(object);
+      const lookups = this.display.resolveLookupFields(object);
       if (lookups.length) lookupFieldsByObject.set(object, lookups);
       const labels = this.display.resolveFieldLabels(object);
       if (Object.keys(labels).length) fieldLabelsByObject.set(object, labels);
@@ -7962,7 +7698,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // may not read, a row its sharing or row-level rules hide, and a deleted
     // record all come back absent, so that key gets no display value and the
     // snapshot's stored id stands.
-    const admitted = await this.admittedTargetObjects(exposed, context);
+    const admitted = await this.display.admittedTargetObjects(exposed, context);
     const readableIds = await resolveReadableParentIds(
       this.engine,
       context,
@@ -7972,7 +7708,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.display.servedFields(targets, context, served);
     for (const object of targets) {
       try {
-        await this.titlesAsServed(object, readableIds.get(object)!, served.get(object), refTitles);
+        await this.display.titlesAsServed(object, readableIds.get(object)!, served.get(object), refTitles);
       } catch { /* referenced object unreadable — leave unresolved */ }
     }
 
@@ -8147,79 +7883,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   // ── Read API ─────────────────────────────────────────────────
 
-  /**
-   * [#11040] May the free-text pushdown carry an arm on the SNAPSHOT column,
-   * for THIS caller over THIS query's scope?
-   *
-   * `payload_json` is the one searched column whose contents the serve path
-   * masks per reader (`redactPayloads`, #10749). A predicate over it is
-   * evaluated by the driver against the column AT REST — unmasked, before
-   * anything is served — so for a caller whose view of the snapshot is masked,
-   * row membership answers questions about contents that caller may not read.
-   * The other four arms are columns of `sys_approval_request` itself, which
-   * every caller who can see the row reads whole; they are untouched. The
-   * served-text arms (`servedTextArms`) are decided per object by the same
-   * seam, so a record's title is searched only where it is served.
-   *
-   * ## The invariant this method exists to hold
-   *
-   * "This caller's view is masked" is read from **the same authority and the
-   * same per-caller call as the serve path** — `resolveReadableSnapshotFields`,
-   * asked as the CALLER (never `SYSTEM_CTX`). A second, independently derived
-   * notion of "redacted" — comparing the readable set against the object's
-   * schema, say — would be a fresh source of drift, and drift between the
-   * serve rule and the filter rule IS the defect this closes, reconstituted one
-   * layer down. So the only "not masked" answer accepted here is the one serve
-   * itself acts on: `undefined`, the seam's documented do-not-narrow branch.
-   * When the seam holds a concrete list the mask is IN FORCE, whether or not it
-   * happens to remove a key from any particular row — a row-dependent question
-   * no predicate can answer before rows exist.
-   *
-   * ## The two predicate-time cases
-   *
-   * Redaction is decided per ROW (each row names its own subject object, hence
-   * its own readable set), but a filter is built before any row exists:
-   *
-   *  - **authority absent** — `resolveReadableSnapshotFields` answers
-   *    `undefined` for EVERY object, so serve hands over every snapshot whole.
-   *    Keeping the arm leaks nothing serve does not already hand over, and this
-   *    is the shape every deployment that has not wired the security plugin
-   *    gets: search is byte-for-byte unchanged. Checked first, and that order
-   *    is load-bearing — see the object-scope note below.
-   *  - **authority wired** — the readable set is per object, so the arm is
-   *    admissible only for a scope of exactly one KNOWN object. With
-   *    `filter.object` present that object is known at predicate time and the
-   *    seam is asked about it directly. Absent, the query spans every object
-   *    and there is nothing sound to ask, so the arm is dropped.
-   *
-   * Dropping an arm is strictly NARROWING: it never refuses a query and never
-   * widens what comes back, so the fail-closed direction is cheap here and is
-   * taken rather than reaching for a per-object predicate machine to avoid it.
-   * Refusing the query outright would be the louder behaviour change, and is
-   * deliberately not what this does.
-   */
-  private async freeTextMayMatchSnapshot(
-    objectInScope: string | undefined,
-    context: ExecutionContext,
-  ): Promise<boolean> {
-    // Authority absent ⇒ serve narrows NOTHING, for every object. Must be
-    // tested before the object-scope test below: `resolveReadableSnapshotFields`
-    // also answers `undefined` for a BLANK object name, and reading that as
-    // "not masked" would hand the unfiltered query an arm on exactly the
-    // grounds that make it unanswerable.
-    const authority = this.fieldVisibility;
-    if (!authority || typeof authority.getReadableFields !== 'function') return true;
-    // Authority wired: the scope must be one known object, or nothing is sound.
-    const object = String(objectInScope ?? '').trim();
-    if (!object) return false;
-    // ⛔ Asked as the CALLER — the same question, of the same seam, that
-    // `redactPayloads` asks for this object on the way out.
-    const readable = await resolveReadableSnapshotFields(
-      authority, object, context, this.logger,
-    );
-    return readable === undefined;
-  }
-
   /** Filter type accepted by {@link listRequests} / {@link countRequests}. */
   private async buildRequestWhere(
     filter: {
@@ -8271,7 +7934,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // conditional: it is a predicate over contents the serve path masks per
       // reader. See `freeTextMayMatchSnapshot` for the rule and the invariant
       // that binds it to the serve seam.
-      if (await this.freeTextMayMatchSnapshot(filter?.object, context)) {
+      if (await this.display.freeTextMayMatchSnapshot(filter?.object, context)) {
         arms.push({ payload_json: { $contains: q } });
       }
       // The text the row SHOWS this caller — title, process label, object
@@ -8411,7 +8074,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * The `ids` of `object` whose title AS SERVED to the reader holds `q`:
    * `ApprovalDisplay.titleAsServed` over the reader's served fields (`readable`,
    * `undefined` the seam's pass-through), the function the served
-   * `record_title` is picked by ({@link titlesAsServed}). So a title field the
+   * `record_title` is picked by (`ApprovalDisplay.titlesAsServed`). So a title field the
    * reader may not read, or reads masked, finds nothing, exactly as it names
    * nothing on serve.
    *
