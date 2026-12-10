@@ -109,6 +109,17 @@
  *          So does `seedSampleData` beside one — a managed install always
  *          loads its sample data — and a `seedSampleData` that is not a
  *          boolean.
+ *          [#39798, ruling 7591829901 D1] A managed install reads
+ *          `earlierSampleData: 'ask' | 'keep'` (absent means `keep`): what it
+ *          does about sample rows an EARLIER install of the package left (an
+ *          uninstall keeps every record). `keep` loads beside them. `ask`, on
+ *          a first install that finds such rows in scope, holds the load and
+ *          answers `seeded: { mode: 'skipped', reason: 'earlier-sample-data',
+ *          earlierSampleData: { count, locales } }`; the ledger entry records
+ *          it (`sampleDataNotLoaded`) and the installer then keeps them and
+ *          loads (the reseed door), clears them (the purge door) and loads, or
+ *          stops there. Another value, or the key beside an unmanaged install,
+ *          answers `400 INVALID_REQUEST` before anything is written.
  *          A mode the package's `installModes` does not permit answers
  *          `422 INSTALL_MODE_NOT_PERMITTED`, before any write.
  *          Either mode reads the body's `withheldMaps` — the connector header
@@ -2370,13 +2381,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // the original install, and multi-tenant orgs will replay
                 // via the security middleware on next sys_organization insert.
                 await this.applySideEffects(ctx, converted, { seedNow: false });
-                // …EXCEPT when the database no longer has them: the ledger is
+                // …and when the database no longer has them (the ledger is
                 // anchored to <cwd> while the database can be swapped out from
-                // under it (`os dev --fresh`, a deleted dev.db, a --database
-                // switch). Config-declared apps re-seed on every single-tenant
-                // boot via AppPlugin, but a rehydrated marketplace package
-                // would stay empty forever — app visible, tables created,
-                // zero rows. Heal that case.
+                // under it: `os dev --fresh`, a deleted dev.db, a --database
+                // switch), the app is restored WITHOUT its sample data and
+                // marked so Setup offers the load (#39798, ruling 7591829901 D2).
                 await this.maybeHealSampleData(ctx, entry, converted);
                 ctx.logger?.info?.(`[MarketplaceInstallLocal] rehydrated ${entry.manifestId}@${entry.version}`);
             } catch (err: any) {
