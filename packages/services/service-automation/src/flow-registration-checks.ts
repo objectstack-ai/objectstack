@@ -46,6 +46,7 @@ import type { ExprValidationCode } from '@objectstack/formula';
 // refuses to register is refused at publish, in the same words.
 import { findUndeclaredFlowCycle } from '@objectstack/metadata-core';
 import type { AutomationEngine } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
@@ -211,13 +212,13 @@ function storedGraphMemberPath(graph: FlowGraph, list: 'nodes' | 'edges', index:
  */
 export interface RegistrationCheckHost {
     readonly validateNodeConfigKeys: ExtensionsModule['validateNodeConfigKeys'];
-    readonly validateDecisionModes: AutomationEngine['validateDecisionModes'];
-    readonly validateFlowExpressions: AutomationEngine['validateFlowExpressions'];
-    readonly validateApiTriggerSecret: AutomationEngine['validateApiTriggerSecret'];
+    readonly validateDecisionModes: FlowCatalogModule['validateDecisionModes'];
+    readonly validateFlowExpressions: FlowCatalogModule['validateFlowExpressions'];
+    readonly validateApiTriggerSecret: FlowCatalogModule['validateApiTriggerSecret'];
     readonly refuseUnpackagedDefaultActive: AutomationEngine['refuseUnpackagedDefaultActive'];
-    readonly registrationChecks: AutomationEngine['registrationChecks'];
+    readonly registrationChecks: FlowCatalogModule['registrationChecks'];
     readonly actionDescriptors: ExtensionsModule['actionDescriptors'];
-    readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'];
+    readonly collectUndeclaredConfigKeys: FlowCatalogModule['collectUndeclaredConfigKeys'];
     readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'];
     readonly logger: AutomationEngine['logger'];
     readonly objectSchemaResolver: EngineCollaborators['objectSchemaResolver'];

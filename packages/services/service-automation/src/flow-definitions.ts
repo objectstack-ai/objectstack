@@ -37,6 +37,7 @@ import {
     type FlowContender,
     type FlowFunctionRegistration,
 } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
@@ -74,18 +75,18 @@ export interface FlowDefinitionsHost {
     readonly functionResolver: EngineCollaborators['functionResolver'];
     readonly connectorProviders: ExtensionsModule['connectorProviders'];
     readonly logger: AutomationEngine['logger'];
-    readonly canonicalizeFlow: AutomationEngine['canonicalizeFlow'];
-    readonly registrationCheckRefusals: AutomationEngine['registrationCheckRefusals'];
-    readonly detectCycles: AutomationEngine['detectCycles'];
+    readonly canonicalizeFlow: FlowCatalogModule['canonicalizeFlow'];
+    readonly registrationCheckRefusals: FlowCatalogModule['registrationCheckRefusals'];
+    readonly detectCycles: FlowCatalogModule['detectCycles'];
     readonly flows: AutomationEngine['flows'];
     readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
     readonly packagedSubflowCallers: EnablementModule['packagedSubflowCallers'];
     readonly refuseUnderReachingCallers: EnablementModule['refuseUnderReachingCallers'];
     readonly withdrawFlow: AutomationEngine['withdrawFlow'];
     readonly forgetFlow: EnablementModule['forgetFlow'];
-    readonly flowRefusals: AutomationEngine['flowRefusals'];
+    readonly flowRefusals: FlowCatalogModule['flowRefusals'];
     readonly resolveTriggerBinding: ExtensionsModule['resolveTriggerBinding'];
-    readonly flowShadowing: AutomationEngine['flowShadowing'];
+    readonly flowShadowing: ReturnType<FlowCatalogModule['readFlowShadowing']>;
     readonly describeUnboundReason: EnablementModule['describeUnboundReason'];
     readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
     readonly boundFlowTriggers: ReturnType<ExtensionsModule['readBoundFlowTriggers']>;
@@ -96,9 +97,9 @@ export interface FlowDefinitionsHost {
     readonly subflowBranchDeclinedFlows: EnablementModule['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: EnablementModule['subflowRetryDeclinedFlows'];
     readonly triggers: ReturnType<ExtensionsModule['readTriggers']>;
-    readonly flowVersionHistory: AutomationEngine['flowVersionHistory'];
+    readonly flowVersionHistory: FlowCatalogModule['flowVersionHistory'];
     readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
-    readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
+    readonly flowStatusDisabled: ReturnType<FlowCatalogModule['readFlowStatusDisabled']>;
     readonly flowActivationStore: EnablementModule['flowActivationStore'];
     readonly flowLedgerDisabled: EnablementModule['flowLedgerDisabled'];
     readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'];
@@ -440,7 +441,7 @@ export function getTriggerBindingAudit(this: Pick<FlowDefinitionsHost, 'flows' |
 }
 
 /** The body of {@link AutomationEngine.rollbackFlow}, moved unedited; that method's docblock is its contract. */
-export function rollbackFlow(this: Pick<FlowDefinitionsHost, 'flowVersionHistory' | 'flows' | 'logger'>, name: string, version: number): void {
+export function rollbackFlow(this: Pick<FlowDefinitionsHost, 'flowVersionHistory' | 'logger'> & { readonly flows: FlowCatalogModule['flows'] }, name: string, version: number): void {
     const history = this.flowVersionHistory.get(name);
     if (!history) {
         throw new Error(`Flow '${name}' has no version history`);
@@ -460,7 +461,7 @@ export function unregisterConnectorProvider(this: Pick<FlowDefinitionsHost, 'con
 }
 
 /** The body of {@link AutomationEngine.withdrawFlow}; that method's docblock is its contract. */
-export function withdrawFlow(this: Pick<FlowDefinitionsHost, 'deactivateFlowTrigger' | 'flows' | 'flowStatusDisabled' | 'flowVersionHistory' | 'forgetFlow' | 'flowRefusals' | 'logger'>, name: string): void {
+export function withdrawFlow(this: Pick<FlowDefinitionsHost, 'deactivateFlowTrigger' | 'flowVersionHistory' | 'forgetFlow' | 'flowRefusals' | 'logger'> & { readonly flows: FlowCatalogModule['flows']; readonly flowStatusDisabled: FlowCatalogModule['flowStatusDisabled'] }, name: string): void {
     this.deactivateFlowTrigger(name);
     this.flows.delete(name);
     // [ADR-0126 §7.2] `flowLedgerDisabled` is deliberately NOT cleared. It

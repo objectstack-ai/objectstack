@@ -75,6 +75,7 @@ import {
     type NodeExecutor,
     type StepLogEntry,
 } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { RunModule } from './engine-run.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
@@ -123,18 +124,18 @@ export interface DryRunHost {
     readonly logger: AutomationEngine['logger'];
     readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>;
     readonly userGrantsResolver: () => EngineCollaborators['userGrantsResolver'];
-    readonly judgeFlowRegistration: AutomationEngine['judgeFlowRegistration'];
+    readonly judgeFlowRegistration: FlowCatalogModule['judgeFlowRegistration'];
     readonly resolveRunContext: FlowEvaluation['resolveRunContext'];
     readonly seedRunVariables: FlowEvaluation['seedRunVariables'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
     readonly evaluateValueEnvelope: AutomationEngine['evaluateValueEnvelope'];
-    readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
+    readonly validateNodeInputSchemas: FlowCatalogModule['validateNodeInputSchemas'];
     readonly isInputSchemaViolation: (err: unknown) => boolean;
     readonly getActionDescriptor: AutomationEngine['getActionDescriptor'];
-    readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'];
+    readonly renderRefusalMessage: FlowCatalogModule['renderRefusalMessage'];
     readonly renderFlowTextSlot: AutomationEngine['renderFlowTextSlot'];
     readonly executeWithTimeout: RunModule['executeWithTimeout'];
-    readonly setNodeError: AutomationEngine['setNodeError'];
+    readonly setNodeError: FlowCatalogModule['setNodeError'];
 }
 
 type MutableStep = { -readonly [K in keyof FlowDryRunStep]?: unknown } & {

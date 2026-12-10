@@ -18,6 +18,7 @@
 import type { FlowParsed } from '@objectstack/spec/automation';
 import { describeTurnedOffPackagedItem } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EnablementModule } from './engine-enablement.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
@@ -49,7 +50,7 @@ export interface SubflowGuardsHost {
     readonly subflowTargets: EnablementModule['subflowTargets'];
     readonly readSuspendedRuns: SuspensionModule['readSuspendedRuns'];
     readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
-    readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
+    readonly flowStatusDisabled: ReturnType<FlowCatalogModule['readFlowStatusDisabled']>;
     readonly ledgerDisabledChainReaches: EnablementModule['ledgerDisabledChainReaches'];
     readonly disabledPackagedSubflows: EnablementModule['disabledPackagedSubflows'];
     readonly describeDisabledSubflows: EnablementModule['describeDisabledSubflows'];

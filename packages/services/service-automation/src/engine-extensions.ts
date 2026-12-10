@@ -58,6 +58,7 @@ import type {
 } from '@objectstack/spec/integration';
 import { scheduledWorkDisabledReason } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { SuspensionModule } from './engine-suspension.js';
@@ -215,20 +216,20 @@ export class ExtensionsModule {
         private readonly collaborators: EngineCollaborators,
         private readonly flows: () => ReadonlyMap<string, FlowParsed>,
         private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
-        private readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'],
+        private readonly collectUndeclaredConfigKeys: FlowCatalogModule['collectUndeclaredConfigKeys'],
         private readonly resolveSuspendedNodeType: SuspensionModule['resolveSuspendedNodeType'],
         private readonly claimAdvance: SuspensionModule['claimAdvance'],
         private readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'],
         private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
         private readonly recordLog: RunModule['recordLog'],
-        private readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'],
+        private readonly renderRefusalMessage: FlowCatalogModule['renderRefusalMessage'],
         private readonly executeWithTimeout: RunModule['executeWithTimeout'],
-        private readonly setNodeError: AutomationEngine['setNodeError'],
+        private readonly setNodeError: FlowCatalogModule['setNodeError'],
         private readonly refuseUndeclaredSuspension: SuspensionModule['refuseUndeclaredSuspension'],
         private readonly traverseNext: RunModule['traverseNext'],
         private readonly hookSecretResolver: ConnectorDoorsModule['hookSecretResolver'],
         private readonly flowRefusals: () => ReadonlyMap<string, unknown>,
-        private readonly flowShadowing: () => AutomationEngine['flowShadowing'],
+        private readonly flowShadowing: FlowCatalogModule['readFlowShadowing'],
         private readonly flowSlots: () => AutomationEngine['flowSlots'],
         private readonly sharedSlotTriggerWarned: () => AutomationEngine['sharedSlotTriggerWarned'],
         private readonly policyDisabledReason: EnablementModule['policyDisabledReason'],
