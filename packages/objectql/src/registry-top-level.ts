@@ -1792,11 +1792,18 @@ const bareNameReasonFor = (conflicts: readonly BareNameConflict[]): string =>
 
 /** The cold-boot warning for the names two installed packages already hold (`bare-name-one-holder.ts`). */
 export function bareNameColdBootWarning(conflicts: readonly BareNameConflict[]): string {
+  // No install door judges a function: its clash fails the bind of the owner
+  // group's functions and hooks instead, so the install is not what refuses it.
+  const bindFails = 'binding its owner group\'s functions and hooks fails and they stay unbound';
+  const furtherPackage = conflicts.length > 0 && conflicts.every((c) => c.type === 'function')
+    ? `a further package declaring the name installs, but ${bindFails}`
+    : conflicts.some((c) => c.type === 'function')
+      ? `a further package declaring the name is refused at install (a function is the exception: it installs, but ${bindFails})`
+      : 'a further package declaring the name is refused at install';
   return (
     `Bare-name conflict at boot: ${conflicts.length === 1 ? 'a second holder' : `${conflicts.length} second holders`} ` +
     `among the installed packages — ${conflicts.map(bareNameConflictLine).join('; ')}. ${bareNameReasonFor(conflicts)} ` +
-    `The boot continues and changes nothing about which holder each caller is served; a further package ` +
-    `declaring the name is refused at install. Rename the item in one package (its namespace prefixed, as ` +
+    `The boot continues and changes nothing about which holder each caller is served; ${furtherPackage}. Rename the item in one package (its namespace prefixed, as ` +
     `above), or uninstall one of the two packages. See ADR-0048.`
   );
 }
