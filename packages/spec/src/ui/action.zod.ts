@@ -2161,7 +2161,8 @@ const actionObject = () => strictObject({
    *   optional `:ss` and fraction, then `Z` or `±hh:mm` (what
    *   `Date.prototype.toISOString` answers). A renderer draws it through its
    *   one date/datetime display path, the one a `datetime` field cell uses, in
-   *   the display zone (the workspace's time zone when one is set, else the
+   *   the display zone (the workspace's time zone; with none set, UTC, the
+   *   deployment default the server answers and resolves `today` in, not the
    *   viewer's own) and the display language, so the dialog and the list
    *   beside it show the same date and time. A copy control copies the value
    *   as answered, the ISO string, unchanged. A value that is not such a

@@ -307,8 +307,9 @@ Date and time value with timezone support.
 ```
 
 **In the Console:** a combined date and time picker. A datetime is an instant and renders in
-the workspace's time zone, the `timezone` that `GET /api/v1/auth/me/localization` answers;
-without one it renders in the viewer's own zone. A datetime can be declared a deadline; see
+the workspace's time zone, the `timezone` that `GET /api/v1/auth/me/localization` answers.
+A workspace with no time zone set answers `UTC`, the deployment default, so its datetimes
+render in UTC, not in the viewer's own zone. A datetime can be declared a deadline; see
 [Deadlines: `dueLike` and `settledWhen`](#deadlines-duelike-and-settledwhen).
 
 ### `time`
