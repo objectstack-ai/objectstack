@@ -2152,7 +2152,7 @@ async function runMetadataGeneration(
     // says why in its own words: a reserved word "is illegal as a `const`
     // binding and legal as an `export { default as … }` alias". `class` is
     // inside the charset (all lowercase letters), `const classViews:` parses,
-    // `export { default as class } from './class.view'` parses, and
+    // `export { default as class } from './class.view.js'` parses, and
     // `import { class } from './views'` is a syntax error at the call site.
     // So `os g view class` exited 0 and wrote a barrel entry that can never be
     // named — the failure deferred into the author's own file, where it reads
