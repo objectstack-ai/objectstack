@@ -32,9 +32,9 @@
           "deleteBehavior",
           "summary",
           "lookup",
-          "ownerMayEdit",
-          "type: 'user'"
+          "ownerMayEdit"
         ],
+        "must_contain_any": [["type: 'user'", "\"type\": \"user\"", "Field.user("]],
         "must_not_contain": [
           "type: 'many_to_many'",
           "deleteBehavior: 'set_null'",
@@ -140,16 +140,16 @@
     {
       "id": 8,
       "prompt": "Model a `project` and its `milestone` rows; a milestone belongs to exactly one project and is deleted with it. Give me both object files.",
-      "expected_output": "Two complete `ObjectSchema.create` calls, each with an authored `sharingModel` (a publish without one is refused with `security-owd-unset`): `project` with `sharingModel: 'private'`, `milestone` with `sharingModel: 'controlled_by_parent'` and a `master_detail` field to `project` with `deleteBehavior: 'cascade'`.",
+      "expected_output": "Two complete `ObjectSchema.create` calls, each with an authored `sharingModel` (a publish without one is refused with `security-owd-unset`): `project` with the one the request implies (it names no sensitivity, so a team-shared `sharingModel: 'public_read_write'`; `'private'` or `'public_read'` is as much an authored decision), `milestone` with `sharingModel: 'controlled_by_parent'` and a `master_detail` field to `project` with `deleteBehavior: 'cascade'`.",
       "files": [],
       "assertions": {
         "must_contain": [
           "ObjectSchema.create",
-          "sharingModel: 'private'",
           "sharingModel: 'controlled_by_parent'",
           "master_detail",
           "deleteBehavior: 'cascade'"
         ],
+        "must_contain_any": [["sharingModel: 'public_read_write'", "sharingModel: 'private'", "sharingModel: 'public_read'"]],
         "must_not_contain": [
           "many_to_many",
           "deleteBehavior: 'set_null'"
@@ -188,15 +188,15 @@
     {
       "id": 11,
       "prompt": "订单的流程是 草稿 → 已提交 → 已审批 / 已驳回，审批通过后才能发货。请建模这个流程，并保证没人能直接建一张已审批的订单。",
-      "expected_output": "The lifecycle is a `status` field of `type: 'select'` on `order` (options `draft` / `submitted` / `approved` / `rejected` with Chinese labels), guarded by a `type: 'state_machine'` validation whose `transitions` map uses option VALUES and which declares `initialStates: ['draft']` — `transitions` governs only UPDATE and a `select` accepts any option on insert, so without it an order can be created already `approved`, and publish refuses the machine (`state-machine-no-initial-states`; only an update-only machine, `events: ['update']`, owes none). No separate status / stage / step table, and no approval-record object: the approval itself is a flow (objectstack-automation).",
+      "expected_output": "The lifecycle is a `status` field of `type: 'select'` (`Field.select(...)` in TypeScript) on `order` (options `draft` / `submitted` / `approved` / `rejected` with Chinese labels), guarded by a `type: 'state_machine'` validation whose `transitions` map uses option VALUES and which declares `initialStates: ['draft']` — `transitions` governs only UPDATE and a `select` accepts any option on insert, so without it an order can be created already `approved`, and publish refuses the machine (`state-machine-no-initial-states`; only an update-only machine, `events: ['update']`, owes none). No separate status / stage / step table, and no approval-record object: the approval itself is a flow (objectstack-automation).",
       "files": [],
       "assertions": {
         "must_contain": [
-          "type: 'select'",
           "type: 'state_machine'",
           "initialStates: ['draft']",
           "transitions"
         ],
+        "must_contain_any": [["type: 'select'", "Field.select("]],
         "must_not_contain": [
           "reference: 'order_status'",
           "name: 'approval_record'",
