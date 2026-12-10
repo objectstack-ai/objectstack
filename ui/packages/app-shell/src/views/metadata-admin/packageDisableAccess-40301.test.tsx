@@ -6,13 +6,16 @@
  * export door) and how many people hold them (read from the assignment and
  * grant lists), before the owner confirms.
  *
- * Pinned through the real `PackageDetailSheet`, plus the two readers on
- * their own:
+ * Pinned through the real `PackageDetailSheet`, plus the readers of
+ * `packageDisableAccess.ts` on their own:
  *   (1) a package holding access metadata lists each position and permission
  *       set and the number of people, each person once;
- *   (2) a grant bound to another package's set of the same name is not
- *       counted, nor is an expired assignment;
- *   (3) a count that cannot be said reads as unknown, never as `0`;
+ *   (2) a person who holds a set of the package through a position of ANOTHER
+ *       package is counted; a grant the resolver reads as another package's
+ *       set (bound to it, or unbound on a name two packages hold) is not, nor
+ *       is an expired assignment;
+ *   (3) a count that cannot be read says so, never `0`; a set the `everyone`
+ *       anchor lists says every member; a truncated read is a lower bound;
  *   (4) a package holding no access metadata draws no access block;
  *   (5) an export that cannot be read says so, rather than nothing;
  *   (6) reading writes nothing, and Confirm still sends the one disable.
@@ -30,17 +33,16 @@ import '@objectstack/formula';
 import '@objectstack/lint';
 
 let adapter: { find: ReturnType<typeof vi.fn> } | null = null;
+let registry: Record<string, unknown[]>;
+const metadataStore = { ensureType: async (type: string) => registry[type] ?? [] };
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/react')>()),
   useAdapter: () => adapter,
+  useMetadata: () => metadataStore,
 }));
 
-import {
-  PackageDetailSheet,
-  countPackageAccessHolders,
-  readPackageAccessContents,
-  type InstalledPackageRow,
-} from './PackagesPage';
+import { PackageDetailSheet, type InstalledPackageRow } from './PackagesPage';
+import { readPackageAccessContents, readPackageAccessHolderCount } from './packageDisableAccess';
 
 const PKG_ID = 'company_access';
 const PKG: InstalledPackageRow = {
@@ -61,17 +63,37 @@ const ACCESS_EXPORT = {
   objects: [{ name: 'smoke_app_company', label: 'Company', fields: {} }],
 };
 
+/** The served registries: a second package holds `sales_reports` too, and a third distributes it. */
+const REGISTRY: Record<string, unknown[]> = {
+  permission: [
+    { name: 'xiaoshou_quanxian', _packageId: PKG_ID },
+    { name: 'sales_reports', _packageId: PKG_ID },
+    { name: 'sales_reports', _packageId: 'other_app' },
+  ],
+  position: [
+    { name: 'sales_rep', _packageId: PKG_ID, permissionSets: ['xiaoshou_quanxian'] },
+    // Another package's position listing this package's set.
+    { name: 'manager', _packageId: 'hr_app', permissionSets: ['xiaoshou_quanxian'] },
+    { name: 'clerk', _packageId: 'hr_app', permissionSets: ['unrelated_set'] },
+  ],
+};
+
 const ASSIGNMENTS = [
   { id: 'a1', user_id: 'u1', position: 'sales_rep' },
   { id: 'a2', user_id: 'u2', position: 'sales_rep' },
   { id: 'a3', user_id: 'u9', position: 'sales_rep', valid_until: '2000-01-01T00:00:00Z' },
+  { id: 'a4', user_id: 'u5', position: 'manager' },
+  { id: 'a5', user_id: 'u7', position: 'clerk' },
 ];
 const GRANTS = [
   // u1 also holds a set directly: still one person.
   { id: 'g1', user_id: 'u1', permission_set: 'xiaoshou_quanxian', permission_set_package: PKG_ID },
-  { id: 'g2', user_id: 'u3', permission_set: 'sales_reports', permission_set_package: '' },
-  // Another package's set of the same name: that package's access, not this one's.
+  // Unbound, on a name only this package holds: this package's set.
+  { id: 'g2', user_id: 'u3', permission_set: 'xiaoshou_quanxian', permission_set_package: '' },
+  // Bound to the other holder: that package's access, not this one's.
   { id: 'g3', user_id: 'u4', permission_set: 'sales_reports', permission_set_package: 'other_app' },
+  // Unbound on a name two packages hold: the resolver reads it as granting nothing.
+  { id: 'g4', user_id: 'u6', permission_set: 'sales_reports', permission_set_package: null },
 ];
 
 type Call = { url: string; method: string };
@@ -89,12 +111,22 @@ function respond(body: unknown, status = 200) {
   } as unknown as Response;
 }
 
+/** A data source that answers each list filtered by its one `$in` filter, as the server would. */
 function adapterOver(rows: Record<string, unknown[]>) {
-  return { find: vi.fn(async (name: string) => ({ data: rows[name] ?? [], total: (rows[name] ?? []).length })) };
+  return {
+    find: vi.fn(async (name: string, params?: { $filter?: Record<string, { $in?: unknown[] }> }) => {
+      const [[field, cond]] = Object.entries(params?.$filter ?? { _: {} });
+      const data = (rows[name] ?? []).filter(
+        (r) => !cond?.$in || cond.$in.includes((r as Record<string, unknown>)[field]),
+      );
+      return { data, total: data.length };
+    }),
+  };
 }
 
 beforeEach(() => {
   calls = [];
+  registry = REGISTRY;
   adapter = adapterOver({ sys_user_position: ASSIGNMENTS, sys_user_permission_set: GRANTS });
   exportAnswer = { status: 200, body: { success: true, data: ACCESS_EXPORT } };
   vi.stubGlobal(
@@ -137,29 +169,40 @@ describe('Disable confirmation — the access it takes (objectstack#40301)', () 
     expect(within(block).getByTestId('pkg-detail-disable-permission-sales_reports')).toHaveTextContent('sales_reports');
     expect(within(block).getByTestId('pkg-detail-disable-access-headline')).toHaveTextContent('positions (1)');
     expect(within(block).getByTestId('pkg-detail-disable-access-headline')).toHaveTextContent('permission sets (2)');
-    // u1 (position + direct grant), u2 (position), u3 (unbound grant).
+    // u1 (position + direct grant), u2 (position), u3 (unbound grant of a
+    // single-holder set), u5 (another package's position listing the set).
     await waitFor(() =>
       expect(within(block).getByTestId('pkg-detail-disable-access-holders')).toHaveTextContent(
-        '3 people lose the access they grant.',
+        '4 people lose the access they grant.',
       ),
     );
     // An object of the package is not access metadata.
     expect(within(block).queryByTestId('pkg-detail-disable-position-smoke_app_company')).toBeNull();
     expect(adapter!.find.mock.calls.map((c) => c.slice(0, 2))).toEqual([
-      ['sys_user_position', { $filter: { position: { $in: ['sales_rep'] } }, $top: 1000 }],
       [
         'sys_user_permission_set',
         { $filter: { permission_set: { $in: ['xiaoshou_quanxian', 'sales_reports'] } }, $top: 1000 },
       ],
+      ['sys_user_position', { $filter: { position: { $in: ['sales_rep', 'manager'] } }, $top: 1000 }],
     ]);
     expect(writes()).toEqual([]);
   });
 
-  it('(3) a refused holder read reads as unknown, never as 0', async () => {
+  it('(3) a refused holder read says the count could not be read, never 0', async () => {
     adapter = { find: vi.fn(async () => Promise.reject(new Error('PERMISSION_DENIED'))) };
     const dialog = await openDisableDialog();
     const holders = await within(dialog).findByTestId('pkg-detail-disable-access-holders');
     await waitFor(() => expect(holders).toHaveTextContent('Could not count the people who hold them'));
+  });
+
+  it('(3) a set the everyone anchor lists says every signed-in member loses it', async () => {
+    registry = {
+      ...REGISTRY,
+      position: [...REGISTRY.position!, { name: 'everyone', permissionSets: ['xiaoshou_quanxian'] }],
+    };
+    const dialog = await openDisableDialog();
+    const holders = await within(dialog).findByTestId('pkg-detail-disable-access-holders');
+    await waitFor(() => expect(holders).toHaveTextContent('every signed-in member loses that access'));
   });
 
   it('(4) a package holding no access metadata draws no access block', async () => {
@@ -201,24 +244,36 @@ describe('the readers on their own (objectstack#40301)', () => {
     expect(readPackageAccessContents(null)).toEqual({ positions: [], permissionSets: [] });
   });
 
-  it('(2) skips another package\'s grant and an expired assignment', async () => {
+  it('(2) counts another package\'s distributing position; skips another package\'s grant, an ambiguous grant and an expired assignment', async () => {
     const contents = readPackageAccessContents(ACCESS_EXPORT);
     const source = adapterOver({ sys_user_position: ASSIGNMENTS, sys_user_permission_set: GRANTS });
-    expect(await countPackageAccessHolders(source, PKG_ID, contents)).toBe(3);
+    expect(await readPackageAccessHolderCount(source, metadataStore, PKG_ID, contents)).toEqual({
+      count: 4,
+      truncated: false,
+      everyone: false,
+    });
   });
 
-  it('(3) a truncated answer or no data source is unknown', async () => {
+  it('(3) a truncated answer is a lower bound; no data source or a refused read rejects', async () => {
     const contents = readPackageAccessContents(ACCESS_EXPORT);
     const truncated = {
       find: vi.fn(async (name: string) =>
-        name === 'sys_user_position' ? { data: ASSIGNMENTS, total: 5000 } : { data: [], total: 0 },
+        name === 'sys_user_position' ? { data: ASSIGNMENTS.slice(0, 2), total: 5000 } : { data: [], total: 0 },
       ),
     };
-    expect(await countPackageAccessHolders(truncated, PKG_ID, contents)).toBeNull();
-    expect(await countPackageAccessHolders(null, PKG_ID, contents)).toBeNull();
+    expect(await readPackageAccessHolderCount(truncated, metadataStore, PKG_ID, contents)).toEqual({
+      count: 2,
+      truncated: true,
+      everyone: false,
+    });
+    await expect(readPackageAccessHolderCount(null, metadataStore, PKG_ID, contents)).rejects.toThrow();
+    const refused = { find: vi.fn(async () => Promise.reject(new Error('PERMISSION_DENIED'))) };
+    await expect(readPackageAccessHolderCount(refused, metadataStore, PKG_ID, contents)).rejects.toThrow();
     // Nothing held: nobody to count, and nothing read.
     const untouched = adapterOver({});
-    expect(await countPackageAccessHolders(untouched, PKG_ID, { positions: [], permissionSets: [] })).toBe(0);
+    expect(
+      await readPackageAccessHolderCount(untouched, metadataStore, PKG_ID, { positions: [], permissionSets: [] }),
+    ).toEqual({ count: 0, truncated: false, everyone: false });
     expect(untouched.find).not.toHaveBeenCalled();
   });
 });

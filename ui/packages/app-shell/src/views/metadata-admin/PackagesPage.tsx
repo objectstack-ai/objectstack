@@ -77,15 +77,20 @@ import {
   cn,
 } from '@object-ui/components';
 import { useMetadataLocale, t, tFormat, translateMetadataType, type SupportedLocale } from './i18n.js';
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
-import { isGrantActive } from '../managedEnvironmentUsers.js';
+import {
+  holdsAccess,
+  readPackageAccessContents,
+  readPackageAccessHolderCount,
+  type PackageAccessContents,
+  type PackageHolderCount,
+} from './packageDisableAccess.js';
 import { useMetadataClient } from './useMetadata.js';
 import { newAppStep } from '../studio-design/newAppDoor.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
 import { EditPackageDialog, PACKAGES_API, packagesApiJson } from './packageActions.js';
 import { readPackageRemovalContents, type PackageRemovalState } from './packageRemovalContents.js';
 import { PackageRemovalSummary } from './PackageRemovalSummary.js';
-import { useAdapter } from '@object-ui/react';
+import { useAdapter, useMetadata } from '@object-ui/react';
 import { useObjectLabel } from '@object-ui/i18n';
 import { PageHeader } from '../../layout/PageHeader.js';
 import { errorCodeIs } from '@object-ui/types';
@@ -228,117 +233,14 @@ const DISABLE_RESTRICTED_BY_VALIDATION_RULE = 'PACKAGE_DISABLE_RESTRICTED_BY_VAL
 /* -------------------------------------------------------------------------- */
 
 /**
- * The access metadata a package holds: the positions and permission sets a
- * disable takes out of service, so everyone holding them loses the access
- * they grant until the package is enabled again.
- *
- * Read from the doors that already exist, as the Delete dialog's list is
- * (`packageRemovalContents.ts`), never a route of its own:
- *  - `GET /api/v1/packages/:id/export` — the package's items, one collection
- *    per metadata type (`positions`, `permissions`).
- *  - the data list of `sys_user_position` and `sys_user_permission_set` — who
- *    holds them.
- */
-export interface PackageAccessContents {
-  positions: Array<{ name: string; label: string }>;
-  permissionSets: Array<{ name: string; label: string }>;
-}
-
-/** Reads the export door's answer into the positions and permission sets it holds. */
-export function readPackageAccessContents(manifest: unknown): PackageAccessContents {
-  const out: PackageAccessContents = { positions: [], permissionSets: [] };
-  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return out;
-  for (const [key, value] of Object.entries(manifest as Record<string, unknown>)) {
-    if (!Array.isArray(value)) continue;
-    const type = canonicalMetaUrlType(key);
-    const into = type === 'position' ? out.positions : type === 'permission' ? out.permissionSets : null;
-    if (!into) continue;
-    for (const item of value) {
-      const name = typeof item?.name === 'string' ? item.name : '';
-      if (!name || into.some((e) => e.name === name)) continue;
-      into.push({ name, label: typeof item.label === 'string' && item.label.trim() ? item.label : name });
-    }
-  }
-  return out;
-}
-
-/** How many rows one holder read asks for; a longer answer leaves the count unknown. */
-const HOLDER_ROWS_PER_READ = 1000;
-
-function holderRowsOf(res: unknown): Record<string, unknown>[] {
-  if (Array.isArray(res)) return res as Record<string, unknown>[];
-  const data = (res as { data?: unknown } | null)?.data;
-  return Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
-}
-
-function holderReadTruncated(res: unknown, rows: readonly unknown[]): boolean {
-  const r = (Array.isArray(res) ? null : res) as { hasMore?: unknown; total?: unknown } | null;
-  if (r?.hasMore === true) return true;
-  if (typeof r?.total === 'number' && r.total > rows.length) return true;
-  return rows.length >= HOLDER_ROWS_PER_READ;
-}
-
-/**
- * How many people hold the package's access now: an active assignment of one
- * of its positions, or an active direct grant of one of its permission sets.
- * Each person is counted once. A grant bound to ANOTHER package's set of the
- * same name (`permission_set_package`, ADR-0150 D8) is that package's access
- * and stays; a grant bound to this package or to none goes with it, as the
- * uninstall cleanup reads the same column.
- *
- * `null` when it cannot be said: a read refused, or more rows than one read
- * carries. Never `0` for "unknown".
- */
-export async function countPackageAccessHolders(
-  source: { find: (object: string, params: Record<string, unknown>) => Promise<unknown> } | null | undefined,
-  packageId: string,
-  contents: PackageAccessContents,
-  now: number = Date.now(),
-): Promise<number | null> {
-  const positionNames = contents.positions.map((p) => p.name);
-  const setNames = contents.permissionSets.map((s) => s.name);
-  if (positionNames.length === 0 && setNames.length === 0) return 0;
-  if (!source || typeof source.find !== 'function') return null;
-  try {
-    const [assignmentsRes, grantsRes] = await Promise.all([
-      positionNames.length
-        ? source.find('sys_user_position', { $filter: { position: { $in: positionNames } }, $top: HOLDER_ROWS_PER_READ })
-        : Promise.resolve([]),
-      setNames.length
-        ? source.find('sys_user_permission_set', { $filter: { permission_set: { $in: setNames } }, $top: HOLDER_ROWS_PER_READ })
-        : Promise.resolve([]),
-    ]);
-    const assignments = holderRowsOf(assignmentsRes);
-    const grants = holderRowsOf(grantsRes);
-    if (holderReadTruncated(assignmentsRes, assignments) || holderReadTruncated(grantsRes, grants)) return null;
-    const people = new Set<string>();
-    for (const a of assignments) {
-      if (typeof a.position !== 'string' || !positionNames.includes(a.position)) continue;
-      if (a.user_id === undefined || a.user_id === null || a.user_id === '' || !isGrantActive(a, now)) continue;
-      people.add(String(a.user_id));
-    }
-    for (const g of grants) {
-      if (typeof g.permission_set !== 'string' || !setNames.includes(g.permission_set)) continue;
-      const bound = typeof g.permission_set_package === 'string' ? g.permission_set_package.trim() : '';
-      if (bound !== '' && bound !== packageId) continue;
-      if (g.user_id === undefined || g.user_id === null || g.user_id === '' || !isGrantActive(g, now)) continue;
-      people.add(String(g.user_id));
-    }
-    return people.size;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * The Disable dialog's state for the access list: still reading, the read
  * failed, or the contents with the holder count (`undefined` while it is
- * read, `null` when it cannot be said).
+ * read, `{ error }` when it cannot be read; `packageDisableAccess.ts`).
  */
 export type PackageDisableAccessState =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'ready'; contents: PackageAccessContents; holders: number | null | undefined };
+  | { status: 'ready'; contents: PackageAccessContents; holders: PackageHolderCount | { error: true } | undefined };
 
 /**
  * The Disable dialog's access block: drawn only when the package holds
@@ -385,11 +287,15 @@ export function PackageDisableAccessSummary({
         <span data-testid="pkg-detail-disable-access-holders">
           {holders === undefined
             ? t('engine.packages.detail.disableAccessHoldersCounting', locale)
-            : holders === null
+            : 'error' in holders
               ? t('engine.packages.detail.disableAccessHoldersUnknown', locale)
-              : holders === 1
-                ? tFormat('engine.packages.detail.disableAccessHoldersOne', locale, { count: holders })
-                : tFormat('engine.packages.detail.disableAccessHoldersOther', locale, { count: holders })}
+              : holders.everyone
+                ? t('engine.packages.detail.disableAccessHoldersEveryone', locale)
+                : holders.truncated
+                  ? tFormat('engine.packages.detail.disableAccessHoldersAtLeast', locale, { count: holders.count })
+                  : holders.count === 1
+                    ? tFormat('engine.packages.detail.disableAccessHoldersOne', locale, { count: holders.count })
+                    : tFormat('engine.packages.detail.disableAccessHoldersOther', locale, { count: holders.count })}
         </span>
       </p>
       <ul className="grid max-h-40 gap-1 overflow-y-auto rounded-md border p-2 text-xs">
@@ -834,8 +740,13 @@ export function PackageDetailSheet({
   // is read through a ref, kept current from an effect.
   const adapter = useAdapter();
   const adapterRef = React.useRef(adapter);
+  // The disable confirm's holder count reads the position and permission
+  // registries; the store is read through a ref (AGENTS.md #10).
+  const metadataStore = useMetadata();
+  const metadataStoreRef = React.useRef(metadataStore);
   React.useEffect(() => {
     adapterRef.current = adapter;
+    metadataStoreRef.current = metadataStore;
   });
   const fieldId = React.useId();
 
@@ -886,11 +797,13 @@ export function PackageDetailSheet({
         if (cancelled) return;
         const contents = readPackageAccessContents(manifest);
         setDisableAccess({ status: 'ready', contents, holders: undefined });
-        if (contents.positions.length === 0 && contents.permissionSets.length === 0) return;
-        void countPackageAccessHolders(adapterRef.current, disablePackageId, contents).then((holders) => {
-          if (cancelled) return;
-          setDisableAccess((prev) => (prev?.status === 'ready' ? { ...prev, holders } : prev));
-        });
+        if (!holdsAccess(contents)) return;
+        readPackageAccessHolderCount(adapterRef.current, metadataStoreRef.current, disablePackageId, contents)
+          .catch(() => ({ error: true as const }))
+          .then((holders) => {
+            if (cancelled) return;
+            setDisableAccess((prev) => (prev?.status === 'ready' ? { ...prev, holders } : prev));
+          });
       })
       .catch(() => {
         if (!cancelled) setDisableAccess({ status: 'failed' });

@@ -2226,6 +2226,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.disableAccessHoldersUnknown': 'Could not count the people who hold them; everyone who does loses that access.',
   'engine.packages.detail.disableAccessHoldersOne': '{count} person loses the access they grant.',
   'engine.packages.detail.disableAccessHoldersOther': '{count} people lose the access they grant.',
+  'engine.packages.detail.disableAccessHoldersAtLeast': 'At least {count} people lose the access they grant.',
+  'engine.packages.detail.disableAccessHoldersEveryone': 'A permission set here is granted to everyone: every signed-in member loses that access.',
   'engine.packages.detail.disableAccessLoading': 'Reading the positions and permission sets this package holds…',
   'engine.packages.detail.disableAccessFailed': 'Could not read whether this package holds positions or permission sets. Any it holds stop granting access while it is disabled.',
   'engine.packages.detail.disableRestricted': 'This package cannot be disabled while an active validation rule reads a field it adds. Switch off or change each rule named below first, or keep the package enabled.',

@@ -2015,6 +2015,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.detail.disableAccessHoldersUnknown': '无法统计持有它们的人员；所有持有者都会失去这些访问权限。',
   'engine.packages.detail.disableAccessHoldersOne': '{count} 人将失去这些访问权限。',
   'engine.packages.detail.disableAccessHoldersOther': '{count} 人将失去这些访问权限。',
+  'engine.packages.detail.disableAccessHoldersAtLeast': '至少 {count} 人将失去这些访问权限。',
+  'engine.packages.detail.disableAccessHoldersEveryone': '其中有权限集授予了所有人：每位登录成员都会失去这些访问权限。',
   'engine.packages.detail.disableAccessLoading': '正在读取此软件包包含的职位和权限集…',
   'engine.packages.detail.disableAccessFailed': '无法读取此软件包是否包含职位或权限集。禁用期间，其中包含的职位和权限集都会停止授予访问权限。',
   'engine.packages.detail.disableRestricted': '有生效中的验证规则读取此软件包添加的字段，因此暂时无法禁用。请先停用或修改下方列出的每条规则，或保持此软件包启用。',
