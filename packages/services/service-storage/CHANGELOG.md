@@ -1,300 +1,15 @@
 # @objectstack/service-storage
 
-## 19.0.0-next.7
+## 19.0.0
 
 ### Patch Changes
 
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [951cd61]
-- Updated dependencies [c69722e]
-- Updated dependencies [51a31e0]
-- Updated dependencies [aca32d2]
-- Updated dependencies [b9292dd]
-- Updated dependencies [d78a817]
-- Updated dependencies [2475dac]
-- Updated dependencies [2affdcd]
-- Updated dependencies [7017e4e]
-- Updated dependencies [8f24289]
-- Updated dependencies [1265a30]
-- Updated dependencies [860fa47]
-- Updated dependencies [33a4274]
-- Updated dependencies [04a5aaf]
-- Updated dependencies [fd4fd3d]
-- Updated dependencies [5c80f89]
-- Updated dependencies [b931a45]
-- Updated dependencies [00347b5]
-- Updated dependencies [35d5985]
-- Updated dependencies [8824573]
-- Updated dependencies [2c9ddde]
-- Updated dependencies [b5b76c3]
-- Updated dependencies [92fef93]
-- Updated dependencies [7692477]
-- Updated dependencies [1fa1195]
-- Updated dependencies [24810d7]
-- Updated dependencies [bc3a0ac]
-- Updated dependencies [01e2725]
-- Updated dependencies [98a4b0c]
-  - @objectstack/spec@19.0.0-next.7
-  - @objectstack/platform-objects@19.0.0-next.7
-  - @objectstack/core@19.0.0-next.7
-  - @objectstack/observability@19.0.0-next.7
-  - @objectstack/plugin-hono-server@19.0.0-next.7
-  - @objectstack/service-cluster@19.0.0-next.7
-  - @objectstack/types@19.0.0-next.7
-
-## 19.0.0-next.6
-
-### Patch Changes
-
-- a9fd276: feat(branding): an uploaded logo is shown before sign-in through one anonymous logo door
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Who sees it: every visitor of a single-organization deployment whose Branding logo is an uploaded file (`branding.logo_url` set to `/api/v1/storage/files/ID`): the sign-in page, the loading screen and a link preview's `og:image`.
-  
-  - **Before:** an uploaded file is private, so an anonymous visitor's browser was refused it and the logo showed as a broken image before sign-in.
-  - **Now:** `GET /api/v1/branding/logo` serves the bytes of the file the saved `branding.logo_url` names, and of no other file. `/api/v1/runtime/config` hands anonymous readers that door's absolute address instead of the raw storage path. The stored file stays `acl: 'private'`; the storage download doors still refuse it to an anonymous caller. A replaced logo stops being served on the next request.
-  - The door serves only a committed PNG, JPEG, WebP or SVG of at most 1 MB that no record owns, judged from its bytes as well as its name, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `X-Content-Type-Options: nosniff` and a 60-second public cache. An external `http(s)` logo is answered with a redirect; the server never fetches it. No logo answers `404`.
-  - The logo door serves a stored file only when the person who saved the setting uploaded it. The door judges this on every request, from the stored setting row's writer and organization and the file's uploader and organization: a row naming a file someone else uploaded, a file of another organization, and a stored-file value set by an `OS_*` override or a declared default (no row, so nobody who saved it) answer `404` like an unset logo, with one warning per value, and `/api/v1/runtime/config` hands out no logo address for them. `/api/v1/runtime/config` judges the address from the file's `sys_file` row (committed, record-free, its declared size and file type, its uploader and organization) and reads none of the file's bytes; the door judges the bytes on each fetch. An external `http(s)` logo is redirected to as before.
-  - Saving `branding.logo_url` as a storage file is refused when the door would not serve it, when the file is another organization's, or when the person saving did not upload it, so a write with no acting person is refused it, while an external `http(s)` logo saves from any writer as before.
-  - `@objectstack/service-storage` registers the in-process reader as the `storage.standalone-image` service, with `read` (the row and the bytes) and `inspect` (the same row rule, no byte read; types `StandaloneImageRow`, `StandaloneImageRowRead`); `@objectstack/service-settings` exports the door (`registerBrandingLogoDoor`, `BRANDING_LOGO_DOOR_PATH`), registers the address service `settings.branding-logo-door`, and adds `SettingsService.getWithRow`, a key's resolved value with the stored row that answers it (its writer and organization).
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [eecae94]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [27d92b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [d99b3da]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [28d9947]
-- Updated dependencies [c24c527]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [ac67006]
-- Updated dependencies [5df2570]
-- Updated dependencies [a817739]
-- Updated dependencies [db16a83]
-- Updated dependencies [478d982]
-- Updated dependencies [111b057]
-- Updated dependencies [6bf6e7f]
-- Updated dependencies [91734b2]
-- Updated dependencies [c385d91]
-- Updated dependencies [e5d395d]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [c0847eb]
-- Updated dependencies [cf323ff]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [d5be690]
-- Updated dependencies [6f32107]
-  - @objectstack/spec@19.0.0-next.6
-  - @objectstack/platform-objects@19.0.0-next.6
-  - @objectstack/core@19.0.0-next.6
-  - @objectstack/service-cluster@19.0.0-next.6
-  - @objectstack/types@19.0.0-next.6
-  - @objectstack/observability@19.0.0-next.6
-  - @objectstack/plugin-hono-server@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- f00ab66: fix: the remaining runtime, help and console strings name the Setup path Setup shows
+- 7878cf0: fix(service-storage): translate the built-in `storage_attachment_member` permission set
   
   Clause-②: no
   Metadata-protocol: none
   
-  Who sees it: an author reading a refusal, an administrator reading a boot line, a degraded connector, a field's help text or the two-factor enrollment message, in English and in the ten translated languages. Setup was regrouped, and these strings still sent the reader to a group or page that no longer exists. Each now names the group and entry Setup shows:
-  
-  - **SMS provider** (`@objectstack/spec`, the stack `sms` block refusals and the `retries` description): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery. One stack definition now gives one answer; the `sms` key description already said SMS Channel.
-  - **Connector credentials** (`@objectstack/spec` connector-entry credential refusals, the `@objectstack/service-automation` degraded reason of an instance whose credential is not set): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
-  - **File storage** (`@objectstack/service-storage`, the multi-replica local-storage refusal): Setup → Audit & Data → File Storage, was Setup → Settings → File Storage.
-  - **Auth settings page** (`@objectstack/plugin-auth`, the two boot warnings about the page's live status and declared defaults): Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
-  - **Default currency** (`@objectstack/plugin-auth`, the new-organization currency lines): Setup → Company Settings → Language & Region, was Setup → Localization.
-  - **API key lifetime ceiling** (`@objectstack/core`, the `400` refusal of an `expires_at` past the policy's maximum): names Setup → Login & Security → Sign-in Methods → API keys, was "the Authentication API key policy". The sentence still reads "Maximum key lifetime is N days"; the code and status do not move.
-  - **Field help** (`@objectstack/platform-objects`, `sys_organization`, `sys_business_unit`, `sys_work_calendar`): the timezone help names Setup → Company Settings → Language & Region → Default timezone (was Settings → Localization), the organization name help names Setup → Company Settings → Branding (was Settings → Branding), and the retired multi-factor flag names Setup → Login & Security → Access policy (was Settings → Access policy). The ten translated object bundles carry the same paths in each language's own Setup labels, as do their API-key help texts.
-  - **Two-factor enrollment** (`@object-ui/i18n`, en, zh-Hans, zh-Hant): an administrator turns two-factor on under Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
-  
-  Only text changes; no accepted value, code or status moves.
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [061948f]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [d362eaa]
-- Updated dependencies [8b1560b]
-- Updated dependencies [4eef1f5]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [011532e]
-- Updated dependencies [01edf99]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [14de0ff]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [3adf532]
-- Updated dependencies [bf95e78]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/platform-objects@19.0.0-next.5
-  - @objectstack/spec@19.0.0-next.5
-  - @objectstack/core@19.0.0-next.5
-  - @objectstack/plugin-hono-server@19.0.0-next.5
-  - @objectstack/observability@19.0.0-next.5
-  - @objectstack/service-cluster@19.0.0-next.5
-  - @objectstack/types@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  feat(spec,objectql): the closed-state refusal's own sentences, in every locale (ADR-0162 D8)
-  
-  Clause-②: yes (widening: new keys in the published Operation Message Catalog and the upload-link copy; contract-review-tier review owed)
-  Metadata-protocol: none
-  
-  A write refused because a record is in a closed state (`409 RECORD_LOCKED`, ADR-0162) tells the person what happened, in their own language, with a sentence from the Operation Message Catalog.
-  
-  - **New catalog keys** in `BUILTIN_OPERATION_MESSAGES`, in every locale the catalog carries (en, zh-CN, ja-JP, es-ES), overridable per deployment under `errors.<key>` like every other key: `record_closed` with its `_unlabeled`, `_untitled` and `_opaque` forms, and `record_closed_delete_blocked` with its `_untitled` and `_opaque` forms. English, for example: "Invoice 'Northwind March' is closed, so it and its lines can no longer be changed or deleted", and "Customer 'Contoso Holdings' cannot be deleted: deleting it would also remove a closed Invoice or one of its lines".
-  - **The engine words the refusal from them.** The refusal names a title only from a field that holds display text and that the writer's generic read returns, and that the writer is served under its own field permissions (readable and queryable): not a field the generic read withholds (`internal`, or a credential type), not a reference field, not a field the object's `closedStates` names. Otherwise the sentence names the object's label only, and so it does when a registered security service cannot be resolved. With no security service registered there is no field-level security, and the title is named. A line's write names its master by label alone. A delete refused for what it would also remove names the record asked to be deleted and the label of the object in the way, with the title only when the delete names exactly one record by id. No sentence carries a record id, an API name or a state value.
-  - **On the error**: `userMessage` and the wire's `error` carry the sentence; `message` reads `RECORD_LOCKED: ` followed by the sentence, as the approval lock's refusal does; the developer sentence moves to `developerMessage`, which the REST layer does not relay. A refusal that could not judge the write keeps the developer sentence and sets no `userMessage`.
-  - **Upload-link page**: a closed-state refusal reaches the page with the engine's declared catalog sentence, which the page shows. The page's own `recordLocked` answers only a `RECORD_LOCKED` with no declared sentence. The page also carries a closed-state sentence (`recordClosed`) in each of its 11 languages; choosing it by the lock's reason comes with a later change.
-- 7b68db9: feat(data): one record lock read, for closed states and approvals
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  
-  An app can now ask whether a record is locked, and by which lock, in one read that covers both locks a record can be under: a declared closed state (an object's `closedStates`, or a `master_detail` line of a closed record) and an approval. Before this, a client could only ask the approvals read, which knows nothing of closed states, so a closed invoice looked editable until the save was refused.
-  
-  - `GET /api/v1/data/{object}/{id}/lock` answers one record: `{ locked, lockSource?, lockReason? }`. `lockReason` is `closed_state` or `approval`, `lockSource` is `record` or `master`, and both are present exactly when `locked` is true. A record the caller cannot read, or that does not exist, answers 404.
-  - `POST /api/v1/data/{object}/locks` answers a page of up to 200 records, body `{ "recordIds": [...] }`; a record the caller cannot read answers `locked: null`. A longer list is refused whole with 400.
-  - `client.data.getRecordLock(object, id)` and `client.data.getRecordLocks(object, recordIds)` call them. The shapes are `RecordLockSchema`, `GetRecordLocksRequestSchema` and `GetRecordLocksResponseSchema` in `@objectstack/spec/api`.
-  
-  Every user who can read the record is told, even when field permissions hide the state field. The answer never names the field, the value, the approval request or its participants. The read works without the approvals plugin; then only closed states lock.
-  
-  The upload-link door now asks this read before it issues a file-field link: a closed record is refused with "the record is closed, so no file can be added to it", a record an approval holds with the existing approval sentence.
-  
-  Nothing existing changes: the approvals read (`/api/v1/approvals/records/...`), its SDK methods and service members answer exactly as before.
-- Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [44d0f88]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [77d1564]
-- Updated dependencies [f28c39f]
-- Updated dependencies [7341b89]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [afc64fc]
-- Updated dependencies [3497d8e]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-- Updated dependencies [05e645b]
-  - @objectstack/spec@19.0.0-next.4
-  - @objectstack/core@19.0.0-next.4
-  - @objectstack/platform-objects@19.0.0-next.4
-  - @objectstack/observability@19.0.0-next.4
-  - @objectstack/plugin-hono-server@19.0.0-next.4
-  - @objectstack/service-cluster@19.0.0-next.4
-  - @objectstack/types@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
+  The permission set this service contributes to every member's baseline ("Attachments: read and attach (every member)") now ships its label and description in every locale the platform's other built-in sets ship (zh-CN, ja-JP, es-ES, zh-Hant, ar, fr, pt-BR, ru, de, ko). Setup's permission-set lists in a translated Console no longer show it as the one English row. What the set grants, and when it is contributed, is unchanged.
 - 81f2ff8: feat: an answer whose translations could not be read says so, as `translationWarning`
   
   Clause-②: yes (widening) — `GetMetaItemsResponseSchema`, `GetMetaItemResponseSchema` and `QueryDatasetOutputSchema` gain the optional string `translationWarning`; the MCP `list_objects` and `describe_object` answers gain the same optional member, and `DiagnosedObjectListing` and the dataset tools' `DatasetToolSource` gain the optional `translationWarning` they carry it in; `DatasetToolsDeps` gains an optional `logger`
@@ -308,204 +23,6 @@
   - A dataset query's select-option labels and the upload page's object and field labels are now served as declared, with one `warn` line saying the translations could not be read.
   
   Nothing to migrate.
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fce6f78]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [191235b]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [98099ea]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [d085e6c]
-- Updated dependencies [bd46e3d]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [6c5a317]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f5f77c8]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [1dccbb1]
-- Updated dependencies [62eecbc]
-- Updated dependencies [b993a58]
-- Updated dependencies [a5e71ae]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [2d6102c]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-  - @objectstack/spec@19.0.0-next.3
-  - @objectstack/platform-objects@19.0.0-next.3
-  - @objectstack/core@19.0.0-next.3
-  - @objectstack/types@19.0.0-next.3
-  - @objectstack/observability@19.0.0-next.3
-  - @objectstack/plugin-hono-server@19.0.0-next.3
-  - @objectstack/service-cluster@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [abf1eeb]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @objectstack/spec@19.0.0-next.2
-  - @objectstack/platform-objects@19.0.0-next.2
-  - @objectstack/core@19.0.0-next.2
-  - @objectstack/observability@19.0.0-next.2
-  - @objectstack/plugin-hono-server@19.0.0-next.2
-  - @objectstack/service-cluster@19.0.0-next.2
-  - @objectstack/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [68aa1be]
-- Updated dependencies [d92684a]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [6b7b305]
-- Updated dependencies [91875c7]
-- Updated dependencies [520cf3f]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [7e638ba]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [8071f35]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [b620c4b]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-  - @objectstack/platform-objects@19.0.0-next.1
-  - @objectstack/core@19.0.0-next.1
-  - @objectstack/types@19.0.0-next.1
-  - @objectstack/observability@19.0.0-next.1
-  - @objectstack/plugin-hono-server@19.0.0-next.1
-  - @objectstack/service-cluster@19.0.0-next.1
-
-## 19.0.0-next.0
-
-### Patch Changes
-
-- 7878cf0: fix(service-storage): translate the built-in `storage_attachment_member` permission set
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The permission set this service contributes to every member's baseline ("Attachments: read and attach (every member)") now ships its label and description in every locale the platform's other built-in sets ship (zh-CN, ja-JP, es-ES, zh-Hant, ar, fr, pt-BR, ru, de, ko). Setup's permission-set lists in a translated Console no longer show it as the one English row. What the set grants, and when it is contributed, is unchanged.
 - c9b0a23: feat(service-storage): rename an attachment through a door by the attachment delete rule, and the Attachments tab names the uploader of other people's files
   
   Clause-②: yes (widening)
@@ -536,6 +53,65 @@
   Metadata-protocol: semantic
   
   The renderer now colours a select option only when its author declared a colour. Every platform-shipped option that took its colour from the renderer's value table now declares that colour itself, in the same palette family, so no platform badge turns neutral: `sys_notification.severity` and `inbox_message.severity` (info blue, warning yellow, critical red), and the status and state options of jobs, imports, emails, flow and sync runs, credentials, deliveries, receipts, uploads, files, invitations, signing and trusted keys, tasks, approval requests, metadata rows and audience-binding suggestions, and the `completed` activity type. Stored values and labels are unchanged.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(spec,objectql): the closed-state refusal's own sentences, in every locale (ADR-0162 D8)
+  
+  Clause-②: yes (widening: new keys in the published Operation Message Catalog and the upload-link copy; contract-review-tier review owed)
+  Metadata-protocol: none
+  
+  A write refused because a record is in a closed state (`409 RECORD_LOCKED`, ADR-0162) tells the person what happened, in their own language, with a sentence from the Operation Message Catalog.
+  
+  - **New catalog keys** in `BUILTIN_OPERATION_MESSAGES`, in every locale the catalog carries (en, zh-CN, ja-JP, es-ES), overridable per deployment under `errors.<key>` like every other key: `record_closed` with its `_unlabeled`, `_untitled` and `_opaque` forms, and `record_closed_delete_blocked` with its `_untitled` and `_opaque` forms. English, for example: "Invoice 'Northwind March' is closed, so it and its lines can no longer be changed or deleted", and "Customer 'Contoso Holdings' cannot be deleted: deleting it would also remove a closed Invoice or one of its lines".
+  - **The engine words the refusal from them.** The refusal names a title only from a field that holds display text and that the writer's generic read returns, and that the writer is served under its own field permissions (readable and queryable): not a field the generic read withholds (`internal`, or a credential type), not a reference field, not a field the object's `closedStates` names. Otherwise the sentence names the object's label only, and so it does when a registered security service cannot be resolved. With no security service registered there is no field-level security, and the title is named. A line's write names its master by label alone. A delete refused for what it would also remove names the record asked to be deleted and the label of the object in the way, with the title only when the delete names exactly one record by id. No sentence carries a record id, an API name or a state value.
+  - **On the error**: `userMessage` and the wire's `error` carry the sentence; `message` reads `RECORD_LOCKED: ` followed by the sentence, as the approval lock's refusal does; the developer sentence moves to `developerMessage`, which the REST layer does not relay. A refusal that could not judge the write keeps the developer sentence and sets no `userMessage`.
+  - **Upload-link page**: a closed-state refusal reaches the page with the engine's declared catalog sentence, which the page shows. The page's own `recordLocked` answers only a `RECORD_LOCKED` with no declared sentence. The page also carries a closed-state sentence (`recordClosed`) in each of its 11 languages; choosing it by the lock's reason comes with a later change.
+- 7b68db9: feat(data): one record lock read, for closed states and approvals
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An app can now ask whether a record is locked, and by which lock, in one read that covers both locks a record can be under: a declared closed state (an object's `closedStates`, or a `master_detail` line of a closed record) and an approval. Before this, a client could only ask the approvals read, which knows nothing of closed states, so a closed invoice looked editable until the save was refused.
+  
+  - `GET /api/v1/data/{object}/{id}/lock` answers one record: `{ locked, lockSource?, lockReason? }`. `lockReason` is `closed_state` or `approval`, `lockSource` is `record` or `master`, and both are present exactly when `locked` is true. A record the caller cannot read, or that does not exist, answers 404.
+  - `POST /api/v1/data/{object}/locks` answers a page of up to 200 records, body `{ "recordIds": [...] }`; a record the caller cannot read answers `locked: null`. A longer list is refused whole with 400.
+  - `client.data.getRecordLock(object, id)` and `client.data.getRecordLocks(object, recordIds)` call them. The shapes are `RecordLockSchema`, `GetRecordLocksRequestSchema` and `GetRecordLocksResponseSchema` in `@objectstack/spec/api`.
+  
+  Every user who can read the record is told, even when field permissions hide the state field. The answer never names the field, the value, the approval request or its participants. The read works without the approvals plugin; then only closed states lock.
+  
+  The upload-link door now asks this read before it issues a file-field link: a closed record is refused with "the record is closed, so no file can be added to it", a record an approval holds with the existing approval sentence.
+  
+  Nothing existing changes: the approvals read (`/api/v1/approvals/records/...`), its SDK methods and service members answer exactly as before.
+- f00ab66: fix: the remaining runtime, help and console strings name the Setup path Setup shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author reading a refusal, an administrator reading a boot line, a degraded connector, a field's help text or the two-factor enrollment message, in English and in the ten translated languages. Setup was regrouped, and these strings still sent the reader to a group or page that no longer exists. Each now names the group and entry Setup shows:
+  
+  - **SMS provider** (`@objectstack/spec`, the stack `sms` block refusals and the `retries` description): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery. One stack definition now gives one answer; the `sms` key description already said SMS Channel.
+  - **Connector credentials** (`@objectstack/spec` connector-entry credential refusals, the `@objectstack/service-automation` degraded reason of an instance whose credential is not set): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
+  - **File storage** (`@objectstack/service-storage`, the multi-replica local-storage refusal): Setup → Audit & Data → File Storage, was Setup → Settings → File Storage.
+  - **Auth settings page** (`@objectstack/plugin-auth`, the two boot warnings about the page's live status and declared defaults): Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  - **Default currency** (`@objectstack/plugin-auth`, the new-organization currency lines): Setup → Company Settings → Language & Region, was Setup → Localization.
+  - **API key lifetime ceiling** (`@objectstack/core`, the `400` refusal of an `expires_at` past the policy's maximum): names Setup → Login & Security → Sign-in Methods → API keys, was "the Authentication API key policy". The sentence still reads "Maximum key lifetime is N days"; the code and status do not move.
+  - **Field help** (`@objectstack/platform-objects`, `sys_organization`, `sys_business_unit`, `sys_work_calendar`): the timezone help names Setup → Company Settings → Language & Region → Default timezone (was Settings → Localization), the organization name help names Setup → Company Settings → Branding (was Settings → Branding), and the retired multi-factor flag names Setup → Login & Security → Access policy (was Settings → Access policy). The ten translated object bundles carry the same paths in each language's own Setup labels, as do their API-key help texts.
+  - **Two-factor enrollment** (`@object-ui/i18n`, en, zh-Hans, zh-Hant): an administrator turns two-factor on under Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  
+  Only text changes; no accepted value, code or status moves.
+- a9fd276: feat(branding): an uploaded logo is shown before sign-in through one anonymous logo door
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: every visitor of a single-organization deployment whose Branding logo is an uploaded file (`branding.logo_url` set to `/api/v1/storage/files/ID`): the sign-in page, the loading screen and a link preview's `og:image`.
+  
+  - **Before:** an uploaded file is private, so an anonymous visitor's browser was refused it and the logo showed as a broken image before sign-in.
+  - **Now:** `GET /api/v1/branding/logo` serves the bytes of the file the saved `branding.logo_url` names, and of no other file. `/api/v1/runtime/config` hands anonymous readers that door's absolute address instead of the raw storage path. The stored file stays `acl: 'private'`; the storage download doors still refuse it to an anonymous caller. A replaced logo stops being served on the next request.
+  - The door serves only a committed PNG, JPEG, WebP or SVG of at most 1 MB that no record owns, judged from its bytes as well as its name, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `X-Content-Type-Options: nosniff` and a 60-second public cache. An external `http(s)` logo is answered with a redirect; the server never fetches it. No logo answers `404`.
+  - The logo door serves a stored file only when the person who saved the setting uploaded it. The door judges this on every request, from the stored setting row's writer and organization and the file's uploader and organization: a row naming a file someone else uploaded, a file of another organization, and a stored-file value set by an `OS_*` override or a declared default (no row, so nobody who saved it) answer `404` like an unset logo, with one warning per value, and `/api/v1/runtime/config` hands out no logo address for them. `/api/v1/runtime/config` judges the address from the file's `sys_file` row (committed, record-free, its declared size and file type, its uploader and organization) and reads none of the file's bytes; the door judges the bytes on each fetch. An external `http(s)` logo is redirected to as before.
+  - Saving `branding.logo_url` as a storage file is refused when the door would not serve it, when the file is another organization's, or when the person saving did not upload it, so a write with no acting person is refused it, while an external `http(s)` logo saves from any writer as before.
+  - `@objectstack/service-storage` registers the in-process reader as the `storage.standalone-image` service, with `read` (the row and the bytes) and `inspect` (the same row rule, no byte read; types `StandaloneImageRow`, `StandaloneImageRowRead`); `@objectstack/service-settings` exports the door (`registerBrandingLogoDoor`, `BRANDING_LOGO_DOOR_PATH`), registers the address service `settings.branding-logo-door`, and adds `SettingsService.getWithRow`, a key's resolved value with the stored row that answers it (its writer and organization).
 - d59d875: fix(service-storage): stored bytes are previewed in place only when they begin with their type's signature
   
   Clause-②: no
@@ -561,17 +137,34 @@
   - The S3 adapter's signed download URL always carries the same type and disposition; a call that names no type is signed as `application/octet-stream`, an attachment. A caller's `disposition: 'inline'` no longer overrides the list. A signed `GetObject` URL can set no other response header, so `nosniff` and the CSP are the bucket's to send there.
   
   The fix for a host: nothing to change. A file outside the list still downloads under its own name and type; open it from the saved copy. An `<img>` that shows a stored SVG keeps showing it: an image element ignores the disposition.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
+- Updated dependencies [c2436f0]
+- Updated dependencies [c7478b3]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
 - Updated dependencies [9abc732]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
 - Updated dependencies [a73edb3]
+- Updated dependencies [1cbcf46]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [d053c7d]
@@ -583,7 +176,10 @@
 - Updated dependencies [f4dbcc2]
 - Updated dependencies [9c29d73]
 - Updated dependencies [4026c44]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -597,8 +193,13 @@
 - Updated dependencies [4b1eb0e]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [8856afc]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [09ba0c7]
@@ -607,6 +208,7 @@
 - Updated dependencies [e75a528]
 - Updated dependencies [5dd856f]
 - Updated dependencies [5dd856f]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [8384d18]
 - Updated dependencies [f6902e9]
@@ -627,7 +229,9 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [c99156e]
 - Updated dependencies [c8e9bec]
 - Updated dependencies [7ee7a61]
@@ -642,6 +246,7 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [bb1c55d]
 - Updated dependencies [d7c257e]
@@ -660,9 +265,11 @@
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
 - Updated dependencies [a98c077]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [d71fe59]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
 - Updated dependencies [a5a5312]
@@ -670,9 +277,13 @@
 - Updated dependencies [a23164e]
 - Updated dependencies [8c5a81e]
 - Updated dependencies [6943af1]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
+- Updated dependencies [c06dac7]
 - Updated dependencies [0628e08]
 - Updated dependencies [b7fe94a]
 - Updated dependencies [0b2118f]
@@ -684,6 +295,7 @@
 - Updated dependencies [ad92dfd]
 - Updated dependencies [bb89b2d]
 - Updated dependencies [8da2b7e]
+- Updated dependencies [abf1eeb]
 - Updated dependencies [ec545de]
 - Updated dependencies [7c9b22b]
 - Updated dependencies [9742142]
@@ -695,7 +307,9 @@
 - Updated dependencies [70d07fd]
 - Updated dependencies [73f2cf4]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
 - Updated dependencies [595844b]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -703,6 +317,8 @@
 - Updated dependencies [cb2d6aa]
 - Updated dependencies [d463c46]
 - Updated dependencies [7501d0c]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [45ef94e]
 - Updated dependencies [573a376]
 - Updated dependencies [cbc06ff]
@@ -710,14 +326,26 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [24ff03c]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [8644ce7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -737,11 +365,13 @@
 - Updated dependencies [1cda7ea]
 - Updated dependencies [9c57bd2]
 - Updated dependencies [fbb62e1]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [01967c3]
 - Updated dependencies [5078f2f]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [06c1f54]
@@ -751,14 +381,21 @@
 - Updated dependencies [0439a04]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
+- Updated dependencies [fce6f78]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -766,24 +403,302 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [204356a]
 - Updated dependencies [59571b2]
 - Updated dependencies [c94191d]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
 - Updated dependencies [088852b]
 - Updated dependencies [66452df]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [191235b]
+- Updated dependencies [9a65a48]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [68aa1be]
+- Updated dependencies [d92684a]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [6b7b305]
+- Updated dependencies [91875c7]
+- Updated dependencies [520cf3f]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7e638ba]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [8071f35]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [d085e6c]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [e542b7b]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [3497d8e]
+- Updated dependencies [0c45d66]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [d362eaa]
+- Updated dependencies [27d92b1]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [d99b3da]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [2475dac]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
 - Updated dependencies [b3247dd]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
 - Updated dependencies [c059e60]
+- Updated dependencies [398a798]
+- Updated dependencies [57357ab]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [babd660]
 - Updated dependencies [df8a1b8]
 - Updated dependencies [75925e1]
 - Updated dependencies [7d50dc8]
@@ -793,18 +708,23 @@
 - Updated dependencies [4e55e4e]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
 - Updated dependencies [ecd4b2b]
+- Updated dependencies [05e645b]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @objectstack/types@19.0.0-next.0
-  - @objectstack/platform-objects@19.0.0-next.0
-  - @objectstack/core@19.0.0-next.0
-  - @objectstack/plugin-hono-server@19.0.0-next.0
-  - @objectstack/observability@19.0.0-next.0
-  - @objectstack/service-cluster@19.0.0-next.0
+  - @objectstack/spec@19.0.0
+  - @objectstack/platform-objects@19.0.0
+  - @objectstack/plugin-hono-server@19.0.0
+  - @objectstack/types@19.0.0
+  - @objectstack/core@19.0.0
+  - @objectstack/observability@19.0.0
+  - @objectstack/service-cluster@19.0.0
 
 ## 18.6.0
 

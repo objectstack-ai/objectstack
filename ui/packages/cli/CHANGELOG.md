@@ -1,43 +1,6 @@
 # @object-ui/cli
 
-## 19.0.0-next.7
-
-### Patch Changes
-
-- 73bb48c: Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  A notification template's `locale` field now declares the new `locale-tag` widget, which `@object-ui/fields` registers as `field:locale-tag`. On the record form it is a pick-or-type list: it suggests the languages the deployment ships, read from the organization's Localization settings (`GET /api/settings/localization`), each by its own name beside its tag, with the organization's language first. It still stores any tag the field accepts, up to the field's `maxLength` (16 on a template), and a stored tag outside the list is shown as written. It fills nothing in: a new template still defaults to `en`. The settings page is for administrators, so for anyone else, or when the read fails, the field is the plain text box it was. Any `text` field that stores a language tag may declare the widget; a host that does not register it shows the text box. `objectui check` now knows the `field:locale-tag` type.
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [951cd61]
-- Updated dependencies [c69722e]
-- Updated dependencies [51a31e0]
-- Updated dependencies [aca32d2]
-- Updated dependencies [b9292dd]
-- Updated dependencies [d78a817]
-- Updated dependencies [2475dac]
-- Updated dependencies [2affdcd]
-- Updated dependencies [860fa47]
-- Updated dependencies [33a4274]
-- Updated dependencies [04a5aaf]
-- Updated dependencies [5c80f89]
-- Updated dependencies [00347b5]
-- Updated dependencies [2c9ddde]
-- Updated dependencies [b5b76c3]
-- Updated dependencies [92fef93]
-- Updated dependencies [7692477]
-- Updated dependencies [1fa1195]
-- Updated dependencies [809c0d5]
-- Updated dependencies [bc3a0ac]
-- Updated dependencies [01e2725]
-- Updated dependencies [98a4b0c]
-  - @objectstack/spec@19.0.0-next.7
-  - @object-ui/components@19.0.0-next.7
-  - @object-ui/react@19.0.0-next.7
-  - @object-ui/types@19.0.0-next.7
-
-## 19.0.0-next.6
+## 19.0.0
 
 ### Minor Changes
 
@@ -55,6 +18,55 @@
 
 ### Patch Changes
 
+- 227a16a: fix(ui): danger text is readable in dark theme
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In dark theme, `text-destructive` (a menu's Delete, error messages, danger links) used the deep red that is the fill of red buttons, about 1.6:1 on a dark menu. Text utilities now read their own token: each shipped `@theme` maps `--text-color-destructive` to `--destructive-text`, which only `.dark` defines (a brighter red that clears 4.5:1 on every dark surface). Light theme leaves it unset and falls back to `--destructive`, so it is unchanged; `bg-`, `border-` and `ring-destructive` and red buttons keep `--destructive`. New apps from `objectui init` carry the same split, and the Gantt resource view's over-capacity label reads the text token. A host that overrides `--destructive` for its own dark theme can set `--destructive-text` beside it.
+- 9ed18a5: fix(ui): danger colours render red in both themes, and light danger text clears 4.5:1
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The grid and list views' export-error line, and the Markdown caution alert's border and title, set their colour to a bare `var(--destructive)`. That variable holds an HSL triplet, not a colour, so the browser dropped the declaration and the text rendered in the inherited colour. The export-error line now uses the `text-destructive` utility and the caution alert reads `hsl(var(--destructive-text, var(--destructive)))`. The Markdown theme's heading anchors, quote and meta tokens and blockquote border and background had the same defect with other theme variables and now wrap them in `hsl()` too.
+  - The flow preview's invalid-edge stroke and arrowhead paint with the danger text colour, so they stay readable on the dark theme.
+  - The light theme now sets its own `--destructive-text`, red-700 (`#b91c1c`, `0 73.7% 41.8%`), so `text-destructive` reads at 6.47:1 on white instead of 3.76:1. `--destructive`, the brand red used for button and badge fills, is unchanged. The same value is in the stylesheet that `objectui init` generates.
+  - A theme's `error` colour applied through the theme engine still sets `--destructive`, and now also derives a danger text colour for each mode from it (same hue, lightness moved until it reads at 4.5:1 on that mode's surfaces), written as `--destructive-text-light` and `--destructive-text-dark`. The shipped stylesheets read those into `--destructive-text` in their light and dark blocks, so a custom red drives danger text and stays readable in both modes. A host stylesheet that overrides `--destructive` by hand should set `--destructive-text` beside it in each mode.
+- 9a13387: fix(deps): the fixed releases for seven advisories, and better-auth 1.7.29
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A downstream install now resolves the fixed release of every dependency these packages declare that `pnpm audit` flagged:
+  
+  - `fast-xml-parser` 5.12.1 (GHSA-7cfw-w2rf-f3jc): `@objectstack/driver-odata` declares `^5.12.1`; `@objectstack/plugin-auth` keeps its exact pin, now `5.12.1`, the same release `@better-auth/sso` resolves.
+  - `glob` 14.0.6 (GHSA-qxr8-q827-836c): `@objectstack/metadata` and `@object-ui/cli` declare `^14.0.6`.
+  
+  The same release refreshes four runtime dependencies to their latest patch level:
+  
+  - `better-auth` and the `@better-auth/*` family 1.7.12 → 1.7.29 (`@objectstack/plugin-auth`, `@object-ui/auth`), still exact. The upstream releases in between include stricter session revocation (a revoke or sign-out that a hook vetoes now fails instead of reporting success, and revoking a session expires its cookies), an origin check on anonymous sign-in, headers and cookies set by a `hooks.before` hook now reaching the response, and stricter organization role and invitation handling. Every symbol `@objectstack/plugin-auth` imports is still exported.
+  
+    What changes for an auth client, from the vendor:
+    - The address-change link (`GET /verify-email` with a change-email token) no longer signs anyone in. The new address is marked verified only when the address being left was verified.
+    - A refused authorization-code exchange whose session has ended now leaves the code unspent. The same code keeps answering `400 invalid_request` (`session no longer exists`) until it expires, and it can never mint a token.
+    - Registering a native OAuth client with a plain-http, non-loopback redirect URI is still refused `400 OAUTH_REGISTER_FAILED`. `details.upstreamError` now names `invalid_redirect_uri`.
+    - Only an organization role that may create invitations may list them. `GET /organization/list-invitations` refuses every other role `403 YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS`, and `get-full-organization` answers it no invitations; this includes `member` and `external`. A pending invitation id works as a join link, so it is shown only to roles that could mint one. A person's own received invitations stay on `GET /organization/list-user-invitations`.
+  
+    What `@objectstack/plugin-auth` keeps as it was:
+    - The texted sign-in and reset codes are read under the vendor's new identifiers. A password reset by texted code completes, and the checks that read those codes still apply: the account a reset names, and a code texted before a credential change being ended.
+    - A blank invitation role or an empty entry in a role list (`"member,"`) is still refused `400 ROLE_NOT_FOUND` with the sentence that says the role is empty. The vendor now drops empty entries itself.
+    - A locked account's address-change link is still refused with the lockout answer, and the address does not move.
+    - An address-change link opened without signing in, for an account enrolled in a second factor, still does not move the address: it is refused `401 UNAUTHENTICATED` ("Sign in to confirm the address change"), and no session is issued. Before, the link met the second-factor challenge; it no longer signs anyone in. Signed in, the link works as before; an account with no second factor follows the vendor's link.
+    - The remove-member owner guard reads both roles the way the vendor now does: trimmed, with empty entries dropped.
+  - `nodemailer` `^10.6.2` (`@objectstack/plugin-email`).
+  - `@modelcontextprotocol/sdk` `^1.32.2` (`@objectstack/mcp`, `@objectstack/connector-mcp`).
+  
+  The transitive `ws`, `cross-spawn` and `minimatch` advisories, and `undici` 8.14.0, are fixed in this repository's own install only; nothing published declares them. No API or export of these packages changes.
+- 73bb48c: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A notification template's `locale` field now declares the new `locale-tag` widget, which `@object-ui/fields` registers as `field:locale-tag`. On the record form it is a pick-or-type list: it suggests the languages the deployment ships, read from the organization's Localization settings (`GET /api/settings/localization`), each by its own name beside its tag, with the organization's language first. It still stores any tag the field accepts, up to the field's `maxLength` (16 on a template), and a stored tag outside the list is shown as written. It fills nothing in: a new template still defaults to `en`. The settings page is for administrators, so for anyone else, or when the read fails, the field is the plain text box it was. Any `text` field that stores a language tag may declare the widget; a host that does not register it shows the text box. `objectui check` now knows the `field:locale-tag` type.
 - 538565c: feat(fields, plugin-sharing): a queue member's queue is picked from a list of queues by label, and the Queue Members list names each queue by its label
   
   Clause-②: no
@@ -90,399 +102,31 @@
   - **The console sheet** keeps its base token block (the same baseline, held equal to the library's by a test), its `@source` lines and its navigation rule. The "iOS theme" layer is deleted: no frosted top bar or sidebar (both opaque), no global popper shadow, no press-shrink on buttons, no forced green switch (switches use the primary colour), no slider-thumb override, no class-list-keyed drawer backdrop. A test refuses `!important` and any `[role=` / `[data-radix-` selector in that sheet.
   - **The brand accent** (`--primary`, `--ring`, `--sidebar-primary`, `--sidebar-ring`) is defined once per mode, in the console's base token block; its colour is unchanged (iOS blue).
   - `@object-ui/app-shell`: the press-shrink rule on shadcn buttons (`scale(0.97)`) is removed. `@object-ui/runner` and the `@object-ui/cli` app template declare `--shadow-overlay` in their `@theme`, so the library's menus keep an elevation there.
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [538565c]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [ac67006]
-- Updated dependencies [478d982]
-- Updated dependencies [28ed967]
-- Updated dependencies [d89b4a4]
-- Updated dependencies [14fce1d]
-- Updated dependencies [c385d91]
-- Updated dependencies [e5d395d]
-- Updated dependencies [39f28e8]
-- Updated dependencies [af545ea]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [a660413]
-- Updated dependencies [cf323ff]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [425b0ab]
-- Updated dependencies [d5be690]
-  - @objectstack/spec@19.0.0-next.6
-  - @object-ui/components@19.0.0-next.6
-  - @object-ui/types@19.0.0-next.6
-  - @object-ui/react@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [37a2151]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [05e97de]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [f61773f]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [14de0ff]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/spec@19.0.0-next.5
-  - @object-ui/types@19.0.0-next.5
-  - @object-ui/components@19.0.0-next.5
-  - @object-ui/react@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- 9a13387: fix(deps): the fixed releases for seven advisories, and better-auth 1.7.29
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A downstream install now resolves the fixed release of every dependency these packages declare that `pnpm audit` flagged:
-  
-  - `fast-xml-parser` 5.12.1 (GHSA-7cfw-w2rf-f3jc): `@objectstack/driver-odata` declares `^5.12.1`; `@objectstack/plugin-auth` keeps its exact pin, now `5.12.1`, the same release `@better-auth/sso` resolves.
-  - `glob` 14.0.6 (GHSA-qxr8-q827-836c): `@objectstack/metadata` and `@object-ui/cli` declare `^14.0.6`.
-  
-  The same release refreshes four runtime dependencies to their latest patch level:
-  
-  - `better-auth` and the `@better-auth/*` family 1.7.12 → 1.7.29 (`@objectstack/plugin-auth`, `@object-ui/auth`), still exact. The upstream releases in between include stricter session revocation (a revoke or sign-out that a hook vetoes now fails instead of reporting success, and revoking a session expires its cookies), an origin check on anonymous sign-in, headers and cookies set by a `hooks.before` hook now reaching the response, and stricter organization role and invitation handling. Every symbol `@objectstack/plugin-auth` imports is still exported.
-  
-    What changes for an auth client, from the vendor:
-    - The address-change link (`GET /verify-email` with a change-email token) no longer signs anyone in. The new address is marked verified only when the address being left was verified.
-    - A refused authorization-code exchange whose session has ended now leaves the code unspent. The same code keeps answering `400 invalid_request` (`session no longer exists`) until it expires, and it can never mint a token.
-    - Registering a native OAuth client with a plain-http, non-loopback redirect URI is still refused `400 OAUTH_REGISTER_FAILED`. `details.upstreamError` now names `invalid_redirect_uri`.
-    - Only an organization role that may create invitations may list them. `GET /organization/list-invitations` refuses every other role `403 YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS`, and `get-full-organization` answers it no invitations; this includes `member` and `external`. A pending invitation id works as a join link, so it is shown only to roles that could mint one. A person's own received invitations stay on `GET /organization/list-user-invitations`.
-  
-    What `@objectstack/plugin-auth` keeps as it was:
-    - The texted sign-in and reset codes are read under the vendor's new identifiers. A password reset by texted code completes, and the checks that read those codes still apply: the account a reset names, and a code texted before a credential change being ended.
-    - A blank invitation role or an empty entry in a role list (`"member,"`) is still refused `400 ROLE_NOT_FOUND` with the sentence that says the role is empty. The vendor now drops empty entries itself.
-    - A locked account's address-change link is still refused with the lockout answer, and the address does not move.
-    - An address-change link opened without signing in, for an account enrolled in a second factor, still does not move the address: it is refused `401 UNAUTHENTICATED` ("Sign in to confirm the address change"), and no session is issued. Before, the link met the second-factor challenge; it no longer signs anyone in. Signed in, the link works as before; an account with no second factor follows the vendor's link.
-    - The remove-member owner guard reads both roles the way the vendor now does: trimmed, with empty entries dropped.
-  - `nodemailer` `^10.6.2` (`@objectstack/plugin-email`).
-  - `@modelcontextprotocol/sdk` `^1.32.2` (`@objectstack/mcp`, `@objectstack/connector-mcp`).
-  
-  The transitive `ws`, `cross-spawn` and `minimatch` advisories, and `undici` 8.14.0, are fixed in this repository's own install only; nothing published declares them. No API or export of these packages changes.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
 - Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [0f2778c]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [67d87f3]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [44d0f88]
-- Updated dependencies [d38006b]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [77d1564]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b98173c]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [599a005]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-  - @objectstack/spec@19.0.0-next.4
-  - @object-ui/components@19.0.0-next.4
-  - @object-ui/types@19.0.0-next.4
-  - @object-ui/react@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [079edad]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [ce51400]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [ccdfe62]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [3fbcce2]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [28c2fe8]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [dee7531]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [62eecbc]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-  - @objectstack/spec@19.0.0-next.3
-  - @object-ui/types@19.0.0-next.3
-  - @object-ui/components@19.0.0-next.3
-  - @object-ui/react@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @objectstack/spec@19.0.0-next.2
-  - @object-ui/react@19.0.0-next.2
-  - @object-ui/components@19.0.0-next.2
-  - @object-ui/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
 - Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [3eb778d]
-- Updated dependencies [91875c7]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [1028438]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [b620c4b]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-  - @object-ui/react@19.0.0-next.1
-  - @object-ui/components@19.0.0-next.1
-  - @object-ui/types@19.0.0-next.1
-
-## 19.0.0-next.0
-
-### Patch Changes
-
-- 227a16a: fix(ui): danger text is readable in dark theme
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  In dark theme, `text-destructive` (a menu's Delete, error messages, danger links) used the deep red that is the fill of red buttons, about 1.6:1 on a dark menu. Text utilities now read their own token: each shipped `@theme` maps `--text-color-destructive` to `--destructive-text`, which only `.dark` defines (a brighter red that clears 4.5:1 on every dark surface). Light theme leaves it unset and falls back to `--destructive`, so it is unchanged; `bg-`, `border-` and `ring-destructive` and red buttons keep `--destructive`. New apps from `objectui init` carry the same split, and the Gantt resource view's over-capacity label reads the text token. A host that overrides `--destructive` for its own dark theme can set `--destructive-text` beside it.
-- 9ed18a5: fix(ui): danger colours render red in both themes, and light danger text clears 4.5:1
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  - The grid and list views' export-error line, and the Markdown caution alert's border and title, set their colour to a bare `var(--destructive)`. That variable holds an HSL triplet, not a colour, so the browser dropped the declaration and the text rendered in the inherited colour. The export-error line now uses the `text-destructive` utility and the caution alert reads `hsl(var(--destructive-text, var(--destructive)))`. The Markdown theme's heading anchors, quote and meta tokens and blockquote border and background had the same defect with other theme variables and now wrap them in `hsl()` too.
-  - The flow preview's invalid-edge stroke and arrowhead paint with the danger text colour, so they stay readable on the dark theme.
-  - The light theme now sets its own `--destructive-text`, red-700 (`#b91c1c`, `0 73.7% 41.8%`), so `text-destructive` reads at 6.47:1 on white instead of 3.76:1. `--destructive`, the brand red used for button and badge fills, is unchanged. The same value is in the stylesheet that `objectui init` generates.
-  - A theme's `error` colour applied through the theme engine still sets `--destructive`, and now also derives a danger text colour for each mode from it (same hue, lightness moved until it reads at 4.5:1 on that mode's surfaces), written as `--destructive-text-light` and `--destructive-text-dark`. The shipped stylesheets read those into `--destructive-text` in their light and dark blocks, so a custom red drives danger text and stays readable in both modes. A host stylesheet that overrides `--destructive` by hand should set `--destructive-text` beside it in each mode.
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [1cbcf46]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [b68f9ae]
@@ -490,7 +134,10 @@
 - Updated dependencies [8e46424]
 - Updated dependencies [f4dbcc2]
 - Updated dependencies [9c29d73]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -506,8 +153,13 @@
 - Updated dependencies [99a0e4f]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [1b2cd80]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [09ba0c7]
@@ -517,6 +169,7 @@
 - Updated dependencies [5dd856f]
 - Updated dependencies [5dd856f]
 - Updated dependencies [3819afe]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [f6902e9]
 - Updated dependencies [df81f4c]
@@ -538,7 +191,9 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [e01b8be]
 - Updated dependencies [d96c878]
 - Updated dependencies [c99156e]
@@ -568,6 +223,7 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [c7174c3]
 - Updated dependencies [bb1c55d]
@@ -589,8 +245,10 @@
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
 - Updated dependencies [9ed18a5]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
 - Updated dependencies [9f6f306]
@@ -609,14 +267,18 @@
 - Updated dependencies [dca608a]
 - Updated dependencies [baf2678]
 - Updated dependencies [13d1e95]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [3ae62ac]
 - Updated dependencies [6c7c6db]
 - Updated dependencies [493ad09]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
 - Updated dependencies [4ab2c82]
 - Updated dependencies [04f9861]
+- Updated dependencies [c06dac7]
 - Updated dependencies [e605773]
 - Updated dependencies [0628e08]
 - Updated dependencies [713545f]
@@ -650,8 +312,10 @@
 - Updated dependencies [70d07fd]
 - Updated dependencies [73f2cf4]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
 - Updated dependencies [595844b]
 - Updated dependencies [6cfa758]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -660,6 +324,8 @@
 - Updated dependencies [d463c46]
 - Updated dependencies [ad50d61]
 - Updated dependencies [7501d0c]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [41dd132]
 - Updated dependencies [45ef94e]
 - Updated dependencies [d7411fa]
@@ -670,16 +336,28 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
 - Updated dependencies [1948c5f]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [368deee]
 - Updated dependencies [8644ce7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [08bf7d2]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -697,6 +375,7 @@
 - Updated dependencies [4f9a3f8]
 - Updated dependencies [1cda7ea]
 - Updated dependencies [a68b475]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [57445a6]
 - Updated dependencies [01967c3]
@@ -705,6 +384,7 @@
 - Updated dependencies [1f3e9f6]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [06c1f54]
@@ -714,16 +394,23 @@
 - Updated dependencies [c0dd417]
 - Updated dependencies [0439a04]
 - Updated dependencies [517e415]
+- Updated dependencies [0f2778c]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -731,8 +418,11 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [5f34d65]
 - Updated dependencies [204356a]
@@ -743,30 +433,280 @@
 - Updated dependencies [ebac615]
 - Updated dependencies [2d18ba8]
 - Updated dependencies [c2f8bff]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
 - Updated dependencies [c385d3b]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [9a65a48]
+- Updated dependencies [079edad]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [3eb778d]
+- Updated dependencies [91875c7]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [1028438]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [67d87f3]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [ce51400]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [ccdfe62]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [3fbcce2]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [28c2fe8]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [dee7531]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [e542b7b]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b98173c]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [599a005]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [37a2151]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [05e97de]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [f61773f]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [538565c]
+- Updated dependencies [2475dac]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [14fce1d]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [39f28e8]
+- Updated dependencies [af545ea]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [a660413]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [809c0d5]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
+- Updated dependencies [398a798]
+- Updated dependencies [57357ab]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
 - Updated dependencies [378c955]
 - Updated dependencies [56fa31b]
+- Updated dependencies [babd660]
 - Updated dependencies [7d50dc8]
+- Updated dependencies [425b0ab]
 - Updated dependencies [595e9cb]
 - Updated dependencies [20d025f]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
 - Updated dependencies [9c5fb3e]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+- Updated dependencies [d5be690]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @object-ui/types@19.0.0-next.0
-  - @object-ui/components@19.0.0-next.0
-  - @object-ui/react@19.0.0-next.0
+  - @objectstack/spec@19.0.0
+  - @object-ui/types@19.0.0
+  - @object-ui/components@19.0.0
+  - @object-ui/react@19.0.0
 
 ## 18.6.0
 

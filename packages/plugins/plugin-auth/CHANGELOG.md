@@ -1,438 +1,6 @@
 # Changelog
 
-## 19.0.0-next.7
-
-### Patch Changes
-
-- 4251444: fix(plugin-auth): a development boot accepts a web OAuth client's plain-http loopback redirect again
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Since the `@better-auth/oauth-provider` 1.7.29 upgrade the OAuth provider refused every `http:` redirect for a `web` client, loopback included, so platform SSO into a local `*.localhost` environment could no longer complete. On a development boot (`NODE_ENV=development`, which `os serve --dev` and `objectstack dev` set) the provider now accepts an `http:` redirect whose host is `localhost`, `*.localhost`, `127.0.0.0/8` or `[::1]`. Every other boot, production included, and every other host keep the provider's refusal unchanged.
-- 860fa47: feat(auth): a host can say what a new account gets, served as `features.signUpOffer` on `/auth/config` and drawn on the register page
-  
-  Clause-②: yes
-  Metadata-protocol: added
-  
-  Who sees it: a host that sets the new option, such as the cloud control plane, and the visitors of its register page. Every other deployment serves the same `/auth/config` and draws the same register page as before.
-  
-  - **Spec.** `AuthFeaturesConfigSchema` declares an optional `signUpOffer`: `{ title, lines }` (`SignUpOfferTextSchema`, exported with the `SignUpOfferText` and `SignUpOfferTextParsed` types), a non-blank title and one to three non-blank lines, each at most 40 characters, already resolved by the host in the request language: sized for one line of small text, so the offer never pushes the form down. It is a value, not a flag: it joins `PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS`, so `requiresFeature` does not accept it.
-  - **plugin-auth.** The new host option `AuthManagerOptions.signUpOffer(request: { acceptLanguage })` is called per request with that request's `accept-language` header, and its answer is served as `features.signUpOffer` exactly as given. Unset, or answering `undefined`, serves no key. The answer is checked against the schema first: an answer that fails it, an option that throws, or one that answers a promise serves no key and is reported once at `error` naming `AuthManagerOptions.signUpOffer` and the first issue; the rest of `/auth/config` is never failed by it. Same rules as `AuthManagerOptions.organizationEditions`.
-  - **@object-ui/auth.** `AuthPublicConfig['features']` carries `signUpOffer?: SignUpOfferText`.
-  - **@object-ui/auth.** `RegisterForm` takes an optional `intro` block, drawn right under the header's description and above the fields. Unset, nothing is drawn there.
-  - **Console.** The register page passes the served `features.signUpOffer` as that block, for an ordinary sign-up only: one line of small text under the description, the title first in medium weight and the items after it separated by a middle dot, as the host worded them. An invitation sign-up and the deployment's first owner see no offer. No offer served, the page is unchanged.
-- 5c80f89: feat(plugin-auth): a platform administrator can admit the person a pending invitation names — `POST /api/v1/auth/organization/admit-invitation` and the invitation row action 「直接加入组织」 (Add to Organization Directly)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  On a deployment that sends no mail, a person who registers from an invitation link cannot verify their address, so they cannot accept the invitation and it stays pending. A platform administrator can now let them in from the invitation: `POST /api/v1/auth/organization/admit-invitation` with `{ invitationId }` adds the account that uses the invitation's address to the invitation's organization, with the invitation's role and team, through better-auth's own `addMember`, and marks the invitation `accepted`. The business-unit placement the invitation carries and the host's `onInvitationAccepted` callback run exactly as they do when the invitee accepts, through the same accept hook. The address stays unverified and no session is changed: the person reaches the organization the next time they sign in.
-  
-  The door sits behind the same platform-administrator gate as `organization/add-member`, and both writes are recorded as the administrator's. It refuses, writing nothing: on a cloud-managed environment (409 `RESOURCE_CONFLICT`, as `accept-invitation` there); an invitation that is not pending or has expired (409 `RESOURCE_CONFLICT`), or names more than one team (409 `RESOURCE_CONFLICT`); an unknown invitation (404 `RECORD_NOT_FOUND`); an address no account uses yet (404 `RESOURCE_NOT_FOUND` — create the user instead). better-auth's own refusals from `addMember` are answered with their code and status; for a person who is already a member (`USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION`) the message says to cancel the invitation instead.
-  
-  The invitations list and the invitation record page now carry the row action `admit_invitation` on `sys_invitation` (label "Add to Organization Directly", zh-CN 「直接加入组织」), which calls the door with the row's id. It is offered to a platform administrator only, on a pending invitation that has not expired, while the organization feature is on and the environment is not cloud-managed — the rows "Copy Invitation Link" is offered on, gated like "Add Member" rather than by membership grade, because the door answers 403 to anyone who is not a platform administrator. It asks for confirmation first (the confirmation names the address and asks the administrator to make sure the account is the person they invited), and on success says which address was added. Label, confirmation and success message are translated in every bundled locale; the door's refusal messages stay English, as every plugin-auth door's.
-  
-  `@objectstack/spec` books the new action in `PUBLIC_AUTH_FEATURES` under `organization` and `cloudManaged`, beside "Copy Invitation Link"; no schema, type or export changes.
-- 58c5982: fix(plugin-auth)!: a user import on a deployment that does not deliver mail hands out one-time passwords
-  
-  Clause-②: yes (narrowing) — narrowing: on a deployment whose email service does not deliver, `POST /admin/import-users` with `passwordPolicy: 'invite'` refuses its email rows `EMAIL_SERVICE_REQUIRED` (the whole request `400` when SMS delivery is not set up either) where it answered `200` and created accounts nobody could sign in to; widening: `@objectstack/plugin-auth` (published) `AuthManager` gains the public method `isEmailDeliveryLive()`, and `@object-ui/i18n` (published) packs gain the four keys below.
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed or renamed, and nothing stored is rewritten: what moved is the runtime answer of one REST door on a deployment that does not deliver mail. A caller that relied on `invite` there switches to `auto` or `temporary`, or configures a mail transport that delivers (a custom service implements `isConfigured()`); that fix is in the refusal's message. -->
-  
-  **BREAKING**: FROM — on a deployment whose wired email service does not report live delivery (the default boot's logging transport; any service whose `isConfigured()` answers false or throws; and any custom service that has no `isConfigured` member, which the `IEmailService` contract allows, even if it does deliver), `POST /api/v1/auth/admin/import-users` with `passwordPolicy: 'invite'` answered `200` and reported email rows as invited (where the transport only logs, nothing was sent and no one could sign in). TO — with no SMS delivery set up either, the same request is refused up front with `400 EMAIL_SERVICE_REQUIRED`, before any row is written; with SMS delivery set up, each email row fails per row with `EMAIL_SERVICE_REQUIRED` and phone-only rows still go by SMS. Fix: use `passwordPolicy: 'auto'` (email rows get a one-time password shown once) or `'temporary'`, or configure a mail transport that delivers; a custom email service implements `isConfigured()`. It ships `patch` because no metadata an author writes changes (`Metadata-protocol: none`). A deployment whose email service reports `isConfigured() === true` is unchanged; a custom service that delivers but has no `isConfigured` member loses `invite` and gets one-time passwords under `auto` until it implements `isConfigured()` (returning `true` when it can send).
-  
-  - `POST /admin/import-users` now judges whether a row can be reached by email by live delivery, the same answer sign-up, the served `emailDelivery` feature and the invitation outcome already use: the wired email service's own `isConfigured()`. Before, it asked only whether an email service object was wired, which is true on every default boot whose transport logs instead of sending. So under the `auto` policy a row with an email address was reported as invited by email and given no password, and nobody could sign in. It now gets a one-time password, shown once on the result screen. Under `invite`, the import is refused with `400 EMAIL_SERVICE_REQUIRED` where mail is not delivered (phone-only rows still go by SMS where SMS delivery is set up).
-  - `AuthManager.isEmailDeliveryLive()` is now public, so the import door is wired to it.
-  - The import wizard's result step lists, per created user, how that person signs in: email invitation, SMS invitation or one-time password, read from each row's `delivery`. New `@object-ui/i18n` keys, in every pack: `console.identityImport.deliveryTitle`, `console.identityImport.delivery.email`, `console.identityImport.delivery.sms`, `console.identityImport.delivery.temporary`.
-- 92fef93: feat(auth): `/auth/config` serves the password length rule, and the console password forms state and check it
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  
-  Who sees it: anyone creating, setting, resetting or changing a password in the console on a deployment that changes `auth.password_min_length` or `auth.password_max_length`.
-  
-  - **Served.** `GET /auth/config` now carries `emailPassword.minPasswordLength` and `emailPassword.maxPasswordLength`: the length range the sign-up, reset, set-password and change-password doors enforce (the two settings, otherwise the library defaults of 8 and 128). Both keys are new and optional on `EmailPasswordConfigPublicSchema`; a host that predates them serves neither.
-  - **Stated before submit.** With a served minimum, the reset, set-password, first-run setup and profile password forms show 「Use at least N characters.」 under the new-password field, and the sign-up form's placeholder names N. A deployment that raises the minimum to 12 shows 12, not 8.
-  - **Checked before submit.** A password shorter than the served minimum, or longer than the served maximum, is refused on the form with a sentence that names the bound, before any request. The server's own length refusal names no number: the form has already refused anything outside the rule it read, so the server refuses only when its rule changed after the page read it, and the page's number would be the old one.
-  - **No rule served.** A server that serves neither key keeps today's forms: the minimum of 8, no line under the field, no client-side maximum, and the server's refusal names no number.
-  - **For hosts of `RegisterForm`.** `passwordPlaceholder` and `passwordTooShortError` may carry a `{min}` hole (and `passwordTooLongError`, a new label, a `{max}` hole), filled with the served bound the way `socialButton` fills `{provider}`. The shipped packs' two sign-up labels now carry `{min}`. New `@object-ui/auth` exports: `readPasswordLengthRule`, `usePasswordLengthRule`, `passwordLengthProblem`, `servedPasswordLengthProblem`, `fillPasswordLengthRule`, `DEFAULT_MIN_PASSWORD_LENGTH`, `PasswordLengthRule`. `passwordDoorRefusalMessages` takes the rule as an optional second argument, for the check before submit; a server refusal is read without it.
-- 24810d7: fix(plugin-auth): an invitation shows whether its email was sent, and the invite toast no longer claims it was
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  With a mail transport configured, an invitation whose email then failed to send still toasted "Invitation sent to …" and showed nothing wrong, so the invitee never heard and nobody knew.
-  
-  - `sys_invitation` gains two read-only fields, `delivery_status` (Sending, Sent, Failed, or Not sent when mail is not configured) and `delivery_error` (the mail server's reason). plugin-auth keeps them in step with the invitation mail's `sys_email` row on every write of that row, inline or by the queue worker, so a send that fails later shows too; only the newest mail of an invitation speaks for it, so a resend that succeeds clears an earlier failure.
-  - The Pending list shows the delivery state (a column on a wide screen, the card subtitle on a phone, through `highlightFields`), and Resend Invitation is offered on the invitation's record page beside Copy Invite Link.
-  - The `sent` copy of the four `invite_user` actions and of `resend_invitation` no longer says the email was sent: "Invitation created for … The email is being sent; its delivery status shows on the invitation." (resend: "Invitation renewed for …"), translated in every bundled locale. The `outcome` member invite-member answers is unchanged.
-- bc3a0ac: fix(email): mail errors, log hints and help name the live mail settings page, Setup → Notifications → Email Channel
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The mail settings page left the retired settings hub for the Notifications group, but the text that sends an administrator there still said "Settings → Mail". Each place now names `Setup → Notifications → Email Channel`, with the field the fix needs as the page labels it:
-  
-  - `@objectstack/plugin-email`: the boot and settings-reload log lines for a missing SMTP host (`→ Host`) or API key (`→ API key`), the unsupported-provider fix (`→ Provider`), the sender-address fix (`→ From email`), the outbox drain and boot-sweep failure lines and the queue-delivery warning (`→ "Durable queue delivery"`), and the `SmtpTransport` and `makeTransport` host refusals. The log line for a failed settings-namespace listing names `Setup → Company Settings → Branding`.
-  - `@objectstack/plugin-auth`: the refusal of a verification-email resend on a deployment with no mail delivery.
-  - `@objectstack/service-settings`: the "Send test email" refusal of a stored provider this server cannot deliver through.
-  - `@objectstack/core`: the caller-mail bound's refusal of a caller-chosen `from` on a deployment with no configured sender (`→ From email`). Message text only: the bound's check is unchanged.
-  - `@objectstack/spec`: the doc comments of `IEmailService` (the configured sender) and `EmailServiceConfigSchema.queueDelivery`. Nothing an author writes, and no generated artifact, changes.
-  
-  The environment-variables page names the same mail path, and its Branding and AI Model Service references now carry their groups. Only the wording changes: no message's code, status or trigger moves.
-- 72e54d5: fix(plugin-auth)!: a host's refusal of a session is honoured under every setting, and the revocation the operator's reset, an administrator's forced reset and the development seed retirement run ends every session that acts for the account
-  
-  Clause-②: no (narrowing: a host refusal now refuses; more sessions end on reset)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) plugin-auth's composition of a host's databaseHooks session.create.before honours a host result of false under both settings of autoActiveOrganization, and the revocation an operator's or an administrator's password reset runs reaches every live session that acts for the account. No spec key, authorable spelling, package export, type or stored shape is added, removed or renamed, and no stored row or column is converted, so objectstack migrate meta has nothing to rewrite. What narrows is runtime behaviour: a session a host hook refuses is not created, and a reset ends every session that acts for the account. The other categories are closed on facts: the package publishes (not unpublished); no ADR-0087 id covers these hooks (not already-registered or registered); and the change is runtime behaviour behind unchanged exports and types (not runtime-interface-only, type-surface-only, runtime-export-retired or runtime-member-retyped). -->
-  
-  **BREAKING** for a host whose `databaseHooks.session.create.before` returns `false`: that session is refused under every setting of `autoActiveOrganization`. It ships as `patch`: this is not a metadata-protocol change (`Metadata-protocol: none`).
-  
-  - **A host refusal is honoured.** A host hook that answers `false` for a session creation refuses that session under either setting of `autoActiveOrganization`.
-  - **A reset ends every session that acts for the account.** The operator's reset (`os user set-password`), an administrator's forced reset with revocation, and the retirement of development seed credentials end the account's own sessions and every session it opened acting as another account, and they reach every live session however many session rows the account holds and whatever rows other writers remove while it is read. The counts they report include those sessions.
-  - **Unchanged:** a host hook that returns data, candidates or nothing; the sessions of any other account; API keys, linked sign-in accounts, authorized apps, registered applications and SCIM credentials, which a reset ends as before.
-- 9d58002: Clause-②: no
-  Metadata-protocol: none
-  
-  An invitation whose email is refused before the mail log records it (the `auth.invitation` template missing, or a required template variable missing) now reads Failed on the invitation, with the refusal's reason in `delivery_error`. Before, `delivery_status` stayed empty forever while the invite toast pointed at it. A send that did write its `sys_email` row keeps being projected from that row, and a newer mail's state is never written over. `delivery_status` and `delivery_error` are now declared on the managed extension-field register, so the better-auth collision check covers them; neither becomes generically editable.
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [cf4d9b2]
-- Updated dependencies [951cd61]
-- Updated dependencies [c69722e]
-- Updated dependencies [51a31e0]
-- Updated dependencies [aca32d2]
-- Updated dependencies [b9292dd]
-- Updated dependencies [d78a817]
-- Updated dependencies [73bb48c]
-- Updated dependencies [2475dac]
-- Updated dependencies [2affdcd]
-- Updated dependencies [7017e4e]
-- Updated dependencies [8f24289]
-- Updated dependencies [1265a30]
-- Updated dependencies [860fa47]
-- Updated dependencies [33a4274]
-- Updated dependencies [04a5aaf]
-- Updated dependencies [fd4fd3d]
-- Updated dependencies [5c80f89]
-- Updated dependencies [b931a45]
-- Updated dependencies [00347b5]
-- Updated dependencies [35d5985]
-- Updated dependencies [8824573]
-- Updated dependencies [2c9ddde]
-- Updated dependencies [b5b76c3]
-- Updated dependencies [92fef93]
-- Updated dependencies [7692477]
-- Updated dependencies [1fa1195]
-- Updated dependencies [24810d7]
-- Updated dependencies [bc3a0ac]
-- Updated dependencies [01e2725]
-- Updated dependencies [98a4b0c]
-  - @objectstack/spec@19.0.0-next.7
-  - @objectstack/service-messaging@19.0.0-next.7
-  - @objectstack/rest@19.0.0-next.7
-  - @objectstack/platform-objects@19.0.0-next.7
-  - @objectstack/core@19.0.0-next.7
-  - @objectstack/plugin-hono-server@19.0.0-next.7
-  - @objectstack/types@19.0.0-next.7
-
-## 19.0.0-next.6
-
-### Minor Changes
-
-- ec852d7: feat(plugin-auth): the email-verification mail carries a 6-digit code beside the link
-  
-  Clause-②: yes
-  Metadata-protocol: semantic
-  
-  Who sees it: anyone who signs up, or asks for a new verification mail, on a deployment that requires email verification. The link keeps working as before; the code lets a person verify on a device other than the one that holds the mail.
-  
-  - **The mail.** `auth.verify_email` now shows a 6-digit code below the button, with the same expiry as the link (one hour by default), in all four built-in locales. The template takes a new required variable, `verificationCode`, and an optional `expiresInMinutes`. A deployment that overrides `auth.verify_email` keeps its own copy, which shows no code until it adds `{{verificationCode}}`. A caller that sends the built-in `auth.verify_email` itself, without passing `verificationCode`, is now refused with `MISSING_VARIABLES`; pass the code, or send the link with a template of its own.
-  - **The verify page.** The Console's "check your inbox" page has a code field. It reads digits only (pasting `305 417` or `305-417` works) and sends the code on the sixth digit. A correct code verifies the address and signs the person in, landing where the link would have. A wrong, expired or exhausted code is said in the UI language and the field clears. The resend button waits 60 seconds after every send and shows the countdown.
-  - **The server.** `GET /api/v1/auth/verify-email?email=…&code=…` redeems a code. The code is a short alias of the link: a correct one is answered by the same verification door as the link, with every check the link gets (lockouts, two-factor, sign-in after verification). Only a keyed hash of the code is stored, compared in constant time. An address may check at most five codes in any hour; the fifth wrong one ends the code for that hour, and a spent allowance stays spent for up to two hours (with the default one-hour link expiry the code has expired by then; a longer expiry lets it be checked again, still at most five an hour). The count is kept per address in rows of its own, apart from the code: a resend never resets it, also when a check is in flight, and a link that expires sooner than an hour does not end it. A code past its expiry, a malformed code, or an address that holds no code takes no attempt. A correct code works once, also when two checks carrying it arrive together.
-  - **Rate limit.** Where better-auth's rate limiter is on (production by default), code requests to `/verify-email` are limited to 10 a minute per client address, counted before a code is read and apart from link clicks. Link clicks keep the limit they had, so many people behind one address can still use their links, and they never use up the codes' count. A deployment's own `rateLimit.customRules['/verify-email']` still wins, for codes and links alike, each counted on its own.
-  - **New error codes** (`@objectstack/plugin-auth` in the error-code ledger): `VERIFICATION_CODE_INVALID` (400; also for an address that holds no code, and for a malformed code), `VERIFICATION_CODE_EXPIRED` (400), `VERIFICATION_CODE_ATTEMPTS_EXHAUSTED` (429).
-  - **Email-change confirmations carry no code.** The mail that confirms a new address now uses its own template, `auth.confirm_email_change` (link only, four locales). Until now it used `auth.verify_email`, so a deployment that customised `auth.verify_email` for that mail as well should copy its customisation to `auth.confirm_email_change`.
-- 478d982: feat(plugin-auth): Account → Security lists your authorized AI assistants, and withdrawing one works with MCP switched off
-  
-  Clause-②: yes
-  Metadata-protocol: added
-  
-  Who sees it: every signed-in person, on any deployment, including one whose administrator switched the MCP server off (`OS_MCP_SERVER_ENABLED=false`).
-  
-  - **Before:** the only place a person could see and withdraw the AI assistants they authorized was the Connect an AI Assistant page, which ships with MCP and leaves with it. With MCP off the grants stayed in place (and came back to life when MCP was switched on again), and `POST /api/v1/auth/authorized-clients/withdraw` (and its admin twin) answered `500`, because the withdraw read the grant through the OAuth provider's adapter models, which only exist while the provider is mounted.
-  - **Now:** the withdraw doors read and delete the grant rows through the data engine in the provider's own model and column names, so they answer whether or not the provider is mounted; with MCP on they behave exactly as before (the consent and its refresh family go, and the assistant's token is refused on its next call). `@objectstack/plugin-auth` contributes a new **Account → Security → Authorized AI Assistants** page, served whatever the MCP switch says, listing the same grants as the Connect page, each with a Revoke.
-  - New page component type `auth:authorized-assistants` (the console widget that draws the person's own list). It takes no props: `ComponentPropsMap` declares it with an empty key set, so any authored key is refused, naming the component. It is placed by plugin-auth's own page; nothing else needs to author it. `@object-ui/types` carries its arm, `AuthAuthorizedAssistantsSchema`, with its TypeScript twin, so `objectui validate` and `safeValidateSchema` accept `{ type: 'auth:authorized-assistants' }` and refuse any key in `properties`, `body` and `children`.
-  - New translation keys in every `@objectstack/platform-objects` locale: `apps.account.navigation.nav_authorized_assistants` and `pages.authorized_assistants` (label and subtitle).
-- 1602a49: feat(account-menu): a host that serves its own organization entries says so with `features.hostOrganizationMenu`, and the built-in organization rows and switcher yield
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  
-  Who sees it: a signed-in person on a deployment whose host sets the new option, such as the cloud control plane. Every other deployment is unchanged.
-  
-  - **Before:** the account menu's built-in My Organizations and Create Organization rows, and its organization switcher, yielded only on a cloud-managed environment (`features.cloudManaged`). A host that is multi-organization but not cloud-managed, such as the cloud control plane, could contribute its own My Organizations into `grp_account_menu_organization`, but the menu then showed two, because a contribution cannot remove the platform's rows.
-  - **Now:** the host option `AuthManagerOptions.hostOrganizationMenu` (plugin-auth) is served as `features.hostOrganizationMenu` on `/auth/config`. It is always a boolean, `false` unless the host sets it. While it is `true`, the Account app's built-in organization rows are not drawn: their `visible` gains `&& features.hostOrganizationMenu != true`. The menu's built-in organization switcher is not drawn either. The rows the host contributes into `grp_account_menu_organization` are the section.
-  - **Package metadata cannot set it.** A package that contributes a row into `grp_account_menu_organization` still only adds it beside the built-in rows, as #39901 states.
-  - **Added:** `hostOrganizationMenu` joins the public feature-flag registry (surface `shell`, hide-when-on). So `requiresFeature` on an action, a param or a field group now accepts `hostOrganizationMenu`, and `AuthFeaturesConfigSchema` declares the key.
-  - **Release together:** the built-in organization rows fail closed when `/auth/config` does not carry the key, because a predicate naming an absent `features` key withholds the row. Ship `@objectstack/plugin-auth` and `@objectstack/platform-objects` in the same release, as the fixed version group already does.
-
-### Patch Changes
-
-- f8da76b: fix(plugin-auth): a password-reset request whose link the database refuses as a duplicate answers the uniform reset answer, not an empty 500
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: anyone who asks for a password-reset link more than once on a deployment whose `sys_verification` table still carries the UNIQUE index on `value` that #11701 retired (a database created before it that schema sync never dropped it from).
-  
-  - **Before:** the second live reset link of one user was refused by that index, and `POST /request-password-reset` answered a 500 with an empty body. The forgot-password page showed "Auth request failed with status 500".
-  - **Now:** the refused request answers the same `200` and the same body every reset request gets ("If this email exists in our system, check your email for the reset link"), and no mail is sent for it (on a deployment with a host `secondaryStorage`, the link is kept in that cache only and is mailed). The link the earlier request sent still works. The server logs one warning naming the leftover index as the usual cause.
-  - Only the reset link's row reads the duplicate refusal this way. Every other write keeps the refusal it had. A conflict status here would answer an address with an account differently from one without, so this door does not get one.
-- 3c2f3ba: feat(plugin-auth): the auth SMS topics carry their texts as catalog keys in eleven languages and declare the variables they send; shown in the reader's language once the preference-options door passes the caller's locale (#39969)
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an administrator picking `auth.phone_otp` or `auth.phone_invite` for a notification template or preference, and anyone who writes a template row for either. The texts are shown in the administrator's language only once the preference-options door passes the caller's locale (#39969); until then that door serves the English fallback.
-  
-  - **Before:** the two topics registered with the messaging service's topic registry carried English text only and declared no variables. A stored SMS template row for either topic was rendered by auth's own interpolation, which read only `{{ name }}`: a row written with `{{ payload.code }}`, the spelling the template form offers, sent the text without the code.
-  - **After:** each topic's name and description, and each variable's description, is a key of the package's new translation bundle (eleven languages, loaded into the `i18n` service on `kernel:ready`), with the English as the fallback. `auth.phone_otp` declares `code`, `appName` and `minutes`; `auth.phone_invite` declares `appName`, `baseUrl` and `loginUrl` — exactly what each send hands its template. A row renders each of them as `{{ name }}` or `{{ payload.name }}`, through the messaging renderer's own plain-text interpolation.
-  
-  Nothing to do on upgrade.
-- 1d3472c: fix(plugin-auth): a sign-up audience domain list or permission set saved alone under a declared posture that does not read it logs that it is ignored again
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an operator of a deployment that declares its sign-up audience in stack config (`open` or `invite_only`) and then stores only the allowed email domain list (or, under `invite_only`, only the self-registration permission set), through Setup or an `OS_AUTH_*` override, without a posture.
-  
-  - **Before:** the stored value was left out of the running audience with no log line, so nothing said that no domain wall stands.
-  - **Now:** the server logs one `error` line, `[auth] audience settings IGNORED`, naming the stored key and the declared posture that does not read it. The running audience is unchanged. A posture saved beside it logs nothing, as before (closing the wall leaves the hidden field's text behind on purpose).
-  
-  Also in this release, prose only, no behaviour change: the `auth` settings page comments and plugin-auth's declared-defaults notes state the current rule (a sibling runs under the stored posture, else the declared one). `@objectstack/formula`'s hand-lock TSDoc and the `describe_object` notes in `@objectstack/mcp` and `@objectstack/runtime` no longer say that the in-app AI assistant ignores the hand lock: it binds a person at the console and through the in-app assistant acting for one, while REST, import, action, flow and MCP agent writes still set the field, judged by the object's validations.
-- 04bd17a: fix(notification templates): the template form no longer promises `{{ title }}` and `{{ body }}` on topics that do not send them, and the auth SMS texts fill `{{ topic }}`
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an administrator writing a notification template in Setup, in particular an SMS template for the phone verification code (`auth.phone_otp`) or the phone invitation (`auth.phone_invite`).
-  
-  - **Before:** under every topic that lists its own values, the template form added "Every template can also use `{{ title }}` `{{ body }}` `{{ topic }}`". The two auth SMS topics are not sent as notifications, so all three rendered empty there, and an SMS went out with blanks where the administrator expected text.
-  - **Now:** that line names `{{ topic }}` only, which every sender fills, and the auth SMS texts now fill it with the topic they are sent under. `{{ title }}` and `{{ body }}` (a notification's own title and text) appear only where the topic lists them among its own values, as the notification topics of approvals, collaboration, security reports and Slack already do. The list shown for a topic that declares nothing is unchanged.
-- 6588aec: fix(plugin-auth): the last platform administrator's `admin_full_access` grant can no longer be revoked when nobody could grant it back
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) — nothing stored or authorable moves; a refused write is the whole change -->
-  
-  **BREAKING** for a deployment whose platform administrators all hold their standing through the Default Organization's `admin_full_access` grants (the stock `single` deployment with no `OS_PLATFORM_OWNER_EMAIL`): deleting the last such grant (`DELETE /api/v1/data/sys_user_permission_set/{id}`, or any engine delete of it), or editing it until it no longer counts (re-pointed at another set, scoped to another organization, moved out of its validity window, or moved onto a banned user), is now refused 403 `PERMISSION_DENIED` even while an organization owner or admin is still standing. Before, the last-admin guard counted that owner and the write landed. The owner can sign in but cannot assign `admin_full_access` back or enter Studio, so nobody held `studio.access` until the next sign-up or restart re-promoted the oldest authenticable user. What to do: grant another user `admin_full_access` first, or declare a platform owner in `OS_PLATFORM_OWNER_EMAIL` (a verified address); either way the revoke then lands. Revoking a grant that is not the last one, or one that anchors nothing (another organization's), is unchanged, and under a walled posture nothing changes. The same verdict already held for switching the `admin_full_access` permission set off. (#40107)
-- bb365d2: fix(plugin-auth): a password reset ends every OAuth grant the account holds, whatever plugins are mounted now
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: any account whose password is reset (the emailed link, the texted code, an administrator's forced reset with revocation on, or `os user set-password`) while it holds stored OAuth consents, refresh or access tokens, or approved device sign-ins.
-  
-  - Every reset ends those grant rows through the project database, as it already ends the OAuth applications and SCIM credentials the account registered, whatever plugins are mounted now. The rows of every other account are untouched.
-  - Leaving development mode, which retires what the development seed accounts were issued, ends their grants the same way.
-  - Every reset chooses where the grants are kept the same way: the project database when the data engine can read, otherwise better-auth's own adapter. With no data engine, the self-service reset and an administrator's forced reset both end them through that adapter; the forced reset still reports its revocation incomplete.
-- c71328e: fix(plugin-security)!: a kernel that composes SecurityPlugin boots only with an enforcing record-sharing service
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (runtime-interface-only packages/plugins/plugin-security/src/sharing-floor.ts#SecurityWithoutSharingError) No authorable key, accepted value or metadata type changes, and every metadata document that parsed before parses the same. What narrows is which plugin compositions boot: no stored row or authored value has to be rewritten. -->
-  
-  **BREAKING — upgrade note.** A kernel that composes `SecurityPlugin` must also mount `SharingServicePlugin` (`@objectstack/plugin-sharing`); it now refuses to boot otherwise. `SecurityPlugin` decides which objects and operations a principal may use, and the sharing service decides which rows, so the two are mounted together on every kernel, whatever objects it registers.
-  
-  - `bootstrap()` is refused with `SecurityWithoutSharingError` (exported by `@objectstack/plugin-security`), whose message names the fix. The check runs per kernel at `kernel:bootstrapped`, before any socket opens.
-  - Only a sharing service whose enforcement middleware is installed counts. There is no switch that turns the check off, and `SecurityPlugin` does not mount the sharing service itself: the packages stay independent.
-  
-  Who moves, and the fix:
-  
-  - `os serve` with the default preset: nothing. `sharing` is on the always-on slate.
-  - `os serve --preset minimal` with `auth`: list `sharing` in `requires` (`requires: ['auth', 'sharing']`).
-  - A hand-composed kernel: mount `SharingServicePlugin` from `@objectstack/plugin-sharing` on every kernel that composes `SecurityPlugin`, beside it. On a host that runs one kernel per environment, that is every environment kernel, and the host's own kernel when it composes `SecurityPlugin`.
-  
-  What a kernel that mounts the sharing service for the first time now does, for API clients and tests alike:
-  
-  - Rows are scoped by each object's sharing model: a private object's rows are read by their owner and by the principals they are shared with, and an external member of an organization reads only the rows it owns on an org-readable object.
-  - A by-id write to a row the caller cannot read answers `RECORD_NOT_FOUND` (404), as on every kernel that mounts the sharing service. It is still a refusal.
-  - The sharing service registers its own objects, so the first boot creates their tables.
-  
-  `DevPlugin` (`@objectstack/plugin-dev`) composes `SharingServicePlugin` beside `SecurityPlugin`, so a dev stack boots as before and record sharing is enforced in it. The identity-objects kit example in `@objectstack/plugin-auth` mounts it beside `SecurityPlugin`, and the `objectstack-platform` skill states the rule.
-- 6b61265: Clause-②: no
-  Metadata-protocol: none
-  
-  The JWT signing keyring (`sys_jwks`) is now held for up to one hour by default instead of 30 seconds, configurable with the deployment variable `OS_AUTH_SIGNING_KEY_CACHE_TTL_MS` (`0` turns the cache off; a malformed value reads as `0` and logs one warning). Most session refreshes no longer pay two extra keyring reads. A key written through the process still retires the held keyring at once. Two paths still force a fresh read, at most once every 30 seconds: the in-process MCP access-token verifier, on a token signed by a key the held keyring does not carry, and now the `/get-session` `set-auth-jwt` header, on a failed JWT signature, so deleting the keyring rows after an `OS_AUTH_SECRET` change recovers that header within 30 seconds. Every other path follows the cache bound, now up to one hour: `/token`, the OIDC and MCP providers' token issuance, and a replica's `/jwks`, which keeps publishing the keys it holds until the bound lapses. To remove a signing key at once, delete its rows and restart every runtime process on every replica; see "Removing a signing key" in the environment variables reference.
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [83526c0]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [eecae94]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [27d92b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [4b7826d]
-- Updated dependencies [6cdd1f4]
-- Updated dependencies [d99b3da]
-- Updated dependencies [9a31dbc]
-- Updated dependencies [6e9dd28]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [5a65139]
-- Updated dependencies [28d9947]
-- Updated dependencies [c24c527]
-- Updated dependencies [8e8b136]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [ac67006]
-- Updated dependencies [5df2570]
-- Updated dependencies [a817739]
-- Updated dependencies [db16a83]
-- Updated dependencies [478d982]
-- Updated dependencies [111b057]
-- Updated dependencies [6bf6e7f]
-- Updated dependencies [91734b2]
-- Updated dependencies [c385d91]
-- Updated dependencies [e5d395d]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [c0847eb]
-- Updated dependencies [cf323ff]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [0dafdd8]
-- Updated dependencies [1e3d7bd]
-- Updated dependencies [8a0afa8]
-- Updated dependencies [d5be690]
-- Updated dependencies [6f32107]
-  - @objectstack/spec@19.0.0-next.6
-  - @objectstack/platform-objects@19.0.0-next.6
-  - @objectstack/service-messaging@19.0.0-next.6
-  - @objectstack/core@19.0.0-next.6
-  - @objectstack/rest@19.0.0-next.6
-  - @objectstack/types@19.0.0-next.6
-  - @objectstack/plugin-hono-server@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- f00ab66: fix: the remaining runtime, help and console strings name the Setup path Setup shows
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an author reading a refusal, an administrator reading a boot line, a degraded connector, a field's help text or the two-factor enrollment message, in English and in the ten translated languages. Setup was regrouped, and these strings still sent the reader to a group or page that no longer exists. Each now names the group and entry Setup shows:
-  
-  - **SMS provider** (`@objectstack/spec`, the stack `sms` block refusals and the `retries` description): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery. One stack definition now gives one answer; the `sms` key description already said SMS Channel.
-  - **Connector credentials** (`@objectstack/spec` connector-entry credential refusals, the `@objectstack/service-automation` degraded reason of an instance whose credential is not set): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
-  - **File storage** (`@objectstack/service-storage`, the multi-replica local-storage refusal): Setup → Audit & Data → File Storage, was Setup → Settings → File Storage.
-  - **Auth settings page** (`@objectstack/plugin-auth`, the two boot warnings about the page's live status and declared defaults): Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
-  - **Default currency** (`@objectstack/plugin-auth`, the new-organization currency lines): Setup → Company Settings → Language & Region, was Setup → Localization.
-  - **API key lifetime ceiling** (`@objectstack/core`, the `400` refusal of an `expires_at` past the policy's maximum): names Setup → Login & Security → Sign-in Methods → API keys, was "the Authentication API key policy". The sentence still reads "Maximum key lifetime is N days"; the code and status do not move.
-  - **Field help** (`@objectstack/platform-objects`, `sys_organization`, `sys_business_unit`, `sys_work_calendar`): the timezone help names Setup → Company Settings → Language & Region → Default timezone (was Settings → Localization), the organization name help names Setup → Company Settings → Branding (was Settings → Branding), and the retired multi-factor flag names Setup → Login & Security → Access policy (was Settings → Access policy). The ten translated object bundles carry the same paths in each language's own Setup labels, as do their API-key help texts.
-  - **Two-factor enrollment** (`@object-ui/i18n`, en, zh-Hans, zh-Hant): an administrator turns two-factor on under Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
-  
-  Only text changes; no accepted value, code or status moves.
-- 3adf532: feat(service-messaging): each sending feature registers its notification topics, and the preference options door serves each one's name, when it fires and its variables
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  `GET /api/v1/messaging/preference-options` now serves, for each topic a sending feature registered, a `label`, a one-sentence `description` of when it fires and, where the sender declared them, its `variables`. The topic pickers in the Console still show the bare topic id: drawing the name and description is a later Console change (#39651). Which platform topics are offered now follows composition: a platform topic is offered only where the feature that sends it is composed and registers it, and four topics are newly offered on a fresh boot (`approval.approved`, `approval.rejected`, `approval.abandoned`, `org.announcement`). `GET /api/v1/messaging/me/preferences` lists each person's own notification preferences from the same topics, so a person's own list gains and loses the same topics by composition. A typed or stored topic value is still accepted everywhere: the list is a suggestion, not a closed set.
-  
-  - `@objectstack/service-messaging`: `MessagingService.registerNotificationTopics(descriptors)` registers the topics a feature sends: each descriptor carries the topic id, a `label` and a `description` (each an English `fallback`, with an optional catalog `key`), and optional `variables`. A malformed descriptor, or a topic another feature already registered, is refused with a `TypeError` and nothing from the call is kept. `GET /api/v1/messaging/preference-options` serves each registered topic with its `label` and `description`, and its `variables` only when the descriptor declares them (absent means not declared yet, so the generic variables apply; `[]` means the sender declared none), rendered in the caller's language where the catalog has an entry; topics that come only from flows or stored notifications carry none of the three. No sender declares variables yet. The registry is the door's only platform source: the fixed topic list the package kept (`PLATFORM_NOTIFICATION_TOPICS`, never exported) is deleted, and every topic it offered is now registered by the feature that sends it. The plugin registers the Slack link removal notice (`messaging.slack_link_removed`), the in-app message door's topic (`org.announcement`, now offered on a fresh boot) and core's Change Owner notice. The new types `NotificationTopicDescriptor`, `NotificationTopicText` and `NotificationTopicVariable` are exported.
-  - `@objectstack/core`: exports `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`, the Change Owner topic's name and description.
-  - `@objectstack/plugin-audit`: registers `collab.mention` and `collab.reply`.
-  - `@objectstack/plugin-security`: registers `security.access_upgrade` and `system.upgrade_impact`.
-  - `@objectstack/plugin-auth`: registers `auth.phone_otp` and `auth.phone_invite`.
-  - `@objectstack/plugin-approvals`: registers the fifteen topics the approval service sends, among them `approval.approved`, `approval.rejected` and `approval.abandoned`, which no topic picker offered before.
-  
-  Each sender registers when the messaging service offers the member. A refusal is logged at `warn` without stopping the boot, and the registry keeps nothing from the refused call: those topics are then not offered at all (one collision drops every topic of that sender's call) unless a flow names one or the organization has stored one. The notices themselves are sent exactly as before.
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [05c3f32]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [a92f1ed]
-- Updated dependencies [061948f]
-- Updated dependencies [526d87e]
-- Updated dependencies [ea18263]
-- Updated dependencies [8f241d4]
-- Updated dependencies [d362eaa]
-- Updated dependencies [8b1560b]
-- Updated dependencies [4eef1f5]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [011532e]
-- Updated dependencies [01edf99]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [4b5311b]
-- Updated dependencies [14de0ff]
-- Updated dependencies [347998b]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [6b551a0]
-- Updated dependencies [3adf532]
-- Updated dependencies [bf95e78]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/platform-objects@19.0.0-next.5
-  - @objectstack/spec@19.0.0-next.5
-  - @objectstack/rest@19.0.0-next.5
-  - @objectstack/core@19.0.0-next.5
-  - @objectstack/service-messaging@19.0.0-next.5
-  - @objectstack/plugin-hono-server@19.0.0-next.5
-  - @objectstack/types@19.0.0-next.5
-
-## 19.0.0-next.4
+## 19.0.0
 
 ### Minor Changes
 
@@ -475,435 +43,42 @@
   **New exports:** `@objectstack/spec` `ServedViewItem`, `expandServedViewContainer` and `isServedViewItem` (a container expanded to the list items a `view` read serves), `GetUiViewFormScaffold`, and the error code `FORM_TYPE_SWITCH_REQUIRED`; `@objectstack/runtime` `FormTypeSwitchBootGuardPlugin`, `FormTypeSwitchBirthMarkerPlugin`, `FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE`, `isFormTypeSwitchBootRefusal` and their companions.
   
   <!-- adr-0087: not-required (already-registered view-forms-move-to-form-type, translation-form-tails-move-to-forms) the source conversions and their semantic entries shipped with the move; this change tombstones the shapes they convert, and the four tombstones are filed as 19.* retired-key entries -->
-
-### Patch Changes
-
-- 170f9f8: fix(plugin-auth): Setup → Authentication says which auth rate limit runs while nothing is saved for it
+- ec852d7: feat(plugin-auth): the email-verification mail carries a 6-digit code beside the link
   
-  Clause-②: no
-  Metadata-protocol: none
+  Clause-②: yes
+  Metadata-protocol: semantic
   
-  Who sees it: an administrator reading Setup → Authentication, Anti-abuse, on a deployment where nothing is saved for the two rate-limit fields.
+  Who sees it: anyone who signs up, or asks for a new verification mail, on a deployment that requires email verification. The link keeps working as before; the code lets a person verify on a device other than the one that holds the mail.
   
-  - **What was wrong.** With nothing saved, the two fields read 10 requests per 60 seconds, the console defaults. No request was held to that cap. Without a `rateLimit` in the server configuration, the auth library's own per-path limits run, and only in production. With one, that limit runs as one limit for every path that has no rule of its own, and the auth library keeps its own rules for sign-in, sign-up and password reset.
-  - **What the page says now.** While neither field has a saved value or an `OS_*` override, the page's live-status banner states, as an `info`, that the cap the fields show is not applied and which limit runs instead. That is one of: the auth library's own per-path limits; the server configuration's pair, printed as the auth library reads it (an `enabled` left out means production only); or rate limiting turned off by the server configuration. It also says that a saved value applies to sign-in, sign-up, password reset, invitation acceptance and the phone-code endpoints. The statement comes after any `warning` the page already states, in all eleven console languages.
-  - **What does not change.** The two fields still read 10 and 60 with `source: 'default'`. No value, source or save rule changes. Once either field is saved, the banner drops this statement and the saved pair runs as before.
-- f927afa: fix(plugin-auth): the development admin seed no longer stores the host's time zone and currency as the organization's settings
+  - **The mail.** `auth.verify_email` now shows a 6-digit code below the button, with the same expiry as the link (one hour by default), in all four built-in locales. The template takes a new required variable, `verificationCode`, and an optional `expiresInMinutes`. A deployment that overrides `auth.verify_email` keeps its own copy, which shows no code until it adds `{{verificationCode}}`. A caller that sends the built-in `auth.verify_email` itself, without passing `verificationCode`, is now refused with `MISSING_VARIABLES`; pass the code, or send the link with a template of its own.
+  - **The verify page.** The Console's "check your inbox" page has a code field. It reads digits only (pasting `305 417` or `305-417` works) and sends the code on the sixth digit. A correct code verifies the address and signs the person in, landing where the link would have. A wrong, expired or exhausted code is said in the UI language and the field clears. The resend button waits 60 seconds after every send and shows the countdown.
+  - **The server.** `GET /api/v1/auth/verify-email?email=…&code=…` redeems a code. The code is a short alias of the link: a correct one is answered by the same verification door as the link, with every check the link gets (lockouts, two-factor, sign-in after verification). Only a keyed hash of the code is stored, compared in constant time. An address may check at most five codes in any hour; the fifth wrong one ends the code for that hour, and a spent allowance stays spent for up to two hours (with the default one-hour link expiry the code has expired by then; a longer expiry lets it be checked again, still at most five an hour). The count is kept per address in rows of its own, apart from the code: a resend never resets it, also when a check is in flight, and a link that expires sooner than an hour does not end it. A code past its expiry, a malformed code, or an address that holds no code takes no attempt. A correct code works once, also when two checks carrying it arrive together.
+  - **Rate limit.** Where better-auth's rate limiter is on (production by default), code requests to `/verify-email` are limited to 10 a minute per client address, counted before a code is read and apart from link clicks. Link clicks keep the limit they had, so many people behind one address can still use their links, and they never use up the codes' count. A deployment's own `rateLimit.customRules['/verify-email']` still wins, for codes and links alike, each counted on its own.
+  - **New error codes** (`@objectstack/plugin-auth` in the error-code ledger): `VERIFICATION_CODE_INVALID` (400; also for an address that holds no code, and for a malformed code), `VERIFICATION_CODE_EXPIRED` (400), `VERIFICATION_CODE_ATTEMPTS_EXHAUSTED` (429).
+  - **Email-change confirmations carry no code.** The mail that confirms a new address now uses its own template, `auth.confirm_email_change` (link only, four locales). Until now it used `auth.verify_email`, so a deployment that customised `auth.verify_email` for that mail as well should copy its customisation to `auth.confirm_email_change`.
+- 478d982: feat(plugin-auth): Account → Security lists your authorized AI assistants, and withdrawing one works with MCP switched off
   
-  Clause-②: no
-  Metadata-protocol: none
+  Clause-②: yes
+  Metadata-protocol: added
   
-  On a development boot (`NODE_ENV=development`, `os dev`), the admin seed used to write two `localization` settings for the organization its admin lands in: `timezone` from the server host's zone, and `currency` from the host's POSIX locale (`LC_ALL`, `LC_MONETARY`, `LANG`). Both were stored as ordinary organization (`tenant`) rows, so the console read them as an administrator's choice. When the server ran somewhere other than the browser (a container, a remote development box), the first-run checklist showed the host's value, for example `UTC` for a browser in Asia/Shanghai, and offered nothing.
+  Who sees it: every signed-in person, on any deployment, including one whose administrator switched the MCP server off (`OS_MCP_SERVER_ENABLED=false`).
   
-  The seed now writes neither (ruling record 7359875657). A fresh development database starts like a fresh production one: `timezone` reads the platform default with source `default`, `currency` holds no stored row, and the first-run checklist offers the browser's zone and currency until an administrator saves them. Until that save, times are UTC and code-less amounts carry no currency symbol, as on a production organization before the same save.
+  - **Before:** the only place a person could see and withdraw the AI assistants they authorized was the Connect an AI Assistant page, which ships with MCP and leaves with it. With MCP off the grants stayed in place (and came back to life when MCP was switched on again), and `POST /api/v1/auth/authorized-clients/withdraw` (and its admin twin) answered `500`, because the withdraw read the grant through the OAuth provider's adapter models, which only exist while the provider is mounted.
+  - **Now:** the withdraw doors read and delete the grant rows through the data engine in the provider's own model and column names, so they answer whether or not the provider is mounted; with MCP on they behave exactly as before (the consent and its refresh family go, and the assistant's token is refused on its next call). `@objectstack/plugin-auth` contributes a new **Account → Security → Authorized AI Assistants** page, served whatever the MCP switch says, listing the same grants as the Connect page, each with a Revoke.
+  - New page component type `auth:authorized-assistants` (the console widget that draws the person's own list). It takes no props: `ComponentPropsMap` declares it with an empty key set, so any authored key is refused, naming the component. It is placed by plugin-auth's own page; nothing else needs to author it. `@object-ui/types` carries its arm, `AuthAuthorizedAssistantsSchema`, with its TypeScript twin, so `objectui validate` and `safeValidateSchema` accept `{ type: 'auth:authorized-assistants' }` and refuse any key in `properties`, `body` and `children`.
+  - New translation keys in every `@objectstack/platform-objects` locale: `apps.account.navigation.nav_authorized_assistants` and `pages.authorized_assistants` (label and subtitle).
+- 1602a49: feat(account-menu): a host that serves its own organization entries says so with `features.hostOrganizationMenu`, and the built-in organization rows and switcher yield
   
-  Not changed: an organization created through the API still takes its creator's currency (their stored language, else the request's `Accept-Language`), and a value already stored is never overwritten.
+  Clause-②: yes (widening)
+  Metadata-protocol: added
   
-  To keep a fixed zone or currency on a development boot, pin it in the environment (`OS_LOCALIZATION_TIMEZONE`, `OS_LOCALIZATION_CURRENCY`) or save it once under Setup → Localization.
-- eb8895f: Setup entries contributed by capability packages name the new group ids; the Approvals Inbox leaves Setup
+  Who sees it: a signed-in person on a deployment whose host sets the new option, such as the cloud control plane. Every other deployment is unchanged.
   
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Setup's navigation was regrouped into ten groups (#39050). The entries these packages contribute now name the new group ids directly, so a boot carrying them draws no `nav_contribution_group_renamed` notice. Where a retired group was split, each entry names the group the regrouping put it in:
-  
-  - **Access & Sharing:** Position Holders and Permission Set Assignment (`@objectstack/plugin-security`, formerly in People & Organization) after Positions and Permissions, then Sharing Rules and Record Shares (`@objectstack/plugin-sharing`).
-  - **Apps & AI:** Browse Marketplace (`@objectstack/cloud-connection`) right after Installed Apps; Knowledge and Knowledge Sync Status (`@objectstack/service-knowledge`) before AI Model Service; Connect an AI Assistant (`@objectstack/mcp`) last.
-  - **Routing & Approvals:** Requests, Action History and Delegations (`@objectstack/plugin-approvals`), then Assignment Rules, Queues and Queue Members (`@objectstack/plugin-sharing`). Moving these three does not change who sees them. Each already carries the `manage_platform_settings` gate that Routing & Approvals requires, so a Setup user without that permission was not shown them before and is not shown them now.
-  - **Audit & Data:** the Audit Log (`@objectstack/plugin-audit`) first.
-  - **Company Settings:** Branding (`@objectstack/service-settings`) first.
-  - **Notifications:** Notification Templates first and Notification Preferences after the email and SMS channels (`@objectstack/service-messaging`).
-  - **Login & Security:** SSO Providers and SCIM Credentials (`@objectstack/plugin-auth`), when wired.
-  - **Integrations & Developer:** Datasources (`@objectstack/service-datasource`), Cloud Connection (`@objectstack/cloud-connection`), Webhooks and HTTP Deliveries (`@objectstack/plugin-webhooks`), Slack (`@objectstack/service-messaging`).
-  
-  Connect an AI Assistant keeps its Setup audience: it sat in a group gated on `manage_platform_settings`, and Apps & AI carries no gate, so the entry now carries that gate itself. A Setup user without `manage_platform_settings` still does not see it; everyone keeps the Account app's entry.
-  
-  The Approvals Inbox entry (`nav_approvals_inbox`) is no longer in Setup. It opened the caller's own approval inbox, the page the personal app's inbox opens; Setup keeps the administrator's entries (Requests, Action History, Delegations). A request opened from Requests is its record page, where the decision is taken. The inbox's own address is unchanged.
-  
-  No action needed: nothing an app author writes changes.
-- 9a13387: fix(deps): the fixed releases for seven advisories, and better-auth 1.7.29
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A downstream install now resolves the fixed release of every dependency these packages declare that `pnpm audit` flagged:
-  
-  - `fast-xml-parser` 5.12.1 (GHSA-7cfw-w2rf-f3jc): `@objectstack/driver-odata` declares `^5.12.1`; `@objectstack/plugin-auth` keeps its exact pin, now `5.12.1`, the same release `@better-auth/sso` resolves.
-  - `glob` 14.0.6 (GHSA-qxr8-q827-836c): `@objectstack/metadata` and `@object-ui/cli` declare `^14.0.6`.
-  
-  The same release refreshes four runtime dependencies to their latest patch level:
-  
-  - `better-auth` and the `@better-auth/*` family 1.7.12 → 1.7.29 (`@objectstack/plugin-auth`, `@object-ui/auth`), still exact. The upstream releases in between include stricter session revocation (a revoke or sign-out that a hook vetoes now fails instead of reporting success, and revoking a session expires its cookies), an origin check on anonymous sign-in, headers and cookies set by a `hooks.before` hook now reaching the response, and stricter organization role and invitation handling. Every symbol `@objectstack/plugin-auth` imports is still exported.
-  
-    What changes for an auth client, from the vendor:
-    - The address-change link (`GET /verify-email` with a change-email token) no longer signs anyone in. The new address is marked verified only when the address being left was verified.
-    - A refused authorization-code exchange whose session has ended now leaves the code unspent. The same code keeps answering `400 invalid_request` (`session no longer exists`) until it expires, and it can never mint a token.
-    - Registering a native OAuth client with a plain-http, non-loopback redirect URI is still refused `400 OAUTH_REGISTER_FAILED`. `details.upstreamError` now names `invalid_redirect_uri`.
-    - Only an organization role that may create invitations may list them. `GET /organization/list-invitations` refuses every other role `403 YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS`, and `get-full-organization` answers it no invitations; this includes `member` and `external`. A pending invitation id works as a join link, so it is shown only to roles that could mint one. A person's own received invitations stay on `GET /organization/list-user-invitations`.
-  
-    What `@objectstack/plugin-auth` keeps as it was:
-    - The texted sign-in and reset codes are read under the vendor's new identifiers. A password reset by texted code completes, and the checks that read those codes still apply: the account a reset names, and a code texted before a credential change being ended.
-    - A blank invitation role or an empty entry in a role list (`"member,"`) is still refused `400 ROLE_NOT_FOUND` with the sentence that says the role is empty. The vendor now drops empty entries itself.
-    - A locked account's address-change link is still refused with the lockout answer, and the address does not move.
-    - An address-change link opened without signing in, for an account enrolled in a second factor, still does not move the address: it is refused `401 UNAUTHENTICATED` ("Sign in to confirm the address change"), and no session is issued. Before, the link met the second-factor challenge; it no longer signs anyone in. Signed in, the link works as before; an account with no second factor follows the vendor's link.
-    - The remove-member owner guard reads both roles the way the vendor now does: trimmed, with empty entries dropped.
-  - `nodemailer` `^10.6.2` (`@objectstack/plugin-email`).
-  - `@modelcontextprotocol/sdk` `^1.32.2` (`@objectstack/mcp`, `@objectstack/connector-mcp`).
-  
-  The transitive `ws`, `cross-spawn` and `minimatch` advisories, and `undici` 8.14.0, are fixed in this repository's own install only; nothing published declares them. No API or export of these packages changes.
-- ad4984f: fix: runtime messages and help text name the Setup path Setup shows
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an author reading a refusal or a lint finding, and an administrator reading a boot banner, a sign-in error or a field's help text. Setup was regrouped, and these messages still sent the reader to paths that no longer exist. Each now names the group and entry Setup shows:
-  
-  - **File storage** (`@objectstack/spec` stack-key guidance for a top-level `storage` key, the `os serve` local-driver warning): Setup → Audit & Data → File Storage, was Setup → Settings → Storage.
-  - **SMS provider** (`@objectstack/spec` `sms` description, the phone-code refusal in `@objectstack/plugin-auth`): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery.
-  - **Default currency** (`@objectstack/formula` template refusal, `@objectstack/objectql` validation-message warning): Setup → Company Settings → Language & Region, was Setup → Localization.
-  - **API key lifetime** (help text on the API key and user expiry fields in `@objectstack/platform-objects`): Setup → Login & Security → Sign-in Methods → API keys, was Setup → Authentication → API keys.
-  - **Membership policy** (the `@objectstack/organizations` boot refusal): Setup → Login & Security → Sign-in Methods → Membership, was Setup → Authentication → Membership.
-  - **Connector credentials** (the `@objectstack/lint` stdio-credential finding, the `@objectstack/driver-odata` README): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
-  
-  Only message text changes; no accepted value, code or status moves.
-- Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [670bc89]
-- Updated dependencies [44d0f88]
-- Updated dependencies [d38006b]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [77d1564]
-- Updated dependencies [f28c39f]
-- Updated dependencies [7341b89]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [afc64fc]
-- Updated dependencies [eb8895f]
-- Updated dependencies [3497d8e]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [6810b2c]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [2417d66]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [777da7f]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-- Updated dependencies [05e645b]
-  - @objectstack/spec@19.0.0-next.4
-  - @objectstack/rest@19.0.0-next.4
-  - @objectstack/core@19.0.0-next.4
-  - @objectstack/service-messaging@19.0.0-next.4
-  - @objectstack/platform-objects@19.0.0-next.4
-  - @objectstack/plugin-hono-server@19.0.0-next.4
-  - @objectstack/types@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- 5ca4e9e: fix(plugin-auth)!: Setup → Authentication shows what the deployment runs for every auth setting it declares, and says when sign-up is forced off over a value saved on
-  
-  Clause-②: yes (narrowing) — with nothing stored, 24 more `auth` keys answer the deployment's declaration where they answered the manifest default, so a published response changes for an existing reader, and a save of a key a declaration now shows or bounds can be refused where it was stored
-  Metadata-protocol: none
-  Skills-docs: none — no skill under `skills/**` teaches the auth settings page, these keys or the settings cascade's bottom rung.
-  
-  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed, renamed or re-shaped: these are settings values, runtime state, not authorable metadata, and the settings manifest is unchanged. What moves is the value a key with nothing stored resolves to, which keys that value shows, and the save of it that a write predicate is now asked about; one stored case is read differently: an `audience_allowed_email_domains` or `audience_self_registration_permission_set` stored while no `audience_posture` is, ignored until now, takes effect under a declared audience. That is a settings row, not metadata, so there is nothing for `objectstack migrate meta` to rewrite and no tombstone; the upgrader's check is in the body. -->
-  
-  What narrows: with nothing stored, `SettingsService.get('auth', …)` and `GET /api/settings/auth` answer 24 more `auth` keys with the deployment's declaration (still `source: 'default'`) where they answered the manifest default: `password_min_length`, `password_max_length`, `membership_policy`, `password_reject_breached`, `password_require_complexity`, `password_min_classes`, `password_history_count`, `password_expiry_days`, `mfa_required`, `mfa_grace_period_days`, `api_key_default_expiry_days`, `api_key_max_expiry_days`, `api_key_inactivity_days`, `session_expiry_days`, `session_refresh_days`, `session_idle_timeout_minutes`, `session_absolute_max_hours`, `max_concurrent_sessions_per_user`, `allowed_ip_ranges`, `lockout_threshold`, `lockout_duration_minutes`, `audience_posture`, `audience_allowed_email_domains`, `audience_self_registration_permission_set`; so a published response's value changes for an existing reader on any deployment whose own configuration differs from the manifest default for one of them. Four keys gate another key's visibility, so with nothing stored a declaration now shows a key that was hidden, and a save that touches it or its gate is judged for its options and bounds where it was not: `lockout_duration_minutes` under a declared `lockoutThreshold` above 0 (for example `lockout_duration_minutes: 5000` is now refused `400 SETTINGS_VALIDATION` where it was stored), `mfa_grace_period_days` under a declared `mfaRequirement` other than `off`, `password_min_classes` under a declared `passwordRequireComplexity: true`, and `audience_allowed_email_domains` / `audience_self_registration_permission_set` under a declared `audience.posture` of `email_domain` or `open`. A save that sets one of these keys to its manifest default where the declaration differs now asks the key's write predicates. Widened: a save that sets one of these keys to the declaration with nothing stored is no change and asks no predicate. The Setup → Authentication live-status banner adds a `warning` for `signup_enabled` stored on where the deployment forces sign-up off (SSO-only, cloud-managed, `OS_DISABLE_SIGNUP`), in all 11 languages; where both that and the cloud-managed email-and-password hold apply, one banner carries both statements.
-  
-  A declared value outside its specifier's own bounds or options is answered as declared, because it is what runs, and is then judged whenever the key is touched without a value of its own: a clear of that key beside any other key in one patch, or a save of `email_password_enabled`, which gates the visibility of eight of these keys (the password keys and `mfa_required`). For example a declared `session.expiresIn` under one day reads below `session_expiry_days`'s minimum of 1, and a declared `minPasswordLength` under 6 below `password_min_length`'s; such a save is refused `400 SETTINGS_VALIDATION` at that key, where the manifest default sat in the slot and passed. Save the key within its bounds in the same patch, or clear it alone.
-  
-  The audience trio is one declaration the auth manager replaces whole. Once any of the three is stored, the settings pass now composes the audience from the three as the page reads them: each as stored, else as the deployment declares it. A domain list or permission set saved alone under a declared posture now runs, where it was stored and ignored; a posture saved beside a declared permission set the console did not resend now runs with that set, where it was refused. A saved audience the merged-result validation refuses is still refused, and the standing audience keeps ruling. A sibling saved where the deployment declares no audience is still ignored, with no posture to read it under.
-  
-  **BREAKING** for a reader of `GET /api/settings/auth` or `SettingsService.get('auth', …)` on a deployment whose own configuration differs from the manifest default for one of these keys, with nothing saved: the value answered is now what runs (for example `lockout_threshold: { value: 5, source: 'default' }` where the deployment declares `lockoutThreshold: 5`), not the manifest default. A saved value and an `OS_AUTH_*` override still win, and a clear returns to the declaration. A deployment that declares none of these reads exactly as before.
-  
-  **BREAKING** also for a deployment that declares an audience (`audience` in its auth configuration) and holds a stored `audience_allowed_email_domains` or `audience_self_registration_permission_set` with no stored `audience_posture` (left by clearing the posture alone, or set through that key's `OS_AUTH_*` override alone). Every earlier release ignored such a value with an `error` line; from this release it takes effect under the declared posture, so it can change which email domains may self-register, or which permission set a self-registered user receives.
-  
-  Each answer takes the key's own shape: session lifetimes in days (the declared seconds divided by 86 400), allowed IP ranges and email domains one per line, and a select's value only when it is one of its options (an off-vocabulary `membershipPolicy` or `mfaRequirement` leaves the manifest default). Not stated, by design: `rate_limit_max` and `rate_limit_window_seconds` (with nothing stored, the auth library's own per-path rules run, or, under a declared `rateLimit`, that declared global pair; neither is the per-endpoint cap the setting writes, so no one number states what runs), `api_key_policy_started_at` (recorded into the store at first boot), and the Google keys (the toggle's runtime default is the manifest default, and a declared credential outranks a saved one).
-  
-  What to do: before upgrading a deployment that declares an audience, look for `audience_allowed_email_domains` or `audience_self_registration_permission_set` stored while `audience_posture` is not (on `GET /api/settings/auth`, either key with a `source` other than `default` while `audience_posture` reads `source: 'default'`), including one set through its `OS_AUTH_*` override alone; clear it, or confirm it is the value to enforce. Nothing else to migrate. A client that read `source: 'default'` as "the manifest default" should read it as "nothing is saved; this is the deployment's default".
-- 2d8b7fa: fix(plugin-auth): Setup → Authentication says when email and password sign-in runs other than the switch shows
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  With nothing stored, `auth.email_password_enabled` resolves to the manifest default (on), while the running config takes the deployment's own `emailAndPassword.enabled`. A deployment that declares it off therefore showed the switch on for a sign-in method that is off. The auth plugin now registers a live-status provider for the `auth` namespace: whenever the switch and the running value disagree, `GET /api/settings/auth` heads the page with the `live_status` banner saying what runs (off by the deployment's configuration; off on a cloud-managed environment that holds it off, `warning` when a stored on is not applied; or, for any other disagreement, what runs), in the caller's language across the 11 platform locales. Nothing is stated while they agree. The resolved `values` and every save are unchanged: a stored value still wins where it is applied.
-- f8dcd3e: fix(plugin-auth)!: Setup → Authentication's switches show what the deployment runs when nothing is saved
-  
-  Clause-②: yes (narrowing) — narrowed: with nothing stored, `SettingsService.get('auth', …)` and `GET /api/settings/auth` answer `email_password_enabled`, `signup_enabled` and `require_email_verification` with the deployment's declaration (still `source: 'default'`), where they answered the manifest default; so on a cloud-managed runtime (`OS_CLOUD_MANAGED=1`) whose deployment declares `emailAndPassword.enabled: false`, a save of `email_password_enabled: true` with nothing stored answers `400 SETTINGS_VALIDATION` (`invalid_value` at the key) and saves nothing in the batch, where it saved a row that was not applied; and a save that sets one of these keys to its manifest default where the declaration differs now asks the key's write predicates. Widened: a save that sets one of these keys to the declaration with nothing stored is no change and asks no predicate; on a deployment that declares `emailAndPassword.enabled: false` with nothing stored, the ten `auth` keys visible only while `email_password_enabled !== false` (`signup_enabled`, `require_email_verification`, `password_min_length`, `password_max_length`, `password_reject_breached`, `password_require_complexity`, `password_min_classes`, `password_history_count`, `password_expiry_days`, `mfa_required`) are hidden, so a save of one of them is no longer judged for `required`, options or bounds (for example `password_min_length: 2` is now stored where it was refused `400 SETTINGS_VALIDATION`), as under a stored `email_password_enabled: false`; a save that turns `email_password_enabled` on re-judges them; `AuthManager.resolveDisableSignUp(declared)` (public method). The Setup → Authentication live-status banner no longer states the declared-off, nothing-saved case (the switch says it): its `declaredOffLabel` / `declaredOffText` copy is removed, and the cloud-managed statement is always a `warning`.
-  Metadata-protocol: none
-  Skills-docs: none — no skill under `skills/**` teaches the auth settings page or these switches; `content/docs/protocol/kernel/config-resolution.mdx` states the declared default.
-  
-  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed, renamed or re-shaped: these are settings values, runtime state, not authorable metadata, and the settings manifest is unchanged. What moves is the value a key with nothing stored resolves to, and the save of it that a write predicate is now asked about; no stored row is read differently, so there is nothing for `objectstack migrate meta` to rewrite and no tombstone. -->
-  
-  **BREAKING** for a reader of `GET /api/settings/auth` or `SettingsService.get('auth', …)` on a deployment whose own configuration differs from the manifest default for one of these three keys, with nothing saved: the value answered is now what runs (for example `email_password_enabled: { value: false, source: 'default' }` where the deployment declares `emailAndPassword.enabled: false`), not the manifest default. A saved value and an `OS_AUTH_*` override still win, and a clear returns to the declaration.
-  
-  What each switch reads with nothing saved:
-  
-  - `email_password_enabled` — `emailAndPassword.enabled`, on unless declared `false`.
-  - `signup_enabled` — off where self-registration is forced off (SSO-only, cloud-managed) or turned off by `OS_DISABLE_SIGNUP` or a declared `emailAndPassword.disableSignUp: true`; else on.
-  - `require_email_verification` — the declared `emailAndPassword.requireEmailVerification` under the audience posture in force: on under `email_domain`, on under `open` unless declared `false`, else as declared (off by default).
-  
-  On a cloud-managed runtime whose deployment declares email and password off, the switch now reads off with nothing saved, and turning it on is refused at the save door (before, the save was stored and not applied, because `true` was the value the settings service already resolved). Self-hosted deployments keep taking a saved value as before.
-  
-  What to do: nothing to migrate. A client that read `source: 'default'` as "the manifest default" should read it as "nothing is saved; this is the deployment's default".
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [f3028c5]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fce6f78]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [191235b]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [e2a0e90]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [98099ea]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [809c270]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [d085e6c]
-- Updated dependencies [bd46e3d]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [783a569]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [a2205a8]
-- Updated dependencies [6c5a317]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f5f77c8]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [1dccbb1]
-- Updated dependencies [62eecbc]
-- Updated dependencies [b993a58]
-- Updated dependencies [a5e71ae]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [2d6102c]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [0fc9eab]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-  - @objectstack/spec@19.0.0-next.3
-  - @objectstack/rest@19.0.0-next.3
-  - @objectstack/platform-objects@19.0.0-next.3
-  - @objectstack/service-messaging@19.0.0-next.3
-  - @objectstack/core@19.0.0-next.3
-  - @objectstack/types@19.0.0-next.3
-  - @objectstack/plugin-hono-server@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- 0c190a8: fix(plugin-auth)!: a cloud-managed runtime keeps email and password sign-in off when its deployment declares it off
-  
-  Clause-②: yes (narrowing) — narrowed: on a cloud-managed runtime (`OS_CLOUD_MANAGED=1`) whose deployment declares `emailAndPassword.enabled: false`, an auth settings save (`PUT /api/settings/auth`, `SettingsService.setMany('auth', …)`) that changes `email_password_enabled` to a value that reads on answers `400 SETTINGS_VALIDATION` (`invalid_value` at the key) and saves nothing in the batch, where it saved; a stored `email_password_enabled` that reads on is no longer applied there, so `GET /api/v1/auth/config` keeps answering `emailPassword.enabled: false`; and there a Google change no longer counts email and password as a way in, whatever the same save sets it to. Widened: on that runtime, a save that turns `email_password_enabled` off or clears it answers `200` and saves, where the sign-in method floor refused it `400 SETTINGS_VALIDATION`, because the host holds email and password off either way; the field error at that key can carry `constraint: { cloudManaged: true, declaredEmailPassword: false }`; a `managedEmailPassword` key on the sign-in floor copy, in all 11 locales; a module export (not on the package entry) `emailPasswordHeldOffByHost`.
-  Metadata-protocol: none
-  Skills-docs: none — no skill under `skills/**` teaches the auth settings save or the email and password switch; `content/docs/deployment/self-hosting.mdx` and `content/docs/permissions/sso.mdx` gain the cloud-managed case in this change.
-  
-  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed, renamed or re-shaped: `auth.email_password_enabled` is a settings value, runtime state, not authorable metadata. The moved answers are a runtime refusal of one settings save, and one stored value not applied, on a cloud-managed runtime whose deployment declares email and password off; stored rows are left in place, so there is nothing for `objectstack migrate meta` to rewrite and no tombstone. -->
-  
-  **BREAKING** for a cloud-managed runtime whose deployment declares email and password off: saving the auth settings with `email_password_enabled` changed to on is refused `400 SETTINGS_VALIDATION` and nothing in that save is written, and a value stored on earlier no longer turns email and password sign-in on. Self-hosted deployments, and cloud-managed ones whose deployment declares email and password on, are unchanged.
-  
-  On a cloud-managed runtime (`OS_CLOUD_MANAGED=1`) the host refuses every password door. When such a runtime's deployment declared `emailAndPassword.enabled: false`, a stored `auth.email_password_enabled` that read on still overrode the declaration: `GET /api/v1/auth/config` answered `emailPassword.enabled: true`, and the sign-in page drew an email and password form whose every submit was refused.
-  
-  - **The settings pass.** On such a runtime a stored `auth.email_password_enabled` that reads on is not applied, and the server says so once at `error`, with the remedy: clear the setting (or set it off) in the settings console. An `OS_AUTH_EMAIL_PASSWORD_ENABLED` value is the deployment's own declaration and still applies.
-  - **The save door.** A save that turns `auth.email_password_enabled` on there is refused with `400 SETTINGS_VALIDATION` and an `invalid_value` field error at the key, in the caller's language. Turning it off or clearing it is accepted there: the host holds it off either way, so the sign-in method floor no longer refuses that save.
-  
-  Self-hosted deployments, and cloud-managed ones whose deployment declares email and password on, keep the toggle exactly as before.
-  
-  What to do: nothing to migrate. On such a runtime, clear `auth.email_password_enabled` (or set it off) in the settings console if the server reports it stored on and not applied.
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [abf1eeb]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @objectstack/spec@19.0.0-next.2
-  - @objectstack/platform-objects@19.0.0-next.2
-  - @objectstack/core@19.0.0-next.2
-  - @objectstack/plugin-hono-server@19.0.0-next.2
-  - @objectstack/rest@19.0.0-next.2
-  - @objectstack/service-messaging@19.0.0-next.2
-  - @objectstack/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [9b622bb]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [68aa1be]
-- Updated dependencies [d92684a]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [6b7b305]
-- Updated dependencies [91875c7]
-- Updated dependencies [520cf3f]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [8071f35]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [b620c4b]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-  - @objectstack/platform-objects@19.0.0-next.1
-  - @objectstack/rest@19.0.0-next.1
-  - @objectstack/core@19.0.0-next.1
-  - @objectstack/service-messaging@19.0.0-next.1
-  - @objectstack/types@19.0.0-next.1
-  - @objectstack/plugin-hono-server@19.0.0-next.1
-
-## 19.0.0-next.0
+  - **Before:** the account menu's built-in My Organizations and Create Organization rows, and its organization switcher, yielded only on a cloud-managed environment (`features.cloudManaged`). A host that is multi-organization but not cloud-managed, such as the cloud control plane, could contribute its own My Organizations into `grp_account_menu_organization`, but the menu then showed two, because a contribution cannot remove the platform's rows.
+  - **Now:** the host option `AuthManagerOptions.hostOrganizationMenu` (plugin-auth) is served as `features.hostOrganizationMenu` on `/auth/config`. It is always a boolean, `false` unless the host sets it. While it is `true`, the Account app's built-in organization rows are not drawn: their `visible` gains `&& features.hostOrganizationMenu != true`. The menu's built-in organization switcher is not drawn either. The rows the host contributes into `grp_account_menu_organization` are the section.
+  - **Package metadata cannot set it.** A package that contributes a row into `grp_account_menu_organization` still only adds it beside the built-in rows, as #39901 states.
+  - **Added:** `hostOrganizationMenu` joins the public feature-flag registry (surface `shell`, hide-when-on). So `requiresFeature` on an action, a param or a field group now accepts `hostOrganizationMenu`, and `AuthFeaturesConfigSchema` declares the key.
+  - **Release together:** the built-in organization rows fail closed when `/auth/config` does not carry the key, because a predicate naming an absent `features` key withholds the row. Ship `@objectstack/plugin-auth` and `@objectstack/platform-objects` in the same release, as the fixed version group already does.
 
 ### Patch Changes
 
@@ -922,6 +97,16 @@
   A ban whose reason reads `Deactivated via SCIM`, the reason the directory's ban records, is the directory's whoever wrote it: the directory's next active write lifts it and removes the local password.
   
   What to do: nothing. No migration or backfill runs: a user deactivated before this version keeps their local credential until the directory next writes that user. An administrator's unban removes nothing. A re-activation by the directory also removes a password set while the user was deactivated. A person who needs a local password after a re-activation sets one again on purpose after it (`set-initial-password`, or an administrator's Set Password where the deployment allows it; with SSO-only mode on, these doors refuse a directory-managed user other than a platform administrator setting their own).
+- f8da76b: fix(plugin-auth): a password-reset request whose link the database refuses as a duplicate answers the uniform reset answer, not an empty 500
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who asks for a password-reset link more than once on a deployment whose `sys_verification` table still carries the UNIQUE index on `value` that #11701 retired (a database created before it that schema sync never dropped it from).
+  
+  - **Before:** the second live reset link of one user was refused by that index, and `POST /request-password-reset` answered a 500 with an empty body. The forgot-password page showed "Auth request failed with status 500".
+  - **Now:** the refused request answers the same `200` and the same body every reset request gets ("If this email exists in our system, check your email for the reset link"), and no mail is sent for it (on a deployment with a host `secondaryStorage`, the link is kept in that cache only and is mailed). The link the earlier request sent still works. The server logs one warning naming the leftover index as the usual cause.
+  - Only the reset link's row reads the duplicate refusal this way. Every other write keeps the refusal it had. A conflict status here would answer an address with an account differently from one without, so this door does not get one.
 - 5f18b9b: fix(plugin-auth): removing a pending person writes an admin audit row, and the host-failure texts say the removal is refused
   
   Clause-②: no
@@ -1065,6 +250,293 @@
   - `AuthPlugin` registers the `personal-views` service in `init()`, whatever `registerRoutes` says, and `StorageServicePlugin`'s `file-attachments` service gains `handleAttachmentDoor`. Each member runs the same registration over the same dependencies the `http.server` mount runs, on a private route table that never listens, so every answer is the mount's own. The `http.server` mounts are unchanged, and no path is mounted twice. The `personal-views` service name is now taken: a composition that registers its own `personal-views` service alongside `AuthPlugin` fails to boot with a duplicate-service error. `@objectstack/plugin-auth` and `@objectstack/service-storage` now depend on `@objectstack/plugin-hono-server` at runtime (the private table is a `HonoHttpServer`; plugin-auth previously listed it as a dev dependency only).
   - `@objectstack/plugin-hono-server` exports `createDoorTableMember(routes, mount)`, the private never-listening table both members are built on, and `matchDoorTableRoute`.
   - The runtime dispatcher gains `/personal-views` and `/attachments` domains that claim exactly the door shapes and forward the request, body unread, to the REQUEST kernel's member (never the host kernel's scoped fallback). Every other shape under those prefixes keeps the dispatcher's `404 ROUTE_NOT_FOUND`. With no slot, or one without the member, the doors answer `501 NOT_IMPLEMENTED` naming the package that registers it. The doors stay behind the dispatcher's authentication and project-membership gates.
+- 170f9f8: fix(plugin-auth): Setup → Authentication says which auth rate limit runs while nothing is saved for it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator reading Setup → Authentication, Anti-abuse, on a deployment where nothing is saved for the two rate-limit fields.
+  
+  - **What was wrong.** With nothing saved, the two fields read 10 requests per 60 seconds, the console defaults. No request was held to that cap. Without a `rateLimit` in the server configuration, the auth library's own per-path limits run, and only in production. With one, that limit runs as one limit for every path that has no rule of its own, and the auth library keeps its own rules for sign-in, sign-up and password reset.
+  - **What the page says now.** While neither field has a saved value or an `OS_*` override, the page's live-status banner states, as an `info`, that the cap the fields show is not applied and which limit runs instead. That is one of: the auth library's own per-path limits; the server configuration's pair, printed as the auth library reads it (an `enabled` left out means production only); or rate limiting turned off by the server configuration. It also says that a saved value applies to sign-in, sign-up, password reset, invitation acceptance and the phone-code endpoints. The statement comes after any `warning` the page already states, in all eleven console languages.
+  - **What does not change.** The two fields still read 10 and 60 with `source: 'default'`. No value, source or save rule changes. Once either field is saved, the banner drops this statement and the saved pair runs as before.
+- f927afa: fix(plugin-auth): the development admin seed no longer stores the host's time zone and currency as the organization's settings
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a development boot (`NODE_ENV=development`, `os dev`), the admin seed used to write two `localization` settings for the organization its admin lands in: `timezone` from the server host's zone, and `currency` from the host's POSIX locale (`LC_ALL`, `LC_MONETARY`, `LANG`). Both were stored as ordinary organization (`tenant`) rows, so the console read them as an administrator's choice. When the server ran somewhere other than the browser (a container, a remote development box), the first-run checklist showed the host's value, for example `UTC` for a browser in Asia/Shanghai, and offered nothing.
+  
+  The seed now writes neither (ruling record 7359875657). A fresh development database starts like a fresh production one: `timezone` reads the platform default with source `default`, `currency` holds no stored row, and the first-run checklist offers the browser's zone and currency until an administrator saves them. Until that save, times are UTC and code-less amounts carry no currency symbol, as on a production organization before the same save.
+  
+  Not changed: an organization created through the API still takes its creator's currency (their stored language, else the request's `Accept-Language`), and a value already stored is never overwritten.
+  
+  To keep a fixed zone or currency on a development boot, pin it in the environment (`OS_LOCALIZATION_TIMEZONE`, `OS_LOCALIZATION_CURRENCY`) or save it once under Setup → Localization.
+- eb8895f: Setup entries contributed by capability packages name the new group ids; the Approvals Inbox leaves Setup
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's navigation was regrouped into ten groups (#39050). The entries these packages contribute now name the new group ids directly, so a boot carrying them draws no `nav_contribution_group_renamed` notice. Where a retired group was split, each entry names the group the regrouping put it in:
+  
+  - **Access & Sharing:** Position Holders and Permission Set Assignment (`@objectstack/plugin-security`, formerly in People & Organization) after Positions and Permissions, then Sharing Rules and Record Shares (`@objectstack/plugin-sharing`).
+  - **Apps & AI:** Browse Marketplace (`@objectstack/cloud-connection`) right after Installed Apps; Knowledge and Knowledge Sync Status (`@objectstack/service-knowledge`) before AI Model Service; Connect an AI Assistant (`@objectstack/mcp`) last.
+  - **Routing & Approvals:** Requests, Action History and Delegations (`@objectstack/plugin-approvals`), then Assignment Rules, Queues and Queue Members (`@objectstack/plugin-sharing`). Moving these three does not change who sees them. Each already carries the `manage_platform_settings` gate that Routing & Approvals requires, so a Setup user without that permission was not shown them before and is not shown them now.
+  - **Audit & Data:** the Audit Log (`@objectstack/plugin-audit`) first.
+  - **Company Settings:** Branding (`@objectstack/service-settings`) first.
+  - **Notifications:** Notification Templates first and Notification Preferences after the email and SMS channels (`@objectstack/service-messaging`).
+  - **Login & Security:** SSO Providers and SCIM Credentials (`@objectstack/plugin-auth`), when wired.
+  - **Integrations & Developer:** Datasources (`@objectstack/service-datasource`), Cloud Connection (`@objectstack/cloud-connection`), Webhooks and HTTP Deliveries (`@objectstack/plugin-webhooks`), Slack (`@objectstack/service-messaging`).
+  
+  Connect an AI Assistant keeps its Setup audience: it sat in a group gated on `manage_platform_settings`, and Apps & AI carries no gate, so the entry now carries that gate itself. A Setup user without `manage_platform_settings` still does not see it; everyone keeps the Account app's entry.
+  
+  The Approvals Inbox entry (`nav_approvals_inbox`) is no longer in Setup. It opened the caller's own approval inbox, the page the personal app's inbox opens; Setup keeps the administrator's entries (Requests, Action History, Delegations). A request opened from Requests is its record page, where the decision is taken. The inbox's own address is unchanged.
+  
+  No action needed: nothing an app author writes changes.
+- 9a13387: fix(deps): the fixed releases for seven advisories, and better-auth 1.7.29
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A downstream install now resolves the fixed release of every dependency these packages declare that `pnpm audit` flagged:
+  
+  - `fast-xml-parser` 5.12.1 (GHSA-7cfw-w2rf-f3jc): `@objectstack/driver-odata` declares `^5.12.1`; `@objectstack/plugin-auth` keeps its exact pin, now `5.12.1`, the same release `@better-auth/sso` resolves.
+  - `glob` 14.0.6 (GHSA-qxr8-q827-836c): `@objectstack/metadata` and `@object-ui/cli` declare `^14.0.6`.
+  
+  The same release refreshes four runtime dependencies to their latest patch level:
+  
+  - `better-auth` and the `@better-auth/*` family 1.7.12 → 1.7.29 (`@objectstack/plugin-auth`, `@object-ui/auth`), still exact. The upstream releases in between include stricter session revocation (a revoke or sign-out that a hook vetoes now fails instead of reporting success, and revoking a session expires its cookies), an origin check on anonymous sign-in, headers and cookies set by a `hooks.before` hook now reaching the response, and stricter organization role and invitation handling. Every symbol `@objectstack/plugin-auth` imports is still exported.
+  
+    What changes for an auth client, from the vendor:
+    - The address-change link (`GET /verify-email` with a change-email token) no longer signs anyone in. The new address is marked verified only when the address being left was verified.
+    - A refused authorization-code exchange whose session has ended now leaves the code unspent. The same code keeps answering `400 invalid_request` (`session no longer exists`) until it expires, and it can never mint a token.
+    - Registering a native OAuth client with a plain-http, non-loopback redirect URI is still refused `400 OAUTH_REGISTER_FAILED`. `details.upstreamError` now names `invalid_redirect_uri`.
+    - Only an organization role that may create invitations may list them. `GET /organization/list-invitations` refuses every other role `403 YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS`, and `get-full-organization` answers it no invitations; this includes `member` and `external`. A pending invitation id works as a join link, so it is shown only to roles that could mint one. A person's own received invitations stay on `GET /organization/list-user-invitations`.
+  
+    What `@objectstack/plugin-auth` keeps as it was:
+    - The texted sign-in and reset codes are read under the vendor's new identifiers. A password reset by texted code completes, and the checks that read those codes still apply: the account a reset names, and a code texted before a credential change being ended.
+    - A blank invitation role or an empty entry in a role list (`"member,"`) is still refused `400 ROLE_NOT_FOUND` with the sentence that says the role is empty. The vendor now drops empty entries itself.
+    - A locked account's address-change link is still refused with the lockout answer, and the address does not move.
+    - An address-change link opened without signing in, for an account enrolled in a second factor, still does not move the address: it is refused `401 UNAUTHENTICATED` ("Sign in to confirm the address change"), and no session is issued. Before, the link met the second-factor challenge; it no longer signs anyone in. Signed in, the link works as before; an account with no second factor follows the vendor's link.
+    - The remove-member owner guard reads both roles the way the vendor now does: trimmed, with empty entries dropped.
+  - `nodemailer` `^10.6.2` (`@objectstack/plugin-email`).
+  - `@modelcontextprotocol/sdk` `^1.32.2` (`@objectstack/mcp`, `@objectstack/connector-mcp`).
+  
+  The transitive `ws`, `cross-spawn` and `minimatch` advisories, and `undici` 8.14.0, are fixed in this repository's own install only; nothing published declares them. No API or export of these packages changes.
+- ad4984f: fix: runtime messages and help text name the Setup path Setup shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author reading a refusal or a lint finding, and an administrator reading a boot banner, a sign-in error or a field's help text. Setup was regrouped, and these messages still sent the reader to paths that no longer exist. Each now names the group and entry Setup shows:
+  
+  - **File storage** (`@objectstack/spec` stack-key guidance for a top-level `storage` key, the `os serve` local-driver warning): Setup → Audit & Data → File Storage, was Setup → Settings → Storage.
+  - **SMS provider** (`@objectstack/spec` `sms` description, the phone-code refusal in `@objectstack/plugin-auth`): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery.
+  - **Default currency** (`@objectstack/formula` template refusal, `@objectstack/objectql` validation-message warning): Setup → Company Settings → Language & Region, was Setup → Localization.
+  - **API key lifetime** (help text on the API key and user expiry fields in `@objectstack/platform-objects`): Setup → Login & Security → Sign-in Methods → API keys, was Setup → Authentication → API keys.
+  - **Membership policy** (the `@objectstack/organizations` boot refusal): Setup → Login & Security → Sign-in Methods → Membership, was Setup → Authentication → Membership.
+  - **Connector credentials** (the `@objectstack/lint` stdio-credential finding, the `@objectstack/driver-odata` README): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
+  
+  Only message text changes; no accepted value, code or status moves.
+- f00ab66: fix: the remaining runtime, help and console strings name the Setup path Setup shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author reading a refusal, an administrator reading a boot line, a degraded connector, a field's help text or the two-factor enrollment message, in English and in the ten translated languages. Setup was regrouped, and these strings still sent the reader to a group or page that no longer exists. Each now names the group and entry Setup shows:
+  
+  - **SMS provider** (`@objectstack/spec`, the stack `sms` block refusals and the `retries` description): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery. One stack definition now gives one answer; the `sms` key description already said SMS Channel.
+  - **Connector credentials** (`@objectstack/spec` connector-entry credential refusals, the `@objectstack/service-automation` degraded reason of an instance whose credential is not set): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
+  - **File storage** (`@objectstack/service-storage`, the multi-replica local-storage refusal): Setup → Audit & Data → File Storage, was Setup → Settings → File Storage.
+  - **Auth settings page** (`@objectstack/plugin-auth`, the two boot warnings about the page's live status and declared defaults): Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  - **Default currency** (`@objectstack/plugin-auth`, the new-organization currency lines): Setup → Company Settings → Language & Region, was Setup → Localization.
+  - **API key lifetime ceiling** (`@objectstack/core`, the `400` refusal of an `expires_at` past the policy's maximum): names Setup → Login & Security → Sign-in Methods → API keys, was "the Authentication API key policy". The sentence still reads "Maximum key lifetime is N days"; the code and status do not move.
+  - **Field help** (`@objectstack/platform-objects`, `sys_organization`, `sys_business_unit`, `sys_work_calendar`): the timezone help names Setup → Company Settings → Language & Region → Default timezone (was Settings → Localization), the organization name help names Setup → Company Settings → Branding (was Settings → Branding), and the retired multi-factor flag names Setup → Login & Security → Access policy (was Settings → Access policy). The ten translated object bundles carry the same paths in each language's own Setup labels, as do their API-key help texts.
+  - **Two-factor enrollment** (`@object-ui/i18n`, en, zh-Hans, zh-Hant): an administrator turns two-factor on under Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  
+  Only text changes; no accepted value, code or status moves.
+- 4251444: fix(plugin-auth): a development boot accepts a web OAuth client's plain-http loopback redirect again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Since the `@better-auth/oauth-provider` 1.7.29 upgrade the OAuth provider refused every `http:` redirect for a `web` client, loopback included, so platform SSO into a local `*.localhost` environment could no longer complete. On a development boot (`NODE_ENV=development`, which `os serve --dev` and `objectstack dev` set) the provider now accepts an `http:` redirect whose host is `localhost`, `*.localhost`, `127.0.0.0/8` or `[::1]`. Every other boot, production included, and every other host keep the provider's refusal unchanged.
+- 3adf532: feat(service-messaging): each sending feature registers its notification topics, and the preference options door serves each one's name, when it fires and its variables
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/messaging/preference-options` now serves, for each topic a sending feature registered, a `label`, a one-sentence `description` of when it fires and, where the sender declared them, its `variables`. The topic pickers in the Console still show the bare topic id: drawing the name and description is a later Console change (#39651). Which platform topics are offered now follows composition: a platform topic is offered only where the feature that sends it is composed and registers it, and four topics are newly offered on a fresh boot (`approval.approved`, `approval.rejected`, `approval.abandoned`, `org.announcement`). `GET /api/v1/messaging/me/preferences` lists each person's own notification preferences from the same topics, so a person's own list gains and loses the same topics by composition. A typed or stored topic value is still accepted everywhere: the list is a suggestion, not a closed set.
+  
+  - `@objectstack/service-messaging`: `MessagingService.registerNotificationTopics(descriptors)` registers the topics a feature sends: each descriptor carries the topic id, a `label` and a `description` (each an English `fallback`, with an optional catalog `key`), and optional `variables`. A malformed descriptor, or a topic another feature already registered, is refused with a `TypeError` and nothing from the call is kept. `GET /api/v1/messaging/preference-options` serves each registered topic with its `label` and `description`, and its `variables` only when the descriptor declares them (absent means not declared yet, so the generic variables apply; `[]` means the sender declared none), rendered in the caller's language where the catalog has an entry; topics that come only from flows or stored notifications carry none of the three. No sender declares variables yet. The registry is the door's only platform source: the fixed topic list the package kept (`PLATFORM_NOTIFICATION_TOPICS`, never exported) is deleted, and every topic it offered is now registered by the feature that sends it. The plugin registers the Slack link removal notice (`messaging.slack_link_removed`), the in-app message door's topic (`org.announcement`, now offered on a fresh boot) and core's Change Owner notice. The new types `NotificationTopicDescriptor`, `NotificationTopicText` and `NotificationTopicVariable` are exported.
+  - `@objectstack/core`: exports `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`, the Change Owner topic's name and description.
+  - `@objectstack/plugin-audit`: registers `collab.mention` and `collab.reply`.
+  - `@objectstack/plugin-security`: registers `security.access_upgrade` and `system.upgrade_impact`.
+  - `@objectstack/plugin-auth`: registers `auth.phone_otp` and `auth.phone_invite`.
+  - `@objectstack/plugin-approvals`: registers the fifteen topics the approval service sends, among them `approval.approved`, `approval.rejected` and `approval.abandoned`, which no topic picker offered before.
+  
+  Each sender registers when the messaging service offers the member. A refusal is logged at `warn` without stopping the boot, and the registry keeps nothing from the refused call: those topics are then not offered at all (one collision drops every topic of that sender's call) unless a flow names one or the organization has stored one. The notices themselves are sent exactly as before.
+- 3c2f3ba: feat(plugin-auth): the auth SMS topics carry their texts as catalog keys in eleven languages and declare the variables they send; shown in the reader's language once the preference-options door passes the caller's locale (#39969)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator picking `auth.phone_otp` or `auth.phone_invite` for a notification template or preference, and anyone who writes a template row for either. The texts are shown in the administrator's language only once the preference-options door passes the caller's locale (#39969); until then that door serves the English fallback.
+  
+  - **Before:** the two topics registered with the messaging service's topic registry carried English text only and declared no variables. A stored SMS template row for either topic was rendered by auth's own interpolation, which read only `{{ name }}`: a row written with `{{ payload.code }}`, the spelling the template form offers, sent the text without the code.
+  - **After:** each topic's name and description, and each variable's description, is a key of the package's new translation bundle (eleven languages, loaded into the `i18n` service on `kernel:ready`), with the English as the fallback. `auth.phone_otp` declares `code`, `appName` and `minutes`; `auth.phone_invite` declares `appName`, `baseUrl` and `loginUrl` — exactly what each send hands its template. A row renders each of them as `{{ name }}` or `{{ payload.name }}`, through the messaging renderer's own plain-text interpolation.
+  
+  Nothing to do on upgrade.
+- 1d3472c: fix(plugin-auth): a sign-up audience domain list or permission set saved alone under a declared posture that does not read it logs that it is ignored again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator of a deployment that declares its sign-up audience in stack config (`open` or `invite_only`) and then stores only the allowed email domain list (or, under `invite_only`, only the self-registration permission set), through Setup or an `OS_AUTH_*` override, without a posture.
+  
+  - **Before:** the stored value was left out of the running audience with no log line, so nothing said that no domain wall stands.
+  - **Now:** the server logs one `error` line, `[auth] audience settings IGNORED`, naming the stored key and the declared posture that does not read it. The running audience is unchanged. A posture saved beside it logs nothing, as before (closing the wall leaves the hidden field's text behind on purpose).
+  
+  Also in this release, prose only, no behaviour change: the `auth` settings page comments and plugin-auth's declared-defaults notes state the current rule (a sibling runs under the stored posture, else the declared one). `@objectstack/formula`'s hand-lock TSDoc and the `describe_object` notes in `@objectstack/mcp` and `@objectstack/runtime` no longer say that the in-app AI assistant ignores the hand lock: it binds a person at the console and through the in-app assistant acting for one, while REST, import, action, flow and MCP agent writes still set the field, judged by the object's validations.
+- 04bd17a: fix(notification templates): the template form no longer promises `{{ title }}` and `{{ body }}` on topics that do not send them, and the auth SMS texts fill `{{ topic }}`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator writing a notification template in Setup, in particular an SMS template for the phone verification code (`auth.phone_otp`) or the phone invitation (`auth.phone_invite`).
+  
+  - **Before:** under every topic that lists its own values, the template form added "Every template can also use `{{ title }}` `{{ body }}` `{{ topic }}`". The two auth SMS topics are not sent as notifications, so all three rendered empty there, and an SMS went out with blanks where the administrator expected text.
+  - **Now:** that line names `{{ topic }}` only, which every sender fills, and the auth SMS texts now fill it with the topic they are sent under. `{{ title }}` and `{{ body }}` (a notification's own title and text) appear only where the topic lists them among its own values, as the notification topics of approvals, collaboration, security reports and Slack already do. The list shown for a topic that declares nothing is unchanged.
+- 860fa47: feat(auth): a host can say what a new account gets, served as `features.signUpOffer` on `/auth/config` and drawn on the register page
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Who sees it: a host that sets the new option, such as the cloud control plane, and the visitors of its register page. Every other deployment serves the same `/auth/config` and draws the same register page as before.
+  
+  - **Spec.** `AuthFeaturesConfigSchema` declares an optional `signUpOffer`: `{ title, lines }` (`SignUpOfferTextSchema`, exported with the `SignUpOfferText` and `SignUpOfferTextParsed` types), a non-blank title and one to three non-blank lines, each at most 40 characters, already resolved by the host in the request language: sized for one line of small text, so the offer never pushes the form down. It is a value, not a flag: it joins `PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS`, so `requiresFeature` does not accept it.
+  - **plugin-auth.** The new host option `AuthManagerOptions.signUpOffer(request: { acceptLanguage })` is called per request with that request's `accept-language` header, and its answer is served as `features.signUpOffer` exactly as given. Unset, or answering `undefined`, serves no key. The answer is checked against the schema first: an answer that fails it, an option that throws, or one that answers a promise serves no key and is reported once at `error` naming `AuthManagerOptions.signUpOffer` and the first issue; the rest of `/auth/config` is never failed by it. Same rules as `AuthManagerOptions.organizationEditions`.
+  - **@object-ui/auth.** `AuthPublicConfig['features']` carries `signUpOffer?: SignUpOfferText`.
+  - **@object-ui/auth.** `RegisterForm` takes an optional `intro` block, drawn right under the header's description and above the fields. Unset, nothing is drawn there.
+  - **Console.** The register page passes the served `features.signUpOffer` as that block, for an ordinary sign-up only: one line of small text under the description, the title first in medium weight and the items after it separated by a middle dot, as the host worded them. An invitation sign-up and the deployment's first owner see no offer. No offer served, the page is unchanged.
+- 5c80f89: feat(plugin-auth): a platform administrator can admit the person a pending invitation names — `POST /api/v1/auth/organization/admit-invitation` and the invitation row action 「直接加入组织」 (Add to Organization Directly)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On a deployment that sends no mail, a person who registers from an invitation link cannot verify their address, so they cannot accept the invitation and it stays pending. A platform administrator can now let them in from the invitation: `POST /api/v1/auth/organization/admit-invitation` with `{ invitationId }` adds the account that uses the invitation's address to the invitation's organization, with the invitation's role and team, through better-auth's own `addMember`, and marks the invitation `accepted`. The business-unit placement the invitation carries and the host's `onInvitationAccepted` callback run exactly as they do when the invitee accepts, through the same accept hook. The address stays unverified and no session is changed: the person reaches the organization the next time they sign in.
+  
+  The door sits behind the same platform-administrator gate as `organization/add-member`, and both writes are recorded as the administrator's. It refuses, writing nothing: on a cloud-managed environment (409 `RESOURCE_CONFLICT`, as `accept-invitation` there); an invitation that is not pending or has expired (409 `RESOURCE_CONFLICT`), or names more than one team (409 `RESOURCE_CONFLICT`); an unknown invitation (404 `RECORD_NOT_FOUND`); an address no account uses yet (404 `RESOURCE_NOT_FOUND` — create the user instead). better-auth's own refusals from `addMember` are answered with their code and status; for a person who is already a member (`USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION`) the message says to cancel the invitation instead.
+  
+  The invitations list and the invitation record page now carry the row action `admit_invitation` on `sys_invitation` (label "Add to Organization Directly", zh-CN 「直接加入组织」), which calls the door with the row's id. It is offered to a platform administrator only, on a pending invitation that has not expired, while the organization feature is on and the environment is not cloud-managed — the rows "Copy Invitation Link" is offered on, gated like "Add Member" rather than by membership grade, because the door answers 403 to anyone who is not a platform administrator. It asks for confirmation first (the confirmation names the address and asks the administrator to make sure the account is the person they invited), and on success says which address was added. Label, confirmation and success message are translated in every bundled locale; the door's refusal messages stay English, as every plugin-auth door's.
+  
+  `@objectstack/spec` books the new action in `PUBLIC_AUTH_FEATURES` under `organization` and `cloudManaged`, beside "Copy Invitation Link"; no schema, type or export changes.
+- 58c5982: fix(plugin-auth)!: a user import on a deployment that does not deliver mail hands out one-time passwords
+  
+  Clause-②: yes (narrowing) — narrowing: on a deployment whose email service does not deliver, `POST /admin/import-users` with `passwordPolicy: 'invite'` refuses its email rows `EMAIL_SERVICE_REQUIRED` (the whole request `400` when SMS delivery is not set up either) where it answered `200` and created accounts nobody could sign in to; widening: `@objectstack/plugin-auth` (published) `AuthManager` gains the public method `isEmailDeliveryLive()`, and `@object-ui/i18n` (published) packs gain the four keys below.
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed or renamed, and nothing stored is rewritten: what moved is the runtime answer of one REST door on a deployment that does not deliver mail. A caller that relied on `invite` there switches to `auto` or `temporary`, or configures a mail transport that delivers (a custom service implements `isConfigured()`); that fix is in the refusal's message. -->
+  
+  **BREAKING**: FROM — on a deployment whose wired email service does not report live delivery (the default boot's logging transport; any service whose `isConfigured()` answers false or throws; and any custom service that has no `isConfigured` member, which the `IEmailService` contract allows, even if it does deliver), `POST /api/v1/auth/admin/import-users` with `passwordPolicy: 'invite'` answered `200` and reported email rows as invited (where the transport only logs, nothing was sent and no one could sign in). TO — with no SMS delivery set up either, the same request is refused up front with `400 EMAIL_SERVICE_REQUIRED`, before any row is written; with SMS delivery set up, each email row fails per row with `EMAIL_SERVICE_REQUIRED` and phone-only rows still go by SMS. Fix: use `passwordPolicy: 'auto'` (email rows get a one-time password shown once) or `'temporary'`, or configure a mail transport that delivers; a custom email service implements `isConfigured()`. It ships `patch` because no metadata an author writes changes (`Metadata-protocol: none`). A deployment whose email service reports `isConfigured() === true` is unchanged; a custom service that delivers but has no `isConfigured` member loses `invite` and gets one-time passwords under `auto` until it implements `isConfigured()` (returning `true` when it can send).
+  
+  - `POST /admin/import-users` now judges whether a row can be reached by email by live delivery, the same answer sign-up, the served `emailDelivery` feature and the invitation outcome already use: the wired email service's own `isConfigured()`. Before, it asked only whether an email service object was wired, which is true on every default boot whose transport logs instead of sending. So under the `auto` policy a row with an email address was reported as invited by email and given no password, and nobody could sign in. It now gets a one-time password, shown once on the result screen. Under `invite`, the import is refused with `400 EMAIL_SERVICE_REQUIRED` where mail is not delivered (phone-only rows still go by SMS where SMS delivery is set up).
+  - `AuthManager.isEmailDeliveryLive()` is now public, so the import door is wired to it.
+  - The import wizard's result step lists, per created user, how that person signs in: email invitation, SMS invitation or one-time password, read from each row's `delivery`. New `@object-ui/i18n` keys, in every pack: `console.identityImport.deliveryTitle`, `console.identityImport.delivery.email`, `console.identityImport.delivery.sms`, `console.identityImport.delivery.temporary`.
+- 92fef93: feat(auth): `/auth/config` serves the password length rule, and the console password forms state and check it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: anyone creating, setting, resetting or changing a password in the console on a deployment that changes `auth.password_min_length` or `auth.password_max_length`.
+  
+  - **Served.** `GET /auth/config` now carries `emailPassword.minPasswordLength` and `emailPassword.maxPasswordLength`: the length range the sign-up, reset, set-password and change-password doors enforce (the two settings, otherwise the library defaults of 8 and 128). Both keys are new and optional on `EmailPasswordConfigPublicSchema`; a host that predates them serves neither.
+  - **Stated before submit.** With a served minimum, the reset, set-password, first-run setup and profile password forms show 「Use at least N characters.」 under the new-password field, and the sign-up form's placeholder names N. A deployment that raises the minimum to 12 shows 12, not 8.
+  - **Checked before submit.** A password shorter than the served minimum, or longer than the served maximum, is refused on the form with a sentence that names the bound, before any request. The server's own length refusal names no number: the form has already refused anything outside the rule it read, so the server refuses only when its rule changed after the page read it, and the page's number would be the old one.
+  - **No rule served.** A server that serves neither key keeps today's forms: the minimum of 8, no line under the field, no client-side maximum, and the server's refusal names no number.
+  - **For hosts of `RegisterForm`.** `passwordPlaceholder` and `passwordTooShortError` may carry a `{min}` hole (and `passwordTooLongError`, a new label, a `{max}` hole), filled with the served bound the way `socialButton` fills `{provider}`. The shipped packs' two sign-up labels now carry `{min}`. New `@object-ui/auth` exports: `readPasswordLengthRule`, `usePasswordLengthRule`, `passwordLengthProblem`, `servedPasswordLengthProblem`, `fillPasswordLengthRule`, `DEFAULT_MIN_PASSWORD_LENGTH`, `PasswordLengthRule`. `passwordDoorRefusalMessages` takes the rule as an optional second argument, for the check before submit; a server refusal is read without it.
+- 24810d7: fix(plugin-auth): an invitation shows whether its email was sent, and the invite toast no longer claims it was
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  With a mail transport configured, an invitation whose email then failed to send still toasted "Invitation sent to …" and showed nothing wrong, so the invitee never heard and nobody knew.
+  
+  - `sys_invitation` gains two read-only fields, `delivery_status` (Sending, Sent, Failed, or Not sent when mail is not configured) and `delivery_error` (the mail server's reason). plugin-auth keeps them in step with the invitation mail's `sys_email` row on every write of that row, inline or by the queue worker, so a send that fails later shows too; only the newest mail of an invitation speaks for it, so a resend that succeeds clears an earlier failure.
+  - The Pending list shows the delivery state (a column on a wide screen, the card subtitle on a phone, through `highlightFields`), and Resend Invitation is offered on the invitation's record page beside Copy Invite Link.
+  - The `sent` copy of the four `invite_user` actions and of `resend_invitation` no longer says the email was sent: "Invitation created for … The email is being sent; its delivery status shows on the invitation." (resend: "Invitation renewed for …"), translated in every bundled locale. The `outcome` member invite-member answers is unchanged.
+- bc3a0ac: fix(email): mail errors, log hints and help name the live mail settings page, Setup → Notifications → Email Channel
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The mail settings page left the retired settings hub for the Notifications group, but the text that sends an administrator there still said "Settings → Mail". Each place now names `Setup → Notifications → Email Channel`, with the field the fix needs as the page labels it:
+  
+  - `@objectstack/plugin-email`: the boot and settings-reload log lines for a missing SMTP host (`→ Host`) or API key (`→ API key`), the unsupported-provider fix (`→ Provider`), the sender-address fix (`→ From email`), the outbox drain and boot-sweep failure lines and the queue-delivery warning (`→ "Durable queue delivery"`), and the `SmtpTransport` and `makeTransport` host refusals. The log line for a failed settings-namespace listing names `Setup → Company Settings → Branding`.
+  - `@objectstack/plugin-auth`: the refusal of a verification-email resend on a deployment with no mail delivery.
+  - `@objectstack/service-settings`: the "Send test email" refusal of a stored provider this server cannot deliver through.
+  - `@objectstack/core`: the caller-mail bound's refusal of a caller-chosen `from` on a deployment with no configured sender (`→ From email`). Message text only: the bound's check is unchanged.
+  - `@objectstack/spec`: the doc comments of `IEmailService` (the configured sender) and `EmailServiceConfigSchema.queueDelivery`. Nothing an author writes, and no generated artifact, changes.
+  
+  The environment-variables page names the same mail path, and its Branding and AI Model Service references now carry their groups. Only the wording changes: no message's code, status or trigger moves.
+- 5ca4e9e: fix(plugin-auth)!: Setup → Authentication shows what the deployment runs for every auth setting it declares, and says when sign-up is forced off over a value saved on
+  
+  Clause-②: yes (narrowing) — with nothing stored, 24 more `auth` keys answer the deployment's declaration where they answered the manifest default, so a published response changes for an existing reader, and a save of a key a declaration now shows or bounds can be refused where it was stored
+  Metadata-protocol: none
+  Skills-docs: none — no skill under `skills/**` teaches the auth settings page, these keys or the settings cascade's bottom rung.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed, renamed or re-shaped: these are settings values, runtime state, not authorable metadata, and the settings manifest is unchanged. What moves is the value a key with nothing stored resolves to, which keys that value shows, and the save of it that a write predicate is now asked about; one stored case is read differently: an `audience_allowed_email_domains` or `audience_self_registration_permission_set` stored while no `audience_posture` is, ignored until now, takes effect under a declared audience. That is a settings row, not metadata, so there is nothing for `objectstack migrate meta` to rewrite and no tombstone; the upgrader's check is in the body. -->
+  
+  What narrows: with nothing stored, `SettingsService.get('auth', …)` and `GET /api/settings/auth` answer 24 more `auth` keys with the deployment's declaration (still `source: 'default'`) where they answered the manifest default: `password_min_length`, `password_max_length`, `membership_policy`, `password_reject_breached`, `password_require_complexity`, `password_min_classes`, `password_history_count`, `password_expiry_days`, `mfa_required`, `mfa_grace_period_days`, `api_key_default_expiry_days`, `api_key_max_expiry_days`, `api_key_inactivity_days`, `session_expiry_days`, `session_refresh_days`, `session_idle_timeout_minutes`, `session_absolute_max_hours`, `max_concurrent_sessions_per_user`, `allowed_ip_ranges`, `lockout_threshold`, `lockout_duration_minutes`, `audience_posture`, `audience_allowed_email_domains`, `audience_self_registration_permission_set`; so a published response's value changes for an existing reader on any deployment whose own configuration differs from the manifest default for one of them. Four keys gate another key's visibility, so with nothing stored a declaration now shows a key that was hidden, and a save that touches it or its gate is judged for its options and bounds where it was not: `lockout_duration_minutes` under a declared `lockoutThreshold` above 0 (for example `lockout_duration_minutes: 5000` is now refused `400 SETTINGS_VALIDATION` where it was stored), `mfa_grace_period_days` under a declared `mfaRequirement` other than `off`, `password_min_classes` under a declared `passwordRequireComplexity: true`, and `audience_allowed_email_domains` / `audience_self_registration_permission_set` under a declared `audience.posture` of `email_domain` or `open`. A save that sets one of these keys to its manifest default where the declaration differs now asks the key's write predicates. Widened: a save that sets one of these keys to the declaration with nothing stored is no change and asks no predicate. The Setup → Authentication live-status banner adds a `warning` for `signup_enabled` stored on where the deployment forces sign-up off (SSO-only, cloud-managed, `OS_DISABLE_SIGNUP`), in all 11 languages; where both that and the cloud-managed email-and-password hold apply, one banner carries both statements.
+  
+  A declared value outside its specifier's own bounds or options is answered as declared, because it is what runs, and is then judged whenever the key is touched without a value of its own: a clear of that key beside any other key in one patch, or a save of `email_password_enabled`, which gates the visibility of eight of these keys (the password keys and `mfa_required`). For example a declared `session.expiresIn` under one day reads below `session_expiry_days`'s minimum of 1, and a declared `minPasswordLength` under 6 below `password_min_length`'s; such a save is refused `400 SETTINGS_VALIDATION` at that key, where the manifest default sat in the slot and passed. Save the key within its bounds in the same patch, or clear it alone.
+  
+  The audience trio is one declaration the auth manager replaces whole. Once any of the three is stored, the settings pass now composes the audience from the three as the page reads them: each as stored, else as the deployment declares it. A domain list or permission set saved alone under a declared posture now runs, where it was stored and ignored; a posture saved beside a declared permission set the console did not resend now runs with that set, where it was refused. A saved audience the merged-result validation refuses is still refused, and the standing audience keeps ruling. A sibling saved where the deployment declares no audience is still ignored, with no posture to read it under.
+  
+  **BREAKING** for a reader of `GET /api/settings/auth` or `SettingsService.get('auth', …)` on a deployment whose own configuration differs from the manifest default for one of these keys, with nothing saved: the value answered is now what runs (for example `lockout_threshold: { value: 5, source: 'default' }` where the deployment declares `lockoutThreshold: 5`), not the manifest default. A saved value and an `OS_AUTH_*` override still win, and a clear returns to the declaration. A deployment that declares none of these reads exactly as before.
+  
+  **BREAKING** also for a deployment that declares an audience (`audience` in its auth configuration) and holds a stored `audience_allowed_email_domains` or `audience_self_registration_permission_set` with no stored `audience_posture` (left by clearing the posture alone, or set through that key's `OS_AUTH_*` override alone). Every earlier release ignored such a value with an `error` line; from this release it takes effect under the declared posture, so it can change which email domains may self-register, or which permission set a self-registered user receives.
+  
+  Each answer takes the key's own shape: session lifetimes in days (the declared seconds divided by 86 400), allowed IP ranges and email domains one per line, and a select's value only when it is one of its options (an off-vocabulary `membershipPolicy` or `mfaRequirement` leaves the manifest default). Not stated, by design: `rate_limit_max` and `rate_limit_window_seconds` (with nothing stored, the auth library's own per-path rules run, or, under a declared `rateLimit`, that declared global pair; neither is the per-endpoint cap the setting writes, so no one number states what runs), `api_key_policy_started_at` (recorded into the store at first boot), and the Google keys (the toggle's runtime default is the manifest default, and a declared credential outranks a saved one).
+  
+  What to do: before upgrading a deployment that declares an audience, look for `audience_allowed_email_domains` or `audience_self_registration_permission_set` stored while `audience_posture` is not (on `GET /api/settings/auth`, either key with a `source` other than `default` while `audience_posture` reads `source: 'default'`), including one set through its `OS_AUTH_*` override alone; clear it, or confirm it is the value to enforce. Nothing else to migrate. A client that read `source: 'default'` as "the manifest default" should read it as "nothing is saved; this is the deployment's default".
+- 2d8b7fa: fix(plugin-auth): Setup → Authentication says when email and password sign-in runs other than the switch shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With nothing stored, `auth.email_password_enabled` resolves to the manifest default (on), while the running config takes the deployment's own `emailAndPassword.enabled`. A deployment that declares it off therefore showed the switch on for a sign-in method that is off. The auth plugin now registers a live-status provider for the `auth` namespace: whenever the switch and the running value disagree, `GET /api/settings/auth` heads the page with the `live_status` banner saying what runs (off by the deployment's configuration; off on a cloud-managed environment that holds it off, `warning` when a stored on is not applied; or, for any other disagreement, what runs), in the caller's language across the 11 platform locales. Nothing is stated while they agree. The resolved `values` and every save are unchanged: a stored value still wins where it is applied.
+- 72e54d5: fix(plugin-auth)!: a host's refusal of a session is honoured under every setting, and the revocation the operator's reset, an administrator's forced reset and the development seed retirement run ends every session that acts for the account
+  
+  Clause-②: no (narrowing: a host refusal now refuses; more sessions end on reset)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) plugin-auth's composition of a host's databaseHooks session.create.before honours a host result of false under both settings of autoActiveOrganization, and the revocation an operator's or an administrator's password reset runs reaches every live session that acts for the account. No spec key, authorable spelling, package export, type or stored shape is added, removed or renamed, and no stored row or column is converted, so objectstack migrate meta has nothing to rewrite. What narrows is runtime behaviour: a session a host hook refuses is not created, and a reset ends every session that acts for the account. The other categories are closed on facts: the package publishes (not unpublished); no ADR-0087 id covers these hooks (not already-registered or registered); and the change is runtime behaviour behind unchanged exports and types (not runtime-interface-only, type-surface-only, runtime-export-retired or runtime-member-retyped). -->
+  
+  **BREAKING** for a host whose `databaseHooks.session.create.before` returns `false`: that session is refused under every setting of `autoActiveOrganization`. It ships as `patch`: this is not a metadata-protocol change (`Metadata-protocol: none`).
+  
+  - **A host refusal is honoured.** A host hook that answers `false` for a session creation refuses that session under either setting of `autoActiveOrganization`.
+  - **A reset ends every session that acts for the account.** The operator's reset (`os user set-password`), an administrator's forced reset with revocation, and the retirement of development seed credentials end the account's own sessions and every session it opened acting as another account, and they reach every live session however many session rows the account holds and whatever rows other writers remove while it is read. The counts they report include those sessions.
+  - **Unchanged:** a host hook that returns data, candidates or nothing; the sessions of any other account; API keys, linked sign-in accounts, authorized apps, registered applications and SCIM credentials, which a reset ends as before.
+- f8dcd3e: fix(plugin-auth)!: Setup → Authentication's switches show what the deployment runs when nothing is saved
+  
+  Clause-②: yes (narrowing) — narrowed: with nothing stored, `SettingsService.get('auth', …)` and `GET /api/settings/auth` answer `email_password_enabled`, `signup_enabled` and `require_email_verification` with the deployment's declaration (still `source: 'default'`), where they answered the manifest default; so on a cloud-managed runtime (`OS_CLOUD_MANAGED=1`) whose deployment declares `emailAndPassword.enabled: false`, a save of `email_password_enabled: true` with nothing stored answers `400 SETTINGS_VALIDATION` (`invalid_value` at the key) and saves nothing in the batch, where it saved a row that was not applied; and a save that sets one of these keys to its manifest default where the declaration differs now asks the key's write predicates. Widened: a save that sets one of these keys to the declaration with nothing stored is no change and asks no predicate; on a deployment that declares `emailAndPassword.enabled: false` with nothing stored, the ten `auth` keys visible only while `email_password_enabled !== false` (`signup_enabled`, `require_email_verification`, `password_min_length`, `password_max_length`, `password_reject_breached`, `password_require_complexity`, `password_min_classes`, `password_history_count`, `password_expiry_days`, `mfa_required`) are hidden, so a save of one of them is no longer judged for `required`, options or bounds (for example `password_min_length: 2` is now stored where it was refused `400 SETTINGS_VALIDATION`), as under a stored `email_password_enabled: false`; a save that turns `email_password_enabled` on re-judges them; `AuthManager.resolveDisableSignUp(declared)` (public method). The Setup → Authentication live-status banner no longer states the declared-off, nothing-saved case (the switch says it): its `declaredOffLabel` / `declaredOffText` copy is removed, and the cloud-managed statement is always a `warning`.
+  Metadata-protocol: none
+  Skills-docs: none — no skill under `skills/**` teaches the auth settings page or these switches; `content/docs/protocol/kernel/config-resolution.mdx` states the declared default.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed, renamed or re-shaped: these are settings values, runtime state, not authorable metadata, and the settings manifest is unchanged. What moves is the value a key with nothing stored resolves to, and the save of it that a write predicate is now asked about; no stored row is read differently, so there is nothing for `objectstack migrate meta` to rewrite and no tombstone. -->
+  
+  **BREAKING** for a reader of `GET /api/settings/auth` or `SettingsService.get('auth', …)` on a deployment whose own configuration differs from the manifest default for one of these three keys, with nothing saved: the value answered is now what runs (for example `email_password_enabled: { value: false, source: 'default' }` where the deployment declares `emailAndPassword.enabled: false`), not the manifest default. A saved value and an `OS_AUTH_*` override still win, and a clear returns to the declaration.
+  
+  What each switch reads with nothing saved:
+  
+  - `email_password_enabled` — `emailAndPassword.enabled`, on unless declared `false`.
+  - `signup_enabled` — off where self-registration is forced off (SSO-only, cloud-managed) or turned off by `OS_DISABLE_SIGNUP` or a declared `emailAndPassword.disableSignUp: true`; else on.
+  - `require_email_verification` — the declared `emailAndPassword.requireEmailVerification` under the audience posture in force: on under `email_domain`, on under `open` unless declared `false`, else as declared (off by default).
+  
+  On a cloud-managed runtime whose deployment declares email and password off, the switch now reads off with nothing saved, and turning it on is refused at the save door (before, the save was stored and not applied, because `true` was the value the settings service already resolved). Self-hosted deployments keep taking a saved value as before.
+  
+  What to do: nothing to migrate. A client that read `source: 'default'` as "the manifest default" should read it as "nothing is saved; this is the deployment's default".
 - 92ab056: fix(plugin-auth)!: a credential change ends access issued before it
   
   Clause-②: no (narrowing)
@@ -1103,6 +575,36 @@
   **Not detected:** a database seeded before this release with a custom seed password carries no mark and no well-known password. Set a new password with `os user set-password` on each account it seeded before serving it outside development mode.
   
   **Ended by `os user set-password`, and at boot:** this release refuses the development seed password and every new session for a seeded account still on it. Sessions and API keys a seeded account was issued before the server left development mode are ended by `os user set-password`; run it on each seeded account before serving the database. In the same release, a boot outside development mode also retires them: see the note "a boot outside development mode retires what the development seed issued" (#36699).
+- 9d58002: Clause-②: no
+  Metadata-protocol: none
+  
+  An invitation whose email is refused before the mail log records it (the `auth.invitation` template missing, or a required template variable missing) now reads Failed on the invitation, with the refusal's reason in `delivery_error`. Before, `delivery_status` stayed empty forever while the invite toast pointed at it. A send that did write its `sys_email` row keeps being projected from that row, and a newer mail's state is never written over. `delivery_status` and `delivery_error` are now declared on the managed extension-field register, so the better-auth collision check covers them; neither becomes generically editable.
+- 6588aec: fix(plugin-auth): the last platform administrator's `admin_full_access` grant can no longer be revoked when nobody could grant it back
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) — nothing stored or authorable moves; a refused write is the whole change -->
+  
+  **BREAKING** for a deployment whose platform administrators all hold their standing through the Default Organization's `admin_full_access` grants (the stock `single` deployment with no `OS_PLATFORM_OWNER_EMAIL`): deleting the last such grant (`DELETE /api/v1/data/sys_user_permission_set/{id}`, or any engine delete of it), or editing it until it no longer counts (re-pointed at another set, scoped to another organization, moved out of its validity window, or moved onto a banned user), is now refused 403 `PERMISSION_DENIED` even while an organization owner or admin is still standing. Before, the last-admin guard counted that owner and the write landed. The owner can sign in but cannot assign `admin_full_access` back or enter Studio, so nobody held `studio.access` until the next sign-up or restart re-promoted the oldest authenticable user. What to do: grant another user `admin_full_access` first, or declare a platform owner in `OS_PLATFORM_OWNER_EMAIL` (a verified address); either way the revoke then lands. Revoking a grant that is not the last one, or one that anchors nothing (another organization's), is unchanged, and under a walled posture nothing changes. The same verdict already held for switching the `admin_full_access` permission set off. (#40107)
+- 0c190a8: fix(plugin-auth)!: a cloud-managed runtime keeps email and password sign-in off when its deployment declares it off
+  
+  Clause-②: yes (narrowing) — narrowed: on a cloud-managed runtime (`OS_CLOUD_MANAGED=1`) whose deployment declares `emailAndPassword.enabled: false`, an auth settings save (`PUT /api/settings/auth`, `SettingsService.setMany('auth', …)`) that changes `email_password_enabled` to a value that reads on answers `400 SETTINGS_VALIDATION` (`invalid_value` at the key) and saves nothing in the batch, where it saved; a stored `email_password_enabled` that reads on is no longer applied there, so `GET /api/v1/auth/config` keeps answering `emailPassword.enabled: false`; and there a Google change no longer counts email and password as a way in, whatever the same save sets it to. Widened: on that runtime, a save that turns `email_password_enabled` off or clears it answers `200` and saves, where the sign-in method floor refused it `400 SETTINGS_VALIDATION`, because the host holds email and password off either way; the field error at that key can carry `constraint: { cloudManaged: true, declaredEmailPassword: false }`; a `managedEmailPassword` key on the sign-in floor copy, in all 11 locales; a module export (not on the package entry) `emailPasswordHeldOffByHost`.
+  Metadata-protocol: none
+  Skills-docs: none — no skill under `skills/**` teaches the auth settings save or the email and password switch; `content/docs/deployment/self-hosting.mdx` and `content/docs/permissions/sso.mdx` gain the cloud-managed case in this change.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed, renamed or re-shaped: `auth.email_password_enabled` is a settings value, runtime state, not authorable metadata. The moved answers are a runtime refusal of one settings save, and one stored value not applied, on a cloud-managed runtime whose deployment declares email and password off; stored rows are left in place, so there is nothing for `objectstack migrate meta` to rewrite and no tombstone. -->
+  
+  **BREAKING** for a cloud-managed runtime whose deployment declares email and password off: saving the auth settings with `email_password_enabled` changed to on is refused `400 SETTINGS_VALIDATION` and nothing in that save is written, and a value stored on earlier no longer turns email and password sign-in on. Self-hosted deployments, and cloud-managed ones whose deployment declares email and password on, are unchanged.
+  
+  On a cloud-managed runtime (`OS_CLOUD_MANAGED=1`) the host refuses every password door. When such a runtime's deployment declared `emailAndPassword.enabled: false`, a stored `auth.email_password_enabled` that read on still overrode the declaration: `GET /api/v1/auth/config` answered `emailPassword.enabled: true`, and the sign-in page drew an email and password form whose every submit was refused.
+  
+  - **The settings pass.** On such a runtime a stored `auth.email_password_enabled` that reads on is not applied, and the server says so once at `error`, with the remedy: clear the setting (or set it off) in the settings console. An `OS_AUTH_EMAIL_PASSWORD_ENABLED` value is the deployment's own declaration and still applies.
+  - **The save door.** A save that turns `auth.email_password_enabled` on there is refused with `400 SETTINGS_VALIDATION` and an `invalid_value` field error at the key, in the caller's language. Turning it off or clearing it is accepted there: the host holds it off either way, so the sign-in method floor no longer refuses that save.
+  
+  Self-hosted deployments, and cloud-managed ones whose deployment declares email and password on, keep the toggle exactly as before.
+  
+  What to do: nothing to migrate. On such a runtime, clear `auth.email_password_enabled` (or set it off) in the settings console if the server reports it stored on and not applied.
 - df8a1b8: fix(plugin-auth)!: a password reset disables the OAuth applications the account registered and revokes the SCIM credentials it minted
   
   Clause-②: no (narrowing)
@@ -1135,6 +637,16 @@
   - **A verification link that signs its holder in** (on a deployment with `emailVerification.autoSignInAfterVerification: true`), **a magic link** and **a texted sign-in code**, issued before the account's password changed, now answer what a link or code that was never issued answers: `401 INVALID_TOKEN` or the `error=INVALID_TOKEN` redirect at `GET /api/v1/auth/verify-email`, the `error=INVALID_TOKEN` redirect with no session at `GET /api/v1/auth/magic-link/verify`, and `400 OTP_NOT_FOUND` with no session at `POST /api/v1/auth/phone-number/verify` (a code sent by `POST /api/v1/auth/phone-number/send-otp`). With auto sign-in off, a verification link still verifies the address. An MCP access token issued before the account's password changed (a reset, a change, or an administrator's `set-user-password`) is refused at the MCP endpoint, as a signed link is, in whole seconds; where the app's authorization still stands (a change, or `revokeSessionsAndKeys: false`), the app gets a new token with its refresh token. A link, code or token issued after the change works as usual.
   
   **BREAKING** for a client or integration that keeps using what a reset now ends: an API key the account owned before a completed password reset is refused as revoked (`403 API_KEY_REVOKED`), a linked sign-in account is no longer linked, an authorized app must be authorized again (after a forced reset with revocation on, too), a verification link that signs in, a magic link or a texted sign-in code issued before the account's password changed answers as a never-issued one, and an MCP access token issued before it is refused. The fix: mint a new key after the reset (or restore the old one from the API Keys list), link the provider again, authorize the app again, request a new link or code, or let the app refresh its token.
+- bb365d2: fix(plugin-auth): a password reset ends every OAuth grant the account holds, whatever plugins are mounted now
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: any account whose password is reset (the emailed link, the texted code, an administrator's forced reset with revocation on, or `os user set-password`) while it holds stored OAuth consents, refresh or access tokens, or approved device sign-ins.
+  
+  - Every reset ends those grant rows through the project database, as it already ends the OAuth applications and SCIM credentials the account registered, whatever plugins are mounted now. The rows of every other account are untouched.
+  - Leaving development mode, which retires what the development seed accounts were issued, ends their grants the same way.
+  - Every reset chooses where the grants are kept the same way: the project database when the data engine can read, otherwise better-auth's own adapter. With no data engine, the self-service reset and an administrator's forced reset both end them through that adapter; the forced reset still reports its revocation incomplete.
 - 852270a: fix(plugin-auth): a guarded increment is one atomic conditional write
   
   Clause-②: no
@@ -1205,6 +717,35 @@
   - **Sessions.** Each session an SSO sign-in opens records the provider it was signed in through, in the new read-only `sys_session.sso_provider_id` column. `POST /api/v1/auth/sso/delete-provider` revokes the live sessions that record the deleted provider (`revoke_reason: 'sso_provider_deleted'`). A session signed in any other way (a password, another provider) is left as it is, and a delete the vendor refuses ends nothing.
   - **The answer.** A successful delete's `data` carries `revokedSessions`, the number of live sessions it ended, beside the other counts, and its `message` says so.
   - **Projected grants.** A permission-set grant projected by an SSO provider's group mapping exists only while that provider does: the delete removes them, as before, and at every boot the grants whose `reason` names a provider with no `sys_sso_provider` row are removed too, as are live sessions recording such a provider. The boot does not remove the provider's group mappings (delete each with **Delete Mapping**, or `POST /api/v1/auth/admin/scim/delete-group-mapping`); it logs at `info` what it removed, and at `error`, with the remedy, when it could not. Several servers sweeping at once each remove what is left, and none reports the others' removals as a failure.
+- c71328e: fix(plugin-security)!: a kernel that composes SecurityPlugin boots only with an enforcing record-sharing service
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (runtime-interface-only packages/plugins/plugin-security/src/sharing-floor.ts#SecurityWithoutSharingError) No authorable key, accepted value or metadata type changes, and every metadata document that parsed before parses the same. What narrows is which plugin compositions boot: no stored row or authored value has to be rewritten. -->
+  
+  **BREAKING — upgrade note.** A kernel that composes `SecurityPlugin` must also mount `SharingServicePlugin` (`@objectstack/plugin-sharing`); it now refuses to boot otherwise. `SecurityPlugin` decides which objects and operations a principal may use, and the sharing service decides which rows, so the two are mounted together on every kernel, whatever objects it registers.
+  
+  - `bootstrap()` is refused with `SecurityWithoutSharingError` (exported by `@objectstack/plugin-security`), whose message names the fix. The check runs per kernel at `kernel:bootstrapped`, before any socket opens.
+  - Only a sharing service whose enforcement middleware is installed counts. There is no switch that turns the check off, and `SecurityPlugin` does not mount the sharing service itself: the packages stay independent.
+  
+  Who moves, and the fix:
+  
+  - `os serve` with the default preset: nothing. `sharing` is on the always-on slate.
+  - `os serve --preset minimal` with `auth`: list `sharing` in `requires` (`requires: ['auth', 'sharing']`).
+  - A hand-composed kernel: mount `SharingServicePlugin` from `@objectstack/plugin-sharing` on every kernel that composes `SecurityPlugin`, beside it. On a host that runs one kernel per environment, that is every environment kernel, and the host's own kernel when it composes `SecurityPlugin`.
+  
+  What a kernel that mounts the sharing service for the first time now does, for API clients and tests alike:
+  
+  - Rows are scoped by each object's sharing model: a private object's rows are read by their owner and by the principals they are shared with, and an external member of an organization reads only the rows it owns on an org-readable object.
+  - A by-id write to a row the caller cannot read answers `RECORD_NOT_FOUND` (404), as on every kernel that mounts the sharing service. It is still a refusal.
+  - The sharing service registers its own objects, so the first boot creates their tables.
+  
+  `DevPlugin` (`@objectstack/plugin-dev`) composes `SharingServicePlugin` beside `SecurityPlugin`, so a dev stack boots as before and record sharing is enforced in it. The identity-objects kit example in `@objectstack/plugin-auth` mounts it beside `SecurityPlugin`, and the `objectstack-platform` skill states the rule.
+- 6b61265: Clause-②: no
+  Metadata-protocol: none
+  
+  The JWT signing keyring (`sys_jwks`) is now held for up to one hour by default instead of 30 seconds, configurable with the deployment variable `OS_AUTH_SIGNING_KEY_CACHE_TTL_MS` (`0` turns the cache off; a malformed value reads as `0` and logs one warning). Most session refreshes no longer pay two extra keyring reads. A key written through the process still retires the held keyring at once. Two paths still force a fresh read, at most once every 30 seconds: the in-process MCP access-token verifier, on a token signed by a key the held keyring does not carry, and now the `/get-session` `set-auth-jwt` header, on a failed JWT signature, so deleting the keyring rows after an `OS_AUTH_SECRET` change recovers that header within 30 seconds. Every other path follows the cache bound, now up to one hour: `/token`, the OIDC and MCP providers' token issuance, and a replica's `/jwks`, which keeps publishing the keys it holds until the bound lapses. To remove a signing key at once, delete its rows and restart every runtime process on every replica; see "Removing a signing key" in the environment variables reference.
 - 6927c3f: fix(plugin-auth)!: a self-serve social creation is admitted only with a provider-verified address under an address-based posture
   
   Clause-②: no (narrowing: a creation admitted today is refused; owes one CONTRACT_REVIEW_TIER review before the queue)
@@ -1248,17 +789,36 @@
   SSO discovery fetches only hosts that resolve to public addresses. Before a registration reads its discovery document, the server resolves that document's host and every address must be public (the same predicate `@better-auth/sso` applies to the endpoints it reads at sign-in). The origins a registration names stay trusted for that registration's discovery checks, as before; that trust never stands in for this one. A registration that reads no discovery document (a SAML provider, or `skipDiscovery`) resolves nothing, and a registration with no session is answered `401` before any name is resolved.
   
   Fix for an operator whose identity provider runs on an internal network: list its origin in `OS_TRUSTED_ORIGINS`, and the registration reads its discovery document as before.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
+- Updated dependencies [c2436f0]
+- Updated dependencies [c7478b3]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
 - Updated dependencies [9abc732]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
 - Updated dependencies [a73edb3]
+- Updated dependencies [1cbcf46]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [f3028c5]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [d053c7d]
@@ -1273,7 +833,10 @@
 - Updated dependencies [9c29d73]
 - Updated dependencies [f848e37]
 - Updated dependencies [4026c44]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -1288,10 +851,15 @@
 - Updated dependencies [4b1eb0e]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [fd471d3]
 - Updated dependencies [4a1919d]
 - Updated dependencies [8856afc]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [09ba0c7]
@@ -1300,6 +868,7 @@
 - Updated dependencies [e75a528]
 - Updated dependencies [5dd856f]
 - Updated dependencies [5dd856f]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [8384d18]
 - Updated dependencies [f6902e9]
@@ -1320,7 +889,9 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [eb9f8ed]
 - Updated dependencies [c99156e]
 - Updated dependencies [c8e9bec]
@@ -1336,6 +907,7 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [c9b0a23]
 - Updated dependencies [a8126d2]
@@ -1346,6 +918,7 @@
 - Updated dependencies [5dbcc02]
 - Updated dependencies [bc9ace2]
 - Updated dependencies [d6be99d]
+- Updated dependencies [83526c0]
 - Updated dependencies [0a1b69c]
 - Updated dependencies [2e07e61]
 - Updated dependencies [643fe3b]
@@ -1356,9 +929,11 @@
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
 - Updated dependencies [a98c077]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [d71fe59]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
 - Updated dependencies [a5a5312]
@@ -1366,10 +941,14 @@
 - Updated dependencies [a23164e]
 - Updated dependencies [8c5a81e]
 - Updated dependencies [6943af1]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
 - Updated dependencies [00ae570]
+- Updated dependencies [c06dac7]
 - Updated dependencies [0628e08]
 - Updated dependencies [b7fe94a]
 - Updated dependencies [0b2118f]
@@ -1382,6 +961,7 @@
 - Updated dependencies [ad92dfd]
 - Updated dependencies [bb89b2d]
 - Updated dependencies [8da2b7e]
+- Updated dependencies [abf1eeb]
 - Updated dependencies [ec545de]
 - Updated dependencies [7c9b22b]
 - Updated dependencies [9742142]
@@ -1396,7 +976,9 @@
 - Updated dependencies [0ab9b15]
 - Updated dependencies [73f2cf4]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
 - Updated dependencies [595844b]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -1406,6 +988,8 @@
 - Updated dependencies [cb2d6aa]
 - Updated dependencies [d463c46]
 - Updated dependencies [7501d0c]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [45ef94e]
 - Updated dependencies [573a376]
 - Updated dependencies [cbc06ff]
@@ -1413,15 +997,27 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [24ff03c]
 - Updated dependencies [24ff03c]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [8644ce7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -1431,6 +1027,7 @@
 - Updated dependencies [15e80d2]
 - Updated dependencies [d95d34f]
 - Updated dependencies [76eea0f]
+- Updated dependencies [9b622bb]
 - Updated dependencies [84b1e0c]
 - Updated dependencies [151e812]
 - Updated dependencies [6210a08]
@@ -1441,11 +1038,13 @@
 - Updated dependencies [1cda7ea]
 - Updated dependencies [9c57bd2]
 - Updated dependencies [fbb62e1]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [01967c3]
 - Updated dependencies [5078f2f]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [06c1f54]
@@ -1455,14 +1054,21 @@
 - Updated dependencies [0439a04]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
+- Updated dependencies [fce6f78]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -1470,45 +1076,356 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [204356a]
 - Updated dependencies [59571b2]
 - Updated dependencies [c94191d]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
 - Updated dependencies [088852b]
 - Updated dependencies [66452df]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [191235b]
+- Updated dependencies [9a65a48]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [68aa1be]
+- Updated dependencies [d92684a]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [6b7b305]
+- Updated dependencies [91875c7]
+- Updated dependencies [520cf3f]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [8071f35]
+- Updated dependencies [e2a0e90]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [809c270]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [d085e6c]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [783a569]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [a2205a8]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [e542b7b]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [670bc89]
+- Updated dependencies [fc198b2]
+- Updated dependencies [0fc9eab]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [05c3f32]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [eb8895f]
+- Updated dependencies [3497d8e]
+- Updated dependencies [0c45d66]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [6810b2c]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [2417d66]
+- Updated dependencies [ad4984f]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [a92f1ed]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [ea18263]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [d362eaa]
+- Updated dependencies [27d92b1]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [4b7826d]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [4b5311b]
+- Updated dependencies [14de0ff]
+- Updated dependencies [347998b]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [6b551a0]
+- Updated dependencies [3adf532]
+- Updated dependencies [6cdd1f4]
+- Updated dependencies [d99b3da]
+- Updated dependencies [bf95e78]
+- Updated dependencies [9a31dbc]
+- Updated dependencies [6e9dd28]
+- Updated dependencies [73bb48c]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [2475dac]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [5a65139]
+- Updated dependencies [7017e4e]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [8e8b136]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
 - Updated dependencies [b3247dd]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
 - Updated dependencies [c059e60]
+- Updated dependencies [398a798]
+- Updated dependencies [57357ab]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [0dafdd8]
+- Updated dependencies [babd660]
+- Updated dependencies [1e3d7bd]
 - Updated dependencies [df8a1b8]
 - Updated dependencies [75925e1]
+- Updated dependencies [8a0afa8]
 - Updated dependencies [7d50dc8]
+- Updated dependencies [777da7f]
 - Updated dependencies [595e9cb]
 - Updated dependencies [20d025f]
 - Updated dependencies [bc2aaf1]
 - Updated dependencies [4e55e4e]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
 - Updated dependencies [ecd4b2b]
+- Updated dependencies [05e645b]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @objectstack/types@19.0.0-next.0
-  - @objectstack/platform-objects@19.0.0-next.0
-  - @objectstack/service-messaging@19.0.0-next.0
-  - @objectstack/rest@19.0.0-next.0
-  - @objectstack/core@19.0.0-next.0
-  - @objectstack/plugin-hono-server@19.0.0-next.0
+  - @objectstack/spec@19.0.0
+  - @objectstack/platform-objects@19.0.0
+  - @objectstack/plugin-hono-server@19.0.0
+  - @objectstack/types@19.0.0
+  - @objectstack/service-messaging@19.0.0
+  - @objectstack/rest@19.0.0
+  - @objectstack/core@19.0.0
 
 ## 18.6.0
 

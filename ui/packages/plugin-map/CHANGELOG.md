@@ -1,167 +1,6 @@
 # @object-ui/plugin-map
 
-## 19.0.0-next.7
-
-### Patch Changes
-
-- Updated dependencies [c39a23b]
-- Updated dependencies [b4077a5]
-- Updated dependencies [6642e7a]
-- Updated dependencies [809c0d5]
-- Updated dependencies [0ef4264]
-- Updated dependencies [01e2725]
-  - @object-ui/plugin-detail@19.0.0-next.7
-  - @object-ui/core@19.0.0-next.7
-  - @object-ui/components@19.0.0-next.7
-  - @object-ui/react@19.0.0-next.7
-  - @object-ui/permissions@19.0.0-next.7
-  - @object-ui/types@19.0.0-next.7
-
-## 19.0.0-next.6
-
-### Patch Changes
-
-- Updated dependencies [538565c]
-- Updated dependencies [b88d069]
-- Updated dependencies [40bc109]
-- Updated dependencies [9d033b7]
-- Updated dependencies [478d982]
-- Updated dependencies [28ed967]
-- Updated dependencies [d89b4a4]
-- Updated dependencies [14fce1d]
-- Updated dependencies [5b66451]
-- Updated dependencies [6eb313c]
-- Updated dependencies [4e8b349]
-- Updated dependencies [39f28e8]
-- Updated dependencies [cfcbd0b]
-- Updated dependencies [81c37c2]
-- Updated dependencies [9804d81]
-- Updated dependencies [af545ea]
-- Updated dependencies [296c0e9]
-- Updated dependencies [3dbe4fe]
-- Updated dependencies [a660413]
-- Updated dependencies [cf323ff]
-- Updated dependencies [dcf643a]
-- Updated dependencies [59afb6c]
-- Updated dependencies [af29db1]
-- Updated dependencies [57357ab]
-- Updated dependencies [425b0ab]
-  - @object-ui/components@19.0.0-next.6
-  - @object-ui/types@19.0.0-next.6
-  - @object-ui/plugin-detail@19.0.0-next.6
-  - @object-ui/core@19.0.0-next.6
-  - @object-ui/react@19.0.0-next.6
-  - @object-ui/permissions@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- Updated dependencies [c9ea363]
-- Updated dependencies [37a2151]
-- Updated dependencies [05e97de]
-- Updated dependencies [8f241d4]
-- Updated dependencies [09a1d7b]
-- Updated dependencies [9cd8e52]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [f61773f]
-- Updated dependencies [22d5eee]
-  - @object-ui/types@19.0.0-next.5
-  - @object-ui/components@19.0.0-next.5
-  - @object-ui/core@19.0.0-next.5
-  - @object-ui/plugin-detail@19.0.0-next.5
-  - @object-ui/permissions@19.0.0-next.5
-  - @object-ui/react@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- Updated dependencies [0f2778c]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [67d87f3]
-- Updated dependencies [d38006b]
-- Updated dependencies [878aebd]
-- Updated dependencies [444dce6]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [3818f27]
-- Updated dependencies [b98173c]
-- Updated dependencies [599a005]
-- Updated dependencies [4b1be66]
-- Updated dependencies [724b369]
-- Updated dependencies [cf90b4b]
-  - @object-ui/components@19.0.0-next.4
-  - @object-ui/core@19.0.0-next.4
-  - @object-ui/types@19.0.0-next.4
-  - @object-ui/react@19.0.0-next.4
-  - @object-ui/plugin-detail@19.0.0-next.4
-  - @object-ui/permissions@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [fe0473d]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [079edad]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [9609c13]
-- Updated dependencies [32dc5d8]
-- Updated dependencies [9957484]
-- Updated dependencies [ce51400]
-- Updated dependencies [ccdfe62]
-- Updated dependencies [34daac1]
-- Updated dependencies [887f4de]
-- Updated dependencies [3fbcce2]
-- Updated dependencies [28c2fe8]
-- Updated dependencies [dee7531]
-  - @object-ui/types@19.0.0-next.3
-  - @object-ui/core@19.0.0-next.3
-  - @object-ui/components@19.0.0-next.3
-  - @object-ui/plugin-detail@19.0.0-next.3
-  - @object-ui/react@19.0.0-next.3
-  - @object-ui/permissions@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [27ee984]
-  - @object-ui/react@19.0.0-next.2
-  - @object-ui/components@19.0.0-next.2
-  - @object-ui/plugin-detail@19.0.0-next.2
-  - @object-ui/core@19.0.0-next.2
-  - @object-ui/permissions@19.0.0-next.2
-  - @object-ui/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- Updated dependencies [f722411]
-- Updated dependencies [c3da753]
-- Updated dependencies [3eb778d]
-- Updated dependencies [6e8f663]
-- Updated dependencies [2980483]
-- Updated dependencies [1028438]
-- Updated dependencies [8fbae19]
-- Updated dependencies [0a3ea67]
-- Updated dependencies [1f97fce]
-  - @object-ui/plugin-detail@19.0.0-next.1
-  - @object-ui/core@19.0.0-next.1
-  - @object-ui/react@19.0.0-next.1
-  - @object-ui/components@19.0.0-next.1
-  - @object-ui/types@19.0.0-next.1
-  - @object-ui/permissions@19.0.0-next.1
-
-## 19.0.0-next.0
+## 19.0.0
 
 ### Patch Changes
 
@@ -310,10 +149,13 @@
 - Updated dependencies [8a741ab]
 - Updated dependencies [53733c1]
 - Updated dependencies [6cfa758]
+- Updated dependencies [f722411]
 - Updated dependencies [e4e3bcf]
 - Updated dependencies [ad50d61]
 - Updated dependencies [87c7bba]
 - Updated dependencies [cb909d7]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [41dd132]
 - Updated dependencies [45ef94e]
 - Updated dependencies [d7411fa]
@@ -326,6 +168,7 @@
 - Updated dependencies [2f8e8ba]
 - Updated dependencies [fa23941]
 - Updated dependencies [08bf7d2]
+- Updated dependencies [27ee984]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [dfdebfa]
@@ -339,9 +182,13 @@
 - Updated dependencies [1f3e9f6]
 - Updated dependencies [c0dd417]
 - Updated dependencies [517e415]
+- Updated dependencies [0f2778c]
 - Updated dependencies [6ddb97b]
+- Updated dependencies [f42afe7]
 - Updated dependencies [b7dee0e]
+- Updated dependencies [1de73c0]
 - Updated dependencies [057cedf]
+- Updated dependencies [fe0473d]
 - Updated dependencies [5f34d65]
 - Updated dependencies [7939732]
 - Updated dependencies [9e6533b]
@@ -350,18 +197,94 @@
 - Updated dependencies [2d18ba8]
 - Updated dependencies [c2f8bff]
 - Updated dependencies [276174a]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
 - Updated dependencies [c385d3b]
+- Updated dependencies [c3da753]
+- Updated dependencies [079edad]
+- Updated dependencies [3eb778d]
+- Updated dependencies [6e8f663]
+- Updated dependencies [2980483]
+- Updated dependencies [1028438]
+- Updated dependencies [67d87f3]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [0a3ea67]
+- Updated dependencies [319b06f]
+- Updated dependencies [1f97fce]
+- Updated dependencies [9609c13]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [9957484]
+- Updated dependencies [ce51400]
+- Updated dependencies [ccdfe62]
+- Updated dependencies [34daac1]
+- Updated dependencies [887f4de]
+- Updated dependencies [3fbcce2]
+- Updated dependencies [28c2fe8]
+- Updated dependencies [dee7531]
+- Updated dependencies [d38006b]
+- Updated dependencies [878aebd]
+- Updated dependencies [444dce6]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [3818f27]
+- Updated dependencies [b98173c]
+- Updated dependencies [599a005]
+- Updated dependencies [4b1be66]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [37a2151]
+- Updated dependencies [05e97de]
+- Updated dependencies [8f241d4]
+- Updated dependencies [09a1d7b]
+- Updated dependencies [9cd8e52]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [f61773f]
+- Updated dependencies [22d5eee]
+- Updated dependencies [538565c]
+- Updated dependencies [b88d069]
+- Updated dependencies [40bc109]
+- Updated dependencies [9d033b7]
+- Updated dependencies [478d982]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [14fce1d]
+- Updated dependencies [5b66451]
+- Updated dependencies [6eb313c]
+- Updated dependencies [4e8b349]
+- Updated dependencies [39f28e8]
+- Updated dependencies [cfcbd0b]
+- Updated dependencies [81c37c2]
+- Updated dependencies [9804d81]
+- Updated dependencies [af545ea]
+- Updated dependencies [296c0e9]
+- Updated dependencies [3dbe4fe]
+- Updated dependencies [a660413]
+- Updated dependencies [cf323ff]
+- Updated dependencies [dcf643a]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [c39a23b]
+- Updated dependencies [b4077a5]
+- Updated dependencies [6642e7a]
+- Updated dependencies [809c0d5]
+- Updated dependencies [0ef4264]
+- Updated dependencies [01e2725]
 - Updated dependencies [3aa008d]
+- Updated dependencies [57357ab]
 - Updated dependencies [378c955]
 - Updated dependencies [56fa31b]
+- Updated dependencies [425b0ab]
 - Updated dependencies [5315599]
 - Updated dependencies [9c5fb3e]
-  - @object-ui/plugin-detail@19.0.0-next.0
-  - @object-ui/types@19.0.0-next.0
-  - @object-ui/core@19.0.0-next.0
-  - @object-ui/components@19.0.0-next.0
-  - @object-ui/react@19.0.0-next.0
-  - @object-ui/permissions@19.0.0-next.0
+  - @object-ui/plugin-detail@19.0.0
+  - @object-ui/types@19.0.0
+  - @object-ui/core@19.0.0
+  - @object-ui/components@19.0.0
+  - @object-ui/react@19.0.0
+  - @object-ui/permissions@19.0.0
 
 ## 18.6.0
 

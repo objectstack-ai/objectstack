@@ -1,34 +1,6 @@
 # @objectstack/connector-imap
 
-## 19.0.0-next.7
-
-No changes in this release.
-
-## 19.0.0-next.6
-
-No changes in this release.
-
-## 19.0.0-next.5
-
-No changes in this release.
-
-## 19.0.0-next.4
-
-No changes in this release.
-
-## 19.0.0-next.3
-
-No changes in this release.
-
-## 19.0.0-next.2
-
-No changes in this release.
-
-## 19.0.0-next.1
-
-No changes in this release.
-
-## 19.0.0-next.0
+## 19.0.0
 
 No changes in this release.
 
