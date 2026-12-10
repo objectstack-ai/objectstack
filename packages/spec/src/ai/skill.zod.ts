@@ -288,6 +288,7 @@ export const SkillAnswerSourceSchema = lazySchema(() => strictObject(
   },
 ));
 export type SkillAnswerSource = z.input<typeof SkillAnswerSourceSchema>;
+export type SkillAnswerSourceParsed = z.infer<typeof SkillAnswerSourceSchema>;
 
 /**
  * A skill that declares `answersFrom` binds `search_knowledge`, by name or by
