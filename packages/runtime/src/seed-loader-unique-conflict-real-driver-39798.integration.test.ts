@@ -28,6 +28,7 @@ import { join } from 'node:path';
 import { ObjectQL } from '@objectstack/objectql';
 import { SeedLoaderService } from '@objectstack/metadata-protocol';
 import { SqlDriver } from '@objectstack/driver-sql';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
 import {
   captureExpectedReadRefusals,
   type ExpectedReadRefusalCapture,
@@ -47,6 +48,8 @@ const LINE = {
     product: { type: 'lookup', reference: 'rs_product' },
   },
 };
+
+const SYSTEM_READ: EngineQueryOptions = { context: { isSystem: true } };
 
 const SEED_CONFIG = {
   dryRun: false, haltOnError: false, multiPass: true,
@@ -127,7 +130,7 @@ describe('[#39798] a reinstall in another language over an earlier install\'s ro
       config: SEED_CONFIG,
     } as never);
     expect(en.errors).toEqual([]);
-    const enProducts = await engine.find('rs_product', { context: { isSystem: true } } as any);
+    const enProducts = await engine.find('rs_product', SYSTEM_READ);
     expect(enProducts).toHaveLength(3);
     const enIdBySku = new Map(enProducts.map((r: any) => [r.sku, String(r.id)]));
 
@@ -138,7 +141,7 @@ describe('[#39798] a reinstall in another language over an earlier install\'s ro
     } as never);
 
     // Non-vacuity: the database itself refused each Chinese product.
-    const products = await engine.find('rs_product', { context: { isSystem: true } } as any);
+    const products = await engine.find('rs_product', SYSTEM_READ);
     expect(products.map((r: any) => r.sku).sort()).toEqual(['SKU-1', 'SKU-2', 'SKU-3']);
     // The English rows are left exactly as they were.
     expect(products.map((r: any) => r.name).sort()).toEqual(['Keyboard', 'Laptop', 'Monitor']);
@@ -150,7 +153,7 @@ describe('[#39798] a reinstall in another language over an earlier install\'s ro
     expect(zhLine).toMatchObject({ inserted: 3, errored: 0, referencesDropped: 0 });
 
     // Each Chinese line links to the English product holding its SKU.
-    const lines = await engine.find('rs_line', { context: { isSystem: true } } as any);
+    const lines = await engine.find('rs_line', SYSTEM_READ);
     const zhLines = lines.filter((r: any) => String(r.name).startsWith('明细'));
     expect(zhLines).toHaveLength(3);
     for (const line of zhLines) {
