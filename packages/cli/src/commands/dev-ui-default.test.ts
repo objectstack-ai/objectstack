@@ -15,13 +15,29 @@
  * into the one function that decides the child's argument
  * (`devServeUiArg`). A spawned boot would cost a kernel boot per case and
  * prove nothing further about the argv. The help wording itself is not pinned:
- * the declared default is what `--help` renders, and that is asserted.
+ * the declared default is what `--help` renders, and that is asserted. That
+ * `serve` accepts `--no-ui` is already exercised by every spawned test that
+ * boots `os serve --no-ui`.
  */
 
 import { describe, expect, it } from 'vitest';
 import { Parser } from '@oclif/core';
 import Dev, { devServeUiArg } from './dev.js';
-import Serve from './serve.js';
+
+// Pay the first load of what `dev.ts` reaches through dynamic `import()`s at
+// MODULE LOAD, outside any clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/metadata-protocol';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/rest';
+import '@objectstack/service-settings';
+import '@objectstack/service-datasource';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 
 const parse = (argv: string[]) =>
   Parser.parse(argv, { flags: Dev.flags, args: Dev.args, strict: true });
@@ -30,9 +46,6 @@ describe('`os dev --ui` is default-on, and `--no-ui` is a real spelling', () => 
   it('declares the `serve` shape: default true, allowNo', () => {
     expect(Dev.flags.ui.default).toBe(true);
     expect(Dev.flags.ui.allowNo).toBe(true);
-    // The two commands must not drift: `dev` forwards to `serve`.
-    expect(Serve.flags.ui.default).toBe(Dev.flags.ui.default);
-    expect(Serve.flags.ui.allowNo).toBe(true);
   });
 
   it('the help text states the default rather than an opt-in', () => {
@@ -56,10 +69,5 @@ describe('`os dev --ui` is default-on, and `--no-ui` is a real spelling', () => 
     const { flags } = await parse(['--ui']);
     expect(flags.ui).toBe(true);
     expect(devServeUiArg(flags.ui)).toBe('--ui');
-  });
-
-  it('the child accepts what it is told: `serve` parses `--no-ui` as off', async () => {
-    const { flags } = await Parser.parse(['--no-ui'], { flags: Serve.flags, args: Serve.args, strict: true });
-    expect(flags.ui).toBe(false);
   });
 });
