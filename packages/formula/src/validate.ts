@@ -500,7 +500,9 @@ function toCelFieldTypes(fieldTypes: Readonly<Record<string, string>>): Record<s
 /**
  * [#40560] A flow condition's date ordered against a number FIELD
  * (`record.due_date > record.amount`, `amount` a `NUMERIC_VALUE_TYPES` field),
- * or against an expression over one, as `date-ordering`; `null` where there is
+ * or against an expression over one, as `date-ordering`, with the typing the
+ * caller asks the date-text family under next (`types`: every field as
+ * before, the number fields as they were typed here); `null` where there is
  * none, or where `mismatch` (the verdict the default typing gave) is the one
  * the number literal in the same place would lose to.
  *
@@ -520,6 +522,11 @@ function toCelFieldTypes(fieldTypes: Readonly<Record<string, string>>): Record<s
  *    be kept behind `mismatch`: no mismatch, a mismatch graded a warning
  *    (`outcome` undefined), or the date-text ordering, which a date-number
  *    ordering in the same source answers over (#40520).
+ * Both are asked again with the number fields typed `int` where `double`
+ * found nothing: a ternary that pairs the field with an int literal
+ * (`record.due_date > (record.done ? record.amount : 0)`) faults the check on
+ * its branches under `double`, before the ordering, where the literal pair
+ * (`record.done ? 5 : 0`) reaches it.
  */
 function dateNumberFieldOrdering(
   source: string,
@@ -529,25 +536,28 @@ function dateNumberFieldOrdering(
   shadowed: ReadonlySet<string> | undefined,
   mismatch: ReturnType<typeof firstTypeMismatch>,
   outcome: ExprSchemaHint['faultOutcome'],
-): ReturnType<typeof firstTypeMismatch> {
+): { ordering: NonNullable<ReturnType<typeof firstTypeMismatch>>; types: Record<string, FieldCelType> } | null {
   const numbers = Object.keys(fieldTypes).filter((name) => NUMERIC_VALUE_TYPES.has(fieldTypes[name]));
   if (numbers.length === 0) return null;
-  const typed = (base: Readonly<Record<string, FieldCelType>>): Record<string, FieldCelType> => ({
+  const typed = (base: Readonly<Record<string, FieldCelType>>, as: 'double' | 'int'): Record<string, FieldCelType> => ({
     ...base,
-    ...Object.fromEntries(numbers.map((name): [string, FieldCelType] => [name, 'double'])),
+    ...Object.fromEntries(numbers.map((name): [string, FieldCelType] => [name, as])),
   });
-  const ask = (types: Readonly<Record<string, FieldCelType>>) => {
-    const found = firstTypeMismatch(source, types, scope, shadowed, { dateOrdering: true });
-    return found?.category === 'date-ordering' ? found : null;
-  };
-  const first = ask(typed(celFieldTypes));
-  if (first) return first;
+  const datesOnly = Object.fromEntries(
+    Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? t : 'dyn']),
+  );
   const maskable = !mismatch || mismatch.dateTextOrdering === true
     || (mismatch.category === 'type-mismatch' && outcome === undefined);
-  if (!maskable) return null;
-  return ask(typed(Object.fromEntries(
-    Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? t : 'dyn']),
-  )));
+  for (const as of ['double', 'int'] as const) {
+    // The typing the date-text family is asked under next: the literal's, with
+    // the number field in the literal's place.
+    const types = typed(celFieldTypes, as);
+    for (const asked of maskable ? [types, typed(datesOnly, as)] : [types]) {
+      const found = firstTypeMismatch(source, asked, scope, shadowed, { dateOrdering: true });
+      if (found?.category === 'date-ordering') return { ordering: found, types };
+    }
+  }
+  return null;
 }
 
 /**
@@ -702,10 +712,17 @@ function typeSoundnessIssue(
   // record.amount`, or an expression over one) faults on every row as the
   // number literal does, but the typing above leaves number fields `dyn`. Asked
   // again with them typed `double`, and only a date-number ordering is taken
-  // from that answer, so no other verdict moves.
+  // from that answer. The date-text family is then asked under that typing
+  // too (`orderingTypes`), as the literal's is: with the number field `dyn`, a
+  // date-text fault behind the ordering (`record.due_date > record.amount &&
+  // record.due_date + 1 > 0`) would answer where the literal's ordering does.
+  let orderingTypes: Readonly<Record<string, FieldCelType>> = celFieldTypes;
   if (dateOrdering && mismatch?.category !== 'date-ordering') {
-    const ordering = dateNumberFieldOrdering(source, fieldTypes, celFieldTypes, scope, shadowed, mismatch, outcome);
-    if (ordering) mismatch = ordering;
+    const found = dateNumberFieldOrdering(source, fieldTypes, celFieldTypes, scope, shadowed, mismatch, outcome);
+    if (found) {
+      mismatch = found.ordering;
+      orderingTypes = found.types;
+    }
   }
   /** The date-text family's verdict with the fields typed by `types`: the bare names, then the record roots. */
   const dateTextVerdict = (types: Readonly<Record<string, FieldCelType>>) => {
@@ -798,7 +815,7 @@ function typeSoundnessIssue(
     // The date-text family is asked first: where the date side is computed
     // from the field's text (`due_date - borrow_date > 3`), the run faults on
     // that arithmetic before any ordering, and that verdict keeps its code.
-    const dateText = dateTextVerdict(celFieldTypes);
+    const dateText = dateTextVerdict(orderingTypes);
     if (dateText && dateText.severity === 'error') return dateText;
     const arm = dateArm(scope, faultOutcome, mismatch.root !== undefined ? false : bareNamesUnproven) === 'run-fails'
       ? 'run-fails'

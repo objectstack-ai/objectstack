@@ -155,6 +155,49 @@ describe('a date ordered against a number field in a flow condition (#40560)', (
       .toEqual(verdict('[record.due_date].exists(d, d > 5)', hint));
   });
 
+  it.each(FLOW_SITES)('at %s a date-text fault behind the ordering keeps the literal form\'s precedence', (_site, hint) => {
+    // The date-text family is asked under the typing that found the ordering, as the literal's is, so a
+    // date-text fault after it does not answer where the literal's ordering does.
+    for (const behind of [' && record.due_date + 1 > 0', " && record.due_date - record.borrow_date > duration('1h')"]) {
+      const source = `record.due_date > record.amount${behind}`;
+      const got = verdict(source, hint);
+      expect(got, source).toEqual([expect.objectContaining({
+        grade: 'error', code: expect.stringMatching(/^date-number-ordering-run-(fails|may-fail)$/), operator: '>',
+      })]);
+      expect(got, source).toEqual(verdict(`record.due_date > 5${behind}`, hint));
+      expect(run(source).ok, source).toBe(false);
+    }
+  });
+
+  it.each(FLOW_SITES)('at %s a number field paired with an int literal in a ternary is a number counterpart', (_site, hint) => {
+    for (const [source, literal] of [
+      ['record.due_date > (record.done ? record.amount : 0)', 'record.due_date > (record.done ? 5 : 0)'],
+      ['due_date > (done ? amount : 0)', 'due_date > (done ? 5 : 0)'],
+      ['record.amount != null && record.due_date > (record.done ? record.amount : 0)', 'record.amount != null && record.due_date > (record.done ? 5 : 0)'],
+      ['record.title > 5 && record.due_date > (record.done ? record.amount : 0)', 'record.title > 5 && record.due_date > (record.done ? 5 : 0)'],
+    ]) {
+      const got = verdict(source, hint);
+      expect(got.length, source).toBe(1);
+      expect(got, source).toEqual(verdict(literal, hint));
+      expect(run(source).ok, source).toBe(false);
+    }
+    expect(verdict('record.due_date > (record.done ? record.amount : 0)', hint)).toEqual([expect.objectContaining({
+      grade: 'error', code: expect.stringMatching(/^date-number-ordering-run-(fails|may-fail)$/), operator: '>',
+    })]);
+    // A null branch leaves the pair `dyn`, for the literal and the field alike.
+    expect(all('record.due_date > (record.done ? record.amount : null)', hint)).toEqual([]);
+    expect(all('record.due_date > (record.done ? 5 : null)', hint)).toEqual([]);
+  });
+
+  it.each(FLOW_SITES)('at %s a duration literal ordered against a number field is refused, and the run faults', (_site, hint) => {
+    // Newly refused here (clean before #40560); the literal `duration('1h') > 5` is the checker's `invalid-cel`.
+    const source = "duration('1h') > record.amount";
+    expect(verdict(source, hint)).toEqual([expect.objectContaining({
+      grade: 'error', code: expect.stringMatching(/^date-number-ordering-run-(fails|may-fail)$/), operator: '>',
+    })]);
+    expect(run(source).ok).toBe(false);
+  });
+
   it.each(FLOW_SITES)('at %s the date-text family still answers first where the date side is computed from text', (_site, hint) => {
     const got = all('due_date - borrow_date > amount', hint);
     expect(got.map((e) => e.code)).toEqual([expect.stringMatching(/^date-text-arithmetic-/)]);
@@ -189,6 +232,8 @@ describe('controls (#40560)', () => {
       'record.due_date > record.borrow_date',
       'record.due_date == record.amount',
       'record.due_date != record.amount',
+      // A ternary over a number field ordered against a number: a number ordering, never a date's.
+      '(record.done ? record.amount : 0) > 1',
       // A select's option value may be text: never a number counterpart.
       'record.due_date > record.status',
     ]) {
