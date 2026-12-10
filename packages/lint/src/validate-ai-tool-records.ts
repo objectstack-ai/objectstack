@@ -72,11 +72,21 @@
  * its own `packages[]` (`packageBodyAsStack` hands the entry's body itself),
  * which an artifact id equal to a package id cannot fake.
  *
- * ## Where else these checks are owed
+ * ## The second door: the publish verdict
  *
  * The ADR's paragraph under its enforcement table gives the same checks a
- * second door: the publish verdict, for a record saved in an environment. This
- * rule is CLI-only today; its registry row says why.
+ * second door: the publish verdict, for a record saved in an environment (an
+ * MCP or `/meta` save, and every record of an app's pair, which exists only
+ * there). Ruled A′ on objectstack#40552: on a `tool` write alone the host reads
+ * the packages' actions, flows and objects (registry and stored rows folded,
+ * the batch's own drafts on top) and hands them to this rule as a side input,
+ * {@link AiToolRecordDoorReach}. The rule then judges the written record
+ * against a stack it composes from that read exactly as `packageBodyAsStack`
+ * composes a package's own pass: the record's package as the stack, every
+ * other package read as an entry of `packages[]`. One rule, two doors, one
+ * verdict. The per-write snapshot (`RuntimeStackContext`) is untouched, and
+ * the ruling that keeps `actions` and `tools` out of it still governs `skill`
+ * writes (the `validateAiToolReferences` note in `reference-integrity-suite.ts`).
  */
 
 import { customizationBasePackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
@@ -109,6 +119,64 @@ export interface AiToolRecordFinding {
 }
 
 type AnyRec = Record<string, unknown>;
+
+/**
+ * One package's targets as the publish door's host read them: what the package
+ * declares that a binding can name. `actions` holds top-level actions and
+ * object-bound ones alike (an object-bound one carries its `objectName`);
+ * `objects` is read for a field-backed param's inherited `required` only.
+ */
+export interface AiToolRecordPackageTargets {
+  /** The package id. */
+  id: string;
+  /** The installed manifest, as the pair lookup reads it (`type`, `scope`, `namespace`, `dependencies`). */
+  manifest?: Readonly<Record<string, unknown>>;
+  actions: readonly unknown[];
+  flows: readonly unknown[];
+  objects: readonly unknown[];
+}
+
+/**
+ * The publish door's side input on a `tool` write (see "The second door"):
+ * the written record's package, and every package whose targets the host read,
+ * that package included. A package installed with nothing to bind (the pair's
+ * base app with no actions, say) is listed with empty collections, so it reads
+ * as read; a base app missing from the list reads as unreadable, a `warning`.
+ */
+export interface AiToolRecordDoorReach {
+  /** The package the written record belongs to. */
+  packageId: string;
+  packages: readonly AiToolRecordPackageTargets[];
+}
+
+/**
+ * The stack the publish door judges a record in: the record's package as the
+ * stack (its manifest and its targets), every other package read as an entry
+ * of `packages[]` whose body is its manifest with its targets, which is the
+ * shape `packageBodyAsStack` hands the CLI's per-package pass.
+ */
+function doorStack(tools: unknown, door: AiToolRecordDoorReach): AnyRec {
+  const bodyOf = (pkg: AiToolRecordPackageTargets): AnyRec => ({
+    ...(pkg.manifest ?? {}),
+    id: pkg.id,
+    actions: [...pkg.actions],
+    flows: [...pkg.flows],
+    objects: [...pkg.objects],
+  });
+  const own = door.packages.find((pkg) => pkg.id === door.packageId);
+  const ownBody = own ? bodyOf(own) : { id: door.packageId, actions: [], flows: [], objects: [] };
+  const others = door.packages.filter((pkg) => pkg.id !== door.packageId).map((pkg) => ({ manifest: bodyOf(pkg) }));
+  return {
+    manifest: ownBody,
+    actions: ownBody.actions,
+    flows: ownBody.flows,
+    objects: ownBody.objects,
+    // The door's own pass is the package's: an entry whose body IS the
+    // manifest marks it so ("Which stack is the record's package").
+    packages: [{ manifest: ownBody }, ...others],
+    tools,
+  };
+}
 
 function isRec(v: unknown): v is AnyRec {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -348,11 +416,14 @@ function targetLabel(name: string, objectName?: string): string {
  * Validate every tool record's binding against the targets the stack can
  * read. Returns findings (empty = clean).
  */
-export function validateAiToolRecords(stack: AnyRec): AiToolRecordFinding[] {
+export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReach): AiToolRecordFinding[] {
   const findings: AiToolRecordFinding[] = [];
-  if (!isRec(stack)) return findings;
-  const tools = recordsOf(stack.tools);
+  if (!isRec(input)) return findings;
+  const tools = recordsOf(input.tools);
   if (tools.length === 0) return findings;
+  // At the publish door the stack is composed from the host's read; the
+  // written record keeps its place (`tools[0]` of the per-write snapshot).
+  const stack = door !== undefined ? doorStack(input.tools, door) : input;
   const reach = reachOf(stack);
   const inReach = reach.ownPlatform ? [] : [reach.own, ...reach.base];
   const outside = reach.ownPlatform ? [reach.own, ...reach.outside] : reach.outside;
