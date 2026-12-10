@@ -35,6 +35,12 @@ const PREFIXED: ReadonlyArray<readonly [string, string]> = [
   [' acme.example ', 'https://acme.example'],
 ];
 
+/** A URL pasted with surrounding whitespace: written trimmed. */
+const TRIMMED: ReadonlyArray<readonly [string, string]> = [
+  ['  https://acme.example  ', 'https://acme.example'],
+  [' /api/v1/storage/files/1\n', '/api/v1/storage/files/1'],
+];
+
 /** Every shape the url arm accepted before: written exactly as sent. */
 const UNCHANGED: readonly string[] = [
   'https://acme.example',
@@ -46,7 +52,7 @@ const UNCHANGED: readonly string[] = [
 ];
 
 /** Still not a URL after the rule: written as sent and refused `invalid_url`. */
-const REFUSED: readonly string[] = ['not a url', 'javascript:alert(1)', 'notaurl', '3.14'];
+const REFUSED: readonly string[] = ['not a url', 'javascript:alert(1)', 'notaurl', '3.14', ' https://acme.example/a b '];
 
 function errorsOf(data: Record<string, unknown>) {
   try {
@@ -59,7 +65,7 @@ function errorsOf(data: Record<string, unknown>) {
 }
 
 describe('url bare domain — the write-door rewrite', () => {
-  for (const [written, stored] of PREFIXED) {
+  for (const [written, stored] of [...PREFIXED, ...TRIMMED]) {
     it(`${JSON.stringify(written)} is written as ${JSON.stringify(stored)}, which the url arm accepts`, () => {
       const out = normalizeNumericStringValues(schema, { website: written });
       expect(out.website).toBe(stored);
@@ -69,8 +75,8 @@ describe('url bare domain — the write-door rewrite', () => {
 
   // The control: without the door's rule the url arm refuses the same value,
   // so the green above is the rule's, not a widened validator's.
-  it('control — the url arm alone still refuses the bare domain', () => {
-    for (const [written] of PREFIXED) {
+  it('control — the url arm alone still refuses the bare domain and the untrimmed URL', () => {
+    for (const [written] of [...PREFIXED, ...TRIMMED]) {
       expect(errorsOf({ website: written }), written).toEqual({
         code: 'VALIDATION_FAILED',
         fields: [['website', 'invalid_url']],

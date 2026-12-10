@@ -68,6 +68,25 @@ describe('normalizeUrlFieldValue — the url field bare-domain rule', () => {
     expect(normalizeUrlFieldValue(value)).toBe(value);
   });
 
+  // A stored value with surrounding whitespace (a pasted URL) is trimmed; the
+  // whitespace inside a value is never touched.
+  it.each([
+    ['  https://acme.example  ', 'https://acme.example'],
+    [' http://acme.example/path', 'http://acme.example/path'],
+    ['ftp://x\n', 'ftp://x'],
+    ['\t/api/v1/storage/files/1 ', '/api/v1/storage/files/1'],
+    [' data:image/png;base64,iVBORw0KGgo ', 'data:image/png;base64,iVBORw0KGgo'],
+  ])('trims the surrounding whitespace of %j', (written, stored) => {
+    expect(normalizeUrlFieldValue(written)).toBe(stored);
+  });
+
+  it.each([' https://acme.example/a b ', 'https://acme .example', ' not a url ', ' javascript:alert(1) '])(
+    'leaves %j, whitespace inside, unchanged',
+    (value) => {
+      expect(normalizeUrlFieldValue(value)).toBe(value);
+    },
+  );
+
   it('stores https, never http', () => {
     expect(URL_FIELD_DEFAULT_SCHEME).toBe('https://');
   });
@@ -79,6 +98,9 @@ describe('URL_FIELD_ACCEPTED_VALUE_RE — the server accept set, after the rule'
   const accepted = [
     'acme.example',
     '  acme.example  ',
+    ' https://acme.example',
+    'https://acme.example ',
+    '\t/api/v1/storage/files/1\n',
     'www.acme.example/path?q=1',
     'acme.example:8080',
     '192.168.0.1:3000/admin',
@@ -101,8 +123,9 @@ describe('URL_FIELD_ACCEPTED_VALUE_RE — the server accept set, after the rule'
     'bob@acme.example',
     '3.14',
     'localhost:3000',
-    ' https://acme.example',
-    'https://acme.example ',
+    ' https://acme.example/a b ',
+    'https://acme .example',
+    ' javascript:alert(1) ',
     '',
     '   ',
     // Non-ASCII letters that `[a-z]` case-folds to under the `u` flag (U+212A

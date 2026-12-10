@@ -56,6 +56,11 @@ describe('url cell renderer — links only http(s) values and same-origin paths 
     '/\\evil.example',
     '/\t/evil.example',
     'not a url',
+    // an http(s) URL later in the value does not make it one: the guard
+    // reads the start of the value
+    'javascript:alert(1)//https://x.example',
+    'ftp://h/https://x',
+    'data:text/html,http://x.example',
   ])('%j renders as text, with no anchor', (value) => {
     const { container } = renderUrlCell(value);
     expect(container.querySelector('a')).toBeNull();
@@ -75,11 +80,12 @@ describe('buildValidationRules — a url field checks the server accept set (obj
     '/api/v1/storage/files/1',
     'data:image/png;base64,iVBORw0KGgo',
     'blob:https://app.example/8f3c-1a2b',
+    '  https://acme.example  ',
   ])('accepts %j, as the server does', (value) => {
     expect(pattern.test(value)).toBe(true);
   });
 
-  it.each(['not a url', 'notaurl', 'javascript:alert(1)', 'bob@acme.example'])(
+  it.each(['not a url', 'notaurl', 'javascript:alert(1)', 'bob@acme.example', ' https://acme.example/a b '])(
     'refuses %j, as the server does',
     (value) => {
       expect(pattern.test(value)).toBe(false);

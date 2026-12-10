@@ -426,6 +426,18 @@ describe('Standard Field Widgets', () => {
       }
     });
 
+    it('on blur, a URL pasted with surrounding whitespace is trimmed, in the form and in a list cell', () => {
+      for (const inCell of [false, true]) {
+        const onChange = vi.fn();
+        const { container, unmount } = render(
+          <UrlField value={'  https://acme.example/a  '} onChange={onChange} field={{ type: 'url' } as any} inCell={inCell} />,
+        );
+        fireEvent.blur(container.querySelector('input')!);
+        expect(onChange, `inCell=${inCell}`).toHaveBeenCalledWith('https://acme.example/a');
+        unmount();
+      }
+    });
+
     it('in a list cell, the input is text with the URL keyboard and normalizes on blur', () => {
       const onChange = vi.fn();
       const { container } = render(<UrlField value="www.acme.example/path" onChange={onChange} field={{ type: 'url' } as any} inCell />);

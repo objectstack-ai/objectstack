@@ -17,6 +17,7 @@
  * | `www.acme.example/path?q=1` | `https://www.acme.example/path?q=1` |
  * | `acme.example:8080` | `https://acme.example:8080` |
  * | `https://acme.example`, `ftp://x`, `/api/v1/storage/files/1`, `data:…`, `blob:…` | unchanged |
+ * | `  https://acme.example  `, ` /api/v1/storage/files/1` (surrounding whitespace) | trimmed: `https://acme.example`, `/api/v1/storage/files/1` |
  * | `not a url`, `javascript:alert(1)`, `notaurl`, `3.14`, `bob@acme.example` | unchanged (the validator refuses them, `invalid_url`) |
  *
  * Host-shaped means: no whitespace; a host of at least two dot-separated
@@ -34,6 +35,11 @@
  * carry is followed by port digits and then nothing, `/`, `?` or `#` — never
  * `//` after a dot-less first label. `javascript:alert(1)` fails for the same
  * reason, so it is never turned into a link.
+ *
+ * Surrounding whitespace is trimmed from a value that, trimmed, is a stored
+ * value (a pasted `  https://acme.example  `). No value the validator accepts
+ * carries surrounding whitespace, so this too reaches only values it refused;
+ * whitespace inside a value is never touched, and such a value stays refused.
  *
  * `https://` and not `http://`: the maintainer's ruling (option A) — the
  * store-normalised side, with `https://`.
@@ -76,13 +82,13 @@ export const URL_FIELD_STORED_VALUE_RE = new RegExp(String.raw`^(?:${STORED_URL}
 /**
  * The pattern a `url` field's WRITTEN value must match for the server to
  * accept it: a stored-value match ({@link URL_FIELD_STORED_VALUE_RE}), or a
- * value {@link normalizeUrlFieldValue} turns into one (a bare domain, with
- * surrounding whitespace). Exactly
+ * value {@link normalizeUrlFieldValue} turns into one (a bare domain, or
+ * either of those with surrounding whitespace). Exactly
  * `URL_FIELD_STORED_VALUE_RE.test(normalizeUrlFieldValue(v))`, as one RegExp
  * so a client form rule can carry it.
  */
 export const URL_FIELD_ACCEPTED_VALUE_RE = new RegExp(
-  String.raw`^(?:\s*${BARE_DOMAIN}\s*|${STORED_URL})$`,
+  String.raw`^\s*(?:${BARE_DOMAIN}|${STORED_URL})\s*$`,
   'i',
 );
 
@@ -96,11 +102,13 @@ export function isBareDomainUrl(value: string): boolean {
 
 /**
  * A `url` field's value as it is stored: a scheme-less host-shaped string
- * (after trimming) gets {@link URL_FIELD_DEFAULT_SCHEME}; anything else comes
- * back unchanged, for the record validator to judge as it always has.
+ * (after trimming) gets {@link URL_FIELD_DEFAULT_SCHEME}; a stored value with
+ * surrounding whitespace comes back trimmed; anything else comes back
+ * unchanged, for the record validator to judge as it always has.
  */
 export function normalizeUrlFieldValue(value: string): string {
   const trimmed = value.trim();
-  if (!isBareDomainUrl(trimmed)) return value;
-  return URL_FIELD_DEFAULT_SCHEME + trimmed;
+  if (isBareDomainUrl(trimmed)) return URL_FIELD_DEFAULT_SCHEME + trimmed;
+  if (trimmed !== value && URL_FIELD_STORED_VALUE_RE.test(trimmed)) return trimmed;
+  return value;
 }
