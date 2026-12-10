@@ -15,8 +15,9 @@
  * semantic (the cloud#2021 letter-A ruling, widened to report and page by
  * objectstack#39426's ruling): an ABSENT label means the entry shows, at
  * render time, the CURRENT label of what it opens — the view's label when it
- * names a labelled view, else the object's / dashboard's / report's / page's
- * label.
+ * names a labelled view, else the object's PLURAL label (its `pluralLabel`,
+ * else its `label`; objectstack#40629, the maintainer's 「同意方案 A」) /
+ * the dashboard's / report's / page's label.
  * `@object-ui/layout`'s `resolveNavItemLabel` walks that ladder; this hook is
  * the metadata it asks, as a {@link NavTargetLabelResolver}.
  *
@@ -25,9 +26,15 @@
  * `useMetadata()` — `MetadataProvider`'s per-type cache, read lazily per
  * target kind:
  *
- *  - an object's `label` from `objects` (the object schema — what a rename in
- *    the object designer changes). The sidebar already reads `objects` for its
- *    runtime-capability gate, so the type is loaded either way;
+ *  - an object's `pluralLabel`, else its `label`, from `objects` (the object
+ *    schema — what a rename in the object designer changes). An object entry
+ *    opens the object's LIST, so it is named as that list page is titled
+ *    (`servedObjectPluralLabel`, objectstack#40629): the sidebar, `nav:menu`
+ *    and the command palette's navigation rows all say "Companies" where the
+ *    list page says "Companies". ⛔ A record-scoped surface (a record row's
+ *    object noun) does not ask this rung: it reads `servedObjectLabel`, the
+ *    singular. The sidebar already reads `objects` for its runtime-capability
+ *    gate, so the type is loaded either way;
  *  - a view's `label` from that object's `listViews`, which `MetadataProvider`
  *    merges in from the eagerly-loaded `view` type. The nav entry's `viewName`
  *    is matched against the view ids by `resolveViewId` — the one matcher the
@@ -106,7 +113,7 @@ import { useMetadata } from '../providers/MetadataProvider.js';
 import { bundledFirst, useBundledReads } from '../providers/bundledReads.js';
 import { readObjectsByName, useReadItemsByName } from './useObjectPresence.js';
 import { isServedView } from './useServedViewItems.js';
-import { metadataText } from './servedObjectLabel.js';
+import { metadataText, servedObjectLabel, servedObjectPluralLabel } from './servedObjectLabel.js';
 
 export {
   metadataText,
@@ -121,10 +128,12 @@ function nonEmpty(text: string | undefined): string | undefined {
   return typeof text === 'string' && text.trim() !== '' ? text : undefined;
 }
 
-/** The two members this hook reads off a cached metadata record. */
+/** The members this hook reads off a cached metadata record. */
 export interface LabelledRecord {
   name?: unknown;
   label?: unknown;
+  /** An object's list name (objectstack#40629); a plain string in the spec. */
+  pluralLabel?: unknown;
   listViews?: unknown;
 }
 
@@ -228,7 +237,7 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
   const byName = options?.byName === true;
   const readItemsByName = useReadItemsByName(metadata);
   const bundledReads = useBundledReads();
-  const { objectLabel, viewLabel, dashboardLabel, pageLabel, reportLabel } = useObjectLabel();
+  const { objectPluralLabel, viewLabel, dashboardLabel, pageLabel, reportLabel } = useObjectLabel();
   const { language, t } = useObjectTranslation();
   const drafts = useContext(DraftTargetLabels);
 
@@ -237,14 +246,18 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
         case 'object': {
           const objects = byName ? readObjectsByName(metadata, [target.objectName]) : metadata.objects;
           const def = findByName(objects, target.objectName);
-          // A served object's label is already translated (objectstack#30311):
-          // drawn as given. A pending draft's label, which no server
-          // translated, still goes through the bundle.
-          return metadataText(def?.label, language)
-            ?? nonEmpty(objectLabel({
-              name: target.objectName,
-              label: draftText(drafts, 'object', target.objectName, language) ?? '',
-            }));
+          // objectstack#40629 — an object entry opens the object's LIST, so it
+          // is named as the list page is titled: the plural, else the label.
+          // A served object's labels are already translated (objectstack#30311):
+          // drawn as given. Only when the cache holds neither does the bundle's
+          // `objectPluralLabel` answer, with a pending draft's label (which no
+          // server translated) as its last resort.
+          return nonEmpty(servedObjectPluralLabel(
+            { name: target.objectName, label: def?.label, pluralLabel: def?.pluralLabel },
+            language,
+            objectPluralLabel,
+            draftText(drafts, 'object', target.objectName, language) ?? '',
+          ));
         }
         case 'view': {
           const { objects, served } = readViewTarget(metadata, byName, target.objectName);
@@ -304,7 +317,36 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
         default:
           return undefined;
       }
-    }), [metadata, byName, readItemsByName, bundledReads, objectLabel, viewLabel, dashboardLabel, pageLabel, reportLabel, language, t, drafts]);
+    }), [metadata, byName, readItemsByName, bundledReads, objectPluralLabel, viewLabel, dashboardLabel, pageLabel, reportLabel, language, t, drafts]);
+}
+
+/**
+ * What ONE record of an object is called — the singular sibling of the object
+ * rung above (objectstack#40629), for the record-scoped surfaces that used to
+ * ask that rung for an object's noun: a recent record row's trail on Home
+ * ("Contact · Starter · 10 minutes ago"), the command palette's recent record
+ * rows and a record favourite's kind. Since the object rung answers the LIST
+ * name (the plural), those surfaces read this instead, so a record is never
+ * called "Contacts".
+ *
+ * The served `label` is drawn as given, since the server translated it
+ * (`servedObjectLabel`, objectstack#30390); the bundle's `objectLabel` under
+ * the object's name only when the definition carries none; `undefined` when
+ * nothing names it. The object is read by name (`readObjectsByName`,
+ * objectstack#29121), as those surfaces read it before. Like every target
+ * resolver, one answers as of the render that made it (`answeringOnce`).
+ */
+export function useObjectRecordNoun(): (objectName: string) => string | undefined {
+  const metadata = useMetadata();
+  const { objectLabel } = useObjectLabel();
+  const { language } = useObjectTranslation();
+  return useMemo(() => answeringOnce(
+    (objectName: string) => objectName,
+    (objectName: string): string | undefined => {
+      const def = findByName(readObjectsByName(metadata, [objectName]), objectName);
+      return nonEmpty(servedObjectLabel({ name: objectName, label: def?.label }, language, objectLabel));
+    },
+  ), [metadata, objectLabel, language]);
 }
 
 /**

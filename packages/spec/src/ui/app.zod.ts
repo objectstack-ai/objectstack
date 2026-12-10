@@ -376,9 +376,13 @@ const BaseNavItemSchema = z.object({
    *     map's value for that locale, else the text as authored;
    *  3. else (absent) the CURRENT label of what the entry opens, **at render
    *     time** — the view's label when it names a view and that view is
-   *     labelled, else the object's / dashboard's / report's / page's label
-   *     (report and page by the objectstack#39426 ruling, extending the
-   *     letter-A ladder) — localized by the target's own translation.
+   *     labelled, else the object's PLURAL label (its `pluralLabel`, falling
+   *     back to its `label` when the object declares none — an object entry
+   *     opens the object's list, so it is named as that list is; the
+   *     objectstack#40629 ruling, 「同意方案 A」), else the dashboard's /
+   *     report's / page's label (report and page by the objectstack#39426
+   *     ruling, extending the letter-A ladder) — localized by the target's own
+   *     translation.
    *
    * A present label is never replaced by its target's label and never
    * translated by matching its text (pinned in
@@ -396,7 +400,8 @@ const BaseNavItemSchema = z.object({
     + "applies it at the `/meta` boundary, over the app's `navigation` tree (not `areas`); (2) else a present label "
     + "as authored — its inline locale map's value for that locale, else its text; (3) else (absent) the CURRENT "
     + "label of what the entry opens, at render time — the view's label when it names a labelled view, else the "
-    + "object's / dashboard's / report's / page's label — localized by the target's own translation. A present label "
+    + "object's plural label (`pluralLabel`, falling back to the object's `label` when it declares none), else the "
+    + "dashboard's / report's / page's label — localized by the target's own translation. A present label "
     + "is never replaced "
     + "by its target's label and never translated by matching its text. Every real destination must have identity "
     + 'and text: identity is the target, text is inherited at render. No stored inherited flag; nothing is '
