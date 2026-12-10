@@ -69,6 +69,7 @@ import { canonicalClientAddress } from './client-address-canonical.js';
 import { readRequestClientAddress } from './request-client-address.js';
 import { PRINCIPAL_SESSION_TOKEN_PREFIX } from './principal-session-mint.js';
 import { IMPERSONATE_USER_PATH } from './impersonation-bearer-rotation.js';
+import { GET_SESSION_PATH } from './anonymous-session-refusal.js';
 import {
   lockedAccountRefusal,
   readLockoutRequestState,
@@ -588,13 +589,16 @@ export const LOCKED_ACCOUNT_ROW_FIELDS = ['locked_until'] as const;
  * handler runs. Recording the holder there was one more `sys_session` read by
  * token, serially ahead of the endpoint's own read of the same row
  * (objectstack#40640). The endpoint finds, refreshes or deletes the session it
- * is shown and never creates one.
+ * is shown and never creates one: better-auth's `getSession` route calls only
+ * `findSession`, `updateSession` and `deleteSession`, and this plugin opens a
+ * session only on its own named routes (impersonation, the invitation one-step
+ * door) and in the principal mint, outside any request.
  *
  * A deny-list on purpose: a path that is not named here keeps the read, so a
  * door that does open a session can never lose its record by being missed.
  * Name a path only once it is shown to never open a session.
  */
-const LOCKOUT_RECORD_SKIPPED_PATHS: ReadonlySet<string> = new Set(['/get-session']);
+const LOCKOUT_RECORD_SKIPPED_PATHS: ReadonlySet<string> = new Set([GET_SESSION_PATH]);
 
 /**
  * Record, before the endpoint runs, what the request is for
