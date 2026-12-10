@@ -2026,9 +2026,11 @@ export class SeedLoaderService implements ISeedLoaderService {
      */
     const uniqueConflictMatches = new Map<string, number>();
     /**
-     * [#39798] Only a row that was there BEFORE this load is the record's row.
-     * Two records of this dataset that share a unique value are an authoring
-     * error, and the second one's refusal is reported as it always was.
+     * [#39798] Only a row this DATASET did not create is the record's row: two
+     * records of this dataset that share a unique value are an authoring error,
+     * and the second one's refusal is reported as it always was. A row another
+     * dataset of the same load wrote (an `en` dataset loaded beside a `zh` one
+     * when no locale is resolved) is matched like any earlier row.
      */
     const rowBeforeThisLoad = (
       conflict: { id: string; field: string } | undefined,

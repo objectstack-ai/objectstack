@@ -17,8 +17,9 @@
  *   - no sample data (nothing is called).
  *
  * Nothing is deleted or loaded until a button is pressed. Closing the dialog
- * is the third answer: the page keeps saying the sample data is not loaded and
- * offers the load (`SampleDataNotLoadedNotice`).
+ * is the third answer. The earlier rows are still there, so the listing does
+ * not mark the install not-loaded; the package page's own sample-data load
+ * stays available.
  */
 
 import {
