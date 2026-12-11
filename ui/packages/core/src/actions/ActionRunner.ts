@@ -1695,6 +1695,16 @@ export class ActionRunner {
   }
 
   /**
+   * Whether a param collection handler is set. Without one, `execute` cannot
+   * put the param dialog in front of the person: it dispatches the action
+   * with what it carries. A caller that opens an action only when it asks
+   * first (the list deep link) counts the param dialog only when this is true.
+   */
+  hasParamCollectionHandler(): boolean {
+    return this.paramCollectionHandler !== null;
+  }
+
+  /**
    * Set a result dialog handler — shows a one-shot reveal dialog after
    * a successful action whose spec declares `resultDialog`. Used for
    * values the user must copy now (2FA codes, OAuth client_secret).

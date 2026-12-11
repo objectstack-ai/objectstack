@@ -19,7 +19,7 @@
 
 import React, { forwardRef, useCallback, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import { asksBeforeRunning, type ActionDef } from '@object-ui/core';
+import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
 import { useAction, useRecordContext } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
@@ -29,7 +29,7 @@ import { toFormControlDomProps } from '../../lib/form-control-dom-props';
 import { Loader2 } from 'lucide-react';
 import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
-import { useAutoTriggerOnce } from './auto-trigger';
+import { addressOpens, useAutoTriggerOnce } from './auto-trigger';
 import { readStaticParamValues } from './static-params';
 import { renderableLabel } from './renderable-label';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
@@ -155,7 +155,7 @@ const ActionButtonRenderer = forwardRef<
       ...rest
     } = props;
 
-    const { execute: runnerExecute } = useAction();
+    const { execute: runnerExecute, runner } = useAction();
     const [loading, setLoading] = useState(false);
     // Every read of the label below goes through this guard (see `renderableLabel`);
     // `data-obj-id` is the component id `SchemaRenderer` hands down.
@@ -221,7 +221,7 @@ const ActionButtonRenderer = forwardRef<
     const size = schema.size === 'md' ? 'default' : (schema.size || 'default');
 
     // `fromAddress`: the auto-trigger's open-only mode (see `./auto-trigger`),
-    // which executes only a payload `asksBeforeRunning` says asks first.
+    // which executes only a payload `addressOpens` says asks first.
     const runAction = useCallback(async (fromAddress: boolean) => {
       if (loading) return;
       setLoading(true);
@@ -425,15 +425,15 @@ const ActionButtonRenderer = forwardRef<
         };
 
         // An address opens a dialog or a confirmation, never runs an action
-        // directly: `asksBeforeRunning` judges the exact object the runner
-        // receives (`runnerExecute`), the payload literal below.
+        // directly: `addressOpens` judges the exact object the runner receives
+        // (`runnerExecute`), the payload literal below.
         const execute = (def: ActionDef) =>
-          fromAddress && !asksBeforeRunning(def) ? undefined : runnerExecute(def);
+          fromAddress && !addressOpens(def, runner) ? undefined : runnerExecute(def);
         await execute({ ...forwarded, ...localContext });
       } finally {
         setLoading(false);
       }
-    }, [schema, label, runnerExecute, loading, localContext, recordInScope]);
+    }, [schema, label, runnerExecute, runner, loading, localContext, recordInScope]);
     const handleClick = useCallback(() => runAction(false), [runAction]);
     const openFromAddress = useCallback(() => runAction(true), [runAction]);
 

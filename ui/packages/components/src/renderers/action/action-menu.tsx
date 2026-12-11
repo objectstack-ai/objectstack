@@ -15,7 +15,7 @@
 
 import React, { forwardRef, useCallback, useMemo, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import { asksBeforeRunning, type ActionDef } from '@object-ui/core';
+import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
 import { useAction } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
@@ -32,7 +32,7 @@ import { cn } from '../../lib/utils';
 import { Loader2, MoreHorizontal } from 'lucide-react';
 import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
-import { useAutoTriggerOnce } from './auto-trigger';
+import { addressOpens, useAutoTriggerOnce } from './auto-trigger';
 import { withRenderableLabel } from './renderable-label';
 import { readActionEntryParamValues } from './static-params';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
@@ -263,7 +263,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
       [declaredSchema, menuKey],
     );
 
-    const { execute: runnerExecute } = useAction();
+    const { execute: runnerExecute, runner } = useAction();
     const [loading, setLoading] = useState(false);
     const moreActionsLabel = useMoreActionsLabel();
 
@@ -308,10 +308,10 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
             ? { actionParams: action.params as any }
             : { params: readActionEntryParamValues(action, action.type, 'action:menu') };
           // An address opens a dialog or a confirmation, never runs an action
-          // directly: `asksBeforeRunning` judges the exact object the runner
-          // receives (`runnerExecute`), the payload literal below.
+          // directly: `addressOpens` judges the exact object the runner receives
+          // (`runnerExecute`), the payload literal below.
           const execute = (def: ActionDef) =>
-            fromAddress && !asksBeforeRunning(def) ? undefined : runnerExecute(def);
+            fromAddress && !addressOpens(def, runner) ? undefined : runnerExecute(def);
           await execute({
             type: action.type,
             name: action.name,
@@ -386,7 +386,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           setLoading(false);
         }
       },
-      [runnerExecute],
+      [runnerExecute, runner],
     );
 
     if (schema.visible && !isVisible) return null;

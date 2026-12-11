@@ -16,8 +16,10 @@
  * Every row is driven through each renderer that consumes the flag:
  * `action:button` and `action:icon` inline, `action:menu` for a member it
  * receives. What is judged is the payload the renderer would hand to
- * `execute` (`asksBeforeRunning` from `@object-ui/core`), so the last block
- * pins a declaration that looks like it asks but whose payload does not.
+ * `execute` (`addressOpens` in `../auto-trigger`, over `asksBeforeRunning`
+ * from `@object-ui/core`), so one row pins a declaration that looks like it
+ * asks but whose payload does not. The param dialog counts only where the
+ * runner has a param collection handler to show it.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
@@ -83,13 +85,13 @@ function Bar({ actions }: { actions: Member[] }) {
   );
 }
 
-function tree(actions: Member[]) {
+function tree(actions: Member[], { collects = true }: { collects?: boolean } = {}) {
   return (
     <ActionProvider
       handlers={{ api }}
       onToast={vi.fn()}
       onConfirm={onConfirm}
-      onParamCollection={onParamCollection}
+      onParamCollection={collects ? onParamCollection : undefined}
     >
       <Bar actions={actions} />
     </ActionProvider>
@@ -150,6 +152,37 @@ describe.each(RENDERERS)('%s: an address opens, it never runs', (renderer) => {
     await flush();
     // Cancelled dialog: nothing ran.
     expect(api).not.toHaveBeenCalled();
+  });
+
+  it('without a param collection handler, an action with params opens nothing and is not run', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(tree([member(renderer, { params: [{ name: 'title', type: 'text', label: 'Title' }] })], { collects: false }));
+    await flush();
+    await flush();
+    expect(onParamCollection).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(api).not.toHaveBeenCalled();
+    expect(warn.mock.calls.some(([m]) => String(m).includes('runAction "go" opens nothing'))).toBe(true);
+  });
+
+  it('without a param collection handler, an action with params and confirmText opens the confirmation', async () => {
+    onConfirm.mockImplementation(async () => false);
+    render(
+      tree([member(renderer, { confirmText: 'Really go?', params: [{ name: 'title', type: 'text', label: 'Title' }] })], {
+        collects: false,
+      }),
+    );
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    await flush();
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('an action that asks nothing says so on the console in a development build', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(tree([member(renderer)]));
+    await flush();
+    await flush();
+    expect(warn.mock.calls.some(([m]) => String(m).includes('runAction "go" opens nothing: the action has no params or confirmation'))).toBe(true);
   });
 
   it('a disabled action opens nothing', async () => {

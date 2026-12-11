@@ -25,11 +25,13 @@
  * confirmation; it never runs an action directly (the rule a page address
  * follows, objectstack#40228). So the renderer's auto-trigger path builds the
  * same payload a click builds and hands it to `execute` only when
- * `asksBeforeRunning` (`@object-ui/core`, the runner's own test) answers true
- * for THAT payload — the exact object `execute` receives, not the action the
- * renderer was handed. An action that asks nothing (no params, no
- * `confirmText`), and a host `onClick` callback, are not run: nothing happens
- * and the page stays as it is. The person still confirms or fills in the
+ * {@link addressOpens} answers true for THAT payload — the exact object
+ * `execute` receives, not the action the renderer was handed. It asks the
+ * runner's own test (`asksBeforeRunning`, `@object-ui/core`), and counts the
+ * param dialog only when the runner has a param collection handler to show it.
+ * An action that asks nothing (no params, no `confirmText`), and a host
+ * `onClick` callback, are not run: nothing happens and the page stays as it
+ * is, and a development build says so on the console. The person still confirms or fills in the
  * dialog, and cancelling it runs nothing. A disabled action does not open
  * either; see {@link useAutoTriggerOnce}.
  *
@@ -98,6 +100,7 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { asksBeforeRunning, type ActionDef } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { toast } from '../../ui/sonner';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
@@ -109,6 +112,38 @@ import { hasDeclaredVisibilityGate } from './visibility-gate';
  */
 export function hasAutoTrigger(action: unknown): boolean {
   return (action as { autoTrigger?: unknown } | null | undefined)?.autoTrigger === true;
+}
+
+/** The part of the runner {@link addressOpens} reads. */
+export interface ParamCollectionProbe {
+  hasParamCollectionHandler?: () => boolean;
+}
+
+/**
+ * Does the address open `def`, the exact payload a click hands to `execute`?
+ * Only when `execute` asks the person first: a confirmation, or the param
+ * dialog. The param dialog counts only when `runner` can collect params
+ * (`hasParamCollectionHandler`); without a handler `execute` skips the dialog
+ * and dispatches, so only a confirmation counts. A runner that does not answer
+ * counts as one that cannot collect.
+ *
+ * When the answer is no, a development build says so on the console: the link
+ * names an action, and nothing opens.
+ */
+export function addressOpens(def: ActionDef, runner: ParamCollectionProbe | null | undefined): boolean {
+  const canCollect = runner?.hasParamCollectionHandler?.() === true;
+  // The runner's own test, with the param half removed when nothing can collect.
+  const judged: ActionDef = canCollect
+    ? def
+    : { ...def, actionParams: undefined, params: Array.isArray(def.params) ? undefined : def.params };
+  if (asksBeforeRunning(judged)) return true;
+  if (process.env.NODE_ENV !== 'production') {
+    const reason = asksBeforeRunning(def)
+      ? 'it has params but this surface has no param dialog, and no confirmation'
+      : 'the action has no params or confirmation';
+    console.warn(`[object-ui] runAction "${def.name ?? ''}" opens nothing: ${reason}.`);
+  }
+  return false;
 }
 
 /** The fields of an action this module reads. */
@@ -156,7 +191,7 @@ function reportRefused(action: AutoTriggerSubject, message: string): void {
  *                  action DECLARES a gate, exactly like that early return.
  * @param run       The renderer's click path in its open-only mode: it builds
  *                  the click's payload and executes it only when
- *                  `asksBeforeRunning` answers true for that payload (see "It
+ *                  `addressOpens` answers true for that payload (see "It
  *                  opens, it never runs" above). It may change identity freely
  *                  (it is rebuilt from `schema` on most renders); the ref is
  *                  what makes this once-only, so depending on it is safe.

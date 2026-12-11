@@ -14,7 +14,7 @@
 
 import React, { forwardRef, useCallback, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import { asksBeforeRunning, type ActionDef } from '@object-ui/core';
+import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
 import { useAction } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
@@ -25,7 +25,7 @@ import { toFormControlDomProps } from '../../lib/form-control-dom-props';
 import { Loader2 } from 'lucide-react';
 import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
-import { useAutoTriggerOnce } from './auto-trigger';
+import { addressOpens, useAutoTriggerOnce } from './auto-trigger';
 import { withRenderableLabel } from './renderable-label';
 import { readStaticParamValues } from './static-params';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
@@ -106,7 +106,7 @@ const ActionIconRenderer = forwardRef<
       [declaredSchema, dataObjId],
     );
 
-    const { execute: runnerExecute } = useAction();
+    const { execute: runnerExecute, runner } = useAction();
     const [loading, setLoading] = useState(false);
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
@@ -248,15 +248,15 @@ const ActionIconRenderer = forwardRef<
         };
 
         // An address opens a dialog or a confirmation, never runs an action
-        // directly: `asksBeforeRunning` judges the exact object the runner
-        // receives (`runnerExecute`), the payload literal below.
+        // directly: `addressOpens` judges the exact object the runner receives
+        // (`runnerExecute`), the payload literal below.
         const execute = (def: ActionDef) =>
-          fromAddress && !asksBeforeRunning(def) ? undefined : runnerExecute(def);
+          fromAddress && !addressOpens(def, runner) ? undefined : runnerExecute(def);
         await execute({ ...forwarded, ...localContext });
       } finally {
         setLoading(false);
       }
-    }, [schema, runnerExecute, loading, localContext]);
+    }, [schema, runnerExecute, runner, loading, localContext]);
     const handleClick = useCallback(() => runAction(false), [runAction]);
     const openFromAddress = useCallback(() => runAction(true), [runAction]);
 
