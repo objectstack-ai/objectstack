@@ -63,7 +63,13 @@ afterEach(async () => {
 });
 
 /** `kept`: items the kernel's metadata service keeps besides the two sets, never registered on the engine registry. */
-async function boot(kept: Array<Record<string, any>> = []) {
+/**
+ * `loader`: the kept items' loader, which the stand-in can lose. While it is
+ * lost, `get` and `list` answer without the kept items and say nothing, and
+ * `listDiagnosed` answers the same items and that the list is degraded, as
+ * `MetadataManager`'s reads do.
+ */
+async function boot(kept: Array<Record<string, any>> = [], loader?: { lost: boolean }) {
   const engine = new ObjectQL();
   engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
   await engine.init();
@@ -86,19 +92,26 @@ async function boot(kept: Array<Record<string, any>> = []) {
   }
   engines.push(engine);
 
-  const listed = (type: string): any[] =>
-    [...(type === 'permission' ? [MEMBER_DEFAULT, QA_ADMIN] : []), ...kept.filter((k) => k.__type === type).map(({ __type, ...rest }) => rest)];
+  const listed = (type: string): any[] => [
+    ...(type === 'permission' ? [MEMBER_DEFAULT, QA_ADMIN] : []),
+    ...(loader?.lost ? [] : kept.filter((k) => k.__type === type).map(({ __type, ...rest }) => rest)),
+  ];
+  const metadata: Record<string, unknown> = {
+    // The catalog reads a set by name (ADR-0150 D3): served from the same list.
+    get: async (type: string, name: string) =>
+      (type === 'position' || type === 'permission'
+        ? listed(type).find((s: any) => s.name === name)
+        : engine.getSchema(name)) ?? null,
+    list: async (type: string) => listed(type),
+  };
+  if (loader) {
+    metadata.listDiagnosed = async (type: string) =>
+      ({ items: listed(type), degraded: loader.lost, errors: loader.lost ? ['qa loader unavailable'] : [] });
+  }
   const services: Record<string, unknown> = {
     manifest: { register: vi.fn() },
     objectql: engine,
-    metadata: {
-      // The catalog reads a set by name (ADR-0150 D3): served from the same list.
-      get: async (type: string, name: string) =>
-        (type === 'position' || type === 'permission'
-          ? listed(type).find((s: any) => s.name === name)
-          : engine.getSchema(name)) ?? null,
-      list: async (type: string) => listed(type),
-    },
+    metadata,
   };
   const ctx: any = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -520,5 +533,45 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
       expect((await rows(h, 'sys_user_permission_set', { id: set.id }))[0]?.user_id).toBe('u_person');
       expect((await rows(h, 'sys_user_position', { id: position.id }))[0]?.user_id).toBe('u_person');
     }
+  });
+
+  it('every definition a disabled holder keeps under the name is judged, whichever a reader lists first: a breach in either refuses', async () => {
+    const SHIPPED_WITHIN = { objects: { crm_lead: { allowRead: true, allowEdit: true } } };
+    const BREACHING = { objects: { crm_lead: { allowRead: true, viewAllRecords: true } } };
+    for (const [first, second] of [[SHIPPED_WITHIN, BREACHING], [BREACHING, SHIPPED_WITHIN]]) {
+      const h = await boot();
+      const registry = (h.engine as any).registry;
+      registry.installPackage({ id: HR, name: HR, version: '1.0.0', type: 'app', namespace: 'hr' } as never, 'code');
+      // The package's shipped set, and a stored row of the same name wearing the package's envelope.
+      registry.registerItem('permission', { name: 'hr_twin', label: 'hr_twin', ...first, _packageId: HR } as any, 'name' as any, HR);
+      registry.registerItem('permission', { name: 'hr_twin', label: 'hr_twin', ...second, _packageId: HR } as any, 'name' as any);
+      const created: any = await h.engine.insert(
+        'sys_user_permission_set', { user_id: 'u_person', permission_set: 'hr_twin', permission_set_package: HR, organization_id: ORG }, { context: SYS } as any,
+      );
+      registry.disablePackage(HR);
+      const twins = registry.listItems('permission', undefined, { includeDisabledPackages: true }).filter((i: any) => i.name === 'hr_twin');
+      expect(twins).toHaveLength(2);
+      const env = expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', created.id, 'u_bot')), 'permission_set', 'hr_twin');
+      expect(env.fields[0].message).toContain('objects.crm_lead.viewAllRecords');
+      expect((await rows(h, 'sys_user_permission_set', { id: created.id }))[0]?.user_id).toBe('u_person');
+    }
+  });
+
+  it('a metadata-service list that could not read every loader is said at `warn`, not read as no holder', async () => {
+    const KEPT_SET = 'hr_kept_super';
+    const loader = { lost: false };
+    const h = await boot(
+      [{ __type: 'permission', name: KEPT_SET, label: KEPT_SET, objects: { crm_lead: { allowRead: true, viewAllRecords: true } }, _packageId: HR }],
+      loader,
+    );
+    const registry = (h.engine as any).registry;
+    registry.installPackage({ id: HR, name: HR, version: '1.0.0', type: 'app', namespace: 'hr' } as never, 'code');
+    const set: any = await grant(h, 'u_person', KEPT_SET);
+    registry.disablePackage(HR);
+    loader.lost = true;
+    const warned = () => (h.ctx.logger.warn as any).mock.calls.filter(([msg]: [string]) => String(msg).includes('agent ceiling'));
+    expect(warned()).toHaveLength(0);
+    await move(h, 'sys_user_permission_set', set.id, 'u_bot');
+    expect(warned()).toHaveLength(1);
   });
 });

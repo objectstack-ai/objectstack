@@ -43,14 +43,16 @@
  * catalog answers nothing, a disabled package's items are read from both of
  * the catalog's readers — the engine registry (`includeDisabledPackages`, as
  * the position rename carry reads it) and the kernel's metadata service — each
- * owned by a package the registry reports disabled, and judged on their definitions: for a grant, the
- * set of the package its column names when that package holds it, else every
- * disabled holder of the name; for a position, the disabled package's
- * position and every set it binds, each read from that position. A refused
- * read is judged over the disabled holders as well as the served ones. A
- * registry without those reads (a test stand-in) has no disabled holder to
- * show, and the write proceeds unjudged as before: the clamp still holds. A
- * metadata-service list that throws is the catalog read that throws, below.
+ * owned by a package the registry reports disabled. Every definition such a
+ * package keeps under the name is judged, whatever order a reader lists them
+ * in: for a grant, the sets of the package its column names when that package
+ * holds it, else of every disabled holder of the name; for a position, the
+ * disabled package's position and every set it binds, each read from that
+ * position. A refused read is judged over the disabled holders as well as the
+ * served ones. A registry without those reads (a test stand-in) has no
+ * disabled holder to show, and the write proceeds unjudged as before: the
+ * clamp still holds. A metadata-service list that throws, or that reports it
+ * could not read every loader, is the catalog read that throws, below.
  *
  * For an INSERT (one dispatch per row) and an UPDATE (one dispatch per
  * matched row, with that row's stored image as `previous`). The holder is the
@@ -228,9 +230,14 @@ interface DisabledHolderRegistry {
   isPackageDisabled?(packageId?: string): boolean;
 }
 
-/** [#32600] The kernel's metadata service, as the catalog lists it: every item it keeps, a disabled package's included. */
+/**
+ * [#32600] The kernel's metadata service, as the catalog lists it: every item
+ * it keeps, a disabled package's included. `listDiagnosed`, when present, is
+ * read instead of `list`, so a list that lost a loader is told from a whole one.
+ */
 interface DisabledHolderMetadata {
   list?(type: string): unknown;
+  listDiagnosed?(type: string): Promise<{ items?: readonly unknown[]; degraded?: boolean; errors?: readonly string[] }>;
 }
 
 /** [#32600] The metadata service, read when a write is judged (the plugin binds it at `start()`). */
@@ -246,6 +253,8 @@ interface DisabledHolderSources {
 interface DisabledHolderItem {
   packageId: string;
   definition: Record<string, unknown>;
+  /** The reader the item came from, as the catalog's own entry for it would say. */
+  source: 'registry' | 'metadata';
 }
 
 type Logger = { warn?: (msg: string, meta?: any) => void } | undefined;
@@ -279,10 +288,12 @@ async function isAgentAccount(engine: AgentAccountGrantEngine, userId: string, t
 
 /**
  * [#32600] The items of `(type, name)` disabled packages hold — what the
- * served catalog never answers — from both of the catalog's readers: the
- * registry with `includeDisabledPackages`, then the metadata service for a
- * package the registry gave none, as the catalog reads them. "Disabled" is the registry's `isPackageDisabled`, the predicate
- * the catalog withholds by. `[]` without a registry that answers both reads.
+ * served catalog never answers — from both of the catalog's readers: every
+ * item the registry lists with `includeDisabledPackages`, then the metadata
+ * service's for a package the registry gave none, as the catalog reads them.
+ * "Disabled" is the registry's `isPackageDisabled`, the predicate the catalog
+ * withholds by. `[]` without a registry that answers both reads. Throws when
+ * the metadata service's list throws or says it lost a loader.
  */
 async function disabledHolderItems(
   sources: DisabledHolderSources,
@@ -292,18 +303,31 @@ async function disabledHolderItems(
   const { registry, metadata } = sources;
   if (typeof registry?.listItems !== 'function' || typeof registry.isPackageDisabled !== 'function') return [];
   const out: DisabledHolderItem[] = [];
-  const seen = new Set<string>();
-  const take = (items: unknown): void => {
+  // Owners the registry answered: the metadata service is read only for the
+  // others, as the catalog reads it. Within one reader every item is kept.
+  const fromRegistry = new Set<string>();
+  const take = (items: unknown, source: DisabledHolderItem['source']): void => {
     for (const item of Array.isArray(items) ? items : []) {
       if (!isPlainRecord(item) || item.name !== name) continue;
       const owner = typeof item._packageId === 'string' && item._packageId !== '' ? item._packageId : undefined;
-      if (owner === undefined || seen.has(owner) || !registry.isPackageDisabled!(owner)) continue;
-      seen.add(owner);
-      out.push({ packageId: owner, definition: item as Record<string, unknown> });
+      if (owner === undefined || !registry.isPackageDisabled!(owner)) continue;
+      if (source === 'metadata' && fromRegistry.has(owner)) continue;
+      out.push({ packageId: owner, definition: item as Record<string, unknown>, source });
     }
   };
-  take(registry.listItems(type, undefined, { includeDisabledPackages: true }));
-  if (typeof metadata?.list === 'function') take(await metadata.list(type));
+  take(registry.listItems(type, undefined, { includeDisabledPackages: true }), 'registry');
+  for (const item of out) fromRegistry.add(item.packageId);
+  if (typeof metadata?.listDiagnosed === 'function') {
+    const diagnosed = await metadata.listDiagnosed(type);
+    // A list that lost a loader is a partial catalog presented as a whole one.
+    if (diagnosed?.degraded === true) {
+      const errors = Array.isArray(diagnosed.errors) ? diagnosed.errors : [];
+      throw new Error(`metadata list of '${type}' could not read every loader${errors.length > 0 ? `: ${errors.join('; ')}` : ''}`);
+    }
+    take(diagnosed?.items, 'metadata');
+  } else if (typeof metadata?.list === 'function') {
+    take(await metadata.list(type), 'metadata');
+  }
   return out;
 }
 
@@ -366,7 +390,7 @@ async function positionBreachingSets(
   const entries: SecurityCatalogEntry[] = served
     ? [served]
     : (await disabledHolderItems(sources, 'position', name)).map((h) =>
-        ({ type: 'position', name, definition: h.definition, source: 'registry', packageId: h.packageId }) as SecurityCatalogEntry);
+        ({ type: 'position', name, definition: h.definition, source: h.source, packageId: h.packageId }) as SecurityCatalogEntry);
   const out = new Map<string, Set<string>>();
   for (const entry of entries) {
     const bound = Array.isArray(entry.definition?.permissionSets) ? entry.definition.permissionSets : [];
