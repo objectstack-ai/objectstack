@@ -13,7 +13,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
-import { SqlDriver } from '@objectstack/driver-sql';
+import { SqlDriver, type SqlDriverConfig } from '@objectstack/driver-sql';
 import { authIdentityObjects } from './manifest.js';
 import { revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
 import { endOAuthGrants, GRANT_ROWS_PER_WRITE, storedOAuthGrants } from './password-reset-ends-added-access.js';
@@ -549,5 +549,65 @@ describe('a grant store that cannot count and delete by id ends nothing: holding
 
     await expect(endOAuthGrants(growing.grants, RESET)).rejects.toThrow(/cannot count and delete the account's rows by id/);
     expect(growing.reads()).toBe(1);
+  });
+});
+
+describe("one chunk of a grant store's delete fits every SQL dialect the engine serves", () => {
+  // Compiles a predicate on the SQL driver of a dialect offline, through the driver's own filter
+  // compiler (which refuses a SQL Server `$in` list past that server's request ceiling).
+  class CompileProbe extends SqlDriver {
+    constructor(config: Record<string, unknown>) {
+      super({ ...config, schemaMode: 'external' } as unknown as SqlDriverConfig);
+      this.registerExternalObject({
+        name: 'sys_device_code',
+        fields: { user_id: { type: 'text' } },
+        external: { remoteName: 'sys_device_code' },
+      } as never);
+    }
+    compileWhere(where: unknown): { sql: string; bindings: readonly unknown[] } {
+      const builder = this.getKnex()('sys_device_code');
+      this.applyFilters(builder, where);
+      const native = builder.toSQL().toNative();
+      return { sql: native.sql, bindings: native.bindings };
+    }
+  }
+  // The lowest per-request parameter ceiling of the served dialects: SQL Server's.
+  const MSSQL_REQUEST_PARAMETERS = 2_100;
+
+  /** The `where` the grant arm hands the engine for one delete of a full chunk. */
+  async function oneChunkDelete(): Promise<unknown> {
+    const ids = Array.from({ length: GRANT_ROWS_PER_WRITE + 1 }, (_, i) => `dc_${String(i).padStart(6, '0')}`);
+    const deletes: unknown[] = [];
+    const engine = {
+      async count() { return ids.length; },
+      async find(_object: string, query: any) {
+        const after = query?.where?.id?.$gt as string | undefined;
+        return ids.filter((id) => after === undefined || id > after).slice(0, query?.limit).map((id) => ({ id }));
+      },
+      async delete(_object: string, options: any) {
+        deletes.push(options.where);
+        const n = (options.where.id.$in as string[]).length;
+        ids.splice(0, n);
+        return n;
+      },
+    };
+    await endOAuthGrants({ ...storedOAuthGrants(engine as never), mounted: (plugin) => plugin === 'device-authorization' }, RESET);
+    expect(deletes).toHaveLength(2);
+    return deletes[0];
+  }
+
+  it('the chunk sits inside the per-row hook ceiling', () => {
+    expect(GRANT_ROWS_PER_WRITE).toBeLessThanOrEqual(MAX_BULK_PER_ROW_HOOK_ROWS);
+  });
+
+  it('SQL Server compiles the delete predicate of a full chunk, the account and every id bound, within its request ceiling', async () => {
+    const where = await oneChunkDelete();
+    expect(where).toMatchObject({ user_id: RESET, id: { $in: expect.any(Array) } });
+
+    const { sql, bindings } = new CompileProbe({ client: 'mssql', connection: {} }).compileWhere(where);
+
+    expect(sql).toMatch(/\[user_id\] = @p0 and \[id\] in \(/);
+    expect(bindings).toHaveLength(GRANT_ROWS_PER_WRITE + 1);
+    expect(bindings.length).toBeLessThanOrEqual(MSSQL_REQUEST_PARAMETERS);
   });
 });

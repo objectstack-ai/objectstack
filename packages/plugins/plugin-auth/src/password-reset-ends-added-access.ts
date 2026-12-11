@@ -396,15 +396,24 @@ async function unrevokedApiKeys(engine: ApiKeyStore, userId: string, offset?: nu
 
 /**
  * Most grant rows one read of {@link endGrantRows} takes and one of its
- * deletes names: half the engine's ceiling on rows one predicate write may
- * run per-row hooks over (`MAX_BULK_PER_ROW_HOOK_ROWS`), which refuses the
- * whole write above it, and a served deployment binds a delete hook on every
- * object (plugin-auth's identity write guard). Half, so a chunk sits inside
- * the ceiling with room to spare and the `id` list (one bound parameter per
- * id) stays well below the bound-parameter limit of the SQL dialects the
- * engine serves.
+ * deletes names: 500, the batch the engine's own reference probes and cascade
+ * deletes name ids in (ObjectQL's `REFERENCE_PROBE_BATCH`). Two ceilings bound
+ * it, and it sits well inside both:
+ *
+ *  - every id is one bound parameter of the delete's statement, beside the
+ *    account's column, and the SQL dialects the engine serves cap them: SQL
+ *    Server at 2,100 parameters in one request
+ *    (`MSSQL_MAX_REQUEST_PARAMETERS`, `sql-driver-in-list-ceiling.ts`; the
+ *    driver refuses a longer `$in` list before it builds the statement),
+ *    Oracle at 1,000 members in one IN list, and SQLite's older builds at 999
+ *    bound variables. A chunk of 500 leaves every one of them room for the
+ *    statement's other binds;
+ *  - the engine refuses a predicate write that would run per-row hooks over
+ *    more than `MAX_BULK_PER_ROW_HOOK_ROWS` rows, and a served deployment
+ *    binds a delete hook on every object (plugin-auth's identity write
+ *    guard).
  */
-export const GRANT_ROWS_PER_WRITE = Math.floor(MAX_BULK_PER_ROW_HOOK_ROWS / 2);
+export const GRANT_ROWS_PER_WRITE = Math.min(500, MAX_BULK_PER_ROW_HOOK_ROWS);
 
 /** A count a store answered, or `undefined` when the answer is not one. */
 function countOf(value: unknown): number | undefined {
