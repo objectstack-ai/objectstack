@@ -16,7 +16,10 @@
  *   action or flow in the record's reach. An `action` binding without
  *   `objectName` names a top-level action and nothing else (A8): an
  *   object-bound action of that name is not its target, and the fix line names
- *   the `objectName` to write. In a pair (`<app id>.custom`, ADR-0146 D3)
+ *   the `objectName` to write. A top-level action is one declared under an
+ *   object-less owner key (none, `'global'` or `'*'`), and owner keys match as
+ *   the tool-record door matches them, so a binding the door runs is never
+ *   refused here (`bindingNamesOwner`). In a pair (`<app id>.custom`, ADR-0146 D3)
  *   whose base app the artifact does not carry, the base's targets cannot be
  *   read, so the verdict is a `warning` there.
  * - {@link AI_TOOL_BINDING_TARGET_OUT_OF_REACH} (`error`): the target exists,
@@ -339,12 +342,35 @@ interface ResolvedAction {
 }
 
 /**
+ * The owner key the runtime registers a top-level action under when it names
+ * no object (`GLOBAL_ACTION_OBJECT_KEY`, `@objectstack/objectql`), the key
+ * `standaloneActionOwnerKey` gives it; spelled here because this package does
+ * not depend on objectql.
+ */
+const GLOBAL_OWNER_KEY = 'global';
+
+/**
+ * Does a binding's `objectName` name an action declared under `declared`, as
+ * the tool-record door's `forwardAction` (`@objectstack/runtime`) matches its
+ * declaration rows? A binding with no `objectName` names any action whose
+ * owner key is object-less ({@link isObjectLessOwner}: absent, `'global'` or
+ * `'*'`). A binding with one names exactly that owner key, where a top-level
+ * action that declares no `objectName` is keyed `'global'`.
+ */
+function bindingNamesOwner(declared: string | undefined, objectName: string | undefined): boolean {
+  if (objectName === undefined) return isObjectLessOwner(declared);
+  return (declared ?? GLOBAL_OWNER_KEY) === objectName;
+}
+
+/**
  * The actions a binding names, by A8: `objectName` with `name` names the
- * object-bound action of that object and name; `name` alone names a top-level
- * action, never an object-bound one that happens to bear the name.
+ * action of that object and name; `name` alone names a top-level action (one
+ * declared under an object-less owner key), never an object-bound one that
+ * happens to bear the name. Owner keys match as {@link bindingNamesOwner}
+ * says, which is how the door resolves them.
  */
 function actionsNamed(pkg: PackageTargets, name: string, objectName?: string): DeclaredAction[] {
-  return pkg.actions.filter((a) => a.name === name && a.objectName === objectName);
+  return pkg.actions.filter((a) => a.name === name && bindingNamesOwner(a.objectName, objectName));
 }
 
 /**
@@ -780,8 +806,8 @@ function unknownAction(
   const all = inReach.flatMap((p) => p.actions);
   // A8: no inference by uniqueness. Point at the spelling that names the
   // action the author meant, never resolve it.
-  const objectsOfName = [...new Set(all.filter((a) => a.name === name && a.objectName !== undefined).map((a) => a.objectName!))];
-  const topLevel = all.some((a) => a.name === name && a.objectName === undefined);
+  const objectsOfName = [...new Set(all.filter((a) => a.name === name && !isObjectLessOwner(a.objectName)).map((a) => a.objectName!))];
+  const topLevel = all.some((a) => a.name === name && isObjectLessOwner(a.objectName));
   let hint: string;
   if (objectName === undefined && objectsOfName.length > 0) {
     hint =
@@ -794,7 +820,7 @@ function unknownAction(
   } else {
     hint = 'Bind an action this package declares (check the spelling), or declare the action';
   }
-  const known = all.filter((a) => a.objectName === objectName).map((a) => a.name);
+  const known = all.filter((a) => bindingNamesOwner(a.objectName, objectName)).map((a) => a.name);
   if (baseUnread) hint += '. The artifact does not carry the base app, so a base app action is not proven absent';
   return {
     severity: baseUnread ? 'warning' : 'error',
