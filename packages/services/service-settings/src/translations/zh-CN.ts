@@ -120,8 +120,8 @@ export const zhCN: PlatformTranslationData = {
             '这不是组织自身的名称,组织自身的名称是组织记录上的「名称」。',
         },
         accent_color: {
-          label: '主题色',
-          help: '浏览器与已安装应用的主题色。各应用保留自己的颜色。',
+          label: '浏览器与登录页颜色',
+          help: '浏览器标签栏与已安装应用的颜色，也是登录、注册和找回密码页的主色。各应用保留自己的颜色。',
         },
         logo_url: {
           label: 'Logo 链接',
