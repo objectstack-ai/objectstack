@@ -276,6 +276,9 @@ describe('RegisterPage — explains invitation-only registration before the form
 
     const notice = await screen.findByTestId('register-by-invitation');
     expect(notice).toHaveTextContent(SELF_REGISTRATION_CLOSED_TEXT);
+    // #40303 item 9 — nothing can be created here, so the title does not say "Create an account".
+    expect(screen.getByRole('heading', { name: builtInLocales.en.auth.register.byInvitationTitle })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: builtInLocales.en.auth.register.title })).toBeNull();
     expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/login');
     expect(screen.queryByLabelText('Email')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create Account' })).toBeNull();

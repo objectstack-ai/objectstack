@@ -349,6 +349,13 @@ export { MarketplacePackagePage } from './console/marketplace/MarketplacePackage
 export { LoginPage as DefaultLoginPage } from './console/auth/LoginPage.js';
 export { signInRefusalMessages, passwordDoorRefusalMessages } from './console/auth/signInRefusalMessages.js';
 export { RegisterPage as DefaultRegisterPage } from './console/auth/RegisterPage.js';
+// objectstack#40330 / #40877 — the served brand colour as the auth pages' primary:
+// console's AuthLayout and the invitation page share this one rule.
+export {
+  authBrandPrimary,
+  AUTH_BRAND_PRIMARY_CLASSES,
+  servedAuthBrandPrimaryProps,
+} from './console/auth/authBrandPrimary.js';
 export {
   signUpCaptchaFailedMessage,
   signUpRefusalMessages,

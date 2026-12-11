@@ -5,8 +5,11 @@
  * stack: the real engine, the real settings service, the real doors.
  *
  * What a unit double cannot prove, and this does:
- *  - the policy's landing is RECORDED in the `auth` settings on boot
- *    (`api_key_policy_started_at`), so the anchor survives a restart;
+ *  - the policy's landing is RECORDED once, on first boot, as an internal
+ *    record (`internal:auth` / `api_key_policy_started_at`) that the settings
+ *    door cannot write, and is served as the `auth` key's declared default
+ *    (#40808): no `auth` row exists for the key, the source reads `default`,
+ *    and a second boot on the same database keeps the same date;
  *  - a signing with no `expires_at` gets the 90-day default, and one past the
  *    one-year ceiling is refused `400 API_KEY_EXPIRY_TOO_LONG`;
  *  - one admitted call really WRITES `last_used_at` through the real engine —
@@ -20,12 +23,19 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { hashApiKey } from '@objectstack/core';
 import { bootShowcase } from './showcase-boot.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const DAY = 86_400_000;
+const SYS = { isSystem: true, positions: [], permissions: [] };
+const KEY = 'api_key_policy_started_at';
 
 describe('#23367: the API-key lifecycle policy on a real stack', () => {
   let stack: VerifyStack;
   let token: string;
+  let dir: string;
+  let databaseFile: string;
 
   const readKey = async (id: string) => {
     const res = await stack.apiAs(token, 'GET', `/data/sys_api_key/${id}`);
@@ -34,19 +44,47 @@ describe('#23367: the API-key lifecycle policy on a real stack', () => {
     return body.record ?? body.data ?? {};
   };
 
+  const platformRows = async (namespace: string) => {
+    const engine = await stack.kernel.getServiceAsync<any>('objectql');
+    return (await engine.find('sys_platform_setting', { where: { namespace, key: KEY }, context: SYS })) as any[];
+  };
+
   beforeAll(async () => {
-    stack = await bootShowcase({});
+    dir = mkdtempSync(join(tmpdir(), 'dogfood-40808-'));
+    databaseFile = join(dir, 'showcase.db');
+    stack = await bootShowcase({ databaseFile });
     token = await stack.signIn();
   }, 120_000);
 
-  afterAll(async () => { await stack?.stop?.(); });
-
-  it('records when the policy took effect, once, in the auth settings', async () => {
-    const settings = await stack.kernel.getServiceAsync<any>('settings');
-    const started = await settings.get('auth', 'api_key_policy_started_at', {});
-    expect(started.source).not.toBe('default');
-    expect(Number.isNaN(Date.parse(String(started.value)))).toBe(false);
+  afterAll(async () => {
+    await stack?.stop?.();
+    if (dir) rmSync(dir, { recursive: true, force: true });
   });
+
+  it('records when the policy took effect, once, as the declared default of the auth key', async () => {
+    const readStarted = async () => {
+      const settings = await stack.kernel.getServiceAsync<any>('settings');
+      return settings.get('auth', KEY, {});
+    };
+    const first = await readStarted();
+    expect(first.source).toBe('default');
+    expect(Number.isNaN(Date.parse(String(first.value)))).toBe(false);
+    expect(await platformRows('auth')).toHaveLength(0);
+    const records = await platformRows('internal:auth');
+    expect(records).toHaveLength(1);
+    expect(Date.parse(String(records[0].value))).toBe(Date.parse(String(first.value)));
+
+    // A restart on the same database answers from the record: same date, still
+    // the default, still exactly one record and no `auth` row.
+    await stack.stop();
+    stack = await bootShowcase({ databaseFile });
+    token = await stack.signIn();
+    const second = await readStarted();
+    expect(second.source).toBe('default');
+    expect(Date.parse(String(second.value))).toBe(Date.parse(String(first.value)));
+    expect(await platformRows('auth')).toHaveLength(0);
+    expect(await platformRows('internal:auth')).toHaveLength(1);
+  }, 120_000);
 
   it('signs with the 90-day default, refuses a date past the ceiling, and stamps the first use', async () => {
     const before = Date.now();

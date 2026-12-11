@@ -9,23 +9,40 @@
  *
  * - held (no embedder, or the deployment's store not mounted): each completes
  *   without a sync, and no store is ever called for it;
- * - enabled: each runs once the reading is taken, as it would have before.
+ * - enabled: each runs once the reading is taken, as it would have before;
+ * - [#39421] stopped first (a boot that failed before the reading): a message
+ *   the queue's worker took is released, not completed — the per-message path
+ *   rejects and the batch path answers each message with the coded refusal,
+ *   so the queue retries it — and none leaves its source's backlog.
  *
  * The inline sync never holds the write up: a write the boot itself awaits
  * would otherwise wait for a reading that comes after it. A service a host
  * mounts itself has no such window and syncs at once, as it always did.
  *
  * The second half pins the reap guard on an enabled runtime-composed service:
- * it is registered at the reading, before the earliest sweep a host can run
- * at `kernel:bootstrapped`, so that sweep de-indexes before it deletes.
+ * it is registered at the reading. Two sweeps bound that from both sides. The
+ * earliest sweep a host could run is one in its own `kernel:bootstrapped`
+ * handler, registered after the knowledge plugin's; no host runs one there
+ * today. The sweep that does run first on every host is the lifecycle
+ * service's own timer: the ObjectQL plugin arms it in its `start()`, and it
+ * fires once `initialDelayMs` (60 s by default) has passed. Both de-index
+ * before they delete.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { LiteKernel } from '@objectstack/core';
+import {
+  DEFAULT_LIFECYCLE_INITIAL_DELAY_MS,
+  LifecycleService,
+  assertEngineDeleteDispatch,
+  type LifecycleObjectLike,
+} from '@objectstack/objectql';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import type { IDataEngine, IKnowledgeAdapter } from '@objectstack/spec/contracts';
 import { KnowledgeService } from '../knowledge-service.js';
+import { flushSyncBacklog } from '../knowledge-sync-backlog.js';
+import type { KnowledgeSyncStateStore } from '../knowledge-sync-state.js';
 import { KnowledgeServicePlugin } from '../knowledge-service-plugin.js';
 
 /** The lifecycle service's guard shape, as `knowledge-reap-guard.ts` builds it. */
@@ -38,7 +55,7 @@ const SOURCE: KnowledgeSource = {
   source: { kind: 'object', object: 'kb_article', content: ['body'] },
 };
 
-function setup(opts: { runtimeComposed: boolean }) {
+function setup(opts: { runtimeComposed: boolean; applyBacklog?: KnowledgeSyncStateStore['applyBacklog'] }) {
   const calls: string[] = [];
   const adapter: IKnowledgeAdapter = {
     id: 'vec',
@@ -60,6 +77,8 @@ function setup(opts: { runtimeComposed: boolean }) {
     dataEngine: engine,
     logger: { warn, debug: () => undefined, info: () => undefined },
     ...(opts.runtimeComposed ? { enabledByConfiguration: true } : {}),
+    // Only the backlog's write: what a settle of a worker's message reaches.
+    ...(opts.applyBacklog ? { syncState: { applyBacklog: opts.applyBacklog } as unknown as KnowledgeSyncStateStore } : {}),
   });
   service.registerAdapter('vec', adapter);
   service.registerSource(SOURCE);
@@ -73,7 +92,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('[#38479] a record write before the boot reads a runtime-composed service calls no store', () => {
   it('held: the inline sync, a queued message and a queued batch wait, then complete without a sync; no store is called', async () => {
-    const { service, calls, warn } = setup({ runtimeComposed: true });
+    const applyBacklog = vi.fn(async () => 0);
+    const { service, calls, warn } = setup({ runtimeComposed: true, applyBacklog });
 
     // Inline: the write is not held up.
     await expect(service.handleRecordUpsert('kb_article', { id: 'r1', body: 'Seeded article' })).resolves.toBeUndefined();
@@ -91,6 +111,9 @@ describe('[#38479] a record write before the boot reads a runtime-composed servi
     await settle();
     expect(calls).toEqual([]);
     expect(warn).not.toHaveBeenCalled();
+    // Answered, so both left the backlog: the control for the stopped case's empty spy.
+    await flushSyncBacklog(service);
+    expect(applyBacklog).toHaveBeenCalledWith('kb', expect.objectContaining({ settled: [undefined, undefined] }));
   });
 
   it('enabled: the same syncs wait for the reading, then run as ever', async () => {
@@ -110,22 +133,31 @@ describe('[#38479] a record write before the boot reads a runtime-composed servi
     expect(upserted).toEqual(['kb:r1', 'kb:r1']);
   });
 
-  it('stopped before the reading (a boot that failed first): every waiting sync completes without one, and none waits after', async () => {
-    const { service, calls } = setup({ runtimeComposed: true });
+  it('stopped before the reading (a boot that failed first): each queued message is released to the queue\'s retry, none settles, and none waits after', async () => {
+    const applyBacklog = vi.fn(async () => 0);
+    const { service, calls } = setup({ runtimeComposed: true, applyBacklog });
+    const refusal = { code: 'SERVICE_UNAVAILABLE', status: 503 };
 
     await service.handleRecordUpsert('kb_article', { id: 'r1', body: 'Seeded article' });
-    const one = service.processRecordSync(MESSAGE);
-    const batch = service.processRecordSyncBatch([{ data: MESSAGE }]);
+    const one = service.processRecordSync(MESSAGE, 1);
+    const batch = service.processRecordSyncBatch([{ data: MESSAGE, publishedAt: 1 }, { data: { ...MESSAGE, recordId: 'r2' } }]);
     await settle();
 
     service.stopBuilds();
 
-    await expect(one).resolves.toBe('not-synced');
-    await expect(batch).resolves.toEqual([{ ok: true, outcome: 'not-synced' }]);
+    // Thrown, so the per-message worker hands the queue a failed attempt.
+    await expect(one).rejects.toMatchObject(refusal);
+    // One failed answer per message, so the batch worker hands the queue a failed attempt for each.
+    const results = await batch;
+    expect(results.map((r) => r.ok)).toEqual([false, false]);
+    for (const result of results) expect(result.ok ? undefined : result.error).toMatchObject(refusal);
     // A message taken after the stop does not wait either.
-    await expect(service.processRecordSync(MESSAGE)).resolves.toBe('not-synced');
+    await expect(service.processRecordSync(MESSAGE)).rejects.toMatchObject(refusal);
     await settle();
     expect(calls).toEqual([]);
+    // Released, not answered: no message leaves its source's backlog.
+    await flushSyncBacklog(service);
+    expect(applyBacklog).not.toHaveBeenCalled();
   });
 
   it('control: a service a host mounts itself syncs at once, as it always did', async () => {
@@ -136,7 +168,10 @@ describe('[#38479] a record write before the boot reads a runtime-composed servi
   });
 });
 
-/** The earliest sweep a host can run: in its own `kernel:bootstrapped` handler, registered after the knowledge plugin's. */
+/**
+ * The earliest sweep a host could run: in its own `kernel:bootstrapped` handler, registered after the knowledge
+ * plugin's. No host runs one there today; the sweep that runs first is the lifecycle timer's, pinned below.
+ */
 class BootSweepPlugin implements Plugin {
   name = 'test.boot-sweep';
   version = '1.0.0';
@@ -200,6 +235,110 @@ describe('[#38479] the reap guard of an enabled runtime-composed service is regi
     expect(kernel.getService<KnowledgeService>('knowledge').heldReading()).toBeUndefined();
     expect(order).toEqual(['guard kb_article', 'sweep (guards: 1)']);
     expect(deletedDocs).toEqual(['kb:k1']);
+    await kernel.shutdown();
+  });
+});
+
+/** `kb_article` rows expire 30 days after `deleted_at`; the seeded one is long past it. */
+const LIFECYCLE_OBJECTS: LifecycleObjectLike[] = [
+  { name: 'kb_article', lifecycle: { class: 'transient', ttl: { field: 'deleted_at', expireAfter: '30d' } } },
+];
+
+/**
+ * The engine the lifecycle sweep reads and deletes through. Its `delete` opens
+ * with the engine's own dispatch predicate, so it accepts no call the engine
+ * refuses. It keeps no sweep watermark, so the first scheduled sweep runs at
+ * the initial delay, as on a store this boot did not create.
+ */
+function lifecycleEngine(order: string[]) {
+  let rows: Array<Record<string, unknown>> = [{ id: 'k1', deleted_at: '2020-01-01T00:00:00Z' }];
+  return {
+    registry: { getAllObjects: () => LIFECYCLE_OBJECTS },
+    async find(object: string) {
+      return object === 'kb_article' ? [...rows] : [];
+    },
+    async delete(object: string, options: unknown) {
+      const dispatch = assertEngineDeleteDispatch(options as Parameters<typeof assertEngineDeleteDispatch>[0]);
+      if (dispatch.kind !== 'by-id') throw new Error(`the guarded reap deletes by id, got ${dispatch.kind}`);
+      order.push(`delete ${object} ${String(dispatch.id)}`);
+      rows = rows.filter((row) => String(row.id) !== String(dispatch.id));
+      return true;
+    },
+    getDriverForObject: () => undefined,
+    datasource(name: string) {
+      throw new Error(`[ObjectQL] Datasource '${name}' not found`);
+    },
+  };
+}
+
+describe('[#38479] the reap guard of an enabled runtime-composed service is registered before the lifecycle timer\'s first reap', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('the first scheduled sweep, at the default initial delay, de-indexes before it deletes', async () => {
+    // Only the timers the lifecycle schedule arms: `Date` stays real, so the
+    // reap's cutoff is computed from the real clock.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const order: string[] = [];
+    const engine = lifecycleEngine(order);
+    // Constructed as the ObjectQL plugin constructs it: no `initialDelayMs`, so the default.
+    const lifecycle = new LifecycleService({
+      getEngine: () => engine as never,
+      logger: { info: () => undefined, warn: () => undefined, debug: () => undefined },
+    });
+    const registerReapGuard = lifecycle.registerReapGuard.bind(lifecycle);
+    vi.spyOn(lifecycle, 'registerReapGuard').mockImplementation((object, guard) => {
+      order.push(`guard ${object}`);
+      registerReapGuard(object, guard);
+    });
+    const adapter: IKnowledgeAdapter = {
+      id: 'vec',
+      upsert: async () => undefined,
+      delete: async (ids: string[]) => { order.push(`de-index ${ids.join(', ')}`); },
+      search: async () => [],
+    };
+    const kernel = new LiteKernel();
+    kernel.use({
+      name: 'test.objectql-lifecycle-and-embedder',
+      version: '1.0.0',
+      async init(ctx: PluginContext) {
+        ctx.registerService('lifecycle', lifecycle);
+        ctx.registerService('embedder', { id: 'own', dimensions: 2, embed: async (t: string[]) => t.map(() => [1, 0]) });
+      },
+      // As the ObjectQL plugin does: the schedule is armed once the engine is live, in start().
+      async start() {
+        lifecycle.start();
+      },
+    } as Plugin);
+    kernel.use(new KnowledgeServicePlugin({
+      sources: [{ ...SOURCE, adapter: undefined }],
+      deploymentAdapter: 'vec',
+      runtimeComposed: { declared: false },
+      buildAtBoot: false,
+      reconcile: false,
+    }));
+    kernel.use({
+      name: 'test.deployment-store',
+      version: '1.0.0',
+      dependencies: ['com.objectstack.service.knowledge'],
+      async init() {},
+      async start(ctx: PluginContext) {
+        ctx.getService<KnowledgeService>('knowledge').registerAdapter('vec', adapter);
+      },
+    } satisfies Plugin);
+    await kernel.bootstrap();
+
+    expect(kernel.getService<KnowledgeService>('knowledge').heldReading()).toBeUndefined();
+    // The boot is over and nothing has reaped yet: the schedule's first sweep is still ahead.
+    expect(order).toEqual(['guard kb_article']);
+    await vi.advanceTimersByTimeAsync(DEFAULT_LIFECYCLE_INITIAL_DELAY_MS - 1);
+    expect(order).toEqual(['guard kb_article']);
+
+    // The initial delay runs out: the timer's first sweep reaps the expired row.
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(order).toContain('delete kb_article k1'));
+    expect(order).toEqual(['guard kb_article', 'de-index kb:k1', 'delete kb_article k1']);
     await kernel.shutdown();
   });
 });
