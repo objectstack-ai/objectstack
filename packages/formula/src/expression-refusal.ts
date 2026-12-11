@@ -361,6 +361,33 @@ export interface ExpressionRefusalParams {
     readonly reference?: string;
   };
   /**
+   * [#40542] ERROR: `date-number-ordering` at a record-scoped site whose fault
+   * reads null (a formula field): `record.due_date > 5` and
+   * `record.due_date > record.amount` fault on every row, so the expression
+   * never answers.
+   */
+  'date-number-ordering': { readonly operands: string; readonly operator: string; readonly reference?: string };
+  /**
+   * [#40542] ERROR: `date-number-ordering` at a site that FAILS CLOSED (an
+   * `error` validation rule, a field write rule, an option `visibleWhen`, a
+   * hook `condition`) — the fault refuses the write on every row.
+   */
+  'date-number-ordering-fail-closed': {
+    readonly operands: string;
+    readonly operator: string;
+    readonly reference?: string;
+  };
+  /**
+   * [#40542] ERROR: `date-number-ordering` in an advisory (`warning` / `info`)
+   * validation rule, a site that FAILS OPEN — the fault skips the rule on every
+   * row and the write proceeds.
+   */
+  'date-number-ordering-fail-open': {
+    readonly operands: string;
+    readonly operator: string;
+    readonly reference?: string;
+  };
+  /**
    * WARNING, never an error: a bare identifier in a flattened condition that
    * is one typo away from a field. Absent `objectName` reads "the trigger object".
    */
@@ -466,6 +493,9 @@ const CODE_TABLE = {
   'date-text-ordering': true,
   'date-number-ordering-run-fails': true,
   'date-number-ordering-run-may-fail': true,
+  'date-number-ordering': true,
+  'date-number-ordering-fail-closed': true,
+  'date-number-ordering-fail-open': true,
   'field-near-miss': true,
   'traversal-bare-and-traversed': true,
   'traversal-multi-hop': true,

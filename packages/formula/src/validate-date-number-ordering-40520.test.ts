@@ -15,8 +15,9 @@
  * as a text counterpart, and a flow condition takes `date-number-ordering-*`
  * there, as the ordering alone does, with or without a leading equality.
  *
- * Record-scoped sites never ask for the date-number verdict (#39099), so their
- * answer does not move here.
+ * [#40542] Record-scoped sites ask for it too, under the arm their date
+ * arithmetic takes, so the beside-a-shape form no longer reads the
+ * `date-text-ordering` sentence that says the comparison does not fault.
  */
 import { describe, expect, it } from 'vitest';
 import { celEngine } from './cel-engine';
@@ -123,13 +124,16 @@ describe('a date ordered against a number beside a run-answered shape (#40520)',
     expect(got.errors[0].message).not.toMatch(/does not fault/);
   });
 
-  it.each(RECORD_SITES)('CONTROL: at %s the answer does not move (record-scoped sites do not ask for the date-number verdict)', (_site, hint) => {
-    // Alone, a record-scoped site does not judge a date ordered against a number (#39099).
-    expect(findings('record.due_date > 5', hint)).toEqual({ errors: [], warnings: [] });
-    // Beside a run-answered shape it keeps the #32595 answer it had before this change.
-    const got = findings("record.due_date < '2026-01-01' && record.due_date > 5", hint);
-    expect([...got.errors, ...got.warnings]).toEqual([expect.objectContaining({ code: 'date-text-ordering', params: expect.objectContaining({ operator: '>' }) })]);
-    expect(hint.faultOutcome === undefined ? got.warnings : got.errors).toHaveLength(1);
+  it.each(RECORD_SITES)('[#40542] at %s the date-number ordering is an error too, alone and beside the shape', (_site, hint) => {
+    // A record-scoped site takes the outcome arm its date arithmetic takes (ruling 7592589433).
+    const code = hint.faultOutcome === undefined ? 'date-number-ordering' : `date-number-ordering-${hint.faultOutcome}`;
+    for (const source of ['record.due_date > 5', "record.due_date < '2026-01-01' && record.due_date > 5"]) {
+      const got = findings(source, hint);
+      expect(got.warnings, source).toEqual([]);
+      expect(got.errors.map((e) => e.code), source).toEqual([code]);
+      expect(got.errors[0].params, source).toEqual(expect.objectContaining({ operator: '>', reference: 'record.due_date' }));
+      expect(got.errors[0].message, source).not.toMatch(/does not fault/);
+    }
   });
 
   it.each(SITES)('CONTROL: at %s an ordering against a real text counterpart keeps `date-text-ordering`', (_site, hint) => {
