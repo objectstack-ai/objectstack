@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { isTableSeparatorRow, matchHeading } from '../split/splitter.js';
+import { isTableSeparatorRow, matchHeading, resolveBackslashEscapes } from '../split/splitter.js';
 import { resolveSplit, splitDocument, type ResolvedSplit } from '../split/index.js';
 
 const HEADING_CAPTURES: Array<[line: string, reading: { level: number; text: string } | null]> = [
@@ -115,6 +115,10 @@ const LONG_HEADING_LINES: Array<[shape: string, line: string]> = [
   ['spaces after the hashes', pad('#', ' ', 'x')],
   ['spaces only', pad('#', ' ', '')],
   ['a closing run', pad('# a ', '#', '')],
+  ['backslashes inside the text', pad('# a', '\\', '#')],
+  ['escaped hashes inside the text', pad('# a', '\\#', '')],
+  ['single backticks inside the text', pad('# a\\', '`', '')],
+  ['backtick runs of growing length', '# \\' + Array.from({ length: 447 }, (_, n) => '`'.repeat(n + 1) + 'x').join('')],
 ];
 
 const LONG_SEPARATOR_ROWS: Array<[shape: string, row: string]> = [
@@ -176,6 +180,12 @@ describe('the splitter matches each document line in linear time', () => {
   it.each(LONG_SEPARATOR_ROWS)('a 100,000-character table row (%s) is matched in linear time', (_shape, row) => {
     expect(row.length).toBeGreaterThanOrEqual(LINE_LENGTH);
     expect(bestOf(5, () => isTableSeparatorRow(row))).toBeLessThan(LINE_MATCH_BOUND_MS);
+  });
+
+  it('resolving the escapes of 100,000 characters of unmatched backtick runs is linear', () => {
+    const text = '\\' + Array.from({ length: 447 }, (_, n) => '`'.repeat(447 - n) + 'x').join('');
+    expect(text.length).toBeGreaterThanOrEqual(LINE_LENGTH);
+    expect(bestOf(5, () => resolveBackslashEscapes(text))).toBeLessThan(LINE_MATCH_BOUND_MS);
   });
 
   it('a markdown document with a 100,000-character heading line splits in linear time', () => {

@@ -24,6 +24,7 @@ import {
   splitDocument,
   type ResolvedSplit,
 } from '../split/index.js';
+import { matchHeading } from '../split/splitter.js';
 
 const fixture = (name: string): string =>
   readFileSync(new URL(`./fixtures/split/${name}`, import.meta.url), 'utf8');
@@ -148,6 +149,42 @@ describe('splitter — the rules the golden files pin, asserted directly', () =>
     chunks.forEach((c, i) => {
       expect(c).toMatchObject({ id: `doc#${i}`, documentId: 'doc', index: i });
     });
+  });
+});
+
+describe('splitter — markdown: backslash escapes in a heading', () => {
+  const markdown = resolveSplit({ split: { strategy: 'markdown' } });
+  const shape = (content: string) =>
+    chunksOf(content, markdown).map((c) => ({ headingPath: c.headingPath, content: c.content }));
+
+  it('a heading ending in an escaped # keeps it: `## C \\#` has the path `C #`, embedded at the passage start', () => {
+    expect(shape('# Languages\n\n## C \\#\n\nA language.\n')).toEqual([
+      { headingPath: ['Languages', 'C #'], content: 'Languages > C #\n\nA language.' },
+    ]);
+  });
+
+  it('every heading reads its escapes the CommonMark way', () => {
+    const readings: Array<[line: string, text: string]> = [
+      ['## C \\#', 'C #'],
+      ['## C \\# ', 'C #'],
+      ['## C \\# ##', 'C #'],
+      ['## C \\##', 'C #'],
+      ['# \\#', '#'],
+      ['# \\# \\#', '# #'],
+      ['# a \\\\#', 'a \\'],
+      ['# a \\\\\\#', 'a \\#'],
+      ['# \\*not emphasis\\*', '*not emphasis*'],
+      ['# 1\\. Scope', '1. Scope'],
+      ['# a\\b c\\', 'a\\b c\\'],
+      ['# \\中文', '\\中文'],
+      ['# `a\\#` b\\#', '`a\\#` b#'],
+      ['# ``a`\\_b`` \\_', '``a`\\_b`` _'],
+      ['# \\`a\\_b`', '`a_b`'],
+      ['# `a \\_', '`a _'],
+    ];
+    for (const [line, text] of readings) {
+      expect({ line, text: matchHeading(line)?.text }).toEqual({ line, text });
+    }
   });
 });
 
