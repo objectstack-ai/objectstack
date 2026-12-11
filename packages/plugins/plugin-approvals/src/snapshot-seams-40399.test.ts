@@ -128,11 +128,11 @@ describe('#40399 the generic door\'s query guard covers the prior values column 
 });
 
 /** The service door's narrowing, as `listRequests` / `getRequest` run it. */
-function display() {
+function display(source: () => unknown = () => security) {
   return new ApprovalDisplay({
     engine: {} as any,
     systemContext: { isSystem: true } as any,
-    fieldVisibility: () => security,
+    fieldVisibility: source,
     tenancyPosture: () => undefined,
     objectReadAdmission: () => undefined,
   } as any);
@@ -153,10 +153,10 @@ const stored = (held: unknown, snapshot: unknown = SNAPSHOT) => ({
   prior_values_json: held === undefined ? null : JSON.stringify(held),
 });
 
-async function served(rows: ApprovalRequestRow[], context: unknown) {
-  const d = display();
+async function served(rows: ApprovalRequestRow[], context: unknown, source?: () => unknown) {
+  const d = display(source);
   const answer = await d.servedSubjectFields(rows, context as any);
-  d.redactPayloads(rows, answer);
+  d.redactPayloads(rows, answer, context as any);
   return rows;
 }
 
@@ -192,4 +192,38 @@ describe('#40399 the service door narrows the readings with the snapshot, by one
     expect(holdsNone).not.toHaveProperty('send_back_reading');
     for (const key of ['prior_values', 'opening_reading', 'send_back_reading']) expect(notRecorded).not.toHaveProperty(key);
   });
+
+  const unavailable: Array<[string, () => unknown]> = [
+    ['the field answer throws', () => ({
+      async getReadableFields() { throw new Error('field visibility unavailable'); },
+      async getQueryableFields() { return undefined; },
+    })],
+    ['the field answer is undefined', () => ({
+      async getReadableFields() { return undefined; },
+      async getQueryableFields() { return undefined; },
+    })],
+  ];
+
+  for (const [how, source] of unavailable) {
+    it(`prior values are withheld whenever the reader's field answer is unavailable: ${how}`, async () => {
+      const [row] = await served(
+        [rowFromRequest(stored({ prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK }))],
+        RESTRICTED,
+        source,
+      );
+      for (const key of ['prior_values', 'opening_reading', 'send_back_reading']) expect(row).not.toHaveProperty(key);
+      expect(row.id).toBe('req_40399');
+    });
+
+    it(`a system reader is served the readings whole whatever the field answer: ${how}`, async () => {
+      const [row] = await served(
+        [rowFromRequest(stored({ prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK }))],
+        { isSystem: true },
+        source,
+      );
+      expect(row.prior_values).toEqual(PRIOR);
+      expect(row.opening_reading).toEqual(OPENING);
+      expect(row.send_back_reading).toEqual(SEND_BACK);
+    });
+  }
 });

@@ -227,6 +227,21 @@ describe('#40399 a request stores its prior values and readings through the flow
     expect(whole!.payload).toHaveProperty('amount', 900);
   });
 
+  it("the approvals door withholds the prior values whenever the reader's field answer is unavailable", async () => {
+    await automation.execute('expense_approval', { object: OBJECT, record: SAVED, previous: BEFORE, userId: 'submitter' });
+    const id = (await pending()).id;
+    // No field-visibility source is wired on this service.
+    const [listed] = await service.listRequests({ object: OBJECT } as any, asUser('u1'));
+    const one = await service.getRequest(id, asUser('u1'));
+    for (const row of [listed, one!]) {
+      expect(row.id).toBe(id);
+      for (const key of ['prior_values', 'opening_reading', 'send_back_reading']) expect(row).not.toHaveProperty(key);
+    }
+    // A system reader is served them whole.
+    const whole = await service.getRequest(id, { isSystem: true, positions: [], permissions: [] } as any);
+    expect(whole!.prior_values).toEqual({ amount: 500 });
+  });
+
   it('a later step carries the same originals and takes its own opening reading; the snapshot does not move (#40819 lines 2, 4)', async () => {
     await automation.execute('expense_approval', { object: OBJECT, record: SAVED, previous: BEFORE, userId: 'submitter' });
     const first = await pending();
@@ -259,6 +274,44 @@ describe('#40399 a request stores its prior values and readings through the flow
     expect(held(round2).opening_reading).toEqual({ name: 'Trip', amount: 950, category: 'meals', note: 'n1' });
     expect(held(round2)).not.toHaveProperty('send_back_reading');
     expect(round2.payload_json).toBe(round1.payload_json);
+  });
+
+  it('a resubmit whose edge re-enters an earlier step than the one that sent back carries the grown set there', async () => {
+    automation.registerFlow('expense_back_to_first', {
+      name: 'expense_back_to_first', label: 'Expense Back To First', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'review', type: 'approval', label: 'Review', config: REVIEW },
+        { id: 'final', type: 'approval', label: 'Final', config: { ...REVIEW, approvers: [{ type: 'user', value: 'u2' }] } },
+        { id: 'wait_revision', type: APPROVAL_REVISE_NODE_TYPE, label: 'Awaiting Revision' },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'b1', source: 'start', target: 'review' },
+        { id: 'b2', source: 'review', target: 'final', label: 'approve' },
+        { id: 'b3', source: 'review', target: 'end', label: 'reject' },
+        { id: 'b4', source: 'final', target: 'end', label: 'approve' },
+        { id: 'b5', source: 'final', target: 'end', label: 'reject' },
+        { id: 'b6', source: 'final', target: 'wait_revision', label: 'revise' },
+        // The resubmit re-enters the FIRST step, not the one that sent back.
+        { id: 'b7', source: 'wait_revision', target: 'review', label: 'resubmit', type: 'back' },
+      ],
+    });
+    await automation.execute('expense_back_to_first', { object: OBJECT, record: SAVED, previous: BEFORE, userId: 'submitter' });
+    const first = await pending();
+    expect(first.flow_node_id).toBe('review');
+    await service.decide(first.id, { decision: 'approve', actorId: 'u1' } as any, asUser('u1'));
+    const second = await pending();
+    expect(second.flow_node_id).toBe('final');
+    await service.sendBack(second.id, { actorId: 'u2' } as any, asUser('u2'));
+    editRecord({ category: 'meals' });
+    await service.resubmit(second.id, {} as any, asUser('submitter'));
+
+    expect(held((await requests()).find((r: any) => r.id === second.id)).prior_values).toEqual({ amount: 500, category: 'travel' });
+    const reentered = await pending();
+    expect(reentered.flow_node_id).toBe('review');
+    expect(reentered.id).not.toBe(first.id);
+    expect(held(reentered).prior_values).toEqual({ amount: 500, category: 'travel' });
   });
 
   it('a resubmit whose prior-values write fails still resumes the run, with one resubmit action row', async () => {

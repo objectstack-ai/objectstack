@@ -299,6 +299,44 @@ describe('#40399 the prior values column is redacted whatever columns the read p
     expect(rows[0].id).toBe(REQUEST);
   });
 
+  /** A source whose field answer for the reader is unavailable, each way it can be. */
+  const unavailable: Array<[string, () => any]> = [
+    ['the field answer throws', () => ({
+      async getReadableFields() { throw new Error('field visibility unavailable'); },
+      async getQueryableFields() { return undefined; },
+    })],
+    ['the field answer is undefined', () => ({
+      async getReadableFields() { return undefined; },
+      async getQueryableFields() { return undefined; },
+    })],
+    ['no field-visibility source is wired', () => undefined],
+  ];
+
+  for (const [how, source] of unavailable) {
+    it(`prior values are withheld whenever the reader's field answer is unavailable: ${how}`, async () => {
+      const direct: any[] = [stored(column())];
+      await redactRowsInPlace(direct, source(), asUser('approver'));
+      expect(direct[0]).not.toHaveProperty(HELD_READINGS_COLUMN);
+      expect(direct[0].id).toBe(REQUEST);
+
+      const middleware = mount(source);
+      for (const [operation, many] of [['find', true], ['findOne', false]] as const) {
+        const read: any = { operation, context: asUser('approver'), ast: { fields: ['id', HELD_READINGS_COLUMN] } };
+        await middleware(read, projectingDriver(read, many));
+        const row = many ? read.result[0] : read.result;
+        expect(row).not.toHaveProperty(HELD_READINGS_COLUMN);
+        expect(Object.keys(row)).toEqual(['id']);
+      }
+    });
+  }
+
+  it('a system read is served the column whole whatever the field answer', async () => {
+    const middleware = mount(() => undefined);
+    const sys: any = { operation: 'find', context: { isSystem: true }, result: [stored(column())] };
+    await middleware(sys, async () => {});
+    expect(JSON.parse(sys.result[0][HELD_READINGS_COLUMN])).toEqual(column());
+  });
+
   it('when the redaction throws, the column is not served (fail closed), and no added column is served', async () => {
     const middleware = mount(() => { throw new Error('field visibility unavailable'); });
     const read: any = { operation: 'find', context: asUser('approver'), ast: { fields: ['id', HELD_READINGS_COLUMN] } };
