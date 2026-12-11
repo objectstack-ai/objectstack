@@ -11,6 +11,7 @@ import { isReclaimStampedUpload } from './attachment-lifecycle.js';
 import { buildKey } from './storage-key.js';
 import {
   findReferenceableFile,
+  isAttachedFile,
   unreadableFileMessage,
   type FileReferenceReadAuthorizer,
 } from './referenceable-file.js';
@@ -112,6 +113,13 @@ export type { FileReferenceReadAuthorizer } from './referenceable-file.js';
  * field, and a writer who is not the uploader gets the unreadable-file words.
  * Once a record has let the file go, the binding no longer applies: the file
  * is that record's released file, judged as the section below says.
+ *
+ * ### A file attached to records is not taken by a field
+ *
+ * A file of the `attachments` scope is read through its `sys_attachment`
+ * rows' parents. A field never takes one: a write naming it in a field this
+ * record does not already hold is refused at the field, system writes
+ * included, with the unreadable-file words, and a claim never takes it.
  *
  * ### A released file keeps its record's rule
  *
@@ -822,6 +830,13 @@ async function applyCopyOnClaim(
       // for the same reason.
       if (!found) continue;
       const held = recordId !== null && isSameSlot(found, object, recordId, field);
+      // A file attached to records is read through their attachments; a field
+      // that took it would hand it a record's rule instead. Refused for every
+      // writer with the words above, unless this slot already holds it.
+      if (!held && isAttachedFile(found)) {
+        fieldRefused = true;
+        break;
+      }
       // [#32686] A file uploaded before its record exists goes only into the
       // slot it was uploaded for, by its uploader's write, in time — asked
       // after the read check, so a file the caller may not read is refused
@@ -939,6 +954,14 @@ async function claimFile(
   // [#26043] Copy-on-claim refused such a write before it ran; a claim that
   // finds one now still takes nothing.
   if (!row || row === 'refused') return;
+  // A file attached to records keeps its attachments' rule: never claimed by
+  // a field ({@link applyCopyOnClaim} refuses the write that names one).
+  if (isAttachedFile(row) && !isSameSlot(row, object, recordId, field)) {
+    logger.warn(
+      `[storage] file reference: ${fileId} is attached to records — not claiming it for ${object}/${recordId}.${field}`,
+    );
+    return;
+  }
   if (row.ref_id != null && !isSameSlot(row, object, recordId, field)) {
     logger.warn(
       `[storage] file reference: ${fileId} is already owned by ` +

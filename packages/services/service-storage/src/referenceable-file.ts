@@ -93,6 +93,16 @@ export async function findReferenceableFile(
 }
 
 /**
+ * Is this a file attached to records — one of the `attachments` scope, read
+ * through its `sys_attachment` rows' parents? Such a file is never taken by a
+ * record's file field: a field owner's rule outranks the attachments' rule at
+ * the download door, so taking it would move who may read it.
+ */
+export function isAttachedFile(row: Record<string, unknown>): boolean {
+  return row.scope === 'attachments';
+}
+
+/**
  * [#26043] The sentence a write door answers a `'refused'` file with, for the
  * field (`label`) that named it. It names the field only: the same words for a
  * file the caller may not open and for an id that does not exist, and nothing
