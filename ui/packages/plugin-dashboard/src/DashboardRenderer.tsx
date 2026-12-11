@@ -7,7 +7,7 @@
  */
 
 import type { BaseSchema, DashboardComponentSchema, DataSource, ObjectChartSchema, ObjectDataTableSchema } from '@object-ui/types';
-import { SchemaRenderer, useActionEngine, useObjectLabel, PageVariablesProvider, usePageVariables, useResolvedDataSource, type SchemaRendererProps } from '@object-ui/react';
+import { SchemaRenderer, useActionEngine, useObjectLabel, PageVariablesProvider, usePageVariables, useResolvedDataSource, useFilterScope, type SchemaRendererProps } from '@object-ui/react';
 import { useObjectTranslation, useSafeTranslate, pickLocalized, useDisplayLocale } from '@object-ui/i18n';
 import type { ActionDef, ActionResult, ActionContext, ModalHandler, SduiDomPassThroughKey } from '@object-ui/core';
 import { servedPackageId } from '@object-ui/core';
@@ -433,11 +433,15 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
     // dashboard variables — the outer DashboardRenderer mounts a
     // PageVariablesProvider when the schema declares filters, so
     // usePageVariables() resolves them here (and gracefully no-ops when the
-    // dashboard has no filters and no provider is mounted).
+    // dashboard has no filters and no provider is mounted). Resolved against
+    // the same session scope as the outer renderer's seeding, so the bar's
+    // defaults (its Reset state) are the values the variables were seeded
+    // with (objectstack#40873).
+    const { currentUserId, currentOrgId, recordId, sessionResolving } = useFilterScope();
     const filterDefs = useMemo(
-      () => resolveDashboardFilterDefs(schema),
+      () => resolveDashboardFilterDefs(schema, { currentUserId, currentOrgId, recordId, sessionResolving }),
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [schema.globalFilters, schema.dateRange]
+      [schema.globalFilters, schema.dateRange, currentUserId, currentOrgId, recordId, sessionResolving]
     );
     const { variables: filterValues, setVariable: setFilterValue, resetVariables: resetFilterValues } = usePageVariables();
     // objectstack#35992 — a `select` / `lookup` filter bound to a field holding
@@ -1669,13 +1673,31 @@ DashboardRendererInner.displayName = 'DashboardRendererInner';
 export const DashboardRenderer = forwardRef<HTMLDivElement, DashboardRendererProps>(
   (props, ref) => {
     const { schema } = props;
+    // objectstack#40873 — a non-date default that is a context token
+    // (`{current_user_id}`) seeds the value the widgets' query resolves it to,
+    // read from the same session scope, so the filter box shows that value
+    // rather than the token. Held by member, never by the scope's identity.
+    const { currentUserId, currentOrgId, recordId, sessionResolving } = useFilterScope();
     const filterDefs = useMemo(
-      () => resolveDashboardFilterDefs(schema),
+      () => resolveDashboardFilterDefs(schema, { currentUserId, currentOrgId, recordId, sessionResolving }),
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [schema.globalFilters, schema.dateRange]
+      [schema.globalFilters, schema.dateRange, currentUserId, currentOrgId, recordId, sessionResolving]
     );
     if (filterDefs.length === 0) {
       return <DashboardRendererInner ref={ref} {...props} />;
+    }
+    // The variables are seeded once, when the provider mounts. While the
+    // session is still resolving, a context-token default has no value yet:
+    // seeding the token would show it in the box, and seeding nothing would
+    // drop the filter from every widget's query. So the provider is held,
+    // and mounts with the resolved defaults when the session answers; no
+    // value the user typed can be overwritten, because the bar was not shown.
+    if (filterDefs.some((def) => def.awaitingSession)) {
+      return (
+        <div ref={ref} className={cn('w-full', props.className)} aria-busy="true" data-testid="dashboard-filter-session-pending">
+          <ChartSkeleton className="h-64" />
+        </div>
+      );
     }
     return (
       <PageVariablesProvider definitions={dashboardFilterVariableDefs(filterDefs)}>
