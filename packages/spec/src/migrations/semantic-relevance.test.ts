@@ -98,6 +98,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:flow-dotted-write-read-by-run-expressions-only': ['flows'],
   '19:flow-sequential-branch-durable-pause-refused': ['flows'],
   '19:flow-value-envelope-macro-date-read-date-text-fault-refused': ['flows'],
+  '19:form-required-in-gated-section': ['forms'],
   '19:hook-action-body-system-identity-assignment-update-by-id-refused': ['hooks', 'actions', 'objects'],
   '19:hook-action-text-key-optional-call-refused': ['hooks'],
   '19:hook-and-action-bodies-calling-an-ungranted-gate-refused': ['hooks', 'actions', 'objects'],
