@@ -259,14 +259,12 @@ describe('FIELD_FILE_SERVICE: the server-side field-file verb (#25779)', () => {
     ql.registry.registerObject(SysAttachment as any, 'test-25779');
     await ql.syncSchemas();
     const attached = await files.storeFile(input());
-    await ql.insert(
-      'sys_attachment',
-      {
-        id: 'att_1', file_id: attached.fileId, parent_object: 'ff_doc', parent_id: 'doc_9',
-        file_name: 'nda-v1.pdf', mime_type: 'application/pdf', size: 1,
-      },
-      { context: { isSystem: true, tenantId: 'org_a' } },
-    );
+    // The join row as the attach verb leaves it, written below the engine's
+    // attach gates, which are not what this pins.
+    await (ql.getDriverForObject('sys_attachment') as any).create('sys_attachment', {
+      id: 'att_1', file_id: attached.fileId, parent_object: 'ff_doc', parent_id: 'doc_9',
+      file_name: 'nda-v1.pdf', mime_type: 'application/pdf', size: 1, organization_id: 'org_a',
+    });
 
     expect(await refusalOf(files.claimFiles(slot('doc_1'), [attached.fileId], 'org_a'))).toMatchObject({
       code: 'RESOURCE_CONFLICT',
