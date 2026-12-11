@@ -112,7 +112,7 @@ function mountStack(opts: {
       <ActionProvider
         context={{ user: { id: 'u1', ...(opts.held ? { systemPermissions: opts.held } : {}) } } as any}
         onConfirm={opts.onConfirm ?? (async () => {
-          events.push('user:accepted');
+          events.push('runner:asked');
           return true;
         })}
         handlers={{ api: execute as any }}
@@ -142,12 +142,15 @@ describe('EnvironmentListToolbar — deep-link arming keys on the create action 
     // — React flushes passive effects child-before-parent, so the button's
     // auto-trigger effect runs first. Re-pinned here because this card moves the
     // predicate that feeds `autoTrigger`; the ordering machinery must not move.
+    // The runner's consumption is now the question an address puts first (an
+    // address opens an action, never runs it): it is asked before the parent
+    // strips, and the action runs only after the user's answer.
     deepLink();
     const { execute } = mountStack({ actions: [CREATE], entitlements: SETUP_PRODUCTION });
 
     await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(runActionParam()).toBeNull());
-    expect(events).toEqual(['runner:execute', 'parent:consumed+strip']);
+    expect(events).toEqual(['runner:asked', 'parent:consumed+strip', 'runner:execute']);
   });
 
   it('toolbar has actions but NO create action → the param is not swallowed, nothing runs', async () => {
