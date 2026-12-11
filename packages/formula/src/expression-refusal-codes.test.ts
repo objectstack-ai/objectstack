@@ -945,6 +945,22 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
         'so `daysBetween` and `daysFromNow` do not compile here.',
     },
+    {
+      // [#40705] A call a query filter cannot lower: no filter to describe.
+      produce: () =>
+        onlyError('predicate', 'timestamp(record.close_at) > record.amount', {
+          scope: 'record', fieldTypes: { close_at: 'datetime', amount: 'number' }, filterCompiled: true,
+        }),
+      params: { operands: 'google.protobuf.Timestamp > double', operator: '>' },
+      message:
+        'date ordered against a number `google.protobuf.Timestamp > double` — `>` orders a date against a number. ' +
+        DATE_NUMBER_ORDERING_HELD +
+        'this condition is compiled to a query filter, which cannot lower this one, so the rule cannot be enforced ' +
+        'as written. ' +
+        'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
+        '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
+        'so `daysBetween` and `daysFromNow` do not compile here.',
+    },
   ],
   'date-number-ordering-fail-closed': [
     {

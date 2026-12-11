@@ -2711,7 +2711,20 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // (objectstack#37816): each distinct reason on its own line, led by the
   // names of the rows it refused, by the list page's rule (`bulkDeleteRefusalLines`).
   const [bulkDeleteTargets, setBulkDeleteTargets] = React.useState<any[] | null>(null);
-  const [bulkDeleteOutcome, setBulkDeleteOutcome] = React.useState<{ succeeded: number; failed: number; reasons: string[] } | null>(null);
+  const [bulkDeleteOutcome, setBulkDeleteOutcome] = React.useState<{ listKey: string; succeeded: number; failed: number; reasons: string[] } | null>(null);
+  // The selection and the outcome belong to the list they were taken on: its
+  // child object, relationship and parent record. The record page reuses one
+  // instance across its related tabs, so a change of any of those drops both
+  // (during render, so no frame shows the old list's outcome), and an outcome
+  // that settles after the change is never drawn on the new list.
+  const bulkDeleteListKey = JSON.stringify([api ?? null, objectName ?? null, referenceField ?? null, parentId == null ? null : String(parentId)]);
+  const [bulkDeleteListKeySeen, setBulkDeleteListKeySeen] = React.useState(bulkDeleteListKey);
+  if (bulkDeleteListKeySeen !== bulkDeleteListKey) {
+    setBulkDeleteListKeySeen(bulkDeleteListKey);
+    setBulkDeleteTargets(null);
+    setBulkDeleteOutcome(null);
+  }
+  const bulkDeleteOutcomeHere = bulkDeleteOutcome?.listKey === bulkDeleteListKey ? bulkDeleteOutcome : null;
   const handleBulkDeleteRows = React.useCallback((rows: any[]) => {
     if (rows.length > 0) setBulkDeleteTargets(rows);
   }, []);
@@ -2749,12 +2762,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     }
     const failed = ids.length - succeeded;
     setBulkDeleteOutcome({
+      listKey: bulkDeleteListKey,
       succeeded,
       failed,
       reasons: failed > 0 ? bulkDeleteRefusalLines({ t, objectDef: objectSchema }, refused) : [],
     });
     setRefreshNonce((n) => n + 1);
-  }, [bulkDeleteTargets, onRowDelete, dataSource, api, t, objectSchema]);
+  }, [bulkDeleteTargets, onRowDelete, dataSource, api, t, objectSchema, bulkDeleteListKey]);
 
   /**
    * May the caller Add existing here? The write's row of the affordance-to-grant
@@ -4671,20 +4685,20 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           </div>
         </div>
         {conditionRow && <div className="min-w-0" data-related-enlarged-conditions="">{conditionRow}</div>}
-        {bulkDeleteOutcome && (
+        {bulkDeleteOutcomeHere && (
           <div
             role="status"
             data-related-bulk-delete-outcome=""
-            className={cn('min-w-0 text-xs', bulkDeleteOutcome.failed > 0 ? 'text-destructive' : 'text-muted-foreground')}
+            className={cn('min-w-0 text-xs', bulkDeleteOutcomeHere.failed > 0 ? 'text-destructive' : 'text-muted-foreground')}
           >
             <p>
-              {bulkDeleteOutcome.failed > 0
-                ? t('objectActions.bulkDeletePartial', { succeeded: bulkDeleteOutcome.succeeded, failed: bulkDeleteOutcome.failed })
-                : t('objectActions.bulkDeleteSuccess', { count: bulkDeleteOutcome.succeeded, label: objectLabel({ name: api ?? '', label: objectSchema?.label ?? api ?? '' }) })}
+              {bulkDeleteOutcomeHere.failed > 0
+                ? t('objectActions.bulkDeletePartial', { succeeded: bulkDeleteOutcomeHere.succeeded, failed: bulkDeleteOutcomeHere.failed })
+                : t('objectActions.bulkDeleteSuccess', { count: bulkDeleteOutcomeHere.succeeded, label: objectLabel({ name: api ?? '', label: objectSchema?.label ?? api ?? '' }) })}
             </p>
-            {bulkDeleteOutcome.reasons.length > 0 && (
+            {bulkDeleteOutcomeHere.reasons.length > 0 && (
               <ul data-related-bulk-delete-reasons="" className="mt-0.5 [overflow-wrap:anywhere]">
-                {bulkDeleteOutcome.reasons.map((line) => <li key={line}>{line}</li>)}
+                {bulkDeleteOutcomeHere.reasons.map((line) => <li key={line}>{line}</li>)}
               </ul>
             )}
           </div>

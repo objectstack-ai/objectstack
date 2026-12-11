@@ -1265,6 +1265,59 @@ source: {
   that search, logged once at `warn`; its `business_unit` entries then match
   nothing, and its `user` entries still apply.
 
+### Neighbouring passages
+
+A source may declare that each hit brings the passages beside its own
+(`source.expand.window`, ADR-0161's dated note of 2026-11-29 under K1), so an
+answer is not cut off mid-passage.
+
+```ts
+source: {
+  kind: 'object',
+  object: 'policy',
+  content: ['title', 'body'],
+  split: { strategy: 'markdown' },
+  expand: { window: 1 },
+},
+```
+
+- **What a hit brings.** The passages within `window` on each side of the
+  hit's passage, in the same document, counted across headings, in document
+  order: each `{ offset, snippet, headingPath? }`, `offset` being the signed
+  distance from the hit's passage. They ride beside the hit as `neighbours`
+  on a `search_knowledge` hit. `KnowledgeHit` gains no member, `search` keeps
+  its signature and its return, and the tool takes no new argument.
+- **Not hits.** They are not counted in `topK` and are not ordered, and no
+  passage is answered twice in one answer: a neighbour that is itself
+  answered as a hit, or that an earlier hit already brought, is left out.
+  Under record granularity they are the neighbours of the passage that stands
+  for the record or the group.
+- **Cut again from the record.** A passage carries no position in its
+  document's text, so the service reads the hits it is about to answer (at most
+  `topK`; one read per source, projected to the fields assembly reads), and,
+  when a record's document hash is the hit's `docHash`, cuts it again under the
+  split the search was served under. The passage at the hit's `chunkId` must
+  then be the hit's `snippet`, character for character, before its neighbours
+  are attached. No adapter is called again and nothing is embedded, so a search
+  still reads no more passages than the refill cap allows.
+- **When a hit brings none**, it is answered as it is today and nothing in the
+  answer says why: its store does not declare `capabilities.chunks` (logged
+  once, naming the adapter); it carries no `docHash` or no record id; the
+  record's hash is not the hit's (the index is behind the record, and the
+  document is repaired as the freshness check repairs one); the cut holds no
+  passage with the hit's `chunkId`, or that passage is not its `snippet` (when
+  that is so for every hit of a store in one search, logged once, naming the
+  adapter); the read fails. A neighbour is attached only for a row that passed
+  the caller's re-check in this search, and is cut from fields source admission
+  already requires that caller to be able to query.
+- **No rebuild.** `expand` enters neither the index fingerprint nor the recipe
+  hash.
+- **Refused when it is written**, each with a sentence that names the fix:
+  `window` on a source whose split is `whole` (a document is one passage), and
+  a `window` that is not a whole number from 1 to 9. The bound keeps a hit with
+  its neighbours (at most 19 passages) within the 20 passages per answered hit
+  the refill cap reads.
+
 ### Source admission: exposure and field-level rules
 
 A passage is built at index time, under a system context, from every
@@ -1630,7 +1683,9 @@ start line says what it costs, as every build's does.
   `reconcile` option moves it (`{ cron, timezone }`) or turns it off
   (`false`, which also stops the predicate-write reconcile). A run whose walk
   of some source failed, lost its lease or timed out is `degraded` in the
-  job's run history, naming the source; every other run is `success`. With no
+  job's run history, naming the source and its status, never the walk's own
+  text (that is in the server log of the node that ran it); every other run
+  is `success`. With no
   job service composed, the plugin says once at boot that nothing reconciles
   on a schedule.
 - **After a predicate write**, as above: one request per source however many

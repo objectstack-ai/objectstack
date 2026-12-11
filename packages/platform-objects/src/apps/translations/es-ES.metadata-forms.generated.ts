@@ -3631,6 +3631,14 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           hybrid: "Híbrido (ambos)"
         }
       },
+      "source.expand": {
+        label: "Traer con cada resultado",
+        helpText: "Lo que un resultado trae consigo, para que una respuesta no quede cortada a mitad de un pasaje. Déjelo en blanco para no traer nada. Configurarlo no reconstruye nada."
+      },
+      "source.expand.window": {
+        label: "Pasajes contiguos",
+        helpText: "Opcional. Cuántos pasajes a cada lado del pasaje de un resultado, en el mismo documento, trae ese resultado (de 1 a 9). No cuentan en el número de resultados, y un pasaje que ya está en la respuesta no se trae dos veces. No se admite con la división whole, en la que un documento es un único pasaje."
+      },
       "source.where": {
         label: "Registros que indexar",
         helpText: "Un filtro ObjectQL sobre el objeto, por ejemplo {\"status\": {\"$ne\": \"done\"}}. Solo se indexan los registros que coinciden. En blanco: todos los registros."

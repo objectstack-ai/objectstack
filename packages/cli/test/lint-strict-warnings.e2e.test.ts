@@ -36,6 +36,10 @@
  *   errs      |   1    |    1     |      0      | errors still fail; `failing` sums
  *   clean     |   0    |    0     |      0      | `--strict` on a clean stack is 0
  *
+ * `clean` is not a knob setting of `stack()` but the shared clean stack
+ * (`helpers/clean-stack.ts`), which a per-PR test holds to drawing nothing, so
+ * a new rule that fires on it goes red on the PR that adds it, not here.
+ *
  * Which rule produces each finding is incidental and deliberately NOT pinned —
  * a rule's severity is `packages/lint`'s decision. Should one move, the
  * precondition assertion goes red with a message naming the count, never
@@ -65,6 +69,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { childEnv } from './helpers/serve-process.js';
+import { linkSpec } from './helpers/define-stack-fixture.js';
+import { cleanStack, cleanStackSource } from './helpers/clean-stack.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 const CLI = resolve(HERE, '../bin/run-dev.js');
@@ -185,7 +191,8 @@ beforeAll(() => {
   // One error AND one warning — errors keep failing; `failing` sums under the flag.
   make('errs', stack('err', { engines: false, unknownColumn: true }));
   // Nothing at all — `--strict` on a clean stack must not invent a failure.
-  make('clean', stack('cln'));
+  make('clean', cleanStackSource(cleanStack('cln')));
+  linkSpec(dirs.clean!);
 });
 
 afterAll(() => {

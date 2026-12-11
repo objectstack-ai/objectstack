@@ -1205,6 +1205,13 @@ const en = {
       invalidOption: '"{{value}}" is not one of the allowed options',
       requiredValue: 'This field is required',
       matchAmbiguous: 'Matches more than one existing record — use a unique value or the record id',
+      invalidEmail: 'Not a valid email address',
+      invalidPhone: 'Not a valid phone number — use the international format starting with +',
+      identityMissing: 'The row needs an email or a phone number',
+      phoneNotEnabled: 'Phone sign-in is not enabled here, so phone numbers cannot be imported',
+      inviteNeedsEmail: 'An invitation needs an email on this row — add one, or choose another sign-in setup',
+      inviteNeedsMailService: 'Invitations need a mail service that delivers — set one up, or choose another sign-in setup',
+      userExists: 'A user with this email or phone number already exists',
       history: 'History',
       historyBack: 'Back to import',
       historyDescription: 'Recent imports for this object.',
@@ -1243,6 +1250,8 @@ const en = {
       importNRows_other: 'Import {{count}} Rows',
       importingProgress: 'Importing…',
       required: 'Required',
+      // objectstack#40303: the wizard reads `invalidEmail` instead; this key stays
+      // published, unread, until a separate change retires it.
       invalidType: 'Invalid {{type}}',
       legacyReferenceBlocked: 'Import blocked: {{fields}} are relation fields that need the server import route to resolve names into record IDs, and this connection doesn’t support it. Importing them as plain text would corrupt the data. Upgrade the backend/client, or unmap these columns and import them separately.',
       missingRequiredHint: 'Can’t continue — required field(s) not mapped: {{fields}}. Add a matching column to your file, or go back and upload one that includes it.',
@@ -1487,6 +1496,14 @@ const en = {
     },
   },
   managedByBadge: {
+    // objectstack#39047: the badge names Editable or Read-only; the bucket's
+    // `short` labels below stay published, unread.
+    editable: {
+      short: 'Editable',
+    },
+    readOnly: {
+      short: 'Read-only',
+    },
     config: {
       short: 'Configured here',
       title: 'Administrator configuration',
@@ -4012,6 +4029,7 @@ const en = {
     },
     register: {
       title: 'Create an account',
+      byInvitationTitle: 'Registration is by invitation',
       description: 'Create your account to start building.',
       invitationTitle: 'Create an account to join',
       invitationDescription: 'Register with the email address the invitation was sent to. The invitation can only be accepted with that address.',
@@ -4345,6 +4363,8 @@ const en = {
       upload: 'Upload',
       replace: 'Replace',
       remove: 'Remove',
+      updated: 'Photo updated.',
+      removed: 'Photo removed.',
     },
     info: {
       title: 'Personal Information',
@@ -5626,6 +5646,8 @@ const en = {
   },
   notifications: {
     regionLabel: 'Notifications',
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: 'Close notification',
     empty: 'No notifications',
     emptyUnread: "You're all caught up",
     filterUnread: 'Unread',
@@ -6274,8 +6296,8 @@ const en = {
         details: 'Details',
     },
     uninstall: {
-        confirm: 'Uninstall {{manifestId}} v{{version}} from this runtime?\n\nThe app will leave the running kernel at once, together with its permission sets and their grants, and its cached manifest will be removed. Records stored in its objects stay in the database.',
-        confirmNotLoaded: 'Uninstall {{manifestId}} v{{version}} from this runtime?\n\nThe cached manifest will be removed. This runtime did not load the package, so none of it is running.',
+        confirm: 'Uninstall {{name}} v{{version}} from this runtime?\n\nThe app will leave the running kernel at once, together with its permission sets and their grants, and its cached manifest will be removed. Records stored in its objects stay in the database.',
+        confirmNotLoaded: 'Uninstall {{name}} v{{version}} from this runtime?\n\nThe cached manifest will be removed. This runtime did not load the package, so none of it is running.',
         successInList: 'Removed {{manifestId}}: the app has left the running kernel, with its permission sets and their grants. Records stored in its objects stay in the database.',
         successNotLoaded: 'Removed {{manifestId}}. It was not loaded, so no restart is needed.',
     },
@@ -6291,8 +6313,8 @@ const en = {
         },
         // objectstack#30326 — the install answer's data.protocolCheckSkipped: installed, the protocol range unchecked.
         protocolCheckSkipped: {
-          noRange: '{{packageId}} does not state which platform protocol it supports, so it was installed under protocol {{protocolVersion}} without a compatibility check and may not work on this platform version. A build of the package that declares the protocol it supports (engines.protocol) is checked at install.',
-          unparsedRange: '{{packageId}} states its platform protocol as {{requiredRange}}, which this runtime cannot read, so it was installed under protocol {{protocolVersion}} without a compatibility check and may not work on this platform version. A build of the package that declares a range this runtime reads (engines.protocol) is checked at install.',
+          noRange: '{{name}} does not say which platform version it supports, so it was installed without a compatibility check and may not work fully here. If something in it does not work, ask its publisher for an updated version.',
+          unparsedRange: '{{name}} states the platform version it supports in a form this system cannot read ({{requiredRange}}), so it was installed without a compatibility check and may not work fully here. If something in it does not work, ask its publisher for an updated version.',
         },
     },
   },
@@ -7076,10 +7098,10 @@ const en = {
     clientKeep: 'Keep the stored client',
     clientReplace: 'Replace the stored client',
   },
-  // Setup → People & organization: Position holders and Permission set
-  // assignment (ADR-0146 D7).
+  // Setup → People & organization: Position Members and Permission Set
+  // Grants (ADR-0146 D7; renamed with their Setup entries, #39204 / #40782).
   setupAssignments: {
-    positionsTitle: 'Position holders',
+    positionsTitle: 'Position Members',
     positionsSubtitle: 'Pick a position to see who holds it, and add or remove holders. What a position grants is defined on the position itself.',
     positionsList: 'Positions',
     positionsFilter: 'Filter positions',
@@ -7087,7 +7109,7 @@ const en = {
     positionsEmptyBody: 'No position is defined in this environment yet.',
     positionsPick: 'Pick a position to see its holders.',
     positionsLoadFailed: 'Could not read the positions.',
-    setsTitle: 'Permission set assignment',
+    setsTitle: 'Permission Set Grants',
     setsSubtitle: 'Pick a permission set to see who holds it, directly or through a position, and assign or unassign users. What a set grants is defined on the set itself.',
     setsList: 'Permission sets',
     setsFilter: 'Filter permission sets',
@@ -7368,6 +7390,13 @@ const en = {
     noSwitchPermission: "Switching forms on or off needs permission to change app configuration, which you don't have.",
     shippedOff: "Off (switched off by its app)",
     statusUnknown: "Unknown (couldn't read its app's version of this form)",
+    afterSubmit: "After submit: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "no assignment rule",
+    afterSubmitRules: "assigned by {{names}}",
+    afterSubmitNoFlow: "no notification flow",
+    afterSubmitFlows: "notified by {{names}}",
+    afterSubmitUnreadable: "After submit: couldn't be read",
+    afterSubmitHowTo: "How to set up",
   },
   slackSetup: {
     title: "Slack direct messages",

@@ -67,6 +67,7 @@ describe('create_user / set_user_password — the copy line shows only beside a 
       ['user.phoneNumber', 'text'],
       // #25338: present only when the request granted a permission set.
       ['permissionSetLabel', 'text'], // #39801: the set's label, falling back to its name.
+      ['positionLabel', 'text'], // #39801: present only when the request named a position.
       ['temporaryPassword', 'secret'],
     ]);
   });

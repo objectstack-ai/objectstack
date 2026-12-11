@@ -367,7 +367,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "核准委派",
     pluralLabel: "核准委派",
-    description: "某人不在期間，直接指派給其本人的核准會轉給其代理人。",
+    description: "某人不在期間，直接指派給其本人的核准會轉給其代理人。每個人在「帳戶 → 收件匣 → 外出委派」中設定自己的委派。",
     fields: {
       id: {
         label: "委派 ID"
@@ -410,6 +410,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       active: {
         label: "生效中",
+        emptyState: {
+          title: "沒有委派",
+          message: "設定一則外出委派，你不在時核准就會轉給代理人。"
+        }
+      },
+      mine: {
+        label: "我的委派",
         emptyState: {
           title: "沒有委派",
           message: "設定一則外出委派，你不在時核准就會轉給代理人。"

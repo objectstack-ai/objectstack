@@ -223,6 +223,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "权限集",
             helpText: "可选。将该权限集授予新用户，使其首次登录即可打开自己的应用。"
+          },
+          position: {
+            label: "岗位",
+            helpText: "可选。该用户从创建起就担任的岗位。指定岗位的审批步骤和共享规则只会找到该岗位的任职者。"
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "邮箱",
             "user.phoneNumber": "手机号",
             permissionSetLabel: "权限集",
+            positionLabel: "岗位",
             temporaryPassword: "临时密码：请立即复制，它只显示一次，不会被保存"
           }
         }
@@ -509,7 +514,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤销原因",
-        help: "会话被撤销的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、password_reset 等）。"
+        help: "会话被撤销的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset 等）。"
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -1383,9 +1388,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "撤销原因",
-        help: "密钥被撤销的原因，仅在它决定谁能恢复密钥时记录。管理员强制重置密码：只有平台管理员能恢复该密钥。组织成员资格已结束：所有者已离开组织，任何人都不能恢复该密钥，由组织成员创建新的密钥。已被管理员暂停：平台管理员撤销了不属于自己的密钥，只有平台管理员能恢复该密钥。已被目录停用：组织的目录（SCIM）停用或删除了所有者，任何人都不能恢复该密钥，即使所有者被重新启用后也不能，由所有者创建新的密钥。密钥恢复后清除。所有者从 API 密钥列表撤销的密钥此项为空。",
+        help: "密钥被撤销的原因，仅在它决定谁能恢复密钥时记录。管理员强制重置密码：只有平台管理员能恢复该密钥。开发种子已退役：服务器在非开发模式下启动时，因所有者仍在使用开发种子密码而退役了该密钥，只有平台管理员能恢复该密钥。组织成员资格已结束：所有者已离开组织，任何人都不能恢复该密钥，由组织成员创建新的密钥。已被管理员暂停：平台管理员撤销了不属于自己的密钥，只有平台管理员能恢复该密钥。已被目录停用：组织的目录（SCIM）停用或删除了所有者，任何人都不能恢复该密钥，即使所有者被重新启用后也不能，由所有者创建新的密钥。密钥恢复后清除。所有者从 API 密钥列表撤销的密钥此项为空。",
         options: {
           admin_password_reset: "管理员强制重置密码",
+          dev_seed_retired: "开发种子已退役",
           organization_membership_ended: "组织成员资格已结束",
           administrator_suspended: "已被管理员暂停",
           scim_deactivated: "已被目录停用"
@@ -4640,9 +4646,6 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "工作日历",
     description: "工作日历：每周的工作时段、时段所在的时区，以及节假日维护到哪一天。按工作时间计算的到期日读取它们。",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "代码",
         help: "公式、审批升级和软件包用来指称此日历的机器代码，如 cn_standard：仅限小写字母、数字和下划线。"
@@ -4693,6 +4696,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "星期日",
         help: "当天的工作时段，按日历的时区计，格式为 HH:mm-HH:mm，多个时段用逗号分隔，如 09:00-12:00, 13:00-18:00。时段须在同一天内且结束晚于开始；最晚结束为 24:00。留空表示当天休息。"
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {
@@ -4858,6 +4864,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       last_error: {
         label: "最近错误",
         help: "平台对最近一次失败的说明:记录、尝试次数与错误类型。绝不包含记录的字段值,也绝不包含提供方自身的文本。"
+      },
+      sync_backlog: {
+        label: "等待中的同步",
+        help: "已发布但尚未完成的记录同步:它们排空期间该知识源的检索落后多少。没有等待时为空。该知识源的一次对账完成后,从零重新计数。"
+      },
+      sync_backlog_since: {
+        label: "等待计数起始时间",
+        help: "等待计数最近一次从零重新开始的时间,即该知识源一次对账结束时。早于此时发布的同步不计入。对账重新计数之前为空。"
       },
       created_at: {
         label: "创建时间"

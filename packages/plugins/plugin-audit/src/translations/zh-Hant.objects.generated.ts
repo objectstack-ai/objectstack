@@ -94,7 +94,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "最近",
+        label: "人員操作",
         emptyState: {
           title: "尚無稽核事件",
           message: "使用者與平台互動後，動態會顯示在這裡。"
@@ -117,7 +117,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "設定"
       },
       all_events: {
-        label: "全部"
+        label: "全部（含系統事件）"
       }
     }
   },

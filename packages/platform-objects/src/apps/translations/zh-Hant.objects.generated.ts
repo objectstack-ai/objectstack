@@ -223,6 +223,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "權限集",
             helpText: "可選。將該權限集授予新使用者，使其首次登入即可開啟自己的應用程式。"
+          },
+          position: {
+            label: "職位",
+            helpText: "可選。該使用者從建立起就擔任的職位。指定職位的審核步驟和共用規則只會找到該職位的任職者。"
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "電子郵件",
             "user.phoneNumber": "手機號",
             permissionSetLabel: "權限集",
+            positionLabel: "職位",
             temporaryPassword: "臨時密碼：請立即複製，它只顯示一次，不會被儲存"
           }
         }
@@ -509,7 +514,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤銷原因",
-        help: "工作階段被撤銷的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、password_reset 等）。"
+        help: "工作階段被撤銷的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset 等）。"
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -1383,9 +1388,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "撤銷原因",
-        help: "金鑰被撤銷的原因，僅在它決定誰能恢復金鑰時記錄。管理員強制重設密碼：只有平台管理員能恢復該金鑰。組織成員資格已結束：擁有者已離開組織，任何人都不能恢復該金鑰，由組織成員建立新的金鑰。已被管理員暫停：平台管理員撤銷了不屬於自己的金鑰，只有平台管理員能恢復該金鑰。已被目錄停用：組織的目錄（SCIM）停用或刪除了擁有者，任何人都不能恢復該金鑰，即使擁有者被重新啟用後也不能，由擁有者建立新的金鑰。金鑰恢復後清除。擁有者從 API 金鑰清單撤銷的金鑰此項為空。",
+        help: "金鑰被撤銷的原因，僅在它決定誰能恢復金鑰時記錄。管理員強制重設密碼：只有平台管理員能恢復該金鑰。開發種子已退役：伺服器在非開發模式下啟動時，因擁有者仍在使用開發種子密碼而退役了該金鑰，只有平台管理員能恢復該金鑰。組織成員資格已結束：擁有者已離開組織，任何人都不能恢復該金鑰，由組織成員建立新的金鑰。已被管理員暫停：平台管理員撤銷了不屬於自己的金鑰，只有平台管理員能恢復該金鑰。已被目錄停用：組織的目錄（SCIM）停用或刪除了擁有者，任何人都不能恢復該金鑰，即使擁有者被重新啟用後也不能，由擁有者建立新的金鑰。金鑰恢復後清除。擁有者從 API 金鑰清單撤銷的金鑰此項為空。",
         options: {
           admin_password_reset: "管理員強制重設密碼",
+          dev_seed_retired: "開發種子已退役",
           organization_membership_ended: "組織成員資格已結束",
           administrator_suspended: "已被管理員暫停",
           scim_deactivated: "已被目錄停用"
@@ -4640,9 +4646,6 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "工作日曆",
     description: "工作日曆：每週的工作時段、時段所在的時區，以及假日維護到哪一天。依工作時間計算的到期日會讀取它們。",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "代碼",
         help: "公式、審批升級與套件用來指稱此日曆的機器代碼，如 cn_standard：僅限小寫字母、數字和底線。"
@@ -4693,6 +4696,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "星期日",
         help: "當天的工作時段，依日曆的時區計，格式為 HH:mm-HH:mm，多個時段以逗號分隔，如 09:00-12:00, 13:00-18:00。時段須在同一天內且結束晚於開始；最晚結束為 24:00。留空表示當天休息。"
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {
@@ -4858,6 +4864,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       last_error: {
         label: "最近錯誤",
         help: "平台對最近一次失敗的說明:記錄、嘗試次數與錯誤類型。絕不包含記錄的欄位值,也絕不包含提供者自身的文字。"
+      },
+      sync_backlog: {
+        label: "等待中的同步",
+        help: "已發布但尚未完成的記錄同步:它們排空期間該知識源的搜尋落後多少。沒有等待時為空。該知識源的一次對帳完成後,從零重新計數。"
+      },
+      sync_backlog_since: {
+        label: "等待計數起始時間",
+        help: "等待計數最近一次從零重新開始的時間,即該知識源一次對帳結束時。早於此時發布的同步不計入。對帳重新計數之前為空。"
       },
       created_at: {
         label: "建立時間"

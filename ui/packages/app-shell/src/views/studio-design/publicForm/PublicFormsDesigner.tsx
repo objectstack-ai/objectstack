@@ -513,7 +513,9 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   const holderText = (holder: AddressHolder | undefined) =>
     holder && open
       ? addressHolderShownName(holder, {
-          title: publicFormShownName(publicFormItemOf(open.model, open.base)),
+          title: publicFormShownName(publicFormItemOf(open.model, open.base), (name) =>
+            objectDef?.name === name && typeof objectDef.label === 'string' ? objectDef.label : undefined,
+          ),
           packageId: open.owner ?? open.at ?? packageId,
         }, packageNames)
       : '';

@@ -396,6 +396,14 @@ function isPlatformStage(value: unknown): value is PlatformStage {
 
 let current: AppShellRuntimeConfig = { ...defaults };
 let initialised = false;
+/**
+ * objectstack#40330 — the brand colour the runtime actually SERVED (a saved
+ * Branding colour, `OS_BRAND_COLOR`, or the host's option), or `undefined`.
+ * `getBrandColor()` answers a default when none was served; this one does not,
+ * so a reader that re-colours a surface leaves it alone on an install that
+ * never chose a colour.
+ */
+let servedBrandColor: string | undefined;
 
 /** Apply a partial update over the singleton. */
 function applyUpdate(patch: Partial<AppShellRuntimeConfig>): void {
@@ -556,7 +564,7 @@ export async function initRuntimeConfig(baseUrl: string = ''): Promise<void> {
             ? body.branding.faviconUrl.trim()
             : current.branding.faviconUrl,
           brandColor: typeof body.branding.brandColor === 'string' && body.branding.brandColor.trim()
-            ? body.branding.brandColor.trim()
+            ? (servedBrandColor = body.branding.brandColor.trim())
             : current.branding.brandColor,
           pwaDescription: typeof body.branding.pwaDescription === 'string' && body.branding.pwaDescription.trim()
             ? body.branding.pwaDescription.trim()
@@ -623,6 +631,15 @@ export function getPlatformStage(): PlatformStage {
 
 export function getBrandColor(): string {
   return current.branding?.brandColor || '#4F46E5';
+}
+
+/**
+ * objectstack#40330 — the brand colour the runtime served, or `undefined` when
+ * it served none (unlike {@link getBrandColor}, which falls back to a default).
+ * The sign-in pages take it as their primary colour only when it is set.
+ */
+export function getServedBrandColor(): string | undefined {
+  return servedBrandColor;
 }
 
 export function getLogoUrl(): string | undefined {
@@ -860,4 +877,5 @@ export function resetRuntimeConfigForTesting(): void {
     telemetry: { ...defaults.telemetry },
   };
   initialised = false;
+  servedBrandColor = undefined;
 }

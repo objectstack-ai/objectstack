@@ -117,7 +117,7 @@ vi.mock('@object-ui/plugin-grid', async (importOriginal) => ({
 }));
 
 // `ObjectView` reaches dynamic `import('@objectstack/lint')` and
-// `import('@objectstack/metadata-core')`: pay their load at collection, never
+// `import('@objectstack/metadata-core')`: pay their loads at collection, never
 // inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
@@ -285,12 +285,43 @@ describe('the object list’s header folds its actions (objectui#12705)', () => 
     expect(openMenu()).toEqual(['console.objectView.import', 'Create User', 'Add to favorites']);
   });
 
-  it('at a 1280 px header every action stays labelled, with the page’s own ⋯', () => {
+  it('at a 1280 px header every action stays labelled, with the page’s own entries in the toolbar’s one ⋯', () => {
     headerWidth = 1280;
     const { cluster, labelled } = renderList(OPPORTUNITY);
     expect(cluster.getAttribute('data-folded')).toBe('false');
     expect(labelled()).toEqual(['Update Stage', 'New Opportunity']);
+    // objectstack#40749 — the toolbar's `action:bar` draws the one "more"
+    // menu, the page's ⋮ entries at its end; no ⋮ beside it.
+    const bar = cluster.querySelector('[data-obj-type="action:bar"]') as HTMLElement;
+    expect(within(bar).getByRole('button', { name: 'More actions' })).toBeTruthy();
+    expect(within(cluster).queryByTestId('object-view-more-actions')).toBeNull();
+  });
+
+  it('objectstack#40749: toolbar actions past the bar’s room and the page’s own entries share ONE menu, the bar’s first', () => {
+    headerWidth = 1280;
+    const MORE_ACTIONS = [
+      UPDATE_STAGE,
+      { name: 'assign_owner', label: 'Assign Owner', type: 'script', locations: ['list'] },
+      { name: 'merge_dupes', label: 'Merge Duplicates', type: 'script', locations: ['list'] },
+      { name: 'archive_lost', label: 'Archive Lost', type: 'script', locations: ['list'] },
+    ];
+    const { cluster, openMenu } = renderList({ ...OPPORTUNITY, actions: MORE_ACTIONS });
+    expect(within(cluster).queryByTestId('object-view-more-actions')).toBeNull();
+    const items = openMenu();
+    // The spilled toolbar action leads; the page's entries end the menu.
+    expect(items[items.length - 1]).toBe('Add to favorites');
+    expect(items.indexOf('Archive Lost')).toBeGreaterThanOrEqual(0);
+    expect(items.indexOf('Archive Lost')).toBeLessThan(items.indexOf('Add to favorites'));
+    // The object's description is kept, in the same menu (it is shown nowhere else on the list).
+    expect(screen.getByTestId('object-view-description').textContent).toBe(OPPORTUNITY.description);
+    expect(screen.getByTestId('action-menu-host-separator')).toBeTruthy();
+  });
+
+  it('objectstack#40749 CONTROL: a list with no toolbar action keeps the page’s ⋮', () => {
+    headerWidth = 1280;
+    const { cluster, openMenu } = renderList({ ...OPPORTUNITY, actions: [] });
     expect(within(cluster).getByTestId('object-view-more-actions')).toBeTruthy();
+    expect(openMenu()).toContain('Add to favorites');
   });
 
   it('a `?runAction=` deep link to a toolbar action asks once and runs it once accepted, though the header folds after arrival', async () => {
