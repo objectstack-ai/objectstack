@@ -326,11 +326,6 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Impersonate User",
-        confirmText: "Start an impersonation session for this user? Use only for legitimate support cases — actions will be logged.",
-        successMessage: "Now impersonating user"
-      },
       set_user_manager: {
         label: "Set Manager",
         description: "Set this user's manager. The reporting chain decides who approves this user's requests and lets managers see the records of the people who report to them.",
@@ -341,6 +336,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
             helpText: "The user this person reports to. The server refuses a manager outside their organization, a self-assignment, and a link that would close or over-deepen the reporting chain."
           }
         }
+      },
+      impersonate_user: {
+        label: "Impersonate User",
+        confirmText: "Start an impersonation session for this user? Use only for legitimate support cases — actions will be logged.",
+        successMessage: "Now impersonating user"
       },
       remove_user_manager: {
         label: "Remove Manager",

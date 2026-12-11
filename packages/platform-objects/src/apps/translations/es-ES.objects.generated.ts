@@ -326,11 +326,6 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Suplantar usuario",
-        confirmText: "¿Iniciar una sesión de suplantación para este usuario? Úsela solo para casos legítimos de soporte; las acciones se registrarán.",
-        successMessage: "Ahora está suplantando al usuario"
-      },
       set_user_manager: {
         label: "Establecer gerente",
         description: "Establece el gerente de este usuario. La cadena de reporte decide quién aprueba las solicitudes de este usuario y permite a los gerentes ver los registros de las personas que les reportan.",
@@ -341,6 +336,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             helpText: "La persona a la que reporta este usuario. El servidor rechaza un gerente de otra organización, la autoasignación y un vínculo que cerraría un ciclo o superaría la profundidad máxima de la cadena de reporte."
           }
         }
+      },
+      impersonate_user: {
+        label: "Suplantar usuario",
+        confirmText: "¿Iniciar una sesión de suplantación para este usuario? Úsela solo para casos legítimos de soporte; las acciones se registrarán.",
+        successMessage: "Ahora está suplantando al usuario"
       },
       remove_user_manager: {
         label: "Quitar gerente",

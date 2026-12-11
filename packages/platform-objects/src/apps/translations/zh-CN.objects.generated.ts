@@ -326,11 +326,6 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "模拟用户",
-        confirmText: "要为该用户启动模拟会话吗？仅限合法支持场景使用——所有操作都会被记录。",
-        successMessage: "已开始模拟该用户"
-      },
       set_user_manager: {
         label: "设置经理",
         description: "设置该用户的经理。汇报链决定由谁审批该用户的申请，并让经理能查看下属的记录。",
@@ -341,6 +336,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             helpText: "该用户的直接汇报对象。服务端会拒绝不在同一组织的经理、把用户指派给自己，以及会形成环路或超出汇报链深度上限的关系。"
           }
         }
+      },
+      impersonate_user: {
+        label: "模拟用户",
+        confirmText: "要为该用户启动模拟会话吗？仅限合法支持场景使用——所有操作都会被记录。",
+        successMessage: "已开始模拟该用户"
       },
       remove_user_manager: {
         label: "移除经理",
