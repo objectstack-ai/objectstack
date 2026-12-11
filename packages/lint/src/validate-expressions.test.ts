@@ -4696,6 +4696,11 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // to the formula package. Their keys are Array / Map methods, never
       // metadata keys; the reference is read off the tabled `def` receiver.
       'ownLists', 'leaves', 'listLeaves',
+      // [#39598 N1] The inert-node date grade: the messages of the shared
+      // validator's date-family findings (a Set, whose one "key" is
+      // `Set.prototype.has`), never metadata keys; the condition is read off
+      // the tabled `cfg` receiver.
+      'dateVerdicts',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });
