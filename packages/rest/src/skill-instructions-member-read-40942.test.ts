@@ -2,7 +2,7 @@
 
 /**
  * [#40942] A `skill` item's `instructions` reach only a caller who may author
- * metadata (`manage_metadata` or `studio.access`, or `isSystem`) — the
+ * metadata (`manage_metadata` or `studio.access`) — the
  * maintainer's decision 「只对成员藏技能指令」. Every other key of the skill,
  * and every other type, is served as before.
  *
@@ -20,6 +20,9 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded at module top so collection, not a clocked case, pays the transform
+// of the dependency `rest-server.ts` reaches lazily (`check:test-source-alias`).
+import '@objectstack/objectql';
 import { RestServer } from './rest-server.js';
 import {
     createMetaItemAnswer,
@@ -336,15 +339,17 @@ describe('[#40942] regression — the store and the in-process reader keep the w
         expect(items[0].instructions).toBe(SECRET);
     });
 
-    it('a system caller (the in-process reader) is served the whole skill', async () => {
+    it('a system caller with no signed-in user (the in-process reader) is served the whole skill', async () => {
         const system = { isSystem: true };
         expect(mayReadSkillInstructions(system)).toBe(true);
         const items = [clone(SKILL)];
         expect(await createMetaListReadGate(chainSources(system), 'skill')(items)).toBe(items);
     });
 
-    it('an unresolved caller is not admitted (the strip fails closed)', () => {
-        expect(mayReadSkillInstructions(undefined)).toBe(false);
+    it('a signed-in caller is admitted only by a held capability, read as every gate arm reads it', () => {
         expect(mayReadSkillInstructions({ userId: 'u', systemPermissions: 'manage_metadata' })).toBe(false);
+        expect(mayReadSkillInstructions({ userId: 'u', systemPermissions: ['setup.access'] })).toBe(false);
+        expect(mayReadSkillInstructions({ userId: 'u', systemPermissions: ['studio.access'] })).toBe(true);
+        expect(mayReadSkillInstructions({ userId: 'u', systemPermissions: ['manage_metadata'] })).toBe(true);
     });
 });

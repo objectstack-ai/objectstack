@@ -1066,27 +1066,27 @@ export function withheldListViewNames(stored: unknown, served: unknown): string[
 
 /**
  * [#40942] The capabilities that admit a caller to a `skill` item's
- * `instructions`, beside `isSystem` — the maintainer's decision
+ * `instructions` — the maintainer's decision
  * 「只对成员藏技能指令」. The same pair `RestServer`'s authoring-trail admission
  * (`AUTHORING_TRAIL_READ_CAPABILITIES`) reads: `setup.access`, which
  * organization administrators hold by role, is not one. Every caller the
- * `/meta` save door admits (`manage_metadata`, or `isSystem`) is, so a skill
+ * `/meta` save door admits by capability (`manage_metadata`) is, so a skill
  * loaded to be edited and saved back is always read whole.
  */
 export const SKILL_INSTRUCTIONS_READ_CAPABILITIES: readonly string[] = Object.freeze(['manage_metadata', 'studio.access']);
 
 /**
- * [#40942] May this caller read a skill's `instructions`? `isSystem`, or a
- * holder of one of {@link SKILL_INSTRUCTIONS_READ_CAPABILITIES}. Anything else
- * — a member, a `setup.access`-only administrator, a caller that could not be
- * resolved — is not: the strip fails closed.
+ * [#40942] May this caller read a skill's `instructions`? A holder of one of
+ * {@link SKILL_INSTRUCTIONS_READ_CAPABILITIES}, read through
+ * {@link callerSystemPermissions}, the one caller reading every arm of these
+ * gates asks — so a caller with no signed-in user is the system caller it is
+ * on every arm (an anonymous request is refused before any `/meta` read of a
+ * skill, on both transports) and reads the skill whole. Anything else — a
+ * member, a `setup.access`-only administrator — is served it without.
  */
 export function mayReadSkillInstructions(caller: unknown): boolean {
-    if (!caller || typeof caller !== 'object') return false;
-    const ctx = caller as { isSystem?: unknown; systemPermissions?: unknown };
-    if (ctx.isSystem === true) return true;
-    return Array.isArray(ctx.systemPermissions)
-        && ctx.systemPermissions.some((p) => typeof p === 'string' && SKILL_INSTRUCTIONS_READ_CAPABILITIES.includes(p));
+    const sysPerms = callerSystemPermissions(caller as MetaReadGateCaller | undefined);
+    return !sysPerms || SKILL_INSTRUCTIONS_READ_CAPABILITIES.some((p) => sysPerms.has(p));
 }
 
 /**
