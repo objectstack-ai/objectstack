@@ -9,7 +9,7 @@ import type { ExprSchemaHint } from './validate';
 // residuals: each case reads the codes and the reference the validator names,
 // under the hints a flow condition and a record site hand it.
 const fieldTypes = {
-  title: 'text', notes: 'text', due_date: 'date', copies: 'number',
+  title: 'text', notes: 'text', due_date: 'date', borrow_date: 'date', copies: 'number', amount: 'number',
 } as const;
 const fields = Object.keys(fieldTypes);
 const runFails: ExprSchemaHint = { scope: 'flattened', fields, fieldTypes, faultOutcome: 'run-fails' };
@@ -78,15 +78,29 @@ describe('#40734: a record-site date verdict says what its site does with the fa
     const v = validateExpression('predicate', 'record.due_date + record.copies > 5', recordNoOutcome);
     expect(v.errors.map((e) => e.code)).toEqual(['date-arithmetic']);
     expect(v.errors[0]!.message).toContain('nothing refuses a write over it: a formula field silently evaluates to null');
-    expect(v.errors[0]!.message).toContain('falls back to its default, so it never takes effect');
+    expect(v.errors[0]!.message).toContain('a uiReadonlyWhen locks it, an action\'s visible hides the action');
   });
 
   it('tells a filter-compiled condition that the filter cannot lower date arithmetic (N3)', () => {
     const v = validateExpression('predicate', 'record.due_date + record.copies > 5', recordFilter);
     expect(v.errors.map((e) => e.code)).toEqual(['date-arithmetic']);
     expect(v.errors[0]!.message).toContain('compiled to a query filter, which cannot lower this one');
-    expect(v.errors[0]!.message).not.toMatch(/evaluates to null|falls back to its default/);
+    expect(v.errors[0]!.message).not.toMatch(/evaluates to null|fault fallback/);
   });
+});
+
+describe('#40734 N3 at sibling codes: a filter-compiled date-text verdict names the filter, not a formula field', () => {
+  for (const source of ["record.due_date - record.borrow_date > duration('1h')", "isoDate(record.due_date) == '2026-01-01'"]) {
+    it(`says the filter cannot lower \`${source}\``, () => {
+      const atFilter = validateExpression('predicate', source, recordFilter);
+      const atRecord = validateExpression('predicate', source, recordNoOutcome);
+      expect(atFilter.errors.map((e) => e.code)).toEqual(atRecord.errors.map((e) => e.code));
+      expect(atFilter.errors[0]!.code).toMatch(/^date-text-(?:arithmetic|call)$/);
+      expect(atFilter.errors[0]!.message).toContain('compiled to a query filter, which cannot lower this one');
+      expect(atFilter.errors[0]!.message).not.toMatch(/formula field|fault fallback/);
+      expect(atRecord.errors[0]!.message).toContain('a formula field silently evaluates to null');
+    });
+  }
 });
 
 describe('pins for items that no longer reproduce on main', () => {
@@ -100,3 +114,19 @@ describe('pins for items that no longer reproduce on main', () => {
       .toEqual([['date-number-ordering-run-fails', 'due_date']]);
   });
 });
+
+describe('record-site readings the same change moves (L2 N2)', () => {
+  it('names record.title for an index read, as for the member read', () => {
+    expect(read("record['title'] > 5", recordNoOutcome)).toEqual(read('record.title > 5', recordNoOutcome));
+    expect(read("record['title'] > 5", { ...recordNoOutcome, faultOutcome: 'fail-closed' }).errors)
+      .toEqual([['type-mismatch-fail-closed', 'record.title']]);
+  });
+
+  it('gives date arithmetic behind a text ordering its own finding', () => {
+    const source = 'record.title > record.amount && record.due_date + record.copies > 5';
+    expect(read(source, recordNoOutcome).errors).toEqual([['date-arithmetic', 'record.due_date']]);
+    expect(read(source, { ...recordNoOutcome, faultOutcome: 'fail-closed' }).errors)
+      .toEqual([['date-arithmetic-fail-closed', 'record.due_date']]);
+  });
+});
+

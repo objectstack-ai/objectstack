@@ -657,15 +657,21 @@ const DATE_FAIL_CLOSED_CLAUSE =
  * declares no fault outcome: a formula field reads null (objectql `evaluateFormula`),
  * and a display condition — a field or field group `visibleWhen`,
  * `uiReadonlyWhen`, `settledWhen`, a `conditionalFormatting` condition, an
- * action's `visible` / `disabled` / `pressed` — takes its caller's fallback
- * (`evalFieldPredicate`, field-predicate.ts; whether a console warning is
- * logged is the caller's choice). The validator is not told which of the two
- * a site is, so the sentence names both.
+ * action's `visible` / `disabled` / `pressed` — answers its fault fallback,
+ * which differs by kind and is not "off": a field `visibleWhen` shows the
+ * field, a `uiReadonlyWhen` LOCKS it (`UI_READONLY_WHEN_FAULTED`,
+ * field-hand-lock.ts), an action's `visible` hides the action and its
+ * `disabled` leaves it enabled (the dogfood expression-conformance ledger
+ * rows `cel-action-visible` / `cel-action-disabled`). The validator is not
+ * told which site it judges, so the sentence names both kinds and the
+ * fallbacks that differ from "the condition is off".
  */
 const RECORD_NO_OUTCOME_FAULT =
   'this faults at runtime on every row, and nothing refuses a write over it: a formula field silently evaluates ' +
-  'to null, and a display condition (a visibility, read-only or formatting condition, an action\'s visible, ' +
-  'disabled or pressed) falls back to its default, so it never takes effect.';
+'to null, and a display condition (a visibility, read-only or formatting condition, an action\'s visible, ' +
+  'disabled or pressed) answers its fault fallback on every row, whatever the record holds: a field visibleWhen ' +
+  'shows the field, a uiReadonlyWhen locks it, an action\'s visible hides the action and its disabled leaves it ' +
+  'enabled.';
 
 /**
  * [#40705, #40734 N3] A sharing rule's condition the query filter cannot lower
@@ -817,7 +823,10 @@ function typeSoundnessIssue(
       : types;
     // [#34363] The `date` fields (never `datetime`) by name: `timestamp()` faults on their text.
     const dateOnly = new Set(Object.keys(bareCelTypes).filter((name) => fieldTypes[name] === 'date'));
-    const bare = dateTextIssue(source, bareCelTypes, scope, role, dateArm(scope, faultOutcome, bareNamesUnproven), dateOnly);
+    const bare = dateTextIssue(
+      source, bareCelTypes, scope, role, dateArm(scope, faultOutcome, bareNamesUnproven), dateOnly, undefined, true,
+      filterCompiled,
+    );
     return bare ?? (scope === 'flattened'
       ? recordRootDateTextIssue(source, fieldTypes, types, bareCelTypes, role, faultOutcome, bareNamesUnproven)
       : null);
@@ -1162,13 +1171,14 @@ function dateTextIssue(
   dateOnlyFields: ReadonlySet<string>,
   recordRoots?: Readonly<Record<string, FieldCelType>>,
   throughEquality = true,
+  filterCompiled = false,
 ): { issue: ExprValidationError; severity: 'error' | 'warning' } | null {
   const anyDate = [celFieldTypes, recordRoots].some((types) => types && Object.values(types).includes('timestamp'));
   if (role !== 'value' && !anyDate) return null;
   const verdict = firstDateTextVerdict(source, celFieldTypes, scope, recordRoots, { throughEquality });
   // [#32595] A call the date text cannot take faults that typing too, so it is
   // asked only where the date-text check faulted on something but arithmetic.
-  if (!verdict) return dateTextCallIssue(source, celFieldTypes, scope, flowArm, dateOnlyFields, recordRoots);
+  if (!verdict) return dateTextCallIssue(source, celFieldTypes, scope, flowArm, dateOnlyFields, recordRoots, filterCompiled);
   const reference = verdict.field
     ? (verdict.root !== undefined
       ? `${verdict.root}.${verdict.field}`
@@ -1196,8 +1206,11 @@ function dateTextIssue(
           'date-text-arithmetic',
           params,
           source,
-          // [#40734 N1] The display sites' fallback too, as `date-arithmetic` says.
-          `${head}${RECORD_NO_OUTCOME_FAULT} ${use}`,
+          // [#40734 N1/N3] The display sites' fallback too, and a filter-compiled
+          // condition's own sentence, as `date-arithmetic` says.
+          filterCompiled
+            ? `${head}${FILTER_UNLOWERABLE_FAULT} ${FILTER_DATE_USE}`
+            : `${head}${RECORD_NO_OUTCOME_FAULT} ${use}`,
         ),
     };
   }
@@ -1238,6 +1251,7 @@ function dateTextCallIssue(
   flowArm: DateTextArm | null,
   dateOnlyFields: ReadonlySet<string>,
   recordRoots?: Readonly<Record<string, FieldCelType>>,
+  filterCompiled = false,
 ): { issue: ExprValidationError; severity: 'error' | 'warning' } | null {
   const found = firstDateTextCall(source, celFieldTypes, scope, dateOnlyFields, recordRoots);
   if (!found) return null;
@@ -1264,8 +1278,12 @@ function dateTextCallIssue(
         'date-text-call',
         params,
         source,
-        // [#40734 N1] The display sites' fallback too, as `date-arithmetic` says.
-        `${head}${RECORD_NO_OUTCOME_FAULT} ${use}`,
+        // [#40734 N1/N3] The display sites' fallback too, and a filter-compiled
+        // condition's own sentence (a query filter lowers no call), as
+        // `date-arithmetic` says.
+        filterCompiled
+          ? `${head}${FILTER_UNLOWERABLE_FAULT} ${FILTER_DATE_USE}`
+          : `${head}${RECORD_NO_OUTCOME_FAULT} ${use}`,
       ),
   };
 }

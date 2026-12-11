@@ -606,14 +606,14 @@ function isAlwaysValuedSummary(def: AnyRec): boolean {
  */
 const FLOW_ENGINE_BOUND_NAMES: ReadonlySet<string> = new Set(['record', 'previous', 'vars', 'current_user']);
 
+/** [#39598 N1] The date verdicts graded apart on an inert node condition (see `gradeInertDateVerdicts`). */
+const INERT_DATE_VERDICT_RE = /^date-(?:arithmetic|number-ordering|text-arithmetic|text-call)(?:-|$)/;
+
 /**
  * [#29959, #30025] What one flow's bare condition names can hold instead of
  * the trigger record's field, read once per flow and handed to every flow
  * condition site's type verdict (see `check()`'s `flowBare`).
  */
-/** [#39598 N1] The date verdicts graded apart on an inert node condition (see `gradeInertDateVerdicts`). */
-const INERT_DATE_VERDICT_RE = /^date-(?:arithmetic|number-ordering|text-arithmetic|text-call)(?:-|$)/;
-
 interface FlowBareNames {
   /** The names the run binds over the flattening: never typed as the field. */
   readonly variables: readonly string[];
@@ -2629,7 +2629,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // is the date-against-text ordering that used to be served as
   // `type-mismatch-run-may-fail`. No other code is: the date verdicts'
   // `-run-may-fail` arm is an error whatever the outcome, so a sweep of
-  // another object does not soften it and there is nothing to explain.
+  // another object does not soften it and there is nothing to explain. (On a
+  // non-start node's inert `config.condition` it is graded a warning,
+  // #39598, and not counted here: nothing runs that key, so no run's note is
+  // owed for it.)
   let runMayFailServed = 0;
   // [#22019] See {@link StackExpressionOptions.runtimeWriteType}: on an object
   // write only the passes over the object's own body judge: the field-formula
@@ -3601,6 +3604,20 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      * @returns whether the slot was refused, so the caller can skip the
      *   value-reading passes that would otherwise re-report it as an empty one.
      */
+    const checkStructuralCondition = (where: string, raw: unknown): { refused: boolean } => {
+      if (raw == null) return { refused: false };
+      const shapeRefusal = structuralConditionRefusal(raw);
+      if (shapeRefusal) {
+        issues.push({ where, message: shapeRefusal.message, source: shapeRefusal.source, severity: 'error' });
+        return { refused: true };
+      }
+      const blankRefusal = evaluatedSourceRefusal(raw);
+      if (blankRefusal) {
+        issues.push({ where, message: blankRefusal.message, source: blankRefusal.source, severity: 'error' });
+        return { refused: true };
+      }
+      return { refused: false };
+    };
     /**
      * [#39598 N1] A non-start node's `config.condition` is inert
      * (`flow-inert-node-condition`): no executor reads it, so nothing runs it
@@ -3631,20 +3648,6 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         const issue = issues[i];
         if (issue.severity === 'error' && dateVerdicts.has(issue.message)) issues[i] = { ...issue, severity: 'warning' };
       }
-    };
-    const checkStructuralCondition = (where: string, raw: unknown): { refused: boolean } => {
-      if (raw == null) return { refused: false };
-      const shapeRefusal = structuralConditionRefusal(raw);
-      if (shapeRefusal) {
-        issues.push({ where, message: shapeRefusal.message, source: shapeRefusal.source, severity: 'error' });
-        return { refused: true };
-      }
-      const blankRefusal = evaluatedSourceRefusal(raw);
-      if (blankRefusal) {
-        issues.push({ where, message: blankRefusal.message, source: blankRefusal.source, severity: 'error' });
-        return { refused: true };
-      }
-      return { refused: false };
     };
 
     // [#28054] The flow's OWN text slots — `successMessage` / `errorMessage`,
