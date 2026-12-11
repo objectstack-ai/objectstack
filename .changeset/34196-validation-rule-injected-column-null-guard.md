@@ -7,7 +7,7 @@ fix(lint)!: judge validation rules and requiredWhen over the injected system col
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed — skills/objectstack-formula/SKILL.md
+Skills-docs: follow-up #41003 — skills/objectstack-formula/SKILL.md
 
 <!-- adr-0087: registered validation-rule-required-when-injected-column-null-guard -->
 
