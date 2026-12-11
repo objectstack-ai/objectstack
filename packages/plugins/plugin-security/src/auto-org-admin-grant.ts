@@ -167,8 +167,10 @@ async function tryFind(
    * module asks.
    */
   context: { isSystem: true; tenantId?: string } = SYSTEM_CTX,
+  /** The order the rows come back in — the boot backfill's keyset pages need one. */
+  orderBy?: ReadonlyArray<{ field: string; order: 'asc' | 'desc' }>,
 ): Promise<any[]> {
-  const answer = await readRows(ql, object, where, limit, context);
+  const answer = await readRows(ql, object, where, limit, context, orderBy);
   if (answer.answered) return answer.rows;
   if (answer.why === 'threw') {
     // Reads legitimately fail before the tables exist (boot ordering), so this
@@ -216,10 +218,11 @@ async function readRows(
   where: any,
   limit: number,
   context: { isSystem: true; tenantId?: string },
+  orderBy?: ReadonlyArray<{ field: string; order: 'asc' | 'desc' }>,
 ): Promise<ReadAnswer> {
   let rows: any;
   try {
-    rows = await ql.find(object, { where, limit }, { context });
+    rows = await ql.find(object, orderBy ? { where, orderBy, limit } : { where, limit }, { context });
   } catch (e) {
     return { answered: false, why: 'threw', error: e };
   }
@@ -612,16 +615,90 @@ export async function reconcileOrgAdminGrant(
   return { action: 'skipped', reason: 'delete_failed' };
 }
 
+/** Rows per keyset page of the boot backfill's installation-wide reads. */
+const BACKFILL_PAGE_SIZE = 1000;
+
+/** Let the boot breathe between pages: the backfill runs inside `kernel:ready`. */
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof setImmediate === 'function') setImmediate(resolve);
+    else setTimeout(resolve, 0);
+  });
+}
+
+/**
+ * Every row of `object` matching `where`, read in keyset pages ordered by `id`
+ * (`id > last`), so no row is left outside a fixed window and no page is read
+ * twice. A page that throws ends the walk the way {@link tryFind} answers any
+ * other failed read in this module — as no further rows ([#15840], option A:
+ * only the per-pair read that feeds a revoke separates "failed" from "empty").
+ * A page that does not advance the key is refused: the driver ignored the
+ * bound or the order, and walking on would loop or skip rows.
+ */
+async function readAllPages(
+  ql: any,
+  object: string,
+  where: Record<string, unknown>,
+  pageSize: number,
+  logger: MaybeLogger | undefined,
+  onPage: (rows: any[]) => void,
+): Promise<void> {
+  let after: string | number | undefined;
+  for (;;) {
+    const page = await tryFind(
+      ql,
+      object,
+      after === undefined ? where : { ...where, id: { $gt: after } },
+      pageSize,
+      logger,
+      SYSTEM_CTX,
+      [{ field: 'id', order: 'asc' }],
+    );
+    for (const row of page) {
+      const id = row?.id;
+      const advances =
+        (typeof id === 'string' || typeof id === 'number') &&
+        (after === undefined || (typeof id === typeof after && id > after));
+      if (!advances) {
+        throw new Error(
+          `[security] org-admin grant backfill: the ${object} read returned rows out of id order ` +
+            '(or without an id), so a keyset walk would loop or skip rows. Use a driver whose find ' +
+            'honours where, orderBy and limit.',
+        );
+      }
+      after = id;
+    }
+    onPage(page);
+    if (page.length < pageSize) return;
+    await yieldToEventLoop();
+  }
+}
+
 /**
  * Reconcile every `(user_id, organization_id)` pair that has at least
- * one `sys_member` row. Used by `kernel:ready` to backfill grants for
- * memberships that pre-date this feature, and as a safety net after
- * the platform admin bootstrap auto-creates the default organization.
+ * one `sys_member` row, and every pair holding an org-admin grant. Used by
+ * `kernel:ready` to backfill grants for memberships that pre-date this
+ * feature (or reached `sys_member` outside the ObjectQL middleware), and as a
+ * safety net after the platform admin bootstrap auto-creates the default
+ * organization.
+ *
+ * Both installation-wide reads walk EVERY row in keyset pages — a fixed
+ * window would leave the rows beyond it unreconciled at boot, with nothing
+ * saying so. The walk then asks {@link reconcileOrgAdminGrant} only about the
+ * pairs whose grant can change: an owner/admin pair without the posture's
+ * grant, a pair holding a grant with no owner/admin membership (a demotion or
+ * an orphan), and a pair holding the superseded variant. Every other pair
+ * already answers `noop` there, so it costs the boot no per-pair reads. The
+ * reconcile stays the per-pair authority: it re-reads the pair, so the walk
+ * only narrows WHO is asked, never decides a grant itself.
+ *
+ * `limit` is the size of each page read; every row is read whatever it is.
  */
 export async function backfillOrgAdminGrants(
   ql: any,
   options: {
     logger?: MaybeLogger;
+    /** Rows per keyset page (default {@link BACKFILL_PAGE_SIZE}). */
     limit?: number;
     posture?: TenancyPosture;
     /** [#12699] See {@link reconcileOrgAdminGrant}'s option of the same name. */
@@ -629,7 +706,10 @@ export async function backfillOrgAdminGrants(
   } = {},
 ): Promise<{ scanned: number; granted: number; revoked: number; skipped: number }> {
   const logger = options.logger;
-  const limit = options.limit ?? 5000;
+  const pageSize =
+    typeof options.limit === 'number' && Number.isInteger(options.limit) && options.limit > 0
+      ? options.limit
+      : BACKFILL_PAGE_SIZE;
   const posture: TenancyPosture = options.posture ?? 'single';
   const suppressUnbounded = options.suppressUnboundedOrgAdminGrant === true;
   const summary = { scanned: 0, granted: 0, revoked: 0, skipped: 0 };
@@ -639,50 +719,67 @@ export async function backfillOrgAdminGrants(
   // `sys_member` row and every org-admin grant, across organizations. [ADR-0131
   // D4] Grants are read by name.
 
-  const members = await tryFind(ql, 'sys_member', {}, limit, logger);
+  const pairOf = (row: any): { key: string; userId: string; orgId: string } | null => {
+    const userId = String(row?.user_id ?? '');
+    const orgId = String(row?.organization_id ?? '');
+    if (!userId || !orgId) return null;
+    return { key: `${userId}|${orgId}`, userId, orgId };
+  };
+
   // De-duplicate by (user_id, organization_id) pair — a user with two
-  // membership rows (e.g. legacy duplicates) only needs one reconcile.
-  const seen = new Set<string>();
-  for (const m of members) {
-    const userId = String(m?.user_id ?? '');
-    const orgId = String(m?.organization_id ?? '');
-    if (!userId || !orgId) continue;
-    const key = `${userId}|${orgId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    summary.scanned += 1;
-    const res = await reconcileOrgAdminGrant(ql, userId, orgId, {
+  // membership rows (e.g. legacy duplicates) is one pair, and qualifies when
+  // ANY of its rows carries an owner/admin role.
+  const members = new Map<string, { userId: string; orgId: string; admin: boolean }>();
+  await readAllPages(ql, 'sys_member', {}, pageSize, logger, (rows) => {
+    for (const m of rows) {
+      const pair = pairOf(m);
+      if (!pair) continue;
+      const known = members.get(pair.key);
+      const admin = isAdminRole(m?.role);
+      if (known) known.admin = known.admin || admin;
+      else members.set(pair.key, { userId: pair.userId, orgId: pair.orgId, admin });
+    }
+  });
+  summary.scanned = members.size;
+
+  // [ADR-0131 D4] The grants of either variant, by NAME. [ADR-0105 D4] Both
+  // variants: a boot that changed posture leaves grants of the superseded set
+  // behind, and those are exactly the rows whose bits must stop applying.
+  const holders = (name: string) => {
+    const out = new Map<string, { userId: string; orgId: string }>();
+    return readAllPages(ql, 'sys_user_permission_set', { [GRANT_SET_NAME_FIELD]: name }, pageSize, logger, (rows) => {
+      for (const g of rows) {
+        const pair = pairOf(g);
+        if (pair && !out.has(pair.key)) out.set(pair.key, { userId: pair.userId, orgId: pair.orgId });
+      }
+    }).then(() => out);
+  };
+  const current = await holders(orgAdminSetNameForPosture(posture, suppressUnbounded));
+  const superseded = await holders(supersededOrgAdminSetName(posture, suppressUnbounded));
+
+  const reconcile = (userId: string, orgId: string) =>
+    reconcileOrgAdminGrant(ql, userId, orgId, {
       logger,
       posture,
       suppressUnboundedOrgAdminGrant: suppressUnbounded,
     });
+
+  // Member pairs whose grant can change.
+  for (const [key, m] of members) {
+    const holdsCurrent = current.has(key);
+    if (m.admin === holdsCurrent && !superseded.has(key)) continue;
+    const res = await reconcile(m.userId, m.orgId);
     if (res.action === 'granted') summary.granted += 1;
     else if (res.action === 'revoked') summary.revoked += 1;
     else if (res.action === 'skipped') summary.skipped += 1;
   }
 
-  // Also revoke any organization_admin grant pointing at a (user, org)
-  // pair with NO membership row left (orphaned grants from deletes
-  // that fired before this hook existed).
-  //
-  // [ADR-0131 D4] The grants of either variant, by NAME. [ADR-0105 D4] Both
-  // variants: a boot that changed posture leaves grants of the superseded set
-  // behind, and those are exactly the rows whose bits must stop applying.
-  const allGrants = [
-    ...(await grantsHoldingName(ql, {}, orgAdminSetNameForPosture(posture, suppressUnbounded), limit, logger)),
-    ...(await grantsHoldingName(ql, {}, supersededOrgAdminSetName(posture, suppressUnbounded), limit, logger)),
-  ];
-  for (const g of allGrants) {
-    const userId = String(g?.user_id ?? '');
-    const orgId = String(g?.organization_id ?? '');
-    if (!userId || !orgId) continue;
-    const key = `${userId}|${orgId}`;
-    if (seen.has(key)) continue;
-    const res = await reconcileOrgAdminGrant(ql, userId, orgId, {
-      logger,
-      posture,
-      suppressUnboundedOrgAdminGrant: suppressUnbounded,
-    });
+  // Also revoke any org-admin grant pointing at a (user, org) pair with NO
+  // membership row left (orphaned grants from deletes that fired before this
+  // hook existed).
+  const orphans = new Map([...current, ...superseded].filter(([key]) => !members.has(key)));
+  for (const { userId, orgId } of orphans.values()) {
+    const res = await reconcile(userId, orgId);
     if (res.action === 'revoked') summary.revoked += 1;
   }
 

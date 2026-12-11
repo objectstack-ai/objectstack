@@ -144,6 +144,11 @@ function makeStub(seed: {
         if (!(v as any).$in.includes(row[k])) return false;
         continue;
       }
+      // `$gt` — the backfill's keyset pages (`id > last`).
+      if (v && typeof v === 'object' && '$gt' in (v as any)) {
+        if (!(row[k] > (v as any).$gt)) return false;
+        continue;
+      }
       if (row[k] !== v) return false;
     }
     return true;
@@ -164,6 +169,12 @@ function makeStub(seed: {
       const rows = (tables[object] ?? [])
         .filter((r) => tenantVisible(r, context))
         .filter((r) => matches(r, query?.where));
+      // `orderBy` — honoured, so a keyset walk over the double pages the way
+      // it pages over the engine. Without one, insertion order (unordered).
+      for (const sort of [...(query?.orderBy ?? [])].reverse()) {
+        const dir = sort.order === 'desc' ? -1 : 1;
+        rows.sort((a, b) => (a[sort.field] < b[sort.field] ? -dir : a[sort.field] > b[sort.field] ? dir : 0));
+      }
       return typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
     },
     // insert(object, data, options) — context in the TRAILING bag.
@@ -379,6 +390,116 @@ describe('backfillOrgAdminGrants', () => {
     expect(grants).toHaveLength(2);
     const grantedUsers = grants.map((g) => g.user_id).sort();
     expect(grantedUsers).toEqual(['u1', 'u2']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The boot backfill reads EVERY row, in keyset pages.
+//
+// It used to read one unordered window of `sys_member` (and of each grant
+// variant) and reconcile only what landed in it: on a deployment past the
+// window, owners and admins outside it got no grant at boot, orphan grants
+// outside it were never revoked, and the closing log line still read
+// "complete". These cases drive the walk past the old window and past a page
+// boundary, and pin that only the pairs whose grant can change are asked.
+// ---------------------------------------------------------------------------
+describe('backfillOrgAdminGrants walks every row in keyset pages', () => {
+  const member = (n: number, role = 'member') => ({
+    id: `m${String(n).padStart(5, '0')}`,
+    user_id: `u${n}`,
+    organization_id: 'o1',
+    role,
+  });
+
+  it('an owner past the first 5,000 membership rows gets the grant, with the default options', async () => {
+    const rows = Array.from({ length: 6000 }, (_, i) => member(i));
+    rows[5999] = member(5999, 'owner');
+    // The owner's row is the newest by insertion AND the last by id: no
+    // window and no page boundary hands it in by accident.
+    const stub = makeStub({ sys_permission_set: catalogFor('o1'), sys_member: rows });
+
+    const summary = await backfillOrgAdminGrants(stub, WALLED);
+
+    expect(summary).toEqual({ scanned: 6000, granted: 1, revoked: 0, skipped: 0 });
+    expect(stub.tables.sys_user_permission_set.map((g) => [g.user_id, g.permission_set])).toEqual([
+      ['u5999', 'organization_admin'],
+    ]);
+  });
+
+  it('grants and revokes across page boundaries, and every page read is keyed and ordered by id', async () => {
+    const stub = makeStub({
+      sys_permission_set: catalogFor('o1'),
+      sys_member: [
+        member(1), member(2), member(3), member(4),
+        member(5, 'admin'),
+        // A legacy duplicate of pair u6|o1: the pair qualifies through either row.
+        member(6), { ...member(6, 'owner'), id: 'm00007' },
+      ],
+      sys_user_permission_set: [
+        { id: 'g1', user_id: 'u1', organization_id: 'o1', permission_set: 'organization_admin' }, // demoted
+        { id: 'g2', user_id: 'u2', organization_id: 'o1', permission_set: 'organization_admin' }, // demoted
+        { id: 'g3', user_id: 'u90', organization_id: 'o1', permission_set: 'organization_admin' }, // orphan
+        { id: 'g4', user_id: 'u91', organization_id: 'o1', permission_set: 'organization_admin' }, // orphan
+        { id: 'g5', user_id: 'u92', organization_id: 'o1', permission_set: 'organization_admin' }, // orphan, page 3
+      ],
+    });
+
+    const summary = await backfillOrgAdminGrants(stub, { ...WALLED, limit: 2 });
+
+    expect(summary).toEqual({ scanned: 6, granted: 2, revoked: 5, skipped: 0 });
+    expect(stub.tables.sys_user_permission_set.map((g) => g.user_id).sort()).toEqual(['u5', 'u6']);
+
+    const pageReads = stub.findCalls.filter((c) => c.limit === 2);
+    const memberPages = pageReads.filter((c) => c.object === 'sys_member');
+    expect(memberPages.map((c) => c.where?.id?.$gt ?? null)).toEqual([null, 'm00002', 'm00004', 'm00006']);
+    const grantPages = pageReads.filter((c) => c.object === 'sys_user_permission_set');
+    expect(grantPages.map((c) => [c.where?.permission_set, c.where?.id?.$gt ?? null])).toEqual([
+      ['organization_admin', null],
+      ['organization_admin', 'g2'],
+      ['organization_admin', 'g4'],
+      ['organization_admin_no_bypass', null],
+    ]);
+  });
+
+  it('asks the reconcile only about pairs whose grant can change', async () => {
+    const stub = makeStub({
+      sys_permission_set: catalogFor('o1'),
+      sys_member: [member(1), member(2, 'owner')],
+      // u2 already holds the posture's grant; u1 holds nothing and qualifies for nothing.
+      sys_user_permission_set: [
+        { id: 'g2', user_id: 'u2', organization_id: 'o1', permission_set: 'organization_admin' },
+      ],
+    });
+
+    const summary = await backfillOrgAdminGrants(stub, WALLED);
+
+    expect(summary).toEqual({ scanned: 2, granted: 0, revoked: 0, skipped: 0 });
+    // Three walks (members, the posture's grants, the superseded grants) and
+    // no per-pair read: neither pair can change.
+    expect(stub.findCalls.map((c) => [c.object, c.where?.permission_set ?? null])).toEqual([
+      ['sys_member', null],
+      ['sys_user_permission_set', 'organization_admin'],
+      ['sys_user_permission_set', 'organization_admin_no_bypass'],
+    ]);
+    expect(stub.tables.sys_user_permission_set.map((g) => g.id)).toEqual(['g2']);
+  });
+
+  it('refuses a driver that does not advance the key, rather than looping or skipping rows', async () => {
+    const stub = makeStub({
+      sys_permission_set: catalogFor('o1'),
+      sys_member: [member(1), member(2), member(3)],
+    });
+    // A driver that ignores `where` hands the first page back forever.
+    const ignoresBound = {
+      ...stub,
+      find: (object: string, query: any, options: any) =>
+        stub.find(object, { ...query, where: {} }, options),
+    };
+
+    await expect(backfillOrgAdminGrants(ignoresBound, { ...WALLED, limit: 2 })).rejects.toThrow(
+      /out of id order/,
+    );
+    expect(stub.tables.sys_user_permission_set).toEqual([]);
   });
 });
 
