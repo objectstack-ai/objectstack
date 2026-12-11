@@ -105,6 +105,7 @@ import type { BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
 import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft } from './objectGridColumns';
 import { rowRecordId } from './objectGridLinkCell';
+import { pruneSelectionToRows } from './objectGridSelection';
 import { useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
 import { DEFAULT_DISPLAY_PAGE_SIZE, DEFAULT_SELECTION_TYPE, type RowHeightMode, resolvePageSize, resolveRowHeightMode } from './objectGridDefaults';
@@ -2413,6 +2414,24 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     setShowExport(false);
   }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t]);
 
+  // objectstack#40303 — the selection holds only rows the grid holds
+  // (`./objectGridSelection`): a selected record deleted through the row
+  // callback or gone on a re-read leaves the selection with it. It sits above
+  // the early returns below so every render calls it; `resetSelection` is a
+  // function declaration so it is in scope here.
+  useEffect(() => {
+    if (loading || selectAllMatching) return;
+    const held = pruneSelectionToRows(selectedRows, data);
+    if (held === selectedRows) return;
+    if (held.length === 0 && !cardSelecting) {
+      resetSelection();
+      onRowSelect?.([]);
+      return;
+    }
+    setSelectedRows([...held]);
+    onRowSelect?.([...held]);
+  }, [data, loading]);
+
   // objectui#9050 step 2 — a refused filter: `schema.filter` (a render-time
   // `useMemo`, which would otherwise have thrown out of render), or a
   // `FilterOperatorError` the load effect caught. The second entry used to be
@@ -2849,12 +2868,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // hand-wrote `setSelectedRows([]); setSelectAllMatching(false);`, which is
   // this function minus the key bump: Clear emptied the toolbar and left every
   // checkbox ticked. Never re-implement the reset inline — call this.
-  const resetSelection = () => {
+  function resetSelection() {
     setSelectedRows([]);
     setSelectAllMatching(false);
     setSelectionResetKey(k => k + 1);
     setCardSelecting(false);
-  };
+  }
 
   // objectstack#35883 — the cards' selection. A row is the same row object
   // the table selects, keyed by its id; the selection is the grid's one

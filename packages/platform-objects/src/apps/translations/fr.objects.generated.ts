@@ -1145,11 +1145,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "Par organisation"
-      },
       all_teams: {
         label: "Toutes"
+      },
+      by_org: {
+        label: "Par organisation"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Organigramme"
+        label: "Organigramme",
+        emptyState: {
+          title: "Aucune unité commerciale pour le moment",
+          message: "Les unités commerciales sont vos divisions, services et bureaux. Ajoutez d’abord l’unité de premier niveau, puis celles qui en dépendent ; les règles de partage pourront ensuite partager des enregistrements avec une unité et les unités placées sous elle."
+        }
       },
       active: {
         label: "Actives"
@@ -1360,7 +1364,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Utilisateur propriétaire de cette clé API"
       },
       active_organization_id: {
-        label: "Organisation active",
+        label: "Organisation",
         help: "Organisation dans laquelle cette clé s’authentifie — héritée de son créateur lors de la création et établie comme organisation active de la requête"
       },
       scopes: {

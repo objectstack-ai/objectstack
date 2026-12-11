@@ -394,7 +394,9 @@ describe('P3.2 Validation Feedback', () => {
       expect(screen.getByPlaceholderText('https://example.com')).toBeInTheDocument();
     });
 
-    it('PhoneField uses default placeholder', () => {
+    // objectstack#40303 — a phone number's shape is the deployment's country,
+    // which the field does not know: no sample number unless one is authored.
+    it('PhoneField draws no placeholder of its own', () => {
       render(
         <PhoneField
           value=""
@@ -402,7 +404,18 @@ describe('P3.2 Validation Feedback', () => {
           field={{ type: 'phone' } as any}
         />
       );
-      expect(screen.getByPlaceholderText('(555) 123-4567')).toBeInTheDocument();
+      expect(screen.getByRole('textbox')).not.toHaveAttribute('placeholder');
+    });
+
+    it('PhoneField keeps an authored placeholder', () => {
+      render(
+        <PhoneField
+          value=""
+          onChange={noop}
+          field={{ type: 'phone', placeholder: '138 0013 8000' } as any}
+        />
+      );
+      expect(screen.getByPlaceholderText('138 0013 8000')).toBeInTheDocument();
     });
   });
 });

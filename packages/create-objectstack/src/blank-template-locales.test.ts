@@ -3,7 +3,9 @@
 // The blank template ships every platform language (`PLATFORM_LOCALE_TAGS`),
 // as the platform's Starter app does: one translation file per language, the
 // bundle that puts them together, and the same list in the config's `i18n`
-// block, which is what the Console's language menu offers.
+// block: the app's own languages. (The Console's language menu offers every
+// platform language whatever the list says; one not listed shows the app's
+// content in `defaultLocale`, marked `*`.)
 //
 // ## Why the list is written out in the template, and read from spec here
 //

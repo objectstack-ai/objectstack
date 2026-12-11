@@ -382,7 +382,11 @@ missing. A **reject** never requires it: the run leaves down the `reject` edge,
 where nothing reads the outputs. Enforcement has no elevation bypass — a
 one-click email action link and an `auto_approve` SLA escalation both fail
 rather than advance into a node that would resolve nobody, leaving the request
-pending and visibly overdue. Without the flag your only backstop is
+pending and visibly overdue. An SLA escalation that cannot apply its automatic
+decision takes the `notify` action instead: the pending approvers (and the
+submitter, unless `notifySubmitter: false`) receive `approval.sla_breached`,
+and the timeline gains a line after the `escalate` row saying the automatic
+decision was not applied and why. Without the flag your only backstop is
 `onEmptyApprovers` — the next node opens, resolves nobody, and lands on the
 organization's administrators long after the approver who could have filled it in
 has gone.

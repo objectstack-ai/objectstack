@@ -242,7 +242,7 @@ describe('reach: own package, and the pair\'s base app (A1, A9)', () => {
     const pair: AnyRec = { id: 'com.acme.crm.custom', type: 'module', tools: [tool({ type: 'action', objectName: 'crm_lead', name: 'qualify' })] };
     const [finding] = validateAiToolRecords(asPackageStack(pair, [pair]));
     expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_BINDING_TARGET_UNKNOWN}`);
-    expect(finding.hint).toContain('does not carry the base app');
+    expect(finding.hint).toContain('the artifact does not carry it');
   });
 });
 
@@ -292,6 +292,34 @@ describe('the union pass never says more than the per-package pass', () => {
   it('a record no carried package holds is still judged in the union pass', () => {
     const stack = { ...unionOf('com.acme.billing', [other]), tools: [tool({ type: 'flow', name: 'nowhere_flow' }, { name: 'top_tool' })] };
     expect(rulesOf(stack)).toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
+  });
+});
+
+describe('the publish door judges the written record in its own package\'s pass', () => {
+  // The host hands each package's installed manifest, which is the package
+  // body as the registry records it: a code package that ships tool records
+  // carries them as `tools` there. The door's stack marks itself as the
+  // package's pass, so another package's record of the same name never makes
+  // it read as the union pass, which leaves such a record unjudged.
+  const BASE = 'com.acme.crm';
+  const PAIR = 'com.acme.crm.custom';
+  const escalation = { name: 'crm_case_escalation', label: 'Escalate', type: 'autolaunched' };
+  const misspelt = tool({ type: 'flow', name: 'crm_case_escalate' }, { name: 'escalate_case' });
+  const doorWith = (baseTools: AnyRec[]) => ({
+    packageId: PAIR,
+    packages: [
+      { id: PAIR, manifest: { type: 'module', dependencies: { [BASE]: '^3' } }, actions: [], flows: [], objects: [] },
+      { id: BASE, manifest: { type: 'app', dependencies: {}, tools: baseTools }, actions: [], flows: [escalation], objects: [] },
+    ],
+  });
+  const verdict = (door: ReturnType<typeof doorWith>) =>
+    validateAiToolRecords({ tools: [misspelt] }, door).map((f) => `${f.severity}:${f.rule}:${f.path}`);
+
+  it('a pair record named like a record its base app ships is still judged', () => {
+    const baseRecord = tool({ type: 'flow', name: 'crm_case_escalation' }, { name: 'escalate_case' });
+    expect(verdict(doorWith([baseRecord]))).toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
+    // CONTROL: the same verdict when the base app ships no record of that name.
+    expect(verdict(doorWith([]))).toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
   });
 });
 

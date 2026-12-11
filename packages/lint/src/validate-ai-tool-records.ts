@@ -20,8 +20,9 @@
  *   object-less owner key (none, `'global'` or `'*'`), and owner keys match as
  *   the tool-record door matches them, so a binding the door runs is never
  *   refused here (`bindingNamesOwner`). In a pair (`<app id>.custom`, ADR-0146 D3)
- *   whose base app the artifact does not carry, the base's targets cannot be
- *   read, so the verdict is a `warning` there.
+ *   whose base app is not there to read (the artifact does not carry it, or,
+ *   at the publish door, the environment has not installed it), the base's
+ *   targets cannot be read, so the verdict is a `warning` there.
  * - {@link AI_TOOL_BINDING_TARGET_OUT_OF_REACH} (`error`): the target exists,
  *   in another package of the artifact the record cannot reach. The reach is
  *   the record's own package (A1), and for a record in an app's pair the pair
@@ -195,7 +196,12 @@ function doorStack(tools: unknown, door: AiToolRecordDoorReach): AnyRec {
     flows: ownBody.flows,
     objects: ownBody.objects,
     // The door's own pass is the package's: an entry whose body IS the
-    // manifest marks it so ("Which stack is the record's package").
+    // manifest marks it so ("Which stack is the record's package"). Without
+    // it the stack reads as the union pass, which leaves unjudged a record
+    // another package holds by name; an installed manifest is the package
+    // body as the registry records it, so a code package that ships tool
+    // records carries them as `tools` here, and a pair's record named like
+    // one its base app ships would go unjudged.
     packages: [{ manifest: ownBody }, ...others],
     tools,
   };
@@ -616,6 +622,12 @@ function unknownInputs(
   return findings;
 }
 
+/**
+ * Why a pair's base app was not read, in words true at both doors: `os
+ * validate` reads the artifact, and the publish door the environment.
+ */
+const BASE_UNREAD = 'the base app is not there to read (the artifact does not carry it, or the environment has not installed it)';
+
 function targetLabel(name: string, objectName?: string): string {
   return objectName ? `action '${objectName}.${name}'` : `top-level action '${name}'`;
 }
@@ -673,7 +685,7 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
           `\`binding\` names flow '${name}', which the record's package does not declare, so the tool can never ` +
           `run it.${suggestName(name, inReach.flatMap((p) => [...p.flows.keys()]))}`,
         hint: reach.baseUnread
-          ? 'Check the name against the base app\'s flows (the artifact does not carry the base app, so this is not proven), or bind a flow of this package'
+          ? `Check the name against the base app's flows (${BASE_UNREAD}, so this is not proven), or bind a flow of this package`
           : 'Bind a flow this package declares (check the spelling), or declare the flow',
       });
       continue;
@@ -821,7 +833,7 @@ function unknownAction(
     hint = 'Bind an action this package declares (check the spelling), or declare the action';
   }
   const known = all.filter((a) => bindingNamesOwner(a.objectName, objectName)).map((a) => a.name);
-  if (baseUnread) hint += '. The artifact does not carry the base app, so a base app action is not proven absent';
+  if (baseUnread) hint += `. A base app action is not proven absent: ${BASE_UNREAD}`;
   return {
     severity: baseUnread ? 'warning' : 'error',
     rule: AI_TOOL_BINDING_TARGET_UNKNOWN,

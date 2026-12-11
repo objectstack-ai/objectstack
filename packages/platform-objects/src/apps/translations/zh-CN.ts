@@ -66,7 +66,7 @@ export const zhCN: TranslationData = {
         group_notifications: { label: '消息通知' },
         group_login_security: { label: '登录与安全' },
         group_integrations_dev: { label: '集成与开发', keywords: ['集成', '高级'] },
-        nav_marketplace_browse: { label: '浏览应用市场' },
+        nav_marketplace_browse: { label: '应用市场', keywords: ['浏览应用市场'] },
         nav_packages: { label: '已安装应用', keywords: ['软件包'] },
         nav_cloud_connection: { label: '云连接' },
 
@@ -98,14 +98,14 @@ export const zhCN: TranslationData = {
         nav_api_keys: { label: 'API 密钥' },
         nav_access_directory: { label: '岗位与权限' },
 
-        // 审批中心 = the Approvals Inbox component (#7234) — the surface with
-        // decision actions. The three below are the engine's raw tables.
-        nav_approvals_inbox: { label: '审批中心' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: '审批申请' },
         nav_approval_actions: { label: '审批历史' },
-        // `审批委派` matches sys_approval_delegation's object label; `(外出)`
-        // renders the entry's own "(OOO)" qualifier.
-        nav_approval_delegations: { label: '审批委派（外出）' },
+        // `审批委派` is sys_approval_delegation's object label, the page the entry
+        // opens (epic #39050); the former 「（外出）」 qualifier stays a search word.
+        nav_approval_delegations: { label: '审批委派', keywords: ['外出'] },
         nav_settings_localization: { label: '语言与区域', keywords: ['本地化'] },
         nav_exchange_rates: { label: '汇率' },
         nav_units_of_measure: { label: '计量单位' },
@@ -115,7 +115,7 @@ export const zhCN: TranslationData = {
         nav_settings_company: { label: '公司信息', keywords: ['公司'] },
         nav_settings_mail: { label: '邮件通道', keywords: ['邮件投递'] },
         nav_settings_sms: { label: '短信通道', keywords: ['短信投递'] },
-        nav_settings_branding: { label: '品牌' },
+        nav_settings_branding: { label: '品牌外观', keywords: ['品牌'] },
         nav_settings_auth: { label: '登录方式', keywords: ['认证'] },
         nav_settings_access_policy: { label: '访问策略' },
         nav_settings_storage: { label: '文件存储' },
@@ -264,11 +264,11 @@ export const zhCN: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: '云连接',
-      subtitle: '将此运行时连接到 ObjectStack 控制平面，即可浏览并安装组织的私有包。',
+      description: '将此运行时连接到 ObjectStack 控制平面，即可浏览并安装组织的私有包。',
     },
     connect_agent: {
       label: '连接 AI 助手',
-      subtitle: '在 Claude、豆包等 AI 助手里直接查数据、办事情。',
+      description: '在 Claude、豆包等 AI 助手里直接查数据、办事情。',
     },
     authorized_assistants: {
       label: '已授权的 AI 助手',

@@ -98,7 +98,9 @@ export const esES: TranslationData = {
         nav_api_keys: { label: 'Claves API' },
         nav_access_directory: { label: 'Puestos y permisos' },
 
-        nav_approvals_inbox: { label: 'Centro de aprobaciones' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Solicitudes' },
         nav_approval_actions: { label: 'Historial de Acciones' },
         nav_approval_delegations: { label: 'Delegaciones (ausencia)' },
@@ -257,13 +259,13 @@ export const esES: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'Conexión a la nube',
-      subtitle:
+      description:
         'Conecta este runtime a un plano de control de ObjectStack para explorar los paquetes '
         + 'privados de tu organización e instalarlos aquí.',
     },
     connect_agent: {
       label: 'Conectar un asistente de IA',
-      subtitle: 'Consulta datos y resuelve tareas en este sistema desde Claude, Doubao y otros asistentes de IA.',
+      description: 'Consulta datos y resuelve tareas en este sistema desde Claude, Doubao y otros asistentes de IA.',
     },
     authorized_assistants: {
       label: 'Asistentes de IA autorizados',

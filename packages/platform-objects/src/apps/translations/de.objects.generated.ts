@@ -1145,11 +1145,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "Nach Organisation"
-      },
       all_teams: {
         label: "Alle"
+      },
+      by_org: {
+        label: "Nach Organisation"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Organigramm"
+        label: "Organigramm",
+        emptyState: {
+          title: "Noch keine Geschäftseinheiten",
+          message: "Geschäftseinheiten sind Ihre Sparten, Abteilungen und Standorte. Legen Sie zuerst die oberste Einheit an, dann die Einheiten darunter; Freigaberegeln können Datensätze danach für eine Einheit und die Einheiten darunter freigeben."
+        }
       },
       active: {
         label: "Aktiv"
@@ -1360,7 +1364,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Benutzer, dem dieser API-Schlüssel gehört"
       },
       active_organization_id: {
-        label: "Aktive Organisation",
+        label: "Organisation",
         help: "Organisation, in der sich dieser Schlüssel authentifiziert – wird beim Anlegen vom Ersteller übernommen und als aktive Organisation der Anfrage festgelegt"
       },
       scopes: {
