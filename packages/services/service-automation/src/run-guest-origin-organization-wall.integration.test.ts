@@ -22,7 +22,8 @@
  * answers must agree:
  *
  *  - another organization's rows are not read, and a write naming another
- *    organization is refused;
+ *    organization is refused (`PERMISSION_DENIED`, 403);
+ *  - a guest with no organization reads no organization's rows;
  *  - the guest's own organization's rows are read, and a write naming it lands;
  *  - CONTROL: a run that began for no caller is not judged by the wall;
  *  - CONTROL: a member's run is judged by the member's wall.
@@ -154,9 +155,18 @@ describe("a guest-origin run is judged at the organization wall as the guest's e
     accessible_org_ids: [],
   });
 
+  /** The anonymous door's guest envelope where no organization was derived for it. */
+  const orglessGuestEnvelope = () => ({
+    isSystem: false,
+    principalKind: 'guest',
+    positions: ['guest'],
+    permissions: [],
+    accessible_org_ids: [],
+  });
+
   /** The api a `runAs: 'system'` hook is handed under the guest's write: the engine's own derivation. */
-  const guestHookApi = () =>
-    new ScopedContext(guestEnvelope() as any, ql as any).withRunAs('system', { hook: 'grw_hook', object: REQUEST, event: 'afterInsert' } as any);
+  const guestHookApi = (envelope: Record<string, unknown> = guestEnvelope()) =>
+    new ScopedContext(envelope as any, ql as any).withRunAs('system', { hook: 'grw_hook', object: REQUEST, event: 'afterInsert' } as any);
 
   /** The run context the record-change trigger builds for that write. */
   const guestRun = (subject: string) => ({
@@ -203,12 +213,29 @@ describe("a guest-origin run is judged at the organization wall as the guest's e
     expect(await noteSeen('guest-read')).toEqual([String(hookRows.length)]);
   });
 
+  it("reads: for a guest with no organization, the run and the guest's elevated hook read no organization's rows", async () => {
+    expect((await tasksOf()).length).toBeGreaterThan(0);
+    const hookRows = (await guestHookApi(orglessGuestEnvelope()).object(TASK).find({})) as any[];
+    expect(hookRows).toEqual([]);
+
+    const res = await runFlow(readAndReport('orgless-guest-read'), {
+      event: 'record-after-create',
+      object: REQUEST,
+      record: { id: 'req_orgless', subject: 'orgless' },
+      beganForGuest: true,
+      accessible_org_ids: [],
+    });
+    expect(res.success, JSON.stringify(res)).toBe(true);
+    expect(await noteSeen('orgless-guest-read')).toEqual([String(hookRows.length)]);
+  });
+
   it("writes: naming another organization is refused for both, and nothing is written", async () => {
     const hookRefusal = await guestHookApi().object(TASK).insert({ name: 'hook-other', organization_id: orgB }).then(
       () => undefined,
       (e: any) => e,
     );
     expect(hookRefusal?.code).toBe('PERMISSION_DENIED');
+    expect(hookRefusal?.status).toBe(403);
 
     const res = await runFlow(createTask('run-other', orgB), guestRun('other'));
     expect(res.success, JSON.stringify(res)).toBe(false);
