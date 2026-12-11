@@ -369,13 +369,13 @@ export const en: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'Cloud Connection',
-      subtitle:
+      description:
         'Connect this runtime to an ObjectStack control plane to browse your '
         + "organization's private packages and install them here.",
     },
     connect_agent: {
       label: 'Connect an AI Assistant',
-      subtitle: 'Look up data and get things done in this system from Claude, Doubao and other AI assistants.',
+      description: 'Look up data and get things done in this system from Claude, Doubao and other AI assistants.',
     },
     authorized_assistants: {
       label: 'Authorized AI Assistants',

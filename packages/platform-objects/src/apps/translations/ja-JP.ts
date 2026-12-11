@@ -258,12 +258,12 @@ export const jaJP: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'クラウド接続',
-      subtitle:
+      description:
         'このランタイムを ObjectStack コントロールプレーンに接続すると、組織のプライベートパッケージを閲覧してここにインストールできます。',
     },
     connect_agent: {
       label: 'AI アシスタントを接続',
-      subtitle: 'Claude や Doubao などの AI アシスタントから、このシステムのデータを調べたり用事を済ませたりできます。',
+      description: 'Claude や Doubao などの AI アシスタントから、このシステムのデータを調べたり用事を済ませたりできます。',
     },
     authorized_assistants: {
       label: '承認済みの AI アシスタント',

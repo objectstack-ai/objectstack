@@ -88,6 +88,12 @@ export const SysAssignmentRule = ObjectSchema.create({
       // engine tries them.
       sort: [{ field: 'object_name', order: 'asc' }, { field: 'sort_order', order: 'asc' }, { field: 'name', order: 'asc' }],
       pagination: { pageSize: 100 },
+      // [#39047] Says what a rule does on a first visit.
+      emptyState: {
+        title: 'No assignment rules yet',
+        message:
+          'An assignment rule sends each new record that matches its condition to a queue or a person. Rules for one object are tried in order; the first match wins.',
+      },
     },
   },
 

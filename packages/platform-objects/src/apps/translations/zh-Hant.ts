@@ -271,11 +271,11 @@ export const zhHant: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: '雲端連線',
-      subtitle: '將此執行階段連接到 ObjectStack 控制平面，即可瀏覽並安裝組織的私有套件。',
+      description: '將此執行階段連接到 ObjectStack 控制平面，即可瀏覽並安裝組織的私有套件。',
     },
     connect_agent: {
       label: '連接 AI 助理',
-      subtitle: '在 Claude、豆包等 AI 助理裡直接查資料、辦事情。',
+      description: '在 Claude、豆包等 AI 助理裡直接查資料、辦事情。',
     },
     authorized_assistants: {
       label: '已授權的 AI 助理',

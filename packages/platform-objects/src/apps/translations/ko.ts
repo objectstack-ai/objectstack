@@ -272,11 +272,11 @@ export const ko: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: '클라우드 연결',
-      subtitle: '이 런타임을 ObjectStack 컨트롤 플레인에 연결하면 조직의 비공개 패키지를 둘러보고 여기에 설치할 수 있습니다.',
+      description: '이 런타임을 ObjectStack 컨트롤 플레인에 연결하면 조직의 비공개 패키지를 둘러보고 여기에 설치할 수 있습니다.',
     },
     connect_agent: {
       label: 'AI 어시스턴트 연결',
-      subtitle: 'Claude, Doubao 등 AI 어시스턴트에서 바로 이 시스템의 데이터를 조회하고 일을 처리하세요.',
+      description: 'Claude, Doubao 등 AI 어시스턴트에서 바로 이 시스템의 데이터를 조회하고 일을 처리하세요.',
     },
     authorized_assistants: {
       label: '승인된 AI 어시스턴트',

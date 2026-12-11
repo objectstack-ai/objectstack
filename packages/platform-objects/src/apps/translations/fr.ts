@@ -273,11 +273,11 @@ export const fr: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'Connexion au cloud',
-      subtitle: 'Connectez ce runtime à un plan de contrôle ObjectStack pour parcourir les packages privés de votre organisation et les installer ici.',
+      description: 'Connectez ce runtime à un plan de contrôle ObjectStack pour parcourir les packages privés de votre organisation et les installer ici.',
     },
     connect_agent: {
       label: 'Connecter un assistant IA',
-      subtitle: 'Consultez les données de ce système et faites avancer vos tâches depuis Claude, Doubao et d’autres assistants IA.',
+      description: 'Consultez les données de ce système et faites avancer vos tâches depuis Claude, Doubao et d’autres assistants IA.',
     },
     authorized_assistants: {
       label: 'Assistants IA autorisés',

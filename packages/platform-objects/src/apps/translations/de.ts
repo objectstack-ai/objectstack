@@ -273,11 +273,11 @@ export const de: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'Cloud-Verbindung',
-      subtitle: 'Verbinden Sie diese Laufzeit mit einer ObjectStack-Steuerungsebene, um die privaten Pakete Ihrer Organisation zu durchsuchen und hier zu installieren.',
+      description: 'Verbinden Sie diese Laufzeit mit einer ObjectStack-Steuerungsebene, um die privaten Pakete Ihrer Organisation zu durchsuchen und hier zu installieren.',
     },
     connect_agent: {
       label: 'KI-Assistenten verbinden',
-      subtitle: 'Daten nachschlagen und Aufgaben erledigen: direkt aus Claude, Doubao und anderen KI-Assistenten.',
+      description: 'Daten nachschlagen und Aufgaben erledigen: direkt aus Claude, Doubao und anderen KI-Assistenten.',
     },
     authorized_assistants: {
       label: 'Autorisierte KI-Assistenten',

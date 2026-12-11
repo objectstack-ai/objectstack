@@ -265,11 +265,11 @@ export const zhCN: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: '云连接',
-      subtitle: '将此运行时连接到 ObjectStack 控制平面，即可浏览并安装组织的私有包。',
+      description: '将此运行时连接到 ObjectStack 控制平面，即可浏览并安装组织的私有包。',
     },
     connect_agent: {
       label: '连接 AI 助手',
-      subtitle: '在 Claude、豆包等 AI 助手里直接查数据、办事情。',
+      description: '在 Claude、豆包等 AI 助手里直接查数据、办事情。',
     },
     authorized_assistants: {
       label: '已授权的 AI 助手',

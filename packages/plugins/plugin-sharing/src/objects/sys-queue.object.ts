@@ -73,6 +73,12 @@ export const SysQueue = ObjectSchema.create({
       columns: ['label', 'name', 'updated_at'],
       sort: [{ field: 'label', order: 'asc' }],
       pagination: { pageSize: 50 },
+      // [#39047] Says what a queue is for on a first visit.
+      emptyState: {
+        title: 'No queues yet',
+        message:
+          'A queue is a group of people who share incoming work: a record waits in the queue until one of them takes it. Create a queue, then add its members.',
+      },
     },
   },
 

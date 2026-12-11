@@ -271,11 +271,11 @@ export const ar: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'الاتصال السحابي',
-      subtitle: 'اربط وقت التشغيل هذا بمستوى تحكم ObjectStack لتصفح الحزم الخاصة بمؤسستك وتثبيتها هنا.',
+      description: 'اربط وقت التشغيل هذا بمستوى تحكم ObjectStack لتصفح الحزم الخاصة بمؤسستك وتثبيتها هنا.',
     },
     connect_agent: {
       label: 'ربط مساعد ذكاء اصطناعي',
-      subtitle: 'ابحث عن البيانات وأنجز المهام في هذا النظام مباشرةً من Claude وDoubao ومساعدي الذكاء الاصطناعي الآخرين.',
+      description: 'ابحث عن البيانات وأنجز المهام في هذا النظام مباشرةً من Claude وDoubao ومساعدي الذكاء الاصطناعي الآخرين.',
     },
     authorized_assistants: {
       label: 'مساعدو الذكاء الاصطناعي المصرّح لهم',
