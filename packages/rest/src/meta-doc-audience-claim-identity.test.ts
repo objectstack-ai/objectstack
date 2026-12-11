@@ -429,7 +429,7 @@ const listedGated = (body: any): string[] => items(body).filter((d: any) => d?.n
 describe.each(REACH_FORMS)('a doc\'s audience is judged by the books of its own package: another package\'s book reaches it by a %s', (form) => {
     it('a member outside the package\'s gate is refused the doc at both addresses, and the list leaves it out', async () => {
         const rest = setup({ books: [alphaGate, betaReaching(form, 'org')], docs: [ALPHA_GATED_DOC] });
-        for (const query of [{}, { package: ALPHA }]) {
+        for (const query of [{}, { package: ALPHA }] as Record<string, string>[]) {
             const res = await readGated(rest, query);
             expect(envelope(res)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
             expect(JSON.stringify(res.body ?? null)).not.toContain(GATED_BODY);
