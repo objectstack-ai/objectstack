@@ -15,6 +15,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The auth manager reaches `import('@objectstack/core/egress')`; pay that load at collection, not in a test's clock.
+import '@objectstack/core/egress';
 import type { SettingsManifest } from '@objectstack/spec/system';
 import { SettingsService, SettingsValidationError, builtinSettingsManifests } from '@objectstack/service-settings';
 import { AuthManager } from './auth-manager';

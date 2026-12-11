@@ -50,6 +50,8 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
+// The auth manager reaches `import('@objectstack/core/egress')`; pay that load at collection, not in a test's clock.
+import '@objectstack/core/egress';
 import { FIND_HOOK_RESULT_NOT_ARRAY_CODE, ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AuthManager } from './auth-manager.js';
