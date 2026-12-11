@@ -19,7 +19,9 @@
  *   hold refuses the save; no placeholder reference is ever written. The
  *   targets offered are the actions and flows of the package the editor is
  *   scoped to (`?package=`), the package a binding must name (A8), and, for
- *   a record in an app's `.custom` pair, the base app's as well (A9).
+ *   a record in an app's customization pair, those of every package the pair
+ *   customizes: the base app and its member packages (A9). The reach is the
+ *   binding gate's, asked of the same relation (`bindingReachOf`).
  * - `binding.input` maps each target input to exactly one of the three sources
  *   the schema accepts: a scalar constant, `{ param: NAME }` naming one of the
  *   record's own parameters, or `{ context: 'current_user' }`.
@@ -43,13 +45,14 @@ import {
   Button,
   Switch,
 } from '@object-ui/components';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, isCustomizationPackage, stripReadDecorations } from '@objectstack/spec/kernel';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { useMetadataLocale, t, tFormat } from './i18n.js';
 import type { SupportedLocale } from './i18n.js';
 import { isLoading, usePickerLoad, type LoadState } from './loadState.js';
 import { useMetadataClient } from './useMetadata.js';
 import type { MetadataClient } from '@object-ui/data-objectstack';
+import { fetchListedPackageManifests, type ListedPackageManifest } from '../studio-design/packages-io.js';
 import type { WidgetProps } from './widgets.js';
 
 /** The props the widget registry hands every widget; a type-only import, so no module cycle. */
@@ -119,8 +122,12 @@ export interface BindingTarget {
   label?: string;
   /** The target's declared input names, offered as `binding.input` keys. */
   inputs: string[];
-  /** Set when the target is the base app's, offered to a record in its `.custom` pair (A9). */
-  fromBase?: string;
+  /**
+   * The package that declares the target, set when it is not the record's own:
+   * the base app or one of its member packages, offered to a record in the
+   * app's customization pair (A9).
+   */
+  fromPackage?: string;
 }
 
 /** The key a target is selected by: the binding's identity, `type`, `objectName` and `name`. */
@@ -190,27 +197,89 @@ function editorPackageScope(): string | undefined {
 }
 
 /**
- * The base app of an app's `.custom` pair (ADR-0146 D3), whose actions and
- * flows a record held in the pair may also bind (ADR-0109 amendment A9). The
- * pair is named `<app id>.custom`; the binding door decides the relation
- * itself (`isPairOf`), so a name that only looks like a pair offers targets the
- * save or the door still refuses — never the reverse.
+ * The pair relation the reach asks, `isPairOf` of `@objectstack/metadata-core`:
+ * the function the tool-record door (`@objectstack/runtime`) and the publish
+ * rule (`validateAiToolRecords`, `@objectstack/lint`) call, so the picker and
+ * the gate cannot answer "is this package in reach" differently. ⛔ Never a
+ * second spelling of the relation here (a `.custom` suffix slice was one: it
+ * missed every member package of the base app, ADR-0146 D3 merge question 11).
  */
-export function pairBaseOf(packageId: string | undefined): string | undefined {
-  const suffix = '.custom';
-  return packageId && packageId.endsWith(suffix) && packageId.length > suffix.length
-    ? packageId.slice(0, -suffix.length)
-    : undefined;
+export type PairRelation = Pick<typeof import('@objectstack/metadata-core'), 'isPairOf'>;
+
+/**
+ * The manifest scopes of a platform package (G-g): the door's
+ * `READ_ONLY_PACKAGE_SCOPES` and the publish rule's `PLATFORM_PACKAGE_SCOPES`,
+ * the same two values `parsePackages` reads to hide a kernel package.
+ */
+const PLATFORM_PACKAGE_SCOPES: readonly string[] = ['system', 'cloud'];
+
+/**
+ * The packages whose actions and flows a tool record of `packageId` may bind,
+ * the record's own first: the reach the binding gate decides (ADR-0109
+ * amendment A9 and G-g), asked of the installed manifests `GET
+ * /api/v1/packages` lists (the registry the door reads).
+ *
+ * - A package the list cannot read, or a platform package (scope `system` /
+ *   `cloud`), reaches nothing: the door opens nothing of its records.
+ * - Any other package reaches itself.
+ * - A record in a customization pair also reaches every listed package the
+ *   pair customizes ({@link PairRelation}): for an app's pair, the app and its
+ *   member packages; for a member's legacy per-package pair, that member. The
+ *   base package comes first, then the rest by id. A platform package is never
+ *   one of them.
+ */
+export function bindingReachOf(
+  packageId: string,
+  listed: ReadonlyMap<string, Pick<ListedPackageManifest, 'manifest'>>,
+  relation: PairRelation,
+): string[] {
+  const installed = (id: string) => listed.get(id)?.manifest;
+  const platformOrUnknown = (id: string): boolean => {
+    const manifest = installed(id);
+    return manifest === undefined || (typeof manifest.scope === 'string' && PLATFORM_PACKAGE_SCOPES.includes(manifest.scope));
+  };
+  if (platformOrUnknown(packageId)) return [];
+  if (!isCustomizationPackage(packageId)) return [packageId];
+  const base = customizationBasePackageId(packageId);
+  const customized = [...listed.keys()]
+    .filter((id) => id !== packageId && !platformOrUnknown(id) && relation.isPairOf(packageId, id, installed))
+    .sort((a, b) => (a === base ? -1 : b === base ? 1 : a.localeCompare(b)));
+  return [packageId, ...customized];
 }
 
-async function loadBindingTargets(client: MetadataClient): Promise<{ actions: BindingTarget[]; flows: BindingTarget[] }> {
-  const packageId = editorPackageScope();
-  const base = pairBaseOf(packageId);
-  const scopes = [packageId ? { packageId } : {}, ...(base ? [{ packageId: base }] : [])];
+/** What {@link loadBindingTargets} reads besides the catalog; the defaults are the server's list and the gate's module. */
+export interface BindingReachDeps {
+  fetchManifests?: () => Promise<ReadonlyMap<string, Pick<ListedPackageManifest, 'manifest'>>>;
+  loadRelation?: () => Promise<PairRelation>;
+}
+
+/**
+ * The targets the picker offers. Scoped to a package (`?package=`), they are
+ * the actions and flows of every package in {@link bindingReachOf}; a package
+ * list that cannot be read fails the load, so the picker shows the failure
+ * instead of a reach it could not work out. With no package scope, every
+ * listed action and flow, as the catalog serves them.
+ *
+ * The relation's module is imported when a scoped picker loads, the way
+ * `objectPickerClosure` imports the linter.
+ */
+export async function loadBindingTargets(
+  client: Pick<MetadataClient, 'list'>,
+  packageId: string | undefined,
+  deps: BindingReachDeps = {},
+): Promise<{ actions: BindingTarget[]; flows: BindingTarget[] }> {
+  let holders: (string | undefined)[] = [undefined];
+  if (packageId) {
+    const fetchManifests = deps.fetchManifests ?? fetchListedPackageManifests;
+    const loadRelation = deps.loadRelation ?? (() => import('@objectstack/metadata-core'));
+    const [listed, relation] = await Promise.all([fetchManifests(), loadRelation()]);
+    holders = bindingReachOf(packageId, listed, relation);
+  }
   const lists = await Promise.all(
-    scopes.map(async (scope) => {
+    holders.map(async (holder) => {
+      const scope = holder ? { packageId: holder } : {};
       const [actions, flows] = await Promise.all([client.list('action', scope), client.list('flow', scope)]);
-      const from = scope.packageId === base ? { fromBase: base } : {};
+      const from = holder && holder !== packageId ? { fromPackage: holder } : {};
       return {
         actions: actionTargetsOf(actions ?? []).map((tg) => ({ ...tg, ...from })),
         flows: flowTargetsOf(flows ?? []).map((tg) => ({ ...tg, ...from })),
@@ -220,7 +289,7 @@ async function loadBindingTargets(client: MetadataClient): Promise<{ actions: Bi
   return { actions: mergeTargets(lists.map((l) => l.actions)), flows: mergeTargets(lists.map((l) => l.flows)) };
 }
 
-/** The targets of every scope, the first scope's entry winning a shared key (the pair's own over its base's). */
+/** The targets of every package, the first package's entry winning a shared key (the record's own over the base app's). */
 function mergeTargets(lists: BindingTarget[][]): BindingTarget[] {
   const byKey = new Map<string, BindingTarget>();
   for (const list of lists) for (const tg of list) if (!byKey.has(bindingTargetKey(tg))) byKey.set(bindingTargetKey(tg), tg);
@@ -248,7 +317,7 @@ export function ToolBindingWidget({ ariaLabelledBy, value, onChange, readOnly, f
   React.useLayoutEffect(() => {
     clientRef.current = client;
   }, [client]);
-  const load = React.useMemo(() => () => loadBindingTargets(clientRef.current), []);
+  const load = React.useMemo(() => () => loadBindingTargets(clientRef.current, editorPackageScope()), []);
   const state: LoadState<{ actions: BindingTarget[]; flows: BindingTarget[] }> = usePickerLoad(load);
   const catalog = state.status === 'loaded' ? state.data : NO_TARGETS;
   const targets = type === 'action' ? catalog.actions : catalog.flows;
@@ -263,11 +332,11 @@ export function ToolBindingWidget({ ariaLabelledBy, value, onChange, readOnly, f
   const declaredParams = declaredParameterNames(formData?.parameters);
   const input = isPlainObject(binding?.input) ? binding.input : {};
 
-  const targetLabel = (tg: Pick<BindingTarget, 'type' | 'objectName' | 'name' | 'label' | 'fromBase'>) => {
+  const targetLabel = (tg: Pick<BindingTarget, 'type' | 'objectName' | 'name' | 'label' | 'fromPackage'>) => {
     const id = tg.type === 'action' && tg.objectName ? `${tg.objectName}.${tg.name}` : tg.name;
     const scope = tg.type === 'action' && !tg.objectName ? ` ${t('engine.form.toolBinding.topLevel', locale)}` : '';
-    const base = tg.fromBase ? ` ${tFormat('engine.form.toolBinding.fromBase', locale, { pkg: tg.fromBase })}` : '';
-    return `${tg.label ? `${tg.label} (${id})` : id}${scope}${base}`;
+    const from = tg.fromPackage ? ` ${tFormat('engine.form.toolBinding.fromBase', locale, { pkg: tg.fromPackage })}` : '';
+    return `${tg.label ? `${tg.label} (${id})` : id}${scope}${from}`;
   };
 
   return (

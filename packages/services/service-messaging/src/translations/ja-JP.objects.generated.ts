@@ -357,6 +357,18 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "Label",
         help: "Diagnostic label / event type — surfaced on X-Objectstack-Event"
       },
+      event: {
+        label: "イベント",
+        help: "この配信を送ったレコード変更の種類。隣の「Label」列には、受信側システムが受け取るのと同じイベント名がそのまま表示されます。フローからの呼び出しでは空です。",
+        options: {
+          "data.record.created": "レコード作成",
+          "data.record.updated": "レコード更新",
+          "data.record.deleted": "レコード削除",
+          "data.record.restored": "レコード復元",
+          "data.records.updated": "レコード一括更新",
+          "data.records.deleted": "レコード一括削除"
+        }
+      },
       url: {
         label: "Target URL",
         help: "Snapshotted at enqueue so config edits do not rewrite live rows"

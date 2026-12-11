@@ -357,6 +357,18 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "標籤",
         help: "診斷標籤／事件類型——透過 X-Objectstack-Event 標頭公開"
       },
+      event: {
+        label: "事件",
+        help: "這次投遞由哪種記錄變更觸發。旁邊的「標籤」欄是接收系統看到的同一事件原值。流程發出的呼叫此處為空。",
+        options: {
+          "data.record.created": "記錄建立",
+          "data.record.updated": "記錄更新",
+          "data.record.deleted": "記錄刪除",
+          "data.record.restored": "記錄還原",
+          "data.records.updated": "批次更新記錄",
+          "data.records.deleted": "批次刪除記錄"
+        }
+      },
       url: {
         label: "目標 URL",
         help: "入佇列時建立快照，因此修改設定不會改寫現有列"
