@@ -60,9 +60,9 @@ import { toast } from '../../../ui/sonner';
 
 /** Three ordinary toolbar actions — enough to fill the desktop `maxVisible: 3`. */
 const FILLERS = [
-  { name: 'a1', label: 'a1', type: 'api', locations: ['list'] },
-  { name: 'a2', label: 'a2', type: 'api', locations: ['list'] },
-  { name: 'a3', label: 'a3', type: 'api', locations: ['list'] },
+  { name: 'a1', label: 'a1', type: 'api', locations: ['list'], confirmText: 'Proceed?' },
+  { name: 'a2', label: 'a2', type: 'api', locations: ['list'], confirmText: 'Proceed?' },
+  { name: 'a3', label: 'a3', type: 'api', locations: ['list'], confirmText: 'Proceed?' },
 ];
 
 /**
@@ -75,11 +75,18 @@ const CREATE = {
   label: 'Create Environment',
   type: 'api',
   locations: ['list'],
+  // An address opens a confirmation or a param dialog, never runs an action
+  // that asks nothing first (see `../auto-trigger`); the confirmation is
+  // answered yes below, so the run these pins count still happens.
+  confirmText: 'Create it?',
 };
 
 // See action-bodyExtra-forward.test.tsx for why this is not
 // `ReturnType<typeof vi.fn>` (objectui#4040).
 let api: Mock<(action: ActionDef, ctx: ActionContext) => Promise<ActionResult>>;
+
+/** Answers every confirmation yes, so a confirmed open runs. */
+const confirmYes = async () => true;
 
 beforeEach(() => {
   api = vi.fn(async () => ({ success: true }));
@@ -105,7 +112,7 @@ function Bar({ actions }: { actions: any[] }) {
 
 function renderBar(actions: any[]) {
   return render(
-    <ActionProvider handlers={{ api }}>
+    <ActionProvider handlers={{ api }} onConfirm={confirmYes}>
       <Bar actions={actions} />
     </ActionProvider>,
   );
@@ -151,7 +158,7 @@ describe('action:menu consumes autoTrigger for the actions it receives (#4162)',
     // produces (`EnvironmentListToolbar` re-`.map()`s its actions every render).
     for (let i = 0; i < 3; i++) {
       view.rerender(
-        <ActionProvider handlers={{ api }}>
+        <ActionProvider handlers={{ api }} onConfirm={confirmYes}>
           <Bar actions={[...FILLERS, { ...CREATE, autoTrigger: true }]} />
         </ActionProvider>,
       );
@@ -169,14 +176,14 @@ describe('action:menu consumes autoTrigger for the actions it receives (#4162)',
     expect(api).not.toHaveBeenCalled();
 
     view.rerender(
-      <ActionProvider handlers={{ api }}>
+      <ActionProvider handlers={{ api }} onConfirm={confirmYes}>
         <Bar actions={[...FILLERS, { ...CREATE, autoTrigger: true }]} />
       </ActionProvider>,
     );
     await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
 
     view.rerender(
-      <ActionProvider handlers={{ api }}>
+      <ActionProvider handlers={{ api }} onConfirm={confirmYes}>
         <Bar actions={[...FILLERS, { ...CREATE, autoTrigger: true }]} />
       </ActionProvider>,
     );
@@ -187,7 +194,7 @@ describe('action:menu consumes autoTrigger for the actions it receives (#4162)',
   it('an overflow action WITHOUT the flag is untouched — nothing runs on mount', async () => {
     // The refusal half. "The menu executes what it is given" would pass every
     // assertion above and fire this one.
-    renderBar([...FILLERS, CREATE, { name: 'a5', label: 'a5', type: 'api', locations: ['list'] }]);
+    renderBar([...FILLERS, CREATE, { name: 'a5', label: 'a5', type: 'api', locations: ['list'], confirmText: 'Proceed?' }]);
 
     await new Promise((r) => setTimeout(r, 0));
     expect(api).not.toHaveBeenCalled();
@@ -199,7 +206,7 @@ describe('action:menu consumes autoTrigger for the actions it receives (#4162)',
     // rendered by the menu, so before this fix an `autoTrigger` there could
     // never fire, whatever the viewport.
     render(
-      <ActionProvider handlers={{ api }}>
+      <ActionProvider handlers={{ api }} onConfirm={confirmYes}>
         {(() => {
           const C = ComponentRegistry.get('action:bar')!;
           return (
@@ -226,7 +233,7 @@ describe('action:menu consumes autoTrigger for the actions it receives (#4162)',
     renderBar([
       ...FILLERS,
       { ...CREATE, autoTrigger: true },
-      { name: 'sync_now', label: 'Sync now', type: 'api', locations: ['list'], autoTrigger: true },
+      { name: 'sync_now', label: 'Sync now', type: 'api', locations: ['list'], confirmText: 'Proceed?', autoTrigger: true },
     ]);
 
     await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
@@ -264,7 +271,7 @@ describe('what suppresses an auto-trigger, and what does not (#4162)', () => {
     // the overflow menu is not built either. Both halves in one bar so the
     // assertion cannot pass for only one of them.
     render(
-      <ActionProvider handlers={{ api }}>
+      <ActionProvider handlers={{ api }} onConfirm={confirmYes}>
         {(() => {
           const C = ComponentRegistry.get('action:bar')!;
           return (
@@ -291,7 +298,7 @@ describe('what suppresses an auto-trigger, and what does not (#4162)', () => {
 
   it('…and a hidden action:menu is the same container rule', async () => {
     render(
-      <ActionProvider handlers={{ api }}>
+      <ActionProvider handlers={{ api }} onConfirm={confirmYes}>
         {(() => {
           const C = ComponentRegistry.get('action:menu')!;
           return (
@@ -320,7 +327,7 @@ describe('what suppresses an auto-trigger, and what does not (#4162)', () => {
     const hidden = { ...CREATE, visible: NEVER, autoTrigger: true };
 
     const inline = render(
-      <ActionProvider handlers={{ api }}>
+      <ActionProvider handlers={{ api }} onConfirm={confirmYes}>
         <Bar actions={[hidden, ...FILLERS.slice(0, 2)]} />
       </ActionProvider>,
     );
@@ -338,7 +345,7 @@ describe('what suppresses an auto-trigger, and what does not (#4162)', () => {
       (action: ActionDef, ctx: ActionContext) => Promise<ActionResult>
     >(async () => ({ success: true }));
     render(
-      <ActionProvider handlers={{ api: overflowApi }}>
+      <ActionProvider handlers={{ api: overflowApi }} onConfirm={confirmYes}>
         <Bar actions={[...FILLERS, hidden]} />
       </ActionProvider>,
     );
@@ -360,7 +367,7 @@ describe('what suppresses an auto-trigger, and what does not (#4162)', () => {
     await waitFor(() => expect(notice).toHaveBeenCalledTimes(1));
     for (let i = 0; i < 3; i++) {
       view.rerender(
-        <ActionProvider handlers={{ api }}>
+        <ActionProvider handlers={{ api }} onConfirm={confirmYes}>
           <Bar actions={[hidden(), ...FILLERS.slice(0, 2)]} />
         </ActionProvider>,
       );
@@ -384,7 +391,7 @@ describe('what suppresses an auto-trigger, and what does not (#4162)', () => {
         async () => ({ success: true }),
       );
       const view = render(
-        <ActionProvider handlers={{ api: run }}>
+        <ActionProvider handlers={{ api: run }} onConfirm={confirmYes}>
           <Bar actions={layout({ ...CREATE, visible: NEVER, autoTrigger: true })} />
         </ActionProvider>,
       );
@@ -392,7 +399,7 @@ describe('what suppresses an auto-trigger, and what does not (#4162)', () => {
       expect(run).not.toHaveBeenCalled();
       for (let i = 0; i < 2; i++) {
         view.rerender(
-          <ActionProvider handlers={{ api: run }}>
+          <ActionProvider handlers={{ api: run }} onConfirm={confirmYes}>
             <Bar actions={layout({ ...CREATE, visible: ALWAYS, autoTrigger: true })} />
           </ActionProvider>,
         );

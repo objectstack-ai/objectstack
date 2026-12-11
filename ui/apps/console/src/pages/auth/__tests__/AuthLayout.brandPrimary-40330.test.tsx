@@ -7,6 +7,9 @@
  * renders in. Only the shell's subtree is re-coloured, in both themes; a
  * runtime that served no brand colour leaves the theme's own `--primary` alone.
  *
+ * The rule itself (foregrounds, dark lift, non-hex values) is pinned beside it in
+ * `@object-ui/app-shell` (`authBrandPrimary-40330.test.ts`, objectstack#40877).
+ *
  * jsdom computes no cascade, so these pins hold the custom properties and the
  * literal utilities that read them; the rendered pages, light and dark, with
  * and without a colour, are the PR's screenshots. Branding arrives through a
@@ -17,7 +20,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { initRuntimeConfig, getServedBrandColor } from '@object-ui/app-shell';
 import { resetRuntimeConfigForTesting } from '../../../../../../packages/app-shell/src/runtime-config';
-import { AuthLayout, authBrandPrimary } from '../AuthLayout';
+import { AuthLayout } from '../AuthLayout';
 
 afterEach(() => {
   cleanup();
@@ -57,11 +60,6 @@ describe('the auth shell takes the served brand colour as its primary (objectsta
     expect(root.className).toContain('dark:[--color-primary:hsl(var(--os-auth-primary-dark))]');
   });
 
-  it('a light brand colour gets the dark foreground, a dark one the white', () => {
-    expect(authBrandPrimary('#fde047')?.['--os-auth-primary-fg' as never]).toBe('222 47% 11%');
-    expect(authBrandPrimary('#1e3a8a')?.['--os-auth-primary-fg' as never]).toBe('0 0% 100%');
-  });
-
   it('CONTROL: no served colour leaves the theme primary alone', async () => {
     await bootWithBranding({ productName: 'Acme' });
     expect(getServedBrandColor()).toBeUndefined();
@@ -69,11 +67,5 @@ describe('the auth shell takes the served brand colour as its primary (objectsta
     expect(root).not.toHaveAttribute('data-brand-primary');
     expect(root.style.getPropertyValue('--os-auth-primary')).toBe('');
     expect(root.className).not.toContain('--primary:');
-  });
-
-  it('a value that is not a hex colour is ignored', () => {
-    expect(authBrandPrimary('rebeccapurple')).toBeUndefined();
-    expect(authBrandPrimary('#12')).toBeUndefined();
-    expect(authBrandPrimary(undefined)).toBeUndefined();
   });
 });

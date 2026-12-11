@@ -3466,6 +3466,7 @@ const zhHant = {
     },
     register: {
       title: '建立賬戶',
+      byInvitationTitle: '僅限受邀註冊',
       description: '建立賬號，開始搭建。',
       invitationTitle: '註冊賬號並加入',
       invitationDescription: '請使用收到邀請的郵箱註冊，邀請只能由該郵箱接受。',
@@ -3757,6 +3758,8 @@ const zhHant = {
       upload: '上傳',
       replace: '更換',
       remove: '移除',
+      updated: '頭像已更新。',
+      removed: '頭像已移除。',
     },
     info: {
       title: '個人資訊',
@@ -4962,6 +4965,8 @@ const zhHant = {
   },
   notifications: {
     regionLabel: '通知',
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: '關閉通知',
     empty: '暫無通知',
     emptyUnread: '已讀完所有通知',
     filterUnread: '未讀',
@@ -5566,8 +5571,8 @@ const zhHant = {
         details: '詳情',
     },
     uninstall: {
-        confirm: '從本執行環境解除安裝 {{manifestId}} v{{version}}？\n\n該應用將立即從執行中的核心中移除，其權限集及相應授權也一併移除，快取的清單也將被刪除。其物件中已儲存的記錄仍保留在資料庫中。',
-        confirmNotLoaded: '從本執行環境解除安裝 {{manifestId}} v{{version}}？\n\n磁碟上的清單快取將被移除。本執行環境並未載入該包，因此它沒有任何部分在執行。',
+        confirm: '從本執行環境解除安裝 {{name}} v{{version}}？\n\n該應用將立即從執行中的核心中移除，其權限集及相應授權也一併移除，快取的清單也將被刪除。其物件中已儲存的記錄仍保留在資料庫中。',
+        confirmNotLoaded: '從本執行環境解除安裝 {{name}} v{{version}}？\n\n磁碟上的清單快取將被移除。本執行環境並未載入該包，因此它沒有任何部分在執行。',
         successInList: '已移除 {{manifestId}}：該應用已從執行中的核心中移除，其權限集及相應授權也已一併移除。其物件中已儲存的記錄仍保留在資料庫中。',
         successNotLoaded: '已移除 {{manifestId}}。該包未被載入，無需重啟執行環境。',
     },
@@ -5583,8 +5588,8 @@ const zhHant = {
         },
         // objectstack#30326 — the install answer's data.protocolCheckSkipped: installed, the protocol range unchecked.
         protocolCheckSkipped: {
-          noRange: '{{packageId}} 未宣告它支援的平台協議版本，因此已在平台協議 {{protocolVersion}} 下安裝，未做相容性檢查，可能無法在當前平台版本上正常執行。聲明瞭所支援協議（engines.protocol）的軟體包版本會在安裝時接受檢查。',
-          unparsedRange: '{{packageId}} 宣告的平台協議為 {{requiredRange}}，本執行環境無法識別，因此已在平台協議 {{protocolVersion}} 下安裝，未做相容性檢查，可能無法在當前平台版本上正常執行。聲明瞭可識別協議範圍（engines.protocol）的軟體包版本會在安裝時接受檢查。',
+          noRange: '{{name}} 沒有說明它支援哪個平台版本，因此安裝時沒有檢查相容性，可能無法完全正常使用。如有功能無法使用，請向釋出方索取更新版本。',
+          unparsedRange: '{{name}} 說明的平台版本（{{requiredRange}}）本系統無法識別，因此安裝時沒有檢查相容性，可能無法完全正常使用。如有功能無法使用，請向釋出方索取更新版本。',
         },
     },
   },

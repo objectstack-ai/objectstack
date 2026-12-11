@@ -367,7 +367,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "승인 위임",
     pluralLabel: "승인 위임",
-    description: "누군가 자리를 비운 동안, 그 사람에게 직접 배정된 승인은 대리인에게 갑니다.",
+    description: "누군가 자리를 비운 동안, 그 사람에게 직접 배정된 승인은 대리인에게 갑니다. 각자 자신의 위임은 계정 → 받은편지함 → 부재 중 위임에서 설정합니다.",
     fields: {
       id: {
         label: "위임 ID"
@@ -410,6 +410,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       active: {
         label: "활성",
+        emptyState: {
+          title: "위임이 없습니다",
+          message: "부재 위임을 설정하면 자리를 비운 동안 승인이 대리인에게 갑니다."
+        }
+      },
+      mine: {
+        label: "내 위임",
         emptyState: {
           title: "위임이 없습니다",
           message: "부재 위임을 설정하면 자리를 비운 동안 승인이 대리인에게 갑니다."
