@@ -21,7 +21,11 @@
 // The registry keeps the row's bare-slot entry on uninstall on purpose (a
 // tenant's row is not the package's to take), but the entry was hydrated
 // wearing the app's envelope (`_packageId`, `_packageVersion`,
-// `_provenance: 'package'`), and the uninstall left that envelope on it.
+// `_provenance: 'package'`), and the uninstall left that envelope on it. The
+// fix hands the row back to the hydrator at the uninstall, so the entry is the
+// one a restart composes; a row bound to the app by its own `package_id`
+// column keeps that binding, as it does after a restart (contract review
+// 7632514040, M1).
 //
 // ## What this file pins
 //
@@ -36,6 +40,11 @@
 //      already).
 //   5. CONTROL: a reinstall makes the row the app's customization again, and
 //      an edit made while the app was gone is kept.
+//   6. A second dashboard of the app whose stored row is bound to the app by
+//      its `package_id` column answers in the same process what it answers
+//      after a restart, too.
+//   7. A reinstall in the same process answers, for both rows, what a restart
+//      with the app installed answers (contract review 7632514040, S1).
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -54,12 +63,13 @@ const APP = 'com.qa.orphan-overlay';
 const DASH = 'qaorphov_board';
 const AUTHORED = 'com.qa.orphan-authored';
 const AUTHORED_DASH = 'qaorphau_board';
+const BOUND = 'qaorphov_bound';
 
 const INSTALL_BODY = {
   manifest: {
     id: APP, namespace: 'qaorphov', name: 'QA orphan overlay', version: '1.0.0', type: 'app',
     engines: { protocol: `^${PROTOCOL_MAJOR}` },
-    dashboards: [{ name: DASH, label: 'Board (shipped)', widgets: [] }],
+    dashboards: [{ name: DASH, label: 'Board (shipped)', widgets: [] }, { name: BOUND, label: 'Bound (shipped)', widgets: [] }],
   },
 };
 
@@ -89,9 +99,9 @@ describe('dogfood: after a marketplace uninstall, an old package-less customizat
     token = await stack.signIn();
   };
 
-  const layRow = (name: string, label: string) =>
+  const layRow = (name: string, label: string, packageId: string | null = null) =>
     stack.kernel.getService<IDataEngine>('objectql').insert('sys_metadata', {
-      type: 'dashboard', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+      type: 'dashboard', name, namespace: 'default', package_id: packageId, scope: 'platform', strategy: 'merge',
       state: 'active', version: 1, metadata: JSON.stringify({ name, label, widgets: [] }),
     }, SYS);
 
@@ -135,6 +145,15 @@ describe('dogfood: after a marketplace uninstall, an old package-less customizat
   let authoredAfterRestart: Reading;
   let reinstall: Answer;
   let reinstalled: Reading;
+  let boundBefore: Reading;
+  let boundSameProcess: Reading;
+  let boundAfterRestart: Reading;
+  let reinstallSameProcess: Answer;
+  let reinstalledSameProcess: Reading;
+  let boundReinstalledSameProcess: Reading;
+  let uninstallAgain: Answer;
+  let installedAfterRestart: Reading;
+  let boundInstalledAfterRestart: Reading;
 
   beforeAll(async () => {
     storageDir = mkdtempSync(join(tmpdir(), 'dogfood-install-local-orphan-overlay-'));
@@ -145,6 +164,7 @@ describe('dogfood: after a marketplace uninstall, an old package-less customizat
     const install = await api('POST', ROUTE, INSTALL_BODY);
     expect(install.status, JSON.stringify(install.body)).toBe(200);
     await layRow(DASH, 'Board (ours, never moved)');
+    await layRow(BOUND, 'Bound (row bound to the app)', APP);
     const created = await api('POST', '/packages', { manifest: { id: AUTHORED, name: 'QA orphan authored', version: '0.1.0', type: 'app', namespace: 'qaorphau' } });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     expect((await api('PUT', `/meta/dashboard/${AUTHORED_DASH}?package=${AUTHORED}`, { name: AUTHORED_DASH, label: 'Authored (own)', widgets: [] })).status).toBe(200);
@@ -155,21 +175,35 @@ describe('dogfood: after a marketplace uninstall, an old package-less customizat
     // ── boot 2: the rows are hydrated at boot, as on a real deployment ──
     await boot();
     beforeUninstall = await read(DASH, APP);
+    boundBefore = await read(BOUND, APP);
     uninstall = await api('DELETE', `${ROUTE}/${APP}`);
     sameProcess = await read(DASH, APP);
+    boundSameProcess = await read(BOUND, APP);
     storedAfter = await storedRows(DASH);
     authoredDelete = await api('DELETE', `/packages/${AUTHORED}`);
     authoredSameProcess = await read(AUTHORED_DASH, AUTHORED);
     editAfterUninstall = await api('PUT', `/meta/dashboard/${DASH}`, { name: DASH, label: 'Board (edited while the app was gone)', widgets: [] });
+    // The reinstall in the same process, read against boot 4, then gone again for boot 3.
+    reinstallSameProcess = await api('POST', ROUTE, INSTALL_BODY);
+    reinstalledSameProcess = await read(DASH, APP);
+    boundReinstalledSameProcess = await read(BOUND, APP);
+    uninstallAgain = await api('DELETE', `${ROUTE}/${APP}`);
     await stack.stop?.();
 
     // ── boot 3: the restart, then the reinstall CONTROL ──
     await boot();
     afterRestart = await read(DASH, APP);
+    boundAfterRestart = await read(BOUND, APP);
     authoredAfterRestart = await read(AUTHORED_DASH, AUTHORED);
     reinstall = await api('POST', ROUTE, INSTALL_BODY);
     reinstalled = await read(DASH, APP);
-  }, 600_000);
+    await stack.stop?.();
+
+    // ── boot 4: a restart with the app installed ──
+    await boot();
+    installedAfterRestart = await read(DASH, APP);
+    boundInstalledAfterRestart = await read(BOUND, APP);
+  }, 900_000);
 
   afterAll(async () => {
     await stack?.stop?.();
@@ -214,5 +248,18 @@ describe('dogfood: after a marketplace uninstall, an old package-less customizat
     expect(reinstall.status, JSON.stringify(reinstall.body)).toBe(200);
     expect(reinstalled.byName).toBe(`200 pkg=${APP} prov=package label=Board (edited while the app was gone)`);
     expect(reinstalled.layers).toContain(`code=${APP}/Board (shipped)`);
+  });
+
+  it('a row bound to the app by its own column: the same process answers what a restart answers', () => {
+    expect(boundBefore.byName).toBe(`200 pkg=${APP} prov=package label=Bound (row bound to the app)`);
+    expect(boundSameProcess).toEqual(boundAfterRestart);
+  });
+
+  it('a reinstall in the same process answers what a restart with the app installed answers', () => {
+    expect(reinstallSameProcess.status, JSON.stringify(reinstallSameProcess.body)).toBe(200);
+    expect(uninstallAgain.status, JSON.stringify(uninstallAgain.body)).toBe(200);
+    expect(reinstalledSameProcess).toEqual(installedAfterRestart);
+    expect(boundReinstalledSameProcess).toEqual(boundInstalledAfterRestart);
+    expect(reinstalled).toEqual(installedAfterRestart);
   });
 });

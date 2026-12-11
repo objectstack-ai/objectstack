@@ -197,16 +197,6 @@ export class ItemsFacet {
         const label = `${type}/${bareSlot}`;
         if (collection.has(bareSlot) && !orphanedOverlays.includes(label)) {
           orphanedOverlays.push(label);
-          // [#37500] The kept entry was hydrated wearing the package's envelope
-          // (the artifact's `_packageId` / `_packageVersion` / `_provenance`,
-          // and its lock when that bound), so it went on naming a package that
-          // is gone: read as that package's item until a restart, which
-          // hydrates the same row as an item of no package. It leaves with the
-          // package here, so every reader answers now what it answers after the
-          // restart. The stored row is not touched.
-          const kept = collection.get(bareSlot);
-          const unstamped = withoutPackageEnvelope(kept, packageId);
-          if (unstamped !== kept) collection.set(bareSlot, unstamped);
         }
       }
     }
@@ -426,30 +416,4 @@ export class ItemsFacet {
     }
     return undefined;
   }
-}
-
-/** The envelope keys a package lends the body it is hydrated over, besides `_provenance` (ADR-0010 §3.3). */
-const PACKAGE_ENVELOPE_KEYS = ['_packageId', '_packageVersion'] as const;
-/** The lock family, lent with the envelope when the package's lock bound (`_lockSource: 'package'`). */
-const PACKAGE_LOCK_KEYS = ['_lock', '_lockReason', '_lockDocsUrl', '_lockSource'] as const;
-
-/**
- * [#37500] `entry` without the envelope `packageId` lent it: the body a
- * hydration over no package registers, the stored row's own body stated as
- * tenant-authored (`_provenance: 'org'`, the marker the hydrator writes before
- * it grafts an envelope, which the layered read takes for "no code layer").
- * `entry` itself when it wears no envelope of `packageId` (another package's,
- * or none), so the caller can tell nothing changed. The lock family goes only
- * when it is that package's (`_lockSource: 'package'`); a lock of the row's
- * own stays.
- */
-export function withoutPackageEnvelope(entry: unknown, packageId: string): unknown {
-  if (entry === null || typeof entry !== 'object') return entry;
-  const body = entry as Record<string, unknown>;
-  if (body._packageId !== packageId) return entry;
-  const out: Record<string, unknown> = { ...body };
-  for (const key of PACKAGE_ENVELOPE_KEYS) delete out[key];
-  out._provenance = 'org';
-  if (body._lockSource === 'package') for (const key of PACKAGE_LOCK_KEYS) delete out[key];
-  return out;
 }

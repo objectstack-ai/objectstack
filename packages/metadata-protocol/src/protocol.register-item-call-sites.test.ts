@@ -153,6 +153,15 @@ const SITES: ReadonlyArray<Site & {
             + 'slot no longer holds it; a doc is no view, and the entry binds to no package',
     },
     {
+        file: 'protocol-lent-envelope-heal.ts', member: 'healLentEnvelopes',
+        args: 'row.type, stateTenantAuthorship(withRowBinding(row.data, row.options.packageId)), \'name\'',
+        disposition: 'yes, view only: skips a name another package ships',
+        path: '[#37500] the registry\'s uninstall notice (onPackageUninstalled), for a bare-slot entry the hydrator built under the uninstalled package\'s envelope that the slot still holds, just before the row is handed back to hydrateOverlayIntoRegistry',
+        why: 'the same stored row the hydrator registered, stated with its own binding (withRowBinding) and no envelope: a view '
+            + 'row bound to a package is not registered where another package ships its name, as the hydrator skips it',
+        viewOnlyBy: 'const bound = row.type === \'view\' ? boundPackageOf(row.options.packageId) : undefined;',
+    },
+    {
         // [#23198] Moved from hydrateExpandedViewItems into the one reconcile, which that hydration calls.
         // [#30147] The reconcile's body moved to its facet module by the codemod's members pass; the disposition is unchanged.
         file: 'protocol-registry-hydration.ts', member: 'reconcileViewExpansions', args: 'type, item, \'name\' as any',

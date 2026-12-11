@@ -66,6 +66,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, recordPackagelessDocRow } from './protocol-leftover-doc-heal.js';
+import { LENT_ENVELOPE_TYPES, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
 
@@ -838,7 +839,7 @@ export class ProtocolRegistryHydrationFacet {
      * anything the static map does not carry, so a runtime kind the platform
      * has never heard of can never trip this gate.
      */
-    static async hydrateOverlayIntoRegistry(host: Pick<ProtocolHost, 'anotherPackageShips' | 'declinesStoredRow' | 'engine' | 'hydrateExpandedViewItems' | 'lookupArtifactItem' | 'packagedArtifactOwner' | 'registerStoredObjectExtension' | 'restoreArtifactRegistryView' | 'shippedArtifactsOf'>, type: string,
+    static async hydrateOverlayIntoRegistry(host: Pick<ProtocolHost, 'anotherPackageShips' | 'declinesStoredRow' | 'engine' | 'hydrateExpandedViewItems' | 'hydrateOverlayIntoRegistry' | 'lookupArtifactItem' | 'packagedArtifactOwner' | 'registerStoredObjectExtension' | 'restoreArtifactRegistryView' | 'shippedArtifactsOf'>, type: string,
             data: unknown,
             options: HydrationOptions,): Promise<boolean> {
         // [#9111] See the header: the mint door asserts, the caller folds.
@@ -1076,6 +1077,12 @@ export class ProtocolRegistryHydrationFacet {
                 && ((typeof envelopePackage === 'string' && envelope) || noHolderServed)
                 ? { host, type, canonicalType, name: rowName, member, data, holder: noHolderServed ? undefined : envelopePackage as string, registered }
                 : undefined);
+        // [#37500] …and any bare-slot row of the ruled overlay types wearing a
+        // package's envelope, so that package's uninstall hands it back here
+        // ({@link recordLentEnvelope}); any other registration forgets it.
+        const lender = envelope ? (envelope as { _packageId?: unknown })._packageId : undefined;
+        if (!overlaySlot) recordLentEnvelope(registry, type, rowName, member, LENT_ENVELOPE_TYPES.has(canonicalType) && typeof lender === 'string'
+            ? { host, type, name: rowName, member, data, options: { packageId: options.packageId, organizationId: options.organizationId }, lender, registered } : undefined);
         await host.hydrateExpandedViewItems(type, data, options);
         return true;
     }

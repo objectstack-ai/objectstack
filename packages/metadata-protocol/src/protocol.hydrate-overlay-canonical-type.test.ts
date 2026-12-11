@@ -356,12 +356,15 @@ describe('[#9111] the `hydrateOverlayIntoRegistry` caller set stays closed', () 
         .filter((file) => /^protocol-[a-z0-9-]+\.ts$/.test(file))
         .map((file) => readFileSync(fileURLToPath(new URL(`./${file}`, import.meta.url)), 'utf8'));
 
-    it('has exactly three call sites, all traced in this file’s header', () => {
+    // [#37500] The fourth: the uninstall heal (`protocol-lent-envelope-heal.ts`)
+    // hands back a row the hydrator itself registered, with the very type that
+    // hydration was handed, so the assert has already accepted it.
+    it('has exactly four call sites, all traced in this file’s header or above', () => {
         const callSites = [
             ...(source.match(/this\.hydrateOverlayIntoRegistry\(/g) ?? []),
             ...splitSources.flatMap((text) => text.match(/\bhost\.hydrateOverlayIntoRegistry\(/g) ?? []),
         ];
-        expect(callSites).toHaveLength(3);
+        expect(callSites).toHaveLength(4);
         // Non-vacuity: the list read's call is read where its body moved.
         expect(splitSources.some((text) => /\bhost\.hydrateOverlayIntoRegistry\(/.test(text))).toBe(true);
     });
