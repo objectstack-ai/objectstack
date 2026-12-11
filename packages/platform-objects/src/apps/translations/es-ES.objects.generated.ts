@@ -223,6 +223,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Conjunto de permisos",
             helpText: "Opcional. Concede este conjunto de permisos al nuevo usuario para que pueda abrir sus aplicaciones desde el primer inicio de sesión."
+          },
+          position: {
+            label: "Puesto",
+            helpText: "Opcional. El puesto que este usuario ocupa desde el principio. Los pasos de aprobación y las reglas de uso compartido que nombran un puesto solo llegan a quienes lo ocupan."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "Correo electrónico",
             "user.phoneNumber": "Número de teléfono",
             permissionSetLabel: "Conjunto de permisos",
+            positionLabel: "Puesto",
             temporaryPassword: "Contraseña temporal: cópiela ahora, se muestra una sola vez y no se almacena"
           }
         }
@@ -4640,9 +4645,6 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Calendarios laborales",
     description: "Calendarios laborales: el horario semanal, la zona horaria en la que se aplica y hasta cuándo están mantenidos los festivos. Las fechas de vencimiento contadas en tiempo laborable los leen.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Código",
         help: "Código de máquina con el que las fórmulas, las escalaciones de aprobación y los paquetes nombran este calendario, p. ej. cn_standard: letras minúsculas, dígitos y guiones bajos."
@@ -4693,6 +4695,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Domingo",
         help: "Franjas de trabajo de ese día en la zona horaria del calendario, HH:mm-HH:mm separadas por comas, p. ej. 09:00-12:00, 13:00-18:00. Una franja termina después de empezar, el mismo día; 24:00 es el final más tardío. Déjalo vacío para un día libre."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

@@ -9,7 +9,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -142,6 +142,17 @@ describe('PublicFormsSetupPage', () => {
     expect(fake.listed).toEqual(['form']);
     expect(screen.getByTestId('public-forms-no-switch')).toHaveTextContent('«publicFormsSetup.noSwitchPermission»');
     expect(screen.getByTestId('public-form-switch-web_to_lead')).toBeDisabled();
+  });
+
+  // objectstack#40303 — a form with no label or title is listed by its object's
+  // label, never by its first section's heading.
+  it('names a form with no label or title by its object, not its first section', async () => {
+    fake.items = [form(true, { label: undefined, title: undefined, sections: [{ name: 'about', label: 'About you', fields: [] }] })];
+    fake.packages.set('crm', { writable: true, manifest: { id: 'crm' } });
+    render(<PublicFormsSetupPage />, { wrapper: host(ADMIN) });
+    const row = await screen.findByTestId('public-form-row-web_to_lead');
+    expect(within(row).getAllByRole('cell')[0]).toHaveTextContent('Lead');
+    expect(row).not.toHaveTextContent('About you');
   });
 
   for (const [how, enabled] of [['enabled: false', false], ['no enabled', undefined]] as const) {

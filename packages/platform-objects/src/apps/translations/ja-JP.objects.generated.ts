@@ -223,6 +223,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "権限セット",
             helpText: "任意。この権限セットを新しいユーザーに付与し、初回サインインから自分のアプリを開けるようにします。"
+          },
+          position: {
+            label: "役職",
+            helpText: "任意。このユーザーが作成時から就く役職です。役職を指定した承認ステップや共有ルールは、その役職の担当者にしか届きません。"
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "メールアドレス",
             "user.phoneNumber": "電話番号",
             permissionSetLabel: "権限セット",
+            positionLabel: "役職",
             temporaryPassword: "一時パスワード：今すぐコピーしてください。表示は一度きりで、保存されません"
           }
         }
@@ -4640,9 +4645,6 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "稼働カレンダー",
     description: "稼働カレンダー：週ごとの稼働時間、その時間帯の基準となるタイムゾーン、祝日をどこまで登録済みか。稼働時間で数える期日はこれを参照します。",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "コード",
         help: "数式、承認エスカレーション、パッケージがこのカレンダーを指すときの機械コード（例: cn_standard）。英小文字、数字、アンダースコアのみ使用できます。"
@@ -4693,6 +4695,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "日曜日",
         help: "その日の稼働時間帯（カレンダーのタイムゾーン基準）。HH:mm-HH:mm 形式をカンマで区切ります。例: 09:00-12:00, 13:00-18:00。時間帯は同じ日の中で開始より後に終わる必要があり、最も遅い終了は 24:00 です。休みの日は空欄にします。"
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

@@ -223,6 +223,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "مجموعة الأذونات",
             helpText: "اختياري. يمنح المستخدم الجديد مجموعة الأذونات هذه، حتى يتمكن من فتح تطبيقاته عند أول تسجيل دخول."
+          },
+          position: {
+            label: "المنصب",
+            helpText: "اختياري. المنصب الذي يشغله هذا المستخدم منذ البداية. خطوات الموافقة وقواعد المشاركة التي تحدد منصبًا لا تصل إلا إلى شاغليه."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "البريد الإلكتروني",
             "user.phoneNumber": "رقم الهاتف",
             permissionSetLabel: "مجموعة الأذونات",
+            positionLabel: "المنصب",
             temporaryPassword: "كلمة المرور المؤقتة: انسخها الآن، فهي تُعرض مرة واحدة فقط ولا تُخزَّن أبدًا"
           }
         }
@@ -4640,9 +4645,6 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "تقويمات العمل",
     description: "تقويمات العمل: ساعات العمل الأسبوعية، والمنطقة الزمنية التي تُحسب بها، وإلى أي تاريخ أُدخلت العطلات. تقرؤها تواريخ الاستحقاق المحسوبة بوقت العمل.",
     fields: {
-      id: {
-        label: "المعرّف"
-      },
       code: {
         label: "الرمز",
         help: "الرمز الآلي الذي تُسمّي به الصيغ وتصعيدات الموافقة والحزم هذا التقويم، مثل cn_standard: أحرف صغيرة وأرقام وشرطات سفلية."
@@ -4693,6 +4695,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "الأحد",
         help: "فترات العمل في ذلك اليوم بالمنطقة الزمنية للتقويم، بصيغة HH:mm-HH:mm مفصولة بفواصل، مثل 09:00-12:00, 13:00-18:00. تنتهي الفترة بعد بدايتها في اليوم نفسه؛ وآخر نهاية ممكنة هي 24:00. اتركها فارغة ليوم الإجازة."
+      },
+      id: {
+        label: "المعرّف"
       }
     },
     _views: {

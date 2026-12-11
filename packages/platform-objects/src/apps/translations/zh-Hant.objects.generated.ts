@@ -223,6 +223,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "權限集",
             helpText: "可選。將該權限集授予新使用者，使其首次登入即可開啟自己的應用程式。"
+          },
+          position: {
+            label: "職位",
+            helpText: "可選。該使用者從建立起就擔任的職位。指定職位的審核步驟和共用規則只會找到該職位的任職者。"
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "電子郵件",
             "user.phoneNumber": "手機號",
             permissionSetLabel: "權限集",
+            positionLabel: "職位",
             temporaryPassword: "臨時密碼：請立即複製，它只顯示一次，不會被儲存"
           }
         }
@@ -4640,9 +4645,6 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "工作日曆",
     description: "工作日曆：每週的工作時段、時段所在的時區，以及假日維護到哪一天。依工作時間計算的到期日會讀取它們。",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "代碼",
         help: "公式、審批升級與套件用來指稱此日曆的機器代碼，如 cn_standard：僅限小寫字母、數字和底線。"
@@ -4693,6 +4695,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "星期日",
         help: "當天的工作時段，依日曆的時區計，格式為 HH:mm-HH:mm，多個時段以逗號分隔，如 09:00-12:00, 13:00-18:00。時段須在同一天內且結束晚於開始；最晚結束為 24:00。留空表示當天休息。"
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

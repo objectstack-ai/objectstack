@@ -153,6 +153,12 @@ export class ScopedContextFacet {
   static async seedUserGrants(this: Pick<ScopedContextHost, 'derive' | 'engine' | 'executionContext' | 'facade'>, opts?: { membershipUnread?: true }): Promise<ScopedContext> {
     const ctx = this.executionContext;
     if (!ctx.userId) return this.facade;
+    // [ruling 6271152775] Carried grants are kept verbatim, even empty ones
+    // (the member baseline): a carried set may be a ceiling (an OAuth-delegated
+    // agent's scope, ADR-0090 D10) that resolving would re-broaden. A producer
+    // that names a person for attribution carries no arrays, and only then are
+    // the person's own grants resolved. The rule-message reader
+    // (`engine-rule-message-rendering.ts`, `readerContext`) reads the same way.
     const needsGrants = !Array.isArray(ctx.permissions);
     const needsPeers = !Array.isArray(ctx.org_user_ids);
     // [ADR-0093 D8.1, as amended] The membership set the organization wall

@@ -154,6 +154,14 @@ const reasonOf = (error: unknown): string => (error instanceof Error ? error.mes
  * The context both projections are asked under (see the module header, "Whose
  * read"): the write's own, or — on an elevated write that names a person —
  * that person's, or why it cannot be had.
+ *
+ * [ruling 6271152775] Carried grants are kept verbatim, even empty ones, which
+ * read as the member baseline; the person's own grants are resolved only when
+ * the context carries no `permissions` at all. The `runAs:'user'` hook seed
+ * (`engine-scoped-context.ts`, `seedUserGrants`) reads the same way, so the two
+ * readers agree. A carried set may be a ceiling (an OAuth-delegated agent's
+ * scope, ADR-0090 D10) that resolving would re-broaden, so a producer that
+ * names a person for attribution carries no arrays instead.
  */
 async function readerContext(
   facade: unknown,

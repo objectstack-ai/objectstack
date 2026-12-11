@@ -223,6 +223,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "권한 세트",
             helpText: "선택 사항입니다. 새 사용자에게 이 권한 세트를 부여해 첫 로그인 때 앱을 열 수 있게 합니다."
+          },
+          position: {
+            label: "직위",
+            helpText: "선택 사항. 이 사용자가 생성 시점부터 맡는 직위입니다. 직위를 지정한 승인 단계와 공유 규칙은 해당 직위 보유자에게만 적용됩니다."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "이메일",
             "user.phoneNumber": "전화번호",
             permissionSetLabel: "권한 세트",
+            positionLabel: "직위",
             temporaryPassword: "임시 비밀번호: 지금 복사하세요. 한 번만 표시되며 저장되지 않습니다"
           }
         }
@@ -4640,9 +4645,6 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "근무 캘린더",
     description: "근무 캘린더: 주간 근무 시간, 그 시간의 기준 시간대, 공휴일이 어디까지 관리되었는지를 담습니다. 근무 시간으로 계산하는 기한이 이를 참조합니다.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "코드",
         help: "수식, 승인 에스컬레이션, 패키지가 이 캘린더를 가리킬 때 쓰는 기계 코드(예: cn_standard)로, 영문 소문자, 숫자, 밑줄만 사용합니다."
@@ -4693,6 +4695,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "일요일",
         help: "캘린더 시간대 기준 그날의 근무 시간대로, HH:mm-HH:mm 형식을 쉼표로 구분합니다(예: 09:00-12:00, 13:00-18:00). 시간대는 같은 날 안에서 시작보다 늦게 끝나야 하며, 가장 늦은 종료는 24:00입니다. 쉬는 날은 비워 두세요."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

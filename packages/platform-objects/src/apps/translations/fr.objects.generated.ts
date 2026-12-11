@@ -223,6 +223,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Ensemble d’autorisations",
             helpText: "Facultatif. Accorde cet ensemble d’autorisations au nouvel utilisateur, afin qu’il puisse ouvrir ses applications dès sa première connexion."
+          },
+          position: {
+            label: "Poste",
+            helpText: "Facultatif. Le poste que cet utilisateur occupe dès le départ. Les étapes d’approbation et les règles de partage qui nomment un poste n’atteignent que ses titulaires."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "E-mail",
             "user.phoneNumber": "Numéro de téléphone",
             permissionSetLabel: "Ensemble d’autorisations",
+            positionLabel: "Poste",
             temporaryPassword: "Mot de passe temporaire : copiez-le maintenant, il n’est affiché qu’une seule fois et n’est jamais stocké"
           }
         }
@@ -4640,9 +4645,6 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Calendriers de travail",
     description: "Calendriers de travail : les horaires hebdomadaires, le fuseau horaire dans lequel ils s’appliquent et jusqu’à quand les jours fériés sont tenus à jour. Les échéances comptées en temps ouvré les lisent.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Code",
         help: "Code machine par lequel les formules, les escalades d’approbation et les packages désignent ce calendrier, par ex. cn_standard : lettres minuscules, chiffres et traits de soulignement."
@@ -4693,6 +4695,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Dimanche",
         help: "Plages de travail ce jour-là dans le fuseau horaire du calendrier, au format HH:mm-HH:mm séparées par des virgules, par ex. 09:00-12:00, 13:00-18:00. Une plage se termine après son début, le même jour ; 24:00 est la fin la plus tardive. Laissez vide pour un jour non travaillé."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {
