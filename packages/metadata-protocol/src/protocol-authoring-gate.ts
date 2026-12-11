@@ -68,6 +68,7 @@ import { isMissingTableError } from '@objectstack/metadata/errors';
 import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
+import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -727,6 +728,13 @@ export async function judgeRuntimeAuthoringRules(
         ? otherPackagesExtensionsOf(this.engine.registry, extensionWrite.target, extensionWrite.options.withoutExtensionsOf)
         : undefined;
 
+    // [#33378] On an `object` write, the fields the written package's own
+    // published extension of that object adds: the gate judges the body with
+    // them folded on, as the build does (see {@link ownPackageExtensionFieldsOf}).
+    const ownObjectExtensionFields = singular === 'object'
+        ? ownPackageExtensionFieldsOf(this.engine?.registry, evt.name, evt.packageId)
+        : undefined;
+
     // [ADR-0109 M2 publish half] The packages' targets a tool write is judged
     // against, read once and handed to both the shared rule and G-f below.
     // `undefined` for a write bound to no package, or a host that cannot list.
@@ -792,6 +800,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(packagedRuleCopyRefusal !== undefined ? { packagedRuleCopyRefusal } : {}),
         // [#33494] With them the extension walk folds the written entry by priority.
         ...(storedObjectExtensions !== undefined ? { storedObjectExtensions } : {}),
+        // [#33378] With them an object's own formula reads its package's extension fields.
+        ...(ownObjectExtensionFields !== undefined ? { ownObjectExtensionFields } : {}),
         // [ADR-0109 M2 publish half] With it the gate judges a tool record's binding against its target.
         ...(toolRecordReach !== undefined ? { toolRecordReach } : {}),
     });
