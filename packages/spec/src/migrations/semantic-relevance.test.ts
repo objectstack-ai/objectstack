@@ -86,7 +86,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:compose-stacks-job-name-across-packages-refused': ['jobs'],
   '19:dashboard-compare-date-key-undeclared-refused': ['dashboards'],
   '19:dashboard-global-filter-default-placeholder-refused': ['dashboards'],
-  '19:day-offset-number-field-refused':
+  '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],

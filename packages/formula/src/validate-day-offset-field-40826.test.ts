@@ -5,7 +5,8 @@
  * calendar-day function declared `(int)` handed a number-valued field — is
  * refused at build under `day-offset-number-field`, with both spellings the
  * run answers: `daysFromNow(int(record.amount))` and
- * `addDays(today(), record.amount)`.
+ * `addDays(today(), record.amount)`. Any other declared field (text, date)
+ * faults too and is refused under `day-offset-field-not-number`.
  *
  * The type check leaves a number field `dyn`, so the call validated clean at
  * every site, while the run hands the field over as a double (a whole value
@@ -105,9 +106,27 @@ describe('what the read is not proven to be the number field stays unjudged (#40
     expect(codesOf(source, JUDGED[0][1], 'predicate').errors).not.toContain('day-offset-number-field');
   });
 
-  it('a field of no number type is not this code\'s (text, date)', () => {
-    for (const source of ['daysFromNow(record.title)', 'daysFromNow(record.due_date)']) {
-      expect(codesOf(source, JUDGED[0][1]).errors, source).not.toContain('day-offset-number-field');
+  it('an undeclared name is not judged (no field type says what it holds)', () => {
+    expect(codesOf('daysFromNow(record.unknown_thing)', JUDGED[0][1]).errors)
+      .not.toEqual(expect.arrayContaining([expect.stringMatching(/^day-offset-/)]));
+  });
+});
+
+describe('a day-offset function handed a field that is not number-valued is refused too (#40826)', () => {
+  const REFUSED = [
+    ['daysFromNow(record.title)', 'daysFromNow', 'record.title', 'text'],
+    ['record.due_date > daysAgo(record.due_date)', 'daysAgo', 'record.due_date', 'date'],
+  ] as const;
+
+  it.each(JUDGED)('at %s, with no rewrite in the params, since none reads the field as days', (_site, hint) => {
+    for (const [source, fn, reference, fieldType] of REFUSED) {
+      expect(evaluated(source).ok, source).toBe(false);
+      const r = validateExpression('value', source, hint);
+      expect(r.warnings, source).toEqual([]);
+      expect(r.errors.map((e) => ({ code: e.code, params: e.params })), source).toEqual([
+        { code: 'day-offset-field-not-number', params: { call: `${fn}(${reference})`, function: fn, reference, fieldType } },
+      ]);
+      expect(r.errors[0].message, source).toContain(`an int literal (\`${fn}(30)\`)`);
     }
   });
 });

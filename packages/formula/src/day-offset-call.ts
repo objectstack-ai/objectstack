@@ -2,7 +2,7 @@
 
 /**
  * [#40826] `daysFromNow(record.amount)` / `daysAgo(record.amount)` — a
- * calendar-day function handed a number-valued field — refused at build.
+ * calendar-day function handed a field — refused at build.
  *
  * `daysFromNow` and `daysAgo` are declared `(int)` (`stdlib.ts`), and the
  * published contract says they take a whole number, so a fraction is refused
@@ -16,11 +16,18 @@
  * every row it is evaluated for. There is no integer field type
  * (`FieldType`), so every number-valued field (`NUMERIC_VALUE_TYPES`) meets it.
  *
- * Refused, by the maintainer's ruling on the card (recorded 2026-12-11), with
- * both spellings that work: `daysFromNow(int(record.amount))`, and
- * `addDays(today(), record.amount)` (`addDays` takes `dyn` and truncates, as
- * `int()` does). One code at every site, and its sentence says what is true at
- * every one of them: the call faults wherever it is evaluated.
+ * Refused, by the maintainer's ruling on the card (recorded 2026-12-11: refuse
+ * when the argument is a field the run cannot hand an int), under one code
+ * per sentence, each the same at every site, since each says only what is
+ * true at every one of them: the call faults wherever it is evaluated.
+ *  - `day-offset-number-field`: a number-valued field, with both spellings
+ *    that read it as it is: `daysFromNow(int(record.amount))`, and
+ *    `addDays(today(), record.amount)` (`addDays` takes `dyn` and truncates,
+ *    as `int()` does).
+ *  - `day-offset-field-not-number`: any other declared field (text, date,
+ *    boolean, a lookup's id …). The run hands no field over as an int, so it
+ *    faults as well; no rewrite reads such a field as a count of days, so the
+ *    sentence says what the call takes instead.
  *
  * Judged only where the read is proven to be the typed object's field — the
  * same reach `checkListEquality` (`validate.ts`) takes:
@@ -47,47 +54,51 @@ const DAY_OFFSET_FUNCTIONS: ReadonlyMap<string, '' | '-'> = new Map([['daysFromN
 /** The roots whose single-segment member read is the typed object's field. */
 const FIELD_ROOTS = ['record', 'previous'] as const;
 
-/** What {@link dayOffsetNumberFieldIssue} reports: the refusal's params. */
-export interface DayOffsetNumberFieldCall {
-  /** The call as written (printed from the AST). */
+/**
+ * What {@link dayOffsetFieldIssue} finds. `rewrite` and `alternative` are
+ * present exactly for a number-valued field, the one kind the two rewrites
+ * read as it is.
+ */
+interface DayOffsetFieldCall {
+  /** The call as written: `daysFromNow(record.amount)`. */
   readonly call: string;
   /** `daysFromNow` or `daysAgo`. */
   readonly function: string;
   /** The field read as written: `record.amount`, or a bare `amount` at a flow site. */
   readonly reference: string;
-  /** The field's declared type (`number`, `currency`, `percent`, …). */
+  /** The field's declared type (`number`, `currency`, `text`, `date`, …). */
   readonly fieldType: string;
   /** The call with the read wrapped in `int(…)`. */
-  readonly rewrite: string;
+  readonly rewrite?: string;
   /** The same date through `addDays`: `addDays(today(), REF)`, `-REF` for `daysAgo`. */
-  readonly alternative: string;
+  readonly alternative?: string;
 }
 
 /**
  * The first `daysFromNow` / `daysAgo` call in `tree` whose one argument is a
- * read of a number-valued field, or `undefined`. `bareFields`: the bare names
- * that are proven to read the field (a flattened site's), absent at a `record`
+ * read of a declared field, or `undefined`. `bareFields`: the bare names that
+ * are proven to read the field (a flattened site's), absent at a `record`
  * site.
  */
-function firstDayOffsetNumberFieldCall(
+function firstDayOffsetFieldCall(
   tree: CelAstNode,
   fieldTypes: Readonly<Record<string, string>>,
   bareFields: ReadonlySet<string> | undefined,
-): DayOffsetNumberFieldCall | undefined {
-  const numberField = (node: unknown, bound: ReadonlySet<string>): { reference: string; fieldType: string } | undefined => {
+): DayOffsetFieldCall | undefined {
+  const fieldRead = (node: unknown, bound: ReadonlySet<string>): { reference: string; fieldType: string } | undefined => {
     const read = rootMemberOf(node, FIELD_ROOTS);
     if (read) {
       const fieldType = fieldTypes[read.field];
-      return !bound.has(read.root) && fieldType !== undefined && NUMERIC_VALUE_TYPES.has(fieldType)
+      return !bound.has(read.root) && fieldType !== undefined
         ? { reference: `${read.root}.${read.field}`, fieldType }
         : undefined;
     }
     const { op, args } = (node ?? {}) as { op?: unknown; args?: unknown };
     if (op !== 'id' || typeof args !== 'string' || !bareFields?.has(args) || bound.has(args)) return undefined;
     const fieldType = fieldTypes[args];
-    return fieldType !== undefined && NUMERIC_VALUE_TYPES.has(fieldType) ? { reference: args, fieldType } : undefined;
+    return fieldType !== undefined ? { reference: args, fieldType } : undefined;
   };
-  let found: DayOffsetNumberFieldCall | undefined;
+  let found: DayOffsetFieldCall | undefined;
   const walk = (node: unknown, bound: ReadonlySet<string>): void => {
     if (found || !node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
@@ -113,15 +124,19 @@ function firstDayOffsetNumberFieldCall(
       && DAY_OFFSET_FUNCTIONS.has(args[0]) && Array.isArray(args[1]) && args[1].length === 1
     ) {
       const fn = args[0];
-      const read = numberField(args[1][0], bound);
+      const read = fieldRead(args[1][0], bound);
       if (read) {
         found = {
           call: `${fn}(${read.reference})`,
           function: fn,
           reference: read.reference,
           fieldType: read.fieldType,
-          rewrite: `${fn}(int(${read.reference}))`,
-          alternative: `addDays(today(), ${DAY_OFFSET_FUNCTIONS.get(fn)}${read.reference})`,
+          ...(NUMERIC_VALUE_TYPES.has(read.fieldType)
+            ? {
+              rewrite: `${fn}(int(${read.reference}))`,
+              alternative: `addDays(today(), ${DAY_OFFSET_FUNCTIONS.get(fn)}${read.reference})`,
+            }
+            : {}),
         };
         return;
       }
@@ -133,11 +148,12 @@ function firstDayOffsetNumberFieldCall(
 }
 
 /**
- * The `day-offset-number-field` refusal for `source`, or `null`. `ast` is the
- * caller's shared parse (`validateExpression`'s), taken only when the source
- * names one of the two functions.
+ * The `day-offset-number-field` / `day-offset-field-not-number` refusal for
+ * `source`, or `null`. `ast` is the caller's shared parse
+ * (`validateExpression`'s), taken only when the source names one of the two
+ * functions.
  */
-export function dayOffsetNumberFieldIssue(
+export function dayOffsetFieldIssue(
   ast: () => CelAstNode | null,
   source: string,
   schema: ExprSchemaHint | undefined,
@@ -155,13 +171,30 @@ export function dayOffsetNumberFieldIssue(
     : undefined;
   const tree = ast();
   if (tree == null) return null;
-  const found = firstDayOffsetNumberFieldCall(tree, fieldTypes, bareFields);
+  const found = firstDayOffsetFieldCall(tree, fieldTypes, bareFields);
   if (!found) return null;
-  const message =
-    `\`${found.call}\` — \`${found.function}\` takes a whole number of days (an int), and ` +
-    `\`${found.reference}\` is a \`${found.fieldType}\` field: the run hands a number-valued field over as a ` +
-    `double, a whole value included, and no overload of \`${found.function}\` takes a double, so the call faults ` +
-    `on every row it is evaluated for. Write \`${found.rewrite}\`, or \`${found.alternative}\`; both drop any ` +
-    'fraction of a day.';
-  return { source, message, code: 'day-offset-number-field', params: found } as ExprValidationError;
+  const { call, function: fn, reference, fieldType, rewrite, alternative } = found;
+  const head =
+    `\`${call}\` — \`${fn}\` takes a whole number of days (an int), and \`${reference}\` is a ` +
+    `\`${fieldType}\` field: `;
+  if (rewrite !== undefined && alternative !== undefined) {
+    return {
+      source,
+      code: 'day-offset-number-field',
+      params: { call, function: fn, reference, fieldType, rewrite, alternative },
+      message:
+        `${head}the run hands a number-valued field over as a double, a whole value included, and no overload ` +
+        `of \`${fn}\` takes a double, so the call faults on every row it is evaluated for. Write ` +
+        `\`${rewrite}\`, or \`${alternative}\`; both drop any fraction of a day.`,
+    } as ExprValidationError;
+  }
+  return {
+    source,
+    code: 'day-offset-field-not-number',
+    params: { call, function: fn, reference, fieldType },
+    message:
+      `${head}the run never hands a field over as an int, so no overload of \`${fn}\` takes it and the call ` +
+      `faults on every row it is evaluated for. Hand it a whole number of days: an int literal (\`${fn}(30)\`), ` +
+      'or a number read through `int(…)`.',
+  } as ExprValidationError;
 }

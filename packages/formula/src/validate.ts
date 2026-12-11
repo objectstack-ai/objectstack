@@ -50,7 +50,7 @@ import {
 } from './unknown-function';
 import { DEFAULT_TRAVERSAL_ROOT, type TraversalConflictKind } from './relationship-traversal';
 import { optionLabelFieldOf, optionlessLabelSentence } from './stdlib';
-import { dayOffsetNumberFieldIssue } from './day-offset-call';
+import { dayOffsetFieldIssue } from './day-offset-call';
 import type {
   CelFieldRole,
   ExprValidationCode,
@@ -2408,8 +2408,8 @@ export function validateExpression(
     checkListEquality(ast, source, schema, errors);
     checkOptionLabelTargets(ast, source, schema, errors);
     checkRoleCatalog(source, schema, errors);
-    // [#40826] `daysFromNow(record.amount)`: an `(int)` day offset handed a number field.
-    const dayOffset = dayOffsetNumberFieldIssue(ast, source, schema);
+    // [#40826] `daysFromNow(record.amount)`: an `(int)` day offset handed a field.
+    const dayOffset = dayOffsetFieldIssue(ast, source, schema);
     if (dayOffset) errors.push(dayOffset);
     if (schema?.scope === 'record') {
       // In a `record`-scoped site a bare top-level identifier is a silent bug —

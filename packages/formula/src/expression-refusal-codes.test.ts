@@ -984,6 +984,21 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         '`daysFromNow(int(record.amount))`, or `addDays(today(), record.amount)`; both drop any fraction of a day.',
     },
   ],
+  'day-offset-field-not-number': [
+    {
+      // [#40826] The same call handed a field that is not number-valued: no rewrite reads it as days.
+      produce: () =>
+        onlyError('value', 'daysAgo(record.title)', {
+          scope: 'record', fields: ['title'], fieldTypes: { title: 'text' },
+        }),
+      params: { call: 'daysAgo(record.title)', function: 'daysAgo', reference: 'record.title', fieldType: 'text' },
+      message:
+        '`daysAgo(record.title)` — `daysAgo` takes a whole number of days (an int), and `record.title` is a `text` ' +
+        'field: the run never hands a field over as an int, so no overload of `daysAgo` takes it and the call faults ' +
+        'on every row it is evaluated for. Hand it a whole number of days: an int literal (`daysAgo(30)`), or a ' +
+        'number read through `int(…)`.',
+    },
+  ],
   'date-number-ordering-fail-closed': [
     {
       produce: () =>
@@ -1268,6 +1283,7 @@ const SWEEP_SOURCES: readonly string[] = [
   "record.tags == 'frontend'",
   // [#40826] An `(int)` day offset handed a number field.
   'daysFromNow(record.amount)',
+  'daysAgo(record.close_date)',
 ];
 
 const SWEEP_INPUTS: readonly ExprInput[] = [
