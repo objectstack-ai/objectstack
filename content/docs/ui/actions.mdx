@@ -475,6 +475,9 @@ defineView({
 { type: 'object', objectName: 'sys_environment', runAction: 'create_environment' }
 ```
 
+A page's own `element:button` can be opened from its page address with `?runAction=NAME`; see
+[Opening a page button from the address](/docs/ui/pages#page-action-address).
+
 <Callout type="info">
 Naming an action in a **widget** does not bypass location filtering — the
 engine still requires the action to declare the matching location (that's why
