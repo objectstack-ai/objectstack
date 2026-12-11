@@ -42,6 +42,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/cloud-connection/src/marketplace-install-local-config-app-refusal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/cloud-connection/src/marketplace-install-local-config-app-refusal.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/cloud-connection/src/marketplace-install-local-install-modes.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3897,6 +3907,26 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-approvals/src/approval-recall-notifies-approvers-40763.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-recall-notifies-approvers-40763.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-returned-ended-run-40803.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-returned-ended-run-40803.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-approvals/src/approval-tenant-positions-name-authority.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -6459,6 +6489,11 @@
     {
       "file": "packages/services/service-job/src/shutdown-drain-34046.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-knowledge/src/__tests__/boot-window-38479.test.ts",
+      "verb": "delete",
       "pinned": 1
     },
     {

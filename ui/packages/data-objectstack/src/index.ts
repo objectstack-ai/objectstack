@@ -3229,7 +3229,7 @@ export function viewItemObjectName(item: any): string | undefined {
  *
  * That write was this adapter's `updateViewConfig`, whose one production
  * caller was `ObjectView`'s `persistViewPatch`, for the toolbar-driven density
- * / sort / hiddenFields / columnState toggles; it withheld the marker when the
+ * / sort / hiddenFields / column toggles; it withheld the marker when the
  * toggle targeted a genuinely saved view's own row (`opts.isSavedView`,
  * objectui#4227 follow-up, PM review on PR #4713), so a saved view was never
  * flagged. Both are retired (objectui#12504): those toggles are the user's own
@@ -3302,8 +3302,10 @@ function isPersonalizationOverlayRow(item: any, spec: any): boolean {
  *
  * One per `persistViewPatch` call site in app-shell's `ObjectView` — the ONLY
  * production writer of these rows, read off the tree when it was written:
- * `rowHeight` (the density toggle, spec-canonical since #2890), `sort`,
- * `hiddenFields` and `columnState`. Plus `inlineEdit`, which no console call
+ * `rowHeight` (the density toggle, spec-canonical since #2890), `sort` and
+ * `hiddenFields` (the fourth, the column layout key, left the stored view row with
+ * objectstack#36403: a row at rest is served without it, so an entry for it
+ * would narrow nothing). Plus `inlineEdit`, which no console call
  * site wrote after objectui#5144 (triage's ruling E: the inline-edit toggle
  * is session-only). That writer is retired (objectui#12504): no toolbar
  * control writes an overlay, and every key here is kept so an overlay an
@@ -3330,9 +3332,7 @@ function isPersonalizationOverlayRow(item: any, spec: any): boolean {
  *   every already-stored fat row that carries the marker stops shadowing its
  *   source. A fat row written before the marker is no longer narrowed
  *   (objectui#10210, ruling B — see {@link isPersonalizationOverlayRow}).
- * - **write** (objectui#5233, unblocked by `columnState`'s admission to the
- *   view-metadata surface as a runtime-only overlay key — objectstack
- *   `d5552ca13`, released in `@objectstack/spec` 17.1.0): a *system view's*
+ * - **write** (objectui#5233): a *system view's*
  *   overlay was written as the patch alone from then on, and the whole write
  *   is retired since objectui#12504.
  *
@@ -3344,14 +3344,13 @@ function isPersonalizationOverlayRow(item: any, spec: any): boolean {
  * and a patch that carries the whole document is what this list exists to
  * stop. No writer of these rows is left (objectui#12504), so there is no new
  * key for an entry to answer; each entry is kept for reading the rows already
- * at rest — `inlineEdit` for rows written before objectui#5144, the other four
+ * at rest — `inlineEdit` for rows written before objectui#5144, the other three
  * for rows written before objectui#12474 / objectui#12418.
  */
 export const VIEW_OVERLAY_OWNED_KEYS = Object.freeze([
   'rowHeight',
   'sort',
   'hiddenFields',
-  'columnState',
   'inlineEdit',
 ] as const);
 
@@ -6552,7 +6551,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         if (viewItemObjectName(v) !== objectName) return false;
         const viewKind = v.viewKind ?? spec?.viewKind;
         if (viewKind && FORM_FAMILY.has(viewKind)) return false;
-        // Personalization overlays (density/sort/hiddenFields/columnState/
+        // Personalization overlays (density/sort/hiddenFields/
         // inlineEdit — written by the retired `updateViewConfig`, still at
         // rest) are NOT saved views:
         // returning one here is what let a system view's override row read
@@ -6586,8 +6585,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         // objectui#11013 — the flattened row also carries the record's declared
         // members the console reads back off it: its bound `object`, and the
         // round-trip keys the spec declares on the record
-        // (`VIEW_ITEM_ROUND_TRIP_KEYS`: `isPinned`, `sortOrder`, `visibility`,
-        // `columnState`, and `isDefault`, coerced to a boolean as before). The
+        // (`VIEW_ITEM_ROUND_TRIP_KEYS`: `isPinned`, `sortOrder`, `visibility`
+        // and `isDefault`, coerced to a boolean as before). The
         // switcher sorts saved views by the `sortOrder` it reads off THIS row,
         // and nothing else restored it, so a reordered record lost its place
         // on the reload. Each is copied only when the record carries it, and
