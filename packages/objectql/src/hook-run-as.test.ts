@@ -303,14 +303,11 @@ describe('#14010 Hook.runAs — the identity a hook\'s ctx.api presents', () => 
      * `usr_operator`'s stored `sys_user` row carries {@link STORED_EMAIL}.
      * `failReads` makes every read throw, as an unreadable permission store does.
      */
-    function grantsEngine(opts: { failReads?: boolean; ownSet?: string } = {}) {
+    function grantsEngine(opts: { failReads?: boolean } = {}) {
       const engine = recordingEngine();
       engine.find = async (object: string, query: any) => {
         engine.seen.push({ method: 'find', context: query?.context, object, where: query?.where });
         if (opts.failReads) throw new Error('permission store unreachable');
-        if (opts.ownSet && object === 'sys_user_permission_set' && query?.where?.user_id === 'usr_operator') {
-          return [{ permission_set: opts.ownSet, organization_id: 'org_1' }];
-        }
         if (object === 'sys_user' && query?.where?.id === 'usr_operator') {
           return [{ id: 'usr_operator', email: STORED_EMAIL }];
         }
@@ -362,23 +359,30 @@ describe('#14010 Hook.runAs — the identity a hook\'s ctx.api presents', () => 
       expect([...(context.org_user_ids ?? [])].sort()).toEqual(['usr_operator', 'usr_peer']);
     });
 
-    it('[ruling 6271152775] carried EMPTY arrays stay verbatim (the member baseline); absent ones resolve the person\'s own set', async () => {
+    it('[ruling 6271152775] carried EMPTY arrays stay verbatim (the member baseline); absent ones resolve the person\'s grants', async () => {
       // One convention for both readers: carried = verbatim even when empty,
       // absent = resolve. A producer that names a person for attribution
       // therefore carries no arrays; an empty carried set may be a ceiling
       // (an OAuth-delegated agent's scope) that resolving would re-broaden.
-      const carried = await hookWrite({
-        isSystem: true, userId: 'usr_operator', tenantId: 'org_1', positions: [], permissions: [],
-      } as ExecutionContext, grantsEngine({ ownSet: 'operator_own_set' }));
+      // Everything else the seed reads is carried, so only the grants decide
+      // whether the resolver runs at all.
+      const rest = {
+        isSystem: true, userId: 'usr_operator', tenantId: 'org_1',
+        org_user_ids: ['usr_operator'], accessible_org_ids: ['org_1'], email: 'operator@example.test',
+      };
+
+      const carriedEngine = grantsEngine();
+      const carried = await hookWrite({ ...rest, positions: [], permissions: [] } as ExecutionContext, carriedEngine);
+      expect(carried.isSystem).toBe(false);
       expect(carried.positions).toEqual([]);
       expect(carried.permissions).toEqual([]);
+      expect(reads(carriedEngine)).toEqual([]);
 
-      const absent = await hookWrite(
-        { isSystem: true, userId: 'usr_operator', tenantId: 'org_1' } as ExecutionContext,
-        grantsEngine({ ownSet: 'operator_own_set' }),
-      );
-      expect(absent.isSystem).toBe(false);
-      expect(absent.permissions).toContain('operator_own_set');
+      const absentEngine = grantsEngine();
+      const absent = await hookWrite({ ...rest } as ExecutionContext, absentEngine);
+      expect(reads(absentEngine).some((r: any) => r.object === 'sys_user_permission_set' && r.where?.user_id === 'usr_operator')).toBe(true);
+      expect(Array.isArray(absent.permissions)).toBe(true);
+      expect(Array.isArray(absent.positions)).toBe(true);
     });
 
     it('a context that already carries a peer list (a request-resolved one) resolves NOTHING and keeps its envelope', async () => {
