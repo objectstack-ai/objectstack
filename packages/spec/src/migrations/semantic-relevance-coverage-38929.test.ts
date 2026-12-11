@@ -196,6 +196,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'the publish of a stored object draft',
   },
+  '19:record-currency-path-via-extension-judged-as-served': {
+    class: 'deployment',
+    why: 'saves, installs and reloads on a running server; not the cold boot a stack makes',
+  },
   '19:record-currency-sibling-extension-judged-as-served': {
     class: 'deployment',
     why: 'saves, installs and reloads on a running server; not the cold boot a stack makes',
