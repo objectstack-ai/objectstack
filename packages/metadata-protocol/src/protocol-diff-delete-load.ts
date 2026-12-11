@@ -49,7 +49,8 @@ import type { ServedOverrideRow } from './served-override.js';
 import { REFERENCE_SITES } from './reference-sites.js';
 import { computeMetadataDiagnostics } from './metadata-diagnostics.js';
 import { hasMetadataRedactor, redactMetadataItem } from './metadata-redaction.js';
-import { isOwnPermissionSetWrite, isPairRowRemoval } from './protocol-packaged-base-refusal.js';
+import { isPairRowRemoval } from './protocol-packaged-base-refusal.js';
+import { isOwnPackageItemWrite } from './protocol-own-package-item-write.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
 import { OBJECT_EXTENSION_TYPE, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
@@ -839,16 +840,17 @@ export class ProtocolDiffDeleteLoadFacet {
                     && holdsEnvironmentOwnAction(singularTypeForRepo, await host.readItemActiveRows(singularTypeForRepo, request.name));
                 const packageId: string | null = request.packageId
                     ?? (environmentAction ? null : draftAddress !== undefined ? draftAddress.key : rowsAtAddress.packageId);
-                // [ADR-0150 D2, #34401] Whether a code-shipped item sits under
-                // THIS address, which the two receipts below claim: a package's
-                // own permission set beside sets other namespaces' packages ship
-                // has none ({@link isOwnPermissionSetWrite}, the verdict its save
-                // reads), so removing it removes the set, never resets one.
+                // [ADR-0150 D2, #34401, #34402] Whether a code-shipped item
+                // sits under THIS address, which the two receipts below claim: a
+                // package's own item of a sealed package-scoped type beside
+                // items of the name other namespaces' packages ship has none
+                // ({@link isOwnPackageItemWrite}, the verdict its save reads),
+                // so removing it removes the item, never resets one.
                 //
                 // [#38753 (folded delete-receipt finding), #32354] …nor does a
                 // name only disabled packages ship ({@link shippedByCountedPackage}).
                 const shippedUnderAddress = artifactBacked
-                    && !isOwnPermissionSetWrite(host.engine, singularTypeForRepo, request.name, packageId)
+                    && !isOwnPackageItemWrite(host.engine, singularTypeForRepo, request.name, packageId)
                     && shippedByCountedPackage(host, singularTypeForRepo, request.name, member);
                 // [#38753 (folded delete-receipt finding), #32354] The rows the
                 // receipts below say remain: a disabled package's row (or its
@@ -1011,7 +1013,12 @@ export class ProtocolDiffDeleteLoadFacet {
                     // ({@link isPairRowRemoval}; [#30062] every open type)
                     // is removed as the declared save wrote it: runtime-only.
                     // Every other removal keeps the intent main gave it.
+                    // [ADR-0150 D2, #34402] A package's own item beside items
+                    // of the name other namespaces' packages ship removes no
+                    // shipped item ({@link isOwnPackageItemWrite}, the verdict
+                    // its save reads), so the store judges a runtime removal.
                     intent: artifactBacked && !pairRowRemoval
+                        && !isOwnPackageItemWrite(host.engine, singularTypeForRepo, request.name, packageId)
                         ? 'override-artifact'
                         : 'runtime-only',
                     state: targetState,

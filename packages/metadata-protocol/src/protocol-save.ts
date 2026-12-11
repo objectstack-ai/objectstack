@@ -51,7 +51,8 @@ import type {
     StoredMigrationTodo,
 } from './stored-migration.js';
 import { droppedWithheldKeyNotices } from './protocol-credential-carry-forward.js';
-import { isOwnPermissionSetWrite, overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
+import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
+import { isOwnPackageItemWrite } from './protocol-own-package-item-write.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
 import { flowVerdictBody } from './protocol-flow-save-replay.js';
 import { withParsedStoredActions } from './protocol-stored-action-parse.js';
@@ -690,8 +691,14 @@ export class ProtocolSaveFacet {
         // (`supportsOverlay: false`, its overlay a contributor LAYER per
         // ADR-0029 D9) keeps refusing both verbs, which is D9.6's declared
         // cost and is pinned. See {@link deleteMetaItem}.
+        //
+        // [ADR-0150 D2, #34402] A package's own item of a name another
+        // namespace's package ships overrides no shipped item
+        // ({@link isOwnPackageItemWrite}): it is a create, so it answers
+        // exactly as a name no package ships does.
         if (!runtimeCreateAllowed) {
-            const shipped = host.isArtifactBacked(request.type, request.name);
+            const shipped = host.isArtifactBacked(request.type, request.name)
+                && !isOwnPackageItemWrite(host.engine, request.type, request.name, request.packageId);
             const channel = shipped
                 ? host.registryAllowsOverlay(request.type)
                 : overlayAllowed;
@@ -2173,7 +2180,7 @@ export class ProtocolSaveFacet {
         }
         if (lateOverrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(lateOverrideVerdict);
         const singularTypeForRepo = PLURAL_TO_SINGULAR[request.type] ?? request.type;
-        const artifactBacked = host.isArtifactBacked(singularTypeForRepo, request.name) && !isOwnPermissionSetWrite(host.engine, singularTypeForRepo, request.name, request.packageId);
+        const artifactBacked = host.isArtifactBacked(singularTypeForRepo, request.name) && !isOwnPackageItemWrite(host.engine, singularTypeForRepo, request.name, request.packageId);
         // [ADR-0146 D2] An admitted declared override writes the pair's own
         // row; it edits no managed item, so the store judges a runtime write.
         const intent: 'override-artifact' | 'runtime-only' = artifactBacked && !declaredOverride
