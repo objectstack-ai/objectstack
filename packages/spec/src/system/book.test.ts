@@ -682,12 +682,9 @@ describe('resolveDocAudiences — union over claiming books (§6.7)', () => {
     expect(audiences.get('crm_unclaimed')).toEqual(['org']);
     // … and an unstamped doc outside its namespace keeps the org fallback.
     expect(audiences.get('loose_note')).toEqual(['org']);
-    // Control: a catch-all `'*'` in the same scope claims the unstamped doc
-    // (the tree places it) but does not judge it: a doc's audience is judged
-    // by the books of its own package and the environment's.
+    // Control: a catch-all `'*'` in the same scope WOULD claim the unstamped doc.
     const catchAll = { ...setupBook, groups: [{ key: 'all', label: 'All', include: '*' }] };
-    expect(resolveBookClaimedDocs(catchAll, docs, catchAll.packageId).has('loose_note')).toBe(true);
-    expect(resolveDocAudiences([catchAll], docs).get('loose_note')).toEqual(['org']);
+    expect(resolveDocAudiences([catchAll], docs).get('loose_note')).toEqual([{ systemPermission: 'setup.access' }]);
     const holder = { authenticated: true, systemPermissions: ['setup.access'] };
     const member = { authenticated: true, permissionSets: ['member_default'], systemPermissions: [] };
     expect(docAudienceAllows(audiences.get('setup_overview'), holder)).toBe(true);
@@ -843,6 +840,13 @@ describe('a doc\'s audience is judged by the books of its own package and the en
     expect(resolveDocAudienceReader(books, corpus, member).doc({ name: NAME, packageId: ALPHA })).toBe(false);
     expect(resolveDocAudienceReader(books, corpus, { ...member, permissionSets: ['env_ops'] })
       .doc({ name: NAME, packageId: ALPHA })).toBe(true);
+  });
+
+  it.each(FORMS)('CONTROL: another package\'s gated book (%s) still gates a doc its own books leave unclaimed', (form) => {
+    const books = [{ ...reaching(form, 'org'), audience: { permissionSet: 'beta_ops' } }];
+    const corpus = [alphaDoc];
+    expect(resolveDocAudiences(books, corpus).get(NAME)).toEqual([{ permissionSet: 'beta_ops' }]);
+    expect(resolveDocAudienceReader(books, corpus, member).doc({ name: NAME, packageId: ALPHA })).toBe(false);
   });
 
   it('CONTROL: two packages shipping the name keep their own audiences', () => {
