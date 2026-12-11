@@ -1,4 +1,4 @@
-import { ShieldAlert, Settings2, Lock, Archive } from 'lucide-react';
+import { Lock, PencilLine } from 'lucide-react';
 import {
   Badge,
   Tooltip,
@@ -10,6 +10,7 @@ import {
 import { useObjectTranslation } from '@object-ui/i18n';
 import { type ManagedByBucket } from '../utils/crudAffordances.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
+import { isManagedObjectEditable, type EditableObjectLike } from '../utils/managedByEditable.js';
 
 /**
  * ManagedByBadge — replaces the verbose, full-width `ManagedByBanner` with
@@ -41,10 +42,12 @@ import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
  * via `resolveEffectiveCrudAffordances()`. This badge purely *labels* the bucket;
  * the detailed explanation lives in the tooltip.
  *
- * The short label says what the bucket means to the administrator reading the
- * page ("Configured here", "Built in · editable", "Via identity service"),
- * never the engine's name for it ("config", "schema", the identity table):
- * it is the one word they see without opening the tooltip (objectstack#30208).
+ * The short label is one of two words, "Editable" or "Read-only", from what
+ * the page lets the administrator do with its rows
+ * (`isManagedObjectEditable`: the resolved affordance, or the page's primary
+ * list action), never from the bucket's name (objectstack#39047). The bucket
+ * is the reason, in the tooltip: its title and body say why the rows are
+ * written the way they are.
  *
  * ## An authoring aid: it draws for an authoring caller only (objectui#12194)
  *
@@ -85,8 +88,13 @@ import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 type Bucket = ManagedByBucket;
 
 export interface ManagedByBadgeProps {
-  /** The `managedBy` flag from the object schema. */
+  /** The `managedBy` flag from the object schema; defaults to `object.managedBy`. */
   managedBy?: string;
+  /**
+   * The object schema, whose affordances and declared actions decide
+   * "Editable" or "Read-only". Without it the bucket's own affordance decides.
+   */
+  object?: EditableObjectLike | null;
   /** Optional override for the human-readable system name shown in the tooltip. */
   label?: string;
   /** Optional extra classes. */
@@ -94,15 +102,11 @@ export interface ManagedByBadgeProps {
 }
 
 interface Variant {
-  icon: typeof ShieldAlert;
   /** Key under the `managedByBadge.*` locale namespace. */
   i18nKey: string;
-  /** English fallbacks when the locale bundle misses a key. */
-  short: string;
+  /** English fallbacks of the tooltip, which says why, when the locale bundle misses a key. */
   title: string;
   body: (display: string) => string;
-  /** Tailwind classes for the badge surface. */
-  tone: string;
 }
 
 /**
@@ -121,13 +125,10 @@ type VariantKey = Exclude<Bucket, 'platform' | 'synced'>;
 
 const VARIANTS: Record<VariantKey, Variant> = {
   config: {
-    icon: Settings2,
     i18nKey: 'config',
-    short: 'Configured here',
     title: 'Administrator configuration',
     body: () =>
       'These rows define how the platform behaves at runtime. Author them here; the runtime data they produce lives in a separate table.',
-    tone: 'border-sky-300/60 bg-sky-50 text-sky-900 hover:bg-sky-100 dark:border-sky-500/40 dark:bg-sky-950/40 dark:text-sky-100',
   },
   // ADR-0103 — the explicit engine-owned bucket: rows a platform service owns end
   // to end (jobs, automation runs, approval runtime rows, the metadata store, …).
@@ -135,13 +136,10 @@ const VARIANTS: Record<VariantKey, Variant> = {
   // unchanged and every locale bundle already carries it, so objectstack#3355
   // costs zero translation churn. The vocabulary fix is at the schema level.
   'engine-owned': {
-    icon: Lock,
     i18nKey: 'system',
-    short: 'System-managed',
     title: 'Managed by the platform',
     body: () =>
       'Rows here are created automatically when actions run on the source record. The list below is a read-only monitoring surface — row-level actions (Approve, Recall, Resend, …) live on each row.',
-    tone: 'border-slate-300/60 bg-slate-50 text-slate-900 hover:bg-slate-100 dark:border-slate-500/40 dark:bg-slate-950/40 dark:text-slate-100',
   },
   // objectstack#3355 — platform-defined schema, admin/user-writable DATA (e.g.
   // Notification Preferences, delegated RBAC assignments). Under ADR-0103 this
@@ -149,35 +147,26 @@ const VARIANTS: Record<VariantKey, Variant> = {
   // `userActions`; it is now the plain `system-data` bucket. The `systemWritable`
   // i18n key is kept so no locale bundle has to change.
   'system-data': {
-    icon: Settings2,
     i18nKey: 'systemWritable',
-    short: 'Built in · editable',
     title: 'Platform-defined, admin-writable',
     body: () =>
       "This object's schema is defined by the platform, but its rows are yours to create and edit here. Who may write is governed by delegated administration and record-level security, not by this badge.",
-    tone: 'border-slate-300/60 bg-slate-50 text-slate-900 hover:bg-slate-100 dark:border-slate-500/40 dark:bg-slate-950/40 dark:text-slate-100',
   },
   'append-only': {
-    icon: Archive,
     i18nKey: 'appendOnly',
-    short: 'Read-only · Audit log',
     title: 'Read-only historical record',
     body: () =>
       "Immutable audit log. Rows cannot be created, edited, or deleted from the UI — they're written by the platform when events occur. Use Export to download for compliance review.",
-    tone: 'border-zinc-300/60 bg-zinc-50 text-zinc-900 hover:bg-zinc-100 dark:border-zinc-500/40 dark:bg-zinc-950/40 dark:text-zinc-100',
   },
   // objectstack#30337 — the note holds for every row of the bucket, a team an
   // admin made in Setup included: the built-in identity service writes the
   // rows, and the page's own actions are how to change them. It names no
   // outside provider: nothing here says the row came from elsewhere.
   'better-auth': {
-    icon: ShieldAlert,
     i18nKey: 'betterAuth',
-    short: 'Via identity service',
     title: 'Written through the built-in identity service',
     body: (display) =>
       `This object's schema belongs to ${display}, the platform's built-in identity service. Create and change these records with the actions on this page, or through sign-in, invitation and security flows; every one of them goes through that service. Editing the table directly would bypass password hashing, session validation, two-factor checks and audit hooks.`,
-    tone: 'border-amber-300/60 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100',
   },
 };
 
@@ -210,16 +199,23 @@ export function useManagedByNote(managedBy: string | undefined): string | null {
   return t(`managedByBadge.${variant.i18nKey}.title`, { defaultValue: variant.title });
 }
 
-export function ManagedByBadge({ managedBy, label, className }: ManagedByBadgeProps) {
+const EDITABLE_TONE = 'border-sky-300/60 bg-sky-50 text-sky-900 hover:bg-sky-100 dark:border-sky-500/40 dark:bg-sky-950/40 dark:text-sky-100';
+const READ_ONLY_TONE = 'border-slate-300/60 bg-slate-50 text-slate-900 hover:bg-slate-100 dark:border-slate-500/40 dark:bg-slate-950/40 dark:text-slate-100';
+
+export function ManagedByBadge({ managedBy: managedByProp, object, label, className }: ManagedByBadgeProps) {
+  const managedBy = managedByProp ?? (typeof object?.managedBy === 'string' ? object.managedBy : undefined);
   const { t } = useObjectTranslation();
   // objectui#12194 — an authoring aid: nothing for a caller who cannot author.
   const canAuthor = useCanAuthorMetadata();
   if (!canAuthor) return null;
   const variant = variantOf(managedBy);
   if (!variant) return null;
-  const Icon = variant.icon;
+  const editable = isManagedObjectEditable(object ?? { managedBy });
+  const Icon = editable ? PencilLine : Lock;
   const display = label ?? 'better-auth';
-  const short = t(`managedByBadge.${variant.i18nKey}.short`, { defaultValue: variant.short });
+  const short = editable
+    ? t('managedByBadge.editable.short', { defaultValue: 'Editable' })
+    : t('managedByBadge.readOnly.short', { defaultValue: 'Read-only' });
   const title = t(`managedByBadge.${variant.i18nKey}.title`, { defaultValue: variant.title });
   const body = t(`managedByBadge.${variant.i18nKey}.body`, {
     defaultValue: variant.body(display),
@@ -236,9 +232,10 @@ export function ManagedByBadge({ managedBy, label, className }: ManagedByBadgePr
             tabIndex={0}
             data-testid="managed-by-badge"
             data-bucket={managedBy}
+            data-editable={editable ? 'true' : 'false'}
             className={cn(
               'gap-1 font-normal text-xs leading-none py-0.5 px-1.5 cursor-help',
-              variant.tone,
+              editable ? EDITABLE_TONE : READ_ONLY_TONE,
               className,
             )}
           >

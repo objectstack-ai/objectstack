@@ -321,11 +321,13 @@ describe('in-cell typed inputs are the cell itself (objectstack#36023)', () => {
     expect(onChange).toHaveBeenCalledWith('Acme Corporation International');
   });
 
+  // url is a text input (with the URL keyboard): the browser's own URL check
+  // refuses a bare domain, which the field accepts (objectstack#40630).
   it('email, phone and url take the same face with their input types', () => {
     const cases: Array<[React.ReactElement, string]> = [
       [<EmailField field={{ name: 'e', type: 'email' } as never} value="a@b.co" onChange={() => {}} inCell />, 'email'],
       [<PhoneField field={{ name: 'p', type: 'phone' } as never} value="+1 555" onChange={() => {}} inCell />, 'tel'],
-      [<UrlField field={{ name: 'u', type: 'url' } as never} value="https://example.com/a/long/path" onChange={() => {}} inCell />, 'url'],
+      [<UrlField field={{ name: 'u', type: 'url' } as never} value="https://example.com/a/long/path" onChange={() => {}} inCell />, 'text'],
     ];
     for (const [element, type] of cases) {
       const { container, unmount } = render(element);

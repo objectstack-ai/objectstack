@@ -1209,6 +1209,12 @@ const zh = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: '可编辑',
+    },
+    readOnly: {
+      short: '只读',
+    },
     config: {
       short: '在此配置',
       title: '管理员配置',

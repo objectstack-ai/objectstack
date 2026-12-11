@@ -570,7 +570,7 @@ export function ObjectViewPageHeader({ hosted = false, comments, ...props }: Obj
                  title={pluralLabel}
                  // The kind chip, in the header's own slot after the title
                  // (objectui#12606).
-                 badge={<ManagedByBadge managedBy={(objectDef as any)?.managedBy} />}
+                 badge={<ManagedByBadge object={objectDef as any} />}
                  // The object's tile, in the colour the menu draws it in
                  // (objectstack#35985).
                  iconTile={<ObjectIconTile icon={(objectDef as any)?.icon} color={(objectDef as any)?.color} />}

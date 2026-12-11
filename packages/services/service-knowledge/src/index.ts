@@ -31,10 +31,12 @@ export type {
   KnowledgeTools,
   SearchKnowledgeHit,
   SearchKnowledgeInput,
+  SearchKnowledgeNeighbour,
   SearchKnowledgeOutput,
   SearchKnowledgeRefusedSource,
   SearchKnowledgeSourceSummary,
 } from './knowledge-tools.js';
+export type { KnowledgeHitExpansion, KnowledgeNeighbour } from './knowledge-expand.js';
 export type { KnowledgeFieldSecurity } from './knowledge-source-admission.js';
 export {
   BUILD_LEASE_MS,

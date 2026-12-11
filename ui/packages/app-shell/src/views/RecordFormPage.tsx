@@ -381,7 +381,7 @@ export function RecordFormPage({ mode }: RecordFormPageProps) {
                 sentence (`ClosedAffordanceNotice`, objectui#11000), not
                 this badge's. */}
             <ManagedByBadge
-              managedBy={(objectDef as any)?.managedBy}
+              object={objectDef as any}
               className="ml-1"
             />
           </nav>

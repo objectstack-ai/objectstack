@@ -1182,6 +1182,12 @@ const de = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Bearbeitbar",
+    },
+    readOnly: {
+      short: "Schreibgeschützt",
+    },
     systemWritable: {
       short: "Integriert · bearbeitbar",
       title: "Plattformdefiniert, für Admins beschreibbar",
