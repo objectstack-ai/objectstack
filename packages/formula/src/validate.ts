@@ -34,6 +34,7 @@ import {
   type FieldCelType,
 } from './cel-engine';
 import { templateEngine } from './template-engine';
+import { compileCelToFilter } from './cel-to-filter';
 import { findTraversalConflicts, hopMemberOf, readRootMembers, rootMemberOf, traversalsOf, type RootMemberRead } from './relationship-traversal';
 import { MULTI_OPTION_TYPES, NUMERIC_VALUE_TYPES, REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
 // #13594 — the one reader of cel-js's `found no matching overload for '…'`
@@ -567,6 +568,25 @@ function dateNumberFieldOrdering(
       if (found?.category === 'date-ordering' || found?.category === 'date-arith') return { ordering: found, types };
     }
   }
+  // [#40705] `timestamp(record.picked_up_at) > record.amount`: the Timestamp
+  // typing declares the field a Timestamp, and `timestamp()` has no Timestamp
+  // overload, so every ask above stops at that call (a fault that is no
+  // operator's, which none of them reads) before the ordering. The run hands
+  // `timestamp()` the field's text and faults on the ordering on every row.
+  // Asked last, and only where the source is otherwise clean, with the date
+  // fields `dyn` (as the text the run holds, through any call) and the number
+  // fields typed: only a date-number ordering is taken from it. No date field
+  // is typed there, so it names none (`reference` absent; the sentence says
+  // "a date").
+  if (!mismatch) {
+    const datesDyn = Object.fromEntries(
+      Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? 'dyn' : t]),
+    );
+    for (const as of ['double', 'int'] as const) {
+      const found = firstTypeMismatch(source, typed(datesDyn, as), scope, shadowed, { dateOrdering: true });
+      if (found?.category === 'date-ordering') return { ordering: found, types: typed(celFieldTypes, as) };
+    }
+  }
   return null;
 }
 
@@ -868,6 +888,12 @@ function typeSoundnessIssue(
     // classes. Refused all the same, with that sentence.
     const fault = arm
       ? dateArmFault(arm, ref, 'date')
+      : filterCompiled && !compileCelToFilter(source, { variables: {} }).ok
+        // [#40705] `timestamp(record.x) > record.amount`, `date(record.d) >
+        // record.amount`: a call the filter cannot lower, so no filter exists
+        // to say anything about.
+        ? 'this condition is compiled to a query filter, which cannot lower this one, so the rule cannot be ' +
+          'enforced as written.'
       : filterCompiled
         ? 'this condition compiles to a query filter, which reads a number compared with a date column as epoch ' +
           'milliseconds: a small number such as `5` is read as 1 January 1970, so `>` matches every row dated after ' +
