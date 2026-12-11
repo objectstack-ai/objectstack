@@ -188,11 +188,10 @@ async function boot(file: string | null, opts: BootOptions = {}): Promise<{ kern
   if (!opts.noLedger) await kernel.use(new PlatformObjectsPlugin() as never);
   for (const plugin of opts.late ?? []) await kernel.use(plugin as never);
   if (opts.secondDriver) {
-    await kernel.use(new DriverPlugin(new SqlDriver({
-      client: 'better-sqlite3',
-      connection: { filename: opts.secondDriver },
-      useNullAsDefault: true,
-    }) as never, 'second'));
+    const second = new SqlDriver({ client: 'better-sqlite3', connection: { filename: opts.secondDriver }, useNullAsDefault: true });
+    // Its own name, so it registers as its own `driver.*` service beside the first.
+    Object.defineProperty(second, 'name', { value: 'com.test.second-store' });
+    await kernel.use(new DriverPlugin(second as never));
   }
   try {
     await kernel.bootstrap();
