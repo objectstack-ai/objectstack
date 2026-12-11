@@ -77,6 +77,16 @@ describe('the share-link field shape', () => {
     expect(shapeSharedRecord(ROW, shape)).toEqual({});
   });
 
+  it('serves no field when the owner is no longer a member of the link\'s organization', async () => {
+    const read = (owner: Record<string, unknown>) =>
+      readShareLinkFieldShape({ object: 'deal', schema: SCHEMA, security: service(), organization: 'o1', owner: async () => owner });
+    expect(shapeSharedRecord(ROW, await read({ ...OWNER, tenantId: 'o1' }))).toEqual({
+      id: 'd1', title: 'SYNTH', phone: '138****5678', note: 'SYNTH-NOTE', score: 'SYNTH',
+    });
+    expect(shapeSharedRecord(ROW, await read(OWNER))).toEqual({});
+    expect(shapeSharedRecord(ROW, await read({ ...OWNER, tenantId: 'o2' }))).toEqual({});
+  });
+
   it('applies no owner cap when the owner cannot be found', async () => {
     const noOwner = await readShareLinkFieldShape({ object: 'deal', schema: SCHEMA, security: service({ owner: ['id'], ownerReadsObject: false }), owner: async () => null });
     expect(shapeSharedRecord(ROW, noOwner)).toEqual({ id: 'd1', title: 'SYNTH', phone: '138****5678', note: 'SYNTH-NOTE', score: 'SYNTH' });
