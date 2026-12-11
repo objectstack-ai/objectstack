@@ -4633,8 +4633,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
     return (row: any, idx: number) => {
       const cardSelected = cardSelecting && selectedKeys.has(cardRowKey(row));
+      // objectstack#39024 — a card that follows highlightFields keeps an empty
+      // value as a slot (a grey dash in its wide column), so stacked cards
+      // keep one column count.
       const subtitle = subtitleColumns.filter(
-        (col) => !isMaskedCardColumn(col.accessorKey) && !isEmptyCardValue(row[col.accessorKey]),
+        (col) => !isMaskedCardColumn(col.accessorKey) && (followsHighlights || !isEmptyCardValue(row[col.accessorKey])),
       );
       const showStatus = statusCol !== undefined && !isEmptyCardValue(row[statusCol.accessorKey]);
       const showAmount = amountCol !== undefined && !isEmptyCardValue(row[amountCol.accessorKey]);
@@ -4783,14 +4786,23 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               subtitle={(
                 <PhoneCardSubtitle
                   spread={followsHighlights}
+                  emptyLabel={t('grid.empty')}
                   parts={subtitle.map((col) => {
-                    const percent = phoneCardPercentPart(col, row[col.accessorKey], objectFields);
+                    const empty = isEmptyCardValue(row[col.accessorKey]);
+                    const percent = empty ? undefined : phoneCardPercentPart(col, row[col.accessorKey], objectFields);
+                    const label = subtitlePartLabel(col);
                     return {
                       key: col.accessorKey,
-                      label: subtitlePartLabel(col),
-                      value: percent ? percent.value : cardCell(col, row),
+                      label,
+                      // The wide column's label for a part the narrow line
+                      // leaves unlabelled (text, date, select, lookup).
+                      columnLabel: followsHighlights && label === undefined && typeof col.header === 'string' && col.header !== ''
+                        ? col.header
+                        : undefined,
+                      value: empty ? null : percent ? percent.value : cardCell(col, row),
                       numeric: phoneCardPartIsNumeric(col, objectFields),
                       zero: percent?.zero,
+                      empty: empty || undefined,
                     };
                   })}
                 />
@@ -4798,6 +4810,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               status={statusOnAmountLine && showStatus ? statusChip('min-w-0 truncate text-xs') : undefined}
               amount={statusOnAmountLine && showAmount ? cardCell(amountCol, row) : undefined}
               amountLabel={typeof amountCol?.header === 'string' && amountCol.header !== '' ? amountCol.header : undefined}
+              amountSlot={amountCol !== undefined}
+              emptyLabel={t('grid.empty')}
             />
           </div>
           {showStatus && !statusOnAmountLine && statusChip('max-w-[45%] shrink-0 truncate text-xs')}

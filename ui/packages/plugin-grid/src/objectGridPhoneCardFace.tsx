@@ -107,6 +107,13 @@ export interface PhoneCardSubtitlePart {
   key: string;
   /** The field label drawn before the value, if any. */
   label?: string;
+  /**
+   * The field label a spread card draws above the value in its wide column
+   * only, for a part the narrow line leaves unlabelled (a text, date, select
+   * or lookup part). Ignored when `label` is set, and on a card that does not
+   * spread.
+   */
+  columnLabel?: string;
   /** The value as its cell draws it. */
   value: React.ReactNode;
   /** A number: never cut. */
@@ -117,6 +124,12 @@ export interface PhoneCardSubtitlePart {
    * draws it as any other value.
    */
   zero?: boolean;
+  /**
+   * The row has no value for this part. A spread card keeps it as a slot so
+   * stacked cards keep one column count: left out of the narrow line, a grey
+   * dash in its wide column. A card that does not spread leaves it out.
+   */
+  empty?: boolean;
 }
 
 /**
@@ -153,6 +166,20 @@ function TextPart({ children, className }: { children: React.ReactNode; classNam
 }
 
 /**
+ * The grey dash a spread card draws in a wide column with nothing to show (a
+ * zero percent, an empty value). The dash itself is hidden from assistive
+ * technology, which reads `emptyLabel` in its place.
+ */
+function PhoneCardDash({ testId, emptyLabel }: { testId: string; emptyLabel?: string }) {
+  return (
+    <span data-testid={testId}>
+      <span aria-hidden="true">—</span>
+      {emptyLabel !== undefined && emptyLabel !== '' && <span className="sr-only">{emptyLabel}</span>}
+    </span>
+  );
+}
+
+/**
  * The subtitle line. Its parts WRAP onto further lines rather than sharing
  * one ellipsised line. A numeric part keeps its label and value together and
  * is never cut. Each part after the first leads with its ` · ` separator; the
@@ -161,14 +188,26 @@ function TextPart({ children, className }: { children: React.ReactNode; classNam
  *
  * `spread` (a card that follows `highlightFields`, objectstack#39024): on a
  * card box at least `@lg` wide the parts become equal columns, each label a
- * small grey line above its value, and the separators go. A part with no
- * label keeps an empty label row so the values share one baseline. A zero
- * percent is left out of the narrow line and drawn as a grey dash in its
- * column. The label is the same element at both widths, so the subtitle's
- * text is the narrow line's text either way.
+ * small grey line above its value, and the separators go. A part the narrow
+ * line leaves unlabelled gets its `columnLabel` in the wide column only, and
+ * a part with no label at all keeps an empty label row, so the values share
+ * one baseline. A zero percent and an empty value are left out of the narrow
+ * line and drawn as a grey dash in their column: every card of the list keeps
+ * the same columns. A narrow line's label is the same element at both widths,
+ * so the narrow line reads as it does on a card that does not spread.
  */
-export function PhoneCardSubtitle({ parts, spread = false }: { parts: readonly PhoneCardSubtitlePart[]; spread?: boolean }) {
-  if (parts.length === 0) return null;
+export function PhoneCardSubtitle({
+  parts,
+  spread = false,
+  emptyLabel,
+}: {
+  parts: readonly PhoneCardSubtitlePart[];
+  spread?: boolean;
+  /** The accessible name of a wide column's grey dash. */
+  emptyLabel?: string;
+}) {
+  const shown = spread ? parts : parts.filter((part) => part.empty !== true);
+  if (shown.length === 0) return null;
   return (
     <div
       data-testid="grid-card-subtitle"
@@ -180,45 +219,73 @@ export function PhoneCardSubtitle({ parts, spread = false }: { parts: readonly P
           spread && '@lg:ml-0 @lg:grid @lg:auto-cols-fr @lg:grid-flow-col @lg:items-end @lg:gap-x-4',
         )}
       >
-        {parts.map((part, i) => {
+        {shown.map((part, i) => {
           const zero = spread && part.zero === true;
-          const value = zero ? <span data-testid="grid-card-subtitle-zero">—</span> : part.value;
-          const content = (
-            <>
-              {part.label !== undefined ? (
-                <span
-                  data-testid="grid-card-subtitle-label"
-                  className={spread ? '@lg:block @lg:truncate @lg:text-xs @lg:text-muted-foreground' : undefined}
-                >
-                  {part.label}{' '}
-                </span>
-              ) : (
-                spread && <span aria-hidden="true" className="hidden @lg:block @lg:h-4" />
-              )}
-              {value}
-            </>
+          const empty = spread && part.empty === true;
+          const dash = zero || empty;
+          const value = dash
+            ? <PhoneCardDash testId={empty ? 'grid-card-subtitle-empty' : 'grid-card-subtitle-zero'} emptyLabel={emptyLabel} />
+            : part.value;
+          const label = part.label !== undefined && (
+            <span
+              data-testid="grid-card-subtitle-label"
+              className={spread ? '@lg:block @lg:truncate @lg:text-xs @lg:text-muted-foreground' : undefined}
+            >
+              {part.label}{' '}
+            </span>
+          );
+          // A spread card's column label for a part the narrow line leaves
+          // unlabelled: shown wide only, and outside the part, so a text part's
+          // full-text `title` stays its value.
+          const columnLabel = spread && part.label === undefined && (
+            part.columnLabel !== undefined && part.columnLabel !== '' ? (
+              <span
+                data-testid="grid-card-subtitle-column-label"
+                className="hidden @lg:block @lg:truncate @lg:text-xs @lg:text-muted-foreground"
+              >
+                {part.columnLabel}
+              </span>
+            ) : (
+              <span aria-hidden="true" className="hidden @lg:block @lg:h-4" />
+            )
           );
           return (
             <span
               key={part.key}
               data-zero-percent={zero || undefined}
+              data-empty-value={empty || undefined}
               className={cn(
                 'flex min-w-0 max-w-full items-center',
                 part.numeric && 'shrink-0',
-                zero && 'hidden @lg:flex',
+                spread && '@lg:flex-col @lg:items-stretch',
+                dash && 'hidden @lg:flex',
               )}
             >
               <span className={cn('w-3 shrink-0 whitespace-pre text-center', spread && '@lg:hidden')}>{i > 0 ? ' · ' : ''}</span>
-              {part.numeric ? (
+              {columnLabel}
+              {dash ? (
+                <span
+                  data-testid="grid-card-subtitle-part"
+                  data-part-kind={part.numeric ? 'numeric' : 'text'}
+                  className="whitespace-nowrap text-muted-foreground @lg:text-sm"
+                >
+                  {label}
+                  {value}
+                </span>
+              ) : part.numeric ? (
                 <span
                   data-testid="grid-card-subtitle-part"
                   data-part-kind="numeric"
-                  className={cn('whitespace-nowrap', spread && (zero ? 'text-muted-foreground @lg:text-sm' : '@lg:text-sm @lg:text-foreground'))}
+                  className={cn('whitespace-nowrap', spread && '@lg:text-sm @lg:text-foreground @lg:tabular-nums @lg:**:font-normal')}
                 >
-                  {content}
+                  {label}
+                  {value}
                 </span>
               ) : (
-                <TextPart className={spread ? '@lg:text-sm @lg:text-foreground' : undefined}>{content}</TextPart>
+                <TextPart className={spread ? '@lg:text-sm @lg:text-foreground' : undefined}>
+                  {label}
+                  {value}
+                </TextPart>
               )}
             </span>
           );
@@ -235,14 +302,19 @@ export function PhoneCardSubtitle({ parts, spread = false }: { parts: readonly P
  *
  * `spread` (objectstack#39024): the two sit on one row once the card box is
  * `@lg` wide, the subtitle's columns filling the width and the amount the
- * last column, right-aligned and bold under its field label. On a narrow card
- * the label is hidden and the amount line keeps its own line.
+ * last column, right-aligned and bold under its field label, at one shared
+ * minimum width so stacked cards line up. A row whose amount is empty, in a
+ * list that has an amount column (`amountSlot`), draws a grey dash in that
+ * column, so it keeps the same columns as its neighbours. On a narrow card
+ * the label and the dash are hidden and the amount line keeps its own line.
  */
 export function PhoneCardFigures({
   subtitle,
   status,
   amount,
   amountLabel,
+  amountSlot = false,
+  emptyLabel,
   spread = false,
 }: {
   subtitle: React.ReactNode;
@@ -252,30 +324,52 @@ export function PhoneCardFigures({
   amount?: React.ReactNode;
   /** The amount field's label, drawn above it on a wide spread card. */
   amountLabel?: string;
+  /** The list has an amount column: a spread card keeps it for an empty amount. */
+  amountSlot?: boolean;
+  /** The accessible name of the empty amount's grey dash. */
+  emptyLabel?: string;
   spread?: boolean;
 }) {
   const hasAmount = amount !== undefined && amount !== null;
   const hasStatus = status !== undefined && status !== null && status !== false;
+  const emptyAmountColumn = spread && amountSlot && !hasAmount;
   const amountClass = 'shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums';
-  const amountLine = (hasStatus || hasAmount) && (
+  const amountColumn = (body: React.ReactNode) => (
+    <div
+      data-testid="grid-card-amount-column"
+      className={cn('ml-auto flex shrink-0 flex-col items-end @lg:min-w-28', !hasAmount && 'hidden @lg:flex')}
+    >
+      {amountLabel !== undefined && (
+        <span data-testid="grid-card-amount-label" className="hidden text-xs text-muted-foreground @lg:block">
+          {amountLabel}
+        </span>
+      )}
+      {body}
+    </div>
+  );
+  const amountLine = (hasStatus || hasAmount || emptyAmountColumn) && (
     <div
       data-testid="grid-card-amount-line"
-      className={cn('mt-1 flex min-w-0 items-center gap-2', spread && '@lg:mt-0 @lg:shrink-0 @lg:items-end')}
+      className={cn(
+        'mt-1 flex min-w-0 items-center gap-2',
+        spread && '@lg:mt-0 @lg:shrink-0 @lg:items-end',
+        !hasStatus && !hasAmount && 'hidden @lg:flex',
+      )}
     >
       {hasStatus && status}
       {hasAmount && (spread ? (
-        <div data-testid="grid-card-amount-column" className="ml-auto flex shrink-0 flex-col items-end">
-          {amountLabel !== undefined && (
-            <span data-testid="grid-card-amount-label" className="hidden text-xs text-muted-foreground @lg:block">
-              {amountLabel}
-            </span>
-          )}
-          {/* Bold through the cell's own weight (a currency cell draws medium). */}
-          <div data-testid="grid-card-amount" className={cn(amountClass, '**:font-semibold')}>{amount}</div>
-        </div>
+        amountColumn(
+          /* Bold through the cell's own weight (a currency cell draws medium). */
+          <div data-testid="grid-card-amount" className={cn(amountClass, '**:font-semibold')}>{amount}</div>,
+        )
       ) : (
         <div data-testid="grid-card-amount" className={cn('ml-auto', amountClass)}>{amount}</div>
       ))}
+      {emptyAmountColumn && amountColumn(
+        <div data-testid="grid-card-amount-empty" className="whitespace-nowrap text-sm text-muted-foreground">
+          <PhoneCardDash testId="grid-card-subtitle-empty" emptyLabel={emptyLabel} />
+        </div>,
+      )}
     </div>
   );
   if (!spread) {
