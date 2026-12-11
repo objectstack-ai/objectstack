@@ -42,7 +42,7 @@ import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
 import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 import { SysApprovalToken } from './sys-approval-token.object.js';
-import { installDefaultOrganization } from './default-organization.testkit.js';
+import { installDefaultOrganization, installMemberships } from './default-organization.testkit.js';
 
 /**
  * The built-in mail as a reader sees it: the body paragraph, a blank line, the
@@ -147,6 +147,8 @@ async function boot(): Promise<Rig> {
   for (const [id, name] of [[SUBMITTER, 'Sam Submitter'], [APPROVER, 'Ada Approver']]) {
     await engine.insert('sys_user', { id, name, email: `${id}@example.com`, locale: 'en' }, { context: SYSTEM } as any);
   }
+  // An in-app message reaches members of its own organization only.
+  await installMemberships(engine, [SUBMITTER, APPROVER]);
   await engine.insert(OBJECT, { id: 'inv_1', title: 'March invoice' }, { context: SYSTEM } as any);
 
   await new ApprovalsServicePlugin().start(ctx);

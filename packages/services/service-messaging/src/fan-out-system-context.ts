@@ -11,12 +11,17 @@
  * `RecipientResolver.resolveEmail` (`sys_user`).
  *
  * [#21908] Also by the rest of the fan-out: `RecipientResolver.resolveRole`
- * (`sys_member`), `resolveTeam` (`sys_team_member`) — and, since #32445,
+ * (`sys_member`), `resolveTeam` (`sys_team_member`, after the team itself,
+ * `sys_team` by id and the emitting organization, projected to `id`) — and,
+ * since #32445,
  * `resolveOrganizationMembers` (`sys_member` of the emitting organization,
  * the `org:members` audience), all three through `memberUserIds`, projected
  * to `user_id` — and `resolveOwnerOf` (the
- * named record, projected to `id` plus its owner fields — maintainer ruling
- * Q2), the email and SMS channels' recipient reads (`sys_user`: the address or
+ * named record, projected to `id` plus its owner fields and its organization
+ * column — maintainer ruling Q2 — read with the emitting organization as its
+ * `tenantId` when the emit has one), the organization filter every resolved
+ * recipient passes (`sys_member` of the emitting organization and the ids,
+ * projected to `user_id`, then `sys_user` by id, projected to `id`), the email and SMS channels' recipient reads (`sys_user`: the address or
  * number, and the locale), `NotificationTemplateStore.load`
  * (`sys_notification_template`), and `emit()`'s dedup lookup
  * (`sys_notification` by `dedup_key`).

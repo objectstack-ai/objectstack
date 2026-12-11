@@ -90,6 +90,7 @@ import { logError } from './log.js';
 import { pairTranslationBundleOf, patchTranslationBundlesOf } from './meta-item-read-gate.js';
 import type { TransportScopedMetaRequest } from './meta-collection-routes.js';
 import type { RestServer } from './rest-server.js';
+import { publicFormServedBody, publicFormSharingClosed } from './public-form-sharing.js';
 import { earnedAnswerLogged } from './stale-summary-answer.js';
 
 /**
@@ -335,6 +336,10 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
         });
         const match = findPublicForm(forms, layer, slug);
         if (!match) return null;
+        // The form's declared sharing restrictions the doors judge
+        // (`public-form-sharing.ts`): a closed form is answered as no public
+        // form, on both doors.
+        if (publicFormSharingClosed(match.form?.sharing, Date.now())) return null;
         // [#21476] A form that cannot take intake on this posture is not
         // offered: `null` here IS the withdrawn form's answer on both
         // doors, so an anonymous caller learns nothing about the tenancy.
@@ -537,7 +542,8 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                     slug,
                     object: match.object,
                     label: servedLabel,
-                    form: safeForm,
+                    // Allow-listed body keys only (`public-form-sharing.ts`).
+                    form: publicFormServedBody(safeForm),
                     objectSchema,
                 });
             } catch (error: any) {

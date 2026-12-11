@@ -2969,6 +2969,12 @@ export class AnalyticsService implements IAnalyticsService {
       // [ADR-0144, M0-3] …and the declared currency off the same hook, so the
       // compile-time currency guards judge exactly what the column would print.
       declaredCurrency: this.declaredCurrency,
+      // [ADR-0158 U7 R1] …and the record unit field off the same hook, the one
+      // the cube's record-unit door requires a grouping by.
+      declaredRecordUnit: (object: string, field: string) => {
+        const meta = this.sourceFieldMeta?.(object, field);
+        return meta ? { unitField: meta.unitField } : undefined;
+      },
     });
   }
 
@@ -2985,6 +2991,7 @@ export class AnalyticsService implements IAnalyticsService {
       defaultCurrency: meta.defaultCurrency,
       currencyField: meta.currencyField,
       currencyMode: meta.currencyMode,
+      homeAmountField: meta.homeAmountField,
     };
   };
 

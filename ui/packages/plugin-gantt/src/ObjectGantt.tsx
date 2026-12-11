@@ -92,6 +92,7 @@ import {
   withoutWithheldSort,
   withheldNamesLeftOut,
   NO_WITHHELD_NAMES_LEFT_OUT,
+  viewBindingFieldRefs,
 } from '@object-ui/core';
 import {
   getSemanticHex,
@@ -940,9 +941,16 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
   // notice line.
   const withheldLeftOut = useMemo(
     () => (dataProvider === 'object'
-      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), { filter: queryFilter, sort: schema.sort })
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), {
+          filter: queryFilter,
+          sort: schema.sort,
+          // objectstack#41020 — and its own `gantt` block bindings and the
+          // `searchableFields` its search leaves out, as the list view names
+          // them (always, term or not).
+          refs: [...viewBindingFieldRefs(ganttConfig), ...(Array.isArray(schema.searchableFields) ? schema.searchableFields : [])],
+        })
       : NO_WITHHELD_NAMES_LEFT_OUT),
-    [dataProvider, objectSchema, queryFilter, schema.sort],
+    [dataProvider, objectSchema, queryFilter, schema.sort, ganttConfig, schema.searchableFields],
   );
   const reloadSeqRef = useRef(0);
   /**

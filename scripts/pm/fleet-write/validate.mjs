@@ -23,8 +23,18 @@
  *
  * ## What "closed" means here, key by key
  *
- *   - the envelope is exactly `request_id`, `repo`, `session`, `actions` —
- *     an unknown top-level key is a refusal, not an ignored extra;
+ *   - the envelope is exactly `request_id`, `repo`, `session`, `actions`,
+ *     `dispatched_at` — an unknown top-level key is a refusal, not an ignored
+ *     extra;
+ *   - `dispatched_at` is the seat's clock when the dispatch is sent, in
+ *     `Date#toISOString`'s spelling — admitted ABSENT until the unstamped
+ *     transition's instant, then required; on the RUNNER (`--from-event`) a
+ *     stamped payload older than the relay's
+ *     limit, or stamped beyond the clock-skew margin ahead of the runner, is
+ *     DEAD-LETTERED — zero writes, exit 4, before a line of `$GITHUB_OUTPUT` is
+ *     written, so nothing is minted (`dead-letter.mjs` owns the shape, the
+ *     numbers and why they are ordered as they are); a `--file` judgement on
+ *     the seat never ages a payload;
  *   - `repo` is `objectstack-ai/<name>` — the App is installed on that one
  *     organization, and a target outside it is refused before any read;
  *   - `session` is `session_…` — the attribution the protocol carries INSIDE
@@ -210,6 +220,7 @@ import {
   dependabotListProjection,
 } from './dependabot.mjs';
 import { VERSION_PR_RUNS_TABLE_BATTERY, versionPrRunsTableBattery } from './version-pr-runs.mjs';
+import { DEAD_LETTER_TABLE_BATTERY, EXIT_DEAD_LETTER, deadLetterAnnotation, deadLetterTableBattery, dispatchedAtProblem, judgeRelayAge, missingStampProblem } from './dead-letter.mjs';
 import {
   ALLOWED_MUTATIONS,
   CLIENT_PAYLOAD_MAX_BYTES,
@@ -755,7 +766,7 @@ export function tokenPermissionsOf(payload) {
  * that sends `payload` sends nothing it did not judge); `payload` is `null`
  * on a refusal.
  */
-export function validatePayload(input) {
+export function validatePayload(input, { nowMs = Date.now() } = {}) {
   const errors = [];
   if (!isPlainObject(input)) {
     return { ok: false, errors: [`the payload must be a JSON object, got ${input === null ? 'null' : Array.isArray(input) ? 'an array' : typeof input}`], payload: null };
@@ -765,13 +776,20 @@ export function validatePayload(input) {
     if (!PAYLOAD_KEYS.includes(key)) errors.push(`top-level key ${quote(key)} is not part of the envelope (${PAYLOAD_KEYS.join(', ')})`);
   }
   for (const key of PAYLOAD_KEYS) {
-    if (!(key in input)) errors.push(`top-level key ${quote(key)} is required`);
+    if (key in input) continue;
+    // The one key the unstamped transition admits absent, until its instant on THIS clock (`dead-letter.mjs`).
+    if (key === 'dispatched_at') {
+      const problem = missingStampProblem(nowMs);
+      if (problem) errors.push(problem);
+      continue;
+    }
+    errors.push(`top-level key ${quote(key)} is required`);
   }
   if (keys.length > CLIENT_PAYLOAD_MAX_TOP_LEVEL) {
     errors.push(`${keys.length} top-level properties; the platform caps client_payload at ${CLIENT_PAYLOAD_MAX_TOP_LEVEL}`);
   }
 
-  const { request_id: requestId, repo, session, actions } = input;
+  const { request_id: requestId, repo, session, actions, dispatched_at: dispatchedAt } = input;
   if (typeof requestId !== 'string' || requestId.length === 0) errors.push('request_id must be a non-empty string');
   else if (requestId.length > MAX_REQUEST_ID_CHARS) errors.push(`request_id is ${requestId.length} characters, over its cap of ${MAX_REQUEST_ID_CHARS}`);
   else if (!REQUEST_ID_SHAPE.test(requestId)) errors.push(`request_id ${quote(requestId)} must match ${REQUEST_ID_SHAPE} — letters, digits, dot, underscore, hyphen`);
@@ -782,6 +800,11 @@ export function validatePayload(input) {
 
   if (typeof session !== 'string' || !SESSION_SHAPE.test(session)) {
     errors.push(`session ${quote(session ?? null)} must be the dispatching seat's \`session_…\` id`);
+  }
+
+  if ('dispatched_at' in input) {
+    const problem = dispatchedAtProblem(dispatchedAt);
+    if (problem) errors.push(problem);
   }
 
   if (!Array.isArray(actions)) errors.push(`actions must be an array, got ${actions === undefined ? 'nothing' : isPlainObject(actions) ? 'an object' : typeof actions}`);
@@ -801,6 +824,7 @@ export function validatePayload(input) {
       for (const key of [...spec.required, ...spec.optional]) if (key in a) out[key] = Array.isArray(a[key]) ? a[key].map((x) => (isPlainObject(x) ? { ...x } : x)) : isPlainObject(a[key]) ? { ...a[key] } : a[key];
       return out;
     }),
+    ...('dispatched_at' in input ? { dispatched_at: dispatchedAt } : {}),
   };
   const size = bytes(JSON.stringify(payload));
   if (size >= CLIENT_PAYLOAD_MAX_BYTES) {
@@ -885,7 +909,7 @@ const USAGE = [
   '  node scripts/pm/fleet-write/validate.mjs --file <payload.json> [--json]',
   `  node scripts/pm/fleet-write/validate.mjs --from-event [--github-output]   # reads client_payload from $${EVENT_PATH_ENV}`,
   '  node scripts/pm/fleet-write/validate.mjs --self-test',
-  `  Exits: ${EXIT_OK} valid · ${EXIT_REFUSED} refused or usage · ${EXIT_PREREQUISITE} no payload to judge`,
+  `  Exits: ${EXIT_OK} valid · ${EXIT_REFUSED} refused or usage · ${EXIT_PREREQUISITE} no payload to judge · ${EXIT_DEAD_LETTER} dead-lettered (--from-event: started past the relay's age limit)`,
 ].join('\n');
 
 export async function main(argv, deps = {}) {
@@ -910,7 +934,8 @@ export async function main(argv, deps = {}) {
     err(`fleet-write/validate: PREREQUISITE NOT MET — ${e.message}. ⛔ NOT MEASURED: nothing was judged.`);
     return EXIT_PREREQUISITE;
   }
-  const verdict = validatePayload(input);
+  const nowMs = (deps.now ?? Date.now)();
+  const verdict = validatePayload(input, { nowMs });
   const summary = env.GITHUB_STEP_SUMMARY;
   const append = deps.append ?? ((file, text) => appendFileSync(file, text, 'utf8'));
   if (!verdict.ok) {
@@ -919,6 +944,18 @@ export async function main(argv, deps = {}) {
     return EXIT_REFUSED;
   }
   const p = verdict.payload;
+  // The dead-letter, on the runner alone and before any output a later step reads (`dead-letter.mjs`): a run that
+  // starts past the relay's limit writes nothing, so a seat that gave up on it may resend.
+  if (opts.fromEvent) {
+    const age = judgeRelayAge({ dispatchedAt: p.dispatched_at, nowMs });
+    if (age.verdict === 'dead-letter' || age.verdict === 'future') {
+      err(age.text);
+      out(deadLetterAnnotation(age));
+      if (summary) append(summary, `### fleet-write: dead-lettered, zero writes\n\n- request ${p.request_id} · session ${p.session}\n- ${age.text.replace(/^fleet-write: /, '')}\n`);
+      return EXIT_DEAD_LETTER;
+    }
+    err(age.text);
+  }
   out(`fleet-write/validate: OK — request ${p.request_id} · target ${p.repo} · session ${p.session} · ${p.actions.length} action(s): ${p.actions.map((a) => a.op).join(', ')}`);
   if (opts.json) out(JSON.stringify(p));
   if (opts.githubOutput) {
@@ -1206,7 +1243,7 @@ export function payloadInStepEnv(text) {
 // ---------------------------------------------------------------------------
 
 const SELF_TEST_BATTERIES = Object.freeze({
-  'the envelope: four keys, every one required, nothing else admitted': 9,
+  'the envelope: five keys, every one required, nothing else admitted': 9,
   'the fields: request_id shape and cap, the one organization, the session id': 8,
   'the actions: count, the closed op list, closed keys per op, typed values': 33,
   'the platform ceilings: ten top-level properties and under 64KB, pinned with their source': 6,
@@ -1232,13 +1269,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "advisory_rewrite: ghsa_id and sealed_note alone — the note's field, seal, key and mark, so the workflow hands it the relay's note key unchanged; ONE PATCH of one advisory whose fields are the executor's; alone; a payload carrying no plaintext and no file key; the rewrite's own associated data, so a note never opens as a rewrite; the fences refusing a published or withdrawn advisory; the text judged, an empty description refused; the read-back and the round-trip keyed digest over the stored text, printing no byte of either field": 14,
   "advisory_severity: ghsa_id and severity alone — severity the report's own quiet enum of GitHub's four, one copy; a missing or malformed id, a missing severity, a value outside the four and any other key each refused before any request, naming the key and echoing no value; ONE PATCH of one advisory whose body is exactly { severity }; alone; repository-advisories write minted for its stroke; the fences refusing a published or withdrawn advisory and one carrying a CVSS vector; the read-back landing only on the severity sent, and no sentence carrying the severity word": 17,
   [VERSION_PR_RUNS_TABLE_BATTERY.name]: VERSION_PR_RUNS_TABLE_BATTERY.cases,
+  [DEAD_LETTER_TABLE_BATTERY.name]: DEAD_LETTER_TABLE_BATTERY.cases,
 });
 // Raised 11 → 12 with the run_rerun_failed battery, 12 → 13 with the hierarchy rows' battery, 13 → 15 with the event
 // file's battery and the advisory rows' battery, 15 → 16 with advisory_read's, 16 → 17 with mailbox_branch_delete's,
 // 17 → 18 with advisory_list's, 18 → 19 with pr_enqueue_front's: one battery, one row; 19 → 20 with the workflow
 // table's repository key; 20 → 21 with advisory_note's; 21 → 22 with pr_dequeue's; 22 → 23 with advisory_rewrite's;
-// 23 → 24 with advisory_severity's; 24 → 25 with dependabot_list's; 25 → 26 with version_pr_runs_approve's.
-const SELF_TEST_BATTERY_FLOOR = 26;
+// 23 → 24 with advisory_severity's; 24 → 25 with dependabot_list's; 25 → 26 with version_pr_runs_approve's; 26 → 27
+// with the dead-letter's (`dead-letter.mjs`).
+const SELF_TEST_BATTERY_FLOOR = 27;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const SEVERITY_BATTERY = "advisory_severity: ghsa_id and severity alone — severity the report's own quiet enum of GitHub's four, one copy; a missing or malformed id, a missing severity, a value outside the four and any other key each refused before any request, naming the key and echoing no value; ONE PATCH of one advisory whose body is exactly { severity }; alone; repository-advisories write minted for its stroke; the fences refusing a published or withdrawn advisory and one carrying a CVSS vector; the read-back landing only on the severity sent, and no sentence carrying the severity word";
 const REWRITE_BATTERY = "advisory_rewrite: ghsa_id and sealed_note alone — the note's field, seal, key and mark, so the workflow hands it the relay's note key unchanged; ONE PATCH of one advisory whose fields are the executor's; alone; a payload carrying no plaintext and no file key; the rewrite's own associated data, so a note never opens as a rewrite; the fences refusing a published or withdrawn advisory; the text judged, an empty description refused; the read-back and the round-trip keyed digest over the stored text, printing no byte of either field";
@@ -1266,6 +1305,7 @@ export function fixturePayload(overrides = {}) {
     repo: `${TARGET_OWNER}/objectstack`,
     session: 'session_01ABCDEFGHJKMNPQRSTVWXYZ',
     actions: [{ op: 'comment', issue: 19701, body: 'Hello from the relay.' }],
+    dispatched_at: '2026-09-22T09:00:00.000Z',
     ...overrides,
   };
 }
@@ -1306,7 +1346,7 @@ export async function selfTest() {
   const outputLine = (payload, name) => githubOutputLines(payload).split('\n').find((l) => l.startsWith(`${name}=`)) ?? null;
 
   // ── the envelope ──────────────────────────────────────────────────────────
-  battery('the envelope: four keys, every one required, nothing else admitted');
+  battery('the envelope: five keys, every one required, nothing else admitted');
   {
     t('the fixture is valid', validatePayload(fixturePayload()).ok, true, validatePayload(fixturePayload()).errors.join(' | '));
     t('null is refused', refuses(null, 'must be a JSON object'));
@@ -1540,7 +1580,8 @@ export async function selfTest() {
       const out = [];
       const err = [];
       const appended = [];
-      const code = await main(argv, { env, read, stdout: (l) => out.push(l), stderr: (l) => err.push(l), append: (file, text) => appended.push({ file, text }) });
+      // The runner's clock 15 s after the fixture's stamp: a fresh run (the dead-letter has its own battery).
+      const code = await main(argv, { env, read, stdout: (l) => out.push(l), stderr: (l) => err.push(l), append: (file, text) => appended.push({ file, text }), now: () => Date.parse(fixturePayload().dispatched_at) + 15_000 });
       return { code, out: out.join('\n'), err: err.join('\n'), appended };
     };
     t('no source is usage', (await drive([])).code, EXIT_REFUSED);
@@ -1932,6 +1973,9 @@ export async function selfTest() {
 
   // ── the version_pr_runs_approve row — `version-pr-runs.mjs`'s battery ───────
   versionPrRunsTableBattery({ t, battery, OPS, REFUSED_PATH_FAMILIES, validatePayload, tokenPermissionsOf, outputLine, refuses, fixturePayload });
+
+  // ── the dead-letter — `dead-letter.mjs`'s battery ─────────────────────────
+  await deadLetterTableBattery({ t, battery, validatePayload, fixturePayload, refuses, main, EXIT_OK, EXIT_REFUSED });
 
   // ── the pr_enqueue_front row ──────────────────────────────────────────────
   battery("the pr_enqueue_front row: pull and expected_head_sha, a full sha, and nothing that widens them; ONE enqueuePullRequest mutation with jump true and the expected head, the pull's node id read first; a stroke of exactly that one action; merge-queues write minted for that stroke and EMPTY for every other, through the workflow's own input; contents and workflows its literal alsoSpends; the fences on the pull and its queue named and left to the executor");

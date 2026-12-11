@@ -94,8 +94,6 @@ describe('P2.3 Spec Protocol Type Re-exports — Sharing & Embedding', () => {
       const config: SharingConfig = {
         enabled: true,
         publicLink: 'https://example.com/shared/abc123',
-        password: 'secret',
-        allowedDomains: ['example.com'],
         expiresAt: '2025-12-31',
         allowAnonymous: false,
       };
