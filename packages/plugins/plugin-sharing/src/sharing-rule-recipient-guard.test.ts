@@ -15,8 +15,8 @@
  * a rule onto such a recipient, with `VALIDATION_FAILED` under `recipient_id`
  * and `defineRule`'s own sentence (`SharingService.userRecipientRefusal`,
  * subject `rule`). An unknown id and a user of another organization get the
- * same answer. The system context, and an update that keeps the stored
- * recipient, are not judged.
+ * same answer. The system context, and an update that keeps both the stored
+ * recipient and organization, are not judged.
  *
  * Real `ObjectQL` + `SqlDriver` (better-sqlite3 `:memory:`), so the hook runs
  * on the engine's own write path and `ctx.previous` is the engine's pre-image.
