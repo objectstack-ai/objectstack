@@ -3463,7 +3463,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "バインドするエージェントサーフェス",
-        helpText: "このスキルがバインドするエージェントのサーフェス（ADR-0063 §3）。サーフェスが食い違うエージェントにバインドすると、黙ってスキップされるのではなく解決時にエラーになります。既定は 'ask' です。",
+        helpText: "このスキルを使えるエージェント：Ask は会話で質問に答え、Build はアプリを作成・変更します。「両方」も選べます。既定は Ask です。",
         options: {
           ask: "Ask（対話型サーフェス）",
           build: "Build（作成サーフェス）",

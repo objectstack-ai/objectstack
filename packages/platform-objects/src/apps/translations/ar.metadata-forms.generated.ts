@@ -3463,7 +3463,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "الواجهة",
-        helpText: "واجهة الوكيل التي ترتبط بها هذه المهارة (ADR-0063 §3). ربطها بوكيل تختلف واجهته عنها فشلٌ صريح وقت الحل، لا تخطٍّ صامت. الافتراضي 'ask'.",
+        helpText: "أي وكيل يمكنه استخدام هذه المهارة: Ask يجيب عن الأسئلة في المحادثة، وBuild ينشئ التطبيق ويعدّله، أو اختر كلاهما. الافتراضي: Ask.",
         options: {
           ask: "Ask (واجهات المحادثة)",
           build: "Build (واجهات التأليف)",

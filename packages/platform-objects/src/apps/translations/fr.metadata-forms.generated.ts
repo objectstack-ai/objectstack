@@ -3463,7 +3463,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "Surface",
-        helpText: "Surface d’agent à laquelle cette compétence se rattache (ADR-0063 §3). La rattacher à un agent dont la surface diffère provoque un échec franc lors de la résolution, et non un saut silencieux. Par défaut : 'ask'.",
+        helpText: "Quel agent peut utiliser cette compétence : Ask répond aux questions en conversation, Build crée et modifie l’application, ou choisissez Les deux. Par défaut : Ask.",
         options: {
           ask: "Ask (surfaces conversationnelles)",
           build: "Build (surfaces de création)",

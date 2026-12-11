@@ -3463,7 +3463,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "화면",
-        helpText: "이 스킬이 바인딩되는 에이전트 화면입니다(ADR-0063 §3). 화면이 다른 에이전트에 바인딩하면 확인 시점에 조용히 건너뛰지 않고 명확히 실패합니다. 기본값 'ask'.",
+        helpText: "이 스킬을 사용할 수 있는 에이전트입니다. Ask는 대화에서 질문에 답하고 Build는 앱을 만들고 변경하며, '둘 다'를 선택할 수도 있습니다. 기본값은 Ask입니다.",
         options: {
           ask: "Ask(대화형 화면)",
           build: "Build(작성 화면)",

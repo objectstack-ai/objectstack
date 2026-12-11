@@ -3463,7 +3463,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "Oberfläche",
-        helpText: "Agentenoberfläche, an die diese Fähigkeit gebunden ist (ADR-0063 §3). Sie an einen Agenten mit abweichender Oberfläche zu binden, ist beim Auflösen ein harter Fehler, kein stilles Überspringen. Standard 'ask'.",
+        helpText: "Welcher Agent diese Fähigkeit nutzen kann: Ask beantwortet Fragen im Gespräch, Build erstellt und ändert die App, oder wählen Sie Beide. Standard: Ask.",
         options: {
           ask: "Ask (Konversationsoberflächen)",
           build: "Build (Erstellungsoberflächen)",
