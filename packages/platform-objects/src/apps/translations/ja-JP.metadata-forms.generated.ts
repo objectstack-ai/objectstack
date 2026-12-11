@@ -3639,6 +3639,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "隣接する段落",
         helpText: "省略可。ヒットした段落の前後それぞれ何段落を、同じドキュメント内から一緒に返すか（1〜9）。ヒット件数には数えず、回答に既にある段落は重ねて返しません。分割方式 whole では使えません（ドキュメント全体が1段落のため）。"
       },
+      "source.expand.follow": {
+        label: "関連レコード",
+        helpText: "省略可。参照（lookup）または主従（master-detail）項目で、「フィルター項目」にも含まれているもの。ヒットごとに、各項目が指すレコードをオブジェクト・ID・表示名で返します。読み取りは質問者の権限で行われ、質問者が読めないレコードは返しません。複数値の参照は先頭の 10 件まで。1 段階のみ。"
+      },
       "source.where": {
         label: "インデックス化するレコード",
         helpText: "オブジェクトに対する ObjectQL フィルター。例：{\"status\": {\"$ne\": \"done\"}}。一致するレコードだけがインデックス化されます。空欄：すべてのレコード。"

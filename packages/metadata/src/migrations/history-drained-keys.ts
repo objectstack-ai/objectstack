@@ -45,7 +45,8 @@
  *   const report = await scrubHistoryDrainedKeys(driver, { mode: 'count' });
  */
 
-import type { IDataDriver } from '@objectstack/spec/contracts';
+import type { DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
+import { keysetWalk } from '@objectstack/types';
 
 import { historySnapshotBody } from '../utils/history-snapshot-body.js';
 
@@ -125,26 +126,34 @@ export async function scrubHistoryDrainedKeys(
     const unscrubbable: string[] = [];
     const items = new Set<string>();
 
-    let after: string | undefined;
-    for (;;) {
-        const page = await reader.find(HISTORY_TABLE, {
-            fields: ['id', 'type', 'name', 'metadata'],
-            ...(after === undefined ? {} : { where: { id: { $gt: after } } }),
-            orderBy: [{ field: 'id', order: 'asc' }],
-            limit: pageSize,
-        });
-        for (const row of page) {
+    // Every row, in keyset pages through the shared `keysetWalk`: the database
+    // evaluates both `id > last` and `ORDER BY id` in the column's collation,
+    // which on a linguistic one (Postgres `en_US.utf8`, MySQL's defaults) is
+    // not JavaScript code-unit order — so nothing here compares ids by order.
+    // A walk that cannot advance (a reader that ignores the bound), a row
+    // without a string id, or a row this walk has already read is refused:
+    // each would make the count wrong.
+    const refuse = (why: string): never => {
+        throw new Error(
+            `[Metadata] scrubHistoryDrainedKeys: the reader returned ${HISTORY_TABLE} ${why}, so the count would ` +
+                `be wrong. Fix: use a driver whose find honours where/orderBy/limit.`,
+        );
+    };
+    const seen = new Set<string>();
+    const walk = keysetWalk<Record<string, unknown>>(
+        // `where` is the walk's own seek (`{ id: { $gt } }`), a filter every driver executes.
+        (q) =>
+            reader.find(HISTORY_TABLE, { fields: ['id', 'type', 'name', 'metadata'], ...q } as DriverQuery) as Promise<
+                Record<string, unknown>[]
+            >,
+        { pageSize },
+    );
+    for await (const page of walk.pages()) {
+        for (const row of page as any[]) {
             const id = row.id;
-            // A keyset page that does not advance would loop forever or skip rows:
-            // refuse a reader that ignores the bound or the order.
-            if (typeof id !== 'string' || (after !== undefined && !(id > after))) {
-                throw new Error(
-                    `[Metadata] scrubHistoryDrainedKeys: the reader returned ${HISTORY_TABLE} rows out of primary-key ` +
-                        `order (or without a string id), so the count would be wrong. Fix: use a driver whose find ` +
-                        `honours where/orderBy/limit.`,
-                );
-            }
-            after = id;
+            if (typeof id !== 'string') refuse('a row without a string id');
+            if (seen.has(id)) refuse('a row it had already returned (the walk did not advance)');
+            seen.add(id);
             scanned += 1;
 
             const body = storedBodyOf(row);
@@ -164,8 +173,8 @@ export async function scrubHistoryDrainedKeys(
             handles.push(id);
             items.add(JSON.stringify([row.type, row.name ?? null]));
         }
-        if (page.length < pageSize) break;
     }
+    if (walk.truncated) refuse('a page that did not advance');
 
     return {
         mode: 'count',
