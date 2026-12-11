@@ -206,6 +206,7 @@ export interface SchemaSyncHost {
   readonly autoNumberFields: SqlDriver['autoNumberFields'];
   readonly booleanFields: SqlDriver['booleanFields'];
   buildRebuiltColumn: SqlDriver['buildRebuiltColumn'];
+  readonly canonicalBooleanFields: SqlDriver['canonicalBooleanFields'];
   readonly canonicalDatetimeFields: SqlDriver['canonicalDatetimeFields'];
   readonly canonicalTimeFields: SqlDriver['canonicalTimeFields'];
   readonly columnFieldByObject: SqlDriver['columnFieldByObject'];
@@ -2205,11 +2206,21 @@ const BOOLEAN_BACKFILL_SAMPLE_IDS = 5;
  * being read. Failures are logged and swallowed: a migration must never take
  * boot down, the column stays as it was, and the next boot tries again.
  */
-export async function backfillCanonicalBooleans(this: Pick<SchemaSyncHost, 'booleanFields' | 'isSqlite' | 'knex' | 'logger'>, table: string, tableExisted: boolean): Promise<void> {
+export async function backfillCanonicalBooleans(this: Pick<SchemaSyncHost, 'booleanFields' | 'canonicalBooleanFields' | 'isSqlite' | 'knex' | 'logger'>, table: string, tableExisted: boolean): Promise<void> {
   const fields = this.booleanFields[table];
-  if (!this.isSqlite || !fields || fields.length === 0 || !tableExisted) return;
+  if (!this.isSqlite || !fields || fields.length === 0) return;
+  // A column is recorded clean only on evidence: the table was created empty
+  // here, the scan found no legacy text, or the guarded UPDATE converted it.
+  // Until then its filters read each cell as the boolean it spells
+  // (`sql-driver-boolean-text-cell.ts`), so nothing depends on this having run.
+  const clean = (this.canonicalBooleanFields[table] ??= new Set<string>());
+  if (!tableExisted) {
+    for (const field of fields) clean.add(field);
+    return;
+  }
 
   for (const field of fields) {
+    clean.delete(field);
     try {
       // One scan classifies every text cell: legacy (converted below),
       // canonical text, or other text (withheld and warned about). Canonical
@@ -2248,6 +2259,7 @@ export async function backfillCanonicalBooleans(this: Pick<SchemaSyncHost, 'bool
           );
         }
       }
+      clean.add(field);
       if (withheld > 0) {
         this.logger.warn(
           `[sql-driver] left ${withheld} row(s) of ${table}.${field} unconverted: their stored ` +
