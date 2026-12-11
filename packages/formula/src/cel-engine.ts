@@ -1188,8 +1188,19 @@ function comparesDateTextAgainstUndeclared(
     if (node.op === 'id') return typeof node.args === 'string' && bound.has(node.args);
     return readsBound(node.args, bound);
   };
-  /** An element of the list `receiver` computes: `receiver[0]`. */
-  const elementOf = (receiver: unknown): CelNode => ({ op: '[]', args: [receiver, { op: 'value', args: 0n }] });
+  /**
+   * An element of the list `receiver` computes: `receiver[0]`. [#39105 item 1]
+   * A list LITERAL whose every element is a text literal ranges over text
+   * literals, so its element is one (its first): `['2026-01-01'].exists(x,
+   * due_date > x)` orders the date's text against a text literal, as
+   * `due_date > '2026-01-01'` does, and the run answers it. `receiver[0]`
+   * would check to `string`, a text VALUE, and keep the verdict.
+   */
+  const elementOf = (receiver: unknown): CelNode => {
+    if (isCelNode(receiver) && receiver.op === 'list' && Array.isArray(receiver.args) && receiver.args.length > 0
+      && receiver.args.every(isTextLiteral)) return receiver.args[0] as CelNode;
+    return { op: '[]', args: [receiver, { op: 'value', args: 0n }] };
+  };
   // [#38959 item 4] The comparison that keeps the verdict is reported, so the
   // operator, operands and counterpart named are its own, never the Timestamp
   // typing's first fault elsewhere in the source (`'Due: ' + record.due_date
@@ -1444,15 +1455,19 @@ function offendingField(
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   celType: FieldCelType,
   scope: 'record' | 'flattened',
+  fault?: FaultSpan,
 ): string | null {
-  for (const [name, t] of Object.entries(fieldCelTypes)) {
-    if (t !== celType) continue;
-    // Word-bounded so `amount` does not match `amount_total`; in flattened
-    // scope the leading lookbehind excludes a member ref like `previous.amount`.
-    const re = scope === 'flattened'
-      ? new RegExp(`(?<![\\w$.])${name}(?![\\w$])`)
-      : new RegExp(`(?:record|previous|input)\\.${name}(?![\\w$])`);
-    if (re.test(source)) return name;
+  // [#39105 N6] The field at the faulting operator first, as {@link offendingRecordRead}.
+  for (const text of faultFirst(source, fault)) {
+    for (const [name, t] of Object.entries(fieldCelTypes)) {
+      if (t !== celType) continue;
+      // Word-bounded so `amount` does not match `amount_total`; in flattened
+      // scope the leading lookbehind excludes a member ref like `previous.amount`.
+      const re = scope === 'flattened'
+        ? new RegExp(`(?<![\\w$.])${name}(?![\\w$])`)
+        : new RegExp(`(?:record|previous|input)(?:\\.\\??${name}(?![\\w$])|\\[\\s*\\??\\s*(['"])${name}\\1\\s*\\])`);
+      if (re.test(text)) return name;
+    }
   }
   return null;
 }
@@ -1511,14 +1526,36 @@ function offendingRecordRead(
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   celType: FieldCelType,
   indexReads = false,
+  fault?: FaultSpan,
 ): { field: string; root: 'record' | 'previous' } | null {
-  for (const [name, t] of Object.entries(fieldCelTypes)) {
-    if (t !== celType) continue;
-    const index = indexReads ? `|\\s*\\[\\s*(['"])${name}\\2\\s*\\]` : '';
-    const m = new RegExp(`(?<![\\w$.])(record|previous)(?:\\.${name}(?![\\w$])${index})`).exec(source);
-    if (m) return { field: name, root: m[1] as 'record' | 'previous' };
+  // [#39105 N6] The read at the faulting operator first: the field table's
+  // order would name another read of the same type elsewhere in the source
+  // (`previous.notes > 5 && record['title'] == 'x'` faults on `previous.notes`).
+  for (const text of faultFirst(source, fault)) {
+    for (const [name, t] of Object.entries(fieldCelTypes)) {
+      if (t !== celType) continue;
+      // [#39105 item 2] The optional index (`record[?'title']`) is an index read too.
+      const index = indexReads ? `|\\s*\\[\\s*\\??\\s*(['"])${name}\\2\\s*\\]` : '';
+      const m = new RegExp(`(?<![\\w$.])(record|previous)(?:\\.\\??${name}(?![\\w$])${index})`).exec(text);
+      if (m) return { field: name, root: m[1] as 'record' | 'previous' };
+    }
   }
   return null;
+}
+
+/**
+ * [#39105 N6] Where the type check met its fault: the faulting node's span in
+ * the source it parsed. Recorded by {@link firstTypeMismatch}'s check per
+ * answer, and only where that source is the one written (no rewrite moved a
+ * position), so a span always indexes `source` itself.
+ */
+type FaultSpan = { readonly start: number; readonly end: number };
+
+/** The texts to look for a faulting read in: the faulting node's own span first, then the whole source. */
+function faultFirst(source: string, fault: FaultSpan | undefined): string[] {
+  return fault && fault.start >= 0 && fault.end <= source.length && fault.start < fault.end
+    ? [source.slice(fault.start, fault.end), source]
+    : [source];
 }
 
 /**
@@ -1659,12 +1696,21 @@ function typeMismatchIn(
     // A null-guarded numeric branch (`cond ? n : null`) faults cel-js's ternary
     // unifier *before* the check reaches an inner date-arith overload; rewrite it
     // first (same pass the runtime uses) so the real fault surfaces (#3306).
-    const result = env.parse(rewriteNullableTernary(rewriteIndexedHas(source))).check?.() as
-      | { valid?: boolean; error?: { message?: string } }
+    const parsed = rewriteNullableTernary(rewriteIndexedHas(source));
+    const result = env.parse(parsed).check?.() as
+      | { valid?: boolean; error?: { message?: string; node?: { start?: unknown; end?: unknown } } }
       | undefined;
     if (!result || result.valid !== false) return null;
-    return UNSOUND_OVERLOAD_RE.exec(result.error?.message ?? '');
+    const m = UNSOUND_OVERLOAD_RE.exec(result.error?.message ?? '');
+    // [#39105 N6] Where the fault is, when the parsed source is the one written.
+    const node = result.error?.node;
+    if (m && parsed === source && typeof node?.start === 'number' && typeof node.end === 'number') {
+      faultSpans.set(m, { start: node.start, end: node.end });
+    }
+    return m;
   };
+  /** [#39105 N6] The faulting node's span of each answer {@link unsoundOverload} gave, where known. */
+  const faultSpans = new WeakMap<RegExpExecArray, FaultSpan>();
   /** The text/boolean operand type of a faulting overload, or `null`. */
   const textOrBool = (m: RegExpExecArray): FieldCelType | null =>
     m[1] === 'string' || m[1] === 'bool' ? (m[1] as FieldCelType)
@@ -1758,7 +1804,7 @@ function typeMismatchIn(
       if (isDateArith(m)) {
         return {
           operator, operands, celType: 'timestamp', category: 'date-arith',
-          field: offendingField(source, bareTypes, 'timestamp', scope),
+          field: offendingField(source, bareTypes, 'timestamp', scope, faultSpans.get(m)),
         };
       }
       // A date/duration ORDERED against a number faults on every row too.
@@ -1770,11 +1816,11 @@ function typeMismatchIn(
         if (scope === 'flattened' && RECORD_ROOT_READ_RE.test(source)) {
           const rootTyped = unsoundOverload(buildTypedEnv(bareTypes, 'flattened', 'timestamp', fieldCelTypes, throughEquality));
           if (rootTyped && isDateArith(rootTyped)) {
-            const read = offendingRecordRead(source, fieldCelTypes, 'timestamp');
+            const read = offendingRecordRead(source, fieldCelTypes, 'timestamp', false, faultSpans.get(rootTyped));
             return {
               operator: rootTyped[2], operands: `${rootTyped[1]} ${rootTyped[2]} ${rootTyped[3]}`,
               celType: 'timestamp', category: 'date-arith',
-              field: read?.field ?? offendingField(source, bareTypes, 'timestamp', scope),
+              field: read?.field ?? offendingField(source, bareTypes, 'timestamp', scope, faultSpans.get(rootTyped)),
               ...(read ? { root: read.root } : {}),
             };
           }
@@ -1785,7 +1831,7 @@ function typeMismatchIn(
         const subject = found !== null && !found.includes('.') ? found : null;
         return {
           operator, operands, celType: 'timestamp', category: 'date-ordering',
-          field: subject ?? offendingField(source, bareTypes, 'timestamp', scope),
+          field: subject ?? offendingField(source, bareTypes, 'timestamp', scope, faultSpans.get(m)),
         };
       }
       // #1928 — text/boolean field in arithmetic/ordering against a number: warning.
@@ -1793,7 +1839,7 @@ function typeMismatchIn(
       if (!celType) return null;
       return {
         operator, operands, celType, category: 'type-mismatch',
-        field: offendingField(source, bareTypes, celType, scope),
+        field: offendingField(source, bareTypes, celType, scope, faultSpans.get(m)),
         ...(keptOrdering ? { dateTextOrdering: true as const, ordering: kept ?? {} } : {}),
       };
     }
@@ -1823,7 +1869,7 @@ function typeMismatchIn(
     const rootTyped = unsoundOverload(buildTypedEnv(bareTypes, 'flattened', 'timestamp', fieldCelTypes, throughEquality));
     if (rootTyped && isDateArith(rootTyped)) {
       if (!memberRead) return null;
-      const read = offendingRecordRead(source, fieldCelTypes, 'timestamp');
+      const read = offendingRecordRead(source, fieldCelTypes, 'timestamp', false, faultSpans.get(rootTyped));
       return {
         operator: rootTyped[2], operands: `${rootTyped[1]} ${rootTyped[2]} ${rootTyped[3]}`,
         celType: 'timestamp', category: 'date-arith',
@@ -1837,11 +1883,11 @@ function typeMismatchIn(
     // [#40662 L2 N2] Where only the number is a record read (`due_date >
     // record.amount`), the date is the bare name, named as `due_date > 5` is.
     if (options.dateOrdering && rootTyped && isDateNumberOrdering(rootTyped)) {
-      const read = offendingRecordRead(source, fieldCelTypes, 'timestamp', true);
+      const read = offendingRecordRead(source, fieldCelTypes, 'timestamp', true, faultSpans.get(rootTyped));
       return {
         operator: rootTyped[2], operands: `${rootTyped[1]} ${rootTyped[2]} ${rootTyped[3]}`,
         celType: 'timestamp', category: 'date-ordering',
-        field: read?.field ?? offendingField(source, bareTypes, 'timestamp', 'flattened'),
+        field: read?.field ?? offendingField(source, bareTypes, 'timestamp', 'flattened', faultSpans.get(rootTyped)),
         ...(read ? { root: read.root } : {}),
       };
     }
@@ -1852,7 +1898,7 @@ function typeMismatchIn(
       const [root, field] = (numberSubject as string | null)?.split('.') ?? [];
       const read = (root === 'record' || root === 'previous') && field
         ? { root, field } as const
-        : offendingRecordRead(source, fieldCelTypes, 'timestamp', true);
+        : offendingRecordRead(source, fieldCelTypes, 'timestamp', true, faultSpans.get(r));
       return {
         operator: r[2], operands: `${r[1]} ${r[2]} ${r[3]}`,
         celType: 'timestamp', category: 'date-ordering',
@@ -1871,7 +1917,7 @@ function typeMismatchIn(
     // `date-text-ordering`), so only a member read is named there, as before
     // #38959, and `record.due_date > record['title']` keeps the warning grade
     // it had.
-    const read = offendingRecordRead(source, fieldCelTypes, celType, !keptOrdering);
+    const read = offendingRecordRead(source, fieldCelTypes, celType, !keptOrdering, faultSpans.get(r));
     return {
       operator: r[2], operands: `${r[1]} ${r[2]} ${r[3]}`, celType, category: 'type-mismatch',
       field: read?.field ?? null,

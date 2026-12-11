@@ -558,7 +558,12 @@ function dateNumberFieldOrdering(
   const datesOnly = Object.fromEntries(
     Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? t : 'dyn']),
   );
-  const maskable = !mismatch || mismatch.dateTextOrdering === true
+  // [#39105 item 3] A date-number ordering the warning-graded mismatch's
+  // unmasking found (`title > 5 && due_date + copies > 5` under unproven bare
+  // names, the number field `dyn` there) is maskable too: with the number
+  // field typed, the fault the run meets first may be the arithmetic, which
+  // the source answers as `due_date + copies > 5` alone does.
+  const maskable = !mismatch || mismatch.dateTextOrdering === true || mismatch.category === 'date-ordering'
     || (mismatch.category === 'type-mismatch' && outcome === undefined);
   for (const as of ['double', 'int'] as const) {
     // The typing the date-text family is asked under next: the literal's, with
@@ -647,6 +652,43 @@ const TYPE_MISMATCH_SWEEP_ARM = {
 const DATE_FAIL_CLOSED_CLAUSE =
   'an expression that cannot be evaluated fails closed: the write (or the operation a hook guards) is refused, ' +
   'not skipped (it does not read null).';
+
+/**
+ * [#40734 N1] What a date verdict's fault does at a record-scoped site that
+ * declares no fault outcome. The server refuses no write over it. A formula
+ * field reads null (objectql `evaluateFormula`). A display condition answers
+ * the fixed direction its kind takes on a fault, which is not "off" at every
+ * kind, so the sentence names the directions it can cite: a field
+ * `visibleWhen` shows the field (`VISIBLE_WHEN_FAULTED`, ui core
+ * fieldRules.ts) and a field group's hides the group (`sectionGateVisible`);
+ * a `uiReadonlyWhen` locks the field (`UI_READONLY_WHEN_FAULTED`,
+ * field-hand-lock.ts); an action's `visible` hides it (`ActionEngine`) and
+ * its `disabled` disables it (`declaredPredicate.ts`, every `disabled` leg);
+ * the console form refuses to submit while a field `visibleWhen` or a
+ * `uiReadonlyWhen` faults (form.tsx, ADR-0137 D2). The validator is not told
+ * which site it judges, so the sentence covers them all.
+ */
+const RECORD_NO_OUTCOME_FAULT =
+  'this faults at runtime on every row, and the server refuses no write over it: a formula field silently evaluates ' +
+  'to null, and a display condition (a visibility, read-only or formatting condition, an action\'s visible, ' +
+  'disabled or pressed) answers the fixed direction its kind takes on a fault, whatever the record holds: a ' +
+  'field\'s visibleWhen shows the field, a field group\'s visibleWhen hides the group, a uiReadonlyWhen locks the ' +
+  'field, an action\'s visible hides the action and its disabled disables it, and a console form can refuse to ' +
+  'submit over a faulting field visibleWhen or uiReadonlyWhen.';
+
+/**
+ * [#40705, #40734 N3] A sharing rule's condition the query filter cannot lower
+ * (a call, date arithmetic): there is no filter to say anything about.
+ */
+const FILTER_UNLOWERABLE_FAULT =
+  'this condition is compiled to a query filter, which cannot lower this one, so the rule cannot be enforced as ' +
+  'written.';
+
+/** [#40542] The date rewrite a query filter lowers: a date written as text (no function call compiles there). */
+const FILTER_DATE_USE =
+  'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
+  '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
+  'so `daysBetween` and `daysFromNow` do not compile here.';
 
 /**
  * #1928 / #3306 — a type-soundness verdict for an expression, or `null` when
@@ -784,7 +826,10 @@ function typeSoundnessIssue(
       : types;
     // [#34363] The `date` fields (never `datetime`) by name: `timestamp()` faults on their text.
     const dateOnly = new Set(Object.keys(bareCelTypes).filter((name) => fieldTypes[name] === 'date'));
-    const bare = dateTextIssue(source, bareCelTypes, scope, role, dateArm(scope, faultOutcome, bareNamesUnproven), dateOnly);
+    const bare = dateTextIssue(
+      source, bareCelTypes, scope, role, dateArm(scope, faultOutcome, bareNamesUnproven), dateOnly, undefined, true,
+      filterCompiled,
+    );
     return bare ?? (scope === 'flattened'
       ? recordRootDateTextIssue(source, fieldTypes, types, bareCelTypes, role, faultOutcome, bareNamesUnproven)
       : null);
@@ -847,16 +892,16 @@ function typeSoundnessIssue(
     // outcome whatever binds the bare names (#30025), as its type mismatch and
     // its date-text verdicts do ({@link recordRootDateTextIssue}).
     const arm = dateArm(scope, faultOutcome, mismatch.root !== undefined ? false : bareNamesUnproven);
+    // [#40734 N3] A sharing rule's condition is never evaluated as CEL: it
+    // compiles to a query filter, which lowers no arithmetic, so no field and
+    // no null are involved there.
     return {
       severity: 'error',
       issue: arm
         ? refusal(`date-arithmetic-${arm}`, params, source, `${head}${dateArmFault(arm, ref, 'date')} ${use}`)
-        : refusal(
-          'date-arithmetic',
-          params,
-          source,
-          `${head}this faults at runtime, so the field silently evaluates to null. ${use}`,
-        ),
+        : filterCompiled
+          ? refusal('date-arithmetic', params, source, `${head}${FILTER_UNLOWERABLE_FAULT} ${FILTER_DATE_USE}`)
+          : refusal('date-arithmetic', params, source, `${head}${RECORD_NO_OUTCOME_FAULT} ${use}`),
     };
   }
   if (mismatch.category === 'date-ordering') {
@@ -893,21 +938,18 @@ function typeSoundnessIssue(
         // [#40705] `timestamp(record.x) > record.amount`, `date(record.d) >
         // record.amount`: a call the filter cannot lower, so no filter exists
         // to say anything about.
-        ? 'this condition is compiled to a query filter, which cannot lower this one, so the rule cannot be ' +
-          'enforced as written.'
+        ? FILTER_UNLOWERABLE_FAULT
       : filterCompiled
         ? 'this condition compiles to a query filter, which reads a number compared with a date column as epoch ' +
           'milliseconds: a small number such as `5` is read as 1 January 1970, so `>` matches every row dated after ' +
           'it and `<` every row dated before it. A ' +
           'number field there (`record.due_date < record.amount`) compiles to a comparison of two columns stored as ' +
           'different classes, which the SQL driver refuses when the rule runs.'
-        : 'this faults at runtime, so the expression silently evaluates to null.';
+        : RECORD_NO_OUTCOME_FAULT;
     // A query filter lowers a field against a literal only (no call), so the
     // rewrite there is a date literal; everywhere else, the span or the shift.
     const use = !arm && filterCompiled
-      ? 'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
-        '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
-        'so `daysBetween` and `daysFromNow` do not compile here.'
+      ? FILTER_DATE_USE
       : 'Use `daysBetween(a, b)` for the whole days from one date to another ' +
         '(`daysBetween(d, today()) > 5`: more than five days after `d`), and compare a date with a date — ' +
         '`daysFromNow(n)` / `addDays(d, n)` shift one (`d < daysFromNow(5)`: earlier than five days from now).';
@@ -1132,13 +1174,14 @@ function dateTextIssue(
   dateOnlyFields: ReadonlySet<string>,
   recordRoots?: Readonly<Record<string, FieldCelType>>,
   throughEquality = true,
+  filterCompiled = false,
 ): { issue: ExprValidationError; severity: 'error' | 'warning' } | null {
   const anyDate = [celFieldTypes, recordRoots].some((types) => types && Object.values(types).includes('timestamp'));
   if (role !== 'value' && !anyDate) return null;
   const verdict = firstDateTextVerdict(source, celFieldTypes, scope, recordRoots, { throughEquality });
   // [#32595] A call the date text cannot take faults that typing too, so it is
   // asked only where the date-text check faulted on something but arithmetic.
-  if (!verdict) return dateTextCallIssue(source, celFieldTypes, scope, flowArm, dateOnlyFields, recordRoots);
+  if (!verdict) return dateTextCallIssue(source, celFieldTypes, scope, flowArm, dateOnlyFields, recordRoots, filterCompiled);
   const reference = verdict.field
     ? (verdict.root !== undefined
       ? `${verdict.root}.${verdict.field}`
@@ -1166,7 +1209,11 @@ function dateTextIssue(
           'date-text-arithmetic',
           params,
           source,
-          `${head}this faults at runtime, so the field silently evaluates to null. ${use}`,
+          // [#40734 N1/N3] The display sites' fallback too, and a filter-compiled
+          // condition's own sentence, as `date-arithmetic` says.
+          filterCompiled
+            ? `${head}${FILTER_UNLOWERABLE_FAULT} ${FILTER_DATE_USE}`
+            : `${head}${RECORD_NO_OUTCOME_FAULT} ${use}`,
         ),
     };
   }
@@ -1207,6 +1254,7 @@ function dateTextCallIssue(
   flowArm: DateTextArm | null,
   dateOnlyFields: ReadonlySet<string>,
   recordRoots?: Readonly<Record<string, FieldCelType>>,
+  filterCompiled = false,
 ): { issue: ExprValidationError; severity: 'error' | 'warning' } | null {
   const found = firstDateTextCall(source, celFieldTypes, scope, dateOnlyFields, recordRoots);
   if (!found) return null;
@@ -1233,7 +1281,12 @@ function dateTextCallIssue(
         'date-text-call',
         params,
         source,
-        `${head}this faults at runtime, so the field silently evaluates to null. ${use}`,
+        // [#40734 N1/N3] The display sites' fallback too, and a filter-compiled
+        // condition's own sentence (a query filter lowers no call), as
+        // `date-arithmetic` says.
+        filterCompiled
+          ? `${head}${FILTER_UNLOWERABLE_FAULT} ${FILTER_DATE_USE}`
+          : `${head}${RECORD_NO_OUTCOME_FAULT} ${use}`,
       ),
   };
 }

@@ -86,6 +86,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:compose-stacks-job-name-across-packages-refused': ['jobs'],
   '19:dashboard-compare-date-key-undeclared-refused': ['dashboards'],
   '19:dashboard-global-filter-default-placeholder-refused': ['dashboards'],
+  '19:dataset-record-mode-measure-ungrouped-refused': ['datasets'],
   '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
@@ -107,6 +108,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:hook-action-text-key-optional-call-refused': ['hooks'],
   '19:hook-and-action-bodies-calling-an-ungranted-gate-refused': ['hooks', 'actions', 'objects'],
   '19:hook-job-body-does-not-compile-refused': ['hooks', 'jobs'],
+  '19:hook-read-event-condition-record-read-refused': ['hooks'],
   '19:incremental-source-delete-policy-stated': ['mappings'],
   '19:internal-record-forms-not-loaded': ['views', 'viewItems', 'forms'],
   '19:knowledge-service-held-without-embedder-or-store': ['knowledgeSources', 'requires'],
@@ -153,10 +155,12 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:translation-form-tails-move-to-forms': ['translations'],
   '19:translation-related-list-key-under-arrangement-refused': ['translations'],
   '19:ui-action-type-ask-ai-retired': ['actions', 'objects', 'pages', 'dashboards'],
+  '19:ui-form-sharing-password-domains-retired': ['views', 'viewItems', 'forms'],
   '19:ui-form-view-modal-size-retired': ['views', 'viewItems', 'forms'],
   '19:ui-form-view-subforms-retired': ['views', 'viewItems', 'forms'],
   '19:validation-condition-option-label-refused': ['objects', 'objectExtensions'],
   '19:validation-rule-message-template-holes': ['objects', 'objectExtensions', 'translations'],
+  '19:validation-rule-required-when-injected-column-null-guard': ['objects', 'objectExtensions'],
   '19:view-bulk-actions-declared-on-the-action': ['views', 'objects', 'pages'],
 };
 

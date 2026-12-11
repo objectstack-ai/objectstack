@@ -163,7 +163,7 @@ export const ptBR: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Fuso horário padrão',
-          help: 'Define o que "hoje" significa nas fórmulas, como os relatórios agrupam datas e como datas e horas são exibidas. Aceita qualquer nome de fuso horário IANA (por exemplo, America/Sao_Paulo). Este é o fuso em vigor para a organização: o campo Fuso horário no registro da Organização não o altera.',
+          help: 'Define o que "hoje" significa nas fórmulas, como os relatórios agrupam datas e como datas e horas são exibidas. Este é o fuso em vigor para a organização: o campo Fuso horário no registro da Organização não o altera. Aceita qualquer nome de fuso horário IANA (por exemplo, America/Sao_Paulo).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Angeles',
@@ -186,7 +186,7 @@ export const ptBR: PlatformTranslationData = {
         },
         locale: {
           label: 'Idioma padrão',
-          help: 'Idioma BCP-47 dos catálogos de mensagens e da formatação de números e datas.',
+          help: 'Define o idioma das mensagens e o formato de números e datas. Usa uma tag de idioma BCP-47, por exemplo pt-BR.',
         },
         default_country: {
           label: 'País padrão',
@@ -195,7 +195,7 @@ export const ptBR: PlatformTranslationData = {
         },
         currency: {
           label: 'Moeda padrão',
-          help: 'Código ISO 4217 aplicado quando um campo de moeda não informa o seu. Deixe sem valor para exibir valores sem código como números simples.',
+          help: 'Moeda usada quando um campo de moeda não informa a sua. Deixe sem valor para exibir valores sem código como números simples. Usa um código ISO 4217, por exemplo BRL.',
           options: {
             USD: 'USD — Dólar americano',
             EUR: 'EUR — Euro',
@@ -374,7 +374,7 @@ export const ptBR: PlatformTranslationData = {
         },
         allowed_ip_ranges: {
           label: 'Faixas de IP permitidas',
-          help: 'Faixas CIDR ou IPs exatos (um por linha ou separados por vírgula), por exemplo 203.0.113.0/24. Quando definido, o login de fora dessas faixas é recusado, assim como qualquer requisição cujo endereço de cliente o servidor não consiga determinar. Vazio = sem restrição. O endereço avaliado é o de origem da conexão; atrás de um proxy reverso, o servidor precisa ser configurado para confiar nesse proxy para que o endereço original do cliente seja avaliado.',
+          help: 'Só permite login a partir destes endereços. Quando definido, o login de fora dessas faixas é recusado, assim como qualquer requisição cujo endereço de cliente o servidor não consiga determinar. Vazio = sem restrição. O endereço avaliado é o de origem da conexão; atrás de um proxy reverso, o servidor precisa ser configurado para confiar nesse proxy para que o endereço original do cliente seja avaliado. Formato: faixas CIDR ou IPs exatos (um por linha ou separados por vírgula), por exemplo 203.0.113.0/24.',
         },
         api_key_default_expiry_days: {
           label: 'Validade padrão da chave (dias)',
@@ -417,7 +417,7 @@ export const ptBR: PlatformTranslationData = {
       keys: {
         allowed_ip_ranges: {
           label: 'Faixas de IP permitidas',
-          help: 'Faixas CIDR ou IPs exatos (um por linha ou separados por vírgula), por exemplo 203.0.113.0/24. Quando definido, a sessão de um membro não é aberta para esta organização de fora dessas faixas, e uma sessão que depois chega de fora delas é encerrada; o mesmo vale para qualquer requisição cujo endereço de cliente o servidor não consiga determinar. Cada faixa deve estar dentro das faixas de IP permitidas da implantação, quando ela define alguma, e a lista deve incluir o endereço de onde você a salva. Vazio = apenas as faixas da implantação se aplicam. Administradores da plataforma ficam sujeitos apenas às faixas da implantação.',
+          help: 'Só permite que membros usem esta organização a partir destes endereços. Quando definido, a sessão de um membro não é aberta para esta organização de fora dessas faixas, e uma sessão que depois chega de fora delas é encerrada; o mesmo vale para qualquer requisição cujo endereço de cliente o servidor não consiga determinar. Cada faixa deve estar dentro das faixas de IP permitidas da implantação, quando ela define alguma, e a lista deve incluir o endereço de onde você a salva. Vazio = apenas as faixas da implantação se aplicam. Administradores da plataforma ficam sujeitos apenas às faixas da implantação. Formato: faixas CIDR ou IPs exatos (um por linha ou separados por vírgula), por exemplo 203.0.113.0/24.',
         },
         session_idle_timeout_minutes: {
           label: 'Tempo limite de inatividade (minutos)',

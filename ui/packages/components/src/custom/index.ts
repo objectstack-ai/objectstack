@@ -81,3 +81,4 @@ export { MobileDialogContent } from './mobile-dialog-content';
 export * from './dialog-viewport-gutter';
 export { HorizontalOverflowBox, type HorizontalOverflowBoxProps } from './horizontal-overflow';
 export { PINNED_RIGHT_SEAM_SHADOW_CLASSES } from './use-horizontal-overflow';
+export { WithheldFieldsNotice, type WithheldFieldsNoticeProps } from './withheld-fields-notice';

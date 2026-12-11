@@ -244,8 +244,23 @@ export class ApprovalsServicePlugin implements Plugin {
       // names no view opens the object's first declared list view, so an
       // administrator's page would otherwise depend on `listViews` order (it
       // opened the caller-scoped `my_pending` until that view moved off first
-      // place). The two other object entries' objects declare no caller-scoped
-      // view.
+      // place). `nav_approval_delegations` names `active` for the same reason:
+      // `sys_approval_delegation` declares the caller-scoped `mine` view the
+      // Account entry below opens. `sys_approval_action` declares no
+      // caller-scoped view.
+      //
+      // The second contribution is the member's personal entry (ruling
+      // 7406107455, letter A): every member reads, creates and edits their own
+      // out-of-office delegations (`member_default`'s
+      // `sys_approval_delegation_self` row policy, no delete bit), so the
+      // Account app's Inbox group carries an Out of Office entry on the `mine`
+      // view. It is a different page from Setup's: Setup opens every row
+      // (`active`) behind `manage_platform_settings`, Account opens the
+      // caller's own rows (`mine`), so no page is reachable from two menus.
+      // Gated on the object like the Setup entries, so a deployment without
+      // this plugin's objects shows no dead entry. Targeted by NAME: the
+      // Account app declares `grp_account_inbox`, and a contribution appends
+      // after the group's own entries.
       navigationContributions: [
         {
           app: 'setup',
@@ -254,7 +269,15 @@ export class ApprovalsServicePlugin implements Plugin {
           items: [
             { id: 'nav_approval_requests', type: 'object', label: 'Requests', objectName: 'sys_approval_request', viewName: 'all_requests', icon: 'inbox', requiresObject: 'sys_approval_request' },
             { id: 'nav_approval_actions', type: 'object', label: 'Action History', objectName: 'sys_approval_action', icon: 'history', requiresObject: 'sys_approval_action' },
-            { id: 'nav_approval_delegations', type: 'object', label: 'Delegations (OOO)', objectName: 'sys_approval_delegation', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
+            { id: 'nav_approval_delegations', type: 'object', label: 'Delegations (OOO)', objectName: 'sys_approval_delegation', viewName: 'active', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
+          ],
+        },
+        {
+          app: 'account',
+          group: 'grp_account_inbox',
+          priority: 200,
+          items: [
+            { id: 'nav_account_approval_delegations', type: 'object', label: 'Out of Office', objectName: 'sys_approval_delegation', viewName: 'mine', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
           ],
         },
       ],

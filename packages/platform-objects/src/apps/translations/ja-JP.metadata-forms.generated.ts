@@ -3616,7 +3616,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.affinity": {
         label: "質問者に合わせた並び順",
-        helpText: "任意。質問者に関係するヒットを上位に移すエントリを並べます。例：[{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] は質問者自身の部門を先頭に、次に上位部門を順に、最後にその他を並べ、[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] は質問者が所有するヒットを最大 3 件分上に移します（1〜20）。各フィールドはフィルターフィールドに含まれ、ユーザー（caller が user）またはビジネスユニット（caller が business_unit）を指す必要があります。nearest は 1 つまでです。ヒットを除外することもスコアを変えることもなく、設定しても再構築は行われません。\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        helpText: "任意。質問者に関係するヒットを上位に移すエントリを並べます。例：[{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] は質問者自身の部門を先頭に、次に上位部門を順に、最後にその他を並べ、[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] は質問者が所有するヒットを最大 3 件分上に移します（1〜20）。各フィールドはフィルターフィールドに含まれ、ユーザー（caller が user）またはビジネスユニット（caller が business_unit）を指す必要があります。nearest は 1 つまでです。ヒットを除外することもスコアを変えることもなく、設定しても再構築は行われません。"
       },
       "source.retrieval": {
         label: "検索",
@@ -3638,6 +3638,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "source.expand.window": {
         label: "隣接する段落",
         helpText: "省略可。ヒットした段落の前後それぞれ何段落を、同じドキュメント内から一緒に返すか（1〜9）。ヒット件数には数えず、回答に既にある段落は重ねて返しません。分割方式 whole では使えません（ドキュメント全体が1段落のため）。"
+      },
+      "source.expand.follow": {
+        label: "関連レコード",
+        helpText: "省略可。参照（lookup）または主従（master-detail）項目で、「フィルター項目」にも含まれているもの。ヒットごとに、各項目が指すレコードをオブジェクト・ID・表示名で返します。読み取りは質問者の権限で行われ、質問者が読めないレコードは返しません。複数値の参照は先頭の 10 件まで。1 段階のみ。"
       },
       "source.where": {
         label: "インデックス化するレコード",

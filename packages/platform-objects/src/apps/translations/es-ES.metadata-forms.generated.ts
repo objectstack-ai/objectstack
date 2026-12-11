@@ -3616,7 +3616,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "source.affinity": {
         label: "Orden según quien pregunta",
-        helpText: "Opcional. Enumera entradas que suben en la respuesta los resultados relacionados con quien pregunta; por ejemplo, [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] pone primero su propia unidad, luego sus unidades superiores y después el resto, y [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] deja que un resultado suyo adelante hasta 3 otros (de 1 a 20). Cada campo debe figurar en los campos de filtro y apuntar a usuarios (caller user) o a unidades de negocio (caller business_unit); como máximo un nearest. No se descarta ningún resultado ni cambia su puntuación, y configurarlo no reconstruye nada.\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+        helpText: "Opcional. Enumera entradas que suben en la respuesta los resultados relacionados con quien pregunta; por ejemplo, [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] pone primero su propia unidad, luego sus unidades superiores y después el resto, y [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] deja que un resultado suyo adelante hasta 3 otros (de 1 a 20). Cada campo debe figurar en los campos de filtro y apuntar a usuarios (caller user) o a unidades de negocio (caller business_unit); como máximo un nearest. No se descarta ningún resultado ni cambia su puntuación, y configurarlo no reconstruye nada."
       },
       "source.retrieval": {
         label: "Búsqueda",
@@ -3638,6 +3638,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "source.expand.window": {
         label: "Pasajes contiguos",
         helpText: "Opcional. Cuántos pasajes a cada lado del pasaje de un resultado, en el mismo documento, trae ese resultado (de 1 a 9). No cuentan en el número de resultados, y un pasaje que ya está en la respuesta no se trae dos veces. No se admite con la división whole, en la que un documento es un único pasaje."
+      },
+      "source.expand.follow": {
+        label: "Registros relacionados",
+        helpText: "Opcional. Campos de búsqueda (lookup) o maestro-detalle, cada uno incluido también en Campos de filtro: cada resultado trae el registro al que apunta cada campo, con su objeto, su id y su nombre visible, leído con los permisos de quien pregunta. Un registro que no puede leer no se trae. Una búsqueda de varios valores trae sus primeros 10 registros. Un solo paso."
       },
       "source.where": {
         label: "Registros que indexar",

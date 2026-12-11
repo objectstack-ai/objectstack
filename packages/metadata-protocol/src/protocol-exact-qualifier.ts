@@ -989,10 +989,14 @@ export function resolveMetaItemAddress(
  * [#33385] A name only disabled packages hold is refused with a mark the
  * doors read ({@link DISABLED_HOLDERS_ONLY_REFUSAL}); [#38753] that refusal
  * names no package: the doors judge the read naming no package by its
- * enabled holders alone. [#36090] A name no package holds in the registry is
- * refused with the same mark ({@link storedRowHolderSignal}): the doors admit
- * `_env` unless the read naming no package serves a row stamped to an
- * installed, enabled package, before a restart as after it.
+ * enabled holders alone. [#36090, #40874] A name no package holds in the
+ * registry is refused with the same mark ({@link storedRowHolderSignal}): the
+ * doors admit `_env` unless the read naming no package serves a row stamped
+ * to a package that is not disabled, installed or not, before a restart as
+ * after it. [#35379] The
+ * environment's item is asked at the addressed member, the canonical one
+ * when none is named, so naming no member is the same request as naming
+ * the canonical member.
  * Types outside the covered set keep the bare read, as `?package=` does for
  * them.
  *
@@ -1013,7 +1017,14 @@ export function admitEnvironmentQualifier(
     const registry = exactQualifierRegistry(host);
     if (!registry) throw unjudgeableRefusal(request, { kind: 'environment' }, 'no-resolver');
     // [#32076] Admitted, `_env` is read as a caller with no package: its refusal names the environment.
-    if (registry.getEnvironmentScopedItem(request.type, request.name, request.member) !== undefined) {
+    // [#35379, ruling 7303972758] The environment's item AT the addressed member:
+    // the named one, else the canonical one, as {@link admitExactQualifier} asks.
+    // Asked with the raw selector, a read naming no member counted the
+    // environment's first member of a bundle it holds only in another member,
+    // so after a restart `_env` naming no member was admitted and served an
+    // installed package's stamped canonical row (200) where `?member=en-US`
+    // was refused 409 naming that package.
+    if (registry.getEnvironmentScopedItem(request.type, request.name, bundleMemberDiscriminator(request.type, request.member)) !== undefined) {
         refuseUnjudgeableByNameRead(host, request, { kind: 'environment' });
         return;
     }
@@ -1029,9 +1040,10 @@ export function admitEnvironmentQualifier(
         : registry.packageScopedHoldersOf(request.type, request.name, null, { includeDisabledPackages: true }) ?? [];
     if (holders.length === 0) {
         refuseUnjudgeableByNameRead(host, request, { kind: 'environment' });
-        // [#36090, ruling 7303972758] No holder in the registry: the doors ask
-        // the read naming no package, and `_env` is refused when that read
-        // serves a row stamped to an installed, enabled package.
+        // [#36090, ruling 7303972758; #40874, ruling 7622379767] No holder in
+        // the registry: the doors ask the read naming no package, and `_env`
+        // is refused when that read serves a row stamped to a package that is
+        // not disabled, installed or not.
         throw storedRowHolderSignal(host, request);
     }
     // [#33385, #32183 row 17] …but marked ({@link DISABLED_HOLDERS_ONLY_REFUSAL}),
@@ -1083,17 +1095,22 @@ export function admitEnvironmentQualifier(
  * package": its 404 is `_env`'s, and when it serves an item the judgment
  * under {@link ENVIRONMENT_READ_REFUSAL} answers:
  *
- *  - the item is stamped to an installed, enabled package (the envelope's
- *    `packageId`, or the `_packageId` a draft read stamps on the item): `_env`
- *    is refused `not-held-by-qualifier` naming that package, the answer it
- *    gives after a restart;
- *  - otherwise (a package-less row, or a row stamped to a package that is
- *    not installed), or when that read fails: `_env` is admitted and answers
- *    what the read naming no package answers, as before.
+ *  - the item is stamped to a package that is not disabled (the envelope's
+ *    `packageId`, or the `_packageId` a draft read stamps on the item),
+ *    installed or not: `_env` is refused `not-held-by-qualifier` naming that
+ *    package, the answer it gives after a restart;
+ *  - otherwise (a package-less row, the `'sys_metadata'` sentinel, or a row
+ *    stamped to a disabled package), or when that read fails: `_env` is
+ *    admitted and answers what the read naming no package answers, as before.
  *
  * The refusal itself names no package and is never a door's answer.
  * FROM (`main` 5a715a87, measured on a booted engine): before a restart the
  * stamped row was served at `_env`, 200; after it, 409.
+ * [#40874, ruling 7622379767] The same for a row stamped to a
+ * package that is not installed. FROM (`main` 1c9fff1a, booted engine): 200
+ * before a restart, 409 after. TO: 409 naming that package both times; the
+ * row is still served at `?package=` that package and by the read naming no
+ * package.
  */
 function storedRowHolderSignal(
     host: Pick<ProtocolHost, 'engine'>,
@@ -1107,17 +1124,20 @@ function storedRowHolderSignal(
         callerPackageId: null,
         candidates: [],
         message: `The ${request.type} "${request.name}" is held by no package in the registry: the environment's address `
-            + 'answers as the read naming no package does, unless that read serves an installed package\'s row.',
+            + 'answers as the read naming no package does, unless that read serves a row stamped to a package.',
     });
     const judge = (outcome: EnvironmentReadOutcome): PackageScopedNameRefusedError | undefined => {
         if (outcome.error !== undefined) return undefined;
         const served = outcome.answer as { item?: { _packageId?: unknown } | null; packageId?: unknown } | null | undefined;
         const stamped = served?.item == null ? undefined : served.packageId ?? served.item._packageId;
-        if (typeof stamped !== 'string' || stamped === '') return undefined;
+        // `'sys_metadata'` is the sentinel a package-less row carries, never a package.
+        if (typeof stamped !== 'string' || stamped === '' || stamped === 'sys_metadata') return undefined;
+        // [#40874, ruling 7622379767] A package that is not installed is
+        // refused too: after a restart the hydrated row is that package's and
+        // `_env` refuses it, so before one it does as well. A disabled package
+        // holds no name (ADR-0150 D3): its row is withheld, as after a restart.
         const registry = host.engine?.registry as { isPackageDisabled?(id: string): boolean } | undefined;
-        if (installedManifestsOfEngine(host.engine)(stamped) === undefined || registry?.isPackageDisabled?.(stamped) === true) {
-            return undefined;
-        }
+        if (registry?.isPackageDisabled?.(stamped) === true) return undefined;
         const base = {
             status: 'refused' as const,
             reason: 'not-held-by-qualifier' as const,

@@ -33,6 +33,7 @@ import { NotificationTextRenderer } from './notification-text.js';
 import { PREFERENCE_OBJECT } from './preference-resolver.js';
 import { MessagingTranslations } from './translations/index.js';
 import { InboxMessage, NotificationPreference, NotificationReceipt } from './objects/index.js';
+import { installMemberships } from './default-organization.testkit.js';
 
 const SYSTEM = { context: { isSystem: true } as ExecutionContext };
 const ORG = 'org_1';
@@ -77,6 +78,8 @@ async function boot() {
     ql.setTenancyPostureProvider(() => 'single');
     await ql.insert('sys_organization', { id: ORG, name: ORG }, SYSTEM);
     for (const u of USERS) await ql.insert('sys_user', u, SYSTEM);
+    // An in-app message reaches members of its own organization only.
+    await installMemberships(ql as never, USERS.map((u) => u.id), ORG);
     engine = ql;
 
     const getData = () => ql as any;

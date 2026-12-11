@@ -92,6 +92,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     why: 'a static SDUI node of the UI types package and its TypeScript twin, not a stack schema',
   },
   '19:data-table-staged-edit-retired': { class: 'code', why: 'host component props and a renderer schema' },
+  '19:default-permission-set-second-holder-refused': {
+    class: 'deployment',
+    why: 'an install or save judged against installed packages and stored grants',
+  },
   '19:define-form-studio-helper-renamed-define-metadata-form': {
     class: 'code',
     why: 'an exported helper renamed, and the module suffix of its callers',
@@ -195,6 +199,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
   '19:publish-refuses-object-draft-the-current-schema-refuses': {
     class: 'deployment',
     why: 'the publish of a stored object draft',
+  },
+  '19:record-currency-path-via-extension-judged-as-served': {
+    class: 'deployment',
+    why: 'saves, installs and reloads on a running server; not the cold boot a stack makes',
   },
   '19:record-currency-sibling-extension-judged-as-served': {
     class: 'deployment',
@@ -313,7 +321,12 @@ const LIST_VIEW = [
   'view-bulk-actions-declared-on-the-action',
   'list-view-export-on-by-default',
 ];
-const FORM_VIEW = ['internal-record-forms-not-loaded', 'ui-form-view-modal-size-retired', 'ui-form-view-subforms-retired'];
+const FORM_VIEW = [
+  'internal-record-forms-not-loaded',
+  'ui-form-sharing-password-domains-retired',
+  'ui-form-view-modal-size-retired',
+  'ui-form-view-subforms-retired',
+];
 const FIELD = [
   'field-inline-edit-boolean-retired',
   'field-rule-option-label-refused',
@@ -337,6 +350,7 @@ const ARRANGEMENT = [
 const VALIDATION = [
   'validation-condition-option-label-refused',
   'validation-rule-message-template-holes',
+  'validation-rule-required-when-injected-column-null-guard',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
   'publish-refuses-metadata-the-runtime-ignores',
 ];
@@ -410,6 +424,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'refusal-reasons-list-literal-judged',
       'hook-action-text-key-optional-call-refused',
       'hook-job-body-does-not-compile-refused',
+      'hook-read-event-condition-record-read-refused',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
     ],
   },
@@ -463,6 +478,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     ],
   },
   { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired'] },
+  { site: 'datasets[]', stack: { datasets: [{ name: 'ds' }] }, entries: ['dataset-record-mode-measure-ungrouped-refused'] },
   {
     site: 'skills[]',
     stack: { skills: [{ name: 's', label: 'S', tools: [] }] },
