@@ -10,7 +10,7 @@
 
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Button, Empty, EmptyTitle, EmptyDescription } from '@object-ui/components';
+import { ActionBarHostMenuContext, Button, Empty, EmptyTitle, EmptyDescription } from '@object-ui/components';
 import { Plus, Lock } from 'lucide-react';
 import type { ActionBarSchema, UIActionSchema } from '@object-ui/types';
 import type { useObjectTranslation } from '@object-ui/i18n';
@@ -188,6 +188,44 @@ export function useObjectViewHeaderChrome({
         </>
     ) : undefined;
 
+    // objectstack#40728 — the list's toolbar on a phone's top row. Below `sm`
+    // the page bar and the view bar's acts are not drawn, so without this a
+    // toolbar action (`sys_user`'s Invite User) had no way in on a phone.
+    // The same split as the folded face above: the declared primary keeps one
+    // inline slot unless the page's New leads (it is the phone's FAB), and
+    // every other toolbar action goes into the toolbar bar's one ⋯, which the
+    // phone's own entries (「Select」, the description, Import, favorites)
+    // end through `ActionBarHostMenuContext` (objectstack#40749): one menu,
+    // no ⋮ beside it. The bar keeps its gates and its execute path. `null`
+    // when the list draws no toolbar (or its toolbar is the environment
+    // list's own component): the phone row keeps its ⋮ More.
+    const phoneToolbar = !isEnvironmentList && toolbarRowActions.length > 0
+        ? (menuEntries: ReactNode) => {
+            const rest = toolbarRowActions.filter((a) => a.name !== primaryToolbarAction?.name);
+            return (
+                <span className="flex shrink-0 items-center gap-0.5" data-testid="phone-toolbar-actions">
+                    {primaryToolbarAction && (
+                        // 36 px tall on the 44 px row: a phone tap target.
+                        <ListHeaderActionBar schema={{ ...toolbarBar, actions: [primaryToolbarAction], maxVisible: 1, mobileMaxVisible: 1, className: '[&_button]:h-9 [&_button]:text-sm' }} />
+                    )}
+                    <ActionBarHostMenuContext.Provider value={menuEntries ?? null}>
+                        <ListHeaderActionBar
+                            schema={{
+                                ...toolbarBar,
+                                actions: rest,
+                                variant: 'ghost',
+                                maxVisible: 0,
+                                mobileMaxVisible: 0,
+                                // The phone row's 44 px tap target, as its ⋮ More's.
+                                className: '[&_button]:h-11 [&_button]:w-11',
+                            }}
+                        />
+                    </ActionBarHostMenuContext.Provider>
+                </span>
+            );
+        }
+        : null;
+
     // objectui#12112 — the list area for a view the server refused: said as a
     // permission refusal, in the server's own sentence, which names the view.
     const refusedViewFace = viewAccess.refusal ? (
@@ -209,5 +247,5 @@ export function useObjectViewHeaderChrome({
         </div>
     ) : null;
 
-    return { showCreate, listFabClearance, createButton, importShown, foldedHeaderActions, refusedViewFace };
+    return { showCreate, listFabClearance, createButton, importShown, foldedHeaderActions, phoneToolbar, refusedViewFace };
 }
