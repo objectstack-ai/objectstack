@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
+import { isLoadedFromServerConfiguration } from './marketplace-install-local-config-app-refusal.js';
 
 type Handler = (c: any) => Promise<any>;
 
@@ -61,7 +62,7 @@ afterEach(() => { rmSync(dir, { recursive: true, force: true }); vi.restoreAllMo
  * row of each origin. The config app is in the engine's manifest map too, as
  * `registerApp` leaves it, so it is no writable base and never a copy.
  */
-async function boot(registryAnswers: boolean = true) {
+async function boot() {
     const rows: Record<string, { manifest: { id: string; version: string }; source: string }> = {
         [CONFIG_APP]: { manifest: { id: CONFIG_APP, version: '1.0.0' }, source: 'code' },
         [MARKETPLACE_ROW]: { manifest: { id: MARKETPLACE_ROW, version: '1.0.0' }, source: 'marketplace' },
@@ -72,10 +73,7 @@ async function boot(registryAnswers: boolean = true) {
     const engine = {
         manifests: new Map([[CONFIG_APP, rows[CONFIG_APP].manifest]]),
         registry: {
-            getPackage: (id: string) => {
-                if (!registryAnswers) throw new Error('registry unavailable');
-                return rows[id];
-            },
+            getPackage: (id: string) => rows[id],
             getObject: () => undefined,
         },
         async find(object: string) { reads.push(object); return []; },
@@ -145,15 +143,29 @@ describe('sample-data doors — an app the server started from its own configura
             expect(writes).toEqual([]);
         });
     }
+});
 
-    it('a registry that cannot be asked keeps the plain sentence on every door, never a 500', async () => {
-        const { routes } = await boot(false);
-        for (const [, route] of DOORS) {
-            const res = await routes.get(route)!(makeC(CONFIG_APP));
-            expect([res.status, res.payload.error], route).toEqual([404, {
-                code: 'RESOURCE_NOT_FOUND',
-                message: `No marketplace install for ${CONFIG_APP}.`,
-            }]);
-        }
+describe('isLoadedFromServerConfiguration — the registry row\'s own origin, nothing else', () => {
+    const host = (objectql: unknown) => ({
+        getService: <T>(name: string): T => {
+            if (name !== 'objectql' || objectql === undefined) throw new Error(`no ${name}`);
+            return objectql as T;
+        },
+    });
+
+    it('true only for source "code"', () => {
+        const engine = { registry: { getPackage: (id: string) => ({ source: id }) } };
+        expect(['code', 'marketplace', 'authored', 'other'].map((id) => isLoadedFromServerConfiguration(host(engine), id)))
+            .toEqual([true, false, false, false]);
+    });
+
+    it('false — the plain sentence — when the engine, its registry or the row cannot be read', () => {
+        const throwing = { registry: { getPackage: () => { throw new Error('registry unavailable'); } } };
+        expect([
+            isLoadedFromServerConfiguration(host(undefined), 'x'),
+            isLoadedFromServerConfiguration(host({}), 'x'),
+            isLoadedFromServerConfiguration(host({ registry: { getPackage: () => undefined } }), 'x'),
+            isLoadedFromServerConfiguration(host(throwing), 'x'),
+        ]).toEqual([false, false, false, false]);
     });
 });
