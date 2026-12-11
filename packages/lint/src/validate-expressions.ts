@@ -120,7 +120,12 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 // is a `template` slot too, judged in its own module by the same judge.
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
-import { hookReadEventConditionIssues } from './validate-hook-read-event-reads.js';
+import {
+  hookHasReadEvent,
+  hookReadEventConditionIssues,
+  hookRunsOnlyOnReads,
+  readEventBareReferenceMessage,
+} from './validate-hook-read-event-reads.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -3084,6 +3089,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      * (`record.<field>.contains(…)`). Absent, the call is byte for byte what it was.
      */
     filterCompiled?: boolean,
+    /**
+     * [#33529] The `events` of a hook whose events include a read event
+     * (`beforeFind` / `afterFind`). There the bare-reference finding is worded
+     * by {@link readEventBareReferenceMessage}: its generic `record.<name>`
+     * rewrite faults on a read event too. Absent, the call is byte for byte
+     * what it was.
+     */
+    readEventHookEvents?: readonly string[],
   ): void => {
     if (raw == null) return;
     // Absent unless this is a served-row site on an object that declares a
@@ -3112,7 +3125,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         : { scope, ...roots });
     for (const e of res.errors) {
       if (fieldRuleVerdictIssued && isBareReferenceToAny(e.message, FIELD_RULE_NOWHERE_BOUND_ROOTS)) continue;
-      issues.push({ where, message: e.message, source: e.source, severity: 'error' });
+      const message = readEventHookEvents && e.code === 'bare-reference'
+        ? readEventBareReferenceMessage(e.params.name, readEventHookEvents) : e.message;
+      issues.push({ where, message, source: e.source, severity: 'error' });
     }
     for (const w of res.warnings) {
       if (w.code === 'type-mismatch-run-may-fail' || (w.code === 'date-text-ordering' && scope === 'flattened')) runMayFailServed++;
@@ -4899,10 +4914,16 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       nullable: flowHookNullableIndex,
       beforeStamp: hookRunsBeforeStamp(hook.events),
     };
+    // [#33529] On a read event the bare-reference finding is worded for it, and
+    // a hook on read events alone gets no null-guard finding: its every field
+    // read is refused by `hookReadEventConditionIssues`, so a guard prescription
+    // would keep a read that faults.
+    const readEventHookEvents = hookHasReadEvent(hook.events) ? (hook.events as string[]) : undefined;
+    const nullGuardsJudged = !hookRunsOnlyOnReads(hook.events);
     if (typeof hook.object === 'string') {
-      check(`hook '${hookName}' (${hook.object}) condition`, hook.condition, hook.object, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }));
+      check(`hook '${hookName}' (${hook.object}) condition`, hook.condition, hook.object, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
       // #4763 — the third instance the issue found lived on exactly this path.
-      checkNullGuards(
+      if (nullGuardsJudged) checkNullGuards(
         `hook '${hookName}' (${hook.object}) condition`,
         `hook '${hookName}' condition`,
         hook.condition,
@@ -4927,7 +4948,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     if (targets.length === 0) {
       // `'*'` (or an unusable shape) — no single field set to judge against;
       // syntax/shape is still validated.
-      check(`hook '${hookName}' condition`, hook.condition, undefined, 'record');
+      check(`hook '${hookName}' condition`, hook.condition, undefined, 'record', undefined, undefined, undefined, undefined, undefined, undefined, undefined, readEventHookEvents);
       continue;
     }
 
@@ -4936,8 +4957,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const kept: ExprIssue[] = [];
     for (const target of targets) {
       const mark = issues.length;
-      check(`hook '${hookName}' (${target}) condition`, hook.condition, target, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }));
-      checkNullGuards(
+      check(`hook '${hookName}' (${target}) condition`, hook.condition, target, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
+      if (nullGuardsJudged) checkNullGuards(
         `hook '${hookName}' (${target}) condition`,
         `hook '${hookName}' condition`,
         hook.condition,
@@ -4968,9 +4989,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `condition` walk above.
   if (!objectWrite) issues.push(...hookRefusalTemplateIssues(stack));
   // [#33529] A hook on a read event (`beforeFind` / `afterFind`) whose
-  // `condition` reads the record it does not carry, off an object write, like
-  // the hook `condition` walk above.
-  if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack, fieldIndex));
+  // `condition` reads a record field it does not carry, off an object write,
+  // like the hook `condition` walk above.
+  if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack));
 
   // [#24798] The bulk `confirmText` template slots: an object's own
   // `listViews` on every run (an object write included — they are the

@@ -1,9 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#33529] The hook publish door refuses a `condition` that reads the record
- * on a read event (`beforeFind` / `afterFind`): the event carries no record,
- * so the condition gate rejects the read at run time (#4775). The door gives
+ * [#33529] The hook publish door refuses a `condition` that reads a record
+ * field on a read event (`beforeFind` / `afterFind`): the event carries no
+ * row, so the condition gate rejects the read at run time (#4775). The read's
+ * request, which the gate binds as `record`, stays readable. The door gives
  * the verdict `os validate` gives (the same `@objectstack/lint` pass), in the
  * 422 `INVALID_METADATA` envelope every gated write refuses with.
  */
@@ -19,8 +20,8 @@ const served = applyInjectedSystemColumns({
     fields: { status: { type: 'text', label: 'Status' } },
 });
 
-const hookOn = (events: string[], condition: string) => ({
-    name: 'read_gate', object: 'crm_task', events, condition,
+const hookOn = (events: string[], condition: string, object = 'crm_task') => ({
+    name: 'read_gate', object, events, condition,
     body: { language: 'js', source: 'return;' },
 });
 
@@ -45,5 +46,15 @@ describe('[#33529] the hook publish door: a record read in a read-event conditio
 
     it('CONTROL: the same condition on a write event publishes', () => {
         expect(publish(hookOn(['beforeUpdate'], "record.status == 'open'"))).toBeNull();
+    });
+
+    it("refuses `record.status` on a wildcard target (`object: '*'`) too", () => {
+        const err = publish(hookOn(['beforeFind'], "record.status == 'open'", '*'));
+        expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        expect((err!.issues ?? []).filter((i) => i.message.includes('a read event'))).toHaveLength(1);
+    });
+
+    it("CONTROL: a read of the request the gate binds as `record` (`record.options`) publishes on a wildcard target", () => {
+        expect(publish(hookOn(['beforeFind'], 'has(record.options.limit)', '*'))).toBeNull();
     });
 });

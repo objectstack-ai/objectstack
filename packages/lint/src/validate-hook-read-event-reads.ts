@@ -3,31 +3,37 @@
 /**
  * [#33529] A hook `condition` that reads the record on a READ event.
  *
- * `beforeFind` / `afterFind` fire on a read, which carries no record: the
- * engine dispatches them with the read's request as `ctx.input` and no prior
- * row, so the declarative condition gate (`wrapDeclarativeHook`,
- * `@objectstack/objectql`) evaluates it with no row under `record` and no
- * `previous` bound. Measured at the gate on both events:
+ * `beforeFind` / `afterFind` fire on a read, which carries no row: the engine
+ * dispatches them with the read's request (`{ ast, options }`) as `ctx.input`
+ * and no prior row, and the declarative condition gate (`wrapDeclarativeHook`,
+ * `@objectstack/objectql`) binds that request as `record` and leaves
+ * `previous` unbound. Measured at the gate on both events, through `find` and
+ * `findOne`, on a named target and on `object: '*'`:
  *
  *   - `record.status == 'x'`   → rejected, `No such key: status`;
  *   - `previous.status == 'x'` → rejected, `Unknown variable: previous`;
  *   - `status == 'x'`          → rejected, `Unknown variable: status`;
- *   - `has(record.status)`     → `false`, so the hook silently never runs.
+ *   - `has(record.status)`     → `false`, so the hook silently never runs;
+ *   - `record.options.limit == 5`, `has(record.options.limit)`,
+ *     `record.ast.object == 'x'` → evaluate against the request.
  *
- * Since #4775 (option B) a condition that cannot evaluate fails loud, so each
- * read rejects the read it gates — at run time, while `os validate` and the
- * publish door answered nothing for the `record.` and `previous.` spellings.
- * This pass moves that refusal to authoring: a hook whose events include a
- * read event, and whose condition reads `record`, `previous` or a bare name
- * the hook's object declares as a field, is refused, naming the hook, the read
- * event and each read. One rule at every door: the `hook` write at the publish
- * gate runs the hook `condition` walk this sits beside, and `os build` /
- * `os validate` / `os lint` run the same registry entry.
+ * Since #4775 (option B) a condition that cannot evaluate fails loud, so a
+ * record-field read rejects the read it gates — at run time, while
+ * `os validate` and the publish door answered nothing for the `record.` and
+ * `previous.` spellings. This pass moves that refusal to authoring: a hook
+ * whose events include a read event, and whose condition reads `previous`
+ * (any read) or a member of `record` other than the request's own `ast` and
+ * `options`, is refused, naming the hook, the read event and each read. The
+ * request reads ({@link REQUEST_MEMBERS}) are left to the walk's existing
+ * field-existence check. One rule at every door: the `hook` write at the
+ * publish gate runs the hook `condition` walk this sits beside, and
+ * `os build` / `os validate` / `os lint` run the same registry entry.
  *
- * A bare name is already refused by the record-scoped walk, whose
- * prescription is the `record.` spelling — which this pass refuses on a read
- * event; so the read-event finding names it too, and says what is readable
- * there, in the same round.
+ * A bare name is refused by the record-scoped walk's bare-reference check,
+ * whose prescription — the `record.` spelling — is wrong on a read event; on
+ * such a hook the walk words that finding with
+ * {@link readEventBareReferenceMessage} instead, so each read earns one
+ * finding and no finding prescribes a read this pass refuses.
  *
  * A source that does not parse is left to the syntax check (one broken
  * expression, one finding).
@@ -40,11 +46,62 @@ import type { ExprIssue } from './validate-expressions.js';
 
 type AnyRec = Record<string, unknown>;
 
-/** The hook events that fire on a read and carry no record (`HookEvent`, `@objectstack/spec/data`). */
+/** The hook events that fire on a read and carry no row (`HookEvent`, `@objectstack/spec/data`). */
 export const READ_HOOK_EVENTS: ReadonlySet<string> = new Set(['beforeFind', 'afterFind']);
 
-/** The record-scoped roots a hook condition binds on a write event and not on a read one. */
-const RECORD_SCOPED_ROOTS = ['record', 'previous'] as const;
+/** The members of `record` a read event binds: the request the engine dispatches (`{ ast, options }`). */
+const REQUEST_MEMBERS: ReadonlySet<string> = new Set(['ast', 'options']);
+
+/** The string events of a hook's `events`, the read ones first split out. */
+function eventsOf(rawEvents: unknown): { readEvents: string[]; writeEvents: string[] } {
+  const events = Array.isArray(rawEvents) ? rawEvents.filter((e): e is string => typeof e === 'string') : [];
+  return {
+    readEvents: events.filter((e) => READ_HOOK_EVENTS.has(e)),
+    writeEvents: events.filter((e) => !READ_HOOK_EVENTS.has(e)),
+  };
+}
+
+/** Does this hook's `events` include a read event? */
+export function hookHasReadEvent(rawEvents: unknown): boolean {
+  return eventsOf(rawEvents).readEvents.length > 0;
+}
+
+/** Is every one of this hook's events a read event (and there is at least one)? */
+export function hookRunsOnlyOnReads(rawEvents: unknown): boolean {
+  const { readEvents, writeEvents } = eventsOf(rawEvents);
+  return readEvents.length > 0 && writeEvents.length === 0;
+}
+
+const ticked = (names: readonly string[], joiner: string): string => names.map((e) => `\`${e}\``).join(joiner);
+
+const WHAT_A_READ_EVENT_BINDS =
+  'there `record` is the read\'s request, of which only `record.ast` and `record.options` are readable, and ' +
+  '`previous` is unbound';
+
+function remedyFor(readEvents: readonly string[], writeEvents: readonly string[], keepOnWrite: string): string {
+  return writeEvents.length > 0
+    ? `Move ${ticked(readEvents, ' and ')} into a hook of its own with no record condition, and ${keepOnWrite} on ` +
+      `${ticked(writeEvents, ', ')}; or drop the condition and decide inside the hook body.`
+    : 'Drop the condition and decide inside the hook body, which reads the request (`ctx.input`) and the ' +
+      'reader (`ctx.user`), or move the record test to a hook on a write event.';
+}
+
+/**
+ * The bare-reference finding's message on a hook whose events include a read
+ * event: the `record.<name>` rewrite the generic message prescribes faults
+ * there too, so this one names the read event and the fix that holds on it.
+ * It opens as the generic one does, so a reader keyed on that clause still
+ * finds it.
+ */
+export function readEventBareReferenceMessage(name: string, rawEvents: unknown): string {
+  const { readEvents, writeEvents } = eventsOf(rawEvents);
+  return (
+    `bare reference \`${name}\` — the hook runs on ${ticked(readEvents, ' and ')}, a read event, which carries ` +
+    `no row: a bare name is an unknown variable, so the condition faults with \`Unknown variable: ${name}\`, ` +
+    `and the \`record.${name}\` spelling faults there too, since ${WHAT_A_READ_EVENT_BINDS}. ` +
+    remedyFor(readEvents, writeEvents, `write \`record.${name}\``)
+  );
+}
 
 function conditionSource(raw: unknown): string | undefined {
   if (typeof raw === 'string') return raw.trim() ? raw : undefined;
@@ -61,65 +118,58 @@ function targetsOf(hook: AnyRec): string[] {
   return [];
 }
 
-/** Each record-scoped read in `source`, spelled as written at the root: `record.status`, `previous`, `status`. */
-function recordScopedReads(source: string, declaredFields: ReadonlySet<string>): string[] {
+/**
+ * Each read in `source` a read event does not bind, spelled as written at the
+ * root: `record.status`, `previous.status`, `previous`. A read of the request
+ * (`record.ast…`, `record.options…`, a bare `record`) is not one.
+ */
+function unboundRecordReads(source: string): string[] {
   const roots = collectCelRootIdentifiers(source);
   if (!roots.ok) return [];
   const reads: string[] = [];
-  for (const root of RECORD_SCOPED_ROOTS) {
-    if (!roots.roots.includes(root)) continue;
-    const analysis = analyzeRelationshipTraversals(source, root);
-    const members = analysis ? [...new Set([...analysis.bareFields, ...analysis.traversals.keys()])] : [];
-    if (members.length === 0) reads.push(root);
-    for (const member of members) reads.push(`${root}.${member}`);
+  if (roots.roots.includes('record')) {
+    const analysis = analyzeRelationshipTraversals(source, 'record');
+    const members = analysis ? new Set([...analysis.bareFields, ...analysis.traversals.keys()]) : new Set<string>();
+    for (const member of members) if (!REQUEST_MEMBERS.has(member)) reads.push(`record.${member}`);
   }
-  for (const root of roots.roots) {
-    if (declaredFields.has(root)) reads.push(root);
+  if (roots.roots.includes('previous')) {
+    const analysis = analyzeRelationshipTraversals(source, 'previous');
+    const members = analysis ? [...new Set([...analysis.bareFields, ...analysis.traversals.keys()])] : [];
+    if (members.length === 0) reads.push('previous');
+    for (const member of members) reads.push(`previous.${member}`);
   }
   return reads;
 }
 
 /**
  * The findings for every hook in `stack.hooks` whose events include a read
- * event and whose `condition` reads the record. Each is an ERROR.
- *
- * `fieldIndex` is the walk's object → declared field names index; it decides
- * which bare names are field reads.
+ * event and whose `condition` reads a record field or `previous`. Each is an
+ * ERROR.
  */
-export function hookReadEventConditionIssues(stack: AnyRec, fieldIndex: ReadonlyMap<string, readonly string[]>): ExprIssue[] {
+export function hookReadEventConditionIssues(stack: AnyRec): ExprIssue[] {
   const issues: ExprIssue[] = [];
   const listed = Array.isArray(stack.hooks);
   recordsOf(stack.hooks).forEach((hook, index) => {
-    const events = Array.isArray(hook.events) ? hook.events.filter((e): e is string => typeof e === 'string') : [];
-    const readEvents = events.filter((e) => READ_HOOK_EVENTS.has(e));
+    const { readEvents, writeEvents } = eventsOf(hook.events);
     if (readEvents.length === 0) return;
     const source = conditionSource(hook.condition);
     if (source === undefined) return;
-    const targets = targetsOf(hook);
-    const declaredFields = new Set(targets.flatMap((t) => fieldIndex.get(t) ?? []));
-    const reads = recordScopedReads(source, declaredFields);
+    const reads = unboundRecordReads(source);
     if (reads.length === 0) return;
 
+    const targets = targetsOf(hook);
     const hookName = typeof hook.name === 'string' ? hook.name : '?';
     const where = `hook '${hookName}'${targets.length === 1 ? ` (${targets[0]})` : ''} condition`;
-    const eventList = readEvents.map((e) => `\`${e}\``).join(' and ');
-    const readList = reads.map((r) => `\`${r}\``).join(', ');
-    const writeEvents = events.filter((e) => !READ_HOOK_EVENTS.has(e));
-    const remedy = writeEvents.length > 0
-      ? `Move ${eventList} into a hook of its own with no record condition, and keep this condition on ` +
-        `${writeEvents.map((e) => `\`${e}\``).join(', ')}; or drop the condition and decide inside the hook body.`
-      : 'Drop the condition and decide inside the hook body, which reads the request (`ctx.input`) and the ' +
-        'reader (`ctx.user`), or move the record test to a hook on a write event.';
     issues.push({
       where,
       source,
       severity: 'error',
       ...(listed ? { path: `hooks[${index}].condition` } : {}),
       message:
-        `the condition reads ${readList}, but the hook runs on ${eventList}, a read event, which carries no record: ` +
-        'a read event binds no row as `record` and no `previous`, so a condition there can read no record field — ' +
-        'such a read rejects the read it gates at run time, and a `has()` test of it is always false. ' +
-        remedy,
+        `the condition reads ${ticked(reads, ', ')}, but the hook runs on ${ticked(readEvents, ' and ')}, a read ` +
+        `event, which carries no row: ${WHAT_A_READ_EVENT_BINDS}, so such a read faults and rejects the read it ` +
+        'gates at run time, and a `has(record.<field>)` test is always false. ' +
+        remedyFor(readEvents, writeEvents, 'keep this condition'),
     });
   });
   return issues;
