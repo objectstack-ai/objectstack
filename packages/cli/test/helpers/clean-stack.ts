@@ -48,7 +48,7 @@ import { join } from 'node:path';
 import { defineStackSource, SPEC_PACKAGE_ROOT } from './define-stack-fixture.js';
 
 /** Every namespace a caller builds the clean stack under; the per-PR test judges each. */
-export const CLEAN_STACK_NAMESPACES = ['clean', 'jxg', 'cln'] as const;
+export const CLEAN_STACK_NAMESPACES = ['clean', 'jxg', 'cln', 'strictexit'] as const;
 export type CleanStackNamespace = (typeof CLEAN_STACK_NAMESPACES)[number];
 
 /** The installed spec's major, which is the protocol major. */
