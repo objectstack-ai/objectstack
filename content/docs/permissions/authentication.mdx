@@ -1433,7 +1433,9 @@ const response = await fetch('http://localhost:3000/api/v1/auth/admin/create-use
     email: 'new.user@example.com',   // and/or phoneNumber (requires plugins.phoneNumber)
     name: 'New User',
     generatePassword: true,          // or pass an explicit `password`
-    mustChangePassword: true         // default true
+    mustChangePassword: true,        // default true
+    permissionSet: 'sales_user',     // optional: a permission set granted with the account
+    position: 'sales_rep'            // optional: a position held from the moment the account exists
   })
 });
 // → { success, data: { user, organizationId?, membershipCreated, temporaryPassword? } }

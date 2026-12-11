@@ -1201,6 +1201,13 @@ const en = {
       invalidOption: '"{{value}}" is not one of the allowed options',
       requiredValue: 'This field is required',
       matchAmbiguous: 'Matches more than one existing record — use a unique value or the record id',
+      invalidEmail: 'Not a valid email address',
+      invalidPhone: 'Not a valid phone number — use the international format starting with +',
+      identityMissing: 'The row needs an email or a phone number',
+      phoneNotEnabled: 'Phone sign-in is not enabled here, so phone numbers cannot be imported',
+      inviteNeedsEmail: 'An invitation needs an email on this row — add one, or choose another sign-in setup',
+      inviteNeedsMailService: 'Invitations need a mail service that delivers — set one up, or choose another sign-in setup',
+      userExists: 'A user with this email or phone number already exists',
       history: 'History',
       historyBack: 'Back to import',
       historyDescription: 'Recent imports for this object.',
@@ -1239,6 +1246,8 @@ const en = {
       importNRows_other: 'Import {{count}} Rows',
       importingProgress: 'Importing…',
       required: 'Required',
+      // objectstack#40303: the wizard reads `invalidEmail` instead; this key stays
+      // published, unread, until a separate change retires it.
       invalidType: 'Invalid {{type}}',
       legacyReferenceBlocked: 'Import blocked: {{fields}} are relation fields that need the server import route to resolve names into record IDs, and this connection doesn’t support it. Importing them as plain text would corrupt the data. Upgrade the backend/client, or unmap these columns and import them separately.',
       missingRequiredHint: 'Can’t continue — required field(s) not mapped: {{fields}}. Add a matching column to your file, or go back and upload one that includes it.',

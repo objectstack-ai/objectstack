@@ -1683,7 +1683,9 @@ start line says what it costs, as every build's does.
   `reconcile` option moves it (`{ cron, timezone }`) or turns it off
   (`false`, which also stops the predicate-write reconcile). A run whose walk
   of some source failed, lost its lease or timed out is `degraded` in the
-  job's run history, naming the source; every other run is `success`. With no
+  job's run history, naming the source and its status, never the walk's own
+  text (that is in the server log of the node that ran it); every other run
+  is `success`. With no
   job service composed, the plugin says once at boot that nothing reconciles
   on a schedule.
 - **After a predicate write**, as above: one request per source however many
