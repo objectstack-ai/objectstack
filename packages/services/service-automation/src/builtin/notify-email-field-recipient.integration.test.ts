@@ -65,11 +65,16 @@ function dataEngine(opts: { records?: Record<string, Row[]>; users?: Row[] } = {
         // Every user here is a member of the run's organization (`org_1`): the
         // membership reads the notify node and the messaging resolver make
         // (`sys_member` by organization and user id, or ids) answer so.
-        // Equality, or `$in` over a list, on plain fields; the bound applied after.
+        // Equality, or `$in` over a list, on plain fields (a combinator or any
+        // other operator is refused); the bound applied after.
         async find(object: string, query?: { where?: Record<string, unknown>; limit?: number }) {
             const hits = (tables[object] ?? []).filter((r) => Object.entries(query?.where ?? {}).every(([k, v]) => {
                 const inList = typeof v === 'object' && v !== null && Array.isArray((v as { $in?: unknown }).$in);
-                return inList ? (v as { $in: unknown[] }).$in.includes(r[k]) : r[k] === v;
+                if (!k.startsWith('$') && inList) return (v as { $in: unknown[] }).$in.includes(r[k]);
+                if (k.startsWith('$') || (typeof v === 'object' && v !== null)) {
+                    throw new Error(`this double matches equality or \`$in\` on plain fields only: ${JSON.stringify(query?.where)}`);
+                }
+                return r[k] === v;
             }));
             return typeof query?.limit === 'number' ? hits.slice(0, query.limit) : hits;
         },
