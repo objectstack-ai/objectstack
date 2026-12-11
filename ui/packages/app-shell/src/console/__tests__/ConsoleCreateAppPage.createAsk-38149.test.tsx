@@ -17,6 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The source under test reaches `celAuthoring`'s dynamic `@objectstack/lint`
 // import; its first load is paid here, at collection (`check:test-source-alias`).
 import '@objectstack/lint';
+// It also reaches `ToolBindingFields`' dynamic `@objectstack/metadata-core` import:
+// paid here, at collection, never inside a test's clock.
+import '@objectstack/metadata-core';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MetadataClient } from '@object-ui/data-objectstack';
 
@@ -31,6 +34,17 @@ const server = {
    * the package's published list serves them.
    */
   taken: new Map<string, string | undefined>(),
+  /**
+   * objectstack#36963 — apps another writer publishes between this create's
+   * draft write and its publish, name to label: the publish's arrival lands
+   * them in `taken` first, so a publish asserting `If-None-Match: *` is
+   * refused, and one asserting nothing replaces them.
+   */
+  publishedInWindow: new Map<string, string | undefined>(),
+  /** objectstack#37440 — each publish body's `draftVersion`, in order. */
+  publishDraftVersions: [] as Array<string | undefined>,
+  /** Each draft discard: its path, `?state=`, `?package=` and `If-Match`. */
+  discards: [] as Array<{ path: string; state: string | null; packageId: string | null; ifMatch: string | null }>,
 };
 
 const json = (status: number, body: unknown) =>
@@ -60,12 +74,38 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
       packageId: url.searchParams.get('package'),
       ifNoneMatch: new Headers(init?.headers).get('If-None-Match'),
     });
+    const published = method === 'POST' && url.pathname.match(/^\/api\/v1\/meta\/app\/([^/]+)\/publish$/);
+    if (published) {
+      const name = decodeURIComponent(published[1]);
+      server.publishDraftVersions.push((JSON.parse(String(init?.body ?? '{}')) as { draftVersion?: string }).draftVersion);
+      if (server.publishedInWindow.has(name)) {
+        server.taken.set(name, server.publishedInWindow.get(name));
+        server.publishedInWindow.delete(name);
+        if (new Headers(init?.headers).get('If-None-Match') === '*') {
+          return json(409, {
+            error: 'conflict',
+            code: 'METADATA_CONFLICT',
+            message: `app/${name}: this save asserted that no active row exists, but one does`,
+            currentVersion: 'hmac-sha256:theirs',
+          });
+        }
+      }
+    }
     return json(200, { success: true, version: 'hmac-sha256:v1', seq: 1, state: method === 'PUT' ? 'draft' : 'active' });
   }
   if (method === 'GET' && url.pathname === '/api/v1/meta/app') {
     return json(200, [...server.taken].map(([name, label]) => (label === undefined ? { name } : { name, label })));
   }
   if (method === 'GET' && url.pathname === '/api/v1/meta/_drafts') return json(200, []);
+  if (method === 'DELETE') {
+    server.discards.push({
+      path: url.pathname,
+      state: url.searchParams.get('state'),
+      packageId: url.searchParams.get('package'),
+      ifMatch: new Headers(init?.headers).get('If-Match'),
+    });
+    return json(200, { success: true });
+  }
   return json(404, { error: { code: 'NOT_FOUND', message: 'absent' } });
 }
 
@@ -110,6 +150,9 @@ beforeEach(() => {
   server.writes = [];
   server.createOnly = [];
   server.taken.clear();
+  server.publishedInWindow.clear();
+  server.publishDraftVersions = [];
+  server.discards = [];
   client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
 });
 afterEach(() => cleanup());
@@ -125,8 +168,11 @@ describe('the console create-app route asks for the package (objectstack#38149)'
     await waitFor(() => expect(screen.getByTestId('wizard-answer')).toHaveTextContent('true'));
     expect(server.writes).toEqual([
       { method: 'PUT', path: '/api/v1/meta/app/crm_lite', mode: 'draft', packageId: 'app.alpha', ifNoneMatch: '*' },
-      { method: 'POST', path: '/api/v1/meta/app/crm_lite/publish', mode: null, packageId: 'app.alpha', ifNoneMatch: null },
+      // objectstack#36963 — the publish is a create's: `If-None-Match: *`.
+      { method: 'POST', path: '/api/v1/meta/app/crm_lite/publish', mode: null, packageId: 'app.alpha', ifNoneMatch: '*' },
     ]);
+    // objectstack#37440 — beside the draft pin: the receipt the draft write answered.
+    expect(server.publishDraftVersions).toEqual(['hmac-sha256:v1']);
   });
 
   it('Cancel writes nothing, and the wizard is told the app was not saved', async () => {
@@ -170,5 +216,28 @@ describe('the console create-app route is a create: createOnly, and the door\'s 
     ));
     expect(screen.getByTestId('wizard-answer').textContent!.split('crm_lite')).toHaveLength(2);
     expect(server.writes).toEqual([]);
+  });
+});
+
+describe('the console create-app route\'s publish is a create: If-None-Match: * (objectstack#36963)', () => {
+  async function finishInto(packageId: string) {
+    render(<ConsoleCreateAppPage />);
+    fireEvent.click(screen.getByText('finish'));
+    const dialog = await screen.findByTestId('package-create-ask');
+    fireEvent.click(await within(dialog).findByTestId(`package-create-ask-option-${packageId}`));
+    fireEvent.click(within(dialog).getByTestId('package-create-ask-continue'));
+  }
+
+  it('PIN: an app another writer publishes in the window refuses the publish; the create\'s draft is taken back and the wizard is told the name is taken', async () => {
+    server.publishedInWindow.set('crm_lite', 'Field Operations');
+    await finishInto('app.alpha');
+    await waitFor(() => expect(screen.getByTestId('wizard-answer').textContent).toBe(
+      'refused: This package already has an item of type Application with the identifier “crm_lite”: Field Operations. Open it, or choose another identifier.',
+    ));
+    expect(server.writes.map((w) => [w.method, w.ifNoneMatch])).toEqual([['PUT', '*'], ['POST', '*']]);
+    expect(server.publishDraftVersions).toEqual(['hmac-sha256:v1']);
+    expect(server.discards).toEqual([
+      { path: '/api/v1/meta/app/crm_lite', state: 'draft', packageId: 'app.alpha', ifMatch: 'hmac-sha256:v1' },
+    ]);
   });
 });
