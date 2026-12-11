@@ -818,14 +818,19 @@ function audiencesOf(
   const byName = new Map<string, BookAudience[]>(docs.map((d) => [d.name, []]));
   const byDoc = new Map<ResolverDoc, BookAudience[]>(docs.map((d) => [d, []]));
   claims.forEach(([, claimed], i) => {
-    const names = new Map<string, BookAudience>();
+    // One book can read two docs of one name differently (its own doc as its
+    // audience, another package's as `'org'`): every distinct reading enters
+    // the name's list, so the name stays the union over its docs, whatever
+    // order the book places them in.
+    const names = new Map<string, Set<BookAudience>>();
     for (const doc of claimed) {
       const audience = counted.get(doc)?.get(i);
       if (audience === undefined) continue;
       byDoc.get(doc)?.push(audience);
-      if (!names.has(doc.name)) names.set(doc.name, audience);
+      const readings = names.get(doc.name) ?? new Set<BookAudience>();
+      names.set(doc.name, readings.add(audience));
     }
-    for (const [name, audience] of names) byName.get(name)?.push(audience);
+    for (const [name, readings] of names) byName.get(name)?.push(...readings);
   });
   for (const map of [byName, byDoc] as Map<unknown, BookAudience[]>[]) {
     for (const [key, list] of map) if (list.length === 0) map.set(key, ['org']);

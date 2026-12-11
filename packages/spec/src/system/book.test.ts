@@ -855,6 +855,56 @@ describe('a doc\'s audience is judged by the books of its own package and the en
     const reader = resolveDocAudienceReader(books, [alphaDoc, betaDoc], member);
     expect([reader.doc({ name: NAME, packageId: ALPHA }), reader.doc({ name: NAME, packageId: BETA })]).toEqual([false, true]);
   });
+
+  /** The environment's own doc of the name, bound to no package; no environment book claims it. */
+  const looseDoc: ResolverDoc = { name: NAME, label: 'environment doc', group: 'shared', tags: ['ops'] };
+  /** A public book of the beta package reaching a doc bound to no package in `form`. */
+  const publicReaching = (form: string): Book & { packageId?: string } => ({
+    name: 'beta_manual', audience: 'public', packageId: BETA,
+    groups: [
+      form === 'pinned page' ? { key: 'start', label: 'Start', pages: [NAME] }
+        : form === 'name rule' ? { key: 'start', label: 'Start', include: 'alpha_*' }
+          : form === 'tag rule' ? { key: 'start', label: 'Start', include: { tag: 'ops' } }
+            : { key: 'shared', label: 'Shared' },
+    ],
+  });
+  const LOOSE_FORMS = ['pinned page', 'name rule', 'tag rule', 'explicit group placement'];
+
+  it.each(LOOSE_FORMS)('a package\'s public book (%s) does not make the environment\'s doc no environment book claims public', (form) => {
+    const books = [publicReaching(form)];
+    const corpus = [looseDoc];
+    // The package's book still places the doc in its tree: the rule is about audience, not placement.
+    expect(resolveBookTree(books[0]!, corpus, BETA).groups[0]!.entries.map((e) => e.doc)).toEqual([NAME]);
+    expect(resolveDocAudiences(books, corpus).get(NAME)).toEqual(['org']);
+    const reader = resolveDocAudienceReader(books, corpus, anonymous);
+    expect([reader.doc({ name: NAME }), reader.address(NAME), reader.name(NAME)]).toEqual([false, false, false]);
+    // CONTROL: a signed-in member reads it at the `org` default.
+    expect(resolveDocAudienceReader(books, corpus, member).address(NAME)).toBe(true);
+  });
+
+  /** A public book of the alpha package with two groups of different package scopes, each pinning the name. */
+  const twoScopes = (order: 'other package first' | 'own package first'): Book & { packageId?: string } => {
+    const other = { key: 'beta', label: 'Beta', package: BETA, pages: [NAME] };
+    const ownGroup = { key: 'own', label: 'Own', pages: [NAME] };
+    return {
+      name: 'alpha_manual', audience: 'public', packageId: ALPHA,
+      groups: order === 'other package first' ? [other, ownGroup] : [ownGroup, other],
+    };
+  };
+  const GROUP_ORDERS = ['other package first', 'own package first'] as const;
+
+  it.each(GROUP_ORDERS)('one book reading two docs of a name differently (%s): the name is the union over both', (order) => {
+    const betaDoc: ResolverDoc = { name: NAME, label: 'beta doc', packageId: BETA };
+    const books = [twoScopes(order)];
+    const corpus = [alphaDoc, betaDoc];
+    expect(new Set(resolveDocAudiences(books, corpus).get(NAME))).toEqual(new Set(['public', 'org']));
+    const reader = resolveDocAudienceReader(books, corpus, anonymous);
+    // The book's own package's doc is public; the other package's doc it places reads `org`.
+    expect([reader.doc({ name: NAME, packageId: ALPHA }), reader.doc({ name: NAME, packageId: BETA })]).toEqual([true, false]);
+    // CONTROL: a member reads both.
+    const signedIn = resolveDocAudienceReader(books, corpus, member);
+    expect([signedIn.doc({ name: NAME, packageId: ALPHA }), signedIn.doc({ name: NAME, packageId: BETA })]).toEqual([true, true]);
+  });
 });
 
 describe('a book\'s claim is the docs its tree places, for every book BookSchema accepts (§6.7)', () => {
