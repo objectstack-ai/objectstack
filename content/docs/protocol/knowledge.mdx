@@ -1318,6 +1318,57 @@ source: {
   its neighbours (at most 19 passages) within the 20 passages per answered hit
   the refill cap reads.
 
+### Related records
+
+A source may declare that each hit brings the record each of its lookups
+points at (`source.expand.follow`, ADR-0161's dated note of 2026-11-29 under
+K1, "◆ `expand.follow`"), so a hit names its account or its policy without a
+second call.
+
+```ts
+source: {
+  kind: 'object',
+  object: 'meeting_note',
+  content: ['subject', 'body'],
+  metadataFields: ['account', 'contacts'],
+  expand: { follow: ['account', 'contacts'] },
+},
+```
+
+- **What a hit brings.** For each member, in the order the source names them,
+  the record the field points at, as `{ field, object, id, title? }`: `title`
+  is that object's display field, as a hit's title is (K5), answered only
+  where the caller may query that field. They ride beside the hit as
+  `related` on a `search_knowledge` hit. `KnowledgeHit` gains no member,
+  `search` keeps its signature and its return, and the tool takes no new
+  argument.
+- **A name, not content.** The id is read from the hit's record as it reads
+  now, as the caller (one read per source of the answered hits, projected to
+  `id` and the followed fields). The related record is read as the caller
+  (one read per related object, projected to `id` and its display field),
+  under the gates a read of that object through the record tools passes: its
+  package is not disabled, the API serves it for `get`, a system object opts
+  into AI reads (`enable.aiReadable`), and the caller's row-level security and
+  sharing. Nothing of it is stored in an index. An answer reads the related
+  record's content through the record tools, or searches its passages with
+  `scope`.
+- **Nothing, alike.** A related record the caller may not read, one that no
+  longer exists and an empty lookup all bring nothing, with no marker and no
+  count; the answer then says no more than the row itself says to a caller
+  who may query the field. So does a member that is not a `lookup` or
+  `master_detail` field, and a read that fails (logged at `warn`).
+- **`multiple`.** A multi-value lookup brings the first 10 records it names
+  (`KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS`), in the order it holds them, each
+  only when the caller may read it; one it may not read is not replaced by an
+  eleventh.
+- **One hop.** The related record's own lookups are not followed; a list of
+  fields to bring, a second hop and a `user` field as a hop are not part of
+  the key.
+- **No rebuild.** `follow` enters neither the index fingerprint nor the recipe
+  hash; listing a new field in `metadataFields` for it does.
+- **Refused when it is written**, each with a sentence that names the fix: a
+  member that is not one of `metadataFields`, and a member named twice.
+
 ### Source admission: exposure and field-level rules
 
 A passage is built at index time, under a system context, from every
