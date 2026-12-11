@@ -21,6 +21,11 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 
 import { PackagesPage } from './PackagesPage';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+// The page's package form reaches the CEL authoring helpers and the tool
+// binding fields, which load these lazily; warmed here so their first load is
+// paid at import, not inside a test's bounded wait.
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 const reply = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
