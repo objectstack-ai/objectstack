@@ -27,7 +27,11 @@
  *     names none boots when born here and is refused when it holds rows;
  * 10. a composition that stores metadata and registers no ledger is refused;
  * 11. a plugin that takes the guard's name replaces it on the kernel, which is
- *     why the host refuses that composition before it starts.
+ *     why the host refuses that composition before it starts;
+ * 12. a database the previous major left (the ownership act done, the switch
+ *     not) is refused before the schema sync: every table and index is as it
+ *     was. A composition whose ledger a mapping could still move is judged in
+ *     `start()` instead, after the sync.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -39,7 +43,11 @@ import { ObjectKernel } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
-import { FORM_TYPE_SWITCH_MIGRATION_ID } from '@objectstack/spec/system';
+import {
+  FORM_TYPE_SWITCH_MIGRATION_ID,
+  ORGANIZATION_OWNERSHIP_MIGRATION_ID,
+  ORGANIZATION_OWNERSHIP_SHAPE_GENERATION,
+} from '@objectstack/spec/system';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 // The real plugin chain loads `@objectstack/metadata` lazily (AppPlugin); paid
 // here, at collection, so no case's clocked window pays the first load.
@@ -156,6 +164,8 @@ interface BootOptions {
   /** Plugins `use()`d last, as a stack's own `plugins` are. */
   late?: unknown[];
   driver?: unknown;
+  /** A second store's file, registered as its own driver: a store a `datasourceMapping` rule could route the ledger to. */
+  secondDriver?: string;
 }
 
 async function boot(file: string | null, opts: BootOptions = {}): Promise<{ kernel: ObjectKernel; error: unknown }> {
@@ -177,6 +187,13 @@ async function boot(file: string | null, opts: BootOptions = {}): Promise<{ kern
   if (opts.ownership) await kernel.use(new OrganizationOwnershipBootGuardPlugin());
   if (!opts.noLedger) await kernel.use(new PlatformObjectsPlugin() as never);
   for (const plugin of opts.late ?? []) await kernel.use(plugin as never);
+  if (opts.secondDriver) {
+    await kernel.use(new DriverPlugin(new SqlDriver({
+      client: 'better-sqlite3',
+      connection: { filename: opts.secondDriver },
+      useNullAsDefault: true,
+    }) as never, 'second'));
+  }
   try {
     await kernel.bootstrap();
     return { kernel, error: null };
@@ -195,6 +212,33 @@ async function earlierReleaseDatabase(): Promise<string> {
   expect(error).toBeNull();
   await kernel.shutdown();
   expect(markerRows(file)).toEqual([]);
+  return file;
+}
+
+/** Every table and index of the file, with its DDL: what a refused boot must leave as it found it. */
+const schemaOf = (file: string) => sql(file, 'SELECT type, name, sql FROM sqlite_master ORDER BY type, name');
+
+/** The table a later release adds: dropped from the earlier database, so a schema sync would create it. */
+const ADDED_TABLE = 'sys_migration_journal';
+
+/**
+ * A database the previous major left behind: every table but one this release
+ * adds, the organization-ownership act done (its row verified at this
+ * release's shape generation, as 18 wrote it), and no switch record, or one
+ * that did not verify.
+ */
+async function previousMajorDatabase(switchVerifiedAt?: string | null): Promise<string> {
+  const file = await earlierReleaseDatabase();
+  const db = new DatabaseSync(file);
+  try {
+    db.exec(`DROP TABLE ${ADDED_TABLE}`);
+    db.prepare('INSERT INTO sys_migration (id, last_run_at, verified_at, applied_at, blocking, details) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(ORGANIZATION_OWNERSHIP_MIGRATION_ID, '2026-06-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z', null, 0,
+        JSON.stringify({ birth: { shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION } }));
+  } finally {
+    db.close();
+  }
+  if (switchVerifiedAt !== undefined) recordSwitch(file, switchVerifiedAt);
   return file;
 }
 
@@ -269,6 +313,45 @@ describe('the protocol-19 boot refusal on a real kernel (ADR-0159 D7)', () => {
     expect(refusalIn(error)?.reason, String(error)).toBe('absent');
     expect(kernel.getState()).not.toBe('running');
     expect(markerRows(file)).toEqual([]);
+  });
+});
+
+describe('a database the previous major left is refused before the boot writes anything', () => {
+  it('no switch record: refused before the schema sync, and every table and index is as it was', async () => {
+    const file = await previousMajorDatabase();
+    const before = schemaOf(file);
+    const { kernel, error } = await boot(file, { ownership: true });
+    const refusal = refusalIn(error);
+    expect(refusal?.code, String(error)).toBe(FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE);
+    expect(refusal?.reason).toBe('absent');
+    expect(refusal?.message).toContain(`'${COMMAND} --apply --yes'`);
+    expect(kernel.getState()).not.toBe('running');
+    expect(schemaOf(file)).toEqual(before);
+    expect(markerRows(file)).toEqual([]);
+  });
+
+  it('a switch record that did not verify: refused the same way, nothing written', async () => {
+    const file = await previousMajorDatabase(null);
+    const before = schemaOf(file);
+    const { error } = await boot(file, { ownership: true });
+    expect(refusalIn(error)?.reason, String(error)).toBe('unverified');
+    expect(schemaOf(file)).toEqual(before);
+  });
+
+  it('control: the same database with the switch verified boots, and the schema sync adds the table', async () => {
+    const file = await previousMajorDatabase('2026-12-01T00:00:01.000Z');
+    const { kernel, error } = await boot(file, { ownership: true });
+    expect(error).toBeNull();
+    expect(kernel.getState()).toBe('running');
+    expect(sql(file, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${ADDED_TABLE}'`)).toHaveLength(1);
+  });
+
+  it('a second registered store a mapping could route the ledger to: no early verdict, start() refuses after the sync', async () => {
+    const file = await previousMajorDatabase();
+    const { error } = await boot(file, { ownership: true, secondDriver: databaseFile() });
+    expect(refusalIn(error)?.reason, String(error)).toBe('absent');
+    // Judged in start(), as before this boot could judge early: the sync ran first.
+    expect(sql(file, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${ADDED_TABLE}'`)).toHaveLength(1);
   });
 });
 

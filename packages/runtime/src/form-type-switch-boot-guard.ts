@@ -1,12 +1,17 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { Plugin, PluginContext } from '@objectstack/core';
+import { OBJECTQL_DRIVERS_READY_HOOK } from '@objectstack/objectql';
 import {
   isDataMigrationFlagVerified,
+  organizationOwnershipShapeGenerationOf,
   DATA_MIGRATION_FLAG_OBJECT,
   FORM_TYPE_SWITCH_MIGRATION_ID,
+  ORGANIZATION_OWNERSHIP_MIGRATION_ID,
+  ORGANIZATION_OWNERSHIP_SHAPE_GENERATION,
   type DataMigrationFlag,
 } from '@objectstack/spec/system';
+import { CODE_DATASOURCE_NAMES_SERVICE } from './code-datasource-names.js';
 import { resolveRuntimeVersion } from './runtime-version.js';
 
 /**
@@ -54,10 +59,25 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  * - ⛔ No way round: no `OS_ALLOW_*` / `OS_SKIP_*` variable, no flag and no
  *   config key skips the check (ruling record 7303149461).
  *
- * ## When it judges: in `start()`
+ * ## When it judges: before the first write when it can, in `start()` always
  *
- * Ordered after the engine (whose `start()` connects the drivers and runs the
- * schema sync the "created from empty" observation is read off), the platform
+ * A refused boot must leave the database as it found it. So the guard asks
+ * first at `objectql:drivers-ready`, inside the engine's `start()`, where the
+ * drivers are connected and nothing has been schema-synced, reconciled,
+ * hydrated or written ({@link formTypeSwitchRefusalBeforeWrites}). It reads
+ * the ledger rows with a plain driver read and refuses there when they
+ * already prove the refusal: the organization-ownership act is done (its row
+ * verified at this release's shape generation, so that guard would pass and
+ * this refusal is the one owed) and the switch row is absent or not verified.
+ * It decides nothing there when the ledger cannot be read yet (a store the
+ * schema sync is about to create), when the older act is still owed, or when
+ * the stack's `datasourceMapping` could still move the ledger to another
+ * store (a declared datasource, or a second registered driver): those boots
+ * are judged in `start()`, below, as before.
+ *
+ * In `start()` it is ordered after the engine (whose `start()` connects the
+ * drivers and runs the schema sync the "created from empty" observation is
+ * read off), the platform
  * objects (`sys_migration`) and the organization-ownership guard, so a
  * database that owes both acts is told the older one first. `AppPlugin`,
  * whose `start()` loads the inline seed, and `@objectstack/plugin-auth`'s
@@ -324,6 +344,11 @@ interface GuardDriver {
   getSchemaSyncStats?: () => { created: number; existing: number } | undefined;
 }
 
+/** The driver read the early probe makes: one row by id, before the engine has installed any object. */
+interface ProbeDriver {
+  findOne?: (object: string, query: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
+}
+
 interface GuardEngine {
   getDriverForObject?: (object: string) => unknown;
   findOne?: (object: string, query: Record<string, unknown>) => Promise<unknown>;
@@ -501,6 +526,112 @@ export async function assertFormTypeSwitched(
   throw new FormTypeSwitchBootRefusal(formTypeSwitchRefusalMessage(marker.state, opts), marker.state);
 }
 
+/** A `sys_migration` row as a plain read returns it: `null` / `undefined` when there is none. */
+export type FormTypeSwitchLedgerRow = Record<string, unknown> | null | undefined;
+
+/**
+ * The refusal the ledger already proves before this boot writes anything, or
+ * `undefined` when its rows decide nothing yet. `read` returns the
+ * `sys_migration` row of one id; a read that throws decides nothing (a store
+ * the schema sync is about to create has no ledger table yet).
+ *
+ * It refuses only where the guard in `start()` is certain to refuse with the
+ * same reason: the organization-ownership row is verified at this release's
+ * shape generation (that guard passes, so this act is the one owed and a
+ * database owing both still hears of the older one first), and the switch
+ * row is absent or not verified. A verified switch row, or an ownership row
+ * that does not pass, returns `undefined` and leaves the judgment to
+ * `start()`. Pure: it writes nothing and never asks how the rows were read,
+ * so `os serve` asks it of the raw SQLite file before the kernel boots too.
+ */
+export async function formTypeSwitchRefusalBeforeWrites(
+  read: (id: string) => Promise<FormTypeSwitchLedgerRow> | FormTypeSwitchLedgerRow,
+  opts: FormTypeSwitchBootGuardOptions = {},
+): Promise<FormTypeSwitchBootRefusal | undefined> {
+  let ownership: FormTypeSwitchLedgerRow;
+  let row: FormTypeSwitchLedgerRow;
+  try {
+    ownership = await read(ORGANIZATION_OWNERSHIP_MIGRATION_ID);
+    row = await read(FORM_TYPE_SWITCH_MIGRATION_ID);
+  } catch {
+    return undefined;
+  }
+  if (!ownership || !isDataMigrationFlagVerified(asFlag(ownership))) return undefined;
+  if (organizationOwnershipShapeGenerationOf(ownership.details) < ORGANIZATION_OWNERSHIP_SHAPE_GENERATION) return undefined;
+  if (!row) return new FormTypeSwitchBootRefusal(formTypeSwitchRefusalMessage('absent', opts), 'absent');
+  if (isDataMigrationFlagVerified(asFlag(row))) return undefined;
+  return new FormTypeSwitchBootRefusal(formTypeSwitchRefusalMessage('unverified', opts), 'unverified');
+}
+
+/** A raw row as the spec's flag: `blocking` arrives as a number, a string or a bigint depending on the driver. */
+function asFlag(row: Record<string, unknown>): DataMigrationFlag {
+  return { ...row, blocking: Number(row.blocking) } as DataMigrationFlag;
+}
+
+/** The slice of a plugin context the early probe reads: the service registry, never a write. */
+interface ProbeContext {
+  getService?: (name: string) => unknown;
+  getServices?: () => Map<string, unknown>;
+}
+
+/**
+ * Can the ledger still move to another store during this boot? The stack's
+ * `datasourceMapping` is installed by `AppPlugin` on the same
+ * `objectql:drivers-ready` moment, after this guard's handler, and a rule can
+ * route `sys_migration` to a declared datasource (connected only then) or to
+ * another registered driver. So the store is final only when no datasource
+ * is declared in code and every registered `driver.*` service is the
+ * ledger's own store. "Cannot say" is not final.
+ */
+function ledgerStoreIsFinal(ctx: ProbeContext, ledger: GuardDriver): boolean {
+  let declared: unknown;
+  try {
+    declared = ctx.getService?.(CODE_DATASOURCE_NAMES_SERVICE);
+  } catch {
+    declared = undefined; // no producer declared a datasource
+  }
+  if (declared !== undefined) {
+    try {
+      const names = (declared as { list?: () => string[] }).list?.();
+      if (!Array.isArray(names) || names.length > 0) return false;
+    } catch {
+      return false;
+    }
+  }
+  let services: Map<string, unknown> | undefined;
+  try {
+    services = ctx.getServices?.();
+  } catch {
+    return false;
+  }
+  if (!(services instanceof Map)) return false;
+  for (const [name, service] of services) {
+    if (name.startsWith('driver.') && service !== ledger) return false;
+  }
+  return true;
+}
+
+/**
+ * [ADR-0159 D7] The early half of the guard, run at `objectql:drivers-ready`:
+ * throws {@link FormTypeSwitchBootRefusal} when the ledger already proves the
+ * refusal, before the schema sync or any other boot step writes to the
+ * database. Reads the rows straight from the store's driver: nothing is
+ * synced yet, so no engine pipeline is asked to read an object it has not
+ * installed. Decides nothing, and returns, on any composition it cannot be
+ * sure of; `start()` judges those.
+ */
+async function refuseBeforeWrites(ctx: ProbeContext, engine: GuardEngine, opts: FormTypeSwitchBootGuardOptions): Promise<void> {
+  const ledger = storeOf(engine, DATA_MIGRATION_FLAG_OBJECT) as (GuardDriver & ProbeDriver) | undefined;
+  if (!ledger || typeof ledger.findOne !== 'function') return;
+  if (storeOf(engine, METADATA_OBJECT) !== ledger) return;
+  if (!ledgerStoreIsFinal(ctx, ledger)) return;
+  const refusal = await formTypeSwitchRefusalBeforeWrites(
+    (id) => ledger.findOne!(DATA_MIGRATION_FLAG_OBJECT, { where: { id } }),
+    opts,
+  );
+  if (refusal) throw refusal;
+}
+
 /**
  * Refuse a composition in which another plugin carries the guard's name.
  *
@@ -547,7 +678,20 @@ export class FormTypeSwitchBootGuardPlugin implements Plugin {
 
   constructor(private readonly options: FormTypeSwitchBootGuardOptions = {}) {}
 
-  async init(_ctx: PluginContext): Promise<void> {}
+  /**
+   * [ADR-0159 D7] Subscribes the early half ({@link refuseBeforeWrites}) to
+   * the engine's `objectql:drivers-ready`, the moment before its first schema
+   * sync. A handler's throw propagates out of the engine's `start()` and
+   * fails the boot with the refusal down the `cause` chain, as `start()`'s
+   * own does. A context with no hook bus leaves the judgment to `start()`.
+   */
+  async init(ctx: PluginContext): Promise<void> {
+    if (typeof (ctx as { hook?: unknown }).hook !== 'function') return;
+    ctx.hook(OBJECTQL_DRIVERS_READY_HOOK, async (engine: unknown) => {
+      if (!engine || typeof (engine as GuardEngine).getDriverForObject !== 'function') return;
+      await refuseBeforeWrites(ctx as unknown as ProbeContext, engine as GuardEngine, this.options);
+    });
+  }
 
   /** [ADR-0159 D7] Judges here, not at `kernel:ready`: a `start()` that throws stops the boot before the next plugin starts. */
   async start(ctx: PluginContext): Promise<void> {
