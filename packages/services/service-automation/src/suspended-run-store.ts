@@ -11,6 +11,7 @@ import type { Logger } from '@objectstack/spec/contracts';
 import { createRecordOrganizationResolver, type RecordOrganizationResolver } from '@objectstack/metadata-core';
 import { keysetWalk } from '@objectstack/types';
 import { isTerminalRunStatus } from './engine.js';
+import { runOriginOf } from './runtime-identity.js';
 import type {
   ConsumedSuspensionDropNotice,
   RunRecord,
@@ -764,6 +765,8 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       trigger_type: record.triggerType ?? null,
       trigger_object: record.triggerObject ?? null,
       trigger_record_id: record.triggerRecordId ?? null,
+      // [ADR-0138] The run's origin. `?? null`: an upsert must clear it.
+      trigger_origin: record.triggerOrigin ?? null,
       started_at: record.startedAt,
       start_time: record.startTime ?? null,
       finished_at: record.finishedAt ?? now,
@@ -958,6 +961,8 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       triggerType: row.trigger_type ?? undefined,
       triggerObject: row.trigger_object ?? undefined,
       triggerRecordId: row.trigger_record_id ?? undefined,
+      // [ADR-0138] Only the one origin the column holds; anything else reads "not recorded".
+      ...(row.trigger_origin === 'guest' ? { triggerOrigin: 'guest' as const } : {}),
       steps: parseJson<RunRecord['steps']>(row.steps_json, undefined),
       // #4354 — rehydrate from `summary_json`, never re-fold `steps_json`: those
       // steps are compacted (200 max), so recomputing would report a
@@ -1049,6 +1054,8 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
           : typeof rawRecordId === 'number'
             ? String(rawRecordId)
             : null,
+      // [ADR-0138] The run's origin, read off its context as its log entry reads it.
+      trigger_origin: runOriginOf(run.context) ?? null,
       variables_json: JSON.stringify(run.variables ?? {}),
       steps_json: JSON.stringify(run.steps ?? []),
       context_json: JSON.stringify(run.context ?? {}),

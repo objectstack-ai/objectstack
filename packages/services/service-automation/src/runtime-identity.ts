@@ -126,8 +126,14 @@ export interface RunIdentityContext {
    * narrows and widens nothing for the run's own operations; a hook reads it
    * off its session (ADR-0151 D5), and a `runAs:'user'` hook one of the
    * run's writes fires de-elevates to an agent's context, never a person's.
+   *
+   * [ADR-0138] `'guest'` on a `runAs:'system'` run that began for the guest
+   * principal and names no user ({@link SeededRunContext.beganForGuest}): the
+   * organization wall (plugin-security) judges the run's operations as the
+   * guest entry, the caller its elevated hook under the same write is judged
+   * as.
    */
-  principalKind?: 'agent';
+  principalKind?: 'agent' | 'guest';
   /**
    * [ADR-0090 D10] The person an OAuth-delegated agent acts for, the kernel
    * `ExecutionContext.onBehalfOf`: a run a delegated agent started runs as that
@@ -371,11 +377,40 @@ export interface SeededRunContext extends AutomationContext {
    * run's context; no launch door can spell it.
    */
   beganForNoCaller?: true;
+  /**
+   * [ADR-0138] The run began for the guest principal: a record-change run
+   * fired by a write the guest made (a public form submission, a write through
+   * an anonymous door). The record-change trigger sets it, beside the guest's
+   * own organization facts ({@link tenantId}, {@link accessible_org_ids}) as the
+   * write carried them. The run still runs its own declared posture: a
+   * `runAs: 'system'` run's steps run elevated, and each is judged at the
+   * organization wall as the guest's elevated hook under the same write is
+   * ({@link resolveRunDataContext} names the guest as the caller). The run
+   * shows it as its origin ({@link runOriginOf}). Persisted with the run's
+   * context and kept by a decision that moves the run to a decider; no launch
+   * door spells it.
+   */
+  beganForGuest?: true;
 }
 
 /** Did the run begin for no caller although it names a user ({@link SeededRunContext.beganForNoCaller})? */
 export function runBeganForNoCaller(context: AutomationContext | undefined): boolean {
   return (context as SeededRunContext | undefined)?.beganForNoCaller === true;
+}
+
+/** Did the run begin for the guest principal ({@link SeededRunContext.beganForGuest})? */
+export function runBeganForGuest(context: AutomationContext | undefined): boolean {
+  return (context as SeededRunContext | undefined)?.beganForGuest === true;
+}
+
+/**
+ * The origin a run shows on its record and in its history: `'guest'` for a
+ * run that began for the guest principal ({@link runBeganForGuest}), and
+ * `undefined` for every other run, whose trigger user (or its absence) says
+ * who it began for.
+ */
+export function runOriginOf(context: AutomationContext | undefined): 'guest' | undefined {
+  return runBeganForGuest(context) ? 'guest' : undefined;
 }
 
 /**
@@ -505,7 +540,8 @@ export function runPrincipalKind(context: AutomationContext | undefined): 'agent
  *    ownership, sharing) — but not the organization wall: its reads and writes
  *    are judged by the organization wall of the user it runs for
  *    (plugin-security's app-automation wall; a run that began for no caller is
- *    not judged by it) —
+ *    not judged by it, and one that began for the guest is judged as the
+ *    guest entry, {@link SeededRunContext.beganForGuest}) —
  *    and save its writes to the
  *    identity-assignment objects (`sys_user_position`, `sys_user_permission_set`,
  *    `sys_invitation`, `sys_member`), which plugin-security refuses for a system
@@ -604,6 +640,13 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
     // The run's caller as the run-caller mark reads it: `undefined` where the
     // run's own user is its caller.
     const caller = runDecidedSegmentCaller(context);
+    // [ADR-0138] A run that began for the guest and names no user runs for
+    // the guest: the organization wall judges its operations as the guest
+    // entry, with the guest's organization facts the run context carries, as
+    // it judges the guest's elevated hook under the same write. Elevation
+    // lifts the guest's business rules, as it lifts any caller's; never the
+    // wall.
+    const guestCaller = runBeganForGuest(context) && !context.userId && caller === undefined;
     // [#28881] Elevation is for authorization, not for links to rows that do
     // not exist: the mark keeps the engine's write-time reference check on
     // this run's record writes (`reference_not_found`, as on the user path),
@@ -671,7 +714,11 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
       // is how the governance seam tells an agent-started elevated run from a
       // person's. `isSystem` has answered before any gate reads it, so for
       // the run's own operations it is attribution and nothing else.
-      ...(runPrincipalKind(context) ? { principalKind: 'agent' as const } : {}),
+      ...(runPrincipalKind(context)
+        ? { principalKind: 'agent' as const }
+        : guestCaller
+          ? { principalKind: 'guest' as const }
+          : {}),
       // [ADR-0090 D10] The delegation stays named on every write of the
       // elevated run: attribution to the person the agent acted for, and the
       // delegation a hook the run's writes fire de-elevates to.
@@ -689,7 +736,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
       // The run user's organization facts, for the wall the run meets — only
       // where that user is the run's caller: none for a decided segment, a run
       // that began for no caller, or a child run of either (`caller` below).
-      ...(context.userId && caller === undefined && runAccessibleOrgIds(context)
+      ...((context.userId || guestCaller) && caller === undefined && runAccessibleOrgIds(context)
         ? { accessible_org_ids: runAccessibleOrgIds(context) }
         : {}),
       ...(context.userId && caller === undefined && runPosture(context) ? { posture: runPosture(context) } : {}),

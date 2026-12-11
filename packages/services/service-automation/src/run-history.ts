@@ -319,6 +319,8 @@ export function runRecordToLogEntry(r: RunRecord): ExecutionLogEntry {
             userId: r.userId ?? undefined,
             object: r.triggerObject,
             recordId: r.triggerRecordId,
+            // [ADR-0138] The persisted origin, as `buildRunTrigger` shows it.
+            ...(r.triggerOrigin === 'guest' ? { metadata: { origin: 'guest' as const } } : {}),
         },
         steps: r.steps ?? [],
         error: r.error,
@@ -787,6 +789,9 @@ export function recordLog(
             triggerType: entry.trigger?.type || undefined,
             triggerObject: entry.trigger?.object,
             triggerRecordId: entry.trigger?.recordId,
+            // [ADR-0138] The run's origin, so a run read back after a restart
+            // still shows it began for the guest.
+            ...(entry.trigger?.metadata?.origin === 'guest' ? { triggerOrigin: 'guest' as const } : {}),
             // [#13937] On a stranded run's record the PAUSE node, not the
             // node that threw: the object store rebuilds the snapshot's
             // node from this one column, and a restore from the row used

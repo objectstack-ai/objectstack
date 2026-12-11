@@ -409,7 +409,7 @@ export interface ExecutionLogEntry {
      * at every site that writes one; never derived from it here.
      */
     waitMs?: number;
-    trigger: { type: string; userId?: string; object?: string; recordId?: string };
+    trigger: { type: string; userId?: string; object?: string; recordId?: string; metadata?: { origin: 'guest' } };
     // ↑ built by `buildRunTrigger` at EVERY site — see its doc comment for why
     // that is a chokepoint rather than eight object literals.
     steps: StepLogEntry[];
