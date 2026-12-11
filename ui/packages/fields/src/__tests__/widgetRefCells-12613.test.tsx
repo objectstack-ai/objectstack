@@ -48,6 +48,9 @@ describe('objectui#12613 — the declared widget picks the cell key', () => {
     expect(resolveCellRendererType({ type: 'text', widget: 'recipient-picker' })).toBe('recipient-picker');
     // A queue member's queue (`sys_queue_member.queue`).
     expect(resolveCellRendererType({ type: 'text', widget: 'queue-ref' })).toBe('queue-ref');
+    // A sharing grant's rule (`sys_record_share.source_id`, objectstack#39706).
+    expect(resolveCellRendererType({ type: 'text', widget: 'sharing-rule-ref' })).toBe('sharing-rule-ref');
+    expect(resolveCellRendererType({ type: 'select', widget: 'sharing-rule-ref' })).toBe('select');
     // Controls: no widget, a widget with no read cell of its own, and a
     // non-textual base type keep the answer they had.
     expect(resolveCellRendererType({ type: 'text' })).toBe('text');
@@ -67,6 +70,7 @@ describe('objectui#12613 — the declared widget picks the cell key', () => {
     expect(getCellRenderer('object-ref')).toBe(TextCellRenderer);
     expect(getCellRenderer('recipient-picker')).toBe(TextCellRenderer);
     expect(getCellRenderer('queue-ref')).toBe(TextCellRenderer);
+    expect(getCellRenderer('sharing-rule-ref')).toBe(TextCellRenderer);
 
     const Renderer = getCellRenderer(resolveCellRendererType({ type: 'text', widget: 'recipient-picker' }));
     render(

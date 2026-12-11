@@ -4829,6 +4829,10 @@ const de = {
     cannotOpen: 'Kann {{object}} nicht öffnen',
     remedy: 'Dieser Benutzer kann keinen Datensatz von {{object}} öffnen: Keiner seiner Berechtigungssätze gewährt Lesezugriff auf {{object}}, daher bewirkt eine Freigabe von Datensätzen nichts. Weisen Sie ihm einen Berechtigungssatz zu, der Lesezugriff auf {{object}} gewährt.',
   },
+  sharingRuleRef: {
+    deleted: 'Gelöschte Regel',
+    deletedHint: 'Zu diesem Wert gibt es keine Freigaberegel mehr: Die Regel wurde gelöscht. Gespeicherter Wert: {{value}}',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Die Zeitzone der Umgebung wurde beim Erstellen anhand Ihres Browsers auf {{zone}} festgelegt. Sie können sie ändern, unter Setup → Unternehmenseinstellungen → Sprache und Region.",
   },

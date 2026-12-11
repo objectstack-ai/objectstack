@@ -4828,6 +4828,10 @@ const ko = {
     cannotOpen: '{{object}}을(를) 열 수 없음',
     remedy: '이 사용자는 {{object}} 레코드를 열 수 없습니다. 어떤 권한 세트도 {{object}} 읽기를 허용하지 않으므로 레코드를 공유해도 효과가 없습니다. {{object}} 읽기를 허용하는 권한 세트를 할당하세요.',
   },
+  sharingRuleRef: {
+    deleted: '삭제된 규칙',
+    deletedHint: '이 값에 해당하는 공유 규칙이 더 이상 없습니다. 규칙이 삭제되었습니다. 저장된 값: {{value}}',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. '설정 → 회사 설정 → 언어 및 지역'에서 변경할 수 있습니다.",
   },

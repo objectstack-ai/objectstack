@@ -5087,6 +5087,10 @@ const zh = {
     cannotOpen: '无法打开{{object}}',
     remedy: '此用户无法打开任何{{object}}记录：其权限集均未授予{{object}}的查看权限，因此共享给他的记录不起作用。请为其分配一个授予{{object}}查看权限的权限集。',
   },
+  sharingRuleRef: {
+    deleted: '已删除的规则',
+    deletedHint: '已没有共享规则对应此值：该规则已被删除。存储值：{{value}}',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: '环境时区在创建时已按你的浏览器设为 {{zone}}，可在「系统设置 → 公司设置 → 语言与区域」中修改。',
   },

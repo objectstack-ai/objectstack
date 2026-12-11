@@ -37,6 +37,10 @@
  *     queue past it is `unresolved` and draws its stored name;
  *   - the `field` kind → the shared object's schema through
  *     `deriveUserFields`, the picker's own column derivation.
+ *   - `sharing-rule-ref` (a sharing grant's `source_id`, objectstack#39706) →
+ *     the metadata store's `ensureType('sharing_rule')` by NAME (a declared
+ *     rule, which has no row), and otherwise `sys_sharing_rule` by exact row
+ *     id (an organization's rule), batched like a record kind.
  *
  * Nothing is read per cell: a catalog (the objects, a registry type, one
  * object's user columns) is read the first time any cell asks it, and record
@@ -105,6 +109,28 @@ const UNASKED: RefLabel = Object.freeze({ state: 'unasked' });
 const PENDING: RefLabel = Object.freeze({ state: 'pending' });
 const UNRESOLVED: RefLabel = Object.freeze({ state: 'unresolved' });
 
+/**
+ * The record kind a `sharing-rule-ref` value is read as when no declared rule
+ * holds its name: an organization's own `sys_sharing_rule` row, by exact id.
+ * Not a recipient kind, so it lives here rather than in the picker's table.
+ */
+const SHARING_RULE_RECORD_KIND = 'sharing_rule_row';
+const SHARING_RULE_RECORD = Object.freeze({ object: 'sys_sharing_rule', storeField: 'id' });
+/** The registry type a declared sharing rule is listed under (`GET /meta/sharing_rule`). */
+const DECLARED_SHARING_RULE_TYPE = 'sharing_rule';
+
+/** The `{ object, storeField }` a record kind is read from. */
+function recordKindMapping(kind: string): { object: string; storeField: string } | undefined {
+  return kind === SHARING_RULE_RECORD_KIND ? SHARING_RULE_RECORD : RECIPIENT_RECORD_KINDS[kind];
+}
+
+/** One queued record read: the entry it fills, and what a miss or a failure leaves there. */
+interface RecordAsk {
+  key: string;
+  onMiss: RefLabel;
+  onFail: RefLabel;
+}
+
 /** At most this many ids go into one `$in` query. */
 const ID_QUERY_CHUNK = 100;
 
@@ -122,8 +148,8 @@ class LabelBook {
   private readonly entries = new Map<string, Entry>();
   private readonly listeners = new Set<() => void>();
   private readonly catalogs = new Map<string, Promise<Catalog>>();
-  /** Record kind → id → entry key, waiting for the next flush. */
-  private recordQueue = new Map<string, Map<string, string>>();
+  /** Record kind → id → the ask it fills, waiting for the next flush. */
+  private recordQueue = new Map<string, Map<string, RecordAsk>>();
   private flushScheduled = false;
 
   constructor(private readonly dataSource: DataSource) {}
@@ -151,6 +177,15 @@ class LabelBook {
   ask(catalogId: string, name: string, key: string, load: CatalogLoad): void {
     if (this.entries.has(key)) return;
     this.entries.set(key, PENDING);
+    void this.catalog(catalogId, load).then((map) => {
+      const item = map?.get(name);
+      this.entries.set(key, item ? Object.freeze({ state: 'resolved', ...item }) : UNRESOLVED);
+      this.publish();
+    });
+  }
+
+  /** Catalog `catalogId`, loaded with `load` the first time anyone asks it; `null` when that read failed. */
+  private catalog(catalogId: string, load: CatalogLoad): Promise<Catalog> {
     let catalog = this.catalogs.get(catalogId);
     if (!catalog) {
       catalog = Promise.resolve()
@@ -158,23 +193,54 @@ class LabelBook {
         .catch(() => null);
       this.catalogs.set(catalogId, catalog);
     }
-    void catalog.then((map) => {
-      const item = map?.get(name);
-      this.entries.set(key, item ? Object.freeze({ state: 'resolved', ...item }) : UNRESOLVED);
-      this.publish();
-    });
+    return catalog;
   }
 
   /** Ask for one record of a record kind by its stored id; batched per kind. */
   askRecord(kind: string, id: string, key: string): void {
     if (this.entries.has(key)) return;
     this.entries.set(key, PENDING);
+    this.queueRecord(kind, id, { key, onMiss: UNRESOLVED, onFail: UNRESOLVED });
+  }
+
+  /**
+   * Ask for the sharing rule a grant's `source_id` names (objectstack#39706).
+   * The value is one of two things, and nothing on the row says which: a
+   * DECLARED rule's name (the rule has no row) or an organization rule's
+   * `sys_sharing_rule` row id. So the declared list, `loadDeclared`, is asked
+   * first, by name; a value it does not hold is then read as a row id, batched
+   * with every other one asked this tick.
+   *
+   * Only an answer from BOTH reads that holds the value nowhere is
+   * `unresolved` (the rule was deleted). A read that failed leaves `unasked`,
+   * so the face draws the stored text rather than calling a rule it could not
+   * look up deleted.
+   */
+  askSharingRule(id: string, key: string, loadDeclared: CatalogLoad): void {
+    if (this.entries.has(key)) return;
+    this.entries.set(key, PENDING);
+    void this.catalog(`registry:${DECLARED_SHARING_RULE_TYPE}`, loadDeclared).then((declared) => {
+      const item = declared?.get(id);
+      if (item) {
+        this.entries.set(key, Object.freeze({ state: 'resolved', ...item }));
+        this.publish();
+        return;
+      }
+      this.queueRecord(SHARING_RULE_RECORD_KIND, id, {
+        key,
+        onMiss: declared ? UNRESOLVED : UNASKED,
+        onFail: UNASKED,
+      });
+    });
+  }
+
+  private queueRecord(kind: string, id: string, recordAsk: RecordAsk): void {
     let ids = this.recordQueue.get(kind);
     if (!ids) {
       ids = new Map();
       this.recordQueue.set(kind, ids);
     }
-    ids.set(id, key);
+    ids.set(id, recordAsk);
     if (this.flushScheduled) return;
     this.flushScheduled = true;
     queueMicrotask(() => {
@@ -186,8 +252,8 @@ class LabelBook {
   }
 
   /** One `$in` query per kind (per chunk) over the ids asked this tick. */
-  private async readRecords(kind: string, ids: ReadonlyMap<string, string>): Promise<void> {
-    const mapping = RECIPIENT_RECORD_KINDS[kind];
+  private async readRecords(kind: string, ids: ReadonlyMap<string, RecordAsk>): Promise<void> {
+    const mapping = recordKindMapping(kind);
     const rowsById = new Map<string, Readonly<Record<string, unknown>>>();
     let failed = !mapping;
     if (mapping) {
@@ -208,9 +274,9 @@ class LabelBook {
         failed = true;
       }
     }
-    for (const [id, key] of ids) {
+    for (const [id, { key, onMiss, onFail }] of ids) {
       const row = failed ? undefined : rowsById.get(id);
-      this.entries.set(key, row ? Object.freeze({ state: 'record', row }) : UNRESOLVED);
+      this.entries.set(key, row ? Object.freeze({ state: 'record', row }) : failed ? onFail : onMiss);
     }
     this.publish();
   }
@@ -364,4 +430,51 @@ export function useRecipientLabel(
   // removed, so a policy that loads after the row relabels the cell.
   const shown = withoutDeniedFields(entry.row, perms, record?.object, record ? [record.storeField] : undefined);
   return { state: 'resolved', label: recipientCandidateLabel(record?.labelFields, shown) };
+}
+
+
+/** A rule's display label: its `label`, else its machine name. */
+function sharingRuleLabel(rule: Readonly<Record<string, unknown>> | null | undefined): string {
+  const label = typeof rule?.label === 'string' ? rule.label.trim() : '';
+  if (label) return label;
+  return typeof rule?.name === 'string' ? rule.name : '';
+}
+
+/**
+ * The sharing rule a stored `sharing-rule-ref` value names (objectstack#39706):
+ * a grant's `source_id`, which is a declared rule's name or an organization
+ * rule's row id ({@link LabelBook.askSharingRule} says how both are read).
+ *
+ * Only a RULE grant's value names a rule, so the row's `source` sibling must
+ * be `rule`; any other row, or one without siblings, asks nothing and its face
+ * draws the stored text.
+ */
+export function useSharingRuleLabel(
+  value: unknown,
+  dependentValues: Readonly<Record<string, unknown>> | undefined,
+): RefLabel {
+  const dataSource = React.useContext(SchemaRendererContext)?.dataSource ?? null;
+  const store = useMetadataStoreRef();
+  const perms = usePermissions();
+  const id = dependentValues?.source === 'rule' && typeof value === 'string' ? value : '';
+  // Both readers or none: without either, a miss could not be told from a
+  // rule the missing reader holds.
+  const key = id && store.present && typeof dataSource?.find === 'function'
+    ? JSON.stringify(['sharing-rule', id])
+    : '';
+  const entry = useBookEntry(dataSource, key, (book) =>
+    book.askSharingRule(id, key, async () => {
+      const items = (await store.ref.current?.ensureType(DECLARED_SHARING_RULE_TYPE)) ?? [];
+      const map = new Map<string, CatalogItem>();
+      for (const item of Array.isArray(items) ? items : []) {
+        if (typeof item?.name === 'string' && item.name) map.set(item.name, { label: sharingRuleLabel(item) });
+      }
+      return map;
+    }),
+  );
+  if (entry.state !== 'record') return entry;
+  // Built at render, from the row with the fields this viewer may not read
+  // removed, as a recipient row's label is.
+  const shown = withoutDeniedFields(entry.row, perms, SHARING_RULE_RECORD.object, [SHARING_RULE_RECORD.storeField]);
+  return { state: 'resolved', label: sharingRuleLabel(shown) || id };
 }

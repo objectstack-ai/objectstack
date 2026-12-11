@@ -79,7 +79,9 @@ export const SysRecordShare = ObjectSchema.create({
       name: 'all_shares',
       label: 'All',
       data: { provider: 'object', object: 'sys_record_share' },
-      columns: ['record_id', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'source', 'created_at'],
+      // [#39706] `source_id` beside `source`: on a rule grant it names the
+      // rule (its `sharing-rule-ref` face), so the list says WHICH rule.
+      columns: ['record_id', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'source', 'source_id', 'created_at'],
       sort: [{ field: 'created_at', order: 'desc' }],
       pagination: { pageSize: 100 },
     },
@@ -294,6 +296,14 @@ export const SysRecordShare = ObjectSchema.create({
       maxLength: 200,
       description: 'Rule name / team id when source != manual',
       group: 'Provenance',
+      // [#39706] Drawn as the rule it names on a rule grant: the console's
+      // `sharing-rule-ref` face reads a DECLARED rule by name (it has no row)
+      // and an organization's rule by its `sys_sharing_rule` row id, and draws
+      // the rule's label; a rule neither holds draws as deleted, in words. A
+      // display hint only: the column stays this text column (no pointer pair,
+      // `sharing-pointer-pairs.test.ts`; no stored label copy, a second source
+      // of truth), and a row whose `source` is not `rule` draws the text.
+      widget: 'sharing-rule-ref',
     }),
 
     granted_by: Field.lookup('sys_user', {

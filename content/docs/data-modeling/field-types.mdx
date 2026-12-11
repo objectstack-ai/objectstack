@@ -1213,6 +1213,19 @@ hold is shown as written. The widget fills nothing in: a new record shows the fi
 `defaultValue`, not the organization's language. The settings page is for administrators
 (`setup.access`); for anyone else, and whenever the read fails, the field is the plain text box.
 
+### Naming a sharing rule (`sharing-rule-ref`)
+
+A `text` field that stores which sharing rule something came from can declare
+`widget: 'sharing-rule-ref'`. A list cell and the record page then draw the rule's label instead
+of the stored value. The stored value may be either of the two things a rule is addressed by: a
+rule a package declares is found by its `name` in the `sharing_rule` registry
+(`GET /api/v1/meta/sharing_rule`), and a rule an organization authors is found by its
+`sys_sharing_rule` row `id`. The face names a value only on a row whose `source` field is `rule`.
+On any other row it draws the stored text. A value that neither list holds is drawn as a deleted
+rule, with the stored value in its tooltip. If either list cannot be read, the stored text is
+drawn. `sys_record_share.source_id` declares it, so Setup's record shares name the rule behind
+each rule grant. The face only reads. The field stays a text field, and nothing else is stored.
+
 ### A widget's face on the record heading
 
 A `text` field that declares `widget: 'recipient-picker'` or `widget: 'object-ref'` is drawn
