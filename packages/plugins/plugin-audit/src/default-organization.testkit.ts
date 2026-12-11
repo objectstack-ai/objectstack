@@ -1,7 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { SysMember } from '@objectstack/platform-objects';
-
 /**
  * Give a lean test engine what every real `single` install has: an
  * organization object holding its Default Organization.
@@ -50,9 +48,9 @@ export async function installDefaultOrganization(engine: {
  * Make `userIds` members of `organizationId`, as every user of a real install
  * is a member of the organizations it works in (ADR-0093): an in-app message
  * reaches members of its own organization only, so a suite that names its
- * recipients directly seeds their membership. Registers the platform's
- * `sys_member` object when the engine holds none; the rows are seeded through
- * the driver, as data at rest.
+ * recipients directly seeds their membership. Registers a `sys_member` object
+ * when the engine holds none; the rows are seeded through the driver, as data
+ * at rest.
  */
 export async function installMemberships(
   engine: Parameters<typeof installDefaultOrganization>[0],
@@ -60,7 +58,19 @@ export async function installMemberships(
   organizationId: string = DEFAULT_ORGANIZATION_ID,
 ): Promise<void> {
   if (!engine.getSchema('sys_member')) {
-    engine.registry.registerObject(SysMember, '@objectstack/plugin-audit');
+    // Mirrors the platform's membership object: managed by better-auth, so it
+    // carries no tenant column of its own, and `organization_id` is a field.
+    engine.registry.registerObject(
+      {
+        name: 'sys_member', label: 'Member', managedBy: 'better-auth',
+        fields: {
+          user_id: { type: 'text', label: 'User' },
+          organization_id: { type: 'text', label: 'Organization' },
+          role: { type: 'text', label: 'Role' },
+        },
+      },
+      '@objectstack/plugin-audit',
+    );
     await engine.syncSchemas();
   }
   const driver = engine.getDriverForObject('sys_member')!;
