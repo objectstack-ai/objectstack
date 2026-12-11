@@ -3336,6 +3336,7 @@ const de = {
     },
     register: {
       title: "Konto erstellen",
+      byInvitationTitle: 'Registrierung nur auf Einladung',
       description: "Geben Sie Ihre Daten ein, um loszulegen",
       invitationTitle: "Konto erstellen, um beizutreten",
       invitationDescription: "Registrieren Sie sich mit der E-Mail-Adresse, an die die Einladung gesendet wurde. Nur mit dieser Adresse kann sie angenommen werden.",
@@ -3613,6 +3614,8 @@ const de = {
       upload: "Hochladen",
       replace: "Ersetzen",
       remove: "Entfernen",
+      updated: 'Foto aktualisiert.',
+      removed: 'Foto entfernt.',
     },
     info: {
       title: "Persönliche Informationen",

@@ -3416,6 +3416,7 @@ const es = {
     },
     register: {
       title: "Crear una cuenta",
+      byInvitationTitle: 'El registro es solo por invitación',
       description: "Ingresa tu información para comenzar",
       invitationTitle: "Crea una cuenta para unirte",
       invitationDescription: "Regístrate con el correo al que se envió la invitación. Solo se puede aceptar con esa dirección.",
@@ -3693,6 +3694,8 @@ const es = {
       upload: "Subir",
       replace: "Reemplazar",
       remove: "Quitar",
+      updated: 'Foto actualizada.',
+      removed: 'Foto eliminada.',
     },
     info: {
       title: "Información personal",

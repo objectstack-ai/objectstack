@@ -4017,6 +4017,7 @@ const en = {
     },
     register: {
       title: 'Create an account',
+      byInvitationTitle: 'Registration is by invitation',
       description: 'Create your account to start building.',
       invitationTitle: 'Create an account to join',
       invitationDescription: 'Register with the email address the invitation was sent to. The invitation can only be accepted with that address.',
@@ -4350,6 +4351,8 @@ const en = {
       upload: 'Upload',
       replace: 'Replace',
       remove: 'Remove',
+      updated: 'Photo updated.',
+      removed: 'Photo removed.',
     },
     info: {
       title: 'Personal Information',

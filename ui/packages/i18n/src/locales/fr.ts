@@ -3412,6 +3412,7 @@ const fr = {
     },
     register: {
       title: "Créer un compte",
+      byInvitationTitle: 'Inscription sur invitation uniquement',
       description: "Entrez vos informations pour commencer",
       invitationTitle: "Créez un compte pour rejoindre",
       invitationDescription: "Inscrivez-vous avec l'adresse e-mail à laquelle l'invitation a été envoyée. Elle ne peut être acceptée qu'avec cette adresse.",
@@ -3689,6 +3690,8 @@ const fr = {
       upload: "Téléverser",
       replace: "Remplacer",
       remove: "Supprimer",
+      updated: 'Photo mise à jour.',
+      removed: 'Photo supprimée.',
     },
     info: {
       title: "Informations personnelles",

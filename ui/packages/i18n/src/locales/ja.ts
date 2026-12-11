@@ -3338,6 +3338,7 @@ const ja = {
     },
     register: {
       title: "アカウントを作成",
+      byInvitationTitle: '登録は招待制です',
       description: "情報を入力して始めましょう",
       invitationTitle: "アカウントを作成して参加する",
       invitationDescription: "招待を受け取ったメールアドレスで登録してください。招待はそのアドレスでのみ承諾できます。",
@@ -3615,6 +3616,8 @@ const ja = {
       upload: "アップロード",
       replace: "変更",
       remove: "削除",
+      updated: '写真を更新しました。',
+      removed: '写真を削除しました。',
     },
     info: {
       title: "個人情報",

@@ -3411,6 +3411,7 @@ const pt = {
     },
     register: {
       title: "Criar uma conta",
+      byInvitationTitle: 'O cadastro é somente por convite',
       description: "Digite suas informações para começar",
       invitationTitle: "Crie uma conta para participar",
       invitationDescription: "Cadastre-se com o e-mail para o qual o convite foi enviado. Ele só pode ser aceito com esse endereço.",
@@ -3688,6 +3689,8 @@ const pt = {
       upload: "Enviar",
       replace: "Substituir",
       remove: "Remover",
+      updated: 'Foto atualizada.',
+      removed: 'Foto removida.',
     },
     info: {
       title: "Informações pessoais",
