@@ -100,6 +100,8 @@ function dataEngine(users: Row[], members: Row[] = []) {
 }
 
 const EXEC = { id: 'usr_exec', email: 'exec@company.example' };
+/** A user of the install who is a member of another organization only (`org_2`). */
+const ELSEWHERE = { id: 'usr_elsewhere', email: 'elsewhere@company.example' };
 
 /** Two members of the run's organization (`org_1`, see {@link runOnce}) and one of another. */
 const MEMBERS: Row[] = [
@@ -110,7 +112,7 @@ const MEMBERS: Row[] = [
 
 /** The stack: messaging with the inbox and email channels, and the notify node over them. */
 function boot(opts: { withData?: boolean } = {}) {
-    const { engine: data, written } = dataEngine([EXEC], MEMBERS);
+    const { engine: data, written } = dataEngine([EXEC, ELSEWHERE], MEMBERS);
     const getData = () => (opts.withData === false ? undefined : (data as any));
     const mailed: unknown[] = [];
     const messaging = new MessagingService({ logger: silentLogger(), getData });
@@ -282,5 +284,45 @@ describe('[#32445] an org: recipient is an audience selector, never a written-ou
         expect(step?.error?.message ?? '').not.toContain('`org:exec@company.example`');
         expect(stack.mailed).toHaveLength(0);
         expect(rowsOf(stack, INBOX_OBJECT)).toHaveLength(0);
+    });
+});
+
+describe('the node and the resolver agree on who holds an address: a member of the notification\'s organization', () => {
+    const CEL = (source: string) => ({ dialect: 'cel', source });
+
+    it('an address held by a user outside the organization, on a node that does not name email, fails the node and writes nothing', async () => {
+        const stack = boot();
+        const { run, step } = await runOnce(stack, { recipients: 'elsewhere@company.example' });
+        expect(run.success).toBe(false);
+        expect(step?.error?.message).toContain("`elsewhere@company.example` (no member of organization 'org_1' holds that address)");
+        expect(rowsOf(stack, NOTIFICATION_EVENT_OBJECT)).toHaveLength(0);
+        expect(rowsOf(stack, INBOX_OBJECT)).toHaveLength(0);
+        expect(stack.mailed).toHaveLength(0);
+    });
+
+    it('on a node that names email and inbox, it is mailed as written and handed to no other channel', async () => {
+        const stack = boot();
+        const { run } = await runOnce(stack, { recipients: ['elsewhere@company.example'], channels: ['inbox', 'email'] });
+        expect(run.success).toBe(true);
+        expect(stack.mailed).toEqual(['elsewhere@company.example']);
+        expect(rowsOf(stack, INBOX_OBJECT)).toHaveLength(0);
+    });
+
+    it('a computed address held by a user outside the organization, on a node that names email, fails the node', async () => {
+        const stack = boot();
+        const lead = { id: 'lead_1', owner_email: 'elsewhere@company.example' };
+        const { run, step } = await runOnce(stack, { recipients: [CEL('record.owner_email')], channels: 'email' }, lead);
+        expect(run.success).toBe(false);
+        expect(step?.error?.message).toContain("no member of organization 'org_1' holds it");
+        expect(step?.error?.message).not.toContain('elsewhere@company.example');
+        expect(stack.mailed).toHaveLength(0);
+    });
+
+    it('an address a member holds reaches that member, as before', async () => {
+        const stack = boot();
+        const { run } = await runOnce(stack, { recipients: 'exec@company.example' });
+        expect(run.success).toBe(true);
+        expect(rowsOf(stack, INBOX_OBJECT).map((r) => r.user_id)).toEqual(['usr_exec']);
+        expect(run.summary).toMatchObject({ selected: 1, acted: 1 });
     });
 });

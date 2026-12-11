@@ -375,16 +375,49 @@ const USER_OBJECT = 'sys_user';
  */
 const RECIPIENT_READ = { context: { isSystem: true } } as const;
 
+/** The membership object a holder is checked against — the messaging resolver's `MEMBER_OBJECT`. */
+const MEMBER_OBJECT = 'sys_member';
+
+/**
+ * The organization this notification belongs to, asked lazily and at most
+ * once per run (see `organizationOfNotification` in {@link registerNotifyNode}).
+ * Rejects when the read behind it fails.
+ */
+type OrganizationOf = () => Promise<string | undefined>;
+
 /**
  * The id of the user who holds `address`, or `undefined` when no user does —
- * the lookup the messaging resolver makes (`sys_user` by `email`, the id
- * projected), so "a user holds it" means here what it means there. Throws when
- * the lookup fails. The one test every address check below makes.
+ * the lookups the messaging resolver makes, so "a user holds it" means here
+ * what it means there: `sys_user` by `email` (the id projected), and, when
+ * the notification belongs to an organization, that user's `sys_member` row
+ * in it (projected to `user_id`). Every recipient the resolver hands on is a
+ * member of the emitting organization, so a user outside it holds no address
+ * this node can deliver to a user: the resolver keeps the address as one no
+ * user holds, and a channel that is not `email` would reach nobody with it.
+ * Throws when a lookup fails. The one test every address check below makes.
+ *
+ * The organization is the one this node hands `emit()`. A notification for
+ * which the node derives none is owned by the engine's system-write rule
+ * (ADR-0131 D9), which the node cannot read ahead of the write: there the
+ * holder is any user, as before.
  */
-async function holderOf(data: IDataEngine, address: string): Promise<string | undefined> {
+async function holderOf(data: IDataEngine, address: string, organizationId: string | undefined): Promise<Holder> {
     const user = await data.findOne(USER_OBJECT, { where: { email: address }, fields: ['id'] }, RECIPIENT_READ);
-    return toStr(user?.id);
+    const id = toStr(user?.id);
+    if (id === undefined) return { why: 'no user holds' };
+    if (organizationId === undefined) return { id };
+    const membership = await data.find(
+        MEMBER_OBJECT,
+        { where: { organization_id: organizationId, user_id: id }, fields: ['user_id'], limit: 1 },
+        RECIPIENT_READ,
+    );
+    return Array.isArray(membership) && membership.length > 0
+        ? { id }
+        : { why: `no member of organization '${organizationId}' holds` };
 }
+
+/** {@link holderOf}'s answer: the holder's id, or why there is none, as a failure says it. */
+type Holder = { readonly id: string; readonly why?: undefined } | { readonly id?: undefined; readonly why: string };
 
 /**
  * True when `entry` hands its address on as the recipient id, as `user:a@b.c`
@@ -484,6 +517,7 @@ async function screenComputedAddresses(
     data: IDataEngine | undefined,
     recipients: string[],
     computed: readonly ComputedAddress[],
+    organizationOf: OrganizationOf,
 ): Promise<Resolved<string[]>> {
     if (computed.length === 0) return { ok: true, value: recipients };
     const screened = [...recipients];
@@ -497,19 +531,19 @@ async function screenComputedAddresses(
                     + 'whether a user holds that address, so nothing was sent.',
             };
         }
-        let id: string | undefined;
+        let holder: Holder;
         try {
-            id = await holderOf(data, address);
+            holder = await holderOf(data, address, await organizationOf());
         } catch (err) {
             return {
                 ok: false,
                 error: `${located}. Looking up the user who holds it failed (${(err as Error).message}), so nothing was sent.`,
             };
         }
-        if (id === undefined) {
+        if (holder.id === undefined) {
             return {
                 ok: false,
-                error: `${located}, and no user holds it. A value expression names a user, never builds an `
+                error: `${located}, and ${holder.why} it. A value expression names a user, never builds an `
                     + 'address to mail: an address built from record text lets whoever typed that text choose who '
                     + 'this flow mails. To mail a person who is not a user, give that address its own `notify` node '
                     + 'with `recipients: { emailField: \'FIELD\' }`, naming an `email`-typed field of the record that '
@@ -517,7 +551,7 @@ async function screenComputedAddresses(
                     + 'written.',
             };
         }
-        screened[entry.index] = id;
+        screened[entry.index] = holder.id;
     }
     return { ok: true, value: screened };
 }
@@ -555,6 +589,7 @@ async function refuseUndeliverableAddresses(
     nodeId: string,
     channels: readonly string[],
     addressed: readonly AddressedRecipient[],
+    organizationOf: OrganizationOf,
 ): Promise<string | undefined> {
     if (addressed.length === 0) return undefined;
     const where = channels.length === 0
@@ -583,14 +618,14 @@ async function refuseUndeliverableAddresses(
             return `${lead}, and there is no data engine to look up whether a user holds it, so nothing was sent. `
                 + fixFor(entry.computed !== undefined);
         }
-        let holder: string | undefined;
+        let holder: Holder;
         try {
-            holder = await holderOf(data, entry.address);
+            holder = await holderOf(data, entry.address, await organizationOf());
         } catch (err) {
             return `${lead}, and looking up the user who holds it failed (${(err as Error).message}), so nothing was `
                 + `sent. ${fixFor(entry.computed !== undefined)}`;
         }
-        if (holder === undefined) undeliverable.push(`${nameOf(entry)} (no user holds that address)`);
+        if (holder.id === undefined) undeliverable.push(`${nameOf(entry)} (${holder.why} that address)`);
     }
     if (undeliverable.length === 0) return undefined;
     const one = undeliverable.length === 1;
@@ -626,6 +661,7 @@ async function refuseUndeliverableAddresses(
 async function mailOnlyAddresses(
     data: IDataEngine | undefined,
     addressed: readonly AddressedRecipient[],
+    organizationOf: OrganizationOf,
 ): Promise<ReadonlySet<string>> {
     const mailOnly = new Set<string>();
     for (const entry of addressed) {
@@ -636,7 +672,7 @@ async function mailOnlyAddresses(
         }
         let holder: string | undefined;
         try {
-            holder = await holderOf(data, entry.address);
+            holder = (await holderOf(data, entry.address, await organizationOf())).id;
         } catch {
             holder = undefined;
         }
@@ -1023,6 +1059,42 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             if (!parsed.ok) return parsed.refusal;
             const cfg = parsed.config;
 
+            // Click-through target: forwarding `source` lets the messaging
+            // service persist sys_notification.source_object/source_id and
+            // synthesize a `/{object}/{id}` deep-link for the inbox (#2675). An
+            // explicit `actionUrl` still wins over the synthesized link. Read off
+            // the canonical flat pair only — the nested `source: { object, id }`
+            // form is lifted onto it at load by the ADR-0087 D2 conversion
+            // `flow-node-notify-config-aliases` (#4045), so no consumer-side
+            // fallback survives — and produced only when BOTH halves resolve: a
+            // half-specified link is dropped so the inbox never renders a dead
+            // deep-link. [#19939] `sourceId` is a VALUE slot; `sourceObject`
+            // and `actorId` are literals, read as written (the contract
+            // refused a `{…}` token in either).
+            const sourceObject = toStr(cfg.sourceObject);
+            const sourceId = resolveStringSlot(engine, 'sourceId', cfg.sourceId, variables, context);
+            if (!sourceId.ok) return { success: false, error: sourceId.error };
+            // A node that writes no link at all links to the run's trigger
+            // record, when it has one (`defaultClickThroughOf`).
+            const trigger = triggerRecordOf(context);
+            const source = sourceObject && sourceId.value
+                ? { object: sourceObject, id: sourceId.value }
+                : defaultClickThroughOf(cfg, context, trigger);
+            // [#11303, #23284] The organization this notification belongs to
+            // (the derivation is spelled out where it is handed to `emit()`,
+            // below), read at most once and only when asked: the address
+            // checks ask it first, so "a user holds this address" is judged in
+            // the organization the messaging resolver judges it in.
+            let organizationRead: Promise<string | undefined> | undefined;
+            const organizationOfNotification: OrganizationOf = () => (organizationRead ??= (async () => {
+                const own = toStr(context.tenantId);
+                if (own) return own;
+                const data = getData();
+                // A defaulted click-through IS the trigger record: asked once, not twice.
+                return data
+                    ? await organizationOfRecordAbout(data, wallResolverFor(data), [source, source === trigger ? undefined : trigger])
+                    : undefined;
+            })());
             // [#19939] `recipients` is a VALUE slot holding one value or a list:
             // each envelope is evaluated in the run's scope, a list it
             // evaluates to adds each of its recipients (see `resolveRecipients`).
@@ -1048,19 +1120,19 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                 if (!audience.ok) return { success: false, error: audience.error };
                 const mails = toStringList(cfg.channels).includes('email');
                 const screened = mails
-                    ? await screenComputedAddresses(getData(), audience.value.recipients, audience.value.computed)
+                    ? await screenComputedAddresses(getData(), audience.value.recipients, audience.value.computed, organizationOfNotification)
                     : { ok: true as const, value: audience.value.recipients };
                 if (!screened.ok) return { success: false, error: screened.error };
                 // [#25758] A node that does not mail delivers only to users,
                 // so an address among its recipients must be one a user holds.
                 if (!mails) {
                     const refused = await refuseUndeliverableAddresses(
-                        getData(), node.id, toStringList(cfg.channels), audience.value.addressed,
+                        getData(), node.id, toStringList(cfg.channels), audience.value.addressed, organizationOfNotification,
                     );
                     if (refused !== undefined) return { success: false, error: refused };
                 }
                 if (mails && toStringList(cfg.channels).some((channel) => channel !== 'email')) {
-                    mailOnly = await mailOnlyAddresses(getData(), audience.value.addressed);
+                    mailOnly = await mailOnlyAddresses(getData(), audience.value.addressed, organizationOfNotification);
                 }
                 recipients = screened.value;
                 emptyRecipients = audience.value.empty;
@@ -1113,27 +1185,6 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             // envelope in it.
             const payload = cfg.payload;
 
-            // Click-through target: forwarding `source` lets the messaging
-            // service persist sys_notification.source_object/source_id and
-            // synthesize a `/{object}/{id}` deep-link for the inbox (#2675). An
-            // explicit `actionUrl` still wins over the synthesized link. Read off
-            // the canonical flat pair only — the nested `source: { object, id }`
-            // form is lifted onto it at load by the ADR-0087 D2 conversion
-            // `flow-node-notify-config-aliases` (#4045), so no consumer-side
-            // fallback survives — and produced only when BOTH halves resolve: a
-            // half-specified link is dropped so the inbox never renders a dead
-            // deep-link. [#19939] `sourceId` is a VALUE slot; `sourceObject`
-            // and `actorId` are literals, read as written (the contract
-            // refused a `{…}` token in either).
-            const sourceObject = toStr(cfg.sourceObject);
-            const sourceId = resolveStringSlot(engine, 'sourceId', cfg.sourceId, variables, context);
-            if (!sourceId.ok) return { success: false, error: sourceId.error };
-            // A node that writes no link at all links to the run's trigger
-            // record, when it has one (`defaultClickThroughOf`).
-            const trigger = triggerRecordOf(context);
-            const source = sourceObject && sourceId.value
-                ? { object: sourceObject, id: sourceId.value }
-                : defaultClickThroughOf(cfg, context, trigger);
             const actorId = toStr(cfg.actorId);
 
             // With a `template` reference the content lives in the template
@@ -1200,8 +1251,9 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             // written by a system context — takes the organization of the record
             // the notification is about (`organizationOfRecordAbout`): the
             // declared click-through record, else the run's trigger record. That
-            // read happens inside the `try` below, so a failed read fails the
-            // step instead of being dropped.
+            // read happens inside the `try` below (or earlier, when an address
+            // check asks it first), so a failed read fails the step instead of
+            // being dropped.
             //
             // ⛔ There is deliberately NO guessed limb — not "the current
             // organization", not the first organization on the install, not the
@@ -1215,7 +1267,6 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             // (`ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED`) wherever none is
             // derivable, which fails this step below. The WARN that used to
             // predict a NULL row here is gone with the NULL row.
-            let organizationId = toStr(context.tenantId);
 
             // [#25571] Counted when the send is admitted, before anything is
             // written — so a refused send writes no notification at all, and a
@@ -1232,17 +1283,7 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             }
 
             try {
-                if (!organizationId) {
-                    const data = getData();
-                    if (data) {
-                        // A defaulted click-through IS the trigger record:
-                        // asked once, not twice.
-                        organizationId = await organizationOfRecordAbout(data, wallResolverFor(data), [
-                            source,
-                            source === trigger ? undefined : trigger,
-                        ]);
-                    }
-                }
+                const organizationId = await organizationOfNotification();
                 // ADR-0030 single ingress: hand the messaging service a topic +
                 // audience + payload; it writes the L2 event and materializes
                 // per channel. title/body/url ride in the payload (templates in

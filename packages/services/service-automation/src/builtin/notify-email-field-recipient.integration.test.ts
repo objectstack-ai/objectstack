@@ -58,7 +58,18 @@ function dataEngine(opts: { records?: Record<string, Row[]>; users?: Row[] } = {
             written.push({ object, row: stored });
             return stored;
         },
-        async find() { return []; },
+        // Every user here is a member of the run's organization (`org_1`): the
+        // membership reads the notify node and the messaging resolver make
+        // (`sys_member` by organization and user id, or ids) answer so.
+        async find(object: string, query?: { where?: Record<string, unknown> }) {
+            const where = query?.where ?? {};
+            if (object !== 'sys_member' || where.organization_id !== 'org_1') return [];
+            const asked = where.user_id as unknown;
+            const ids = typeof asked === 'object' && asked !== null && Array.isArray((asked as { $in?: unknown }).$in)
+                ? (asked as { $in: unknown[] }).$in
+                : [asked];
+            return tables.sys_user.filter((u) => ids.includes(u.id)).map((u) => ({ user_id: u.id }));
+        },
         async findOne(object: string, query?: EngineFindOneQueryInput) {
             assertEngineFindOnePredicate(object, query);
             const where = (query as { where?: Record<string, unknown> } | undefined)?.where ?? {};
