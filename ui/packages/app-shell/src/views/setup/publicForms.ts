@@ -111,7 +111,6 @@ import {
 import { declaredOverrideOf, overrideDraftBody } from '../studio-design/customizeOverride.js';
 import { fetchListedPackageManifests } from '../studio-design/packages-io.js';
 import { apiBase } from '../../utils/apiBase.js';
-import { readCatalogActivationRows } from '../metadata-admin/catalog-activation.js';
 import { ledgerPageTruncated, readDataRecords } from './packagedActions.js';
 import { activationReading, envelopeRefused, readRuntimeStates, type FlowRuntimeStateRow } from './packagedFlows.js';
 
@@ -335,6 +334,22 @@ async function readDoor(path: string): Promise<unknown> {
   return json;
 }
 
+/**
+ * The activation ledger's `assignment_rule` rows by name: `false` / `0` is off,
+ * anything else on, no row on (the reading `readCatalogActivationRows` in
+ * `metadata-admin/catalog-activation.ts` applies to the catalog types). Read
+ * here rather than imported: that module reaches a lazy `@objectstack/spec`
+ * import this page has no use for (`check:test-source-alias`).
+ */
+function ruleActivationOf(records: readonly Record<string, unknown>[]): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const row of records) {
+    if (row?.metadata_type !== 'assignment_rule' || typeof row.name !== 'string' || !row.name) continue;
+    out.set(row.name, !(row.active === false || row.active === 0));
+  }
+  return out;
+}
+
 /** The metadata reads {@link readAfterSubmitSources} needs of the console's client. */
 export interface AfterSubmitMetaClient {
   meta: { getItems(type: string): Promise<unknown> };
@@ -354,7 +369,7 @@ export async function readAfterSubmitSources(client: AfterSubmitMetaClient): Pro
   ]);
   return {
     declaredRules,
-    ruleActivation: readCatalogActivationRows(readDataRecords(ledger), 'assignment_rule'),
+    ruleActivation: ruleActivationOf(readDataRecords(ledger)),
     organizationRules: readDataRecords(organizationRules),
     flows,
     flowStates: readRuntimeStates(status),
