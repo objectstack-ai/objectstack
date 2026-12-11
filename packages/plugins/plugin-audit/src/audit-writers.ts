@@ -32,7 +32,14 @@ import { omitSideCopyFromCopy } from './side-copy-columns.js';
 // `nameField` — the same argument the SECRET_MASK import above makes.
 // [#22738] `canServeApiOperation` is the spec's one exposure decision (ADR-0049),
 // asked of a referenced object before its title is read into a summary.
-import { canServeApiOperation, resolveFieldHistory, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
+import {
+  canServeApiOperation,
+  fieldValuePlainText,
+  PLAIN_TEXT_READING_OF_TYPE,
+  resolveFieldHistory,
+  referenceTargetOf,
+  resolveDisplayField,
+} from '@objectstack/spec/data';
 // [#22510] The acting user's object, named by the registry constant rather
 // than a literal — `sys_activity.actor_name` is resolved from its title.
 import { SystemObjectName } from '@objectstack/spec/system';
@@ -1003,6 +1010,16 @@ function summaryValueOf(field: any, value: any, titlesFor?: Map<string, string>)
   // reads a word.
   if (typeof value === 'boolean' && typeof field?.type === 'string' && BOOLEAN_FIELD_TYPES.has(field.type)) {
     return { text: englishBooleanWord(value), boolean: value };
+  }
+  // [#40138] A `richtext` / `html` / `markdown` side is stored as the words a
+  // reader sees, never its markup: the same reading objectui's change line
+  // draws (`fieldValuePlainText`, `@objectstack/spec/data`), chosen by the
+  // DECLARED type, never by sniffing the value. One that reads as nothing
+  // (`<p></p>`, a toolbar's empty paragraph) is the writer's empty marker.
+  // Rows written before this keep their stored text; nothing rewrites them.
+  if (typeof field?.type === 'string' && PLAIN_TEXT_READING_OF_TYPE[field.type] !== undefined) {
+    const words = fieldValuePlainText(String(value), field.type);
+    return { text: words.trim() === '' ? '∅' : words };
   }
   return { text: String(value) };
 }
