@@ -263,6 +263,8 @@ describe('binding picker reach is the binding gate\'s reach', () => {
   const LIB = 'com.acme.lib';
   const OTHER = 'com.other.app';
   const PLATFORM = 'com.objectstack.platform';
+  /** A pair of a platform package: the relation holds, and G-g still keeps the platform package out. */
+  const PLATFORM_PAIR = 'com.objectstack.platform.custom';
   const MANIFESTS: Record<string, Record<string, unknown>> = {
     [APP]: { id: APP, type: 'app', namespace: 'crm', dependencies: { [LIB]: '^1.0.0', [PLATFORM]: '*' } },
     [MEMBER]: { id: MEMBER, type: 'module', namespace: 'crm', dependencies: { [APP]: '^1.0.0' } },
@@ -270,6 +272,7 @@ describe('binding picker reach is the binding gate\'s reach', () => {
     [LIB]: { id: LIB, type: 'module' },
     [OTHER]: { id: OTHER, type: 'app' },
     [PLATFORM]: { id: PLATFORM, type: 'app', scope: 'system' },
+    [PLATFORM_PAIR]: { id: PLATFORM_PAIR, namespace: 'platform_custom', dependencies: { [PLATFORM]: '*' } },
   };
   const IDS = Object.keys(MANIFESTS);
   const LISTED = new Map(IDS.map((id) => [id, { manifest: MANIFESTS[id] }]));
@@ -298,6 +301,8 @@ describe('binding picker reach is the binding gate\'s reach', () => {
     expect(bindingReachOf(PAIR, LISTED, { isPairOf })).toEqual([PAIR, APP, MEMBER]);
     expect(bindingReachOf(APP, LISTED, { isPairOf })).toEqual([APP]);
     expect(bindingReachOf(PLATFORM, LISTED, { isPairOf })).toEqual([]);
+    expect(isPairOf(PLATFORM_PAIR, PLATFORM, (id) => MANIFESTS[id])).toBe(true);
+    expect(bindingReachOf(PLATFORM_PAIR, LISTED, { isPairOf })).toEqual([PLATFORM_PAIR]);
     expect(bindingReachOf('com.not.listed', LISTED, { isPairOf })).toEqual([]);
   });
 
