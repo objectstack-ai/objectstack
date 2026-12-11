@@ -287,11 +287,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "主旨／標題",
-        help: "電子郵件主旨；簡訊僅在內文為空時送出它。可用變數：{{ title }} 和 {{ body }}（通知本身的標題和內文）、{{ topic }}，以及 {{ payload.<key> }}（該主題送出的其他任意值）。"
+        help: "電子郵件主旨；簡訊僅在內文為空時送出它。可用變數：{{ topic }}、所選主題送出的每個值（寫作 {{ name }} 或 {{ payload.name }}，主題選擇器中列出了這些值），以及僅在以通知方式送出的主題上可用的 {{ title }} 和 {{ body }}（通知本身的標題和內文）。"
       },
       body: {
         label: "內文",
-        help: "範本內文，依 `format` 解讀。可用變數：{{ title }} 和 {{ body }}（通知本身的標題和內文）、{{ topic }}，以及 {{ payload.<key> }}（該主題送出的其他任意值）。"
+        help: "範本內文，依 `format` 解讀。可用變數：{{ topic }}、所選主題送出的每個值（寫作 {{ name }} 或 {{ payload.name }}，主題選擇器中列出了這些值），以及僅在以通知方式送出的主題上可用的 {{ title }} 和 {{ body }}（通知本身的標題和內文）。"
       },
       format: {
         label: "內文格式",

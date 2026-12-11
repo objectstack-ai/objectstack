@@ -287,11 +287,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Betreff / Titel",
-        help: "Der E-Mail-Betreff; eine SMS sendet ihn nur, wenn der Inhalt leer ist. Variablen: {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst), {{ topic }} und {{ payload.<key> }} für jeden anderen Wert, den ihr Thema sendet."
+        help: "Der E-Mail-Betreff; eine SMS sendet ihn nur, wenn der Inhalt leer ist. Variablen: {{ topic }}, jeder Wert, den das gewählte Thema sendet, als {{ name }} oder {{ payload.name }} (die Themenauswahl listet sie auf), und bei Themen, die als Benachrichtigung gesendet werden, {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst)."
       },
       body: {
         label: "Inhalt",
-        help: "Vorlageninhalt, gemäß `format` interpretiert. Variablen: {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst), {{ topic }} und {{ payload.<key> }} für jeden anderen Wert, den ihr Thema sendet."
+        help: "Vorlageninhalt, gemäß `format` interpretiert. Variablen: {{ topic }}, jeder Wert, den das gewählte Thema sendet, als {{ name }} oder {{ payload.name }} (die Themenauswahl listet sie auf), und bei Themen, die als Benachrichtigung gesendet werden, {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst)."
       },
       format: {
         label: "Inhaltsformat",
