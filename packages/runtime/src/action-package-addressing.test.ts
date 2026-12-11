@@ -2544,3 +2544,198 @@ describe('an addressed action call is judged as the item its resolved owner key 
         }
     });
 });
+
+/**
+ * ADR-0150 D4 — an action route runs the action on its own key, with its own
+ * gates. A package's `approve` on `account` and a package-less `approve` on
+ * `contact` (the environment's own, host code's, or a plugin's) are two items
+ * under two keys: every route to `account` — the bare pair, the package's
+ * address, MCP `run_action` — is judged on the package's declaration and runs
+ * the package's handler, and the package-less item on another object reaches
+ * none of them, in both registration orders, whether the package declares the
+ * action standalone or inside its object. When either item is withdrawn, the
+ * other key's route keeps its own declaration and the withdrawn one is never
+ * served from a stale copy.
+ *
+ * Real: `ObjectQL` (registry and action engine), the protocol's execution
+ * read, the runtime's `HttpDispatcher` `/actions` door and the admitted
+ * sequence every door shares. Doubled: the row store under the protocol, the
+ * engine's store read, and the caller's execution context.
+ */
+describe('ADR-0150 D4 — an action route runs the action on its own key, with its own gates', () => {
+    const PREFIX = '/api/v1';
+    const body = { language: 'js', source: 'return 1;', capabilities: [] };
+    /** Both items are exposed to agents, so MCP `run_action` reaches either. */
+    const ai = { exposed: true, description: 'Approve the record this action is invoked on, for an agent.' };
+    let ran: string[] = [];
+    const freshEngine = () => {
+        engine = new ObjectQL();
+        engine.registry.logLevel = 'silent';
+        (protocol as any).engine.registry = engine.registry;
+        storedRows = [];
+        ran = [];
+        (engine as any).find = async (object: string, query: any) => {
+            if (object !== 'sys_metadata') return [];
+            const where: Record<string, any> = query?.where ?? {};
+            return storedRows.filter((row) => Object.keys(where).every((field) => {
+                if (field.startsWith('$')) throw new Error(`engine store double: combinator ${field} is not implemented`);
+                return row[field] === where[field];
+            }));
+        };
+    };
+    /** Package A's `approve` on `account`, gated on `alpha_gate`, and A's handler for it. */
+    type Shape = 'standalone' | 'standalone on its registered object' | 'embedded';
+    const packageAction = (shape: Shape) => () => {
+        install(A);
+        if (shape !== 'standalone') {
+            engine.registry.registerObject({
+                name: 'account', label: 'Account', fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+                ...(shape === 'embedded'
+                    ? { actions: [{ name: 'approve', label: 'alpha', type: 'script', target: 'approve', requiredPermissions: ['alpha_gate'], body, ai }] }
+                    : {}),
+            } as never, A);
+        }
+        if (shape !== 'embedded') {
+            engine.registry.registerItem('action', {
+                name: 'approve', label: 'alpha', type: 'script', objectName: 'account', target: 'approve',
+                requiredPermissions: ['alpha_gate'], body, ai,
+            } as never, 'name' as never, A);
+        }
+        engine.registerAction('account', 'approve', () => { ran.push('alpha'); return 'ran alpha'; }, `app:${A}`);
+    };
+    type Whose = 'environment' | 'host code' | 'a plugin';
+    /** A package-less, ungated `approve` on `contact`, and its handler there. */
+    const packagelessAction = (whose: Whose) => () => {
+        const def = { name: 'approve', label: 'packageless', type: 'script', objectName: 'contact', target: 'approve', ai };
+        engine.registry.registerItem('action', { ...def, body } as never, 'name' as never);
+        if (whose === 'environment') {
+            storedRows = [{ id: 'env-approve', type: 'action', name: 'approve', state: 'active', package_id: null, metadata: JSON.stringify(def) }];
+        }
+        const owner = whose === 'environment' ? 'metadata-service' : whose === 'a plugin' ? 'plugin.platform' : undefined;
+        engine.registerAction('contact', 'approve', () => { ran.push('packageless'); return 'ran packageless'; }, owner);
+    };
+    /** `POST /api/v1/<path>` through the runtime's dispatcher, as the caller `ec`. */
+    const post = async (path: string, ec: Record<string, unknown>) => {
+        const services: Record<string, unknown> = { objectql: engine, data: engine, protocol };
+        const get = (name: string) => services[name] ?? null;
+        const kernel: any = { context: { getService: get }, getService: get, getServiceAsync: async (name: string) => get(name) };
+        const dispatcher = new HttpDispatcher(kernel);
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...ec });
+        const request = new Request(`http://localhost${PREFIX}${path}`, {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+        });
+        const res: any = await dispatcher.dispatch('POST', path, {}, {}, { request } as any, PREFIX);
+        return res.response as { status: number; body: any };
+    };
+    /** MCP `run_action` over the protocol's merged listings, as the bridge wires it. */
+    const runViaMcp = (ec: Record<string, unknown>, address: { namespace?: string; objectName: string }) =>
+        invokeBusinessAction(deps, { request: {} } as any, 'approve', address, {
+            driver: engine, ec, getMeta: () => undefined,
+            readObjects: () => readMergedItems(protocol, 'object'),
+            readActions: () => readMergedItems(protocol, 'action'),
+            callData: async () => ({}),
+        } as any).catch((error: any) => ({ thrown: [error?.status, error?.code, error?.message] }));
+    /** The bare route's declaration: the item, its gates, and the owner key the dispatch reaches a handler on. */
+    const declarationOn = async (objectName: string) => {
+        const d = await resolveRouteActionDeclaration(deps, { request: {} } as any, { ql: engine, objectName, actionName: 'approve' });
+        return [d.action?.label, d.action?.requiredPermissions, d.ownerKey, d.refusal?.reason, d.degraded];
+    };
+    const noGate = { userId: 'u_none', isSystem: false, systemPermissions: [] };
+    const alphaGate = { userId: 'u_alpha', isSystem: false, systemPermissions: ['alpha_gate'] };
+    const bothOrders = (steps: Array<() => unknown>): Array<[string, () => void]> => [
+        ['registered in order', () => steps.forEach((step) => step())],
+        ['registered in reverse', () => [...steps].reverse().forEach((step) => step())],
+    ];
+    const COMPOSITIONS = (['standalone', 'standalone on its registered object', 'embedded'] as const).flatMap((shape) =>
+        (['environment', 'host code', 'a plugin'] as const).map((whose) => ({ shape, whose })));
+    const ROUTES = ['/actions/account/approve', '/actions/alpha/account/approve'];
+
+    for (const { shape, whose } of COMPOSITIONS) {
+        const name = `${shape} package action, package-less action of ${whose} on another object`;
+
+        it(`${name}: the bare route to the package's key resolves the package's own declaration, on its own key`, async () => {
+            for (const [order, register] of bothOrders([packageAction(shape), packagelessAction(whose)])) {
+                freshEngine();
+                register();
+                expect(await declarationOn('account'), order).toEqual(['alpha', ['alpha_gate'], 'account', undefined, undefined]);
+                expect(await declarationOn('contact'), order).toEqual(['packageless', undefined, 'contact', undefined, undefined]);
+            }
+        });
+
+        it(`${name}: every route to the package's key is judged on the package's own gates, and a caller they refuse runs nothing`, async () => {
+            for (const route of ROUTES) {
+                for (const [order, register] of bothOrders([packageAction(shape), packagelessAction(whose)])) {
+                    freshEngine();
+                    register();
+                    const at = `${route}, ${order}`;
+                    const refused = await post(route, noGate);
+                    expect([refused.status, refused.body?.error?.code], `${at}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                    expect(ran, at).toEqual([]);
+                    const admitted = await post(route, alphaGate);
+                    expect([admitted.status, admitted.body?.data], `${at}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran alpha']);
+                    expect(ran, at).toEqual(['alpha']);
+                }
+            }
+        });
+
+        it(`${name}: MCP run_action on the package's key is judged on the package's own gates and runs the package's handler`, async () => {
+            for (const address of [{ objectName: 'account' }, { namespace: 'alpha', objectName: 'account' }]) {
+                for (const [order, register] of bothOrders([packageAction(shape), packagelessAction(whose)])) {
+                    freshEngine();
+                    register();
+                    const at = `${JSON.stringify(address)}, ${order}`;
+                    const refused: any = await runViaMcp(noGate, address);
+                    expect(refused?.ok === true, `${at}: ${JSON.stringify(refused)}`).toBe(false);
+                    expect(ran, at).toEqual([]);
+                    const admitted: any = await runViaMcp(alphaGate, address);
+                    expect([admitted?.ok, admitted?.result], `${at}: ${JSON.stringify(admitted)}`).toEqual([true, 'ran alpha']);
+                    expect(ran, at).toEqual(['alpha']);
+                }
+            }
+        });
+
+        it(`${name}: CONTROL — the package-less action's own route keeps its own declaration and runs its own handler`, async () => {
+            for (const [order, register] of bothOrders([packageAction(shape), packagelessAction(whose)])) {
+                freshEngine();
+                register();
+                const served = await post('/actions/contact/approve', noGate);
+                expect([served.status, served.body?.data], `${order}: ${JSON.stringify(served.body)}`).toEqual([200, 'ran packageless']);
+                expect(ran, order).toEqual(['packageless']);
+            }
+        });
+
+        it(`${name}: a withdrawn package-less action leaves the package's route on its own gates, and its own route serves no stale copy`, async () => {
+            for (const [order, register] of bothOrders([packageAction(shape), packagelessAction(whose)])) {
+                freshEngine();
+                register();
+                engine.registry.unregisterItem('action', 'approve');
+                storedRows = [];
+                const at = order;
+                expect((await post('/actions/account/approve', noGate)).status, at).toBe(403);
+                const admitted = await post('/actions/account/approve', alphaGate);
+                expect([admitted.status, admitted.body?.data], `${at}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran alpha']);
+                ran = [];
+                const gone = await post('/actions/contact/approve', alphaGate);
+                expect(gone.status, `${at}: ${JSON.stringify(gone.body)}`).toBe(404);
+                expect(ran, at).toEqual([]);
+            }
+        });
+    }
+
+    it('a withdrawn package leaves the package-less action\'s route on its own declaration, and the package\'s route serves no stale copy', async () => {
+        for (const whose of ['environment', 'host code', 'a plugin'] as const) {
+            for (const [order, register] of bothOrders([packageAction('standalone'), packagelessAction(whose)])) {
+                freshEngine();
+                register();
+                engine.registry.unregisterItemsByPackage(A);
+                engine.removeActionsByPackage(`app:${A}`);
+                const at = `${whose}, ${order}`;
+                const gone = await post('/actions/account/approve', alphaGate);
+                expect(gone.status, `${at}: ${JSON.stringify(gone.body)}`).toBe(404);
+                expect(ran, at).toEqual([]);
+                const served = await post('/actions/contact/approve', noGate);
+                expect([served.status, served.body?.data], `${at}: ${JSON.stringify(served.body)}`).toEqual([200, 'ran packageless']);
+            }
+        }
+    });
+});
