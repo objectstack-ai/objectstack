@@ -12,18 +12,18 @@
   },
   "labels": [
     "area:build",
-    "pm:queue",
+    "needs-user-decision",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-10T04:56:43Z",
-  "updated_at": "2026-12-10T05:12:17Z",
+  "updated_at": "2026-12-11T00:46:47Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40627",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (first-time-user walkthrough of the published 19.0.0 on the maintainer's order of 2026-12-10 「v19 已发布，以新客户第一次代码我们开源项目的视角，测试新项目创建等功能」: README quick start → `npm create objectstack@latest my-app` in a clean directory (Starter, `en`) → `pnpm run dev` → Console as the dev admin → `os generate object ticket` / `os generate view ticket` → `pnpm run validate|typecheck|lint|i18n:check|test`).\nDedupe: `generate object index .js`, `generator .js extension`, `dev --ui console` — no open card. #40603 (next.7 npm smoke) ran `os dev --ui` and the generators but did not compare their output with the template.\n\nIf-never-done: shipped-text — every project's first `os generate object` / `view` leaves an index line unlike its neighbours, and every reader of `os dev --help` and the README quick start is told the Console needs a flag it does not need.\n\nGrading: area:build · Bug · p3 · reach: every new project's first generated object; every `os dev` reader · evidence: measured on `create-objectstack@19.0.0` / `@objectstack/cli@19.0.0` from npm.\n\n## 1 · `os generate` index lines\n\nAfter `os generate object ticket` and `os generate view ticket` in a fresh Starter project:\n\n```ts\n// src/objects/index.ts\nexport { Article } from './article.object.js';\nexport { Company } from './company.object.js';\nexport { Contact } from './contact.object.js';\nexport { ticket } from './ticket.object';            // ← generated\n\n// src/views/index.ts\nexport { CompanyViews } from './company.view.js';\nexport { ContactViews } from './contact.view.js';\nexport { default as ticket } from './ticket.view';   // ← generated\n```\n\n- No `.js` suffix, while every template line and the template's own comments use it. It compiles today only because the template's `tsconfig.json` uses `moduleResolution: \"bundler\"`; a project moved to `NodeNext` (what Node ESM needs) gets TS2835 on exactly the generated lines.\n- Names: the object file exports `ticket` (and a default), the template's objects export `Company` / `Article`; the view index re-exports a default as `ticket`, the template's views export `CompanyViews`. Two conventions in one file for a newcomer to copy from.\n\n**Fix:** the generators write the index line in the template's shape — `.js` suffix, and the export name the generated file declares in the template's casing — or read the shape from the index's existing lines. Pin with a scaffold test: generate into a Starter project, assert the new line matches its neighbours' pattern, and `tsc` passes under `NodeNext`.\n\n## 2 · `os dev --ui`\n\n- `os dev --help`: `--ui  Enable the bundled Console portal at /_console/` — reads as opt-in.\n- `packages/cli/src/commands/dev.ts:917` forwards `--ui` only when given; `serve` defaults `ui` to `true` (`serve.ts:1546`). So `pnpm run dev` (the project script, `objectstack dev`) already serves the Console, and `--ui` changes nothing; `os dev --no-ui` is refused, since the dev flag has no `allowNo`.\n- The repository README's quick start says `npx os dev --ui`; the scaffolder's \"Next steps\" and the project README say `pnpm run dev`. A newcomer reads two commands for one thing and wonders what the flag adds.\n\n**Fix:** give `dev`'s flag the `serve` shape (`default: true`, `allowNo: true`, \"(default: true)\" in the description) and drop `--ui` from the README quick-start lines, or say there that it is the default.\n\n## Acceptance\n\n- A generated object/view index line has the template's shape; a NodeNext typecheck of a project after generating passes.\n- `os dev --help` states the Console is on by default and `--no-ui` works; the README quick start and the scaffolder name the same command."

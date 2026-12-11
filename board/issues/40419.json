@@ -2,7 +2,7 @@
   "number": 40419,
   "kind": "pull_request",
   "title": "fix(metadata-protocol): list the environment's own doc beside its holders; a package's book prefers its own doc",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -23,10 +23,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-08T12:14:22Z",
-  "updated_at": "2026-12-10T20:06:44Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-10T20:36:47Z",
+  "closed_at": "2026-12-10T20:36:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-10T20:36:45Z",
   "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40419",

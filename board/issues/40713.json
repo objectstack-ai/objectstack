@@ -1,0 +1,33 @@
+{
+  "number": 40713,
+  "kind": "pull_request",
+  "title": "fix(spec): os migrate meta lists the _sections translation tails of a record form the 19 move deletes",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T02:06:28Z",
+  "updated_at": "2026-12-11T02:08:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40713",
+  "body": "Fixes #39812\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 从 18 升级到 19 的应用作者:迁移命令删除内部记录表单时,现在会把该表单分组标题的翻译残留一并列出,不再等到校验时才冒出来。\n- 属于 19 版表单迁移收尾,替升级应用的作者省掉一轮\"迁移后校验再报错\"。\n- 出错时最坏是多列或漏列一条翻译提示,不改任何文件,迁移结果不变,可直接撤回。\n- 无\n\n## What changes\n\n`os migrate meta --from 18 --write` deletes an internal record form (ADR-0159 D7) and already lists that form's `_views` translation tails as \"Left in place\". It did not list the form's `objects.OBJECT._sections.NAME` tails. A form section's `name` exists only for that lookup, so once the form is gone `os validate` refused those tails as `translation-target-unknown`. On the 18.6.0 showcase that was four errors the migration never named.\n\nThe stack move (`view-forms-to-form-items`) now remembers the section names of each form it deletes. After the move it lists, through the same TODO channel, every `_sections` tail (bundle shape and bare item shape) that only a deleted form named. A section is not listed when something left in the moved stack still names it: a field group key of the object, any section in the object definition, a section of a `forms[]` item or a view form bound to the object, or any page section. Page sections are over-read on purpose, so the error can only be leaving a tail out of the list, never telling the author to delete a live translation. The tails stay in place, as before. The wording follows the `_views` line: delete the tails unless a form, field group or page of another package still names the section.\n\nRisk hunks to read first:\n1. `packages/spec/src/conversions/entries/19/view-forms-to-form-items.ts`, `declaredSections`: which section names count as still declared. An under-read here would tell the author to delete a translation that is still read.\n2. The same file, `reportDeletedSectionTails`: path spelling for both bundle shapes. The CLI prefixes `packages[i].manifest.` itself.\n3. The new test in `view-forms-to-form-items.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/conversions/entries/19/view-forms-to-form-items.test.ts -t _sections`. Expect 1 passed. On `main` the same test fails, listing only `translations[0].zh-CN.objects.fmv_proj._views.form`.\n\n## Tests\n\n<details><summary>Premise measured on main (a3369f44), then the fix (head 0ebaa4ba4)</summary>\n\n- Premise, unmodified source with the new test: `× the _sections tails of a record form it deleted are listed beside its _views tails …`. Expected the two `_sections.project` paths plus `_views.form`; received only `_views.form`.\n- After the fix: `view-forms-to-form-items.test.ts`: 31 passed (31).\n- `pnpm --filter @objectstack/spec typecheck` passed, plus `vitest run src/conversions src/migrations`: Test Files 36 passed (36), Tests 1154 passed, 8 todo.\n- In-test ablation: the same stack with the deleted form's section names removed lists no `_sections` tail, and the move TODOs are `[]`. Cases that must not be listed are in the fixture too: a field group key, a section of a moved form, and a stray tail no deleted form named.\n- CLI consumers (`meta.form-move-sites.test.ts`, `meta.write-form-move-39392.test.ts`): NOT MEASURED locally, because the CLI's dependency closure is not built in this worktree (`Failed to resolve entry for package \"@objectstack/metadata-protocol\"`). None of their fixtures carries a `_sections` translation (grep), so the new TODO cannot fire there. CI Test Core runs them.\n\n</details>\n\n## Verification\n\n<details><summary>Derived gates (dispatch-gates --commands, head 0ebaa4ba4)</summary>\n\n- 87 derived: 84 exit 0. 3 NOT MEASURED: `check:doc-formula-expressions`, `check:dual-build-cjs-loads` and `check:lean-entry-closure` print PREREQUISITE NOT MET (exit 3) because they need built output of packages this diff does not touch. CI runs them.\n- `dispatch-gates --ran`: 87 accounted for, 84 run, 3 NOT MEASURED, 0 UNRUN.\n- `pnpm --filter @objectstack/spec build` passed first, so `check:api-surface` and `check:docs` read a fresh dist.\n\n</details>\n\n## Acceptance notes\n\n- Fold-in not done: when a form moves into `forms:`, it loses the comments of its old view block (for example the \"PUBLIC — anonymous web-to-lead … whitelist\" comment in showcase `inquiry.view.ts`). The conversions work on parsed values that carry no comments. The comments are dropped by the CLI's `--write` source writer in `packages/cli/src/commands/migrate/`, which is outside this card's file surface. Bodies are identical, so behaviour is unchanged.\n- The new lines are reported under `view-forms-to-form-items`, the conversion that deletes the form. The `_views` lines stay under `translation-view-form-tails-to-forms`. In the CLI's form-move group they are listed together, the move's sites first.\n- A `forms['OBJECT.KEY']` translation entry keyed by a deleted form's name is not listed by this change. That case was not part of this card.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY6YUDfcCSNwjMWFuo\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CY6YUDfcCSNwjMWFuo -->"
+}

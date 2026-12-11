@@ -1,0 +1,37 @@
+{
+  "number": 40693,
+  "kind": "pull_request",
+  "title": "fix: localize the Setup test email and the administrator-message topic",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bill",
+    "id": 324100929,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T22:30:17Z",
+  "updated_at": "2026-12-11T01:45:32Z",
+  "closed_at": "2026-12-11T01:45:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T01:45:30Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40693",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgXT7FNK14LkXfchxs9puABK)_\nFixes #40302\nFixes #40309\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 中文部署的管理员点「发送测试邮件」，收到的邮件主题和正文改为中文，并写上本单位的品牌名；通知设置页里管理员群发消息这一项也显示中文名「管理员消息」。\n- 替中文等非英文客户解决「测试邮件是英文、署名 ObjectStack，看起来像没配好」的困惑，属于国际化清扫。\n- 只影响测试邮件的文字和一个通知主题的显示名，出错最多是文字不对，随时可撤回。\n- 无\n\n## What changes\n- **Test email (#40302)** — `plugin-email`: the \"Send test email\" action sent `ObjectStack mail test` / an English body everywhere. Subject and text now come from `MAIL_TEST_COPY` (new `testMailSubject` / `testMailText` entries in all 11 languages), in the caller's display language the action's toasts already use, and name the brand the mail goes out under (`testSenderName`: form From name, else Branding product name, else deployment name) instead of a fixed \"ObjectStack\" (which stays only as the last fallback of `senderBrandName`). The body names no settings path.\n- **Provider first (#40302)** — `plugin-email`: when the SMTP host is missing and no provider was chosen (none on the posted form, and the resolved `provider` has source `default`), the test answers the new `providerRequired` refusal (11 languages) instead of `smtpHostRequired`. A provider typed on the form or saved/env-set keeps the host refusal; an unreadable namespace or a source-less resolution counts as chosen, so the old answer stands.\n- **Administrator message topic (#40309)** — `service-messaging`: `IN_APP_MESSAGE_TOPIC_DESCRIPTOR` now carries keys `messages.orgAnnouncementTopicLabel` / `messages.orgAnnouncementTopicDescription`, with texts in `translations/messages.ts` for all 11 locales (same shape as the `slackLinkRemovedTopic…` entries); the English entry is the fallback, byte-identical to the old literal.\n- **zh-CN Setup › Email copy** — `service-settings`: half-width `(`, `,`, `:` in the mail section become full-width (provider option 「不发送（仅记录日志，不真正投递）」, host / from address / from name / queue help).\n\n## Tests\n- New `service-messaging/src/in-app-message-topic.test.ts`: the topic renders translated in every non-en locale, `管理员消息` for zh-CN, the old English for en.\n- `plugin-email/src/mail-log-provider.pin.test.ts`: a zh-CN test send carries subject `星海 CRM 测试邮件` and a Chinese body, no \"ObjectStack\"; control: no locale → English under the brand.\n- `plugin-email/src/mail-log-provider.pin.test.ts`: no provider chosen → `providerRequired` (exact zh text); controls: `smtp` on the form, `smtp` saved → host refusal; the form's From name is the brand the mail names.\n- `plugin-email/src/mail-test-copy.test.ts`: the three new sentences join the every-locale-translated sweep; every locale names the brand, never \"ObjectStack\".\n- Live (showcase, zh-CN, nothing saved): 发送测试邮件 → 400 with 「尚未选择服务商，未发送任何邮件。…」 (was 「需要填写 SMTP 主机…」).\n- Local: `vitest run` + `tsc --noEmit` on plugin-email (1125 tests), service-messaging (1235), service-settings (1641): all pass.\n\n## Acceptance notes\n- The no-email-plugin fallback in `service-settings` (`mail.manifest.ts`, English only, runs only without plugin-email) still answers its own host message; not in this PR's surface.\n- The test mail follows the caller's display language (as the toast does), not a separate deployment default.\n\n## Verification\nTwo-minute check: on a zh-CN console, Setup › 邮件 → 发送测试邮件 with a working SMTP; the received mail's subject reads 「BRAND 测试邮件」.\n\nFiles to read first: `packages/plugins/plugin-email/src/email-plugin.ts` (the send hunk), `packages/services/service-messaging/src/in-app-message-routes.ts` (descriptor), `packages/plugins/plugin-email/src/mail-test-copy.ts` (new entries).\n\n## Screenshots\nzh-CN Setup › 邮件通道 on the showcase app at head 89ac57fd (console built from this tree), provider list open. Image kept in the project thread files (`card-40302-40309/mail-zh-provider.png`); the strings it shows, read from the page:\n- provider options: `SMTP | Resend | Postmark | 不发送（仅记录日志，不真正投递）`\n- help lines: `示例：no-reply@example.com`, `留空则使用产品名称（品牌设置），未设置时使用本部署配置的名称。`, `把每封邮件交给任务队列而不是内联发送：投递失败由 worker 按退避重试，进程重启也不会丢失。…`\nAll fit on one line at 1280 px; layout unchanged.\n- Second shot `card-40302-40309/mail-zh-no-provider.png`: empty Provider select, 发送测试邮件 pressed, toast reads 「尚未选择服务商，未发送任何邮件。请先在「服务商」中选择一个服务商并填好其设置，再点「发送测试邮件」。」 and fits.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZ4sXkXfqmsjqG1FD8\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZ4sXkXfqmsjqG1FD8 -->\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

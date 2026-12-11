@@ -1,0 +1,28 @@
+{
+  "number": 40718,
+  "kind": "pull_request",
+  "title": "fix(auth): an invitee who reopens an accepted invitation is told they joined",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T02:26:17Z",
+  "updated_at": "2026-12-11T02:26:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40718",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgM4AcKKYtEDSqMKb3E4a1Br)_\n\nFixes #33681\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 被邀请人接受邀请后再次打开同一个邀请链接，服务端现在明确告诉他「你已加入某某组织」，不再和「邀请不存在」一模一样。\n- 替组织邀请流程补上服务端的区分，控制台随后才能直接带人进组织（控制台那一半另立界面卡）。\n- 只对本人、已接受且仍在组织里的情况换答复，其他人和其他状态答复不变；出错最多退回今天的通用提示，可直接撤回。\n- 无\n\n## What changes\n\n`GET /organization/get-invitation` is rebuilt in place on better-auth's organization plugin (new `packages/plugins/plugin-auth/src/invitation-already-accepted.ts`, wired in `auth-manager-organization-plugin.ts` beside the listing rebuild). The new handler calls the vendor endpoint and returns its body as the vendor built it (no re-wrap, so the module builds no success body of its own and `check:route-envelope` has nothing to audit); only a thrown `INVITATION_NOT_FOUND` is looked at again. When the caller is signed in, the invitation is `accepted`, its address is the session's (case-insensitive, the vendor's comparison), the session's user is a member of the organization now, and the organization exists, the answer is `409` with `{ code: \"INVITATION_ALREADY_ACCEPTED\", message, organizationId, organizationName, organizationSlug }`. Everything else is the vendor's answer unchanged.\n\nMeasured on the pinned better-auth 1.7.29 (the card cites 1.7.12): the vendor refuses unknown, accepted, rejected, canceled and expired invitations with the same `400 INVITATION_NOT_FOUND`, before its recipient check; a pending invitation for someone else is `403 YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION`; no session is `401`.\n\nWhy a coded refusal and not a 200 read (zone call in claim 7606498744): today's console treats any 200 from this route as an invitation it may accept, so a 200 would put Accept back on screen; an older console words an unknown code with its existing not-found sentence. Envelope is the vendor's flat `{ message, code }` plus the three organization fields. Nothing about the signed-out preview (ADR-0138 D2) changes, and the new answer only names an organization the caller already belongs to.\n\nThe code is registered in the spec error-code ledger (`packages/spec/src/api/error-code-ledger.zod.ts`, one row under `@objectstack/plugin-auth`, beside `ROLE_NOT_FOUND` / `BANNED_USER`), so a contract L2 review is owed. The new suite's engine double is recorded in `scripts/engine-double-contract.pinned.json` (`--write`). Both files were added to the claim by amendment 7607324680.\n\nRead first (by risk):\n1. `invitation-already-accepted.ts` the catch branch and `joinedOrganization`: every condition must hold, and any read that throws falls back to the vendor not-found.\n2. `invitation-already-accepted.test.ts` the CONTROL cases (non-recipient, unknown id, recipient who left, rejected, pending 200 / 403, signed out 401).\n3. The vendor pin at the bottom of the test: it goes red if better-auth stops refusing non-pending invitations before the recipient check.\n\n## Tests\n\n- `pnpm exec vitest run src/invitation-already-accepted.test.ts` (plugin-auth): 11 passed. Real `AuthManager` and real better-auth pipeline over the in-memory engine double.\n- Ablation: the accepted-status condition replaced by `return null` ⇒ the 409 case fails (1 failed | 10 passed); restored ⇒ 11 passed.\n- `pnpm typecheck && pnpm test` (plugin-auth): Test Files 312 passed, Tests 6620 passed | 10 skipped; typecheck incl. `check:test-typecheck` exit 0.\n- `src/api/error-code-ledger.test.ts` (spec): 27 passed.\n- Derived gates: see the os-dev report on #33681.\n\n## Acceptance notes\n\n- Console follow-up (show \"you have joined ORG\" with a way in on `INVITATION_ALREADY_ACCEPTED`) is filed as a `domain:ui` sub-issue of #33681.\n- No better-auth patch.\n\n## Verification\n\nTwo-minute check: invite a fresh address, sign in as it, accept, then open the same accept link again. Expected: `GET /api/v1/auth/organization/get-invitation?id=ID` answers 409 with `code: INVITATION_ALREADY_ACCEPTED` and the organization's name; signed in as anyone else it still answers 400 `INVITATION_NOT_FOUND`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZmzZU9GWg5mWbF6iW\n"
+}

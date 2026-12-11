@@ -19,11 +19,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T04:46:12Z",
-  "updated_at": "2026-12-08T05:16:21Z",
+  "updated_at": "2026-12-10T22:08:12Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40315",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnYaJbGisnUGwkNbBf\n\nSource: L1 ACCEPT on PR #40262 (comment 7505973832), out-of-scope item 7; dev report 7505857806 on #39652.\nFiling gate: ① a defect the work surfaced (shipped prose that misstates behaviour).\n\n## What happens\n- The TSDoc of `packagedBaseRefusal` in `packages/metadata-protocol/src/protocol.ts` (~:6550 at PR #40262's base) says the `/meta` delete door never removes a packaged base on any topology.\n- On a host-config kernel (no environment id), a package-less stored row of `job`, `queue`, `sharing_rule`, `assignment_rule`, `agent` or `api` is removed by the raw-engine delete path (`deleteMetaItem` answers `{success:true, reset:true}`; measured on a booted ObjectKernel+MetadataPlugin+ObjectQLPlugin+AppPlugin rig during the L1 of PR #40262).\n- The step-18 entry `package-less-row-exact-address-by-type-class` already states the host-config behaviour; only this docblock disagrees. It ships in the package's `dist` declarations.\n\n## Expected\nThe docblock names the topology split the step-18 entry declares (and the shared predicate `refusesPackagelessRemoval` in `protocol-packageless-removal-verdict.ts` once PR #40262 lands). Text-only.\n\nBlocked-by: #40262\n\nDedupe words: packagedBaseRefusal docblock host-config; raw-engine delete job; topology-independent removal\nRequest: triage (first-touch audit)."

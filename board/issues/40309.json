@@ -2,8 +2,8 @@
   "number": 40309,
   "kind": "issue",
   "title": "设置页通知主题「Message from an administrator」中文界面未翻译",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,24 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T04:16:52Z",
-  "updated_at": "2026-12-08T05:16:06Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T01:45:33Z",
+  "closed_at": "2026-12-11T01:45:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40309",
   "body": "repo:objectstack#2 · os-warren · session_01JQwxbah6KX3W5yYfrQyJDu\n\n## 维护者速读\n- 中文界面的「通知设置」页里，管理员群发消息这个主题仍显示英文「Message from an administrator」。\n- 原因：这个主题注册时只写了英文兜底文字，没有翻译键，所以任何语言都显示英文。\n- 修法很小：给它的标签和说明加翻译键，补齐各语言包。\n\nFound by the #40048 card thread (dev report 7496548019, out-of-scope finding, class a). Parent area: notifications.\n\n## Reading\n- `packages/services/service-messaging/src/in-app-message-routes.ts:142-149` registers topic `org.announcement` with `label: { fallback: 'Message from an administrator' }` and a fallback-only `description`. There is no `key`, so `GET /api/v1/messaging/me/preferences` serves the English fallback in every locale.\n- Compare: `approval.approved` carries `label: { key: 'messaging.topics.approval_approved.label', fallback: … }` and is served as 申请已批准 to a zh reader (`my-preferences-routes.integration.test.ts:369-390`).\n- Evidence: `after-zh-CN-1280-notification-settings.png` in /mnt/project-files/39752-40048-notif/.\n\n## Possible change (not ruled)\nGive the descriptor `key`s (`messaging.topics.org_announcement.label` / `.description`), add the strings to the messaging translation bundles for every built-in locale, and pin that a zh reader is served the translated label.\n\n## Re-check\n`git grep -n \"Message from an administrator\" origin/main -- packages/`"

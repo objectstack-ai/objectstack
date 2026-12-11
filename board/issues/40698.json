@@ -1,0 +1,32 @@
+{
+  "number": 40698,
+  "kind": "issue",
+  "title": "New project template: a scaffolded Starter does not typecheck under moduleResolution NodeNext (directory imports in objectstack.config.ts, extensionless imports in app.test.ts)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-10T23:42:07Z",
+  "updated_at": "2026-12-11T02:12:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40698",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZJhEqfZQwKzq3MQSn\n\nCategory: Bug (split from #40627 on seat routing; os-dev report #40627 comment 7604186664, open question 2)\nFiling gate: ① product defect, reproduced by the #40627 dev on a Starter scaffolded with the real `create-objectstack` bin.\nDedupe: `NodeNext template`, `directory import objectstack.config`, `app.test.ts extensionless` → none open.\nIf-never-done: customer-visible — a person who moves a new project to `moduleResolution: \"NodeNext\"` (what plain Node ESM needs) gets 19 type errors in files the scaffolder wrote before writing any code of their own.\n\n## Problem\nA Starter project scaffolded from `create-objectstack` typechecks under its declared `moduleResolution: \"bundler\"`, but with a NodeNext override `tsc` exits 2 with 19 errors, all in `objectstack.config.ts` and the starter test file, none under `src/`. Read on main 9f815db7: `packages/create-objectstack/src/templates/blank/objectstack.config.ts` imports directories (`from './src/objects'`), and `packages/create-objectstack/src/starter-layer/tests/app-test.ts` imports without extensions. Every `src/**/index.ts` line already uses `.js`, and after PR #40697 `os generate` does too, so the template's own top files are the only NodeNext-incompatible lines.\n\n## Expected\nThe scaffolded project's own files use the import shape that resolves under both `bundler` and `NodeNext` (explicit `./src/objects/index.js`, `.js` on relative test imports), matching `examples/app-starter/objectstack.config.ts`.\n\n## Done when\nA scaffold test (Starter and `-t blank`) runs `tsc --noEmit` with a NodeNext override on the scaffolded project and gets zero errors; the template still passes under its declared `bundler` config.\n\nOut of scope: whether the template should declare NodeNext itself (it declares bundler and passes there).\n"
+}

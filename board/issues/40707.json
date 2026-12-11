@@ -1,0 +1,32 @@
+{
+  "number": 40707,
+  "kind": "issue",
+  "title": "skills(data): the roll-up currency rule says `dynamic` is refused on any other roll-up, which #35387 and #39070 widened",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T01:33:26Z",
+  "updated_at": "2026-12-11T02:14:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40707",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① skill text out of step with the protocol, named location (Skills-docs follow-up owed by the #39070 PR). Grade: p3 — follow-up of the p3 card #39070; an agent reading the skill will not declare dynamic currency on a roll-up the build admits.\n\n## 维护者速读\n- 是什么：数据技能里写着「其他汇总字段一律不能声明动态币种」;#35387 已经放开了「对动态币种金额字段的汇总」，#39070 又放开「对已声明动态币种的汇总再汇总」，技能还是旧说法。\n- 为什么：AI 照技能建模时，会把本可以带币种的汇总字段写成裸数字。\n- 要你做什么：无。\n\n## Defect\n`skills/objectstack-data/rules/field-types.md:192-195` says `defineStack` \"refuses `'dynamic'` on any other roll-up\" than one over a child's `homeAmount.field`. Since PR #35387, a `sum` / `min` / `max` / `avg` summary over a `type: 'currency'` child in `dynamic` mode is admitted too. After the #39070 PR (seat word 7606566574), so is a summary over a `sum` / `min` / `max` / `avg` summary that itself declares dynamic currency.\n\n## Expected\n- [ ] The paragraph names the admitted children (home field, a dynamic `currency` field, a dynamic summary) and keeps the `count` refusal, after the #39070 PR merges.\n- [ ] Token ratchet row raised by the measured delta if the paragraph grows (`scripts/check-skills-token-ratchet.mjs`).\n\nBlocked-by: #39070\n\nRe-check: `sed -n 190,196p skills/objectstack-data/rules/field-types.md`"
+}

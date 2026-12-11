@@ -1,0 +1,37 @@
+{
+  "number": 40694,
+  "kind": "pull_request",
+  "title": "fix(create-objectstack): the identity move rewrites only the files the scaffold wrote",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T22:59:30Z",
+  "updated_at": "2026-12-11T00:06:50Z",
+  "closed_at": "2026-12-11T00:06:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T00:06:47Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40694",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgTaqxz8piLbuWQUaDey4s7L)_\n\nFixes #40517\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在已有代码的文件夹里运行脚手架创建项目时，用户自己写的源文件现在原样保留，不再被改名。\n- 为什么做：修复脚手架的一个数据损坏缺陷——它会把用户自己代码里带模板前缀的名字悄悄改成新项目的名字。\n- 出错会怎样：只影响在非空文件夹里新建项目的用户；若有问题，表现为模板自带文件没改名，可直接撤回本改动。\n- 要你做什么：无\n\n## What changes\n\n`create-objectstack` run in the current directory admits files the template does not write (only colliding files refuse). The identity move that follows the copy walked every `*.ts` under the target's `src/`, so a person's own source was rewritten: a quoted or keyed `biz_` / `blank_` name became the project's namespace, and a `com.example.starter` / `com.example.blank` package key became the project's id. Measured on `main` 9f815db7 with the new test: both `-t starter` and `-t blank` rewrote `src/objects/mine.object.ts`.\n\nTwo places carried the exposure, not one:\n\n- `index.ts` `rewriteProjectIdentity`: template namespace and package identity onto the project's, over all of `src/`.\n- `starter-compose.ts` `composeStarter`: the Starter app's `biz` namespace and `com.example.starter` id onto the Blank's (`blank`), plus `untranslatePackageName` over every `src/translations/*.translation.ts`. This step ran first, so on the Starter a person's `biz_` literal was moved to `blank_` here and then to the project's name in `index.ts`.\n\nThe fix: `rewriteObjectNamePrefix`, `findStaleNamespacePrefixes`, `rewritePackageIdentity` and `findStalePackageIdentity` take an optional list of files (relative to the directory) and read only those. Both callers pass the files the scaffold wrote (in `index.ts`, the `createdFiles` set the copy and composition already collect; in `composeStarter`, the Blank files still on disk plus the ones the composition wrote). The stale-name checks are limited the same way, so a person's own `biz_` literal no longer reads as a name the scaffold missed. `filesUnder()` turns project-relative paths into the `src/`-relative list.\n\n## Tests\n\n- New `src/scaffold-current-dir-own-files.test.ts` (runs the real CLI through `tsx`): scaffolds `-t starter` and `-t blank` into a current directory holding `src/objects/mine.object.ts`. The file carries `biz_` and `blank_` names (quoted and as keys) and both template package ids, and the test asserts it stays byte-identical. It also asserts the move still renamed the scaffold's own files (`my_app_company`, the config namespace, no `biz_`/`blank_` left in the app file).\n- `starter-compose.test.ts`: `composeStarter` leaves the person's own object file and own `*.translation.ts` (with a `packages:` block) byte-identical. The scaffold's `company.object.ts` still moves onto `blank_`.\n- `rewrite-identity.test.ts`: the limited rewrite and stale checks read only the named files. Unlimited, the stale check does read the person's file. Non-`.ts` and missing names are skipped. Also covers `filesUnder`.\n\n<details><summary>Red before the fix, green after; ablation</summary>\n\n- Before the fix (new CLI test against main's code): `Tests 2 failed (2)`. On `-t starter` the person's file changed to `name: 'my_app_mine'`, `my_app_mine: 1`, and `'com.example.my-app': { name: 'My App' }` (from `blank_`). On `-t blank` the `blank_` literal, the key and the package id all changed.\n- After: `pnpm --filter create-objectstack exec vitest run --maxWorkers=2`: `Test Files 29 passed (29)`, `Tests 541 passed (541)`. `pnpm --filter create-objectstack typecheck` exit 0, and `--listFiles` includes all three edited test files.\n- Ablation: with only `starter-compose.ts` restored to 9f815db7 (on-disk check: count of `ours` = 0), `-t starter` (CLI) and the compose unit test went red (`2 failed | 11 passed`) and `-t blank` stayed green. So each half of the fix is needed for its own path. After restoring, the file's hash matched the HEAD blob.\n\n</details>\n\n## Acceptance notes\n\n- The new CLI test is in a new file, not in `scaffold-current-dir-collision.test.ts`, because the claim's file surface lists only same-name or new test files. Moving it into the collision file as a top-level `describe` is a mechanical follow-up if the seat prefers that.\n- The file list is optional on the four rewrite-identity functions (unlimited = the previous walk), which keeps their existing fixture tests unchanged. Both production callers now pass it.\n\n## Verification\n\nRead first:\n1. `packages/create-objectstack/src/starter-compose.ts`: the `ours` list in `composeStarter`. It must cover every `src/` file the Blank copy left plus every file the composition wrote, or a Starter name would stay unmoved and the stale check would throw.\n2. `packages/create-objectstack/src/index.ts`: `rewriteProjectIdentity` now takes `createdFiles`.\n3. `packages/create-objectstack/src/rewrite-identity.ts`: `filesToRead` / `filesUnder`.\n\nTwo-minute check: `pnpm --filter create-objectstack exec vitest run src/scaffold-current-dir-own-files.test.ts`. Expect 2 passed. Then restore `index.ts` and `starter-compose.ts` from `origin/main` and run it again. Expect both to fail with the person's file renamed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZJhEqfZQwKzq3MQSn\n"
+}

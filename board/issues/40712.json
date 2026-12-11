@@ -1,0 +1,31 @@
+{
+  "number": 40712,
+  "kind": "issue",
+  "title": "webhooks: recent deliveries on the webhook record, via a real lookup column on the delivery table (item 3 of #39526)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-11T01:55:57Z",
+  "updated_at": "2026-12-11T02:16:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40712",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② maintainer-ruled scope split. Ruling 7447263688 on #39526 (「39526 三个都做。其他都接受你的建议」) says triage splits items 1 and 3 into their own cards under #39526; this is item 3. Grade: p3, as the parent.\n\n## 维护者速读\n- 是什么：在 Webhook 记录页上直接看到最近的投递记录（成功/失败）。\n- 为什么：排查对接问题时不用去翻全局投递表。\n- 要你做什么：无。\n\n## Scope\n- The delivery table's `ref_id` is polymorphic, so a related list can't key on it. Add a real lookup column to the webhook, change the outbox write path to fill it, and backfill (or state why none is owed).\n- A recent-deliveries related list on the webhook record.\n- No effort precedent; size it at claim.\n\n## Expected\n- [ ] The delivery table carries a lookup to the webhook, written by the outbox on every delivery.\n- [ ] The webhook record shows its recent deliveries (status, time, response code).\n- [ ] The backfill decision is stated, with pins for the write path.\n\nOrder: after item 1 (#40711).\n\nRe-check: `grep -rn \"ref_id\" packages/ --include=*.ts | grep -i deliver | head`"
+}

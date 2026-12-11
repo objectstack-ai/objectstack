@@ -1,0 +1,36 @@
+{
+  "number": 40695,
+  "kind": "pull_request",
+  "title": "fix(plugin-detail): offer related-list bulk delete only where the child serves bulk",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T23:06:51Z",
+  "updated_at": "2026-12-11T01:44:03Z",
+  "closed_at": "2026-12-11T01:44:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T01:44:01Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40695",
+  "body": "Fixes #40447\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在记录详情页的相关列表里，如果子对象不允许批量操作，就不再出现勾选与批量删除；允许批量的对象照旧。\n- 为什么做：之前「添加已有记录」已在这种对象上隐藏（相关列表添加入口的同类修复），批量删除没跟上，用户点了确认才收到报错。\n- 出错会怎样：最坏是本该能批量删除的对象少了批量删除，逐行删除仍在，可直接撤回本改动。\n- 要你做什么：无。\n\n## What changes\n- `RelatedList.tsx`: the related tab's bulk delete (`tabBulkDelete`, the grid's `onBulkDelete`) now also requires `bulk` in the child object's effective API operation set, read from `/me/permissions` `apiOperations` through `perms.getObjectApiOperations(api)`, the same read and the same default-allow rule Add's `addBatchServed` uses. No set handed down (unrestricted object, no permission provider) keeps it offered.\n- Chose \"not offered\" over \"delete per row\" because: it is the shape the card's pins name; it matches Add, which is withheld rather than looped as single writes (one transactional batch or nothing); and an object that leaves `bulk` out of its served operations is asking for no multi-row API writes, which a client-side loop of single deletes would route around. Each row's own Delete is unchanged.\n- In the related tab the grid draws its selection column only for the bulk bar, so on such an object the checkboxes go too (see the screenshot); there is no selection left that could lead to a 405.\n\n## Tests\n- New top-level `describe` in the existing harness `RelatedList.tab-35892.test.tsx` (real `MePermissionsProvider` with `initialPermissions`): operation set without `bulk` gives no `onBulkDelete`; CONTROL with `bulk` keeps it; CONTROL with no set keeps it.\n- `pnpm --dir ui exec vitest run packages/plugin-detail/src/__tests__/RelatedList.tab-35892.test.tsx packages/plugin-detail/src/__tests__/RelatedList.addGrant-12082.test.tsx`: 2 files, 34 passed.\n- Ablation: gate forced open on disk (`tabBulkDeleteServed = true`), same file: 1 failed / 18 passed, the failing case being \"an operation set serving delete but not bulk on the child offers no bulk delete\" (`expected [Function] to be undefined`); restored from HEAD.\n- `pnpm --filter @object-ui/plugin-detail run type-check` exit 0 (test file confirmed in the `tsconfig.test.json` program via `--listFiles`).\n\n## Screenshots\nAll four: light theme, deviceScaleFactor 2, Playwright Chromium against a scratch Vite entry in `ui/apps/console` mounting the real `RelatedList` (enlarged related tab, real `MePermissionsProvider` answering `/me/permissions`, real `@object-ui/plugin-grid`), deleted after. Files in the project files under `card-40447/screenshots/`.\n\n- `related-list-no-bulk-light-1280.png`: 1280 px, light, child `quote` served without `bulk` (2560 x 720). No selection column, no bulk delete bar.\n- `related-list-no-bulk-light-390.png`: 390 px, light, same no-`bulk` state on mobile (780 x 1800). The tab draws record cards; no checkbox, no bulk bar; each card keeps its own row menu.\n- `related-list-bulk-selected-light-1280.png`: 1280 px, light, the normal case: child `quote` served WITH `bulk` (2560 x 1800). Checkbox column present, three rows selected, the bulk bar shows \"3 selected\" with Delete.\n- `related-tab-contacts-neighbour-light-1280.png`: 1280 px, light, neighbouring page for comparison: the same record's other related tab (`contact`, `bulk` served), unchanged by this diff (2560 x 1800).\n\nSelf-check against the six quality lines, read off these images:\n- ① pass: the list lives in the tab's titled table block (desktop) and in bordered record cards (mobile), not loose text.\n- ② pass: the bulk bar sits directly under the selected rows; each row's menu sits on its row.\n- ③ pass: rows are a table at 1280 and card blocks at 390.\n- ④ pass: status and role render as badges; the selection count is in the bar, not inline punctuation.\n- ⑤ pass: the table spans the full 1280 width; the empty area below the rows is the viewport past a six-row fixture, not layout gaps.\n- ⑥ pass: header, columns, badges, footer row and checkbox styling match the neighbouring Contacts tab; the only difference on a no-`bulk` child is the absent checkbox column, as intended.\n\n## Acceptance notes\n- The list page's bulk delete (plugin-grid `useBulkExecutor` via core `executeBulkBatch`) takes a different path on the same edge: it tries the batch call and, when it throws, falls back to per-row deletes. Not a defect report (no measured wrong answer at a public door here), noted for whoever unifies the two bulk bars.\n\n## Verification\n- Read first: the `tabBulkDeleteServed` lines beside `tabBulkDelete` in `RelatedList.tsx` (risk: the default-allow branch when no set is handed down).\n- Two-minute check: run the vitest command above; expect 34 passed.\n\n<details><summary>Local gates (head f7f1a09dc6)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 40 commands for this diff; all 40 run locally, each exit 0; `--ran` reconciliation: \"40 derived, 40 run, 0 NOT-MEASURED, 0 UNRUN\". UI `pnpm check:new-line-citations`: 0 new citations. Type-check lanes and the repo-wide families are CI's.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Ca94pq4szpCcKu7cEt\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca94pq4szpCcKu7cEt -->\n"
+}

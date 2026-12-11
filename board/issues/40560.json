@@ -2,8 +2,8 @@
   "number": 40560,
   "kind": "issue",
   "title": "CEL validate: a date field ordered against a number field validates clean at every site, though the run faults",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T10:05:08Z",
-  "updated_at": "2026-12-10T15:21:15Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-10T22:35:30Z",
+  "closed_at": "2026-12-10T22:33:25Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40560",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpi8r1r3wuENTWXmU5\n\nFound during the L1 review of PR #40541 (card #40520), in L1 record objectstack-ai/objectstack#issuecomment-7541379035, and named again in L2 record 7547411500. It was left out of that PR because it is pre-existing and outside its file surface.\n\n**What happens.** `record.due_date > record.amount`, where `amount` is a number field, validates clean through `validateExpression('predicate')` at all 7 sites. That covers the formula field, the fail-closed and advisory rules, record-triggered flows, sweeps, flows with no declared outcome, and unproven bare names. It is clean alone and next to a run-answered shape, on base `89c571b39` and on #40541 head `5f563efd`. Yet `celEngine.evaluate` faults on it: the run holds the date as text, and no overload orders text against a number. The registered refusal `flow-condition-date-number-ordering-refused` says a flow condition ordering a date against a number is refused in every spelling, and this spelling (a number *field* as the counterpart, not a literal) is not served.\n\n**Fix shape.** The date-number-ordering arm should also judge a number-typed field read (and a number-typed expression) as the counterpart, at the grade the site gives the literal form. Record scope follows whatever #40542 rules. Pin both directions at the four flow sites, and add controls at all 7.\n\n**Done when.** At every flow site, a date ordered against a number field takes `date-number-ordering-*` at the literal form's grade, alone and next to any shape.\n\nPremise re-check: `grep -n \"isDateNumberOrdering\" packages/formula/src/cel-engine.ts packages/formula/src/validate.ts`"

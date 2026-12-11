@@ -14,18 +14,20 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T04:44:59Z",
-  "updated_at": "2026-12-10T16:23:54Z",
+  "updated_at": "2026-12-11T00:41:17Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40542",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYyLAXDraXMdVps9om\n\nBlocked-by: #40662\n\nBody refreshed 2026-12-10T16:23Z by zone workflow-1210: ruled 「全部报错」 by the maintainer (record 7592589433). The fix lands in the same files as PR #40662 (`packages/formula/src/cel-engine.ts`, `packages/formula/src/validate.ts`), which is approved-pending; dispatch after it merges, folding #40662 L2 7592560983 N1-N3.\n\n---\n\nrepo:objectstack@os-justin · os-justin · session_01QSeKYpi8r1r3wuENTWXmU5\n\nFound by the dev on PR #40541 (card #40520), in os-dev report objectstack-ai/objectstack#issuecomment-7540218877, open question 1. It was left out of that PR on purpose: the zone recommends option A on the maintainer's decision card, and the ruling is pending.\n\n**What happens.** Measured at base `89c571b39` and at PR #40541 head `03cc15f6`. `record.due_date > 5` validates clean through `validateExpression('predicate')` at three sites: a formula field, a fail-closed validation rule and an advisory rule. Yet `celEngine.evaluate` faults on it on every row. A formula reads null, and a fail-closed rule refuses the write. PR #39585 scoped `date-number-ordering-*` to flow conditions only.\n\nNext to a run-answered shape the result changes. `record.due_date < '2026-01-01' && record.due_date > 5` is served W/E/E `date-text-ordering`, and that message says the comparison \"does not fault\".\n\n**Fix shape.** Extend the date-number-ordering verdict to record scope, at the grade each site gives a run fault. The message for the beside-a-shape form then becomes true. This needs a contract decision first: whether record scope gets new codes or arms (an error-code ledger change), and ADR-0087 entry work for the verdict move on a published accept set. Run `check-prior-rulings.mjs --card` against the #39585 / #39099 scope ruling before dispatching.\n\n**Done when.** At every record-scope site, a date ordered against a number takes a run-fault finding, alone and beside any other shape, and no record-scope message says such a comparison does not fault.\n\nPremise re-check: `grep -n \"date-number-ordering\" packages/formula/src/cel-engine.ts packages/formula/src/validate.ts`\n"

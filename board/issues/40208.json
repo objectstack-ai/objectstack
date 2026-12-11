@@ -14,18 +14,20 @@
     "area:build",
     "domain:ui",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T19:39:14Z",
-  "updated_at": "2026-12-07T20:17:07Z",
+  "updated_at": "2026-12-11T02:16:11Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40208",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2Ad9cC79Kxy2KTifZNg\n\nFound at L1 of PR #40144 (ruling 7406020670 term (3) on #39536), out of that PR's surface.\n\n## What a customer admin sees\n\nOn an installed package's shared picklist page, PR #40144 adds **Add option** under Extensions, which writes the customer's `__c` value into the package's `.custom` pair. Two other surfaces on the same screen still say otherwise:\n\n1. The page-level banner reads `engine.studio.pkg.readonlyHint` (\"Read-only package — switch to or create a writable package to edit.\"). For a picklist whose package has a customization pair, the truthful sentence is the customizable one (`engine.studio.pkg.customizableHint`) or one that names Add option. Today the banner sends the admin to another package, which is the route ruling 7406020670 replaced.\n2. The Properties pane on a locked list offers \"Add row\" on the options table. The server refuses a write to the package's own list, so the control promises a write that cannot land.\n\n## Premise (re-check before dispatch)\n\n- Banner key: `grep -rn \"pkg.readonlyHint\" ui/packages/app-shell/src --include=*.tsx | grep -v test` lists the candidate sites. Which one renders on the picklist detail route is **not measured** at filing.\n- \"Add row\": open `/metadata/picklist/NAME` for a package-owned list on a live stack with PR #40144 merged and read the Properties pane. **Not measured** by command at filing; seen in the L1 screenshots of PR #40144.\n\n## Shape\n\nUI only (`domain:ui`), no protocol change (`Metadata-protocol: none`). It follows the existing customizable-vs-read-only choice that `DataPillar.tsx` and `StudioPackageSwitcher.tsx` already make (`customizableHint` when the pair door is open). The \"Add row\" either hides on a locked list or routes to Add option.\n\nBlocked-by: #40144"

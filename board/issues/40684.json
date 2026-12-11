@@ -14,18 +14,20 @@
     "area:package",
     "documentation",
     "domain:devx",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-10T17:42:08Z",
-  "updated_at": "2026-12-10T18:12:38Z",
+  "updated_at": "2026-12-11T01:54:56Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40684",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① documentation defect with a named location (the published v19 release page defers breaking changes to the CHANGELOGs and fails its own coverage gate). Grade: p2 — 19.0.0 is released and upgraders read this page for what to act on; 26 breaking changesets are only reachable through per-package CHANGELOGs.\n\n## 维护者速读\n- 是什么：v19 发布说明里仍有 26 条破坏性变更没逐条列出(next.3 的 19 条、next.7 的 7 条非 `!` 的),页面只让读者去翻各包 CHANGELOG;另外页面没有一个标题写 19.0.0,发布页覆盖检查 `--strict` 在 main 上报错。\n- 为什么：19.0.0 已发版,升级的人靠这页知道要做什么。\n- 要你做什么：无。\n\n## Defect\nOut-of-scope findings of the #39848 seat ACCEPT (7592044344, PR #40659 merged 404569ac), measured on main `d9e45bea`:\n1. `content/docs/releases/v19/index.mdx:1442-1445`: the `19.0.0-next.3` pass's 19 breaking changesets (6 to act on, 13 registered) \"this list does not carry yet\".\n2. `content/docs/releases/v19/index.mdx:1455-1458`: `next.7`'s seven breaking changesets from pull requests not titled with `!` \"are not listed\".\n3. `node scripts/check-release-section-coverage.mjs --strict` exits 1: `@objectstack/spec 19.0.0 is published … but NO heading on this page names the 19.0 series` (the shape it asks for: \"# What's new in 19.0.0\" plus \"### 19.0.0\" in the upgrade checklist). CI runs the non-strict arm only (`.github/workflows/lint.yml:3104`), so nothing is red.\n\n## Expected\n- [ ] The 19 next.3 and 7 next.7 breaking changesets are listed under the section `classifyReleaseBullet` puts them in, with the pass marker, as #40659 did for next.7's `!` pulls; the deferral sentences and the page counts are updated.\n- [ ] A heading names 19.0.0 so `check-release-section-coverage.mjs --strict` exits 0.\n\nRe-check: `node scripts/check-release-section-coverage.mjs --strict; sed -n 1440,1460p content/docs/releases/v19/index.mdx`"

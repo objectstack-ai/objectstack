@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T14:47:40Z",
-  "updated_at": "2026-12-09T15:15:25Z",
+  "updated_at": "2026-12-11T02:15:44Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40586",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpY47UcZwoVs6SDq5T\n\n## 维护者速读\n- **问题**：Studio 工具表单的绑定选择器只把 `<app>.custom` 切成 `<app>` 来多列基础应用的动作和流程；而服务端绑定门和 lint 用 `isPairOf`（经 `appOf`），还会认这个应用的成员包。所以选择器少列了门会接受的目标；保存后再打开，这类绑定会被标成「不在本包」。\n- **做什么**：让选择器与绑定门用同一个关系（`isPairOf`）列目标。\n- **要你做什么**：无。\n\n## Readings (L1 of PR #40572, head c2eefe4f)\n- Picker: `ui/packages/app-shell/src/views/metadata-admin/ToolBindingFields.tsx:193-200` lists `?package=` plus the id sliced from `<id>.custom`.\n- Gate: `packages/runtime/src/tool-record-door.ts` and `packages/lint/src/validate-ai-tool-records.ts#reachOf` use `isPairOf` (`packages/metadata-core/src/customization-pair-lookup.ts:185-195,234`), which goes through `appOf` and so also reaches an app's member packages. Platform and unknown packages are never in reach (ADR-0109 A9, G-g).\n- With no `?package=`, the picker lists every package. Tool creates do carry `?package=` (`ResourceListPage`).\n- Not a safety gap: the door decides reach. The picker under-offers, and reopens a stored member-package binding as \"not in this package\".\n\n## Acceptance\n1. The picker offers exactly the targets the binding gate accepts for the record's package (own, plus `isPairOf` holders), and never a platform package.\n2. A stored binding to a member package's target reopens without the \"not in this package\" flag.\n3. A test pins picker reach against the gate's reach for a pair with a member package.\n\nRelated: #40519 (PR #40572), ADR-0109 A9."

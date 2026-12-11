@@ -1,0 +1,35 @@
+{
+  "number": 40706,
+  "kind": "issue",
+  "title": "formula: a mixed-spelling date±number source answers date-text-arithmetic, not the ordering code its literal-first form answers",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T00:45:29Z",
+  "updated_at": "2026-12-11T00:46:45Z",
+  "closed_at": "2026-12-11T00:46:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40706",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location (refusal code differs by spelling). Grade: p3 — the source is refused either way; only the code named differs, and the accept set does not change.\n\n## 维护者速读\n- 是什么：日期和数字混合写法时，构建报的错误代码是「日期文本算术」而不是「日期与数字比较」;两种写法都会被拒，只是代码不同。\n- 为什么：错误代码对不上，作者照代码查文档会找错条目。\n- 要你做什么：无。\n\n## Defect\nSource: PR #40662 L2 N2b, carried by PR #40699 (#40542) as a stated residual, L1 7605568402 F4. `record.due_date > amount && record.due_date + 1 > 0` answers `date-text-arithmetic-*` (as on main), and so does the literal form `due_date > 5 && record.due_date + 1 > 0`, but `record.due_date > 5 && …` answers the ordering code. Code-only, in `packages/formula/src/validate.ts`.\n\n## Expected\n- [ ] All three spellings answer the same first code, with a pin per spelling.\n\nRe-check: `grep -n \"date-text-arithmetic\" packages/formula/src/validate.ts`"
+}

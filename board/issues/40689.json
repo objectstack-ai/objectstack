@@ -1,0 +1,30 @@
+{
+  "number": 40689,
+  "kind": "issue",
+  "title": "[PM seat] security@os-elon-musk — 🟢 os-elon-musk · medium",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:seat"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-10T21:05:45Z",
+  "updated_at": "2026-12-10T22:39:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40689",
+  "body": "security@os-elon-musk · os-elon-musk · session_016WV4d1DXhGadTHLAPDLAHW\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/security.md` (⛔ not copied here). Never-public rules: `.claude/skills/pm-dispatch/references/security-findings.md`. This is the `security` seat of `os-elon-musk`. Sibling seats: #40475 (`huangyiirene`, medium), #32004 (`os-justin`, high only), #39814 (`sunhaolin`, high only), #39932 (`os-steve`, ⏳ vacant), #29740 (`os-mickey`, ⏳ vacant). By rule, this post carries no finding, path, object name or mechanism.\n\n## Current PM — 🟢 os-elon-musk\n\n- **Seated:** 2026-12-10T21:10Z, on the maintainer's summon in project thread, verbatim 「开一个 security 座位，处理中危」 (2026-12-10T14:11:34Z). Scope: **medium** advisories of this repository.\n- **Holder:** `os-elon-musk` · `session_016WV4d1DXhGadTHLAPDLAHW` (project thread). Posture, ledger detail and round reports live in the project.\n- **Round-open mutex:** new post, no prior activity of this seat; the maintainer's summon arbitrates. Clear.\n- **Intake probe:** relay `advisory_list` (run 48646815126): 26 draft mediums. 25 already sit on sibling ledger #40475; 1 sits on no ledger and is this seat's intake.\n- **Patrol:** trig_018dmbMfxtc7UQzPmcYjvV4q · `8 */4 * * *` (idle seat, 4 h fallback).\n- **Mailbox:** PR #40690 (head `claude/issue-40689-wip`).\n- **Takes over:** nothing from a sibling seat yet (a takeover needs the maintainer's own words naming that account; asked in the project thread).\n\n## Ledger\n\nOpaque ids only. Detail lives in each advisory.\n\n| item | group | session | state |\n|:--|:--|:--|:--|\n| GHSA-83x9-jjgj-9gqm | G1 | session_016WV4d1DXhGadTHLAPDLAHW | fixing — carrier PR #40678 (held by `repo:objectstack@os-bill`); close on its merge |\n\n## Hot-file serial queue\n\n- None.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`). Advisory text is read only through the relay `advisory_read`, printed to this seat's process alone.\n"
+}

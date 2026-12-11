@@ -1,0 +1,31 @@
+{
+  "number": 40711,
+  "kind": "issue",
+  "title": "webhooks: a test send from Setup, through the outbox (item 1 of #39526)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-11T01:55:30Z",
+  "updated_at": "2026-12-11T02:15:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40711",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② maintainer-ruled scope split. Ruling 7447263688 on #39526 (「39526 三个都做。其他都接受你的建议」) says triage splits items 1 and 3 into their own cards under #39526; this is item 1. Grade: p3, as the parent.\n\n## 维护者速读\n- 是什么：在设置里给一个 Webhook 点「测试发送」，看对方能不能收到。\n- 为什么：管理员接 ERP 等外部系统时，不用等真实业务事件就能验证配置。\n- 要你做什么：无。PR 会有安全审读和合同审核。\n\n## Scope\n- A test send for one webhook from Setup, through the existing outbox, egress guard, signing and entitlement. Never a hand-built request.\n- Card thread's reading (zone workflow-1210): `POST /api/v1/webhooks/:id/test` enqueues through the outbox, plus an optional `handleTest` on `contracts/webhook-service.ts`.\n- The builder rules the test-payload design first (synthetic vs real-looking body) and states it in the PR.\n\n## Expected\n- [ ] Setup offers a test send on a webhook record; the result (delivered / refused, with status) is shown.\n- [ ] The send goes through the outbox path: egress guard, signature and entitlement apply, with pins.\n- [ ] Security read and contract-tier L2 at the PR (a new outbound door).\n\nOrder: after item 2 (#39526 itself), before item 3.\n\nRe-check: `grep -rn \"handleTest\\|webhooks/:id\" packages/ --include=*.ts | head`"
+}
