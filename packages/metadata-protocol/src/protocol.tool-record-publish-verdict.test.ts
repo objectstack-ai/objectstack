@@ -272,6 +272,32 @@ describe('a tool record saved in an environment is judged at publish (ADR-0109 M
         expect(rulesOf(result.advisories)).toEqual([]);
     });
 
+    // A stored target bound to no package belongs to no package's reach, so a
+    // record binding it is refused as unknown, as the tool-record door finds
+    // nothing for it at call time. CONTROL: the same row stored under the
+    // record's package resolves, so the refusal is the holder's, not a row
+    // the read never saw.
+    for (const [type, target, tool] of [
+        ['flow', { name: 'loose_flow', label: 'Loose', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] },
+            record('run_loose', { type: 'flow', name: 'loose_flow' }, { effect: 'write' })],
+        ['action', { name: 'loose_ping', label: 'Ping', type: 'script', body: { language: 'js', source: 'return { success: true };' } },
+            record('run_loose', { type: 'action', name: 'loose_ping' })],
+    ] as const) {
+        it(`a record bound to a package-less stored ${type} is refused as unknown; stored under its package it resolves`, async () => {
+
+            const loose = harness();
+            loose.seedRow(type, target.name, null, 'active', target);
+            const e = await thrown(loose.protocol.saveMetaItem({ type: 'tool', name: 'run_loose', packageId: SIBLING, item: tool }));
+            expect(shape(e)).toEqual(REFUSED);
+            expect(rulesOf(e.issues)).toEqual(['ai-tool-binding-target-unknown']);
+
+            const held = harness();
+            held.seedRow(type, target.name, SIBLING, 'active', target);
+            const result = await held.protocol.saveMetaItem({ type: 'tool', name: 'run_loose', packageId: SIBLING, item: tool });
+            expect(rulesOf(result.advisories)).toEqual([]);
+        });
+    }
+
     it('a batch publishing an action beside the record that binds it resolves its sibling; without it the batch is refused', async () => {
         const action = { name: 'pair_ping', label: 'Ping', type: 'script', body: { language: 'js', source: 'return { success: true };' } };
         const tool = record('ping', { type: 'action', name: 'pair_ping' });
