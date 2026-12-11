@@ -20,6 +20,11 @@ import { cleanup, render, screen } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
+// builtinComponents reaches dynamic `import('@objectstack/lint')` and
+// `import('@objectstack/metadata-core')`: paid at collection, never inside a
+// clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 // Side effect: the production registration, imported the way `index.ts` does.
 import '../../services/builtinComponents.js';
 import {
