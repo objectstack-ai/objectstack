@@ -28,6 +28,12 @@
  *   transport's envelope (posture and grant) and on a bare one (standing from
  *   the stored rows alone) alike; a mixed slate is listed too;
  * - a request decided under the slot stays in sight, as a position's does;
+ * - on the real flow engine, the run after that decision follows the flow's
+ *   own `runAs` (ruling 7637183112): declared `system`, the answer is normal,
+ *   the run completes and its write lands in organization B; under the
+ *   default, the step after the decision acts with the decider's permissions
+ *   and is refused, `RESUME_FAILED` names the refusal, the decision stands,
+ *   the run is stranded and repairable, and nothing is written to the record;
  * - an approver filter naming the caller's own id is the caller's acting
  *   addresses: it serves the slot's requests, in the caller's organization
  *   and outside it, with no identity list built by the client;
@@ -43,7 +49,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { bindSecurityCatalogReader, type SecurityCatalogEntry, type SecurityCatalogReader } from '@objectstack/core';
-import { AutomationEngine } from '@objectstack/service-automation';
+import { AutomationEngine, registerCrudNodes } from '@objectstack/service-automation';
+import { strandedDecisionDetails } from '@objectstack/types';
 import { ApprovalService, requestVisibilitySourceOf } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { registerApprovalNode } from './approval-node.js';
@@ -293,68 +300,123 @@ describe('the platform slot across organizations (#34409)', () => {
     });
   });
 
-  // The flow engine itself, not the stand-in: the host's code flow, declared
-  // `runAs: 'system'`, pauses on the slot in organization B; a platform
-  // administrator narrowed to organization A decides it, and the run goes on
-  // to the node after the decision and ends. (Under the default `runAs:
-  // 'user'` the nodes after a decision act with the decider's permissions,
-  // which this file does not judge.)
-  describe('decided by a platform administrator outside organization B, a system run continues', () => {
+  // The flow engine itself, not the stand-in (ruling 7637183112 on the run
+  // after the decision): the host's code flow pauses on the slot in
+  // organization B and, once approved, writes the deal through the real
+  // `update_record` node. A platform administrator narrowed to organization A
+  // decides it. The data door the node writes through refuses a person's write
+  // to a record of an organization they are not a member of, standing in for
+  // the row-level security a live boot applies (the group-posture reading of
+  // the card's PR measures that one). So the flow's own `runAs` decides:
+  // declared `system`, the run writes and completes; under the default, the
+  // step after the decision acts with the decider's permissions and is
+  // refused, the decision stands and the run is stranded, repairable.
+  describe('decided by a platform administrator outside organization B, the flow\'s runAs decides the run after it', () => {
     const quiet = { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} } as any;
+    quiet.child = () => quiet;
     let automation: AutomationEngine;
     let runner: ApprovalService;
-    const reached: Array<{ recordId: unknown }> = [];
+    const FLOWS = { system: 'host_system_review', user: 'host_user_review' } as const;
 
-    beforeAll(() => {
-      automation = new AutomationEngine(quiet);
-      runner = new ApprovalService({ engine: engine as any, clock: { now: () => new Date(now += 1000) }, logger: quiet });
-      runner.attachAutomation(automation as any);
-      registerApprovalNode(automation as any, runner, quiet);
-      (automation as any).registerNodeExecutor({
-        type: 'mark',
-        descriptor: { type: 'mark', supportsPause: false },
-        async execute(_node: any, variables: any) {
-          reached.push({ recordId: variables?.get?.('record')?.id ?? variables?.record?.id });
-          return { success: true };
-        },
-      });
-      automation.setPackagedFlowSource((name) => (name === 'host_system_review' ? 'com.host.review' : undefined));
-      automation.registerFlow('host_system_review', {
-        name: 'host_system_review', label: 'Host System Review', type: 'autolaunched', runAs: 'system',
-        nodes: [
-          { id: 'start', type: 'start', label: 'Start' },
-          { ...ARMED_NODE, config: { approvers: PLATFORM, behavior: 'first_response' } },
-          { id: 'after', type: 'mark', label: 'After the decision' },
-          { id: 'ok', type: 'end', label: 'Approved' },
-          { id: 'no', type: 'end', label: 'Rejected' },
-        ],
-        edges: [
-          { id: 'e1', source: 'start', target: 'review' },
-          { id: 'e2', source: 'review', target: 'after', label: 'approve' },
-          { id: 'e3', source: 'review', target: 'no', label: 'reject' },
-          { id: 'e4', source: 'after', target: 'ok' },
-        ],
-      } as any, { source: 'package', packageId: 'com.host.review' });
+    /** The real engine, with a person's write to a deal outside their organizations refused. */
+    const memberGatedData = () => new Proxy(engine as any, {
+      get(target, prop) {
+        if (prop === 'update') {
+          return async (object: string, data: any, options: any) => {
+            const ctx = options?.context;
+            if (object === 'crm_deal' && !ctx?.isSystem) {
+              const where = options?.where ?? { id: data?.id };
+              const rows: any[] = await engine.find('crm_deal', { where, context: SYSTEM });
+              const held: any[] = await engine.find('sys_member', { where: { user_id: ctx?.userId }, context: SYSTEM });
+              const orgs = new Set(held.map((m) => m.organization_id));
+              if (rows.some((r) => !orgs.has(r.organization_id))) {
+                throw Object.assign(
+                  new Error(`PERMISSION_DENIED: not permitted to update this 'crm_deal' record`),
+                  { code: 'PERMISSION_DENIED', status: 403 },
+                );
+              }
+            }
+            return target.update(object, data, options);
+          };
+        }
+        const value = target[prop];
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
     });
 
+    const reviewFlow = (name: string, runAs?: 'system') => ({
+      name, label: name, type: 'autolaunched', ...(runAs ? { runAs } : {}),
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { ...ARMED_NODE, config: { approvers: PLATFORM, behavior: 'first_response' } },
+        {
+          id: 'mark', type: 'update_record', label: 'Mark reviewed',
+          config: { objectName: 'crm_deal', filter: { id: { dialect: 'cel', source: 'record.id' } }, fields: { title: 'reviewed by the platform' } },
+        },
+        { id: 'ok', type: 'end', label: 'Approved' },
+        { id: 'no', type: 'end', label: 'Rejected' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'review' },
+        { id: 'e2', source: 'review', target: 'mark', label: 'approve' },
+        { id: 'e3', source: 'review', target: 'no', label: 'reject' },
+        { id: 'e4', source: 'mark', target: 'ok' },
+      ],
+    });
+
+    beforeAll(() => {
+      const data = memberGatedData();
+      automation = new AutomationEngine(quiet);
+      runner = new ApprovalService({ engine: data, clock: { now: () => new Date(now += 1000) }, logger: quiet });
+      runner.attachAutomation(automation as any);
+      registerCrudNodes(automation, { logger: quiet, getService: (n: string) => (n === 'data' ? data : undefined) } as any);
+      registerApprovalNode(automation as any, runner, quiet);
+      const hosted = new Set<string>(Object.values(FLOWS));
+      automation.setPackagedFlowSource((name) => (hosted.has(name) ? 'com.host.review' : undefined));
+      automation.registerFlow(FLOWS.system, reviewFlow(FLOWS.system, 'system') as any, { source: 'package', packageId: 'com.host.review' });
+      automation.registerFlow(FLOWS.user, reviewFlow(FLOWS.user) as any, { source: 'package', packageId: 'com.host.review' });
+    });
+
+    /** Start `flow` on a fresh deal of organization B; answer the deal and its pending slot request. */
+    const park = async (flow: string, key: string) => {
+      const record = { id: `D_${key}`, title: key, organization_id: ORG_B };
+      await engine.insert('crm_deal', record, { context: SYSTEM } as any);
+      const started: any = await automation.execute(flow, {
+        object: 'crm_deal', record, userId: 'u_sub_b', organizationId: ORG_B, tenantId: ORG_B,
+      } as any);
+      expect(started.status, 'the run pauses on the slot').toBe('paused');
+      const [pending] = await engine.find('sys_approval_request', { where: { record_id: record.id, status: 'pending' }, context: SYSTEM });
+      expect(pending).toMatchObject({ organization_id: ORG_B, pending_approvers: SLOT });
+      return { record, pending };
+    };
+    const deal = async (id: string) => (await engine.find('crm_deal', { where: { id }, context: SYSTEM }))[0];
+
     for (const [envelope, ctx] of [['the transport envelope', () => asPlatform('u_root')], ['a bare envelope', () => as('u_root')]] as const) {
-      it(`answers normally and the run reaches the node after the decision, on ${envelope}`, async () => {
-        const key = `run_on_${envelope.length}`;
-        const record = { id: `D_${key}`, title: key, organization_id: ORG_B };
-        await engine.insert('crm_deal', record, { context: SYSTEM } as any);
-        const started: any = await automation.execute('host_system_review', {
-          object: 'crm_deal', record, userId: 'u_sub_b', organizationId: ORG_B, tenantId: ORG_B,
-        } as any);
-        expect(started.status, 'the run pauses on the slot').toBe('paused');
-        const [pending] = await engine.find('sys_approval_request', { where: { record_id: record.id, status: 'pending' }, context: SYSTEM });
-        expect(pending.organization_id).toBe(ORG_B);
-        const before = reached.length;
+      it(`declared runAs 'system': a normal answer, the run completes and the write lands in organization B, on ${envelope}`, async () => {
+        const { record, pending } = await park(FLOWS.system, `sys_${envelope.length}`);
 
         const out: any = await runner.decide(pending.id, { decision: 'approve' } as any, ctx());
         expect([out.finalized, out.resumed]).toEqual([true, true]);
         expect(out.request).toMatchObject({ id: pending.id, organization_id: ORG_B, status: 'approved' });
-        expect(reached.slice(before)).toEqual([{ recordId: record.id }]);
-        expect((await automation.getRun(started.runId ?? pending.flow_run_id))?.status).toBe('completed');
+        expect(await deal(record.id)).toMatchObject({ title: 'reviewed by the platform', organization_id: ORG_B });
+        expect((await automation.getRun(pending.flow_run_id))?.status).toBe('completed');
+      });
+
+      it(`CONTROL, the default runAs: the step after the decision is refused, the decision stands and the run is stranded, repairable, on ${envelope}`, async () => {
+        const { record, pending } = await park(FLOWS.user, `usr_${envelope.length}`);
+
+        const err: any = await runner.decide(pending.id, { decision: 'approve' } as any, ctx()).then(() => null, (e) => e);
+        expect(err?.message).toMatch(/^RESUME_FAILED: the approve decision was recorded on request /);
+        expect(strandedDecisionDetails(err)).toMatchObject({
+          finalized: true, decision: 'approve', runId: pending.flow_run_id, repairable: true,
+          innerRefusal: { code: 'PERMISSION_DENIED' },
+        });
+        const [decided] = await engine.find('sys_approval_request', { where: { id: pending.id }, context: SYSTEM });
+        expect(decided.status).toBe('approved');
+        expect(await actionsOf(pending.id)).toEqual(expect.arrayContaining([
+          expect.objectContaining({ action: 'approve', acted_as: SLOT }),
+        ]));
+        expect((await deal(record.id)).title, 'nothing is written to the record').toBe(record.title);
       });
     }
   });
