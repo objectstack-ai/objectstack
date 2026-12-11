@@ -121,6 +121,8 @@ const WALK_PUSHES: Record<string, string> = {
   bulkConfirmTextIssues: "a list view's bulk `confirmText` template slots: no rule or field expression",
   actionCopyTemplateIssues: "an action's copy template slots: no rule or field expression",
   hookRefusalTemplateIssues: "a hook refusal's template sentences over its declared params: no rule or field expression",
+  // [#33529] A read-event hook's `condition` reading the record it does not carry.
+  hookReadEventConditionIssues: "a read-event hook's `condition`: no rule or field expression",
   // [#34273] The same judge over an action's refusal catalogue.
   actionRefusalTemplateIssues: "an action refusal's template sentences over its declared params: no rule or field expression",
   // [#35356] ADR-0157 D4/D6: working-day calls at value sites the engine loads no calendar for.
