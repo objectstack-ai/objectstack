@@ -361,9 +361,10 @@ const COVERAGE_SOURCE: Record<ExpectedEntry['source'], CoverageIssue['source']> 
   // by the label on the report page, so it keeps its own bucket and reports as
   // `i18n/missing-report` rather than folding into `dashboard`.
   report: 'report',
-  // Shared option-list copy (`picklists.<p>.label`, `.options.<value>`) — the
-  // author's own vocabulary, translated once for every field that references
-  // it, so it keeps its own bucket and reports as `i18n/missing-picklist`.
+  // Shared option-list copy (`picklists.<p>.label`, `.description`,
+  // `.options.<value>`) — the author's own vocabulary, translated once for
+  // every field that references it, so it keeps its own bucket and reports as
+  // `i18n/missing-picklist`.
   picklist: 'picklist',
   page: 'page',
   // A `form` item's copy (`forms.<f>.label`, `.title`, the thank-you tails, ADR-0159) — its own bucket, reported as `i18n/missing-form`.

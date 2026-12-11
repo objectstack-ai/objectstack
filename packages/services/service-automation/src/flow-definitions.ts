@@ -37,10 +37,12 @@ import {
     type FlowContender,
     type FlowFunctionRegistration,
 } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { EnablementModule } from './engine-enablement.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
@@ -73,19 +75,19 @@ import type { EnablementModule } from './engine-enablement.js';
 export interface FlowDefinitionsHost {
     readonly functionResolver: EngineCollaborators['functionResolver'];
     readonly connectorProviders: ExtensionsModule['connectorProviders'];
-    readonly logger: AutomationEngine['logger'];
-    readonly canonicalizeFlow: AutomationEngine['canonicalizeFlow'];
-    readonly registrationCheckRefusals: AutomationEngine['registrationCheckRefusals'];
-    readonly detectCycles: AutomationEngine['detectCycles'];
+    readonly logger: EngineCollaborators['logger'];
+    readonly canonicalizeFlow: FlowCatalogModule['canonicalizeFlow'];
+    readonly registrationCheckRefusals: FlowCatalogModule['registrationCheckRefusals'];
+    readonly detectCycles: FlowCatalogModule['detectCycles'];
     readonly flows: AutomationEngine['flows'];
-    readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
+    readonly isPackagedFlow: FlowSlotsModule['isPackagedFlow'];
     readonly packagedSubflowCallers: EnablementModule['packagedSubflowCallers'];
     readonly refuseUnderReachingCallers: EnablementModule['refuseUnderReachingCallers'];
     readonly withdrawFlow: AutomationEngine['withdrawFlow'];
     readonly forgetFlow: EnablementModule['forgetFlow'];
-    readonly flowRefusals: AutomationEngine['flowRefusals'];
+    readonly flowRefusals: FlowCatalogModule['flowRefusals'];
     readonly resolveTriggerBinding: ExtensionsModule['resolveTriggerBinding'];
-    readonly flowShadowing: AutomationEngine['flowShadowing'];
+    readonly flowShadowing: ReturnType<FlowCatalogModule['readFlowShadowing']>;
     readonly describeUnboundReason: EnablementModule['describeUnboundReason'];
     readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
     readonly boundFlowTriggers: ReturnType<ExtensionsModule['readBoundFlowTriggers']>;
@@ -96,21 +98,37 @@ export interface FlowDefinitionsHost {
     readonly subflowBranchDeclinedFlows: EnablementModule['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: EnablementModule['subflowRetryDeclinedFlows'];
     readonly triggers: ReturnType<ExtensionsModule['readTriggers']>;
-    readonly flowVersionHistory: AutomationEngine['flowVersionHistory'];
+    readonly flowVersionHistory: FlowCatalogModule['flowVersionHistory'];
     readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
-    readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
+    readonly flowStatusDisabled: ReturnType<FlowCatalogModule['readFlowStatusDisabled']>;
     readonly flowActivationStore: EnablementModule['flowActivationStore'];
     readonly flowLedgerDisabled: EnablementModule['flowLedgerDisabled'];
     readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'];
     readonly refuseCustomerAuthoredToggle: EnablementModule['refuseCustomerAuthoredToggle'];
-    readonly packagedFlowOwner: AutomationEngine['packagedFlowOwner'];
+    readonly packagedFlowOwner: FlowSlotsModule['packagedFlowOwner'];
     readonly refuseEnableOntoDisabledSubflow: EnablementModule['refuseEnableOntoDisabledSubflow'];
     readonly parkedRunsOf: SuspensionModule['parkedRunsOf'];
     readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
-    readonly flowSlotName: AutomationEngine['flowSlotName'];
-    readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
-    readonly flowSlotKeysOf: AutomationEngine['flowSlotKeysOf'];
-    readonly isSharedFlowKey: AutomationEngine['isSharedFlowKey'];
+    readonly flowSlotName: FlowSlotsModule['flowSlotName'];
+    readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'];
+    readonly flowSlotKeysOf: FlowSlotsModule['flowSlotKeysOf'];
+    readonly isSharedFlowKey: FlowSlotsModule['isSharedFlowKey'];
+}
+
+/**
+ * [#38905 item 8] The host of the two bodies that WRITE the flow catalogue's
+ * maps ({@link withdrawFlow}, {@link rollbackFlow}): the members they read,
+ * typed as the catalogue's own maps where {@link FlowDefinitionsHost} serves
+ * its read-only views. Only `FlowCatalogModule` builds it.
+ */
+export interface FlowCatalogWriteHost {
+    readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
+    readonly flows: FlowCatalogModule['flows'];
+    readonly flowStatusDisabled: FlowCatalogModule['flowStatusDisabled'];
+    readonly flowVersionHistory: FlowCatalogModule['flowVersionHistory'];
+    readonly forgetFlow: EnablementModule['forgetFlow'];
+    readonly flowRefusals: FlowCatalogModule['flowRefusals'];
+    readonly logger: EngineCollaborators['logger'];
 }
 
 /** The body of {@link AutomationEngine.resolveFunction}, moved unedited; that method's docblock is its contract. */
@@ -209,7 +227,7 @@ export function canonicalizeStoredFlow(this: Pick<FlowDefinitionsHost, 'canonica
     };
 }
 
-/** The body of {@link AutomationEngine.canonicalizeFlow}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.canonicalizeFlow}, moved unedited; that method's docblock is its contract. */
 export function canonicalizeFlow(this: Pick<FlowDefinitionsHost, 'logger' | 'detectCycles'>, name: string, definition: unknown, options: FlowCanonicalizeOptions): {
     parsed: FlowParsed;
     storable: unknown;
@@ -440,7 +458,7 @@ export function getTriggerBindingAudit(this: Pick<FlowDefinitionsHost, 'flows' |
 }
 
 /** The body of {@link AutomationEngine.rollbackFlow}, moved unedited; that method's docblock is its contract. */
-export function rollbackFlow(this: Pick<FlowDefinitionsHost, 'flowVersionHistory' | 'flows' | 'logger'>, name: string, version: number): void {
+export function rollbackFlow(this: Pick<FlowCatalogWriteHost, 'flowVersionHistory' | 'flows' | 'logger'>, name: string, version: number): void {
     const history = this.flowVersionHistory.get(name);
     if (!history) {
         throw new Error(`Flow '${name}' has no version history`);
@@ -460,7 +478,7 @@ export function unregisterConnectorProvider(this: Pick<FlowDefinitionsHost, 'con
 }
 
 /** The body of {@link AutomationEngine.withdrawFlow}; that method's docblock is its contract. */
-export function withdrawFlow(this: Pick<FlowDefinitionsHost, 'deactivateFlowTrigger' | 'flows' | 'flowStatusDisabled' | 'flowVersionHistory' | 'forgetFlow' | 'flowRefusals' | 'logger'>, name: string): void {
+export function withdrawFlow(this: Pick<FlowCatalogWriteHost, 'deactivateFlowTrigger' | 'flows' | 'flowStatusDisabled' | 'flowVersionHistory' | 'forgetFlow' | 'flowRefusals' | 'logger'>, name: string): void {
     this.deactivateFlowTrigger(name);
     this.flows.delete(name);
     // [ADR-0126 §7.2] `flowLedgerDisabled` is deliberately NOT cleared. It
@@ -541,18 +559,32 @@ export async function hydrateFlowActivations(this: Pick<FlowDefinitionsHost, 'fl
 
 /**
  * [#26474] The ledger write's options for one toggle's `caller`: the caller's
- * id under the store's own grant-less system context, or nothing at all.
+ * id under an elevated system context, or nothing at all.
  *
  * Only `userId` is read, so a caller object that carries positions,
  * permissions or a tenant contributes none of them: the contract's `caller` is
  * attribution only, and the door has already judged the caller's authority.
  * No id means no options, so the store writes under its own system context and
  * the row names nobody, which is true of it.
+ *
+ * [ruling 6271152775] The context names the person and carries no
+ * `positions` / `permissions`. `isSystem` alone authorizes the write; the
+ * arrays matter only to a consumer that reads as the named person (a
+ * `runAs:'user'` hook the write fires, a rule message's reader), and such a
+ * consumer keeps carried arrays verbatim, even empty ones (the member
+ * baseline), and resolves the person's own grants only when none are carried.
+ * An activation row belongs to no organization and the caller names none, so
+ * the context carries no `tenantId`: such a consumer resolves the person's
+ * organization-less envelope: each of the person's memberships still lends
+ * its role name as a position, but no position or permission-set grant stored
+ * for an organization applies (what a role confers stays inside its own
+ * organization), the person is alone as peer, and platform standing applies
+ * where the person holds it.
  */
 function flowActivationWriteOptions(caller: Pick<AutomationContext, 'userId'> | undefined): MetadataActivationWriteOptions | undefined {
     const userId = caller?.userId;
     if (typeof userId !== 'string' || userId === '') return undefined;
-    return { context: { isSystem: true, positions: [], permissions: [], userId } };
+    return { context: { isSystem: true, userId } };
 }
 
 /** The body of {@link AutomationEngine.toggleFlow}; that method's docblock is its contract. */

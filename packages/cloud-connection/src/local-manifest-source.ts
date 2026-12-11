@@ -70,6 +70,24 @@ export interface InstalledManifestEntry {
      *  wall, where the install is one tenant. */
     sampleDataPurged?: boolean;
     /**
+     * [#39798, ruling 7591829901] Set when the package is installed and its
+     * sample data was deliberately NOT loaded, so Setup can say so and offer
+     * the load:
+     *  - `restored`: a boot restored the package into a database that holds
+     *    none of its rows (D2) — the app comes back, its samples do not;
+     *  - `earlier-sample-data`: an install that asked first (`earlierSampleData:
+     *    'ask'`) found rows an earlier install of the package left behind, and
+     *    held its own sample load for the admin's choice (D1), with the count
+     *    and the languages of what was found.
+     * Cleared by a reseed (the load) and by a purge. Like `withSampleData`, ONE
+     * value per install, not per organization.
+     */
+    sampleDataNotLoaded?: {
+        reason: 'restored' | 'earlier-sample-data';
+        count?: number;
+        locales?: string[];
+    };
+    /**
      * [ADR-0120 D5e] The installer's answer to the `isolated`-posture question
      * about this package's installation-wide (`'global'`) uniques — recorded
      * ADR-0104 attestation style: the fact affirmed, by whom, when, and under

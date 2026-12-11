@@ -12,8 +12,8 @@
 // so a backgrounded runner that skims its log reads "the command never ran"
 // instead of concluding that a server booted and died.
 //
-// ⛔ Nothing here changes which arguments the CLI accepts. `os dev --no-ui` is
-// still rejected — it is only rejected legibly.
+// ⛔ Nothing here changes which arguments the CLI accepts. A nonexistent flag
+// is still rejected — it is only rejected legibly.
 import { flush, handle, run, settings } from '@oclif/core';
 
 /**

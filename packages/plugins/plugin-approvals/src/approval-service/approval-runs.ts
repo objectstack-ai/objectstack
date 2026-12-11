@@ -13,11 +13,17 @@
 // `parentStrandReport`), and the resume itself: the one service-authority
 // resume (`serviceResume`), its pre-flight (`assertRunResumable`), the report
 // of a composition with no engine to advance a run (`missingRunCapability`)
-// and the resume of an outcome already written down (`resumeRecordedOutcome`).
+// and the resume of an outcome already written down (`resumeRecordedOutcome`),
+// and the runs around a request that ends with no decision: the batch above a
+// revise-window item (`batchAboveItem`) and its wake once the item is
+// cancelled (`resumeBatchOfRecalledItem`), and the cancel of the run a
+// record delete voided with the chain above it (`cancelRunsOfVoidedRequest`,
+// `voidedRunChain`).
 // `ApprovalService` builds exactly one `ApprovalRuns` and asks it at every one
 // of those reads. A module of the service: it imports nothing from
-// `../approval-service.ts`, declares no execution context, reads no record and
-// writes nothing. The engine is the service's late-bound automation slot,
+// `../approval-service.ts`, declares no execution context, and reads and
+// writes no record: the cancels and resumes it asks the engine for are the
+// run gateway's. The engine is the service's late-bound automation slot,
 // asked on every read through the getter the host hands in, never kept from
 // construction. The one write a stranded resume owes, journalling the
 // continuation it was carrying, stays the host's: the module calls it through
@@ -32,11 +38,16 @@ import { ranArmedBody as runRanArmedBody } from '../run-body-witness.js';
 import type {
   ApprovalResumeSurface,
   ApprovalServiceOptions,
+  BatchLookup,
   ResumeRefusal,
   SubflowParentStrandReport,
 } from './options.js';
 import { delegationMembersOf } from './actors.js';
-import type { ApprovalDecisionDelegation } from './decision-delegation.js';
+import {
+  type ApprovalDecisionDelegation,
+  type DeletionWake,
+  deletionWakeForRunOwner,
+} from './decision-delegation.js';
 import {
   isWithdrawnRequestFlow,
   type WithdrawnRequestFlow,
@@ -44,6 +55,7 @@ import {
 } from './package-scoped-refusal.js';
 import { type StrandedContinuationSignal, TERMINAL_RUN_STATUSES } from './run-liveness.js';
 import { bodyHoldsNode } from './between-steps.js';
+import { VOIDED_RUN_CHAIN_MAX_HOPS } from './limits.js';
 
 /** What `ApprovalService` hands its one {@link ApprovalRuns}. */
 export interface ApprovalRunsDeps {
@@ -782,5 +794,270 @@ export class ApprovalRuns {
         { finalized: true, decision, runId, repairable, ...ApprovalRuns.resumeRefusalOf(err) },
       );
     }
+  }
+
+  /**
+   * [#28230] The batch run parked on the revise-window item `itemRunId`, read
+   * before the recall cancels the item — {@link ApprovalResumeSurface.suspendedMapParentOf}
+   * reads the item's own `$parentRunId`, which `cancelRun` removes with the
+   * item's suspension. Never throws: a failed read is carried to
+   * {@link resumeBatchOfRecalledItem}, which tells it once the cancel is done,
+   * as it always told a failed lookup.
+   *
+   * It used to be the entry of `listSuspendedRunsDurable()` parked on
+   * `map:<itemRunId>`, read after the cancel. That listing reads one capped
+   * page of a DB-backed store, and a process adds only what it parked itself,
+   * so a batch another process parked behind more than 1000 runs was not
+   * found and stayed parked with nothing said.
+   */
+  async batchAboveItem(itemRunId: string): Promise<BatchLookup> {
+    if (typeof this.automation?.suspendedMapParentOf !== 'function') return {};
+    try {
+      return { parent: await this.automation.suspendedMapParentOf(itemRunId) };
+    } catch (err) {
+      return { lookupFailure: err };
+    }
+  }
+
+  /**
+   * [#28183] Wake the batch above a run a revise-window recall just cancelled.
+   *
+   * On a batch sign-off the cancelled run is a `map` item, and its batch run is
+   * parked on `map:<itemRunId>`. `cancelRun` never touches that parent, so
+   * before this the batch waited for an operator's parent-id resume that
+   * nothing prompted. This issues that same resume: the engine reads the
+   * item's `cancelled` run history, records the item's slot as its cancelled
+   * marker (outside `count`) and moves the map on to its next item or its end
+   * — the shape the cancelled-item ruling (6523833308) set. No new shape and
+   * no new code: a resume the engine refuses or strands is told exactly as
+   * this door's own resume is.
+   *
+   * Only a run parked at the built-in `map` node on that item is woken: the
+   * engine records the marker for no other node, and re-running any other
+   * node would advance it past the item with nothing recorded. Whatever is
+   * missing to prove that — no `suspendedMapParentOf`, no `getFlow`, no
+   * such parent — leaves things exactly as they were before, which for a
+   * recall with no batch above it is the whole answer. The parent is the one
+   * {@link batchAboveItem} read before the cancel.
+   *
+   * [#37763] The record-delete void (`ApprovalService.cancelForDeletedRecord`) cancels
+   * a batch item's run for the same want of a decision, and wakes its batch
+   * through this same call; `cause` only names, in what this tells, which of
+   * the two cancelled the item.
+   *
+   * [ADR-0090 D10] A recall or a record delete an OAuth-delegated agent
+   * asked for wakes the batch bounded as that delegation: `delegated` is the
+   * act's own continuation members (`continuationDelegationOf`,
+   * `deletionDelegationOf`), `{}` for one made in person or by the
+   * system. A delete whose delegation cannot be bound (`unbindable`) leaves
+   * the batch parked, told at `warn`: a batch a delegated act wakes is woken
+   * only bounded as that delegation.
+   */
+  async resumeBatchOfRecalledItem(
+    itemRunId: string,
+    requestId: string,
+    batch: BatchLookup,
+    cause: 'recall' | 'record-delete' = 'recall',
+    delegated: DeletionWake = {},
+  ): Promise<{ resumeError?: string; resumeFailure?: ResumeFailureReport }> {
+    const recorded = cause === 'recall'
+      ? `the recall was recorded on request ${requestId}`
+      : `request ${requestId} was cancelled because its record was deleted`;
+    let batchRunId: string | undefined;
+    try {
+      if ('lookupFailure' in batch) throw batch.lookupFailure;
+      const parent = batch.parent;
+      if (!parent) return {};
+      if (typeof this.automation?.getFlow !== 'function') return {};
+      // [#31696] The parent's flow name is its slot key: read the body filed under it.
+      const flow: any = typeof this.automation.getRunFlow === 'function'
+        ? this.automation.getRunFlow({ flowName: parent.flowName })
+        : await this.automation.getFlow(parent.flowName);
+      const node = Array.isArray(flow?.nodes) ? flow.nodes.find((n: any) => n?.id === parent.nodeId) : undefined;
+      if (node?.type !== 'map') return {};
+      batchRunId = parent.runId;
+      if ('unbindable' in delegated) {
+        this.logger?.warn?.(
+          '[approvals] the batch above a voided item was not resumed: the act that voided it came through an '
+          + 'agent whose delegation names no person, so its next steps cannot be bounded — the batch stays parked',
+          { request: requestId, run: itemRunId, batchRun: batchRunId },
+        );
+        return {};
+      }
+      const bubbleStrand = await this.serviceResume(batchRunId, { ...delegated });
+      if (!bubbleStrand) return {};
+      // The batch advanced; a run above it (a subflow parent) did not.
+      return {
+        resumeError:
+          `RESUME_FAILED: ${recorded} and cancelled its run '${itemRunId}', ` +
+          `and the batch run '${batchRunId}' above it resumed, but the subflow parent above that — run ` +
+          `'${bubbleStrand.runId}' — consumed its suspension and is now stranded: ${bubbleStrand.error}`,
+        resumeFailure: ApprovalRuns.parentStrandReport(bubbleStrand),
+      };
+    } catch (err: any) {
+      const message = err?.message ?? String(err);
+      this.logger?.error?.(
+        cause === 'recall'
+          ? '[approvals] resuming the batch after a revise-window recall of its item failed — the batch may stay parked'
+          : '[approvals] resuming the batch after its item\'s record was deleted failed — the batch may stay parked',
+        { request: requestId, run: itemRunId, batchRun: batchRunId, error: message },
+      );
+      const at = batchRunId ? `resuming the batch run '${batchRunId}' above it` : 'looking up the batch run above it';
+      return {
+        resumeError: `${recorded} and cancelled its run '${itemRunId}', but ${at} failed: ${message}`,
+        // Only the engine's own stranded exit is told in fields, as in `recall`.
+        ...(batchRunId && ApprovalRuns.resumeStatusOf(err) === 'stranded'
+          ? {
+            resumeFailure: {
+              code: 'RESUME_FAILED' as const, runId: batchRunId, status: 'stranded' as const, repairable: true,
+              ...ApprovalRuns.resumeRefusalOf(err),
+            },
+          }
+          : {}),
+      };
+    }
+  }
+
+  /**
+   * [#37763] End the run a record-delete void left with no decision to wait
+   * for: cancel it with the reason, every `subflow` parent above it on the
+   * same record, and wake the batch whose item the top of that chain is.
+   *
+   * ## Which runs
+   *
+   * The request's `record_run_id` (ADR-0162 Execution item 7) is the highest
+   * run, from the request's own run up, over which the record does not change:
+   * the top of a `subflow` chain (a `subflow` body runs on its parent's
+   * record), or a `map` item run whose item is the record. Every run from
+   * there down to the request's run is parked on the one below it, so with the
+   * record gone none of them has anything left to do. They are found by
+   * walking DOWN from the record run along each parent's own correlation
+   * (`subflow:CHILD` / `map:CHILD`, read through
+   * {@link ApprovalResumeSurface.suspensionOf}, one keyed read per hop) until
+   * the walk reaches the request's run. The chain is cut below its LOWEST
+   * `map:` link: a batch whose items carry no record of their own is a batch
+   * still, and the ruling wakes a batch rather than ending it.
+   *
+   * ## What is never done
+   *
+   * ⛔ No resume is sent to a `subflow` parent: the engine reads a resumed
+   * subflow parent whose child is gone as the subflow having completed, and
+   * runs the rest of the parent. Every run of the chain is cancelled instead,
+   * deepest first, so a run is cancelled only after the run it waits on was
+   * (or the engine answered `false` for it: no suspension under that id, or
+   * a store it could not read, which the engine logs itself). Only the batch above the chain is resumed, through
+   * {@link resumeBatchOfRecalledItem}, which records the item as cancelled
+   * (the cancelled-item ruling) and goes on to the next one.
+   *
+   * ## What degrades, and how it is told
+   *
+   * Never throws. A request with no `record_run_id` (opened before requests
+   * recorded it, or on an engine that hands no record run) cancels the
+   * request's own run alone and says nothing: that is also every flat run on
+   * such an engine, where a warning would be noise. An engine without
+   * `suspensionOf`, or a walk that cannot reach the request's run, cancels
+   * the request's own run alone and warns that a run above it may stay
+   * parked. A cancel that throws stops the
+   * chain there, at `error` as the revise-window recall's does, and the runs
+   * not cancelled are answered in `left`.
+   */
+  async cancelRunsOfVoidedRequest(
+    requestId: string,
+    runId: string,
+    recordRunId: string | undefined,
+    wake: DeletionWake = {},
+  ): Promise<{ cancelled: string[]; left: string[] }> {
+    if (typeof this.automation?.cancelRun !== 'function') {
+      // Not `missingRunCapability`: its words (a recorded outcome to advance,
+      // a request to recall) are the decision door's, not a delete's.
+      this.logger?.error?.(
+        '[approvals] no automation engine in this process can cancel the run a record delete left with no '
+        + 'decision to wait for — the run stays parked',
+        { request: requestId, run: runId },
+      );
+      return { cancelled: [], left: [runId] };
+    }
+    const chain = await this.voidedRunChain(requestId, runId, recordRunId);
+    // Read the batch above the top while its suspension still carries the
+    // linkage: `cancelRun` removes it (#28230).
+    const batch = await this.batchAboveItem(chain[0]);
+    // Rule: an agent never moves another person's run — read with the batch, before the cancel.
+    const wakeAs = await deletionWakeForRunOwner(wake, this.automation, chain[0]);
+    const reason = `approval request ${requestId} was cancelled because the record it is about was deleted`;
+    const cancelled: string[] = [];
+    const deepestFirst = [...chain].reverse();
+    let topCancelled = false;
+    for (let i = 0; i < deepestFirst.length; i++) {
+      const id = deepestFirst[i];
+      try {
+        // `false` is the engine's "no suspension under this id" (already
+        // ended, or a store it could not read, which it logs itself): the
+        // run is not parked, so the runs above it go on being cancelled.
+        const result = await this.automation!.cancelRun!(id, reason);
+        if (result === true) cancelled.push(id);
+        if (i === deepestFirst.length - 1) topCancelled = result === true;
+      } catch (err: any) {
+        const left = deepestFirst.slice(i);
+        this.logger?.error?.('[approvals] cancelRun after a record delete voided its approval failed — the run may stay parked', {
+          request: requestId, run: id, notCancelled: left, error: err?.message ?? String(err),
+        });
+        return { cancelled, left };
+      }
+    }
+    // Its answer is not read: a failed wake is logged there, and a strand
+    // above the batch by the engine. Nothing THIS door cancels stays parked.
+    if (topCancelled) await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, 'record-delete', wakeAs);
+    return { cancelled, left: [] };
+  }
+
+  /**
+   * [#37763] The runs {@link cancelRunsOfVoidedRequest} cancels, top first and
+   * ending with `runId`: the walk down from `recordRunId` described there, cut
+   * below its lowest `map:` link. `[runId]` alone when there is nothing to
+   * walk (no record run, silently), or when the walk cannot be completed
+   * (told at `warn`).
+   *
+   * `throughMap` is `ApprovalService.cancelStoppedRun`'s: the chain is not cut at a
+   * `map:` link, so the batch and the runs above it are in it.
+   */
+  async voidedRunChain(
+    requestId: string,
+    runId: string,
+    recordRunId: string | undefined,
+    whose = 'whose approval a record delete voided',
+    opts?: { throughMap?: boolean },
+  ): Promise<string[]> {
+    if (!recordRunId || recordRunId === runId) return [runId];
+    const alone = (why: string, error?: unknown): string[] => {
+      this.logger?.warn?.(
+        `[approvals] could not read the runs above a run ${whose} — only that run `
+        + 'is cancelled, and a run above it may stay parked',
+        { request: requestId, run: runId, recordRun: recordRunId, why, ...(error ? { error: (error as any)?.message ?? String(error) } : {}) },
+      );
+      return [runId];
+    };
+    if (typeof this.automation?.suspensionOf !== 'function') return alone('no suspensionOf on the automation engine');
+    const chain: string[] = [];
+    let current: string | undefined = recordRunId;
+    try {
+      for (let hop = 0; current && hop < VOIDED_RUN_CHAIN_MAX_HOPS; hop++) {
+        chain.push(current);
+        if (current === runId) return chain;
+        const parked = await this.automation.suspensionOf(current);
+        const correlation: string = parked?.correlation ?? '';
+        if (correlation.startsWith('map:')) {
+          // A batch stays a batch: the chain starts again below it.
+          if (!opts?.throughMap) chain.length = 0;
+          current = correlation.slice('map:'.length) || undefined;
+        } else if (correlation.startsWith('subflow:')) {
+          current = correlation.slice('subflow:'.length) || undefined;
+        } else {
+          current = undefined;
+        }
+      }
+    } catch (err) {
+      return alone('the suspended-run store could not be read', err);
+    }
+    return alone('the walk down from the record run did not reach this run');
   }
 }

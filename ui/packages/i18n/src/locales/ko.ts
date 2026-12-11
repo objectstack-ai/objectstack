@@ -50,6 +50,7 @@ const ko = {
     remove: '{{label}} 제거',
     selectFirst: '먼저 {{fields}}을(를) 선택하세요',
     selectRecord: '레코드 선택',
+    multipleSelection: '(다중 선택)',
     recordCount: '레코드 {{count}}개',
     recordCount_one: '레코드 {{count}}개',
     recordCount_other: '레코드 {{count}}개',
@@ -864,6 +865,13 @@ const ko = {
       invalidOption: "\"{{value}}\"은(는) 허용된 선택지에 없습니다",
       requiredValue: "필수 필드입니다",
       matchAmbiguous: "기존 레코드 여러 건과 일치합니다 — 고유한 값이나 레코드 ID를 사용하세요",
+      invalidEmail: "올바른 이메일 주소가 아닙니다",
+      invalidPhone: "올바른 전화번호가 아닙니다 — +로 시작하는 국제 형식을 사용하세요",
+      identityMissing: "이 행에는 이메일 또는 전화번호가 필요합니다",
+      phoneNotEnabled: "이곳에서는 전화번호 로그인이 활성화되어 있지 않아 전화번호를 가져올 수 없습니다",
+      inviteNeedsEmail: "초대에는 이 행의 이메일이 필요합니다 — 이메일을 추가하거나 다른 로그인 설정을 선택하세요",
+      inviteNeedsMailService: "초대에는 발송 가능한 메일 서비스가 필요합니다 — 설정하거나 다른 로그인 설정을 선택하세요",
+      userExists: "이 이메일 또는 전화번호를 사용하는 사용자가 이미 있습니다",
       history: "기록",
       historyBack: "가져오기로 돌아가기",
       historyDescription: "이 객체의 최근 가져오기입니다.",
@@ -3654,6 +3662,13 @@ const ko = {
     unauthorized: "이 작업을 수행할 권한이 없습니다.",
     forbidden: "접근이 거부되었습니다.",
     unknown: "예기치 않은 오류가 발생했습니다.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "여기서는 새 {{object}} 레코드를 만들 수 없습니다. 앱이 {{object}} 레코드 생성을 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+      update: "여기서는 {{object}} 레코드를 변경할 수 없습니다. 앱이 {{object}} 레코드 편집을 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+      delete: "여기서는 {{object}} 레코드를 삭제할 수 없습니다. 앱이 {{object}} 레코드 삭제를 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+    },
   },
   refusalDetails: {
     more: "더보기",
@@ -4258,6 +4273,7 @@ const ko = {
     description: "계속하려면 필요한 정보를 입력하세요.",
     selectPlaceholder: "{{label}} 선택",
     requiredError: "{{label}}은(는) 필수입니다",
+    placementIncomplete: "{{label}}도 선택하세요. 배치에는 사업부와 하나 이상의 직위가 모두 필요하며, 둘 다 비워 둘 수도 있습니다.",
     unresolvedParam: '이 매개변수는 표시할 수 없습니다. 기반이 되는 필드가 개체 메타데이터에 없어 필요한 컨트롤을 만들 수 없습니다. 관리자에게 작업 정의를 수정하도록 요청하세요.',
     carryOverHint: '그대로 전달됨(읽기 전용)',
     preflight: {
@@ -4827,6 +4843,10 @@ const ko = {
   shareRecipientAccess: {
     cannotOpen: '{{object}}을(를) 열 수 없음',
     remedy: '이 사용자는 {{object}} 레코드를 열 수 없습니다. 어떤 권한 세트도 {{object}} 읽기를 허용하지 않으므로 레코드를 공유해도 효과가 없습니다. {{object}} 읽기를 허용하는 권한 세트를 할당하세요.',
+  },
+  sharingRuleRef: {
+    deleted: '삭제된 규칙',
+    deletedHint: '이 값에 해당하는 공유 규칙이 더 이상 없습니다. 규칙이 삭제되었습니다. 저장된 값: {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. '설정 → 회사 설정 → 언어 및 지역'에서 변경할 수 있습니다.",
@@ -6145,7 +6165,7 @@ const ko = {
     clientReplace: "저장된 클라이언트 교체",
   },
   setupAssignments: {
-    positionsTitle: "직책 보유자",
+    positionsTitle: "직위 구성원",
     positionsSubtitle: "직책을 선택해 보유자를 확인하고 보유자를 추가하거나 제거하세요. 직책이 부여하는 권한은 직책 자체에 정의되어 있습니다.",
     positionsList: "직책",
     positionsFilter: "직책 필터",
@@ -6153,7 +6173,7 @@ const ko = {
     positionsEmptyBody: "이 환경에는 아직 정의된 직책이 없습니다.",
     positionsPick: "직책을 선택하면 보유자가 표시됩니다.",
     positionsLoadFailed: "직책을 읽을 수 없습니다.",
-    setsTitle: "권한 집합 할당",
+    setsTitle: "권한 세트 부여",
     setsSubtitle: "권한 집합을 선택해 직접 또는 직책을 통해 보유한 사용자를 확인하고 사용자를 할당하거나 할당 해제하세요. 집합이 부여하는 권한은 집합 자체에 정의되어 있습니다.",
     setsList: "권한 집합",
     setsFilter: "권한 집합 필터",
@@ -6403,6 +6423,13 @@ const ko = {
     noSwitchPermission: "양식을 켜거나 끄려면 앱 구성을 변경할 권한이 필요하지만 권한이 없습니다.",
     shippedOff: "꺼짐(앱에서 꺼짐)",
     statusUnknown: "알 수 없음(앱의 이 양식을 읽지 못했습니다)",
+    afterSubmit: "제출 후: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "할당 규칙 없음",
+    afterSubmitRules: "할당 규칙 {{names}}",
+    afterSubmitNoFlow: "알림 플로 없음",
+    afterSubmitFlows: "알림 플로 {{names}}",
+    afterSubmitUnreadable: "제출 후: 읽을 수 없음",
+    afterSubmitHowTo: "설정 방법",
   },
   slackSetup: {
     title: "Slack 다이렉트 메시지",

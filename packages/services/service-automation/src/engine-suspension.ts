@@ -115,10 +115,12 @@ import {
     type AdvanceClaim,
 } from './engine-resume.js';
 import type { AutomationEngine } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { RunModule } from './engine-run.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 
 /**
@@ -261,16 +263,16 @@ export class SuspensionModule {
         store: SuspendedRunStore | undefined,
         private readonly collaborators: EngineCollaborators,
         private readonly readFlows: () => AutomationEngine['flows'],
-        private readonly readFlowSlots: () => AutomationEngine['flowSlots'],
-        private readonly readFlowChecksums: () => AutomationEngine['flowChecksums'],
-        private readonly readFlowVersionHistory: () => AutomationEngine['flowVersionHistory'],
-        private readonly readFlowHistorySource: () => AutomationEngine['flowHistorySource'],
+        private readonly readFlowSlots: () => ReturnType<FlowSlotsModule['readFlowSlots']>,
+        private readonly stampChecksum: FlowCatalogModule['stampChecksum'],
+        private readonly readFlowVersionHistory: FlowCatalogModule['readFlowVersionHistory'],
+        private readonly readFlowHistorySource: FlowCatalogModule['readFlowHistorySource'],
         private readonly engineResumeInternal: AutomationEngine['resumeInternal'],
         private readonly getRun: AutomationEngine['getRun'],
         private readonly cancelRun: AutomationEngine['cancelRun'],
-        private readonly canonicalizeFlow: AutomationEngine['canonicalizeFlow'],
-        private readonly flowChecksumOf: AutomationEngine['flowChecksumOf'],
-        private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
+        private readonly canonicalizeFlow: FlowCatalogModule['canonicalizeFlow'],
+        private readonly flowChecksumOf: FlowCatalogModule['flowChecksumOf'],
+        private readonly flowKeyNow: FlowSlotsModule['flowKeyNow'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
         private readonly resolveDecisionSegmentContext: FlowEvaluation['resolveDecisionSegmentContext'],
         private readonly renderFlowTerminalMessage: FlowEvaluation['renderFlowTerminalMessage'],
@@ -290,10 +292,9 @@ export class SuspensionModule {
     // the moment the body reads it, as the bodies read them on the engine.
     private get logger(): Logger { return this.collaborators.logger; }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
-    private get flowSlots(): AutomationEngine['flowSlots'] { return this.readFlowSlots(); }
-    private get flowChecksums(): AutomationEngine['flowChecksums'] { return this.readFlowChecksums(); }
-    private get flowVersionHistory(): AutomationEngine['flowVersionHistory'] { return this.readFlowVersionHistory(); }
-    private get flowHistorySource(): AutomationEngine['flowHistorySource'] { return this.readFlowHistorySource(); }
+    private get flowSlots(): ReturnType<FlowSlotsModule['readFlowSlots']> { return this.readFlowSlots(); }
+    private get flowVersionHistory(): ReturnType<FlowCatalogModule['readFlowVersionHistory']> { return this.readFlowVersionHistory(); }
+    private get flowHistorySource(): ReturnType<FlowCatalogModule['readFlowHistorySource']> { return this.readFlowHistorySource(); }
 
     /** The attached durable store, as the bodies read it: what the run and dispatch modules read through their thunks. */
     readStore(): SuspendedRunStore | undefined {
@@ -513,7 +514,7 @@ export class SuspensionModule {
 
     /**
      * [#28405] The stored version of flow `name` whose identity is `checksum`,
-     * read back through {@link AutomationEngine.setFlowHistorySource} and parsed the way
+     * read back through {@link FlowCatalogModule.readFlowHistorySource} and parsed the way
      * {@link AutomationEngine.registerFlow} parses (the shared canonicalization, no arming and
      * no registration checks: it executes one waiting run, it is not armed).
      * `undefined` when no source is attached, nothing is stored under that
@@ -540,21 +541,21 @@ export class SuspensionModule {
         }
         // The identity it was found by, so a run resumed on it and paused
         // again stays pinned to it.
-        this.flowChecksums.set(parsed, checksum);
+        this.stampChecksum(parsed, checksum);
         return parsed;
     }
 
     /**
      * [#28405] A body this process registered under `name` whose identity is
      * `checksum` — a code-loaded version, which has no history row (ADR-0009
-     * §2.4) — or `undefined`. Read from {@link AutomationEngine.flowVersionHistory}, so it is
+     * §2.4) — or `undefined`. Read from {@link FlowCatalogModule.readFlowVersionHistory}, so it is
      * lost on restart and on {@link AutomationEngine.withdrawFlow}.
      */
     heldFlowVersion(name: string, checksum: string): FlowParsed | undefined {
         const versions = this.flowVersionHistory.get(name) ?? [];
         for (let i = versions.length - 1; i >= 0; i--) {
             const definition = versions[i].definition;
-            if (this.flowChecksums.get(definition) === checksum) return definition;
+            if (this.flowChecksumOf(definition) === checksum) return definition;
         }
         return undefined;
     }
@@ -1489,6 +1490,7 @@ export class SuspensionModule {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof resumeInternal> = {
             resuming: this.resuming,
+            advancingRuns: this.collaborators.advancingRuns,
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
             logger: this.logger,
             resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),

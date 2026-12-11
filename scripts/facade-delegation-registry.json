@@ -182,13 +182,6 @@
       "member": "knowledgeTools",
       "card": "#38660",
       "reason": "bare-this: its body hands the service itself to `createKnowledgeTools(this)`, so the tool executor calls the service; a facet body is handed the host, not the service, so moving it would hand the executor the host"
-    },
-    {
-      "file": "packages/services/service-automation/src/engine.ts",
-      "class": "AutomationEngine",
-      "member": "flowSlots",
-      "card": "#38667",
-      "reason": "state-owning: a field whose initializer builds the engine's slot table and hands it two arrow predicates over the engine's flow holders; it runs while the instance is constructed, so there is no stub to forward from"
     }
   ],
   "ceilings": [
@@ -229,9 +222,9 @@
     },
     {
       "file": "packages/services/service-automation/src/engine.ts",
-      "baseLines": 3796,
-      "baseCommit": "d35ee754b1",
-      "maxLines": 3796,
+      "baseLines": 2963,
+      "baseCommit": "3f3c7a9de0",
+      "maxLines": 2963,
       "ruling": "6897467376"
     }
   ]

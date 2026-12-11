@@ -165,30 +165,11 @@ describe('useObjectLabel identity (objectui#5564)', () => {
     );
 
     expect(Object.keys(unbound.seen[0]).sort()).toEqual(Object.keys(bound.seen[0]).sort());
-    // 26 was the surface measured on the card, minus `viewDescription`: the
-    // member and its `_views.<view>.description` catalog convention were retired
-    // by objectui#7219 (ruled 2026-09-02), taking the count from 27 to 26.
-    // objectui#11344 added `actionOutcome` (an action's per-outcome success
-    // copy), taking it back to 27. objectui#11696 added `objectPluralLabel`
-    // (the name of an object's list), taking it to 28. objectui#11389 retired
-    // `widgetSubCaption` with the metric sub-caption (ruling C), taking it to
-    // 27. objectstack#26619 added `actionDisabledReason` (the reason a greyed
-    // action gives), taking it to 28. objectstack#28158 added
-    // `actionSubmitText` (the verb on an action's param-dialog submit button),
-    // taking it to 29. objectstack#28879 added `actionCancelText` (the dismiss
-    // label of an action's confirm and param dialogs), taking it to 30.
-    // objectstack#31937 added `actionPreflight` (the bundle labels of an
-    // action's preflight panel rows), taking it to 31. objectstack#35513 added
-    // `packageName` and `packageDescription` (a package's name and description
-    // in the reader's language), taking it to 33. objectstack#39045 added
-    // `actionNoticeText` (the title and body of an action's dialog notices),
-    // taking it to 34. objectstack#39472 added `picklistLabel` and
-    // `picklistOptionLabel` (a shared picklist's name and option labels in the
-    // reader's language), taking it to 36. A new resolver must land
-    // on both paths at once, because there is only one path — and a retired one
-    // leaves both at once for the same reason, which is what the equality above
-    // measures and this count anchors to an absolute.
-    expect(Object.keys(unbound.seen[0])).toHaveLength(36);
+    // A new resolver lands on both paths at once, because there is only one
+    // path, and a retired one leaves both at once: the equality above measures
+    // that. The member COUNT is not pinned: it moves with every resolver added
+    // or retired (AGENTS.md, "Volatile counts are deleted, not synced").
+    expect(Object.keys(unbound.seen[0])).toContain('picklistDescription');
     expect(Object.keys(unbound.seen[0])).not.toContain('widgetSubCaption');
     expect(typeof unbound.seen[0].objectLabel).toBe('function');
     expect(unbound.seen[0].objectLabel({ name: 'lead', label: 'Lead' })).toBe('Lead');

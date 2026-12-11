@@ -287,11 +287,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Subject / Title",
-        help: "The email subject; an SMS sends it only when the body is empty. Variables: {{ title }} and {{ body }} (the notification's own title and text), {{ topic }}, and {{ payload.<key> }} for any other value its topic sends."
+        help: "The email subject; an SMS sends it only when the body is empty. Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} (the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} (the notification's own title and text)."
       },
       body: {
         label: "Body",
-        help: "Template body, interpreted per `format`. Variables: {{ title }} and {{ body }} (the notification's own title and text), {{ topic }}, and {{ payload.<key> }} for any other value its topic sends."
+        help: "Template body, interpreted per `format`. Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} (the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} (the notification's own title and text)."
       },
       format: {
         label: "Body Format",
@@ -356,6 +356,18 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       label: {
         label: "Label",
         help: "Diagnostic label / event type — surfaced on X-Objectstack-Event"
+      },
+      event: {
+        label: "Event",
+        help: "Which record change sent this delivery. The Label column beside it shows the same event as the receiving system sees it. Empty for a flow call.",
+        options: {
+          "data.record.created": "Record created",
+          "data.record.updated": "Record updated",
+          "data.record.deleted": "Record deleted",
+          "data.record.restored": "Record restored",
+          "data.records.updated": "Records updated in bulk",
+          "data.records.deleted": "Records deleted in bulk"
+        }
       },
       url: {
         label: "Target URL",

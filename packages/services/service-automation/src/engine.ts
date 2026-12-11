@@ -1,13 +1,13 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { AtRestFinding, FlowParsed, FlowNodeParsed, ParsePosture } from '@objectstack/spec/automation';
+import type { AtRestFinding, FlowParsed } from '@objectstack/spec/automation';
 import type {
     ExecutionStatus,
     ActionDescriptor,
     FlowRunSummary,
 } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
-import type { FlowRegistration, FlowRegistrationRefusal, RecordUpdateStart } from '@objectstack/spec/api';
+import type { FlowRegistration, RecordUpdateStart } from '@objectstack/spec/api';
 import type { IPubSub, Logger } from '@objectstack/spec/contracts';
 import { type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 // [ADR-0126 §7.3, #20761] "Does a code package ship this flow?" is NOT read
@@ -28,56 +28,26 @@ import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 // provider factory's text), so it renders it as structured `meta` rather than
 // interpolating it into the log message. See ./thrown-cause-diagnostics.ts.
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
-// [#25222] The registration-time checks' bodies, and the declarations only
-// they read. Each `AutomationEngine` method of the same name calls its body.
-import {
-    registrationChecks,
-    registrationCheckRefusals,
-    validateDecisionModes,
-    validateApiTriggerSecret,
-    collectUndeclaredConfigKeys,
-    detectCycles,
-    type ConfigSchemaNode,
-    type RegistrationCheckRefusal,
-    type UndeclaredConfigKey,
-} from './flow-registration-checks.js';
 // [#38905 item 6] Run variables, condition and value evaluation and the run
 // context bodies are the evaluation module's (./engine-evaluation.ts), which
 // calls their bodies itself. [#38905 item 4] Edge traversal, regions and run
 // attempts are the run module's (./engine-run.ts); [#38905 item 5] the
 // suspension bodies are the suspension module's.
-// [#25222] The flow definitions' bodies: canonicalising, unregistering,
-// withdrawing, refusing, toggling and rolling back a flow, hydrating the
-// durable toggles, reporting a flow's runtime states and trigger bindings, and
-// the function, connector and credential surfaces a flow reads. Each
-// `AutomationEngine` method of the same name calls its body.
-import {
-    canonicalizeStoredFlow,
-    canonicalizeFlow,
-    recordFlowRefusal,
-    getTriggerBindingAudit,
-    rollbackFlow,
-    withdrawFlow,
-    toggleFlow,
-    type FlowCanonicalizeOptions,
-    type FlowRegistrationOptions,
-    type FlowRuntimeStateRow,
-    type StoredFlowCanonicalizeOptions,
+// [#25222] The flow definitions' option and row shapes the engine's
+// signatures name; the bodies are the modules' (the flow catalogue's and the
+// enablement module's), which call them themselves.
+import type {
+    FlowRegistrationOptions,
+    FlowRuntimeStateRow,
+    StoredFlowCanonicalizeOptions,
 } from './flow-definitions.js';
 // [ADR-0150 D3/D4] The one package-scoped resolver's answer, read through the
 // reader the host attaches (`setFlowNameResolver`).
 import type { PackageScopedRefusal, PackageScopedResolution } from '@objectstack/objectql';
 // [ADR-0150 D4, #31696] The engine holds flows by `(package, name)` slot.
-import { FlowSlotTable, type FlowKeyMove, type FlowSlot } from './flow-slots.js';
+import type { FlowSlot } from './flow-slots.js';
 import type { RecordRun, RootRun } from './root-run.js';
 import type { ConnectorInstanceOptions } from './plugin-extension-api.js';
-// [#25222] The DAG traversal's node-level helpers: a failed node's error
-// variable, and rendering refusal messages and flow text slots. Each
-// `AutomationEngine` method of the same name calls its body.
-import {
-    setNodeError,
-    renderRefusalMessage,
-} from './node-text-rendering.js';
 
 // [#38667] The top-level declarations that moved whole to the `engine-*.ts` leaf
 // modules: what this file still reads of them, and every name it exported
@@ -152,7 +122,6 @@ import {
     type RefusalI18nService,
     type FlowTextSlotTranslation,
     type ChildRunRefusal,
-    InputSchemaViolationError,
 } from './engine-signals.js';
 export {
     FlowSuspendSignal,
@@ -166,7 +135,6 @@ export {
     isInputSchemaViolation,
 } from './engine-signals.js';
 import {
-    type SuspendedRun,
     type RunRecord,
     type SubflowParentStrand,
     type SuspensionRestoreResult,
@@ -230,9 +198,8 @@ import {
     type FlowShadowingRecord,
 } from './engine-registration.js';
 
-// [#38667] The facets the stubs below forward to, and the host each stub hands its body.
-import { FlowSlotsFacet } from './engine-flow-slots-facet.js';
-import { RegistrationFacet } from './engine-registration-facet.js';
+// [#38905 item 9] The flow slots own their state; the engine delegates to them.
+import { FlowSlotsModule } from './engine-flow-slots.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
 import { ConnectorDoorsModule } from './engine-connector-doors.js';
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
@@ -247,10 +214,8 @@ import { EngineCollaborators } from './engine-collaborators.js';
 import { FlowEvaluation } from './engine-evaluation.js';
 // [#38905 item 7] Enablement and the activation ledger own their state; the engine delegates to them.
 import { EnablementModule } from './engine-enablement.js';
-import {
-    flowSlotsHost,
-    registrationHost,
-} from './engine-facet-hosts.js';
+// [#38905 item 8] The flow catalogue owns its state; the engine delegates to it.
+import { FlowCatalogModule } from './engine-flow-catalog.js';
 export {
     CONVERSIONS_NOT_REPLAYED_AT_REHYDRATION,
     FLOW_REGISTRATION_TODO_ID,
@@ -283,119 +248,6 @@ export class AutomationEngine implements IAutomationService {
      */
     static readonly MAX_NODE_REENTRIES = 100;
 
-    /**
-     * The flows this engine holds, by slot KEY — the bare name while one slot
-     * holds the name, `PACKAGE/NAME` while two or more do ({@link flowSlots}).
-     * Every other per-flow map below is keyed the same way.
-     */
-    private flows = new Map<string, FlowParsed>();
-    /**
-     * [ADR-0150 D4, #31696] Which `(package, name)` slot each key of
-     * {@link flows} files, and the key each slot is filed under — see
-     * ./flow-slots.ts. Two packages' same-named flows are two slots, both
-     * armed; a bare name two slots hold is refused at every bare entry point,
-     * naming both, and never picks one.
-     */
-    // [#32183, R4-G] `heldByMany` reads every holder, a disabled package's
-    // included: a disable keeps that package's slot armed, so it never folds
-    // a shared name back to one bare entry (`main`'s answer). [#33893;
-    // amendment 7] `coHeldByDisabled`: so is the key of a holder whose
-    // co-holders are disabled, which the boot pull files alone and a disabled
-    // co-holder's withdrawal leaves alone; it keeps its qualified key until the
-    // registry no longer holds the name twice ({@link placeFlowSlot} folds it).
-    private readonly flowSlots = new FlowSlotTable(
-        (name) => this.durableFlowHolder(name)?.status === 'refused',
-        (name) => this.durableFlowHolder(name)?.status === 'refused' && this.flowHolder(name)?.status !== 'refused',
-    );
-    /** [#31696] Slot keys whose trigger decline (`ExtensionsModule#activateFlowTrigger`) has been said. */
-    private readonly sharedSlotTriggerWarned = new Set<string>();
-    /**
-     * [#31696] Where each key a slot change moved off went, for a run still
-     * in flight under its start key ({@link flowKeyNow}). A key moved onto
-     * drops its own entry, so the chain never loops.
-     */
-    private readonly movedFlowKeys = new Map<string, string>();
-    /**
-     * [#11997] Shadowing receipts, keyed by the flow's slot key.
-     *
-     * `flows` held one flow per BARE name when this receipt was written; it
-     * holds one per `(package, name)` slot now (#31696), and what a receipt
-     * records is still what precedence decided WITHIN one slot. When a packaged
-     * flow and a runtime-authored flow claim one name, the loser leaves no
-     * trace in `flows`: `listFlows`/`getFlowRuntimeStates` enumerate
-     * `flows.keys()`, so the shadowed contender is invisible BY CONSTRUCTION,
-     * and an admin cannot tell which of the two is armed.
-     *
-     * This side map is the receipt. It never affects dispatch — it records
-     * what the ADR-0005 precedence decided, so {@link getShadowedFlows} and
-     * {@link getFlowRuntimeStates} can show it.
-     */
-    private flowShadowing = new Map<string, FlowShadowingRecord>();
-    /**
-     * [#23316] Refused registrations, keyed by the bare flow name: what this
-     * engine threw when a host's sync handed it a stored flow it would not
-     * register, for a name it holds nothing under. The record behind
-     * {@link getFlowRegistration}'s `refused`.
-     *
-     * Present only while the name is unheld: {@link registerFlow} succeeding
-     * and {@link withdrawFlow} both delete the entry, so a name is never
-     * `refused` and registered at once. The host writes it
-     * ({@link recordFlowRefusal}) — the engine cannot tell a sync's refusal
-     * from a write door's, which answers its caller instead and must leave no
-     * record. Like {@link flowShadowing} it is a receipt: it never affects
-     * dispatch.
-     */
-    private flowRefusals = new Map<string, FlowRegistrationRefusal>();
-    /**
-     * [#20761] The reader over the loader's set — see
-     * {@link setPackagedFlowSource}. `undefined` until a host attaches one, and
-     * with none attached NO flow is packaged: an engine no loader feeds holds
-     * no flow a managed package loaded.
-     */
-    private packagedFlowSource?: PackagedFlowSource;
-    /** [#34655] The reader over the loader's bodies' defaults — see {@link setPackagedFlowDefaultSource}. */
-    private packagedFlowDefaultSource?: PackagedFlowDefaultSource;
-    /**
-     * [#34655, L2 N9] What {@link packagedFlowDefaultSource} answered for an
-     * armed body, so {@link EnablementModule.isFlowEnabled} never reads the loader's set:
-     * keyed by the body {@link registerFlow} armed, which is a new object on
-     * every registration, so a registration asks again. A re-sync does not
-     * always re-register (L2 S4: the `metadata:reloaded` re-sync keeps a body
-     * the metadata-mutation sync armed from the same stored row, and keeps
-     * the body it had when a re-registration throws), and the answer depends
-     * on the loader's set, not on the body. So the map is replaced whenever
-     * either reader is attached and at every re-sync
-     * ({@link refreshPackagedFlowDefaults}), which also re-judges the flows
-     * whose answer moved.
-     */
-    private packagedFlowDefaults = new WeakMap<FlowParsed, { readonly value: boolean | undefined }>();
-    /**
-     * [ADR-0150 D3] The reader that answers which item a bare flow name means
-     * for a caller — see {@link setFlowNameResolver}. `undefined` until a host
-     * attaches one; with none, the engine's own flow map is the only holder it
-     * knows, as before.
-     */
-    private flowNameResolver?: FlowNameResolver;
-    /**
-     * [ADR-0150 D3, epic #31527 child E5] Where each armed body came from, keyed
-     * by the parsed body {@link registerFlow} stores — so {@link armedFlowPackage}
-     * reads the arm of exactly what `flows` holds under a name, and a withdrawn
-     * or replaced body takes its arm with it. Written at EVERY registration:
-     * the caller's classification when it hands one, else `runtime`.
-     */
-    private readonly flowArms = new WeakMap<object, FlowContender>();
-    /**
-     * [#39282] What an `at-rest` registration loaded each armed body past
-     * (`AT_REST_TOLERATED_RULES`), keyed by the parsed body {@link registerFlow}
-     * stores, as {@link flowArms} is — so a replaced or withdrawn body takes its
-     * findings with it. {@link getFlowRegistration} serves them.
-     */
-    private readonly flowAtRestFindings = new WeakMap<object, readonly AtRestFinding[]>();
-    /**
-     * [ADR-0150 D3] The reader that answers which declared connector instance a
-     * bare name means for a caller — see {@link setConnectorNameResolver}.
-     */
-    private connectorNameResolver?: ConnectorNameResolver;
     /**
      * [#38905 item 1] The flow credential channel, the connector sync executor,
      * the connector credential and connection doors and the hook-secret
@@ -456,50 +308,111 @@ export class AutomationEngine implements IAutomationService {
      * delegate to.
      */
     private readonly enablement: EnablementModule;
-    /** Flows the persisted deployment `status` currently marks disabled
-     *  (`obsolete`/`invalid`), tracked so a status flip back to active/draft
-     *  re-enables on the next (re)register even if the flow had been turned off. */
-    private flowStatusDisabled = new Map<string, boolean>();
-    private flowVersionHistory = new Map<string, Array<{ version: number; definition: FlowParsed; createdAt: string }>>();
     /**
-     * [#28405] Each registered body's content identity — see
-     * {@link SuspendedRun.flowChecksum}. Keyed by the parsed object the
-     * engine executes, so the identity a run records is the one of the body
-     * it is actually running, whichever way that body was reached: the armed
-     * definition, a version this process still holds in
-     * {@link flowVersionHistory}, or a pinned body read back on resume.
+     * [#38905 item 8] The flows this engine holds, by slot key, and what each
+     * registration records beside them: the shadowing receipts, the refused
+     * registrations, each armed body's arm and at-rest findings, the
+     * authoring-status disable, the version history, each body's content
+     * identity and the reader a pinned body is recovered through: owned by
+     * the module the registration members below delegate to.
      */
-    private readonly flowChecksums = new WeakMap<FlowParsed, string>();
-    /** [#28405] Where a pinned body is read back by its identity — see {@link setFlowHistorySource}. */
-    private flowHistorySource?: FlowHistorySource;
-    /** The engine's logger, off {@link collaborators}. */
-    private get logger(): Logger {
-        return this.collaborators.logger;
+    private readonly catalog: FlowCatalogModule;
+    /**
+     * [#38905 item 9] The `(package, name)` slot table and the records beside
+     * it: the shared-slot declines said, where each moved key went, the
+     * loader's readers and the defaults they answered, the flow and connector
+     * name resolvers and the boot's holder seal: owned by the module the slot,
+     * holder and name-resolution members below delegate to.
+     */
+    private readonly slots: FlowSlotsModule;
+    /**
+     * The flows this engine holds, by slot KEY ({@link FlowCatalogModule.readFlows}):
+     * the bare name while one slot holds the name, `PACKAGE/NAME` while two
+     * or more do ({@link FlowSlotsModule.readFlowSlots}).
+     */
+    private get flows(): ReadonlyMap<string, FlowParsed> {
+        return this.catalog.readFlows();
     }
 
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
         this.collaborators = new EngineCollaborators(logger);
+        this.slots = new FlowSlotsModule(
+            this.collaborators,
+            () => this.flows,
+            () => this.catalog.readFlowArms(),
+            () => this.extensions.readConnectors(),
+            (...a) => this.catalog.rekeyFlow(...a),
+            (...a) => this.catalog.flowKeyOfRun(...a),
+            (...a) => this.extensions.activateFlowTrigger(...a),
+            (...a) => this.extensions.deactivateFlowTrigger(...a),
+            (...a) => this.enablement.isFlowEnabled(...a),
+            (...a) => this.enablement.bindPackagelessActivation(...a),
+            (...a) => this.enablement.refusePackagelessBind(...a),
+            (...a) => this.enablement.rejudgeSubflowCallers(...a),
+            (...a) => this.enablement.rekeyFlow(...a),
+            (...a) => this.run.executeKey(...a),
+            (...a) => this.run.rekeyFlow(...a),
+            (...a) => this.suspension.rekeyFlow(...a),
+        );
         this.evaluation = new FlowEvaluation(
             this.collaborators,
             (...a) => this.flowCallerPackage(...a),
-            (...a) => this.flowSlotName(...a),
+            (...a) => this.slots.flowSlotName(...a),
+        );
+        this.catalog = new FlowCatalogModule(
+            this.collaborators,
+            () => this.slots.readFlowSlots(),
+            (...a) => this.slots.bareFlowKey(...a),
+            (...a) => this.slots.servedBareFlowKey(...a),
+            (...a) => this.slots.loneSharedFlowKey(...a),
+            (...a) => this.slots.flowSlotName(...a),
+            (...a) => this.slots.placeFlowSlot(...a),
+            (...a) => this.slots.withdrawSlot(...a),
+            (...a) => this.slots.forgetSharedSlot(...a),
+            (...a) => this.slots.isPackagedFlow(...a),
+            (...a) => this.slots.refuseUnpackagedDefaultActive(...a),
+            (...a) => this.extensions.activateFlowTrigger(...a),
+            (...a) => this.extensions.deactivateFlowTrigger(...a),
+            (...a) => this.extensions.deriveTriggerBinding(...a),
+            (...a) => this.extensions.resolveTriggerBinding(...a),
+            (...a) => this.getActionDescriptor(...a),
+            (...a) => this.extensions.knownNodeTypes(...a),
+            (...a) => this.extensions.unknownNodeTypes(...a),
+            (...a) => this.extensions.warnUnknownNodeTypes(...a),
+            (...a) => this.extensions.validateNodeConfigKeys(...a),
+            () => this.extensions.readNodeExecutors(),
+            () => this.extensions.isNodeTypeVocabularySealed(),
+            (...a) => this.run.executeWithTimeout(...a),
+            (...a) => this.evaluateCondition(...a),
+            (...a) => this.evaluation.evaluateValueEnvelope(...a),
+            (...a) => this.evaluation.valueEnvelopeRefusals(...a),
+            (...a) => this.evaluation.getValueType(...a),
+            (...a) => this.evaluation.renderFlowTextSlot(...a),
+            (...a) => this.evaluation.resolveRunContext(...a),
+            (...a) => this.evaluation.seedRunVariables(...a),
+            (...a) => this.enablement.isFlowEnabled(...a),
+            (...a) => this.enablement.forgetFlow(...a),
+            (...a) => this.enablement.packagedSubflowCallers(...a),
+            (...a) => this.enablement.refuseUnderReachingCallers(...a),
+            (...a) => this.enablement.rejudgeSubflowCallers(...a),
+            (...a) => this.enablement.describeUnboundReason(...a),
         );
         this.enablement = new EnablementModule(
             this.collaborators,
             () => this.flows,
-            () => this.flowSlots,
-            () => this.flowArms,
-            () => this.flowStatusDisabled,
-            () => this.flowNameResolver,
+            () => this.slots.readFlowSlots(),
+            () => this.catalog.readFlowArms(),
+            () => this.catalog.readFlowStatusDisabled(),
+            () => this.slots.readFlowNameResolver(),
             (...a) => this.packagedFlowOwner(...a),
-            (...a) => this.packagedFlowDefault(...a),
-            (...a) => this.isPackagedFlow(...a),
+            (...a) => this.slots.packagedFlowDefault(...a),
+            (...a) => this.slots.isPackagedFlow(...a),
             (...a) => this.armedFlowPackage(...a),
-            (...a) => this.resolveFlowKey(...a),
-            (...a) => this.servedBareFlowKey(...a),
-            (...a) => this.flowSlotName(...a),
-            (...a) => this.flowSlotKeysOf(...a),
-            (...a) => this.isSharedFlowKey(...a),
+            (...a) => this.slots.resolveFlowKey(...a),
+            (...a) => this.slots.servedBareFlowKey(...a),
+            (...a) => this.slots.flowSlotName(...a),
+            (...a) => this.slots.flowSlotKeysOf(...a),
+            (...a) => this.slots.isSharedFlowKey(...a),
             (...a) => this.extensions.activateFlowTrigger(...a),
             (...a) => this.extensions.deactivateFlowTrigger(...a),
             () => this.extensions.readBoundFlowTriggers(),
@@ -510,16 +423,16 @@ export class AutomationEngine implements IAutomationService {
             store,
             this.collaborators,
             () => this.flows,
-            () => this.flowSlots,
-            () => this.flowChecksums,
-            () => this.flowVersionHistory,
-            () => this.flowHistorySource,
+            () => this.slots.readFlowSlots(),
+            (...a) => this.catalog.stampChecksum(...a),
+            () => this.catalog.readFlowVersionHistory(),
+            () => this.catalog.readFlowHistorySource(),
             (...a) => this.resumeInternal(...a),
             (...a) => this.getRun(...a),
             (...a) => this.cancelRun(...a),
-            (...a) => this.canonicalizeFlow(...a),
-            (...a) => this.flowChecksumOf(...a),
-            (...a) => this.flowKeyNow(...a),
+            (...a) => this.catalog.canonicalizeFlow(...a),
+            (...a) => this.catalog.flowChecksumOf(...a),
+            (...a) => this.slots.flowKeyNow(...a),
             (...a) => this.evaluateCondition(...a),
             (...a) => this.evaluation.resolveDecisionSegmentContext(...a),
             (...a) => this.evaluation.renderFlowTerminalMessage(...a),
@@ -540,14 +453,14 @@ export class AutomationEngine implements IAutomationService {
             () => this.suspension.readConsumedSuspensions(),
             (...a) => this.cancelRun(...a),
             (...a) => this.listRunsPage(...a),
-            (...a) => this.resolveFlowKey(...a),
+            (...a) => this.slots.resolveFlowKey(...a),
             (...a) => this.flowCallerPackage(...a),
-            (...a) => this.flowSlotPackage(...a),
-            (...a) => this.flowKeyNow(...a),
+            (...a) => this.slots.flowSlotPackage(...a),
+            (...a) => this.slots.flowKeyNow(...a),
             (...a) => this.enablement.isFlowEnabled(...a),
             (...a) => this.enablement.describeDisabledFlow(...a),
-            (...a) => this.flowChecksumOf(...a),
-            (...a) => this.validateNodeInputSchemas(...a),
+            (...a) => this.catalog.flowChecksumOf(...a),
+            (...a) => this.catalog.validateNodeInputSchemas(...a),
             (...a) => this.evaluation.resolveRunContext(...a),
             (...a) => this.evaluation.seedRunVariables(...a),
             (...a) => this.evaluateCondition(...a),
@@ -563,9 +476,9 @@ export class AutomationEngine implements IAutomationService {
         );
         this.connectorDoors = new ConnectorDoorsModule(
             options,
-            () => this.flowSlots,
+            () => this.slots.readFlowSlots(),
             () => this.flows,
-            (name, callerPackageId) => this.sharedFlowNameRefusal(name, callerPackageId),
+            (name, callerPackageId) => this.slots.sharedFlowNameRefusal(name, callerPackageId),
         );
         this.dispatch = new DispatchModule(
             options,
@@ -579,22 +492,22 @@ export class AutomationEngine implements IAutomationService {
             this.collaborators,
             () => this.flows,
             (...a) => this.enablement.isFlowEnabled(...a),
-            (...a) => this.collectUndeclaredConfigKeys(...a),
+            (...a) => this.catalog.collectUndeclaredConfigKeys(...a),
             (...a) => this.suspension.resolveSuspendedNodeType(...a),
             (...a) => this.suspension.claimAdvance(...a),
             (...a) => this.suspension.evictConsumedSuspension(...a),
             (...a) => this.suspension.forgetSuspendedRun(...a),
             (...a) => this.run.recordLog(...a),
-            (...a) => this.renderRefusalMessage(...a),
+            (...a) => this.catalog.renderRefusalMessage(...a),
             (...a) => this.run.executeWithTimeout(...a),
-            (...a) => this.setNodeError(...a),
+            (...a) => this.catalog.setNodeError(...a),
             (...a) => this.suspension.refuseUndeclaredSuspension(...a),
             (...a) => this.run.traverseNext(...a),
             (...a) => this.connectorDoors.hookSecretResolver(...a),
-            () => this.flowRefusals,
-            () => this.flowShadowing,
-            () => this.flowSlots,
-            () => this.sharedSlotTriggerWarned,
+            () => this.catalog.readFlowRefusals(),
+            () => this.catalog.readFlowShadowing(),
+            () => this.slots.readFlowSlots(),
+            (...a) => this.slots.warnSharedSlotOnce(...a),
             (...a) => this.enablement.policyDisabledReason(...a),
             (...a) => this.enablement.notePolicyDisabled(...a),
             (...a) => this.enablement.clearPolicyDisabled(...a),
@@ -605,12 +518,12 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.enablement.declineOntoSubflowRetriedCallout(...a),
             (...a) => this.execute(...a),
             (...a) => this.run.executeKey(...a),
-            (...a) => this.flowKeyNow(...a),
-            (...a) => this.flowSlotName(...a),
-            (...a) => this.flowSlotPackage(...a),
-            (...a) => this.isDisabledHolderSlot(...a),
-            (...a) => this.loneSharedFlowKey(...a),
-            (...a) => this.settleFlowName(...a),
+            (...a) => this.slots.flowKeyNow(...a),
+            (...a) => this.slots.flowSlotName(...a),
+            (...a) => this.slots.flowSlotPackage(...a),
+            (...a) => this.slots.isDisabledHolderSlot(...a),
+            (...a) => this.slots.loneSharedFlowKey(...a),
+            (...a) => this.slots.settleFlowName(...a),
             (...a) => this.dispatch.readScheduledWorkPolicy(...a),
             (...a) => this.enablement.describeUnboundReason(...a),
             (...a) => this.evaluation.seedRunVariables(...a),
@@ -1230,7 +1143,7 @@ export class AutomationEngine implements IAutomationService {
      *
      * [#23317] `todos` also carries every site {@link registerFlow} refuses
      * once the parse has accepted the flow: the same registration checks, run
-     * here without registering ({@link registrationCheckRefusals}), each site
+     * here without registering ({@link FlowCatalogModule.registrationCheckRefusals}), each site
      * listed under {@link FLOW_REGISTRATION_TODO_ID}. A text slot's template
      * hole, a decision's `mode`, a malformed predicate, a plugin node's
      * undeclared config key and an `api` flow with no secret are among them.
@@ -1262,75 +1175,8 @@ export class AutomationEngine implements IAutomationService {
         todos: ConversionTodoNotice[];
         findings: readonly AtRestFinding[];
     } {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const host: ThisParameterType<typeof canonicalizeStoredFlow> = {
-            canonicalizeFlow: (...a) => this.canonicalizeFlow(...a),
-            registrationCheckRefusals: (...a) => this.registrationCheckRefusals(...a),
-        };
-        return canonicalizeStoredFlow.call(host, name, definition, options);
+        return this.catalog.canonicalizeStoredFlow(name, definition, options);
     }
-
-    /**
-     * {@link canonicalizeStoredFlow}'s pass without the registration checks:
-     * convert, parse, and refuse what the parse, the cycle check and the
-     * region validator refuse. {@link registerFlow} calls this and then runs
-     * the checks itself, so registration judges a flow once. `includeRetired`
-     * is {@link canonicalizeStoredFlow}'s, and only that method passes it.
-     * [#39282] `posture` is REQUIRED (`FlowCanonicalizeOptions`): `at-rest` for
-     * a body already published or stored, `strict` for one being written.
-     */
-    private canonicalizeFlow(name: string, definition: unknown, options: FlowCanonicalizeOptions): {
-        parsed: FlowParsed;
-        storable: unknown;
-        notices: ConversionNotice[];
-        todos: ConversionTodoNotice[];
-        findings: readonly AtRestFinding[];
-    } {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const host: ThisParameterType<typeof canonicalizeFlow> = {
-            logger: this.logger,
-            detectCycles: (...a) => this.detectCycles(...a),
-        };
-        return canonicalizeFlow.call(host, name, definition, options);
-    }
-
-    /**
-     * [ADR-0150 D4, #31696] The package whose item a registration is — the
-     * slot it is held in — or `undefined` for a body no package holds (an
-     * environment-authored row, a write door's body), which lands in the
-     * name's one slot ({@link placeFlowSlot}).
-     */
-    private flowArmHolder(name: string, arm: FlowContender): string | undefined {
-        return FlowSlotsFacet.flowArmHolder.call(flowSlotsHost.of(this), name, arm);
-    }
-
-    /** The loader's set's one owner of the bare name, asked by name alone. */
-    private loaderOwnerOf(name: string): string | undefined {
-        return FlowSlotsFacet.loaderOwnerOf.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [ADR-0150 D4, #31696] The key `name`'s registration is filed under,
-     * creating the slot when it is new. A package's body goes in its own slot
-     * (taking over a package-less one: D4, that flow is its customization); a
-     * second package's slot moves the incumbent's records to its qualified
-     * key ({@link moveFlowRecords}). A body no package holds goes in the
-     * name's one slot, and throws, with nothing changed, over two (nothing
-     * picks whose customization it is), or where the resolver refuses the
-     * bare name for a caller with no package (E1).
-     */
-    private placeFlowSlot(name: string, arm: FlowContender): string {
-        return FlowSlotsFacet.placeFlowSlot.call(flowSlotsHost.of(this), name, arm);
-    }
-
-    /**
-     * [#31696, ADR-0150 D4, epic red line 1] Have this boot's flow holders
-     * converged ({@link sealFlowHolders})? Before, packages arrive in boot
-     * order (code packages at the pull, installed ones at `kernel:ready`), so
-     * a second holder never binds a package-less disable row to the first:
-     * the row reads as one first read under two holders.
-     */
-    private flowHoldersSealed = false;
 
     /**
      * [#31696, ADR-0150 D4] Every package of the boot has registered:
@@ -1340,7 +1186,7 @@ export class AutomationEngine implements IAutomationService {
      * never sealed binds none. Idempotent.
      */
     sealFlowHolders(): void {
-        this.flowHoldersSealed = true;
+        return this.slots.sealFlowHolders();
     }
 
     /**
@@ -1353,164 +1199,12 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [#31696] Move every per-flow record from the keys a slot change moved
-     * off to the keys it moved onto. Each moved flow's trigger is released
-     * under the old key first and armed under the new one after, through the
-     * one arming gate.
-     */
-    private moveFlowRecords(moved: readonly FlowKeyMove[]): void {
-        return FlowSlotsFacet.moveFlowRecords.call(flowSlotsHost.of(this), moved);
-    }
-
-    /**
-     * [#31696] The key a run started under `key` is filed under now: `key`
-     * while a slot holds it, else where the slot changes moved it.
-     */
-    private flowKeyNow(key: string): string {
-        return FlowSlotsFacet.flowKeyNow.call(flowSlotsHost.of(this), key);
-    }
-
-    /**
-     * [#31696, ADR-0150 D3] The refusal a bare `name` two slots hold gets
-     * from a caller of package `callerPackageId` that reaches neither: every
-     * holder named, nothing picked — the package-scoped rule's own sentence.
-     */
-    private sharedFlowNameRefusal(name: string, callerPackageId: string | null): PackageScopedRefusal {
-        return FlowSlotsFacet.sharedFlowNameRefusal.call(flowSlotsHost.of(this), name, callerPackageId);
-    }
-
-    /**
-     * [ADR-0150 D3, #31696] The key the bare flow name `name` means for a
-     * caller of package `callerPackageId` (`null`: a caller with no package),
-     * the refusal, or `absent`. A name one slot holds is its own key, refused
-     * only by the resolver, as before slots. A name two slots hold resolves
-     * through the resolver to the holder it reaches; the caller's own slot,
-     * when no resolver is attached; else it is refused, naming every holder.
-     *
-     * [ADR-0150 D3, #33386; seat ruling 6884403301] A name two slots hold is
-     * resolved over the SERVED holders (a disabled package holds no name):
-     * one served holder is that holder's slot, two or more are refused naming
-     * the served holders only, and none is `absent` (no flow). A caller whose
-     * own holding is the disabled one is `absent`, never a closure holder's
-     * (`servedCaller`, amendment 4). The slots themselves stay keyed over every
-     * holder ({@link flowSlots}, amendment 7): a disable re-points no slot, it
-     * only moves which slot a bare name reaches. `durable` asks over every
-     * holder instead, as `main` did: the subflow guards' recorded arming
-     * verdicts ({@link EnablementModule.flowCallKey}), which a reversible disable re-judges
-     * nowhere.
-     */
-    private resolveFlowKey(
-        name: string,
-        callerPackageId: string | null,
-        options?: { readonly durable?: boolean },
-    ): { key: string } | { refusal: PackageScopedRefusal } | { absent: true } {
-        return FlowSlotsFacet.resolveFlowKey.call(flowSlotsHost.of(this), name, callerPackageId, options);
-    }
-
-    /**
-     * [ADR-0150 D3, #31696] {@link resolveFlowKey} for a caller with no
-     * package, the refusal thrown (409, every holder named). `undefined` for a
-     * slot-key spelling (`PACKAGE/NAME`): no flow is named so, so the door
-     * answers as for a flow it does not hold ({@link getFlowSlot} takes one).
-     * The removal and history entries read it: a shared name stays refused
-     * there over every holder, served or not.
-     */
-    private bareFlowKey(name: string): string | undefined {
-        return FlowSlotsFacet.bareFlowKey.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [ADR-0150 D3, #33386] The key the bare entries that READ or RUN a flow
-     * ({@link execute}'s caller-less twin, {@link getFlow}, {@link toggleFlow})
-     * serve for `name`, judged over the served holders ({@link resolveFlowKey}):
-     * a name two slots hold is its one served holder's slot, refused naming
-     * the served holders when two or more serve it, and `undefined` (no flow)
-     * when none does. Seat ruling 6884403301, amendment 9: these entries move
-     * with the doors. [#33905] A name one package holds whose package is
-     * disabled is no flow here either ({@link isDisabledSoleHolder}): the
-     * entries answer as for a flow this engine does not hold, which is the
-     * namespaced address's answer.
-     */
-    private servedBareFlowKey(name: string): string | undefined {
-        return FlowSlotsFacet.servedBareFlowKey.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [ADR-0150 D3, #33748; seat ruling 6884403301, amendment 3] Is the slot
-     * `(packageId, name)` held by a package that is disabled now? Asked of
-     * the one resolver ({@link flowNameResolver}), with that package as the
-     * caller: its own holding answers on the served read, and the run's read
-     * (`servedCaller`) answers `not-found` for it only while the package is
-     * disabled (amendment 4's caller-first rule). Both readings are needed:
-     * `not-found` alone would also cover a slot whose package the registry
-     * does not hold at all, which this question does not judge. No resolver
-     * attached: nothing is disabled here.
-     */
-    private isDisabledHolderSlot(name: string, packageId: string): boolean {
-        return FlowSlotsFacet.isDisabledHolderSlot.call(flowSlotsHost.of(this), name, packageId);
-    }
-
-    /**
-     * [ADR-0150 D3, #33905; #28117 ruling A] Is the one slot of the unshared
-     * name `name` held by a package that is disabled now
-     * ({@link isDisabledHolderSlot})? A package-less slot, or none, is not:
-     * a flow registered straight into the engine, or the environment's own,
-     * is no package's to disable. Only the entries that read or run a flow
-     * ask it; the durable reads (slot and run keys, {@link flowDispatchHolder},
-     * credentials, history) stay judged over every holder (amendment 7).
-     */
-    private isDisabledSoleHolder(name: string): boolean {
-        return FlowSlotsFacet.isDisabledSoleHolder.call(flowSlotsHost.of(this), name);
-    }
-
-    /** [#31696] The package of the slot `key` files, or `undefined` (a package-less slot, or none). */
-    private flowSlotPackage(key: string): string | undefined {
-        return FlowSlotsFacet.flowSlotPackage.call(flowSlotsHost.of(this), key);
-    }
-
-    /** [#31696] The flow name a slot key files: the key itself for a key no slot files. */
-    private flowSlotName(key: string): string {
-        return FlowSlotsFacet.flowSlotName.call(flowSlotsHost.of(this), key);
-    }
-
-    /** [#31696] Every key a slot of the bare `name` is filed under; the name itself when none is. */
-    private flowSlotKeysOf(name: string): string[] {
-        return FlowSlotsFacet.flowSlotKeysOf.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [M1] The key of `name`'s one slot while the registry holds `name` under
-     * two packages SERVED, so another served package's body of it is not held
-     * here (refused), else `undefined`. [#33893] A co-holder that is only
-     * disabled is no M1: the slot is the name's one served holder, keeps its
-     * qualified key (amendment 7) and is armed, and no body was refused.
-     */
-    private loneSharedFlowKey(name: string): string | undefined {
-        return FlowSlotsFacet.loneSharedFlowKey.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [#33893] Fold `name`'s lone slot back to the bare name if it is still
-     * under its qualified key while the registry no longer holds the name
-     * twice ({@link FlowSlotTable.settle}), moving its records and trigger.
-     * True when it moved.
-     */
-    private settleFlowName(name: string): boolean {
-        return FlowSlotsFacet.settleFlowName.call(flowSlotsHost.of(this), name);
-    }
-
-    /** [#31696] Is `key` the key of a slot whose name another slot holds too? */
-    private isSharedFlowKey(key: string): boolean {
-        return FlowSlotsFacet.isSharedFlowKey.call(flowSlotsHost.of(this), key);
-    }
-
-    /**
      * [ADR-0150 D4, #31696] The slots this engine holds for the bare flow
      * name `name`: one per package whose flow of that name it holds, or one
      * package-less slot. Engine-local (not on the service contract).
      */
     getFlowSlots(name: string): FlowSlot[] {
-        return this.flowSlots.slotsOf(name);
+        return this.slots.getFlowSlots(name);
     }
 
     /**
@@ -1519,7 +1213,7 @@ export class AutomationEngine implements IAutomationService {
      * when the engine holds no such slot. Engine-local.
      */
     flowSlotKey(packageId: string | null, name: string): string | undefined {
-        return this.flowSlots.keyOf(name, packageId);
+        return this.slots.flowSlotKey(packageId, name);
     }
 
     /**
@@ -1529,8 +1223,21 @@ export class AutomationEngine implements IAutomationService {
      * refuses a name two packages hold. Engine-local.
      */
     executeSlot(packageId: string | null, name: string, context?: AutomationContext): Promise<AutomationResult> {
-        return FlowSlotsFacet.executeSlot.call(flowSlotsHost.of(this), packageId, name, context);
+        return this.slots.executeSlot(packageId, name, context);
     }
+
+    /**
+     * Dry-run a flow definition that need not be published: once, unarmed, as
+     * a named user, against a supplied start, without changing live data —
+     * `IAutomationService.dryRun` (`@objectstack/spec/contracts`), whose
+     * docblock is this method's contract, implemented in `./dry-run.ts`.
+     */
+    dryRun(definition: unknown, options: FlowDryRunOptions): Promise<FlowDryRunResult> {
+        return this.catalog.dryRun(definition, options);
+    }
+
+    /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
+    childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<RunModule['childFlowStartRefusal']> { return this.run.childFlowStartRefusal(flowName, context); }
 
     /**
      * @param armedFrom [ADR-0150 D3, epic #31527 child E5] Where `definition`
@@ -1542,33 +1249,6 @@ export class AutomationEngine implements IAutomationService {
      *   as `runtime`, unless it IS the parsed body this engine armed (a door
      *   putting back the definition it held), which keeps the arm it had.
      *   {@link armedFlowPackage} reads it.
-     */
-    /**
-     * Judge `definition` as {@link registerFlow} judges it under `name`, and
-     * register nothing: canonicalize and parse it, then run every
-     * registration check, throwing the first refusal. Returns the parsed
-     * flow. Shared by {@link registerFlow} and {@link dryRun} ("a definition
-     * registerFlow would refuse … throws what registerFlow throws for it"),
-     * so the two cannot disagree about what registers.
-     */
-    private judgeFlowRegistration(name: string, definition: unknown, posture: ParsePosture): { parsed: FlowParsed; findings: readonly AtRestFinding[] } {
-        return RegistrationFacet.judgeFlowRegistration.call(registrationHost.of(this), name, definition, posture);
-    }
-
-    /**
-     * Dry-run a flow definition that need not be published: once, unarmed, as
-     * a named user, against a supplied start, without changing live data —
-     * `IAutomationService.dryRun` (`@objectstack/spec/contracts`), whose
-     * docblock is this method's contract, implemented in `./dry-run.ts`.
-     */
-    dryRun(definition: unknown, options: FlowDryRunOptions): Promise<FlowDryRunResult> {
-        return RegistrationFacet.dryRun.call(registrationHost.of(this), definition, options);
-    }
-
-    /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
-    childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<RunModule['childFlowStartRefusal']> { return this.run.childFlowStartRefusal(flowName, context); }
-
-    /**
      * @param options [#39282] `posture`, `strict` when omitted: the definition
      *   is refused for every rule, as at a write door. The automation plugin's
      *   arming steps pass `at-rest` for a body already published or stored, which
@@ -1576,7 +1256,7 @@ export class AutomationEngine implements IAutomationService {
      *   once and served on {@link getFlowRegistration}.
      */
     registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed {
-        return RegistrationFacet.registerFlow.call(registrationHost.of(this), name, definition, armedFrom, options);
+        return this.catalog.registerFlow(name, definition, armedFrom, options);
     }
 
     /**
@@ -1600,7 +1280,7 @@ export class AutomationEngine implements IAutomationService {
      * @throws `DELETE_RESTRICTED` / 409 as above; nothing is removed.
      */
     unregisterFlow(name: string): void {
-        return RegistrationFacet.unregisterFlow.call(registrationHost.of(this), name);
+        return this.catalog.unregisterFlow(name);
     }
 
     /**
@@ -1621,7 +1301,7 @@ export class AutomationEngine implements IAutomationService {
      * that package, reported at the caller's subflow node.
      */
     withdrawFlow(name: string): void {
-        return RegistrationFacet.withdrawFlow.call(registrationHost.of(this), name);
+        return this.catalog.withdrawFlow(name);
     }
 
     /**
@@ -1630,11 +1310,7 @@ export class AutomationEngine implements IAutomationService {
      * A no-op for a slot the engine does not hold. Engine-local.
      */
     withdrawFlowSlot(packageId: string | null, name: string): void {
-        return RegistrationFacet.withdrawFlowSlot.call(registrationHost.of(this), packageId, name);
-    }
-
-    private withdrawFlowKey(name: string): void {
-        return RegistrationFacet.withdrawFlowKey.call(registrationHost.of(this), name);
+        return this.catalog.withdrawFlowSlot(packageId, name);
     }
 
     /**
@@ -1652,7 +1328,7 @@ export class AutomationEngine implements IAutomationService {
      * before it changes anything), and that flow is registered, not refused.
      */
     recordFlowRefusal(name: string, error: unknown): void {
-        return RegistrationFacet.recordFlowRefusal.call(registrationHost.of(this), name, error);
+        return this.catalog.recordFlowRefusal(name, error);
     }
 
     /**
@@ -1660,11 +1336,11 @@ export class AutomationEngine implements IAutomationService {
      * that serves it beside the stored flow — see
      * `IAutomationService.getFlowRegistration`. Total over this engine's state:
      * `registered` while {@link flows} holds the name, `refused` with the
-     * recorded reason while {@link flowRefusals} does, `unregistered`
+     * recorded reason while {@link FlowCatalogModule.flowRefusals} does, `unregistered`
      * otherwise. A read: it records nothing.
      */
     getFlowRegistration(name: string): FlowRegistration {
-        return RegistrationFacet.getFlowRegistration.call(registrationHost.of(this), name);
+        return this.catalog.getFlowRegistration(name);
     }
 
     /**
@@ -1714,13 +1390,7 @@ export class AutomationEngine implements IAutomationService {
      * channel in `os dev` / `os start`).
      */
     getTriggerBindingAudit(): Array<{ flowName: string; triggerType: string; reason: string }> {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const host: ThisParameterType<typeof getTriggerBindingAudit> = {
-            flows: this.flows,
-            resolveTriggerBinding: (...a) => this.extensions.resolveTriggerBinding(...a),
-            describeUnboundReason: (...a) => this.enablement.describeUnboundReason(...a),
-        };
-        return getTriggerBindingAudit.call(host);
+        return this.catalog.getTriggerBindingAudit();
     }
 
     /**
@@ -1732,7 +1402,7 @@ export class AutomationEngine implements IAutomationService {
      * {@link registerFlow} path by the time this is called.
      */
     recordFlowShadowing(record: FlowShadowingRecord): void {
-        return RegistrationFacet.recordFlowShadowing.call(registrationHost.of(this), record);
+        return this.catalog.recordFlowShadowing(record);
     }
 
     /**
@@ -1746,7 +1416,7 @@ export class AutomationEngine implements IAutomationService {
      * there to be listed.
      */
     getShadowedFlows(): FlowShadowingRecord[] {
-        return RegistrationFacet.getShadowedFlows.call(registrationHost.of(this));
+        return this.catalog.getShadowedFlows();
     }
 
     /**
@@ -1754,18 +1424,18 @@ export class AutomationEngine implements IAutomationService {
      * two packages' flows of one name list that name twice.
      */
     listFlows(): Promise<string[]> {
-        return RegistrationFacet.listFlows.call(registrationHost.of(this));
+        return this.catalog.listFlows();
     }
 
     /**
      * [#31696] Refused (409, naming both) for a name two packages serve: see
      * {@link getFlowSlot}. [#33386] Judged over the served holders
-     * ({@link servedBareFlowKey}): one served holder's flow, `null` when none.
+     * ({@link FlowSlotsModule.servedBareFlowKey}): one served holder's flow, `null` when none.
      * [#33905] `null` too for a name one package holds whose package is
      * disabled.
      */
     getFlow(name: string): Promise<FlowParsed | null> {
-        return RegistrationFacet.getFlow.call(registrationHost.of(this), name);
+        return this.catalog.getFlow(name);
     }
 
     /**
@@ -1774,7 +1444,7 @@ export class AutomationEngine implements IAutomationService {
      * Engine-local.
      */
     getRunFlow(context: AutomationContext | undefined): FlowParsed | null {
-        return RegistrationFacet.getRunFlow.call(registrationHost.of(this), context);
+        return this.catalog.getRunFlow(context);
     }
 
     /**
@@ -1807,7 +1477,7 @@ export class AutomationEngine implements IAutomationService {
      * package's slot moved to. `undefined` for no run. Engine-local.
      */
     flowKeyOfRun(context: AutomationContext | undefined): string | undefined {
-        return RegistrationFacet.flowKeyOfRun.call(registrationHost.of(this), context);
+        return this.catalog.flowKeyOfRun(context);
     }
 
     /**
@@ -1815,12 +1485,12 @@ export class AutomationEngine implements IAutomationService {
      * (`null`: the package-less flow of that name), or `null`. Engine-local.
      */
     getFlowSlot(packageId: string | null, name: string): FlowParsed | null {
-        return RegistrationFacet.getFlowSlot.call(registrationHost.of(this), packageId, name);
+        return this.catalog.getFlowSlot(packageId, name);
     }
 
     /**
      * [ADR-0150 D3, #34145; seat ruling 6884403301, amendment 7] {@link getFlow}'s
-     * question judged over every holder ({@link bareFlowKey}): the flow the
+     * question judged over every holder ({@link FlowSlotsModule.bareFlowKey}): the flow the
      * engine holds under the bare `name`, a disabled sole holder's included,
      * `null` for a name it does not hold or a slot-key spelling, and a name two
      * packages hold refused (409, every holder named), served or not, whether
@@ -1828,12 +1498,12 @@ export class AutomationEngine implements IAutomationService {
      * question of a name (is it taken, what did the engine hold before this
      * write, which credential does it keep), whose answer must not move with a
      * package's enable state. Engine-local. Not a pure read: like
-     * {@link getFlow}, it first settles the name ({@link settleFlowName}), so a
+     * {@link getFlow}, it first settles the name ({@link FlowSlotsModule.settleFlowName}), so a
      * lone qualified slot of a name one package holds again is re-keyed to the
      * bare name.
      */
     getHeldFlow(name: string): FlowParsed | null {
-        return RegistrationFacet.getHeldFlow.call(registrationHost.of(this), name);
+        return this.catalog.getHeldFlow(name);
     }
 
     /**
@@ -1862,7 +1532,7 @@ export class AutomationEngine implements IAutomationService {
      * kept on the definition for display only.
      */
     setPackagedFlowSource(source: PackagedFlowSource | undefined): void {
-        return FlowSlotsFacet.setPackagedFlowSource.call(flowSlotsHost.of(this), source);
+        return this.slots.setPackagedFlowSource(source);
     }
 
     /**
@@ -1872,10 +1542,10 @@ export class AutomationEngine implements IAutomationService {
      * the automation plugin asks the metadata protocol at question time
      * (`packagedFlowDefaultReader`). It is how the package's default is read
      * while a declared `.custom` override is armed in the base's place
-     * ({@link packagedFlowDefault}).
+     * ({@link FlowSlotsModule.packagedFlowDefault}).
      */
     setPackagedFlowDefaultSource(source: PackagedFlowDefaultSource | undefined): void {
-        return FlowSlotsFacet.setPackagedFlowDefaultSource.call(flowSlotsHost.of(this), source);
+        return this.slots.setPackagedFlowDefaultSource(source);
     }
 
     /**
@@ -1885,16 +1555,7 @@ export class AutomationEngine implements IAutomationService {
      * only what this process registered can be recovered.
      */
     setFlowHistorySource(source: FlowHistorySource | undefined): void {
-        this.flowHistorySource = source;
-    }
-
-    /**
-     * [#28405] The content identity of a body this engine executes, or
-     * `undefined` for one whose source could not be hashed. See
-     * {@link SuspendedRun.flowChecksum}.
-     */
-    private flowChecksumOf(flow: FlowParsed): string | undefined {
-        return this.flowChecksums.get(flow);
+        return this.catalog.setFlowHistorySource(source);
     }
 
     /**
@@ -1903,7 +1564,7 @@ export class AutomationEngine implements IAutomationService {
      * deployment — and for every flow while no reader is attached.
      */
     packagedFlowOwner(name: string): string | undefined {
-        return FlowSlotsFacet.packagedFlowOwner.call(flowSlotsHost.of(this), name);
+        return this.slots.packagedFlowOwner(name);
     }
 
     /**
@@ -1927,7 +1588,7 @@ export class AutomationEngine implements IAutomationService {
      *    refusal: D5's `409` does not apply to this anonymous door.
      *
      * [#33906; seat ruling 6884403301, amendments 2, 3 and 8] A slot whose
-     * package is disabled now ({@link isDisabledHolderSlot}) answers no
+     * package is disabled now ({@link FlowSlotsModule.isDisabledHolderSlot}) answers no
      * address: the qualified address of a disabled co-holder's slot, and
      * every address of a disabled sole holder's flow, the bare one included,
      * are `unadmitted` — the door's one refusal, answered once the body is
@@ -1947,17 +1608,7 @@ export class AutomationEngine implements IAutomationService {
         | { readonly status: 'served'; readonly key: string }
         | { readonly status: 'unadmitted' }
         | { readonly status: 'refused'; readonly candidates: PackageScopedRefusal['candidates'] } {
-        return FlowSlotsFacet.inboundHookSlot.call(flowSlotsHost.of(this), flowName, address);
-    }
-
-    /**
-     * [#33906] {@link inboundHookSlot}'s answer for the slot `key` of package
-     * `packageId`'s flow `name` while that package is disabled: `unadmitted`,
-     * its cause logged here at `info` (the sender is told, with the door's one
-     * refusal, so nothing that claims to be persisted is lost).
-     */
-    private disabledHolderHookRefused(name: string, packageId: string, key: string): { readonly status: 'unadmitted' } {
-        return FlowSlotsFacet.disabledHolderHookRefused.call(flowSlotsHost.of(this), name, packageId, key);
+        return this.slots.inboundHookSlot(flowName, address);
     }
 
     /**
@@ -1966,83 +1617,12 @@ export class AutomationEngine implements IAutomationService {
      * precedence asks of a name two packages may hold.
      */
     packagedFlowSlotOwner(name: string, packageId: string): string | undefined {
-        return FlowSlotsFacet.packagedFlowSlotOwner.call(flowSlotsHost.of(this), name, packageId);
-    }
-
-    /** [#20761] Is `name` a packaged flow — {@link packagedFlowOwner}, as a verdict. */
-    private isPackagedFlow(name: string): boolean {
-        return FlowSlotsFacet.isPackagedFlow.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [#34655, ADR-0126 §4] Refuse a body that declares `defaultActive` for a
-     * flow no package ships. The key is the default of the packaged-flow
-     * switch (the activation ledger), and a flow authored in this deployment
-     * has no such switch: its switch is its own `status`, so the key could
-     * only be a declaration the engine does not honour.
-     *
-     * A flow is packaged when any package's loader set holds its name
-     * ({@link isShippedFlowName}: the loader's own answer, a name two
-     * packages hold included); every other flow is the environment's. Judged by NAME, never by the arm a
-     * registration names, because it is one of the {@link registrationChecks}
-     * (#23317): {@link registerFlow} throws it, {@link dryRun} refuses a draft
-     * for it, and the stored pass ({@link canonicalizeStoredFlow}) lists a
-     * stored row it would refuse, all three asking the same question. A
-     * package's declared `.custom` override is served at the base's name, so
-     * it passes; the default it carries is not read ({@link packagedFlowDefault}).
-     *
-     * Registration refuses it as it refuses every check: `registerFlow` throws
-     * an `Error`, which the automation write doors (`registerAndSaveFlow` in
-     * `@objectstack/runtime`) answer `VALIDATION_FAILED` / 400 with nothing
-     * stored. The metadata door (`PUT /api/v1/meta/flow/:name`) parses
-     * without registering, so it stores such a row; the engine then refuses
-     * to arm it, and the stored pass names it.
-     */
-    private refuseUnpackagedDefaultActive(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-        return FlowSlotsFacet.refuseUnpackagedDefaultActive.call(flowSlotsHost.of(this), flowName, flow);
-    }
-
-    /**
-     * [#34655, L2 S3] Does ANY package's loader set hold a flow `name`? The
-     * question {@link refuseUnpackagedDefaultActive} asks — not "is there ONE
-     * owner": {@link packagedFlowOwner} answers none for a bare name two
-     * packages hold (ADR-0150 D4), and a package's body re-registered under
-     * such a name (a re-sync, a hot upgrade, a third holder arriving) is
-     * still a package's. Every answer is the loader's own, asked per package
-     * ({@link packagedFlowSlotOwner}) of each package that may hold it: the
-     * packages whose slots hold the name now, and the package the body names
-     * itself as (`_packageId`). The stamp is only which package to ASK; a
-     * stamp naming a package that ships no such flow answers no.
-     */
-    private isShippedFlowName(name: string, flow: FlowParsed): boolean {
-        return FlowSlotsFacet.isShippedFlowName.call(flowSlotsHost.of(this), name, flow);
-    }
-
-    /**
-     * [#34655, ADR-0126 §4, seat ruling on S2] The `defaultActive` the
-     * PACKAGE declares for the flow held under `key`, or `undefined` for none
-     * (and for a flow no package ships). Read off the package's own body:
-     * the armed body when the loader's body is what is armed, else the body
-     * the loader's set holds for the slot's package
-     * ({@link setPackagedFlowDefaultSource}). So a declared `.custom` override
-     * does not change the default, in either direction: an override that
-     * omits the key does not arm a flow its package ships off, and one that
-     * writes `false` does not switch off a flow its package ships on. The
-     * administrator's switch (the activation ledger) decides either way.
-     * With no reader attached, only an armed loader's body answers.
-     *
-     * [L2 N9] The reader's answer is asked once per armed body
-     * ({@link packagedFlowDefaults}), not on every {@link EnablementModule.isFlowEnabled},
-     * and asked again after each change to the loader's set
-     * ({@link refreshPackagedFlowDefaults}).
-     */
-    private packagedFlowDefault(key: string): boolean | undefined {
-        return FlowSlotsFacet.packagedFlowDefault.call(flowSlotsHost.of(this), key);
+        return this.slots.packagedFlowSlotOwner(name, packageId);
     }
 
     /**
      * [#34655, L2 S4] The loader's set may have changed (a package installed,
-     * upgraded or removed): forget every default {@link packagedFlowDefault}
+     * upgraded or removed): forget every default {@link FlowSlotsModule.packagedFlowDefault}
      * cached, and send each held flow whose armed body is NOT the loader's
      * own (a declared `.custom` override, a `runtime` body under a held name)
      * back through the arming gate when its enablement moved. Returns the
@@ -2065,7 +1645,7 @@ export class AutomationEngine implements IAutomationService {
      * flow an administrator switched does not move.
      */
     refreshPackagedFlowDefaults(): string[] {
-        return FlowSlotsFacet.refreshPackagedFlowDefaults.call(flowSlotsHost.of(this));
+        return this.slots.refreshPackagedFlowDefaults();
     }
 
     /**
@@ -2094,17 +1674,7 @@ export class AutomationEngine implements IAutomationService {
      * it as before.
      */
     setFlowNameResolver(resolver: FlowNameResolver | undefined): void {
-        this.flowNameResolver = resolver;
-    }
-
-    /**
-     * [ADR-0150 D3] The resolver's refusal of the bare flow name `name` for a
-     * caller of package `callerPackageId` (`null`: no package), or `undefined`
-     * when the name resolves, names nothing in the registry, or no resolver is
-     * attached. Read-only; records nothing.
-     */
-    private flowNameRefusal(name: string, callerPackageId: string | null): PackageScopedRefusal | undefined {
-        return FlowSlotsFacet.flowNameRefusal.call(flowSlotsHost.of(this), name, callerPackageId);
+        return this.slots.setFlowNameResolver(resolver);
     }
 
     /**
@@ -2115,7 +1685,7 @@ export class AutomationEngine implements IAutomationService {
      * dispatches by name as before.
      */
     setConnectorNameResolver(resolver: ConnectorNameResolver | undefined): void {
-        this.connectorNameResolver = resolver;
+        return this.slots.setConnectorNameResolver(resolver);
     }
 
     /**
@@ -2136,7 +1706,7 @@ export class AutomationEngine implements IAutomationService {
      * as before. Read-only.
      */
     connectorNameRefusal(connectorId: string, context: AutomationContext | undefined): PackageScopedRefusal | undefined {
-        return FlowSlotsFacet.connectorNameRefusal.call(flowSlotsHost.of(this), connectorId, context);
+        return this.slots.connectorNameRefusal(connectorId, context);
     }
 
     /**
@@ -2181,16 +1751,7 @@ export class AutomationEngine implements IAutomationService {
      * Read-only.
      */
     resolveConnectorInstanceFor(connectorId: string, callerPackageId: string | null): ConnectorInstanceResolution {
-        return FlowSlotsFacet.resolveConnectorInstanceFor.call(flowSlotsHost.of(this), connectorId, callerPackageId);
-    }
-
-    /**
-     * [#31699] The instance a plugin registered in code under `connectorId`
-     * (package `null`, origin `plugin`), or `none`: what a name answers when
-     * the holder it resolves to has no instance of its own.
-     */
-    private codeRegisteredInstance(connectorId: string): ConnectorInstanceResolution {
-        return FlowSlotsFacet.codeRegisteredInstance.call(flowSlotsHost.of(this), connectorId);
+        return this.slots.resolveConnectorInstanceFor(connectorId, callerPackageId);
     }
 
     /**
@@ -2209,7 +1770,7 @@ export class AutomationEngine implements IAutomationService {
      * (#31699). Read-only.
      */
     flowCallerPackage(context: AutomationContext | undefined): string | null {
-        return FlowSlotsFacet.flowCallerPackage.call(flowSlotsHost.of(this), context);
+        return this.slots.flowCallerPackage(context);
     }
 
     /**
@@ -2231,7 +1792,7 @@ export class AutomationEngine implements IAutomationService {
      * both carry the base's `_packageId`. Read-only.
      */
     armedFlowPackage(name: string): string | undefined {
-        return FlowSlotsFacet.armedFlowPackage.call(flowSlotsHost.of(this), name);
+        return this.slots.armedFlowPackage(name);
     }
 
     /**
@@ -2249,7 +1810,7 @@ export class AutomationEngine implements IAutomationService {
      * never this answer.
      */
     flowHolder(name: string): PackageScopedResolution | undefined {
-        return FlowSlotsFacet.flowHolder.call(flowSlotsHost.of(this), name);
+        return this.slots.flowHolder(name);
     }
 
     /**
@@ -2262,7 +1823,7 @@ export class AutomationEngine implements IAutomationService {
      * doors keep judging the served holders. Read-only; records nothing.
      */
     durableFlowHolder(name: string): PackageScopedResolution | undefined {
-        return FlowSlotsFacet.durableFlowHolder.call(flowSlotsHost.of(this), name);
+        return this.slots.durableFlowHolder(name);
     }
 
     /**
@@ -2275,7 +1836,7 @@ export class AutomationEngine implements IAutomationService {
      * refusal is `null`.
      */
     flowHolderPackage(name: string): string | null {
-        return FlowSlotsFacet.flowHolderPackage.call(flowSlotsHost.of(this), name);
+        return this.slots.flowHolderPackage(name);
     }
 
     /**
@@ -2304,7 +1865,7 @@ export class AutomationEngine implements IAutomationService {
      *    claimBare: true }` — the bare key, as before.
      */
     flowDispatchHolder(name: string): { packageId: string | null; claimBare: boolean; name?: string } {
-        return FlowSlotsFacet.flowDispatchHolder.call(flowSlotsHost.of(this), name);
+        return this.slots.flowDispatchHolder(name);
     }
 
     /**
@@ -2546,7 +2107,7 @@ export class AutomationEngine implements IAutomationService {
 
     /** Get flow version history */
     getFlowVersionHistory(name: string): Array<{ version: number; definition: FlowParsed; createdAt: string }> {
-        return RegistrationFacet.getFlowVersionHistory.call(registrationHost.of(this), name);
+        return this.catalog.getFlowVersionHistory(name);
     }
 
     /**
@@ -2576,7 +2137,7 @@ export class AutomationEngine implements IAutomationService {
 
     /** Rollback flow to a specific version */
     rollbackFlow(name: string, version: number): void {
-        return RegistrationFacet.rollbackFlow.call(registrationHost.of(this), name, version);
+        return this.catalog.rollbackFlow(name, version);
     }
 
     listRuns(
@@ -2643,10 +2204,10 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * One run's log entry: a terminal in-memory entry, else its terminal
-     * history row unless the store holds a live pause, else a non-terminal
-     * in-memory entry, else its suspension row; `null` where none answers. A store that fails
-     * is logged and read as `null` too, unless `options.strict` is set
+     * One run's log entry: `running` while this process resumes it, else a terminal in-memory
+     * entry, else its terminal history row unless the store holds a live pause, else a
+     * non-terminal in-memory entry, else its suspension row; `null` where none answers. A store
+     * that fails is logged and read as `null` too, unless `options.strict` is set
      * ([ADR-0162 Execution item 8]): then the store's failure is thrown, so a
      * caller that decides on a missing run can tell a run with no row from a
      * store that did not answer.
@@ -3154,286 +2715,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [#23317] What {@link registerFlow} judges a canonical flow by after the
-     * parse — every registration check, in the order it runs them. The ONE
-     * list: `registerFlow` throws the first refusal, and
-     * {@link registrationCheckRefusals} collects them all for the stored pass,
-     * so a check added here is refused at registration and previewed by
-     * `os migrate meta --stored` alike.
-     *
-     * `advisory` turns on the schema-aware expression pass, which logs and
-     * never refuses: registration runs it, the stored pass does not, so the
-     * doors that canonicalize without registering log nothing new.
-     */
-    private registrationChecks(
-        options: { advisory: boolean },
-    ): ReadonlyArray<(flowName: string, flow: FlowParsed) => RegistrationCheckRefusal | undefined> {
-        return RegistrationFacet.registrationChecks.call(registrationHost.of(this), options);
-    }
-
-    /**
-     * [#23317] Every refusal {@link registerFlow} would raise for a flow that
-     * has passed the parse, without registering it — what the stored pass
-     * lists through {@link canonicalizeStoredFlow}.
-     *
-     * Never throws. A check that throws instead of refusing still names a flow
-     * `registerFlow` does not register (it throws the same error there), so it
-     * is listed as one refusal at the flow itself: the doors that canonicalize
-     * without registering must not start throwing for a check they never ran.
-     */
-    private registrationCheckRefusals(flowName: string, flow: FlowParsed): RegistrationCheckRefusal[] {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        const host: ThisParameterType<typeof registrationCheckRefusals> = {
-            registrationChecks: (...a) => this.registrationChecks(...a),
-        };
-        return registrationCheckRefusals.call(host, flowName, flow);
-    }
-
-    /**
-     * [#15429] The registration-time reader of a `decision` node's `mode`.
-     *
-     * `decision` publishes no descriptor `configSchema` (its Target column is
-     * derived from the out-edges), so {@link ExtensionsModule.validateNodeConfigKeys}'
-     * schemaless exemption skips it and, until this pass, nothing at run time
-     * parsed its config at all — `mode` was export-only, enforced by `tsc`, the
-     * published JSON Schema and the objectui reconciliation, and a stored
-     * `mode: 'bogus'` registered clean and ran as whatever the traversal made
-     * of it. Now every decision's config goes through the spec's
-     * `DecisionConfigSchema` here and the flow is refused on any issue rooted
-     * at `mode`: a value outside `'exclusive' | 'inclusive'`, or a legal `mode`
-     * beside a non-empty `conditions` list (a list is first-match on its own,
-     * so a `mode` beside it would be accepted and never read — ruling A on
-     * #20168). The refusal is the schema's own sentence, shared with
-     * `os validate`'s `flow-decision-mode-invalid`, so build time and
-     * registration cannot disagree about the key.
-     *
-     * Judged on `mode` alone, deliberately. The same parse also refuses an
-     * undeclared key on a decision (the shape is `strictObject`), but that
-     * strictness binds at authoring by a standing decision (the module header
-     * of `schemaless-node-config.zod.ts`): a flow carrying an inert extra key
-     * registered and ran before this pass, and refusing it at boot would be a
-     * second behaviour change riding a ruling that ordered one. `os validate`
-     * keeps reporting that shape through its own advisory rule.
-     *
-     * Hard-fail, like {@link ExtensionsModule.validateNodeConfigKeys}: a flow whose gateway
-     * declares a mode the engine does not have is wrong metadata, and the
-     * caller's per-flow try/catch skips it loudly at boot rather than arming a
-     * gateway that would run as something the author did not write. [#23317]
-     * The refusal is returned, not thrown: `registerFlow` throws it.
-     */
-    private validateDecisionModes(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        return validateDecisionModes(flowName, flow);
-    }
-
-    /**
-     * ADR-0041 — the registration-time half of `trigger-api`'s acceptance
-     * criteria: "a per-flow secret; HMAC signature verification". A flow whose
-     * binding resolves to the `api` trigger (the kind {@link
-     * deriveTriggerBinding} answers — `type: 'api'` or a start-node
-     * `triggerType: 'api'`) and whose start node carries no non-blank
-     * `config.secret` is refused, whatever its `status`: such a flow can never
-     * be armed, and an author who wrote it should hear so at publish time,
-     * not from a boot audit.
-     *
-     * It reads the BINDING's `config` — the same object `trigger-api`'s
-     * `start()` reads the secret from — so the two refusals judge one input
-     * and cannot disagree about which flows need a secret. The rule is kept in
-     * both places deliberately: `@objectstack/trigger-api` does not depend on
-     * this package (nor this package on it), and the trigger's own refusal is
-     * what protects a host that binds without this engine.
-     *
-     * Hard-fail, like {@link ExtensionsModule.validateNodeConfigKeys}: every `registerFlow` call
-     * site already try/catches per flow, so a refused flow is skipped loudly
-     * at boot, and the `/automation` write doors answer the throw as `400
-     * VALIDATION_FAILED`. [#23317] The refusal is returned, not thrown:
-     * `registerFlow` throws it.
-     */
-    private validateApiTriggerSecret(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        const host: ThisParameterType<typeof validateApiTriggerSecret> = {
-            deriveTriggerBinding: (...a) => this.extensions.deriveTriggerBinding(...a),
-        };
-        return validateApiTriggerSecret.call(host, flowName, flow);
-    }
-
-    /**
-     * Walk `value` against `schema` in lockstep, collecting keys the schema does
-     * not declare into `violations`.
-     *
-     * Descends **only where the schema declares structure** — an object with fixed
-     * `properties`, or an array whose `items` do. It deliberately stops at a
-     * keyValue map (`additionalProperties: true` with no `properties`): those keys
-     * are author *data* (`filter: { status: 'stale' }`), not config keys, and
-     * flagging them would make the check useless noise.
-     *
-     * Descending matters rather than being thoroughness for its own sake: the
-     * #3528 typo class lives *inside* the `screen` field repeater, not at the top
-     * level. `visibleWhen` is a property of `fields[].items`, so a top-level-only
-     * comparison would miss `visibleIf` — the exact mistake this check exists to
-     * catch — while still reporting the rarer top-level ones. A test pins it.
-     */
-    private collectUndeclaredConfigKeys(
-        node: FlowNodeParsed,
-        schema: ConfigSchemaNode,
-        value: unknown,
-        path: string,
-        violations: UndeclaredConfigKey[],
-    ): void {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        const host: ThisParameterType<typeof collectUndeclaredConfigKeys> = {
-            collectUndeclaredConfigKeys: (...a) => this.collectUndeclaredConfigKeys(...a),
-        };
-        collectUndeclaredConfigKeys.call(host, node, schema, value, path, violations);
-    }
-
-    /**
-     * ADR-0032 §Decision 1a — parse-validate every predicate in the flow at
-     * registration. Predicates are bare CEL; this catches the #1491 class
-     * (`{record.x}` template braces in a condition → CEL parse error) and any
-     * other malformed predicate LOUDLY, with the offending location + source +
-     * a corrective hint, instead of letting it fail silently at run time.
-     *
-     * Two families of surface are checked:
-     *
-     *  1. The *structural* predicates every flow has — start/node
-     *     `config.condition` and `edge.condition`. Always bare CEL.
-     *  2. Every **descriptor-declared** bare-CEL slot named by
-     *     `FLOW_NODE_EXPRESSION_PATHS` (#4027) — the ledger records the dialect
-     *     each declared slot takes, and the `predicate` ones are checked here.
-     *
-     * (2) exists because assuming "node string fields are templates" is what let
-     * #3528 ship: `screen.fields[].visibleWhen` is declared *bare CEL*, this pass
-     * never traversed it, and an app authored it in the `{var}` template dialect
-     * its sibling config keys use. Nothing complained at any layer. The ledger is
-     * the declared list of such slots and is reconciled against the live
-     * descriptors by a test, so a newly declared expression key cannot go
-     * unvalidated again.
-     *
-     * Recording the dialect is what makes (2) safe rather than a regression:
-     * `{…}` is the #1491 brace-trap in a bare-CEL slot, and a `value` slot's
-     * expression is an envelope rather than a string. Until #19939 a third
-     * role recorded the single-brace `{var}` slots (`loop` / `map`
-     * `collection`), skipped because no validator implements that dialect; both
-     * are value slots now, and the role is gone.
-     *
-     * #1928 — when an object-schema resolver is wired ({@link setObjectSchemaResolver}),
-     * a second, schema-aware pass surfaces the checks `objectstack build` runs
-     * (unknown-field refs, likely bare-field typos, text/boolean fields misused
-     * in arithmetic) as ADVISORY warnings (logged, never thrown). Flow conditions
-     * bind the record's fields flat, so the schema pass uses `flattened` scope.
-     * The object they are typed against is the one the run binds: a
-     * time-relative flow's swept object, read off `ExtensionsModule#deriveTriggerBinding`
-     * (#30396).
-     * The fatal set is unchanged by it but for one verdict: a flow VALUE
-     * envelope is typed with the same object where the run's `record` is that
-     * object's row — a record-triggered flow, or a time-relative sweep of the
-     * typed object, that rebinds neither `record` nor `previous` — and the date-text
-     * family it fails (#34451, {@link FlowEvaluation.valueEnvelopeRefusals}) is thrown — in
-     * both modes, so the stored pass previews it. Any other flow's envelopes
-     * are judged untyped, as before. `advisory: false` skips the advisory pass: the stored pass
-     * previews refusals ({@link registrationCheckRefusals}), and an advisory
-     * finding is none.
-     *
-     * [#23317] The refusal is returned, not thrown: `registerFlow` throws it.
-     * Each failure is recorded with its site, so the stored pass lists it
-     * where the author wrote it.
-     */
-    private validateFlowExpressions(
-        flowName: string,
-        flow: FlowParsed,
-        options: { advisory: boolean },
-    ): RegistrationCheckRefusal | undefined {
-        return RegistrationFacet.validateFlowExpressions.call(registrationHost.of(this), flowName, flow, options);
-    }
-
-    /**
-     * Detect cycles in the flow graph (DAG validation).
-     * Uses DFS with coloring (white/gray/black) to detect back edges.
-     * Throws an error with cycle details if a cycle is found.
-     *
-     * ADR-0044: edges explicitly typed `back` (declared back-edges — e.g. a
-     * revise/rework loop re-entering an approval node) are excluded from the
-     * analysis: the graph **minus `back` edges** must be a DAG. An unmarked
-     * cycle is still rejected — authors opt in edge by edge. At run time a
-     * `back` edge traverses like any default edge; the re-entry runaway guard
-     * lives in {@link ExtensionsModule.executeNode}.
-     */
-    private detectCycles(flow: FlowParsed): void {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        detectCycles(flow);
-    }
-
-    /**
-     * Validate node input schemas before execution.
-     * Checks that node config matches declared inputSchema if present.
-     *
-     * [#9889] The ONE definition-level input-schema chokepoint, called by BOTH
-     * attempt paths — `execute()` (attempt 1) and `executeWithoutRetry` (every
-     * retry attempt) — the same chokepoint discipline `seedRunVariables`
-     * carries for the variable environment (#9704). Its verdict is a pure
-     * function of the flow definition (`_variables` is deliberately unused),
-     * so a refusal on attempt 1 must hold on every attempt: when only
-     * `execute()` called it, `errorHandling.strategy: 'retry'` ran the very
-     * nodes attempt 1 refused to run. ⛔ A repair to the validation rules
-     * belongs HERE, in the shared method — re-inlining either caller's copy
-     * re-opens the execute/executeWithoutRetry drift this file has now paid
-     * for six times (#9378, #9415, #9414, #9510, #9704, #9889).
-     *
-     * [#10025] Throws {@link InputSchemaViolationError}, not a bare `Error`:
-     * because the verdict cannot change between attempts, the maintainer ruled
-     * the refusal NON-RETRYABLE (2026-08-20, Option B taken whole), and
-     * `execute()`'s catch needs a typed throw to classify it as the
-     * never-dispatched `FLOW_INPUT_SCHEMA_INVALID` exit without sniffing
-     * message prose. The chokepoint contract above is unchanged — both attempt
-     * paths still call this method identically; what changed is what
-     * `execute()` does with the throw.
-     */
-    private validateNodeInputSchemas(flow: FlowParsed, _variables: Map<string, unknown>): void {
-        return RegistrationFacet.validateNodeInputSchemas.call(registrationHost.of(this), flow, _variables);
-    }
-
-    /**
-     * #3863 — publish a failed node's message under `<nodeId>.error` alongside
-     * the run-wide `$error`.
-     *
-     * `$error` names only the most recent failure, so a flow with more than one
-     * `fault` edge converging on a shared handler cannot tell which node it is
-     * handling. Keying by node id makes `{cleanup.error}` addressable from any
-     * downstream template, which is what a handler needs to branch or report.
-     * Merges into an existing entry so a node's earlier `output` survives.
-     */
-    private setNodeError(variables: Map<string, unknown>, nodeId: string, message: string): void {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        setNodeError(variables, nodeId, message);
-    }
-
-    /**
-     * [#22450] A refusing `end` node's message, rendered in the run's language.
-     *
-     * The run stores the refusal already rendered
-     * (`sys_automation_run.refusal_message`, `AutomationResult.refusalMessage`),
-     * so the translation has to be picked HERE, as a template, before its
-     * `{{ }}` holes are filled — {@link renderFlowTextSlot}, at
-     * `flowRefusalMessageKey` (`@objectstack/spec/system`). This is the
-     * validation-message precedent (objectql's `authoredRuleMessage`) on the
-     * automation side.
-     */
-    private renderRefusalMessage(
-        flowName: string,
-        nodeId: string,
-        authored: string | undefined,
-        variables: Map<string, unknown>,
-        context: AutomationContext,
-    ): string | undefined {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        const host: ThisParameterType<typeof renderRefusalMessage> = {
-            renderFlowTextSlot: (...a) => this.evaluation.renderFlowTextSlot(...a),
-        };
-        return renderRefusalMessage.call(host, flowName, nodeId, authored, variables, context);
-    }
-
-    /**
      * [#22450, #22507] Render one user-read flow TEXT slot in the run's
      * language: pick the translated TEMPLATE at `slot.key`, then fill its
      * `{{ }}` holes through `renderTextSlot`, the one text renderer — or render
@@ -3443,7 +2724,7 @@ export class AutomationEngine implements IAutomationService {
      * #22507: a user-read flow string the server renders per run is translated
      * where it is rendered, in the run's locale, before its holes are filled,
      * and a client overlay never touches a server-rendered slot. Its callers
-     * are the refusing `end` node ({@link renderRefusalMessage}) and the
+     * are the refusing `end` node ({@link FlowCatalogModule.renderRefusalMessage}) and the
      * `screen` executor (its heading and body text, at `flowScreenCopyKey`).
      * One pick for all of them:
      *
@@ -3678,119 +2959,5 @@ export class AutomationEngine implements IAutomationService {
         context?: AutomationContext,
     ): boolean {
         return this.evaluation.evaluateCondition(expression, variables, context);
-    }
-
-    static {
-        flowSlotsHost.install((engine) => ({
-            activateFlowTrigger: (...a) => engine.extensions.activateFlowTrigger(...a),
-            armedFlowPackage: (...a) => engine.armedFlowPackage(...a),
-            bindPackagelessActivation: (...a) => engine.enablement.bindPackagelessActivation(...a),
-            codeRegisteredInstance: (...a) => engine.codeRegisteredInstance(...a),
-            get connectorNameResolver() { return engine.connectorNameResolver; },
-            get connectors() { return engine.extensions.readConnectors(); },
-            deactivateFlowTrigger: (...a) => engine.extensions.deactivateFlowTrigger(...a),
-            disabledHolderHookRefused: (...a) => engine.disabledHolderHookRefused(...a),
-            durableFlowHolder: (...a) => engine.durableFlowHolder(...a),
-            executeKey: (...a) => engine.run.executeKey(...a),
-            flowArmHolder: (...a) => engine.flowArmHolder(...a),
-            get flowArms() { return engine.flowArms; },
-            flowCallerPackage: (...a) => engine.flowCallerPackage(...a),
-            flowHolder: (...a) => engine.flowHolder(...a),
-            get flowHoldersSealed() { return engine.flowHoldersSealed; },
-            flowKeyNow: (...a) => engine.flowKeyNow(...a),
-            flowKeyOfRun: (...a) => engine.flowKeyOfRun(...a),
-            flowNameRefusal: (...a) => engine.flowNameRefusal(...a),
-            get flowNameResolver() { return engine.flowNameResolver; },
-            get flowShadowing() { return engine.flowShadowing; },
-            flowSlotPackage: (...a) => engine.flowSlotPackage(...a),
-            get flowSlots() { return engine.flowSlots; },
-            get flowStatusDisabled() { return engine.flowStatusDisabled; },
-            get flowVersionHistory() { return engine.flowVersionHistory; },
-            get flows() { return engine.flows; },
-            isDisabledHolderSlot: (...a) => engine.isDisabledHolderSlot(...a),
-            isDisabledSoleHolder: (...a) => engine.isDisabledSoleHolder(...a),
-            isFlowEnabled: (...a) => engine.enablement.isFlowEnabled(...a),
-            isPackagedFlow: (...a) => engine.isPackagedFlow(...a),
-            isShippedFlowName: (...a) => engine.isShippedFlowName(...a),
-            loaderOwnerOf: (...a) => engine.loaderOwnerOf(...a),
-            get logger() { return engine.logger; },
-            moveFlowRecords: (...a) => engine.moveFlowRecords(...a),
-            get movedFlowKeys() { return engine.movedFlowKeys; },
-            get packagedFlowDefaultSource() { return engine.packagedFlowDefaultSource; },
-            set packagedFlowDefaultSource(v) { engine.packagedFlowDefaultSource = v; },
-            get packagedFlowDefaults() { return engine.packagedFlowDefaults; },
-            set packagedFlowDefaults(v) { engine.packagedFlowDefaults = v; },
-            packagedFlowOwner: (...a) => engine.packagedFlowOwner(...a),
-            packagedFlowSlotOwner: (...a) => engine.packagedFlowSlotOwner(...a),
-            get packagedFlowSource() { return engine.packagedFlowSource; },
-            set packagedFlowSource(v) { engine.packagedFlowSource = v; },
-            refusePackagelessBind: (...a) => engine.enablement.refusePackagelessBind(...a),
-            rejudgeSubflowCallers: (...a) => engine.enablement.rejudgeSubflowCallers(...a),
-            rekeyEnablement: (...a) => engine.enablement.rekeyFlow(...a),
-            rekeyFlow: (...a) => engine.run.rekeyFlow(...a),
-            rekeySuspensions: (...a) => engine.suspension.rekeyFlow(...a),
-            resolveConnectorInstanceFor: (...a) => engine.resolveConnectorInstanceFor(...a),
-            resolveFlowKey: (...a) => engine.resolveFlowKey(...a),
-            settleFlowName: (...a) => engine.settleFlowName(...a),
-            sharedFlowNameRefusal: (...a) => engine.sharedFlowNameRefusal(...a),
-            get sharedSlotTriggerWarned() { return engine.sharedSlotTriggerWarned; },
-        }));
-        registrationHost.install((engine) => ({
-            activateFlowTrigger: (...a) => engine.extensions.activateFlowTrigger(...a),
-            bareFlowKey: (...a) => engine.bareFlowKey(...a),
-            canonicalizeFlow: (...a) => engine.canonicalizeFlow(...a),
-            deactivateFlowTrigger: (...a) => engine.extensions.deactivateFlowTrigger(...a),
-            deriveTriggerBinding: (...a) => engine.extensions.deriveTriggerBinding(...a),
-            evaluateCondition: (...a) => engine.evaluateCondition(...a),
-            evaluateValueEnvelope: (...a) => engine.evaluation.evaluateValueEnvelope(...a),
-            forgetFlow: (...a) => engine.enablement.forgetFlow(...a),
-            executeWithTimeout: (...a) => engine.run.executeWithTimeout(...a),
-            get flowArms() { return engine.flowArms; },
-            get flowAtRestFindings() { return engine.flowAtRestFindings; },
-            get flowChecksums() { return engine.flowChecksums; },
-            flowKeyOfRun: (...a) => engine.flowKeyOfRun(...a),
-            get flowRefusals() { return engine.flowRefusals; },
-            get flowShadowing() { return engine.flowShadowing; },
-            flowSlotName: (...a) => engine.flowSlotName(...a),
-            get flowSlots() { return engine.flowSlots; },
-            get flowStatusDisabled() { return engine.flowStatusDisabled; },
-            get flowVersionHistory() { return engine.flowVersionHistory; },
-            get flows() { return engine.flows; },
-            getActionDescriptor: (...a) => engine.getActionDescriptor(...a),
-            getValueType: (...a) => engine.evaluation.getValueType(...a),
-            isFlowEnabled: (...a) => engine.enablement.isFlowEnabled(...a),
-            isPackagedFlow: (...a) => engine.isPackagedFlow(...a),
-            judgeFlowRegistration: (...a) => engine.judgeFlowRegistration(...a),
-            knownNodeTypes: (...a) => engine.extensions.knownNodeTypes(...a),
-            get logger() { return engine.logger; },
-            loneSharedFlowKey: (...a) => engine.loneSharedFlowKey(...a),
-            moveFlowRecords: (...a) => engine.moveFlowRecords(...a),
-            get nodeExecutors() { return engine.extensions.readNodeExecutors(); },
-            get nodeTypeVocabularySealed() { return engine.extensions.isNodeTypeVocabularySealed(); },
-            get objectSchemaResolver() { return engine.collaborators.objectSchemaResolver; },
-            packagedSubflowCallers: (...a) => engine.enablement.packagedSubflowCallers(...a),
-            placeFlowSlot: (...a) => engine.placeFlowSlot(...a),
-            refuseUnderReachingCallers: (...a) => engine.enablement.refuseUnderReachingCallers(...a),
-            refuseUnpackagedDefaultActive: (...a) => engine.refuseUnpackagedDefaultActive(...a),
-            registrationChecks: (...a) => engine.registrationChecks(...a),
-            rejudgeSubflowCallers: (...a) => engine.enablement.rejudgeSubflowCallers(...a),
-            renderFlowTextSlot: (...a) => engine.evaluation.renderFlowTextSlot(...a),
-            renderRefusalMessage: (...a) => engine.renderRefusalMessage(...a),
-            resolveRunContext: (...a) => engine.evaluation.resolveRunContext(...a),
-            seedRunVariables: (...a) => engine.evaluation.seedRunVariables(...a),
-            servedBareFlowKey: (...a) => engine.servedBareFlowKey(...a),
-            setNodeError: (...a) => engine.setNodeError(...a),
-            get sharedSlotTriggerWarned() { return engine.sharedSlotTriggerWarned; },
-            unknownNodeTypes: (...a) => engine.extensions.unknownNodeTypes(...a),
-            get userGrantsResolver() { return engine.collaborators.userGrantsResolver; },
-            validateApiTriggerSecret: (...a) => engine.validateApiTriggerSecret(...a),
-            validateDecisionModes: (...a) => engine.validateDecisionModes(...a),
-            validateFlowExpressions: (...a) => engine.validateFlowExpressions(...a),
-            validateNodeConfigKeys: (...a) => engine.extensions.validateNodeConfigKeys(...a),
-            validateNodeInputSchemas: (...a) => engine.validateNodeInputSchemas(...a),
-            valueEnvelopeRefusals: (...a) => engine.evaluation.valueEnvelopeRefusals(...a),
-            warnUnknownNodeTypes: (...a) => engine.extensions.warnUnknownNodeTypes(...a),
-            withdrawFlowKey: (...a) => engine.withdrawFlowKey(...a),
-        }));
     }
 }

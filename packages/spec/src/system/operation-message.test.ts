@@ -785,6 +785,25 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
     expect(renderOperationMessage({ messageKey: 'record_closed_opaque' }, { locale: 'de-DE' })).toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_opaque);
   });
 
+  it('record_closed_unjudged (#38518): every locale, no placeholder, translated, and never says the record is closed', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      const sentence = catalog.record_closed_unjudged;
+      expect(sentence, `${locale} defines record_closed_unjudged`).toBeTypeOf('string');
+      expect(sentence.match(/\{\{\w+\}\}/g) ?? [], locale).toEqual([]);
+      if (locale !== 'en') expect(sentence, locale).not.toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_unjudged);
+      // The lock does not know the record is closed, so the sentence never says so.
+      expect(sentence, locale).not.toMatch(/closed|已关闭|クローズ|cerrad/i);
+      expect(sentence, locale).not.toMatch(/approval|审批|承認|aprobación/i);
+      expect(sentence, locale).not.toMatch(/RECORD_LOCKED|closedStates|master_detail|cannot_judge|_id\b|cascade/i);
+      const others = Object.entries(catalog).filter(([k]) => k !== 'record_closed_unjudged').map(([, v]) => v);
+      expect(others, locale).not.toContain(sentence);
+    }
+    expect(renderOperationMessage({ messageKey: 'record_closed_unjudged' }, { locale: 'zh-CN' }))
+      .toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].record_closed_unjudged);
+    expect(renderOperationMessage({ messageKey: 'record_closed_unjudged' }, { locale: 'de-DE' }))
+      .toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_unjudged);
+  });
+
   it('a deployment translation override wins, under the shared `errors.` address, and a title is printed as written', () => {
     const translate = (k: string) => (k === operationMessageTranslationKey('record_closed') ? '{{object}}《{{title}}》已归档' : k);
     const title = 'Q{{object}}';

@@ -78,6 +78,7 @@ import type { IMetadataService } from '@objectstack/spec/contracts';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { AppPlugin } from '../app-plugin.js';
 import { loadArtifactBundle } from '../load-artifact-bundle.js';
+import { createPackageDocMembers, packageDocsReadGate } from './mcp-package-docs.js';
 
 const CALLER = { userId: 'u_bare_read_envelope', tenantId: 'org_qa', isSystem: true, positions: [], permissions: [], systemPermissions: ['manage_metadata'] };
 const ALPHA = 'com.qa.alpha';
@@ -85,17 +86,22 @@ const BETA = 'com.qa.beta';
 const NAME = 'shared_doc';
 const labelOf = (id: string) => `${id.split('.').pop()} doc`;
 
-/** One package body; it ships the doc only when `ships` names it. */
-const docBodyOf = (ships: readonly string[]) => (id: string) => ({
+/** One package body; it ships the doc only when `ships` names it, and the books `books` gives it. */
+const docBodyOf = (ships: readonly string[], books: Readonly<Record<string, unknown[]>> = {}) => (id: string) => ({
     manifest: {
         id, name: id.split('.').pop(), namespace: id.split('.').pop(), version: '1.0.0', type: 'app',
         docs: ships.includes(id) ? [{ name: NAME, label: labelOf(id), content: `# ${id.split('.').pop()}` }] : [],
+        ...(books[id] ? { books: books[id] } : {}),
     },
 });
 
 interface Booted { kernel: ObjectKernel; engine: ObjectQL; root: string }
 
-async function bootArtifactKernel(order: readonly string[], ships: readonly string[]): Promise<Booted> {
+async function bootArtifactKernel(
+    order: readonly string[],
+    ships: readonly string[],
+    books: Readonly<Record<string, unknown[]>> = {},
+): Promise<Booted> {
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     const root = mkdtempSync(join(tmpdir(), 'os-meta-bare-read-envelope-'));
     const engine = new ObjectQL();
@@ -104,7 +110,7 @@ async function bootArtifactKernel(order: readonly string[], ships: readonly stri
     writeFileSync(artifact, JSON.stringify({
         manifest: { id: 'com.qa.host', name: 'host', version: '0.0.1', type: 'app' },
         objects: [], views: [], apps: [], flows: [], requires: [],
-        packages: order.map(docBodyOf(ships)),
+        packages: order.map(docBodyOf(ships, books)),
     }));
     await kernel.use(new MetadataPlugin({ watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: root } as any));
     await kernel.use(new ObjectQLPlugin({ ql: engine }));
@@ -388,6 +394,332 @@ describe.each([
                     .toEqual([answer.door, 409, 'RESOURCE_CONFLICT']);
             }
         }
+    });
+});
+
+// [#38977, ruling 6942962369, maintainer's answer B "list it"] The list door
+// (`GET /meta/doc`, no `?package=`) lists the environment's own doc entry
+// beside one and beside two enabled holders of its name, under the
+// ENVIRONMENT's envelope (no `_packageId` or `_packageVersion`, the entry's
+// own `_provenance`), as the bare by-name read above serves it; each holder's
+// doc keeps its own envelope in the same list (#22024), and a list scoped to a
+// holder (`?package=X`) is unchanged. Pinned on the runtime dispatcher, on
+// `RestServer`'s registered handler and in process (`protocol.getMetaItems`
+// and its execution face), for both forms of the entry, except the stored row
+// beside ONE holder: under ruling 7380913307 (B) that row is the holder's
+// unserved leftover, not the environment's entry, and the list read's own
+// hydration still stamps it as the holder's (#38952), so that cell is
+// #38952's. CONTROL: another sealed type (`book`) keeps declining the same
+// arrangement, as it does today.
+//
+// FROM (origin/main c524352c, this rig, every cell pinned here, measured):
+// each transport's list left the environment's entry out — only the holders'
+// docs, each under its own envelope — while the bare by-name read served it.
+
+/** The plain list read on the runtime dispatcher. */
+async function listViaDispatcher(kernel: ObjectKernel, type: string, query: Record<string, string>) {
+    const path = `/meta/${type}`;
+    const dispatcher = new HttpDispatcher(kernel as any, undefined, { enforceProjectMembership: false });
+    (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
+    const out: any = await dispatcher.dispatch('GET', path, {}, query, { request: new Request(`http://localhost/api/v1${path}`) } as any, '/api/v1');
+    return { status: out.response?.status as number | undefined, body: out.response?.body?.data ?? out.response?.body };
+}
+
+/** The plain list read on `RestServer`, through its registered handler. */
+async function listViaRest(booted: Booted, type: string, query: Record<string, string>) {
+    const noop = () => {};
+    const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
+    const rest: any = new RestServer(server as any, booted.kernel.getService('protocol') as any, { api: { requireAuth: false } } as any);
+    rest.resolveExecCtx = async () => ({ ...CALLER });
+    rest.objectQLProvider = async () => booted.engine;
+    rest.metadataServiceProvider = async () => booted.kernel.getService('metadata');
+    rest.registerRoutes();
+    const handler = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/meta/:type')?.handler;
+    expect(handler, 'precondition: RestServer registers GET /meta/:type').toBeTruthy();
+    const res: any = { statusCode: 200, body: undefined };
+    res.status = (code: number) => { res.statusCode = code; return res; };
+    res.json = (out: unknown) => { res.body = out; return res; };
+    res.header = () => res; res.setHeader = noop; res.send = () => res; res.end = () => res;
+    await handler({ method: 'GET', path: `/api/v1/meta/${type}`, params: { type }, headers: {}, query }, res);
+    return { status: res.statusCode as number, body: res.body?.data ?? res.body };
+}
+
+/** The list read of `type` on the three transports, and the in-process execution face. */
+async function listReads(booted: Booted, type: string, query: Record<string, string> = {}) {
+    const at = query.package ? `?package=${query.package}` : '';
+    const protocol = booted.kernel.getService<any>('protocol');
+    return [
+        { door: `dispatcher ${type}${at}`, ...(await listViaDispatcher(booted.kernel, type, query)) },
+        { door: `rest ${type}${at}`, ...(await listViaRest(booted, type, query)) },
+        { door: `in-process getMetaItems ${type}${at}`, status: 200, body: await protocol.getMetaItems({ type, ...(query.package ? { packageId: query.package } : {}) }) },
+        { door: `in-process getMetaItemsForExecution ${type}${at}`, status: 200, body: await protocol.getMetaItemsForExecution({ type, ...(query.package ? { packageId: query.package } : {}) }) },
+    ];
+}
+
+/** Each listed item of the name, as whose item the list says it is, in a stable order. */
+const listedOf = (answer: { body: any }, name: string) => {
+    const items: any[] = Array.isArray(answer.body) ? answer.body : (answer.body?.items ?? []);
+    return items
+        .filter((it) => it?.name === name)
+        .map((it) => ({ label: it.label, packageId: it._packageId, packageVersion: it._packageVersion, provenance: it._provenance }))
+        .sort((x, y) => String(x.packageId ?? '').localeCompare(String(y.packageId ?? '')));
+};
+
+describe.each([
+    { cell: 'one holder, registered first', order: [ALPHA, BETA], ships: [ALPHA] },
+    { cell: 'one holder, registered last', order: [BETA, ALPHA], ships: [ALPHA] },
+    { cell: 'two holders, alpha registered first', order: [ALPHA, BETA], ships: [ALPHA, BETA] },
+    { cell: 'two holders, beta registered first', order: [BETA, ALPHA], ships: [ALPHA, BETA] },
+])('[#38977] the doc list lists the environment\'s own entry: $cell', ({ order, ships }) => {
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        booted = await bootArtifactKernel(order, ships);
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    const holderEntries = () => ships.map((holder) => ({ label: labelOf(holder), packageId: holder, packageVersion: '1.0.0', provenance: 'package' }));
+
+    // The stored-row form beside one holder is #38952's cell (header).
+    const forms = ENTRY_FORMS.filter((form) => !form.storedRow || ships.length > 1);
+
+    it.each(forms)('$form: every transport lists the entry under the environment\'s envelope, beside each holder\'s own', async ({ label, provenance, lay }) => {
+        await lay(booted!);
+        try {
+            const entry = { label, packageId: undefined, packageVersion: undefined, provenance };
+            for (const answer of await listReads(booted!, 'doc')) {
+                expect([answer.door, answer.status, listedOf(answer, NAME)], JSON.stringify(answer.body))
+                    .toEqual([answer.door, 200, [entry, ...holderEntries()]]);
+            }
+            // The same envelope the bare by-name read serves the entry under.
+            const byName = envelopeOf(await inProcess(booted!, {}));
+            expect([byName.label, byName.itemPackageId, byName.itemPackageVersion, byName.itemProvenance])
+                .toEqual([entry.label, entry.packageId, entry.packageVersion, entry.provenance]);
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it.each(ENTRY_FORMS)('CONTROL ($form present): each holder\'s `?package=` list holds its own doc under its own envelope, and no entry', async ({ lay }) => {
+        await lay(booted!);
+        try {
+            for (const holder of ships) {
+                for (const answer of await listReads(booted!, 'doc', { package: holder })) {
+                    expect([answer.door, answer.status, listedOf(answer, NAME)], JSON.stringify(answer.body))
+                        .toEqual([answer.door, 200, [{ label: labelOf(holder), packageId: holder, packageVersion: '1.0.0', provenance: 'package' }]]);
+                }
+            }
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it('CONTROL (no entry): the list holds each holder\'s doc under its own envelope, and nothing else of the name', async () => {
+        for (const answer of await listReads(booted!, 'doc')) {
+            expect([answer.door, answer.status, listedOf(answer, NAME)], JSON.stringify(answer.body))
+                .toEqual([answer.door, 200, holderEntries()]);
+        }
+    });
+});
+
+describe('[#38977] CONTROL: another sealed type keeps declining the environment\'s bare-slot entry in its list', () => {
+    const BOOK = 'shared_book';
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+        const root = mkdtempSync(join(tmpdir(), 'os-meta-list-sealed-book-'));
+        const engine = new ObjectQL();
+        engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as any, true);
+        const artifact = join(root, 'objectstack.json');
+        writeFileSync(artifact, JSON.stringify({
+            manifest: { id: 'com.qa.host', name: 'host', version: '0.0.1', type: 'app' },
+            objects: [], views: [], apps: [], flows: [], requires: [],
+            packages: [ALPHA].map((id) => ({
+                manifest: {
+                    id, name: id.split('.').pop(), namespace: id.split('.').pop(), version: '1.0.0', type: 'app',
+                    books: [{ name: BOOK, label: 'alpha book', groups: [] }],
+                },
+            })),
+        }));
+        await kernel.use(new MetadataPlugin({ watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: root } as any));
+        await kernel.use(new ObjectQLPlugin({ ql: engine }));
+        const bundle = await loadArtifactBundle(artifact, { tag: '[#38977 rig]', unwrapEnvelope: true });
+        await kernel.use(new AppPlugin(bundle, undefined, { skipSeedData: true, securityMetadataRegistrar: 'artifact-door' }));
+        await kernel.bootstrap();
+        await engine.syncSchemas();
+        booted = { kernel, engine, root };
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    it('a stamp-less `book` entry beside its one holder is not listed; the holder\'s book is, under its own envelope', async () => {
+        booted!.engine.registry.registerItem('book', { name: BOOK, label: 'bare entry', groups: [] } as never, 'name' as never);
+        expect(booted!.kernel.getService<any>('protocol').isStoredEntryOfDeclinedName('book', { name: BOOK }), 'precondition: the book entry is declined').toBe(true);
+        for (const answer of await listReads(booted!, 'book')) {
+            expect([answer.door, answer.status, listedOf(answer, BOOK)], JSON.stringify(answer.body))
+                .toEqual([answer.door, 200, [{ label: 'alpha book', packageId: ALPHA, packageVersion: '1.0.0', provenance: 'package' }]]);
+        }
+    });
+});
+
+// [#38977, ruling 6942962369, maintainer's ruling B] The MCP docs door
+// (`read_package_doc`, `search_package_docs`) reads the same list, so with no
+// `package` sent it answers the environment's own entry beside one and beside
+// two enabled holders, as the bare by-name read does; `package` still reads
+// each holder's own page; a search hit for the entry reads back as the entry.
+// Driven through the members the `/mcp` door builds, over this rig's protocol
+// and the `/meta` read gate as this caller. CONTROL: with no entry, one
+// holder's page is read with no package and two holders' name is refused
+// until `package` names one, the refusal naming only the holders.
+//
+// FROM (f207f62d, this rig, measured): beside one holder plus the entry the
+// read with no package answered 400 VALIDATION_ERROR naming the holder and
+// '(none)'; beside two holders it answered the same 400 naming all three.
+
+/** The MCP docs members over a booted rig, as `/mcp` builds them for {@link CALLER}. */
+function mcpDocsOf(booted: Booted) {
+    const protocol = booted.kernel.getService<any>('protocol');
+    return createPackageDocMembers(async () => ({
+        protocol,
+        readGate: packageDocsReadGate(protocol, { ...CALLER }, async (name) => {
+            try { return booted.kernel.getService(name); } catch { return undefined; }
+        }),
+    }));
+}
+
+const MCP_MAX = { maxResults: 10, maxContents: 50 };
+
+describe.each([
+    { cell: 'one holder, registered first', order: [ALPHA, BETA], ships: [ALPHA] },
+    { cell: 'one holder, registered last', order: [BETA, ALPHA], ships: [ALPHA] },
+    { cell: 'two holders, alpha registered first', order: [ALPHA, BETA], ships: [ALPHA, BETA] },
+    { cell: 'two holders, beta registered first', order: [BETA, ALPHA], ships: [ALPHA, BETA] },
+])('[#38977] the MCP docs door answers the environment\'s own entry first: $cell', ({ order, ships }) => {
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        booted = await bootArtifactKernel(order, ships);
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    // The stored-row form beside one holder is #38952's cell (the list pin's header).
+    const forms = ENTRY_FORMS.filter((form) => !form.storedRow || ships.length > 1);
+
+    it.each(forms)('$form: read_package_doc with no package answers the entry; package reads each holder\'s own page', async ({ label, lay }) => {
+        await lay(booted!);
+        try {
+            const docs = mcpDocsOf(booted!);
+            const read = await docs.readPackageDoc({ name: NAME });
+            expect([read.name, read.title, 'package' in read, 'url' in read]).toEqual([NAME, label, false, false]);
+            for (const holder of ships) {
+                const own = await docs.readPackageDoc({ name: NAME, package: holder });
+                expect([own.package, own.title]).toEqual([holder, labelOf(holder)]);
+            }
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it.each(forms)('$form: a search_package_docs hit for the entry, read back with read_package_doc, is the entry', async ({ label, lay }) => {
+        await lay(booted!);
+        try {
+            const docs = mcpDocsOf(booted!);
+            const found = await docs.searchPackageDocs({ terms: [label] }, MCP_MAX);
+            const hits = found.results.filter((hit: any) => hit.name === NAME);
+            expect(hits.map((hit: any) => [hit.title, hit.package])).toEqual([[label, undefined]]);
+            const [hit] = hits;
+            const read = await docs.readPackageDoc({ name: hit.name, ...(hit.package ? { package: hit.package } : {}) });
+            expect([read.name, read.title, 'package' in read]).toEqual([NAME, label, false]);
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it('CONTROL (no entry): one holder\'s page is read with no package; two holders\' name is refused 400 naming only the holders', async () => {
+        const docs = mcpDocsOf(booted!);
+        const outcome = await docs.readPackageDoc({ name: NAME }).then(
+            (read: any) => ({ ok: true, package: read.package }),
+            (e: any) => ({ ok: false, code: e?.code, status: e?.status, message: String(e?.message) }),
+        );
+        if (ships.length === 1) {
+            expect(outcome).toEqual({ ok: true, package: ships[0] });
+        } else {
+            expect(outcome).toMatchObject({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
+            const { message } = outcome as { message: string };
+            for (const holder of ships) expect(message).toContain(holder);
+            expect(message).not.toContain('(none)');
+        }
+    });
+});
+
+// [#38977, ruling 7511624561 on ADR-0046 §6.2.1 / ADR-0048 §3.3] The book tree
+// reads the same doc list, so beside the environment's entry a book of a
+// package that ships the name shows that package's own doc: its pinned page
+// keeps the package's label and its implicit book lists the name once. A
+// package that ships no doc of the name still gets the entry in its implicit
+// book, as every package-less doc does.
+//
+// FROM (b0f81eac, this rig, measured): the pinned page read the entry's label
+// and the holder's implicit book listed the name twice.
+describe.each([
+    { cell: 'one holder', order: [ALPHA, BETA], ships: [ALPHA] },
+    { cell: 'two holders', order: [BETA, ALPHA], ships: [ALPHA, BETA] },
+])('[#38977] the book tree shows a package\'s own doc beside the environment\'s entry: $cell', ({ order, ships }) => {
+    const MANUAL = 'alpha_manual';
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        booted = await bootArtifactKernel(order, ships, {
+            [ALPHA]: [{ name: MANUAL, label: 'Alpha manual', audience: 'org', groups: [{ key: 'start', label: 'Start', pages: [NAME] }] }],
+        });
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    async function treeOf(name: string) {
+        const path = `/meta/book/${name}/tree`;
+        const dispatcher = new HttpDispatcher(booted!.kernel as any, undefined, { enforceProjectMembership: false });
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
+        const out: any = await dispatcher.dispatch('GET', path, {}, {}, { request: new Request(`http://localhost/api/v1${path}`) } as any, '/api/v1');
+        const tree = out.response?.body?.data ?? out.response?.body;
+        return [out.response?.status, Object.fromEntries((tree?.groups ?? []).map((g: any) => [g.key, g.entries.map((e: any) => e.label)]))];
+    }
+
+    const forms = ENTRY_FORMS.filter((form) => !form.storedRow || ships.length > 1);
+
+    it.each(forms)('$form: each holder\'s book shows its own doc; a non-holder\'s implicit book shows the entry', async ({ label, lay }) => {
+        await lay(booted!);
+        try {
+            expect(await treeOf(MANUAL)).toEqual([200, { start: [labelOf(ALPHA)] }]);
+            for (const holder of ships) expect(await treeOf(holder)).toEqual([200, { all: [labelOf(holder)] }]);
+            if (!ships.includes(BETA)) expect(await treeOf(BETA)).toEqual([200, { all: [label] }]);
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it('CONTROL (no entry): the same trees', async () => {
+        expect(await treeOf(MANUAL)).toEqual([200, { start: [labelOf(ALPHA)] }]);
+        for (const holder of ships) expect(await treeOf(holder)).toEqual([200, { all: [labelOf(holder)] }]);
     });
 });
 

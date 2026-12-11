@@ -88,6 +88,8 @@ const SERVICE = 'approval-service.ts';
 const ACTORS = 'approval-service/approval-actors.ts';
 /** The module `ApprovalService` asks who an approver slot resolves to (the empty-lookup fallback writer lives there). */
 const RESOLVER = 'approval-service/approver-resolver.ts';
+/** The module `ApprovalService` asks how a request and its rows read to a reader (the action-row render lives there). */
+const DISPLAY = 'approval-service/approval-display.ts';
 
 /**
  * Every reader of the equivalence, and what it reads (an `approver-address.ts`
@@ -216,7 +218,7 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     why: 'the person a held-back outcome is written in the name of, read off the decision row as stored '
       + '(ADR-0162 item 8): who decided, never compared with anything',
   },
-  'approval-service.ts · localizeActionRows · row.actor_id': {
+  [`${DISPLAY} · localizeActionRows · row.actor_id`]: {
     count: 2,
     role: 'display',
     why: 'a presence test, no identity: only a row no person wrote can be the administrators\' routing note '

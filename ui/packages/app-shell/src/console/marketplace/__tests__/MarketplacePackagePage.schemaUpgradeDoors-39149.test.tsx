@@ -186,7 +186,7 @@ describe('the install-local door: the runtime\'s refusal is confirmed in the con
 
     await installLocally();
     await waitFor(() => expect(localPosts).toHaveLength(1));
-    expect(localPosts[0]).toEqual({ packageId: 'pkg_crm' });
+    expect(localPosts[0]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask' });
 
     const dialog = await screen.findByTestId('install-preview-dialog');
     const items = await within(dialog).findAllByTestId('schema-upgrade-finding');
@@ -200,7 +200,7 @@ describe('the install-local door: the runtime\'s refusal is confirmed in the con
 
     fireEvent.click(within(dialog).getByRole('button', { name: '«marketplace.install.schemaUpgrade.confirm»' }));
     await waitFor(() => expect(localPosts).toHaveLength(2));
-    expect(localPosts[1]).toEqual({ packageId: 'pkg_crm', confirmSchemaUpgrade: 'schema-upgrade:local1' });
+    expect(localPosts[1]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask', confirmSchemaUpgrade: 'schema-upgrade:local1' });
     expect(await screen.findByText('«marketplace.install.localSuccess|version=5.0.0,name=Example CRM»')).toBeInTheDocument();
     expect(screen.queryByTestId('install-preview-dialog')).not.toBeInTheDocument();
   });
@@ -248,7 +248,7 @@ describe('the install-local door: the runtime\'s refusal is confirmed in the con
 
     await installLocally();
     await waitFor(() => expect(localPosts).toHaveLength(2));
-    expect(localPosts[1]).toEqual({ packageId: 'pkg_crm' });
+    expect(localPosts[1]).toEqual({ packageId: 'pkg_crm', earlierSampleData: 'ask' });
     expect(screen.queryByTestId('schema-upgrade-findings')).not.toBeInTheDocument();
   });
 });

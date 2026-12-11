@@ -113,7 +113,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Gerente",
-        help: "Gerente directo de este usuario. Forma la cadena de reporte que recorre el ámbito jerárquico `own_and_reports`."
+        help: "Gerente directo de este usuario. Forma la cadena de reporte que siguen el enrutamiento de aprobaciones y el acceso de los gerentes a los registros."
       },
       primary_business_unit_id: {
         label: "Unidad de negocio principal",
@@ -177,6 +177,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -215,6 +223,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Conjunto de permisos",
             helpText: "Opcional. Concede este conjunto de permisos al nuevo usuario para que pueda abrir sus aplicaciones desde el primer inicio de sesión."
+          },
+          position: {
+            label: "Puesto",
+            helpText: "Opcional. El puesto que este usuario ocupa desde el principio. Los pasos de aprobación y las reglas de uso compartido que nombran un puesto solo llegan a quienes lo ocupan."
           }
         },
         resultDialog: {
@@ -223,7 +235,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "Correo electrónico",
             "user.phoneNumber": "Número de teléfono",
-            permissionSet: "Conjunto de permisos",
+            permissionSetLabel: "Conjunto de permisos",
+            positionLabel: "Puesto",
             temporaryPassword: "Contraseña temporal: cópiela ahora, se muestra una sola vez y no se almacena"
           }
         }
@@ -318,14 +331,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Suplantar usuario",
-        confirmText: "¿Iniciar una sesión de suplantación para este usuario? Úsela solo para casos legítimos de soporte; las acciones se registrarán.",
-        successMessage: "Ahora está suplantando al usuario"
-      },
       set_user_manager: {
         label: "Establecer gerente",
-        description: "Establece el gerente de este usuario. La cadena de reporte determina el enrutamiento de aprobaciones y el alcance de registros own_and_reports.",
+        description: "Establece el gerente de este usuario. La cadena de reporte decide quién aprueba las solicitudes de este usuario y permite a los gerentes ver los registros de las personas que les reportan.",
         successMessage: "Gerente actualizado",
         params: {
           managerId: {
@@ -334,9 +342,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "Suplantar usuario",
+        confirmText: "¿Iniciar una sesión de suplantación para este usuario? Úsela solo para casos legítimos de soporte; las acciones se registrarán.",
+        successMessage: "Ahora está suplantando al usuario"
+      },
       remove_user_manager: {
         label: "Quitar gerente",
-        confirmText: "¿Quitar el gerente de este usuario? No reportará a nadie hasta que se vuelva a asignar un gerente; el enrutamiento de aprobaciones y el ámbito de registros own_and_reports siguen el cambio.",
+        confirmText: "¿Quitar el gerente de este usuario? No reportará a nadie hasta que se vuelva a asignar un gerente; el enrutamiento de aprobaciones y los registros que pueden ver sus gerentes siguen el cambio.",
         successMessage: "Gerente quitado"
       },
       list_platform_admins: {
@@ -501,7 +514,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo de la revocación",
-        help: "Por qué se revocó la sesión (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, …)."
+        help: "Por qué se revocó la sesión (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
       },
       sso_provider_id: {
         label: "Proveedor SSO",
@@ -751,6 +764,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -863,6 +884,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -1035,6 +1064,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -1113,11 +1150,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "Por organización"
-      },
       all_teams: {
         label: "Todos"
+      },
+      by_org: {
+        label: "Por organización"
       }
     },
     _actions: {
@@ -1249,7 +1286,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Organigrama"
+        label: "Organigrama",
+        emptyState: {
+          title: "Aún no hay unidades de negocio",
+          message: "Las unidades de negocio son sus divisiones, departamentos y oficinas. Añada primero la unidad superior y después las que dependen de ella; así las reglas de uso compartido podrán compartir registros con una unidad y las unidades que tiene debajo."
+        }
       },
       active: {
         label: "Activo"
@@ -1328,7 +1369,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Usuario que posee esta clave de API."
       },
       active_organization_id: {
-        label: "Organización activa",
+        label: "Organización",
         help: "Organización en la que se autentica esta clave: se hereda de quien la emite al crearla y se establece como la organización activa de la solicitud."
       },
       scopes: {
@@ -1347,9 +1388,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Motivo de la revocación",
-        help: "Por qué se revocó la clave, cuando eso decide quién puede restaurarla. Restablecimiento forzado de la contraseña por un administrador: solo un administrador de la plataforma puede restaurar la clave. Fin de la pertenencia a la organización: el propietario dejó la organización y nadie puede restaurar la clave; un miembro crea una nueva. Suspendida por un administrador: un administrador de la plataforma revocó una clave que no es suya, y solo un administrador de la plataforma puede restaurarla. Desactivada por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al propietario, y nadie puede restaurar la clave, ni siquiera después de reactivar al propietario; el propietario crea una nueva. Se borra cuando la clave se restaura. Vacío para una clave que su propietario revocó desde la lista de claves de API.",
+        help: "Por qué se revocó la clave, cuando eso decide quién puede restaurarla. Restablecimiento forzado de la contraseña por un administrador: solo un administrador de la plataforma puede restaurar la clave. Semilla de desarrollo retirada: un servidor fuera del modo de desarrollo retiró la clave porque su propietario aún tenía la contraseña de la semilla de desarrollo, y solo un administrador de la plataforma puede restaurarla. Fin de la pertenencia a la organización: el propietario dejó la organización y nadie puede restaurar la clave; un miembro crea una nueva. Suspendida por un administrador: un administrador de la plataforma revocó una clave que no es suya, y solo un administrador de la plataforma puede restaurarla. Desactivada por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al propietario, y nadie puede restaurar la clave, ni siquiera después de reactivar al propietario; el propietario crea una nueva. Se borra cuando la clave se restaura. Vacío para una clave que su propietario revocó desde la lista de claves de API.",
         options: {
           admin_password_reset: "Restablecimiento forzado de la contraseña por un administrador",
+          dev_seed_retired: "Semilla de desarrollo retirada",
           organization_membership_ended: "Fin de la pertenencia a la organización",
           administrator_suspended: "Suspendida por un administrador",
           scim_deactivated: "Desactivada por el directorio"
@@ -4604,9 +4646,6 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Calendarios laborales",
     description: "Calendarios laborales: el horario semanal, la zona horaria en la que se aplica y hasta cuándo están mantenidos los festivos. Las fechas de vencimiento contadas en tiempo laborable los leen.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Código",
         help: "Código de máquina con el que las fórmulas, las escalaciones de aprobación y los paquetes nombran este calendario, p. ej. cn_standard: letras minúsculas, dígitos y guiones bajos."
@@ -4657,6 +4696,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Domingo",
         help: "Franjas de trabajo de ese día en la zona horaria del calendario, HH:mm-HH:mm separadas por comas, p. ej. 09:00-12:00, 13:00-18:00. Una franja termina después de empezar, el mismo día; 24:00 es el final más tardío. Déjalo vacío para un día libre."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

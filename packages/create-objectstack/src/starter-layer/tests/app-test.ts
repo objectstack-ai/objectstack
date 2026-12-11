@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
-import config from './objectstack.config';
-import { Article, Company, Contact } from './src/objects';
-import { OverviewDashboard } from './src/dashboards';
-import * as apps from './src/apps';
-import { articles } from './src/data';
-import { StarterStaffPermissionSet } from './src/security';
+import config from './objectstack.config.js';
+import { Article, Company, Contact } from './src/objects/index.js';
+import { OverviewDashboard } from './src/dashboards/index.js';
+import * as apps from './src/apps/index.js';
+import { articles } from './src/data/index.js';
+import { StarterStaffPermissionSet } from './src/security/index.js';
 
 // Boots THIS app (its objects, its plugins, the services it requires) on the
 // real ObjectStack engine, in this process, with an in-memory database and no

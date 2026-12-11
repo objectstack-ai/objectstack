@@ -25,6 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   ObjectIconTile,
+  ActionBarHostMenuContext,
 } from '@object-ui/components';
 import { ArrowUpDown, ChevronDown, Download, Loader2, Upload, MoreVertical } from 'lucide-react';
 import type { ListExportDoor } from '@object-ui/plugin-list';
@@ -145,6 +146,24 @@ export function ObjectViewPageBarActions({
     // acts.
     const moreShown = !!objectSettingsPath || !!description || !!listFavorite || (ioInMore && (importInMenus || !!exportDoor));
     const drawsToolbar = !!listActions?.some((a: any) => a.locations?.includes('list'));
+    // objectstack#40749 — one "more" menu per list header: where the page draws
+    // the toolbar's `action:bar`, the ⋮ entries end that bar's ⋯ menu
+    // (`ActionBarHostMenuContext`) and no ⋮ is drawn beside it. The
+    // environment list's toolbar is its own component, not that bar, so it
+    // keeps the ⋮; so does a page with no toolbar.
+    const moreEntries = moreShown ? (
+        <ObjectViewMoreMenuEntries
+            objectSettingsPath={objectSettingsPath}
+            description={description}
+            importShown={ioInMore && importInMenus}
+            setShowImport={setShowImport}
+            importDisabled={importDisabled}
+            exportDoor={ioInMore ? exportDoor : undefined}
+            listFavorite={listFavorite}
+            t={t}
+        />
+    ) : null;
+    const moreInToolbar = !!moreEntries && drawsToolbar && !isEnvironmentList;
     return (
         <>
             {ioAtEnd && (
@@ -161,6 +180,7 @@ export function ObjectViewPageBarActions({
               <PinnedListHeaderActions
                 arm={listArm}
                 toolbarBar={drawsToolbar ? toolbarBar : undefined}
+                hostMenu={moreInToolbar ? moreEntries : null}
                 importButton={importPinned ? (
                   <Button
                     size="sm"
@@ -204,7 +224,9 @@ export function ObjectViewPageBarActions({
                     entitlements={environmentEntitlements}
                   />
                 ) : (
-                <ListHeaderActionBar schema={toolbarBar} />
+                <ActionBarHostMenuContext.Provider value={moreInToolbar ? moreEntries : null}>
+                  <ListHeaderActionBar schema={toolbarBar} />
+                </ActionBarHostMenuContext.Provider>
                 )
               )
             )}
@@ -212,7 +234,7 @@ export function ObjectViewPageBarActions({
             {/* Primary action (see `createButton`), then ⋮ More last. */}
             {createButton}
 
-            {moreShown && (
+            {moreShown && !moreInToolbar && (
               <ObjectViewMoreMenu
                 objectSettingsPath={objectSettingsPath}
                 description={description}
@@ -258,11 +280,14 @@ function listPinBuiltins(importShown: boolean, exportShown: boolean, t: ObjectVi
 function PinnedListHeaderActions({
     arm,
     toolbarBar,
+    hostMenu,
     importButton,
     exportButton,
 }: {
     arm: ActionLayoutArm;
     toolbarBar?: ActionBarSchema;
+    /** objectstack#40749 — the page's ⋮ entries, for the ⋯ that ends the row; `null` ⇒ the page draws its own ⋮. */
+    hostMenu?: ReactNode;
     importButton: ReactNode;
     exportButton: ReactNode;
 }) {
@@ -297,8 +322,14 @@ function PinnedListHeaderActions({
         if (action) run.push(action);
     }
     flush();
-    if (rest.length > 0 && toolbarBar) {
-        parts.push(<ListHeaderActionBar key="rest" schema={{ ...toolbarBar, actions: rest }} />);
+    // The ⋯ ends the row, and the page's ⋮ entries end it (objectstack#40749):
+    // drawn for those entries alone when no toolbar action is left for it.
+    if ((rest.length > 0 || hostMenu) && toolbarBar) {
+        parts.push(
+            <ActionBarHostMenuContext.Provider key="rest" value={hostMenu ?? null}>
+                <ListHeaderActionBar schema={{ ...toolbarBar, actions: rest }} />
+            </ActionBarHostMenuContext.Provider>,
+        );
     }
     return <>{parts}</>;
 }
@@ -327,19 +358,11 @@ export interface ObjectViewMoreMenuProps extends Pick<ObjectViewPageBarProps, 'i
  * view bar is too narrow for 「Import / Export」 (objectstack#36113).
  */
 export function ObjectViewMoreMenu({
-    objectSettingsPath,
-    description,
-    importShown,
-    setShowImport,
-    importDisabled,
-    exportDoor,
-    listFavorite,
     leading,
     triggerClassName = 'shadow-none h-7 w-7 px-0',
     t,
+    ...entries
 }: ObjectViewMoreMenuProps) {
-    const afterSettings = !!description || importShown || !!exportDoor || !!listFavorite;
-    const rest = !!objectSettingsPath || afterSettings;
     return (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -354,6 +377,33 @@ export function ObjectViewMoreMenu({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-64">
+                  <ObjectViewMoreMenuEntries leading={leading} t={t} {...entries} />
+                </DropdownMenuContent>
+              </DropdownMenu>
+    );
+}
+
+/**
+ * objectstack#40749 — the ⋮ menu's entries, without a trigger of their own:
+ * drawn by `ObjectViewMoreMenu`, or handed to the toolbar's `action:bar`
+ * (`ActionBarHostMenuContext`) to end its one ⋯ menu where the page draws a
+ * toolbar, so a list page shows one "more" menu, not two.
+ */
+export function ObjectViewMoreMenuEntries({
+    objectSettingsPath,
+    description,
+    importShown,
+    setShowImport,
+    importDisabled,
+    exportDoor,
+    listFavorite,
+    leading,
+    t,
+}: Omit<ObjectViewMoreMenuProps, 'triggerClassName'>) {
+    const afterSettings = !!description || importShown || !!exportDoor || !!listFavorite;
+    const rest = !!objectSettingsPath || afterSettings;
+    return (
+                <>
                   {leading}
                   {leading && rest && <DropdownMenuSeparator />}
                   {/* objectstack#36487 — first: the object's own settings
@@ -398,8 +448,7 @@ export function ObjectViewMoreMenu({
                       testId="object-view-favorite"
                     />
                   )}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                </>
     );
 }
 

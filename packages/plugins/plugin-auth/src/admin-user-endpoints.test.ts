@@ -1420,6 +1420,35 @@ describe('create-user: an optional permission set, granted under the caller\'s o
     expect(m.createUser).not.toHaveBeenCalled();
   });
 
+  // [#39801] The answer names the set by its label too, so the result dialog
+  // shows what the picker showed; the label read never fails the call.
+  it.each([
+    ['the registry serves a label', async () => ({ item: { name: 'crm_user', label: 'CRM User' } }), 'CRM User'],
+    ['the item has no label', async () => ({ item: { name: 'crm_user' } }), 'crm_user'],
+    ['the read throws', async () => { throw new Error('registry down'); }, 'crm_user'],
+    ['no reader is wired', undefined, 'crm_user'],
+  ] as const)('answers permissionSetLabel when %s', async (_case, getMetaItem, expected) => {
+    const g = makeGrantSeam();
+    const reader = getMetaItem ? vi.fn(getMetaItem) : undefined;
+    const m = makeDeps({ createGrant: g.seam, ...(reader ? { getMetaItem: reader } : {}) });
+    const res = await runAdminCreateUser(
+      m.deps,
+      makeRequest({ email: 'l@b.co', password: 'Explicit1!', permissionSet: 'crm_user' }),
+      ACTOR,
+    );
+    expect(res.status).toBe(200);
+    expect((res.body.data as any).permissionSet).toBe('crm_user');
+    expect((res.body.data as any).permissionSetLabel).toBe(expected);
+    if (reader) expect(reader).toHaveBeenCalledWith({ type: 'permission', name: 'crm_user' });
+  });
+
+  it('the Create User result dialog shows the set\'s label, not its machine name (#39801)', () => {
+    const action = (SysUser.actions ?? []).find((a) => a.name === 'create_user');
+    const paths = (action?.resultDialog?.fields ?? []).map((f) => f.path);
+    expect(paths).toContain('permissionSetLabel');
+    expect(paths).not.toContain('permissionSet');
+  });
+
   it('the Create User dialog offers it as an optional INLINE param, never field-backed on another package\'s object', () => {
     const action = (SysUser.actions ?? []).find((a) => a.name === 'create_user');
     const param = (action?.params ?? []).find((p) => p.name === 'permissionSet');
@@ -1431,6 +1460,124 @@ describe('create-user: an optional permission set, granted under the caller\'s o
     // console dialog whenever that object's metadata is not loaded.
     expect(param).not.toHaveProperty('field');
     expect(param).not.toHaveProperty('objectOverride');
+  });
+
+  // ── [#39801] an optional position, granted in the same unit of work ──────
+  const positionCalls = (m: ReturnType<typeof makeDeps>) =>
+    callsOf(m.engineCreate).filter(([object]) => object === 'sys_user_position');
+
+  it('a position: one holder row under the caller\'s context, beside the permission set, and its label answered', async () => {
+    const g = makeGrantSeam();
+    const reader = vi.fn(async (ref: { type: string; name: string }) => ({
+      item: { name: ref.name, label: ref.type === 'position' ? 'Sales Manager' : 'CRM User' },
+    }));
+    const m = makeDeps({ createGrant: g.seam, getMetaItem: reader });
+    const res = await runAdminCreateUser(
+      m.deps,
+      makeRequest({ email: 'p@b.co', password: 'Explicit1!', permissionSet: 'crm_user', position: ' sales_manager ' }),
+      ACTOR,
+    );
+    expect(res.status).toBe(200);
+    expect(g.outcomes).toEqual(['committed']);
+    expect(grantCalls(m)).toHaveLength(1);
+    const positions = positionCalls(m);
+    expect(positions).toHaveLength(1);
+    const [, row, opts] = positions[0] as unknown as [string, Record<string, unknown>, { context: unknown }];
+    expect(row).toEqual({ user_id: 'user-9', position: 'sales_manager' });
+    expect(opts.context).toBe(ACTOR_CTX);
+    expect((res.body.data as any).position).toBe('sales_manager');
+    expect((res.body.data as any).positionLabel).toBe('Sales Manager');
+    expect(reader).toHaveBeenCalledWith({ type: 'position', name: 'sales_manager' });
+  });
+
+  it('a position alone opens the unit of work; none asked answers no position keys', async () => {
+    const g = makeGrantSeam();
+    const m = makeDeps({ createGrant: g.seam });
+    const res = await runAdminCreateUser(
+      m.deps,
+      makeRequest({ email: 'q@b.co', password: 'Explicit1!', position: 'sales_manager' }),
+      ACTOR,
+    );
+    expect(res.status).toBe(200);
+    expect(g.runAtomically).toHaveBeenCalledTimes(1);
+    expect(grantCalls(m)).toHaveLength(0);
+    expect(positionCalls(m)).toHaveLength(1);
+    expect((res.body.data as any).positionLabel).toBe('sales_manager');
+    expect((res.body.data as any).permissionSet).toBeUndefined();
+
+    const none = makeDeps({ createGrant: makeGrantSeam().seam });
+    const plain = await runAdminCreateUser(none.deps, makeRequest({ email: 'r2@b.co', password: 'Explicit1!' }), ACTOR);
+    expect((plain.body.data as any).position).toBeUndefined();
+    expect((plain.body.data as any).positionLabel).toBeUndefined();
+  });
+
+  it('a refused position rolls the account back and names the position, not the permission set', async () => {
+    const { PermissionDeniedError } = await import('@objectstack/plugin-security');
+    const g = makeGrantSeam();
+    const m = makeDeps({ createGrant: g.seam });
+    m.engineCreate.mockImplementation((async (object: string) => {
+      if (object === 'sys_user_position') throw new PermissionDeniedError('[Security] Access denied.');
+      return {};
+    }) as any);
+    const res = await runAdminCreateUser(
+      m.deps,
+      makeRequest({ email: 's@b.co', password: 'Explicit1!', position: 'sales_manager' }),
+      ACTOR,
+    );
+    expect(res.status).toBe(403);
+    expect(g.outcomes).toEqual(['rolled back']);
+    expect(res.body.error?.message).toMatch(/^The position was not assigned, so no user was created\./);
+  });
+
+  it('a position that is not a string is refused 400 before any account exists', async () => {
+    const m = makeDeps({ createGrant: makeGrantSeam().seam });
+    const res = await runAdminCreateUser(
+      m.deps,
+      makeRequest({ email: 't@b.co', password: 'Explicit1!', position: ['sales_manager'] }),
+      ACTOR,
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.error?.message).toBe('position must be the machine name of a position');
+    expect(m.createUser).not.toHaveBeenCalled();
+  });
+
+  it('labels are answered in the caller\'s language when the host translates; a failing translation keeps the authored label', async () => {
+    const reader = async (ref: { type: string; name: string }) => ({ item: { name: ref.name, label: 'Sales Manager' } });
+    const translated = makeDeps({
+      createGrant: makeGrantSeam().seam,
+      getMetaItem: reader,
+      translateMetaItem: async (_type: string, item: any) => ({ ...item, label: '销售经理' }),
+    });
+    const ok = await runAdminCreateUser(
+      translated.deps,
+      makeRequest({ email: 'z@b.co', password: 'Explicit1!', permissionSet: 'crm_user', position: 'sales_manager' }),
+      ACTOR,
+    );
+    expect((ok.body.data as any).positionLabel).toBe('销售经理');
+    expect((ok.body.data as any).permissionSetLabel).toBe('销售经理');
+
+    const failing = makeDeps({
+      createGrant: makeGrantSeam().seam,
+      getMetaItem: reader,
+      translateMetaItem: async () => { throw new Error('i18n down'); },
+    });
+    const kept = await runAdminCreateUser(
+      failing.deps,
+      makeRequest({ email: 'y@b.co', password: 'Explicit1!', position: 'sales_manager' }),
+      ACTOR,
+    );
+    expect(kept.status).toBe(200);
+    expect((kept.body.data as any).positionLabel).toBe('Sales Manager');
+  });
+
+  it('the Create User dialog offers the position as an optional inline position-ref param, and the result names its label', () => {
+    const action = (SysUser.actions ?? []).find((a) => a.name === 'create_user');
+    const param = (action?.params ?? []).find((p) => p.name === 'position');
+    expect(param).toMatchObject({ type: 'text', widget: 'position-ref', required: false });
+    expect(param).not.toHaveProperty('field');
+    const paths = (action?.resultDialog?.fields ?? []).map((f) => f.path);
+    expect(paths).toContain('positionLabel');
+    expect(paths).not.toContain('position');
   });
 });
 

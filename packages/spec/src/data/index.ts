@@ -266,6 +266,9 @@ export * from './masked-field-types';
 // the no-line types that are off by default (#36290, #36482): one predicate for
 // plugin-audit's writer and the metadata form's "follow the default" choice.
 export * from './field-history-default';
+// The plain-text face of a markdown / html / richtext value (#40112, #40138): one
+// reading for plugin-audit's activity summary writer and objectui's change line.
+export * from './field-plain-text';
 // The unknown-authoring-key lint's CORE — comparator, finding shape, curated
 // guidance tables (#3786). Kept frontend-safe: the stack WALKER that imports
 // every schema lives in kernel/metadata-authoring-lint.ts, so this subpath's

@@ -1249,7 +1249,7 @@ export function RecordPickerDialog({
         <DialogHeader>
           <DialogTitle>
             {title}
-            {multiple && <span className="sr-only"> (multiple selection)</span>}
+            {multiple && <span className="sr-only"> {t('lookup.multipleSelection')}</span>}
           </DialogTitle>
         </DialogHeader>
 

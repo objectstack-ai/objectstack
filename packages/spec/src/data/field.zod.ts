@@ -752,7 +752,11 @@ function refuseSummaryWithoutField(
  * `dynamic` amount is in the organization's home currency (ADR-0144 D8 rule 5,
  * `localization.currency`), so its total is too, and the Console draws it in
  * that currency without metadata naming it (#33659; widened to every `dynamic`
- * child amount by seat ruling record 7000258793).
+ * child amount by seat ruling record 7000258793). So does a roll-up of a child
+ * `sum` / `min` / `max` / `avg` summary that itself declares `dynamic` (#39070,
+ * seat word 7606566574): that summary's own roll-up is judged the same way, so
+ * an acyclic chain of them totals amounts in the home currency, and a chain that
+ * returns to itself is refused.
  * Outside those two roll-ups a `summary` may declare only `fixed` (read by the
  * analytics layer); a `count` roll-up, every other `dynamic` config and every
  * other `record` roll-up are refused at the object door
@@ -2875,7 +2879,7 @@ export const FieldSchema = lazySchema(() => {
 
   // Currency config — read for a `currency` field and for a `formula` whose
   // `returnType` is `currency` (#22727): one shape for both, never a second one.
-  currencyConfig: CurrencyConfigSchema.optional().describe('Which currency an amount is in: for a currency field, for a formula field whose returnType is currency, and for a summary that rolls up, through a master_detail, child amounts that follow this record\'s currency (`currencyMode: \'record\'` naming this object\'s own code field). A summary that rolls up an amount in the home currency (a child `currency` field in `dynamic` mode, a stored home amount included) declares `currencyMode: \'dynamic\'`, with no `defaultCurrency`, and shows in the organization\'s home currency. A summary may otherwise declare only `currencyMode: \'fixed\'`, when every amount it reads is in that one currency; a `count` summary, any other `dynamic` summary and any other `record` roll-up are refused, by `defineStack` and by a single-object save or publish on a running server alike. Absent: dynamic mode, and no currency on a summary.'),
+  currencyConfig: CurrencyConfigSchema.optional().describe('Which currency an amount is in: for a currency field, for a formula field whose returnType is currency, and for a summary that rolls up, through a master_detail, child amounts that follow this record\'s currency (`currencyMode: \'record\'` naming this object\'s own code field). A summary that rolls up an amount in the home currency (a child `currency` field in `dynamic` mode, a stored home amount included, or a child `sum`/`min`/`max`/`avg` summary that itself declares `currencyMode: \'dynamic\'`) declares `currencyMode: \'dynamic\'`, with no `defaultCurrency`, and shows in the organization\'s home currency. A summary may otherwise declare only `currencyMode: \'fixed\'`, when every amount it reads is in that one currency; a `count` summary, any other `dynamic` summary and any other `record` roll-up are refused, by `defineStack` and by a single-object save or publish on a running server alike. Absent: dynamic mode, and no currency on a summary.'),
   // [ADR-0158 U4, L3; Open item 8 ruled A] The unit of a quantity (`number`:
   // `fixed` / `record`), or the declaration of a unit code field (`text`:
   // `code`). Which type carries which mode is the superRefine below; what a

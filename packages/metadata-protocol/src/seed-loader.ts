@@ -46,7 +46,7 @@ import {
 // failure" — duck-typed on `code`/`name`, the same predicate `mapDataError` and
 // both dispatcher error exits use. Imported rather than re-spelled so the seed
 // channel and the HTTP boundaries cannot drift about what counts as one.
-import { validationFailureDetails } from '@objectstack/types';
+import { validationFailureDetails, isUniqueViolationError, uniqueViolationField } from '@objectstack/types';
 // [#8896] The platform's ONE answer to "did this READ fail because the table
 // has not been provisioned yet?" — the same predicate `DatabaseLoader` (#5108),
 // `SysMetadataRepository` (#4867) and `cascadeDeleteRelations` (#8895) ask, so
@@ -2017,6 +2017,47 @@ export class SeedLoaderService implements ISeedLoaderService {
       byAuthored.set(authored, landedId);
     };
     const extIdOf = (rec: Record<string, unknown>) => this.externalIdKey(rec, externalId);
+    /**
+     * [#39798] Rows a record's insert collided with on another unique column
+     * ({@link SeedLoaderService.existingRowOfUniqueConflict}), by that column:
+     * counted in `skipped`, landed on and registered under the record's key, as
+     * a key match left alone is, so this load's references to the record
+     * resolve to the row that is there. Said once, after the record loop.
+     */
+    const uniqueConflictMatches = new Map<string, number>();
+    /**
+     * [#39798] Only a row this DATASET did not create is the record's row: two
+     * records of this dataset that share a unique value are an authoring error,
+     * and the second one's refusal is reported as it always was. A row another
+     * dataset of the same load wrote (an `en` dataset loaded beside a `zh` one
+     * when no locale is resolved) is matched like any earlier row.
+     */
+    const rowBeforeThisLoad = (
+      conflict: { id: string; field: string } | undefined,
+    ): { id: string; field: string } | undefined => {
+      if (!conflict) return undefined;
+      for (const index of insertedRecordIndexes) {
+        if (internalIdByRecordIndex.get(index) === conflict.id) return undefined;
+      }
+      return conflict;
+    };
+    const noteUniqueConflictMatch = (
+      recordIndex: number,
+      externalIdValue: string,
+      conflict: { id: string; field: string },
+    ): void => {
+      skipped++;
+      // Nothing of the record is written over the row, so pass 2 writes none
+      // of the references it deferred onto it either.
+      for (let d = deferredUpdates.length - 1; d >= deferredStart; d--) {
+        if (deferredUpdates[d].recordIndex !== recordIndex) continue;
+        deferredUpdates.splice(d, 1);
+        referencesDeferred--;
+      }
+      uniqueConflictMatches.set(conflict.field, (uniqueConflictMatches.get(conflict.field) ?? 0) + 1);
+      noteLanded(recordIndex, conflict.id);
+      if (externalIdValue) insertedRecords.get(objectName)!.set(externalIdValue, conflict.id);
+    };
     // bulkWrite is at-least-once: a retry (or a mismatch-driven degradation)
     // may re-run a write whose prior attempt already committed. Guard against
     // duplicate seed rows by rechecking natural keys before re-inserting
@@ -2113,6 +2154,16 @@ export class SeedLoaderService implements ISeedLoaderService {
           }
           await settleSeedFiles(recordIndex, internalId); // [#25779]
         } else {
+          // [#39798] A unique column other than the key names the row this
+          // record collided with: it is the record's row, left as it is.
+          const conflict = (mode === 'upsert' || mode === 'ignore')
+            ? rowBeforeThisLoad(await this.existingRowOfUniqueConflict(objectName, record, res.error, config.organizationId))
+            : undefined;
+          if (conflict) {
+            noteUniqueConflictMatch(recordIndex, externalIdValue, conflict);
+            await settleSeedFiles(recordIndex, conflict.id); // [#25779]
+            continue;
+          }
           errored++;
           const error = this.buildWriteError(objectName, record, externalId, recordIndex, res.error);
           errors.push(error);
@@ -3115,11 +3166,20 @@ export class SeedLoaderService implements ISeedLoaderService {
             }
             await settleSeedFiles(i, internalId ? String(internalId) : undefined); // [#25779]
           } catch (err: any) {
+            const externalIdValue = this.externalIdKey(record, externalId);
+            // [#39798] The batched path's unique-conflict match, for an insert.
+            const conflict = (mode === 'upsert' || mode === 'ignore') && existingRowsFor()?.get(externalIdValue) === undefined
+              ? rowBeforeThisLoad(await this.existingRowOfUniqueConflict(objectName, record, err, config.organizationId))
+              : undefined;
+            if (conflict) {
+              noteUniqueConflictMatch(i, externalIdValue, conflict);
+              await settleSeedFiles(i, conflict.id); // [#25779]
+              continue;
+            }
             errored++;
             // Same cascade guard as the batched update path: the row may
             // already exist (rejected update), so keep its natural-key
             // mapping alive for downstream reference resolution.
-            const externalIdValue = this.externalIdKey(record, externalId);
             const existingId = this.extractId(existingRowsFor()?.get(externalIdValue));
             if (existingId) noteLanded(i, existingId); // [commit 9a884c6e4]
             if (externalIdValue && existingId) {
@@ -3207,6 +3267,18 @@ export class SeedLoaderService implements ISeedLoaderService {
 
     if (!config.dryRun) {
       await flushPendingInserts();
+    }
+
+    // [#39798] Once per dataset: the records left on a row that holds one of
+    // their unique values under another key.
+    for (const [field, count] of uniqueConflictMatches) {
+      this.logger.info(
+        `[SeedLoader] ${count} ${objectName} seed record(s) were not inserted: a row already holds the same unique ` +
+          `\`${field}\` under another ${this.externalIdLabel(externalId)}, most often one an earlier load of this seed ` +
+          `wrote in another language. Each is counted as skipped and left as it is, and the references this load ` +
+          `makes to it resolve to that row.`,
+        { object: objectName, field, count },
+      );
     }
 
     // [commit 9a884c6e4] Annotate this dataset's deferred updates with the internal id
@@ -5218,6 +5290,62 @@ export class SeedLoaderService implements ISeedLoaderService {
     }
   }
 
+  /**
+   * [#39798] The existing row a keyed insert collided with on a unique column
+   * other than the dataset's `externalId`, or `undefined` when there is none to
+   * name.
+   *
+   * A dataset matches existing rows by its `externalId` alone (default
+   * `name`). A row an earlier load wrote under another key — the same product
+   * seeded once in English and again in Chinese, its `sku` unique — is not
+   * found by that match, so the second load inserts it and the store refuses
+   * the insert as a unique violation. That row IS the record's row: the
+   * declared unique column says so. Asked only for `upsert` / `ignore`, the
+   * modes that insert a keyed row they did not find, and only when the store
+   * named exactly one column (`DuplicateRecordError.field`, else the driver's
+   * own text through `uniqueViolationField`): a composite key or an index name
+   * names no row, and the refusal stands.
+   *
+   * Scoped as {@link loadExistingRecords} is, so another organization's row is
+   * never taken for this one's. A read that fails answers `undefined`: the
+   * write's own refusal is then reported, as it was before this match.
+   */
+  private async existingRowOfUniqueConflict(
+    objectName: string,
+    record: Record<string, unknown>,
+    error: unknown,
+    organizationId: string | undefined,
+  ): Promise<{ id: string; field: string } | undefined> {
+    if (!isUniqueViolationError(error)) return undefined;
+    const declared = (error as { field?: unknown } | null)?.field;
+    const field = typeof declared === 'string' && declared !== '' ? declared : uniqueViolationField(error);
+    if (!field) return undefined;
+    const value = record[field];
+    if (value === undefined || value === null || value === '' || typeof value === 'object') return undefined;
+    const where: Record<string, unknown> = { [field]: value };
+    if (organizationId) {
+      const organizationColumn = await this.organizationColumnOf(objectName);
+      if (organizationColumn !== null) where[organizationColumn] = organizationId;
+    }
+    try {
+      const rows = await this.engine.find(objectName, {
+        where,
+        fields: ['id'],
+        limit: 2,
+        context: { isSystem: true },
+      } satisfies EngineQueryOptions);
+      if (!Array.isArray(rows) || rows.length !== 1) return undefined;
+      const id = this.extractId(rows[0]);
+      return id ? { id, field } : undefined;
+    } catch (readError) {
+      this.logger.warn(
+        `[SeedLoader] ${objectName}: a seed row collided on the unique field \`${field}\`, and the row holding that ` +
+          `value could not be read (${readError instanceof Error ? readError.message : String(readError)}); the ` +
+          `write's own refusal is reported for it.`,
+      );
+      return undefined;
+    }
+  }
   /**
    * The column `objectName`'s rows are walled per organization by:
    * `resolveTenantFieldName` on its definition, `organization_id` when that

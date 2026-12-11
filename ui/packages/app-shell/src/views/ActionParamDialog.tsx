@@ -110,6 +110,7 @@ import {
 import { ChevronDown, Loader2, Lock } from 'lucide-react';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { RefusalMessage } from '../components/RefusalMessage.js';
+import { halfPlacementParam, useDelegablePlacement } from './actionParamPlacement.js';
 import type { ActionDialogNotices, ActionParamDef, ActionResult, ParamCollectionHandler } from '@object-ui/core';
 import {
   evalRowPredicate,
@@ -799,11 +800,14 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   );
   // A seeded param is the answer's to fill: carried as a `carryOver` value is,
   // so it is submitted verbatim and never format-checked as typed input.
+  // Placement params (unit + positions) narrowed to the caller's delegable
+  // scope, or left out when there is none (`actionParamPlacement.ts`).
+  const placedParams = useDelegablePlacement(state.open, visibleParams);
   const dialogParams = useMemo(
     () => (seedNames.size === 0
-      ? visibleParams
-      : visibleParams.map((p) => (seedNames.has(p.name) ? { ...p, carryOver: true } : p))),
-    [visibleParams, seedNames],
+      ? placedParams
+      : placedParams.map((p) => (seedNames.has(p.name) ? { ...p, carryOver: true } : p))),
+    [placedParams, seedNames],
   );
   const template = declaredPreflight?.read.url;
   const holeParams = useMemo(() => preflightHoleParams(template), [template]);
@@ -913,6 +917,9 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       const formatKey = paramFormatErrorKey(param, formValues[param.name]);
       if (formatKey) newErrors[param.name] = formatKey;
     }
+    // A placement is a unit AND positions, or neither (`actionParamPlacement.ts`).
+    const halfPlacement = halfPlacementParam(visibleParams, formValues);
+    if (halfPlacement && !newErrors[halfPlacement]) newErrors[halfPlacement] = 'actionDialog.placementIncomplete';
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
       return;

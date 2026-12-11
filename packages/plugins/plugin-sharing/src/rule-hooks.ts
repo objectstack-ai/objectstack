@@ -570,10 +570,17 @@ export function bindRuleObjectEnforcementGuard(
  * a wall the verdict stands aside, as it does for `defineRule`: the engine
  * refuses that insert for every recipient alike.
  *
- * An insert with a `user` recipient is judged. An update is judged only when
- * it leaves a `user` recipient that differs from the pre-image (type or id),
- * so a rule whose user has since left can still be switched off or edited
- * otherwise. System writes pass, as with the object guard: `defineRule`
+ * An insert with a `user` recipient is judged. An update is judged when it
+ * leaves a `user` recipient that differs from the pre-image (type or id), or
+ * when it moves the rule to another organization (#39387): the verdict is
+ * per organization, so a user who resolves where the rule stood may not
+ * resolve where it goes, whether the write re-sends that user (the full form)
+ * or names no recipient at all (an `organization_id`-only update). Any other
+ * update is not judged, so a rule whose user has since left can still be
+ * switched off or edited otherwise. An `organization_id` that is null or empty
+ * is not a move: behind a wall the verdict stands aside with no organization,
+ * and with no wall the organization does not enter it. System writes pass, as
+ * with the object guard: `defineRule`
  * judges its own non-system callers, and the remaining system writers are
  * the platform's own machinery.
  */
@@ -596,13 +603,17 @@ export function bindRuleRecipientGuard(
     // A key present with the value `undefined` leaves the column alone (the tenant wall reads it the same way), so
     // it is not a supplied value: the stored one stands and is the one judged.
     const has = (key: string) => Object.prototype.hasOwnProperty.call(data, key) && data[key] !== undefined;
-    if (!insert && !has('recipient_type') && !has('recipient_id')) return;
+    // [#39387] A move to another organization is judged even when the recipient is not re-sent or is re-sent as
+    // stored: the verdict is per organization (see the jsdoc above).
+    const movedOrganization = !insert && present(data.organization_id) !== null
+      && present(data.organization_id) !== present(previous?.organization_id);
+    if (!insert && !movedOrganization && !has('recipient_type') && !has('recipient_id')) return;
     const recipientType = has('recipient_type') ? data.recipient_type : previous?.recipient_type;
     if (recipientType !== 'user') return;
     const recipientId = present(has('recipient_id') ? data.recipient_id : previous?.recipient_id);
     // A missing id is the record validator's to answer (`required`), not this guard's.
     if (!recipientId) return;
-    if (previous && previous.recipient_type === 'user' && previous.recipient_id === recipientId) return;
+    if (!movedOrganization && previous && previous.recipient_type === 'user' && previous.recipient_id === recipientId) return;
     const organizationId = present(data.organization_id)
       ?? present(previous?.organization_id)
       ?? present(ctx?.session?.organizationId);

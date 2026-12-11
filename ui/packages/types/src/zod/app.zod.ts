@@ -288,8 +288,13 @@ const NavigationItemObject = z.looseObject({
   // (objectstack#39052), read by the command palette (objectstack#39055);
   // nothing in objectui reads it yet. The spec's accept set, restated (each
   // trimmed, non-empty, at most 60 characters; at least 1 and at most 20), so `objectui
-  // validate` refuses what the platform's save door refuses.
-  keywords: z.array(z.string().max(60).regex(/^\S(?:.*\S)?$/u)).min(1).max(20).optional().describe('Search aliases: other words a person may type to find this entry, such as its old name after a rename (spec field name)'),
+  // validate` refuses what the platform's save door refuses. An empty list is
+  // refused with the spec's own prescription (`NAV_KEYWORDS_EMPTY` in the spec's
+  // `ui/app.zod.ts`, objectstack#39447), not zod's default text.
+  keywords: z.array(z.string().max(60).regex(/^\S(?:.*\S)?$/u)).min(1, {
+    error: () => 'a navigation entry\'s `keywords` list is never empty — give at least one word a person would type to '
+      + 'find the entry, or leave the key out.',
+  }).max(20).optional().describe('Search aliases: other words a person may type to find this entry, such as its old name after a rename (spec field name)'),
 
   // Type-specific target fields
   objectName: z.string().optional().describe('Target object name (type: object)'),
