@@ -573,6 +573,10 @@ export async function hydrateFlowActivations(this: Pick<FlowDefinitionsHost, 'fl
  * `runAs:'user'` hook the write fires, a rule message's reader), and such a
  * consumer keeps carried arrays verbatim, even empty ones (the member
  * baseline), and resolves the person's own grants only when none are carried.
+ * An activation row belongs to no organization and the caller names none, so
+ * the context carries no `tenantId`: such a consumer resolves the person's
+ * organization-less envelope (no organization-scoped position or permission
+ * set, the person alone as peer, platform standing where the person holds it).
  */
 function flowActivationWriteOptions(caller: Pick<AutomationContext, 'userId'> | undefined): MetadataActivationWriteOptions | undefined {
     const userId = caller?.userId;

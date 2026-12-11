@@ -89,7 +89,11 @@ const SYSTEM_CONTEXT = { isSystem: true, positions: [], permissions: [] } as con
  * `positions` / `permissions`: `isSystem` alone authorizes the write, and a
  * consumer reading as that person (a `runAs:'user'` hook the write fires)
  * keeps carried arrays verbatim, so empty ones would leave it on the member
- * baseline instead of the person's own grants.
+ * baseline. A credential row belongs to the deployment, not to an
+ * organization, so the context names none, and such a consumer resolves the
+ * person's organization-less envelope: no organization-scoped position or
+ * permission set, the person alone as peer, and platform standing where the
+ * person holds it.
  */
 function attributedContext(userId: string | undefined): { isSystem: true; userId: string } | typeof SYSTEM_CONTEXT {
     return userId ? { isSystem: true, userId } : SYSTEM_CONTEXT;

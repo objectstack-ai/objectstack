@@ -5684,16 +5684,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // through the UI — and the slot stays the acting address, so the decision
     // takes that slot (`takenSlot`) and records it as `acted_as` (#21411).
     // Elevation is unchanged: `isSystem` still stands in for the missing
-    // session. [ruling 6271152775] The person's context carries no
-    // `positions` / `permissions`: a consumer reading as that person keeps
-    // carried arrays verbatim, so empty ones would leave it on the member
-    // baseline instead of the person's own grants.
+    // session. [ruling 6271152775] The person's context names the request's
+    // organization (`tenantId`) and carries no `positions` / `permissions`, the
+    // shape `attributedMirrorContext` hands the status mirror: a consumer
+    // reading as that person (a `runAs:'user'` hook on the decision's writes)
+    // keeps carried arrays verbatim, so empty ones would leave it on the member
+    // baseline, and resolves an organization-less envelope without a
+    // `tenantId`. That organization also scopes the decision's own reads and
+    // writes (`buildDriverOptions`), which all address this request's rows in
+    // it; a request stamped with none keeps the decision unscoped.
     const person = await this.personForTokenSlot(String(res.token.approver_id));
+    const requestOrg = typeof res.request.organization_id === 'string' && res.request.organization_id !== ''
+      ? res.request.organization_id
+      : undefined;
     const out = await this.decide(res.token.request_id, {
       decision: res.token.action,
       actorId: res.token.approver_id,
       comment: rejecting ? (input!.comment as string) : 'Via action link',
-    }, person ? { isSystem: true, userId: person } : SYSTEM_CTX);
+    }, person ? { isSystem: true, userId: person, ...(requestOrg ? { tenantId: requestOrg } : {}) } : SYSTEM_CTX);
     return { ok: true, action: res.token.action, request: out.request, approverId: res.token.approver_id };
   }
 
