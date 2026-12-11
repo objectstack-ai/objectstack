@@ -471,23 +471,31 @@ function rowByRowStore(count: number, beforeRead: (rows: Array<{ id: string; use
   return { grants: onlyDevices, rows, reads: () => reads };
 }
 
-describe('a grant store with no set-wise delete is ended whole, by what it held when the arm began', () => {
-  it('a store holding more rows than one bounded pass reached ends whole', async () => {
-    const held = rowByRowStore(100 * 500 + 1);
+describe('a grant store with no set-wise delete is never walked: holding a row of the account, it fails', () => {
+  it('a store with no set-wise delete that holds none of the account\'s rows ends with nothing to end', async () => {
+    const empty = rowByRowStore(0);
 
-    const ended = await endOAuthGrants(held.grants, RESET);
+    const ended = await endOAuthGrants(empty.grants, RESET);
 
-    expect({ left: held.rows.length, deviceCodes: ended.deviceCodes }).toEqual({ left: 0, deviceCodes: 100 * 500 + 1 });
+    expect({ deviceCodes: ended.deviceCodes, reads: empty.reads() }).toEqual({ deviceCodes: 0, reads: 1 });
   });
 
-  it('a store that keeps growing fails without hanging', async () => {
-    let added = 0;
-    const growing = rowByRowStore(3, (rows) => {
-      added += 1;
-      rows.push({ id: `dc_added_${String(added).padStart(6, '0')}`, userId: RESET });
+  it('a store with no set-wise delete that holds the account\'s rows fails on one read, however many it holds', async () => {
+    const held = rowByRowStore(100 * 500 + 1);
+
+    await expect(endOAuthGrants(held.grants, RESET)).rejects.toThrow(/cannot delete the account's rows as one set/);
+    expect({ left: held.rows.length, reads: held.reads() }).toEqual({ left: 100 * 500 + 1, reads: 1 });
+  });
+
+  it('a store with no set-wise delete that grows a full page on every read fails without walking it', async () => {
+    const growing = rowByRowStore(500, (rows) => {
+      // A walk of the store would never end: stop it here, so a walk fails this case instead of hanging it.
+      if (rows.length >= 500 * 50) throw new Error('the store was walked while it grew');
+      const from = rows.length;
+      for (let i = 0; i < 500; i += 1) rows.push({ id: `dc_added_${String(from + i).padStart(6, '0')}`, userId: RESET });
     });
 
-    await expect(endOAuthGrants(growing.grants, RESET)).rejects.toThrow(/still read after they were deleted/);
-    expect(growing.reads()).toBeLessThan(5);
+    await expect(endOAuthGrants(growing.grants, RESET)).rejects.toThrow(/cannot delete the account's rows as one set/);
+    expect(growing.reads()).toBe(1);
   });
 });
