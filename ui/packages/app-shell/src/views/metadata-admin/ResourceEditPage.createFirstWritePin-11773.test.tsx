@@ -41,6 +41,14 @@ const server = {
   puts: [] as Array<{ name: string; ifMatch: string | null; ifNoneMatch: string | null; status: number }>,
   /** objectstack#39998 — each PUT's `?createOnly=` values, in order. */
   createOnly: [] as string[][],
+  /** objectstack#36963 — the package each row a publish made live is bound to; the publish's `If-None-Match: *` reads it. */
+  livePackages: new Map<string, string>(),
+  /** objectstack#36963 — each publish: its preconditions, the draft it named, and the answer. */
+  publishes: [] as Array<{ name: string; ifMatch: string | null; ifNoneMatch: string | null; draftVersion: string | null; status: number }>,
+  /** objectstack#36963 — each draft discard (`DELETE ?state=draft`) and the `If-Match` it carried. */
+  resets: [] as Array<{ name: string; ifMatch: string | null; status: number }>,
+  /** objectstack#36963 — runs after a draft write lands: another writer acting in the window before the publish. */
+  afterDraftWrite: null as ((key: string) => void) | null,
   seq: 0,
 };
 
@@ -72,9 +80,22 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     });
   }
   if (seg.length === 3 && seg[2] === 'publish' && method === 'POST') {
+    const headers = new Headers(init?.headers);
+    const ifMatch = headers.get('If-Match');
+    const ifNoneMatch = headers.get('If-None-Match');
+    const draftVersion = (JSON.parse(String(init?.body ?? '{}')) as { draftVersion?: string }).draftVersion ?? null;
     const row = server.drafts.get(key);
+    // `If-None-Match: *` — no live row at this address (the publish's package); the draft pin — the draft it names.
+    const liveHere = server.active.has(key) && server.livePackages.get(key) === (pkg ?? undefined);
+    const refused = (ifNoneMatch === '*' && liveHere) || (draftVersion !== null && row?.version !== draftVersion);
+    const status = !row ? 404 : refused ? 409 : 200;
+    server.publishes.push({ name: seg[1]!, ifMatch, ifNoneMatch, draftVersion, status });
     if (!row) return json(404, { error: { code: 'NO_DRAFT', message: 'absent' } });
+    if (refused) {
+      return json(409, { error: `${key} was published by another writer.`, code: 'METADATA_CONFLICT', currentVersion: `sha256:${key}` });
+    }
     server.active.set(key, row.body);
+    if (pkg !== null) server.livePackages.set(key, pkg);
     server.drafts.delete(key);
     return json(200, { success: true, version: `sha256:${key}`, message: 'published' });
   }
@@ -101,7 +122,18 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     const version = `hmac-sha256:v${server.seq}`;
     server.drafts.set(key, { body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>, version });
     if (pkg !== null) server.packages.set(key, pkg);
+    server.afterDraftWrite?.(key);
     return json(200, { success: true, version, seq: server.seq, state: 'draft', message: `Saved ${key}` });
+  }
+  if (method === 'DELETE' && url.searchParams.get('state') === 'draft') {
+    const ifMatch = new Headers(init?.headers).get('If-Match');
+    const head = server.drafts.get(key)?.version ?? null;
+    const status = head === null ? 404 : ifMatch !== null && ifMatch !== head ? 409 : 200;
+    server.resets.push({ name: seg[1]!, ifMatch, status });
+    if (status === 404) return json(404, { error: { code: 'NO_DRAFT', message: 'absent' } });
+    if (status === 409) return json(409, { error: `${key} draft moved.`, code: 'METADATA_CONFLICT', currentVersion: head });
+    server.drafts.delete(key);
+    return json(200, { success: true });
   }
   const row = url.searchParams.get('state') === 'draft' ? server.drafts.get(key) : undefined;
   if (!row) return json(404, { error: { code: 'NO_DRAFT', message: 'absent' } });
@@ -156,6 +188,10 @@ beforeEach(() => {
   server.unlisted.clear();
   server.puts = [];
   server.createOnly = [];
+  server.livePackages.clear();
+  server.publishes = [];
+  server.resets = [];
+  server.afterDraftWrite = null;
   server.seq = 0;
 });
 afterEach(() => {
@@ -279,5 +315,33 @@ describe('MetadataResourceEditPage — a create states it is one: ?createOnly=tr
     await waitFor(() => expect(server.puts).toHaveLength(1), { timeout: 8000 });
     expect(server.puts[0]).toMatchObject({ name: 'new_guide', ifNoneMatch: '*' });
     expect(server.createOnly).toEqual([['true']]);
+  });
+});
+
+describe('MetadataResourceEditPage — a create\'s publish sends If-None-Match: * (objectstack#36963)', () => {
+  it('an item another writer publishes under the name in the window is refused, not replaced, and the create\'s draft is taken back', async () => {
+    // Another writer publishes `new_guide` in this package after the create's check and draft write, before its publish.
+    server.afterDraftWrite = (key) => {
+      server.afterDraftWrite = null;
+      server.active.set(key, { name: 'new_guide', label: 'Their Guide', content: '# Theirs' });
+      server.livePackages.set(key, 'app.test');
+    };
+    await createNewGuide();
+    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(takenSentence('Their Guide'));
+    expect(screen.queryByText(/published by another writer/)).toBeNull();
+    // Their item stays live, and the create's own draft (the receipt `v1`) was taken back, pinned to that receipt.
+    expect(server.active.get('doc/new_guide')).toEqual({ name: 'new_guide', label: 'Their Guide', content: '# Theirs' });
+    expect(server.publishes).toEqual([{ name: 'new_guide', ifMatch: null, ifNoneMatch: '*', draftVersion: 'hmac-sha256:v1', status: 409 }]);
+    expect(server.resets).toEqual([{ name: 'new_guide', ifMatch: 'hmac-sha256:v1', status: 200 }]);
+    expect(server.drafts.has('doc/new_guide')).toBe(false);
+    expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new');
+  });
+
+  it('with no write in the window the create\'s publish carries both pins and lands live', async () => {
+    await createNewGuide();
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new_guide'), { timeout: 8000 });
+    expect(server.publishes).toEqual([{ name: 'new_guide', ifMatch: null, ifNoneMatch: '*', draftVersion: 'hmac-sha256:v1', status: 200 }]);
+    expect(server.active.get('doc/new_guide')).toMatchObject({ name: 'new_guide', content: '# New' });
+    expect(server.resets).toEqual([]);
   });
 });
