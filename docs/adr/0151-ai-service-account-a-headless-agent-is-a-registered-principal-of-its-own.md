@@ -129,10 +129,13 @@ ADR-0118 refused a seeded "system" pseudo-user for two reasons: seeding writes t
 
   The sibling room on `performedBy` stays reserved, for the run id the 2026-09-20 note names.
   > **Amendment note (2026-12-11, [#40913](https://github.com/objectstack-ai/objectstack/issues/40913) — [ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md#d5) D5): a run the platform makes as an account names the agent and the run.**
-  > The refusal above stands: no `performedBy` key names the account. ADR-0165 adds a third producer of
-  > `performedBy` instead. When the platform runs a named agent definition as an account, in process and with no
-  > key, the account's writes carry `performedBy: { agentId, runId }`: the agent definition's name and the id of
-  > the run. Neither is the account, which stays the subject in `userId`. The three reasons, read for that case:
+  > The refusal above stands: no `performedBy` key names the account. The third producer of `performedBy`, an
+  > agent run, first arrives with the test-panel run of the customer-agent topic's first slice
+  > ([#40904](https://github.com/objectstack-ai/objectstack/issues/40904)), where the subject is the signed-in
+  > person. ADR-0165 adds the account as a subject of that producer. When the platform runs a named agent
+  > definition as an account, in process and with no key, the account's writes carry
+  > `performedBy: { agentId, runId }`: the agent definition's name and the id of the run. Neither is the account,
+  > which stays the subject in `userId`. The three reasons, read for that case:
   >
   > - Reason 1: `performed_by` holds the definition and `on_behalf_of` holds the account, so the row does not say
   >   that an agent acted on behalf of itself.
