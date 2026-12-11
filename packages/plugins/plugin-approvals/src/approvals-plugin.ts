@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { Plugin, PluginContext } from '@objectstack/core';
+import type { Plugin, PluginContext, PublicOriginService } from '@objectstack/core';
+import { publicOriginService } from '@objectstack/core';
 import type {
   IHttpServer,
   II18nService,
@@ -53,7 +54,7 @@ import { backfillApprovalDisplayLabels } from './display-label-backfill.js';
 import { backfillProcessPackages, logProcessPackageBackfill, type FlowHolderSource } from './stored-process-package-backfill.js';
 import { APPROVAL_EMAIL_TEMPLATES } from './approval-email-templates.js';
 import { registerApprovalNotificationTopics } from './approval-notification-topics.js';
-import { consolePageLink, resolvePublicBaseUrl } from './public-base-url.js';
+import { consolePageLink, registerPublicBaseUrlOption } from './public-base-url.js';
 
 export interface ApprovalsPluginOptions {
   /** Disable runtime registration (schemas still register). */
@@ -67,9 +68,18 @@ export interface ApprovalsPluginOptions {
   /**
    * Absolute origin for links in outbound notifications — the approval
    * e-mail's link to the request, and ADR-0043's action link — e.g.
-   * `https://app.example.com`. Unset, it resolves from `OS_AUTH_URL`
-   * (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`; with none of them set the
-   * links are relative and the plugin warns once at start
+   * `https://app.example.com`.
+   *
+   * It is registered as the DEPLOYMENT's public origin (`publicOriginService`,
+   * `@objectstack/core`; ADR-0043, URL clause as amended 2026-12-11), the one
+   * address every link that leaves the Console is built under: the Slack DM's
+   * link reads the same resolver at send time, so it names this origin too.
+   * A deployment has one such origin: another registrant naming a different
+   * one fails the boot, and says which two settings disagree.
+   *
+   * Unset, the links resolve from the deployment's configured address —
+   * `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`; with none
+   * of them set they are relative and the plugin warns once at start
    * (`public-base-url.ts`).
    */
   publicBaseUrl?: string;
@@ -140,6 +150,14 @@ export class ApprovalsServicePlugin implements Plugin {
   private service?: ApprovalService;
   /** [#34862] A Console page's link under the approval links' base and the Console's mount. */
   private consoleLink?: (pagePath: string) => string;
+  /**
+   * The deployment's public-origin resolver this plugin registered its
+   * `publicBaseUrl` option with in `init()`; `start()` builds its links under
+   * the same one's answer.
+   */
+  private publicOrigins?: PublicOriginService;
+  /** Set in `init()` when the `publicBaseUrl` option is unusable: what `start()` warns of. */
+  private publicBaseUrlOptionProblem?: string;
   private engine?: IObjectQLEngine;
   private escalationJobScheduled = false;
   /**
@@ -156,6 +174,18 @@ export class ApprovalsServicePlugin implements Plugin {
   }
 
   async init(ctx: PluginContext): Promise<void> {
+    // [ADR-0043, URL clause as amended 2026-12-11] This plugin's
+    // `publicBaseUrl` option is ONE registrant of the deployment's public
+    // origin, never a second source of it. Registered HERE, in `init()`:
+    // every `init()` runs before any `start()`, so the origin is in place
+    // before any plugin builds a link — this one's own e-mail links (from
+    // `start()` on) and the messaging service's Slack DM alike. Another
+    // registrant naming a different origin is refused by the resolver, and
+    // the refusal fails this boot rather than leaving two addresses in use.
+    if (!this.options.disableService && this.options.publicBaseUrl?.trim()) {
+      this.publicOrigins = publicOriginService(ctx);
+      this.publicBaseUrlOptionProblem = registerPublicBaseUrlOption(this.publicOrigins, this.options.publicBaseUrl);
+    }
     ctx.getService<{ register(m: any): void }>('manifest').register({
       id: 'com.objectstack.service.approvals',
       name: 'Approvals Service',
@@ -261,10 +291,20 @@ export class ApprovalsServicePlugin implements Plugin {
       }
     };
 
-    // [#30509] The origin approval links are built under: the option, else the
-    // deployment's configured address — never a guessed one.
-    const publicBase = resolvePublicBaseUrl(this.options.publicBaseUrl);
-    if (!publicBase.url) {
+    // [#30509] The origin approval links are built under: the deployment's
+    // public origin — what was registered with the resolver (this plugin's own
+    // option, in `init()` above), else the deployment's configured address —
+    // never a guessed one. Read here, in `start()`, once every `init()` has
+    // run; the resolver refuses a registration that would change an answer it
+    // has handed out, so what is read now stays the deployment's origin.
+    const publicBase = (this.publicOrigins ?? publicOriginService(ctx)).resolve();
+    const publicBaseUrl = publicBase.origin ?? '';
+    if (this.publicBaseUrlOptionProblem) {
+      ctx.logger.warn(
+        `ApprovalsServicePlugin: ${this.publicBaseUrlOptionProblem}. Approval links are built under ${publicBase.origin ? `${publicBase.origin} (from ${publicBase.source})` : 'no origin'} instead.`,
+      );
+    }
+    if (!publicBase.origin) {
       ctx.logger.warn(
         `ApprovalsServicePlugin: no public base URL (${publicBase.problem}) — approval e-mails link to the request with a relative URL, which a mail client cannot open. Set OS_BASE_URL (or OS_AUTH_URL) to this deployment's address, or pass the publicBaseUrl option.`,
       );
@@ -284,12 +324,12 @@ export class ApprovalsServicePlugin implements Plugin {
       }
       return typeof auth?.getConsoleUrl === 'function' ? auth.getConsoleUrl(path) : undefined;
     };
-    this.consoleLink = (pagePath) => consolePageLink(publicBase.url, getConsoleUrl, pagePath);
+    this.consoleLink = (pagePath) => consolePageLink(publicBaseUrl, getConsoleUrl, pagePath);
 
     this.service = new ApprovalService({
       engine: engine as ApprovalEngine,
       logger: ctx.logger,
-      publicBaseUrl: publicBase.url,
+      publicBaseUrl,
       getConsoleUrl,
       // [#8652] Read-only record-reader visibility. Default OFF — an absent
       // option reaches the service as an empty set. This is the host's half
