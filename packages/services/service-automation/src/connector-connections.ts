@@ -88,6 +88,18 @@ export type ConnectorConnectionRowStatus = 'connected' | 'reconnect_required';
 /** System context — the store is plugin-owned; no caller's grants apply to it. */
 const SYSTEM_CONTEXT = { isSystem: true, positions: [], permissions: [] } as const;
 
+/**
+ * The context of a write made for `userId`, or {@link SYSTEM_CONTEXT} when it
+ * names nobody. [ruling 6271152775] A context that names a person carries no
+ * `positions` / `permissions`: `isSystem` alone authorizes the write, and a
+ * consumer reading as that person (a `runAs:'user'` hook the write fires)
+ * keeps carried arrays verbatim, so empty ones would leave it on the member
+ * baseline instead of the person's own grants.
+ */
+function attributedContext(userId: string | undefined): { isSystem: true; userId: string } | typeof SYSTEM_CONTEXT {
+    return userId ? { isSystem: true, userId } : SYSTEM_CONTEXT;
+}
+
 /** One stored row, as far as anything reads it: never the refresh token. */
 export interface ConnectorConnectionRecord {
     id: string;
@@ -480,7 +492,7 @@ export class ConnectorConnectionStore {
     ): Promise<ConnectorConnectionRecord> {
         const engine = this.engineOrThrow(`Connector instance '${args.connectorName}' was not connected`);
         const existing = await this.readOrRefuse(args.organizationId, args.connectorName, args.packageId);
-        const context = { ...SYSTEM_CONTEXT, ...(args.userId ? { userId: args.userId } : {}) };
+        const context = attributedContext(args.userId);
         // [#31699] The row names the instance's package. A row the instance
         // adopts (`answering`: one naming no package, or another package, while
         // the name has one holder) is stamped by this same write, so the
@@ -653,7 +665,7 @@ export class ConnectorConnectionStore {
         const answering = this.answering(rows, connectorName, packageId);
         const ids = answering.flatMap((r) => (typeof r.id === 'string' || typeof r.id === 'number' ? [String(r.id)] : []));
         if (ids.length === 0) return false;
-        const context = { ...SYSTEM_CONTEXT, ...(userId ? { userId } : {}) };
+        const context = attributedContext(userId);
         for (const id of ids) await engine.delete(CONNECTOR_CONNECTION_OBJECT, { where: { id }, context });
         return true;
     }
