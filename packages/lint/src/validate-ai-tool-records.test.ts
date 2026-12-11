@@ -295,6 +295,34 @@ describe('the union pass never says more than the per-package pass', () => {
   });
 });
 
+describe('the publish door judges the written record in its own package\'s pass', () => {
+  // The host hands each package's installed manifest, which is the package
+  // body as the registry records it: a code package that ships tool records
+  // carries them as `tools` there. The door's stack marks itself as the
+  // package's pass, so another package's record of the same name never makes
+  // it read as the union pass, which leaves such a record unjudged.
+  const BASE = 'com.acme.crm';
+  const PAIR = 'com.acme.crm.custom';
+  const escalation = { name: 'crm_case_escalation', label: 'Escalate', type: 'autolaunched' };
+  const misspelt = tool({ type: 'flow', name: 'crm_case_escalate' }, { name: 'escalate_case' });
+  const doorWith = (baseTools: AnyRec[]) => ({
+    packageId: PAIR,
+    packages: [
+      { id: PAIR, manifest: { type: 'module', dependencies: { [BASE]: '^3' } }, actions: [], flows: [], objects: [] },
+      { id: BASE, manifest: { type: 'app', dependencies: {}, tools: baseTools }, actions: [], flows: [escalation], objects: [] },
+    ],
+  });
+  const verdict = (door: ReturnType<typeof doorWith>) =>
+    validateAiToolRecords({ tools: [misspelt] }, door).map((f) => `${f.severity}:${f.rule}:${f.path}`);
+
+  it('a pair record named like a record its base app ships is still judged', () => {
+    const baseRecord = tool({ type: 'flow', name: 'crm_case_escalation' }, { name: 'escalate_case' });
+    expect(verdict(doorWith([baseRecord]))).toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
+    // CONTROL: the same verdict when the base app ships no record of that name.
+    expect(verdict(doorWith([]))).toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
+  });
+});
+
 describe('ai-tool-binding-not-headless', () => {
   const withAction = (action: AnyRec) => stackWith([tool({ type: 'action', name: action.name as string })], { actions: [action] });
 
