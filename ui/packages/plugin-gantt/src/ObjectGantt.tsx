@@ -85,6 +85,10 @@ import {
   toDisplayDate,
   toDisplayEndDate,
   toInclusiveEndDay,
+  readWithheldFieldNames,
+  refersToWithheldField,
+  withoutWithheldFilterFields,
+  withoutWithheldSort,
 } from '@object-ui/core';
 import {
   getSemanticHex,
@@ -1089,16 +1093,23 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       // in `GANTT_FETCH_STEP` steps, because a host with a maximum page size
       // (hosted: 5,000) refuses one `$top` of 10,001 outright, empty object
       // or not. See `./ganttRowWalk`.
+      // objectstack#34989 — a comparison, sort entry or search field on a field
+      // a disabled package withholds is left out: the data door refuses the
+      // name (`400 INVALID_FIELD` / `INVALID_SORT`) and with it the chart.
+      const withheld = readWithheldFieldNames(objectSchema);
+      const servedSearchFields = searchFields && withheld.size > 0
+        ? searchFields.filter((f: unknown) => !refersToWithheldField(f, withheld))
+        : searchFields;
       const result = await fetchGanttRows((params) => adapter.find(resource, params), {
-        $filter: queryFilter,
-        $orderby: convertSortToQueryParams(schema.sort),
+        $filter: withoutWithheldFilterFields(queryFilter, withheld),
+        $orderby: convertSortToQueryParams(withoutWithheldSort(schema.sort, withheld)),
         ...(expand.length > 0 ? { $expand: expand } : {}),
         // objectui#10250 — the term and its field narrowing, sent together
         // or not at all. See `searchTerm` above.
         ...(searchTerm
           ? {
               $search: searchTerm,
-              ...(searchFields ? { $searchFields: searchFields } : {}),
+              ...(servedSearchFields && servedSearchFields.length > 0 ? { $searchFields: servedSearchFields } : {}),
             }
           : {}),
       }, isCurrent);

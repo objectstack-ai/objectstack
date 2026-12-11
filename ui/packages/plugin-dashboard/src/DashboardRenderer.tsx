@@ -7,7 +7,7 @@
  */
 
 import type { BaseSchema, DashboardComponentSchema, DataSource, ObjectChartSchema, ObjectDataTableSchema } from '@object-ui/types';
-import { SchemaRenderer, useActionEngine, useObjectLabel, PageVariablesProvider, usePageVariables, useResolvedDataSource, type SchemaRendererProps } from '@object-ui/react';
+import { SchemaRenderer, useActionEngine, useObjectLabel, PageVariablesProvider, usePageVariables, useResolvedDataSource, useFilterScope, type SchemaRendererProps } from '@object-ui/react';
 import { useObjectTranslation, useSafeTranslate, pickLocalized, useDisplayLocale } from '@object-ui/i18n';
 import type { ActionDef, ActionResult, ActionContext, ModalHandler, SduiDomPassThroughKey } from '@object-ui/core';
 import { servedPackageId } from '@object-ui/core';
@@ -23,7 +23,7 @@ import {
   chartMeasureKey,
   chartConfigPresentation,
 } from '@object-ui/core';
-import { cn, Card, CardHeader, CardTitle, CardContent, Button, getLazyIcon, Empty, EmptyTitle, EmptyDescription, ChartSkeleton } from '@object-ui/components';
+import { cn, Card, CardHeader, CardTitle, CardContent, Button, getLazyIcon, Empty, EmptyTitle, EmptyDescription, ChartSkeleton, GridSkeleton, Skeleton } from '@object-ui/components';
 import { forwardRef, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Fragment } from 'react';
 import type { HTMLAttributes } from 'react';
 import { Lock, RefreshCw } from 'lucide-react';
@@ -47,6 +47,7 @@ import { isObjectProvider, deriveStaticTableColumns, composeSeriesLabel } from '
 import { classifyWidgetType, METRIC_LIKE_TYPES, DASHBOARD_NODE_TYPES, toDashboardNodeType, resolveWidgetType, isSlotComponentEntry, unsupportedWidgetSchema, entryComponent, withoutRetiredSubCaption, type DashboardWidgetSlotEntry } from './widgetDispatch';
 import { LEGACY_RETIRED_WIDGET_SCHEMA, isLegacyRetiredWidget, isRetiredEnvelopeNode } from './legacyRetiredWidget';
 import { DatasetWidget } from './DatasetWidget';
+import { METRIC_TILE_CONTAINER_CLASS, METRIC_TILE_TITLE_CLASS } from './metricTile';
 import type { DashboardChartRenderSchema } from './chartRenderHandoff';
 import { useDashboardAutoRefresh, type DashboardAutoRefresh } from './useDashboardAutoRefresh';
 import { DashboardFilterBar } from './DashboardFilterBar';
@@ -433,12 +434,22 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
     // dashboard variables — the outer DashboardRenderer mounts a
     // PageVariablesProvider when the schema declares filters, so
     // usePageVariables() resolves them here (and gracefully no-ops when the
-    // dashboard has no filters and no provider is mounted).
+    // dashboard has no filters and no provider is mounted). Resolved against
+    // the same session scope as the outer renderer's seeding, so the bar's
+    // defaults (its Reset state) are the values the variables were seeded
+    // with (objectstack#40873).
+    const { currentUserId, currentOrgId, recordId, sessionResolving } = useFilterScope();
     const filterDefs = useMemo(
-      () => resolveDashboardFilterDefs(schema),
+      () => resolveDashboardFilterDefs(schema, { currentUserId, currentOrgId, recordId, sessionResolving }),
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [schema.globalFilters, schema.dateRange]
+      [schema.globalFilters, schema.dateRange, currentUserId, currentOrgId, recordId, sessionResolving]
     );
+    // objectstack#40873 — a default still waiting on the session: the outer
+    // renderer has not mounted the variables provider yet, so this draw keeps
+    // the dashboard's frame (header, a bar-high slot, every widget's card)
+    // with skeletons inside, and sends no widget query until it remounts
+    // under the provider with the resolved defaults.
+    const filtersAwaitingSession = filterDefs.some((def) => def.awaitingSession);
     const { variables: filterValues, setVariable: setFilterValue, resetVariables: resetFilterValues } = usePageVariables();
     // objectstack#35992 — a `select` / `lookup` filter bound to a field holding
     // several values is lowered to `$contains` per member, which needs the
@@ -1119,7 +1130,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
         if (fieldSource && fieldFacts?.status === 'unavailable') {
             for (const name of memberFilters) warnFilterLoweredWithoutFacts(name, fieldSource, fieldFacts.reason);
         }
-        const holdForFieldFacts = fieldFacts?.status === 'pending';
+        const holdForFieldFacts = fieldFacts?.status === 'pending' || filtersAwaitingSession;
         const scopedFilter = widgetArm && filterDefs.length > 0
             ? buildWidgetScopedFilter(widgetArm, filterDefs, filterValues, undefined, jsonColumnOperatorsFor(fieldFacts))
             : undefined;
@@ -1151,7 +1162,9 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
         // renders just the value — so it must take the shared Card wrapper to get
         // a title + border like the kpi/gauge widgets (otherwise it shows as bare
         // text with no title, inconsistent with its neighbours).
-        const isSelfContained = entryType === 'metric' && !datasetBound;
+        // A widget held for the session draws its skeleton in the shared Card
+        // (title and border), so the held dashboard keeps every card frame.
+        const isSelfContained = entryType === 'metric' && !datasetBound && !filtersAwaitingSession;
         // objectui#12528 — a dataset-bound METRIC tile draws no card header:
         // the header (title, then a description paragraph under a rule) and
         // the tile (value, then the measure label) stacked four lines for one
@@ -1249,7 +1262,17 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                     <div className={cn("h-full w-full", datasetMetric ? "p-3 sm:p-4" : "p-3 sm:p-4 md:p-6", designMode && "pointer-events-none")}>
                         {holdForFieldFacts
                           ? <div className="h-full w-full" aria-busy="true" data-testid="dashboard-widget-filter-pending">
-                              <ChartSkeleton className="h-full" />
+                              {/* The face the widget's own loading state draws, so the
+                                  tile keeps its size when the query goes out: a metric
+                                  keeps its title over a value-sized block. */}
+                              {datasetMetric ? (
+                                <div className={cn('flex h-full w-full min-w-0 flex-col gap-1 p-2', METRIC_TILE_CONTAINER_CLASS)}>
+                                  {resolvedTitle && <span className={METRIC_TILE_TITLE_CLASS}>{resolvedTitle}</span>}
+                                  <Skeleton className="h-8 w-24 max-w-full rounded" />
+                                </div>
+                              ) : entryType === 'table' || entryType === 'pivot'
+                                ? <GridSkeleton className="h-full" rows={5} columns={3} />
+                                : <ChartSkeleton className="h-full" />}
                             </div>
                           : datasetWidget
                           ? <DatasetWidget
@@ -1447,7 +1470,21 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
       </div>
     );
 
-    const filterBar = (filterDefs.length > 0 || (designMode && onAddFilter)) && (
+    // While a default waits on the session the bar is not drawn (its values
+    // are not seeded yet): a slot of the bar's height and one control-sized
+    // skeleton per filter stands in its row, so nothing moves when it mounts.
+    const filterBar = filtersAwaitingSession ? (
+      <div
+        className={cn('col-span-full flex flex-wrap items-center gap-2', refreshControl ? 'min-w-0 grow' : undefined)}
+        aria-busy="true"
+        aria-label={tt('dashboard.filters.label', 'Dashboard filters')}
+        data-testid="dashboard-filter-session-pending"
+      >
+        {filterDefs.map((def) => (
+          <Skeleton key={def.name} className="h-11 w-36 sm:h-8" />
+        ))}
+      </div>
+    ) : (filterDefs.length > 0 || (designMode && onAddFilter)) && (
       <DashboardFilterBar
         defs={filterDefs}
         values={filterValues}
@@ -1669,12 +1706,28 @@ DashboardRendererInner.displayName = 'DashboardRendererInner';
 export const DashboardRenderer = forwardRef<HTMLDivElement, DashboardRendererProps>(
   (props, ref) => {
     const { schema } = props;
+    // objectstack#40873 — a non-date default that is a context token
+    // (`{current_user_id}`) seeds the value the widgets' query resolves it to,
+    // read from the same session scope, so the filter box shows that value
+    // rather than the token. Held by member, never by the scope's identity.
+    const { currentUserId, currentOrgId, recordId, sessionResolving } = useFilterScope();
     const filterDefs = useMemo(
-      () => resolveDashboardFilterDefs(schema),
+      () => resolveDashboardFilterDefs(schema, { currentUserId, currentOrgId, recordId, sessionResolving }),
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [schema.globalFilters, schema.dateRange]
+      [schema.globalFilters, schema.dateRange, currentUserId, currentOrgId, recordId, sessionResolving]
     );
     if (filterDefs.length === 0) {
+      return <DashboardRendererInner ref={ref} {...props} />;
+    }
+    // The variables are seeded once, when the provider mounts. While the
+    // session is still resolving, a context-token default has no value yet:
+    // seeding the token would show it in the box, and seeding nothing would
+    // drop the filter from every widget's query. So the provider is held,
+    // and mounts with the resolved defaults when the session answers; no
+    // value the user typed can be overwritten, because the bar was not shown.
+    // Meanwhile the inner renderer draws the dashboard's frame with
+    // skeletons and sends no widget query (`filtersAwaitingSession`).
+    if (filterDefs.some((def) => def.awaitingSession)) {
       return <DashboardRendererInner ref={ref} {...props} />;
     }
     return (

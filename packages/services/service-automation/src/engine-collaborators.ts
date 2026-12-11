@@ -18,7 +18,8 @@
  *
  * [#38708] It also carries the one piece of per-engine state two modules
  * share by the same reference: {@link EngineCollaborators.advancingRuns}, which
- * the suspension module's resume fills and the run module reads and clears.
+ * the suspension module's resume fills and the run module reads and clears
+ * (#40798: shared with other processes through the cluster KV when attached).
  *
  * The module imports nothing from `engine.ts`. `index.ts` re-exports nothing
  * from this module.
@@ -34,13 +35,7 @@ import type {
     FlowRecordExpander,
 } from './engine-extension-contracts.js';
 import type { RefusalI18nService } from './engine-signals.js';
-import type { SuspendedRun } from './engine-resume.js';
-
-/**
- * [#38708] The runs one engine is advancing in this process, by run id, each
- * with the pause its resume claimed ({@link EngineCollaborators.advancingRuns}).
- */
-export type AdvancingRuns = Map<string, SuspendedRun>;
+import { AdvancingRuns, bindAdvancingRuns } from './advancing-run-registry.js';
 
 /** The logger and the late-set readers of one `AutomationEngine`. */
 export class EngineCollaborators {
@@ -64,22 +59,33 @@ export class EngineCollaborators {
     i18nServiceSource?: () => RefusalI18nService | undefined;
 
     /**
-     * [#38708] Runs this process is advancing: set once a resume has claimed
+     * [#38708] Runs this process is advancing: marked once a resume has claimed
      * the run's pause (`claimAdvance` answered `claimed` or `unguarded`,
-     * `run-resume.ts`), and taken out at the run's next ring entry (it parked
+     * `run-resume.ts`), and cleared at the run's next ring entry (it parked
      * again or ended, `RunModule.recordLog`) or when the resume returns,
-     * whichever comes first. While a run is here, `AutomationEngine.getRun`
+     * whichever comes first. While a run is marked, `AutomationEngine.getRun`
      * answers `running` for it: its pause row is gone and it has not parked
      * again or ended, so the stored rows alone read it as paused with its
      * pause gone, or as no row (#37767, N30 of contract review 7270552441).
      *
-     * ⛔ Per PROCESS, like the suspension module's `resuming` gate: another
-     * process reading the same run still reads the stored rows. Nothing is
-     * written for it, so a process that dies mid-resume leaves no `running`
-     * behind.
+     * [#40798] When the host shares the marks through the cluster KV
+     * (`shareAdvancingRuns`, ./advancing-run-registry.ts), each mark is also an
+     * entry there, with a time-to-live renewed while the mark stands, so
+     * `getRun` in another process answers `running` too; an entry left by a
+     * process that died mid-resume lapses on its own. Unshared (the in-process
+     * cluster driver, or no cluster service), the mark is this process's
+     * alone and nothing is written for it.
      */
-    readonly advancingRuns: AdvancingRuns = new Map();
+    readonly advancingRuns: AdvancingRuns;
 
-    /** @param logger the engine's logger, fixed for the engine's lifetime. */
-    constructor(readonly logger: Logger) {}
+    /**
+     * @param logger the engine's logger, fixed for the engine's lifetime.
+     * @param engine the engine these are for: [#40798] bound to its advancing
+     *   marks, so the host can share them (`shareAdvancingRuns`) without a
+     *   public member on the engine.
+     */
+    constructor(readonly logger: Logger, engine?: object) {
+        this.advancingRuns = new AdvancingRuns(logger);
+        if (engine) bindAdvancingRuns(engine, this.advancingRuns);
+    }
 }
