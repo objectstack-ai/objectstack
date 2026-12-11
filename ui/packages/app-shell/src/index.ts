@@ -256,6 +256,9 @@ export {
   isDefaultProductName,
   getPlatformStage,
   getLogoUrl,
+  // objectstack#40330 — the served brand colour, `undefined` when none was
+  // served: the sign-in pages' primary colour.
+  getServedBrandColor,
   getFaviconUrl,
   getPwaDescription,
   getPwaThemeColor,
