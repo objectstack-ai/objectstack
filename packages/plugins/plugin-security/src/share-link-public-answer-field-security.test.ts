@@ -17,7 +17,9 @@
  *
  * Step 1 holds for every owner who is found: an owner who may not read the
  * object may read none of its fields, so the link serves no field of the
- * record (it still answers). A link whose owner cannot be found (no
+ * record (it still answers). The owner is judged in the organization the link
+ * belongs to, so one who holds no grant there is served no field, whatever
+ * they hold in another organization. A link whose owner cannot be found (no
  * `created_by`, or a user who no longer exists) still serves, in shape 2
  * alone. The conversation
  * messages a link to a conversation exposes are served in the same shape, on
@@ -40,6 +42,7 @@ import {
   assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch, type EngineFindOneQueryInput,
 } from '@objectstack/metadata-core';
 import { ShareLinkService, registerShareLinkRoutes } from '@objectstack/plugin-sharing';
+import { resolveUserSecurityContext } from '@objectstack/core';
 import { SecurityPlugin } from './security-plugin.js';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
@@ -48,6 +51,8 @@ const OBJECT = 'contact';
 const RECORD = 'r1';
 const OWNER = 'u_owner';
 const ORG = 'org_synthetic_01';
+/** An organization other than the link's, where the owner may hold their grants instead. */
+const OTHER_ORG = 'org_synthetic_02';
 const TOKEN = 'tok_synthetic_public_answer_01';
 const CONVERSATION = 'conv_1';
 
@@ -234,10 +239,13 @@ interface HarnessOptions {
   /** The shared object (`contact`, or a conversation for the messages route). */
   object?: string;
   record?: string;
+  /** The organization the owner's membership and grant are held in; the link's own by default. */
+  ownerGrantOrganization?: string;
 }
 
 async function harness(opts: HarnessOptions = {}) {
   const ownerSet = opts.ownerSet ?? OWNER_SET;
+  const grantOrg = opts.ownerGrantOrganization ?? ORG;
   const { middleware, security } = await bootSecurity(ownerSet);
   const tables: Record<string, any[]> = {
     [OBJECT]: [{ ...ROW }],
@@ -246,10 +254,11 @@ async function harness(opts: HarnessOptions = {}) {
       { id: 'm1', conversation_id: CONVERSATION, content: 'SYNTH-CONTENT', contact_phone: '13987654321', created_at: '2026-01-01T00:00:00.000Z' },
     ],
     // The owner, resolved by the resolver every request resolves through: a
-    // member of the link's organization, granted the owner's set there.
+    // member of the link's organization (or of `ownerGrantOrganization`),
+    // granted the owner's set there.
     sys_user: [{ id: OWNER, email: 'owner@synthetic.test' }],
-    sys_member: [{ id: 'mem_1', user_id: OWNER, organization_id: ORG, role: 'member' }],
-    sys_user_permission_set: [{ id: 'ups_1', user_id: OWNER, permission_set: ownerSet.name, organization_id: ORG }],
+    sys_member: [{ id: 'mem_1', user_id: OWNER, organization_id: grantOrg, role: 'member' }],
+    sys_user_permission_set: [{ id: 'ups_1', user_id: OWNER, permission_set: ownerSet.name, organization_id: grantOrg }],
     sys_share_link: [{
       id: 'shl_synthetic_01',
       token: TOKEN,
@@ -351,6 +360,19 @@ describe('a public share link answers with field-level security applied', () => 
 
   it('a link whose owner is found but lost read on the object still answers, and serves no field of the record', async () => {
     const { resolve } = await harness({ ownerSet: OWNER_SET_NO_READ });
+    const res = await resolve();
+    expect(res.status).toBe(200);
+    expect(res.body?.success).toBe(true);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('the owner is judged in the link\'s organization: one found holding no grant there is served no field, whatever they hold elsewhere', async () => {
+    const { engine, resolve } = await harness({ ownerGrantOrganization: OTHER_ORG });
+    // Control: resolved in the organization their grant is held in, the owner reads the record.
+    const ownCtx = await resolveUserSecurityContext(engine, OWNER, { tenantId: OTHER_ORG });
+    const rows = await engine.find(OBJECT, { where: { id: RECORD }, limit: 1, context: ownCtx });
+    expect(rows[0]?.name).toBe('SYNTH-NAME');
     const res = await resolve();
     expect(res.status).toBe(200);
     expect(res.body?.success).toBe(true);

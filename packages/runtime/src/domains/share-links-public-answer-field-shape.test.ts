@@ -18,6 +18,8 @@
  *  - the link's `redactFields` narrow further;
  *  - the cap holds for every owner who is found: one who lost read on the
  *    object may read no field, so the link answers with no field of the record;
+ *  - the owner is judged in the organization the link belongs to: one who
+ *    holds no grant there is served no field, whatever they hold elsewhere;
  *  - a link whose owner cannot be found (none named, or a user who no longer
  *    exists) still serves, in the anonymous-reader shape alone;
  *  - on the dispatcher twin, a security service lookup that fails serves no
@@ -53,6 +55,8 @@ const OBJECT = 'shape_contact';
 const RECORD = 'r1';
 const OWNER = 'u_owner';
 const ORG = 'org_synthetic_01';
+/** An organization other than the link's, where the owner may hold their grants instead. */
+const OTHER_ORG = 'org_synthetic_02';
 const TOKEN = 'tok_synthetic_shape_answer_01';
 const CONVERSATION = 'conv_1';
 
@@ -204,6 +208,8 @@ class RouteRecorder {
 
 interface Link {
   createdBy?: string | null; ownerSet?: PermissionSet; redactFields?: string[]; object?: string; record?: string;
+  /** The organization the owner's membership and grant are held in; the link's own by default. */
+  ownerGrantOrganization?: string;
   /** Dispatcher twin only: how the `security` lookup answers. */
   securityLookup?: 'served' | 'never-registered' | 'fails';
 }
@@ -216,8 +222,8 @@ async function harness(mount: Mount, link: Link = {}) {
     ai_conversations: [{ id: CONVERSATION, title: 'SYNTH-TITLE', owner_id: OWNER }],
     ai_messages: [{ id: 'm1', conversation_id: CONVERSATION, content: 'SYNTH-CONTENT', contact_phone: '13987654321', created_at: '2026-01-01T00:00:00.000Z' }],
     sys_user: [{ id: OWNER, email: 'owner@synthetic.test' }],
-    sys_member: [{ id: 'mem_1', user_id: OWNER, organization_id: ORG, role: 'member' }],
-    sys_user_permission_set: [{ id: 'ups_1', user_id: OWNER, permission_set: ownerSet.name, organization_id: ORG }],
+    sys_member: [{ id: 'mem_1', user_id: OWNER, organization_id: link.ownerGrantOrganization ?? ORG, role: 'member' }],
+    sys_user_permission_set: [{ id: 'ups_1', user_id: OWNER, permission_set: ownerSet.name, organization_id: link.ownerGrantOrganization ?? ORG }],
     sys_share_link: [{
       id: 'shl_synthetic_01', token: TOKEN, object_name: link.object ?? OBJECT, record_id: link.record ?? RECORD,
       permission: 'view', audience: 'link_only', expires_at: null, email_allowlist: null, password_hash: null,
@@ -299,6 +305,13 @@ describe.each(MOUNTS)('%s: a public share link serves no more than its owner may
 
   it('a link whose owner is found but lost read on the object still answers, and serves no field of the record', async () => {
     const res = await (await harness(mount, { ownerSet: OWNER_SET_NO_READ }))('resolve');
+    expect(res.status).toBe(200);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('the owner is judged in the link\'s organization: one found holding no grant there is served no field, whatever they hold elsewhere', async () => {
+    const res = await (await harness(mount, { ownerGrantOrganization: OTHER_ORG }))('resolve');
     expect(res.status).toBe(200);
     expect(res.body.data.record).toEqual({});
     expect(res.body.data.fields).toEqual({});

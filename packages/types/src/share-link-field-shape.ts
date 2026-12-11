@@ -17,7 +17,10 @@
  *    read, judged when the link is redeemed, is not served. This holds for
  *    every owner the server finds: an owner who may not read the object may
  *    read none of its fields, so the link then serves no field of the record
- *    (it still answers; it is not invalidated).
+ *    (it still answers; it is not invalidated). The owner is judged in the
+ *    organization the link belongs to ({@link shareLinkOwnerOf}), the one its
+ *    record belongs to: an owner who holds no grant there reads no field there,
+ *    whatever they hold in another organization.
  * 2. **Shaped for a reader who holds nothing.** The holder is served what a
  *    non-system caller with no permission set and no capability is served:
  *    every field declaring a `maskingRule` is served masked, and every field
