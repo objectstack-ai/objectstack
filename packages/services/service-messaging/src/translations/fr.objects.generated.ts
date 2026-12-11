@@ -366,7 +366,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           "data.record.deleted": "Enregistrement supprimé",
           "data.record.restored": "Enregistrement restauré",
           "data.records.updated": "Enregistrements modifiés en masse",
-          "data.records.deleted": "Enregistrements supprimés en masse"
+          "data.records.deleted": "Enregistrements supprimés en masse",
+          "webhook.test": "Envoi de test"
         }
       },
       url: {

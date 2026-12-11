@@ -26,23 +26,36 @@
 import { BulkDataEventType, DataEventType } from '@objectstack/spec/api';
 
 /**
+ * [#40711] The label a webhook TEST delivery carries (`plugin-webhooks`'
+ * test-send door, `POST /api/v1/webhooks/test`): its `X-Objectstack-Event`
+ * header, and the one event value that is not a data event. Exported so the
+ * vocabulary and the object's option read it from one place; the producer
+ * spells it on its side, and its real-engine test pins that the two agree.
+ */
+export const HTTP_DELIVERY_TEST_EVENT = 'webhook.test';
+
+/**
  * [#39526] The values `sys_http_delivery.event` stores: the platform's
  * data-event vocabulary, per-record and bulk — exactly what a webhook
  * delivery's `label` carries (the auto-enqueuer writes `event.type` there).
  * Read from the spec enums, never re-listed, so a new data event cannot be
- * missed here; the object's select reads its options from the same enums.
+ * missed here; the object's select reads its options from the same list.
+ * [#40711] Plus the test send's {@link HTTP_DELIVERY_TEST_EVENT}, so a test
+ * delivery shows its translated name in Setup rather than an empty Event.
  */
 export const HTTP_DELIVERY_EVENT_VALUES: readonly string[] = [
     ...DataEventType.options,
     ...BulkDataEventType.options,
+    HTTP_DELIVERY_TEST_EVENT,
 ];
 
 const HTTP_DELIVERY_EVENTS: ReadonlySet<string> = new Set(HTTP_DELIVERY_EVENT_VALUES);
 
 /**
  * [#39526] The `event` a delivery row stores, derived from its `label` at
- * insert: the label itself when it is one of {@link HTTP_DELIVERY_EVENT_VALUES},
- * otherwise `null` — a flow `http` node's `flow:<node>` label, any other
+ * insert: the label itself when it is one of {@link HTTP_DELIVERY_EVENT_VALUES}
+ * (a data event, or a webhook test send), otherwise `null` — a flow `http`
+ * node's `flow:<node>` label, any other
  * producer's free text, or no label at all.
  *
  * Derived here, in the outbox, rather than passed by each producer: the

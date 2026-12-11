@@ -238,7 +238,10 @@ describe('objectui#8174 — the renderers read these keys, which is what the dec
     // the held value is what reaches `$filter`.
     const src = readRepo(KANBAN_READER);
     expect(src).toContain('useResolvedFilter(schema.filter, filterScope)');
-    expect(src).toContain('$filter: queryFilter');
+    // objectstack#34989: the held value reaches `$filter` less its comparisons
+    // on a field a disabled package withholds.
+    expect(src).toContain('withoutWithheldFilterFields(queryFilter, ');
+    expect(src).toContain('$filter: servedFilter');
   });
 
   it('…and reads `sort` ONLY as the binding carrier: `dataSource.sort` lowered onto `$orderby` (objectui#10068)', () => {
@@ -249,7 +252,8 @@ describe('objectui#8174 — the renderers read these keys, which is what the dec
     // `sort` on `object-kanban` (asserted below), so neither interface face
     // gains one — `_KanbanSortStaysUndeclared` above still holds.
     expect(rendererReads(KANBAN_READER).has('sort')).toBe(true);
-    expect(readRepo(KANBAN_READER)).toContain('$orderby: convertSortToQueryParams(schema.sort)');
+    // objectstack#34989: less the entries on a field a disabled package withholds.
+    expect(readRepo(KANBAN_READER)).toContain('$orderby: convertSortToQueryParams(withoutWithheldSort(schema.sort, ');
     expect(readRepo('packages/plugin-kanban/src/index.tsx')).toMatch(
       /const OBJECT_KANBAN_DATA_SOURCE: ElementDataSourceMapping = \{[^}]*\bsort: true\b/,
     );

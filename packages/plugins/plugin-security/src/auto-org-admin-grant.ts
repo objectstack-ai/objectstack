@@ -50,6 +50,7 @@
 import { ORGANIZATION_ADMIN, ORGANIZATION_ADMIN_NO_BYPASS } from '@objectstack/spec';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { securityCatalogReaderOf } from '@objectstack/core';
+import { keysetWalk } from '@objectstack/types';
 // [#11670] The per-organization catalog's scan budget, which the legacy
 // revoke reach below sizes itself by.
 import { GRANT_SET_NAME_FIELD } from './grant-permission-set-name.js';
@@ -628,15 +629,19 @@ function yieldToEventLoop(): Promise<void> {
 
 /**
  * Every row of `object` matching `where`, read in keyset pages ordered by `id`
- * (`id > last`), so no row is left outside a fixed window and no page is read
- * twice. A page that throws ends the walk the way {@link tryFind} answers any
- * other failed read in this module — as no further rows ([#15840], option A:
- * only the per-pair read that feeds a revoke separates "failed" from "empty").
- * A page that hands back an id this walk has already read is refused: the
- * driver ignored the bound, and walking on would loop. The check assumes no
- * order of its own — the database compares `id` in its column's collation
- * (a mixed-case id sorts differently there than by code unit), and both the
- * bound and the order are its to evaluate.
+ * through the shared {@link keysetWalk} — the one seek loop this platform's
+ * batch walks share, so no row is left outside a fixed window and no page is
+ * read twice. Each page goes through {@link tryFind}, so a page that throws
+ * ends the walk the way any other failed read in this module is answered — as
+ * no further rows ([#15840], option A: only the per-pair read that feeds a
+ * revoke separates "failed" from "empty").
+ *
+ * A walk that cannot advance is refused rather than taken as complete: the
+ * walk stops when a page comes back no further along than the last one (the
+ * driver ignored the bound) or ends on a row without an id, and a partial read
+ * here would leave pairs unreconciled with nothing saying so. That check is by
+ * equality, never by order — the database compares `id` in its column's
+ * collation, which is not code-unit order.
  */
 async function readAllPages(
   ql: any,
@@ -646,33 +651,21 @@ async function readAllPages(
   logger: MaybeLogger | undefined,
   onPage: (rows: any[]) => void,
 ): Promise<void> {
-  let after: string | number | undefined;
-  const seen = new Set<string | number>();
-  for (;;) {
-    const page = await tryFind(
-      ql,
-      object,
-      after === undefined ? where : { ...where, id: { $gt: after } },
-      pageSize,
-      logger,
-      SYSTEM_CTX,
-      [{ field: 'id', order: 'asc' }],
-    );
-    for (const row of page) {
-      const id = row?.id;
-      if ((typeof id !== 'string' && typeof id !== 'number') || seen.has(id)) {
-        throw new Error(
-          `[security] org-admin grant backfill: the ${object} read returned a row it had already ` +
-            'returned (or one without an id), so a keyset walk would loop. Use a driver whose find ' +
-            'honours where, orderBy and limit.',
-        );
-      }
-      seen.add(id);
-      after = id;
-    }
+  const walk = keysetWalk<Record<string, unknown>>(
+    (q) =>
+      tryFind(ql, object, q.where, q.limit, logger, SYSTEM_CTX, q.orderBy),
+    { where, pageSize },
+  );
+  for await (const page of walk.pages()) {
     onPage(page);
-    if (page.length < pageSize) return;
     await yieldToEventLoop();
+  }
+  if (walk.truncated) {
+    throw new Error(
+      `[security] org-admin grant backfill: the ${object} read returned a page it had already ` +
+        'returned (or a row without an id), so the keyset walk cannot advance. Use a driver whose ' +
+        'find honours where, orderBy and limit.',
+    );
   }
 }
 
