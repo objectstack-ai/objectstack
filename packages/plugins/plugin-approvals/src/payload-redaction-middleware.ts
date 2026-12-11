@@ -100,7 +100,11 @@ export async function redactRowsInPlace(
     const held = parseSnapshot(row[HELD_READINGS_COLUMN]);
     if (!parsed.ok && !held.ok) continue;
     const object = String(row.object_name ?? '').trim();
-    if (!object) continue;
+    if (!object) {
+      // No subject object, no answer to narrow the column by: it is not served.
+      if (row[HELD_READINGS_COLUMN] !== undefined) delete row[HELD_READINGS_COLUMN];
+      continue;
+    }
     if (!cache.has(object)) {
       cache.set(object, await resolveReadableSnapshotFields(security, object, context, logger));
     }
@@ -117,9 +121,36 @@ export async function redactRowsInPlace(
   }
 }
 
+/** The column the prior values column is narrowed by. */
+const SUBJECT_OBJECT_COLUMN = 'object_name';
+
+/**
+ * A projection naming the prior values column without the subject object
+ * column gets that column added for the read; answers whether it added it, so
+ * the caller removes it from what is served.
+ */
+function projectSubjectObject(ast: unknown): boolean {
+  const fields = (ast as { fields?: unknown } | undefined)?.fields;
+  if (!Array.isArray(fields) || fields.length === 0) return false;
+  if (!fields.some((f) => String(f) === HELD_READINGS_COLUMN)) return false;
+  if (fields.some((f) => String(f) === SUBJECT_OBJECT_COLUMN)) return false;
+  fields.push(SUBJECT_OBJECT_COLUMN);
+  return true;
+}
+
+function servedRows(result: unknown): Record<string, unknown>[] {
+  const list = Array.isArray(result) ? result : result ? [result] : [];
+  return list.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object');
+}
+
 /**
  * Register the generic-door seam. `getSecurity` is resolved lazily on each
  * read because the security plugin may register after this one.
+ *
+ * The prior values column is served under the reader's field-level redaction
+ * on every read, whatever columns the read projects: a projection that names
+ * it is read with the subject object column too (removed again from the
+ * served rows), and when the redaction fails the column is not served.
  */
 export function bindSnapshotRedactionMiddleware(
   engine: MiddlewareEngine,
@@ -127,17 +158,22 @@ export function bindSnapshotRedactionMiddleware(
   logger?: { warn?: (msg: string, meta?: Record<string, any>) => void },
 ): void {
   engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+    const judged =
+      (opCtx?.operation === 'find' || opCtx?.operation === 'findOne') &&
+      // A system read is the audit/replay channel — it gets the whole snapshot,
+      // mirroring the `isSystem` skip every other field-visibility gate takes.
+      !(opCtx?.context as any)?.isSystem;
+    const added = judged ? projectSubjectObject(opCtx?.ast) : false;
     await next();
-    if (opCtx?.operation !== 'find' && opCtx?.operation !== 'findOne') return;
-    // A system read is the audit/replay channel — it gets the whole snapshot,
-    // mirroring the `isSystem` skip every other field-visibility gate takes.
-    if ((opCtx?.context as any)?.isSystem) return;
+    if (!judged) return;
     try {
       await redactRowsInPlace(opCtx.result, getSecurity(), opCtx.context, logger);
     } catch (err: any) {
-      logger?.warn?.('[approvals] snapshot redaction middleware failed', {
+      logger?.warn?.('[approvals] snapshot redaction middleware failed; the prior values column is not served', {
         error: err?.message ?? String(err),
       });
+      for (const row of servedRows(opCtx.result)) delete row[HELD_READINGS_COLUMN];
     }
+    if (added) for (const row of servedRows(opCtx.result)) delete row[SUBJECT_OBJECT_COLUMN];
   }, { object: APPROVAL_REQUEST_OBJECT });
 }
