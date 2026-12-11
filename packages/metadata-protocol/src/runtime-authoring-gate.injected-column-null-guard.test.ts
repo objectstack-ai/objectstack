@@ -66,3 +66,45 @@ describe('[#33435] a publish-drafts batch holding the object\'s own draft judges
         expect(judge(write, [structuredClone(account)])).toEqual([]);
     });
 });
+
+/**
+ * [#34196] An `object` write whose validation rule or `requiredWhen` orders an
+ * injected column without a null guard: the rule runs before the driver fills
+ * `organization_id` on every create, and a system write carries no `owner_id`
+ * / `created_by`, so the write the rule guards would be refused at run time.
+ * The publish door refuses the object instead.
+ */
+describe('[#34196] the object publish door refuses a validation rule or requiredWhen that orders an injected column without a guard', () => {
+    const withRule = (condition: string) => ({
+        ...account,
+        validations: [{ name: 'probe_rule', type: 'script', condition, message: 'Probe', severity: 'error' }],
+    });
+    const withRequiredWhen = (condition: string) => ({
+        ...account,
+        fields: { ...account.fields, note: { type: 'text', label: 'Note', requiredWhen: condition } },
+    });
+    const publish = (body: { name: string }) => evaluateRuntimeAuthoringGate({
+        type: 'object', name: body.name, state: 'active', body, objects: [served],
+    }).error as (Error & { code?: string; status?: number; issues?: Array<{ message: string }> }) | null;
+
+    for (const [site, make] of [['validation rule', withRule], ['requiredWhen', withRequiredWhen]] as const) {
+        for (const column of ['organization_id', 'owner_id', 'created_by']) {
+            it(`${site} over \`${column}\`: refused with INVALID_METADATA / 422 naming the column`, () => {
+                const err = publish(make(`record.${column} > 'a'`));
+                expect(err?.code).toBe('INVALID_METADATA');
+                expect(err?.status).toBe(422);
+                const nullGuard = (err?.issues ?? []).filter((i) => i.message.includes('declares as nullable'));
+                expect(nullGuard).toHaveLength(1);
+                expect(nullGuard[0]!.message).toContain(`\`record.${column}\``);
+            });
+        }
+
+        it(`CONTROL: ${site} with the guarded spelling publishes`, () => {
+            expect(publish(make("record.organization_id != null && record.organization_id > 'a'"))).toBeNull();
+        });
+
+        it(`CONTROL: ${site} over \`created_at\` publishes: the audit stamp writes it before the rules run`, () => {
+            expect(publish(make("record.created_at > timestamp('2025-01-01T00:00:00Z')"))).toBeNull();
+        });
+    }
+});

@@ -780,13 +780,22 @@ function injectedColumnsNotCarried(obj: AnyRec): string[] {
  * [#33435] object name → the injected columns a stored row can hold `null` in
  * ({@link PLATFORM_STAMPED_COLUMNS} says which ones it cannot), for the
  * objects as read that do not carry them ({@link injectedColumnsNotCarried}).
- * Read by the flow and hook condition sites only, beside
+ * Read by the flow and hook condition sites, beside
  * {@link buildNullableFieldIndex}: a runtime door judges those two sites over
  * the served objects, whose injected columns are `required: false` fields
  * with no default, so this is what makes `os build` give the door's verdict
- * there. Every other null-guard site (a validation rule, `requiredWhen`) is
- * judged over the authored object at the door too, and keeps its declared
- * fields only.
+ * there.
+ *
+ * [#34196] Read by the validation-rule and `requiredWhen` sites too, which
+ * both doors judge over the authored object, so without this index neither
+ * door judged an injected column there. Measured through the data API, REST,
+ * import and a flow write (sqlite, `single` posture): `organization_id` is
+ * `null` when the rules run on EVERY create, since driver-sql fills it at the
+ * driver call after `evaluateValidationRules`; `owner_id` and `created_by` are
+ * `null` on a system write (an `isSystem` data-API write, a flow running as
+ * system), on create and on the update of such a row. `created_at` /
+ * `updated_at` are stamped before the rules run on every path, so they stay
+ * out, as {@link PLATFORM_STAMPED_COLUMNS} says.
  */
 function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
@@ -2700,7 +2709,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   const fieldTypeIndex = buildFieldTypeIndex(typedObjects);
   const multiValueFieldIndex = buildMultiValueFieldIndex(typedObjects);
   const nullableIndex = buildNullableFieldIndex(typedObjects);
-  // [#33435] The flow and hook condition sites also judge the injected
+  // [#33435] The flow and hook condition sites (and, #34196, the
+  // validation-rule and `requiredWhen` sites) also judge the injected
   // columns a stored row can hold `null` in, and a `beforeInsert` hook the two
   // stamped timestamps, wherever the objects as read do not carry them as
   // fields: at `os build`, so it gives the verdict a runtime door gives over
@@ -4128,10 +4138,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       atSlot(p.key, first);
     }
     // #4763 — null-guard gate over every predicate the rule carries, nested
-    // `then`/`otherwise` branches included.
+    // `then`/`otherwise` branches included. [#34196] Judged against the
+    // injected columns a write can hold `null` in too
+    // ({@link buildInjectedNullableIndex}): the rule runs before the driver
+    // fills `organization_id` on every create, and a system write carries no
+    // `owner_id` / `created_by`.
     for (const p of predicates) {
       first = issues.length;
-      checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome);
+      checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: flowHookNullableIndex });
       atSlot(p.key, first);
     }
     // [#37909, ruling P3] The rule's `message` — and each nested branch's —
@@ -4518,12 +4532,17 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // ADR-0137 D2 too. `visibleWhen` has no record-scoped total binding of
       // its own. See the surface ledger in
       // `validate-null-guards.ts`.
+      //
+      // [#34196] `requiredWhen` is evaluated inside the validation-rule pass,
+      // so it judges the same injected columns a validation rule does.
       checkNullGuards(
         `object '${objectName}' · field '${fname}' requiredWhen`,
         `field '${fname}' requiredWhen`,
         f.requiredWhen,
         objectName,
         'fail-closed',
+        {},
+        { nullable: flowHookNullableIndex },
       );
       // [#20078] The two field-rule slots the server evaluates on a write are
       // never hydrated, so a read THROUGH a reference field faults there on

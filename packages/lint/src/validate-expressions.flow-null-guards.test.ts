@@ -519,15 +519,6 @@ describe('a flow or hook condition over an injected system column is judged by w
     }
   });
 
-  it('⭐ CONTROL — a validation rule over an injected column keeps its verdict: the build judges declared fields only there, as the object door does', () => {
-    const ruled = { ...account, validations: [{ name: 'owner_named', type: 'script', condition: "record.owner_id > 'a'", message: 'Owner' }] };
-    const stack = { objects: [ruled] };
-    const build = runAuthoringRules('build', { normalized: stack, parsed: stack }).filter((f) => f.rule === EXPRESSION_INVALID).map(shape);
-    expect(build).toEqual([]);
-    const { errors, advisories } = runRuntimeAuthoringRules({ type: 'object', item: ruled, context: { objects: [served] } });
-    expect([...errors, ...advisories].filter((f) => f.rule === EXPRESSION_INVALID)).toEqual([]);
-  });
-
   it('⭐ CONTROL — an unguarded ordering over a declared nullable field is refused at the door and at the build alike', () => {
     for (const write of writes('record.amount > 0')) {
       const door = atDoor(write);
@@ -535,5 +526,106 @@ describe('a flow or hook condition over an injected system column is judged by w
       expect(door[0]!.message).toContain('declares as nullable');
       expect(door, label(write, 'record.amount > 0')).toEqual(atBuild(write));
     }
+  });
+});
+
+// #34196 — a validation rule and a field's `requiredWhen` run in the engine
+// before the driver writes `organization_id` (driver-sql fills it at the
+// insert call), so the column is `null` there on every create through the
+// data API, REST, import and a flow; a system write (an `isSystem` data-API
+// write, a flow running as system) carries no `owner_id` / `created_by`, on
+// create and on the update of such a row. Both doors judge these two sites
+// over the object as authored, which declares none of the injected columns,
+// so until now neither refused an unguarded ordering over one. They now judge
+// the same injected columns the flow and hook sites do; `created_at` /
+// `updated_at` are stamped before the rules run and stay unjudged.
+describe('a validation rule or requiredWhen over an injected system column is judged at os build and at the object publish door (#34196)', () => {
+  const account = {
+    name: 'crm_account',
+    label: 'Account',
+    sharingModel: 'private',
+    fields: { name: { type: 'text', label: 'Name' }, note: { type: 'text', label: 'Note' } },
+  };
+  type Site = 'validation rule' | 'requiredWhen';
+  const SITES: readonly Site[] = ['validation rule', 'requiredWhen'];
+  /** The object as authored, carrying the predicate at one of the two sites. */
+  const objectWith = (site: Site, condition: string): Rec => site === 'validation rule'
+    ? { ...account, validations: [{ name: 'probe_rule', type: 'script', condition, message: 'Probe', severity: 'error' }] }
+    : { ...account, fields: { ...account.fields, note: { type: 'text', label: 'Note', requiredWhen: condition } } };
+  const shape = (f: { rule: string; where: string; path?: string; message: string }) =>
+    ({ rule: f.rule, where: f.where, path: f.path, message: f.message });
+  const atBuild = (obj: Rec) => {
+    const stack = { objects: [obj] };
+    return runAuthoringRules('build', { normalized: stack, parsed: stack })
+      .filter((f) => f.rule === EXPRESSION_INVALID).map(shape);
+  };
+  /** The object publish door: the written body as authored, the live object as served. */
+  const atDoor = (obj: Rec) => {
+    const { errors, advisories } = runRuntimeAuthoringRules({ type: 'object', item: obj, context: { objects: [applyInjectedSystemColumns(obj)] } });
+    return [...errors, ...advisories].filter((f) => f.rule === EXPRESSION_INVALID).map(shape);
+  };
+  const nullGuardOn = (column: string) => (f: { message: string }) =>
+    f.message.includes(`\`record.${column}\``) && f.message.includes('declares as nullable');
+
+  it('⭐ LIT — an unguarded ordering over organization_id, owner_id or created_by is refused at both doors, with the same finding', () => {
+    for (const column of ['organization_id', 'owner_id', 'created_by']) {
+      for (const site of SITES) {
+        const obj = objectWith(site, `record.${column} > 'a'`);
+        const build = atBuild(obj);
+        expect(build, `${site}: ${column}`).toHaveLength(1);
+        expect(build.filter(nullGuardOn(column)), `${site}: ${column}`).toHaveLength(1);
+        expect(build[0]!.message, `${site}: ${column}`).toContain('the write is rejected fail-closed');
+        // The door spells the path by object name, the build by index; the finding is the same.
+        const noPath = ({ rule, where, message }: { rule: string; where: string; message: string }) => ({ rule, where, message });
+        expect(atDoor(obj).map(noPath), `${site}: ${column}`).toEqual(build.map(noPath));
+      }
+    }
+  });
+
+  it('⭐ LIT — the other injected columns a write can hold null in are judged too, and arithmetic as well as ordering', () => {
+    for (const column of ['updated_by', 'owning_business_unit_id', 'queue']) {
+      for (const site of SITES) {
+        const obj = objectWith(site, `record.${column} > 'a'`);
+        expect(atBuild(obj).filter(nullGuardOn(column)), `${site}: ${column}`).toHaveLength(1);
+        expect(atDoor(obj).filter(nullGuardOn(column)), `${site}: ${column}`).toHaveLength(1);
+      }
+    }
+    for (const site of SITES) {
+      const obj = objectWith(site, "record.owner_id + 'x' == 'ax'");
+      expect(atBuild(obj).filter(nullGuardOn('owner_id')), site).toHaveLength(1);
+      expect(atDoor(obj).filter(nullGuardOn('owner_id')), site).toHaveLength(1);
+    }
+  });
+
+  it('⭐ LIT — an advisory rule is judged too, with the fail-open consequence', () => {
+    const obj = { ...account, validations: [{ name: 'probe_rule', type: 'script', condition: "record.organization_id > 'a'", message: 'Probe', severity: 'warning' }] };
+    const build = atBuild(obj).filter(nullGuardOn('organization_id'));
+    expect(build).toHaveLength(1);
+    expect(build[0]!.message).toContain('SKIPPED fail-open');
+  });
+
+  it('⭐ CONTROL — the guarded spelling builds and publishes', () => {
+    for (const column of ['organization_id', 'owner_id', 'created_by']) {
+      for (const site of SITES) {
+        const obj = objectWith(site, `record.${column} != null && record.${column} > 'a'`);
+        expect(atBuild(obj), `${site}: ${column}`).toEqual([]);
+        expect(atDoor(obj), `${site}: ${column}`).toEqual([]);
+      }
+    }
+  });
+
+  it('⭐ CONTROL — created_at / updated_at stay unjudged: the audit stamp writes both before the rules run', () => {
+    for (const condition of ["record.created_at > timestamp('2025-01-01T00:00:00Z')", 'record.updated_at > record.created_at']) {
+      for (const site of SITES) {
+        const obj = objectWith(site, condition);
+        expect(atBuild(obj), `${site}: ${condition}`).toEqual([]);
+        expect(atDoor(obj), `${site}: ${condition}`).toEqual([]);
+      }
+    }
+  });
+
+  it('⭐ CONTROL — an injected column the author declares required keeps the author\'s verdict', () => {
+    const declared = { ...objectWith('validation rule', "record.owner_id > 'a'"), fields: { ...account.fields, owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner', required: true } } };
+    expect(atBuild(declared)).toEqual([]);
   });
 });
