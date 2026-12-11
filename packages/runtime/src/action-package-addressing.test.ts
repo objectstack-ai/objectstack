@@ -2624,6 +2624,163 @@ describe('an addressed action call is judged as the item its resolved owner key 
         });
     }
 
+    /** Every order of the named `steps`, each named by its steps in order. */
+    const allOrders = (steps: Array<[string, () => unknown]>): Array<[string, () => void]> => {
+        const out: Array<[string, () => void]> = [];
+        const walk = (left: Array<[string, () => unknown]>, taken: Array<[string, () => unknown]>): void => {
+            if (left.length === 0) {
+                out.push([taken.map(([name]) => name).join(' < '), () => taken.forEach(([, step]) => step())]);
+                return;
+            }
+            left.forEach((step, at) => walk([...left.slice(0, at), ...left.slice(at + 1)], [...taken, step]));
+        };
+        walk(steps, []);
+        return out;
+    };
+    const GAMMA = 'com.acme.gamma';
+    /** Package C's standalone, ungated `approve` bound to A's `account`, and C's own handler. */
+    const gammaOnAccount = () => {
+        install(GAMMA);
+        engine.registry.registerItem('action', {
+            name: 'approve', label: 'gamma', type: 'script', objectName: 'account', target: 'approve', body,
+        } as never, 'name' as never, GAMMA);
+        engine.registerAction('account', 'approve', () => { ran.push('gamma'); return 'ran gamma'; }, `app:${GAMMA}`);
+    };
+    /**
+     * Package A's `account` and A's gated declaration reaching the `account:approve`
+     * handler key, with no handler of A's own: under the name `approve` or the
+     * name `sign_off`, embedded in `account` or standalone bound to it.
+     */
+    const alphaReachingApprove = (shape: 'embedded' | 'standalone', name: 'approve' | 'sign_off') => () => {
+        install(A);
+        const declaration = { name, label: 'alpha', type: 'script', target: 'approve', body, requiredPermissions: ['owner_gate'] };
+        engine.registry.registerObject({
+            name: 'account', label: 'Account', fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+            ...(shape === 'embedded' ? { actions: [declaration] } : {}),
+        } as never, A);
+        if (shape === 'standalone') engine.registry.registerItem('action', { ...declaration, objectName: 'account' } as never, 'name' as never, A);
+    };
+    /** MCP `run_action` naming `namespace`'s `approve` on `account`, as the caller `ec`. */
+    const runApprove = (namespace: string, ec: Record<string, unknown>) =>
+        invokeBusinessAction(deps, { request: {} } as any, 'approve', { namespace, objectName: 'account' }, {
+            driver: engine, ec, getMeta: () => undefined,
+            readObjects: () => readMergedItems(protocol, 'object'),
+            readActions: () => readMergedItems(protocol, 'action'),
+            callData: async () => ({}),
+        } as any).catch((error: any) => ({ thrown: [error?.status, error?.code] }));
+    const alphaShapes = [
+        ['embedded', 'approve'], ['standalone', 'approve'], ['embedded', 'sign_off'], ['standalone', 'sign_off'],
+    ] as const;
+
+    for (const [shape, name] of alphaShapes) {
+        it(`a package call that runs its own handler is not gated by a declaration whose own calls run nothing, where two packages hold the key, in every order (A ${shape} '${name}')`, async () => {
+            const orders = allOrders([['A', alphaReachingApprove(shape, name)], ['B', betaOnAccount(false)], ['C', gammaOnAccount]]);
+            for (const [order, register] of orders) {
+                freshEngine();
+                register();
+                // A's own calls run nothing: its address names a package that holds no handler and no
+                // shared one is held; a call naming no package is refused at the key two packages hold.
+                const unqualified = await executeRegisteredAction(deps, engine, 'account', ['approve'], {}, undefined)
+                    .catch((error: any) => ({ thrown: [error?.status, error?.code] }));
+                expect(unqualified, order).toEqual({ thrown: [409, 'RESOURCE_CONFLICT'] });
+                const addressed = await post(`/actions/alpha/account/${name}`, ownerGate);
+                expect(addressed.status, `${order}: ${JSON.stringify(addressed.body)}`).not.toBe(200);
+                const bare = await post(`/actions/account/${name}`, ownerGate);
+                expect([bare.status, bare.body?.error?.code], `${order}: ${JSON.stringify(bare.body)}`).toEqual([409, 'RESOURCE_CONFLICT']);
+                expect(ran, order).toEqual([]);
+                for (const [route, label] of [['/actions/beta/account/approve', 'beta'], ['/actions/gamma/account/approve', 'gamma']] as const) {
+                    ran = [];
+                    const own = await post(route, noGate);
+                    expect([own.status, own.body?.data], `${order}, ${route}: ${JSON.stringify(own.body)}`).toEqual([200, `ran ${label}`]);
+                    expect(ran, `${order}, ${route}`).toEqual([label]);
+                }
+            }
+        });
+
+        it(`a package call that runs its own handler is not gated by a declaration whose own calls run nothing, where two packages hold the key, on the MCP door (A ${shape} '${name}')`, async () => {
+            const orders = allOrders([['A', alphaReachingApprove(shape, name)], ['B', betaOnAccount(false)], ['C', gammaOnAccount]]);
+            for (const [order, register] of orders) {
+                freshEngine();
+                register();
+                for (const [namespace, label] of [['beta', 'beta'], ['gamma', 'gamma']] as const) {
+                    ran = [];
+                    const answer: any = await runApprove(namespace, noGate);
+                    expect([answer?.ok, answer?.result], `${order}, ${namespace}: ${JSON.stringify(answer)}`).toEqual([true, `ran ${label}`]);
+                    expect(ran, `${order}, ${namespace}`).toEqual([label]);
+                }
+            }
+        });
+    }
+
+    for (const shape of ['embedded', 'standalone'] as const) {
+        it(`beside host code's handler, a same-named declaration no door calls naming no package does not gate a package call that runs its own handler, in every order (A ${shape})`, async () => {
+            for (const [order, register] of allOrders([['A', alphaReachingApprove(shape, 'approve')], ['B', betaOnAccount(false)], ['host', sharedHandler]])) {
+                freshEngine();
+                register();
+                // A's bare address is refused before any dispatch: two packages declare the name on `account`.
+                const bare = await post('/actions/account/approve', ownerGate);
+                expect([bare.status, bare.body?.error?.code], `${order}: ${JSON.stringify(bare.body)}`).toEqual([409, 'RESOURCE_CONFLICT']);
+                // A's address runs host code's handler, never B's.
+                const addressed = await post('/actions/alpha/account/approve', ownerGate);
+                expect([addressed.status, addressed.body?.data], `${order}: ${JSON.stringify(addressed.body)}`).toEqual([200, 'ran host']);
+                ran = [];
+                const own = await post('/actions/beta/account/approve', noGate);
+                expect([own.status, own.body?.data], `${order}: ${JSON.stringify(own.body)}`).toEqual([200, 'ran beta']);
+                const mcp: any = await runApprove('beta', noGate);
+                expect([mcp?.ok, mcp?.result], `${order}: ${JSON.stringify(mcp)}`).toEqual([true, 'ran beta']);
+                expect(ran, order).toEqual(['beta', 'beta']);
+            }
+        });
+
+        it(`beside host code's handler, a differently named declaration gates a package call exactly where its own bare call runs that package's handler (A ${shape})`, async () => {
+            for (const [order, register] of allOrders([['A', alphaReachingApprove(shape, 'sign_off')], ['B', betaOnAccount(false)], ['host', sharedHandler]])) {
+                freshEngine();
+                register();
+                const betaLast = order.indexOf('B') > order.indexOf('host');
+                const runs = betaLast ? 'beta' : 'host';
+                // A's bare call names no package and runs the handler registered last under the key.
+                const bare = await post('/actions/account/sign_off', ownerGate);
+                expect([bare.status, bare.body?.data], `${order}: ${JSON.stringify(bare.body)}`).toEqual([200, `ran ${runs}`]);
+                ran = [];
+                const own = await post('/actions/beta/account/approve', noGate);
+                const mcp: any = await runApprove('beta', noGate);
+                if (betaLast) {
+                    expect([own.status, own.body?.error?.code], `${order}: ${JSON.stringify(own.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                    expect(mcp?.thrown, `${order}: ${JSON.stringify(mcp)}`).toEqual([403, 'PERMISSION_DENIED']);
+                    expect(ran, order).toEqual([]);
+                    const admitted = await post('/actions/beta/account/approve', ownerGate);
+                    expect([admitted.status, admitted.body?.data], `${order}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran beta']);
+                } else {
+                    expect([own.status, own.body?.data], `${order}: ${JSON.stringify(own.body)}`).toEqual([200, 'ran beta']);
+                    expect([mcp?.ok, mcp?.result], `${order}: ${JSON.stringify(mcp)}`).toEqual([true, 'ran beta']);
+                    expect(ran, order).toEqual(['beta', 'beta']);
+                }
+            }
+        });
+    }
+
+    it('a package call that runs its own handler is not gated by another package\'s object-embedded, differently named declaration whose package holds its own handler under the key, in every order', async () => {
+        /** A's `account` embedding `sign_off`, gated, reaching the `account:approve` key. */
+        const alphaDeclaration = alphaReachingApprove('embedded', 'sign_off');
+        /** A's own handler under `account:approve`. */
+        const alphaHandler = () => engine.registerAction('account', 'approve', () => { ran.push('alpha'); return 'ran alpha'; }, `app:${A}`);
+        const betaDeclaration = () => betaOnAccount(false, false)();
+        const betaHandler = () => engine.registerAction('account', 'approve', () => { ran.push('beta'); return 'ran beta'; }, `app:${B}`);
+        const orders = allOrders([['A decl', alphaDeclaration], ['A handler', alphaHandler], ['B decl', betaDeclaration], ['B handler', betaHandler]]);
+        for (const [order, register] of orders) {
+            freshEngine();
+            register();
+            const own = await post('/actions/beta/account/approve', noGate);
+            expect([own.status, own.body?.data], `${order}: ${JSON.stringify(own.body)}`).toEqual([200, 'ran beta']);
+            const mcp: any = await runApprove('beta', noGate);
+            expect([mcp?.ok, mcp?.result], `${order}: ${JSON.stringify(mcp)}`).toEqual([true, 'ran beta']);
+            expect(ran, order).toEqual(['beta', 'beta']);
+            // CONTROL — A's own declaration keeps its own gate on its own call.
+            const alpha = await post('/actions/alpha/account/sign_off', noGate);
+            expect([alpha.status, alpha.body?.error?.code], `${order}: ${JSON.stringify(alpha.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+        }
+    });
+
     it('a declaration is an owner only of a handler its own dispatch reaches: the environment\'s item runs its own handler, gated by its own requirements alone', async () => {
         for (const [order, register] of bothOrders([packagedObject, environmentItemWithHandler])) {
             freshEngine();
