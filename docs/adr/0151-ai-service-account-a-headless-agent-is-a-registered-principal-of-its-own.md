@@ -12,6 +12,7 @@
 - **Amended** (2026-11-15, [#33689](https://github.com/objectstack-ai/objectstack/issues/33689)): a dated note under [D3](#d3--its-authority-its-own-grants-under-the-agent-ceiling) records that rule 3 holds unchanged under the amended action-confirmation contract. The status line above is left as it is.
 - **Amended** (2026-11-20, [#35731](https://github.com/objectstack-ai/objectstack/issues/35731)): a dated note under **Leaves unchanged** records the second producer of `performedBy`, the in-product AI path. The status line above is left as it is.
 - **Amended** (2026-11-24, [#36086](https://github.com/objectstack-ai/objectstack/issues/36086)): a dated note under [D3](#d3--its-authority-its-own-grants-under-the-agent-ceiling) records that the agent ceiling also clears `viewAllFields`. The status line above is left as it is.
+- **Amended** (2026-12-11, [#40913](https://github.com/objectstack-ai/objectstack/issues/40913)): two dated notes, under [D5](#d5--attribution-the-account-is-the-subject-so-its-id-is-the-name-on-the-row) and under [Non-goals](#non-goals), record what [ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-origin-marker-that-stops-loops.md) changes for a run the platform makes as an account: such a run's writes name the agent and the run, and that one case of running as an account is decided. The status line above is left as it is.
 
 ---
 
@@ -127,6 +128,24 @@ ADR-0118 refused a seeded "system" pseudo-user for two reasons: seeding writes t
   3. The one way to make `performedBy` mean something is to make the owner the subject — the delegated model. Then the owner owns what the agent creates, the agent's RLS is the owner's, and the agent's authority moves whenever the owner's does. That is the opposite of an identity of its own, and it is what the OAuth path already offers when a person consents.
 
   The sibling room on `performedBy` stays reserved, for the run id the 2026-09-20 note names.
+  > **Amendment note (2026-12-11, [#40913](https://github.com/objectstack-ai/objectstack/issues/40913) — [ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-origin-marker-that-stops-loops.md#d5) D5): a run the platform makes as an account names the agent and the run.**
+  > The refusal above stands: no `performedBy` key names the account. ADR-0165 adds a third producer of
+  > `performedBy` instead. When the platform runs a named agent definition as an account, in process and with no
+  > key, the account's writes carry `performedBy: { agentId, runId }`: the agent definition's name and the id of
+  > the run. Neither is the account, which stays the subject in `userId`. The three reasons, read for that case:
+  >
+  > - Reason 1: `performed_by` holds the definition and `on_behalf_of` holds the account, so the row does not say
+  >   that an agent acted on behalf of itself.
+  > - Reason 2 was answered by the note of 2026-11-20 under **Leaves unchanged**: the column already holds an agent's
+  >   id beside an OAuth client's. A background run adds no third kind.
+  > - Reason 3 is untouched. The subject is the account, and nothing is delegated.
+  >
+  > The sibling room this bullet reserves is the one the slice-1 record of the same topic names `runId` (card
+  > #40901, built by #40904). ADR-0165 reuses that key and names none of its own. Read the next bullet with this
+  > note: an agent that is its own subject records itself as `user_id`, and when the platform ran a named agent
+  > definition as that account, the row also names the definition and the run. A write an account makes with one of
+  > its keys still carries no `performedBy`. Until the cards that build this ship (#40904, #40916), no code stamps
+  > either key for an account.
 - **Rule 4, read for the second provenance**: an agent acting for a person records `performed_by` and `on_behalf_of` (unchanged); an agent that is its own subject records itself as `user_id`, and nothing else.
 - **Which key it used is not recorded per write.** That would be the credential-scoped audit subject the 2026-09-16 note refused. `sys_api_key.last_used_at` says which key was used last.
 - **Hooks and the governance seam see the kind without a lookup.** Today a hook learns that an agent acted only from `performedByClientId`, which an account never carries. O4 surfaces the envelope's `principalKind` to hooks (the spec key is O4's to name), so the AI governance interceptor (O2) and approval routing (O6) can ask one question for both kinds of agent.
@@ -183,6 +202,13 @@ Open code defines the identity and counts nothing: it caps nothing and refuses n
 - **No change to OAuth agents**, and nothing about cutting off live OAuth tokens or suspending a person's own key: O5.
 - **No elevated run on an account's own say**: an account's start of a flow that runs as the system (`runAs: 'system'`) is refused by default at every door that can start one and admitted only where the action that starts it carries its author's existing `ai.exposed: true` opt-in (`packages/runtime/src/flow-start-admission.ts#flowStartRefusal`; #31874, ruling record `6812617393`), the elevated run keeping `principalKind: 'agent'` on its run facts.
 - **Not decided here**: OAuth `client_credentials`; an account acting on behalf of a person (token exchange); a flow or job `runAs` naming an account (ADR-0073's automation principal stays the identity of user-less runs); the `service` kind; external or multi-organization accounts; a `/mcp` policy that refuses persons' keys.
+  > **Amendment note (2026-12-11, [#40913](https://github.com/objectstack-ai/objectstack/issues/40913) — [ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-origin-marker-that-stops-loops.md#d4) D4): one case of running as an account is decided.**
+  > "A flow or job `runAs` naming an account" stays undecided for a flow and for a job, and ADR-0073's automation
+  > principal stays the identity of a user-less flow run. ADR-0165 D4 decides a narrower case: the platform, in
+  > process, runs a named agent definition as the AI service account an administrator bound to that agent. The
+  > entrance refuses a row that is not of kind `agent`, a suspended account and a retired one. It creates no session
+  > and uses no key, so D2 and D4 above hold as written. D6's "Last used" is derived from the account's keys and
+  > does not see these runs.
 
 ---
 

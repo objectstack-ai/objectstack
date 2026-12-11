@@ -13,12 +13,12 @@
 
 ## Summary
 
-164 records under `docs/adr/` (159 numbers), 11 under `ui/docs/adr/` (listed separately below).
+165 records under `docs/adr/` (160 numbers), 11 under `ui/docs/adr/` (listed separately below).
 
 | Status | Records |
 |---|---|
 | Accepted | 140 |
-| Proposed | 10 |
+| Proposed | 11 |
 | Superseded | 4 |
 | Draft | 3 |
 | Deferred | 2 |
@@ -26,7 +26,7 @@
 | Amended | 1 |
 | Partially implemented | 1 |
 | Revised | 1 |
-| **Total** | **164** |
+| **Total** | **165** |
 
 ## Shared numbers
 
@@ -231,6 +231,7 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0161](./0161-knowledge-platform-boundary-platform-owns-assembly-sync-split-record-return-knowledge-source-is-a-governed-type.md) | The knowledge platform boundary — the platform owns document assembly, sync and reconcile, structural split a… | Proposed — 2026-11-24, written for objectstack#37001 on the maintainer's r… | 2026-11-24 | — | — |
 | [ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md) | An object declares its closed states — in them the record and its master-detail lines are closed to change fo… | Proposed — 2026-11-26, written for objectstack#36253 on the maintainer's r… | 2026-11-26 | — | — |
 | [ADR-0163](./0163-field-write-locks-two-tiers-two-forms-two-levels-ui-prefix-admission.md) | A field's write lock has two tiers, two forms and two levels — `readonly` / `readonlyWhen` keep every client… | Accepted — 2026-11-26 — maintainer ruling on #36806, ruling record `718046… | 2026-11-28 | — | — |
+| [ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-origin-marker-that-stops-loops.md) | An agent's record trigger — what fires it, what the dispatch promises, a background run as its AI service acc… | Proposed — 2026-12-11 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-11 | — | — |
 
 ## ObjectUI registry — `ui/docs/adr/` (`ui-` prefix)
 
