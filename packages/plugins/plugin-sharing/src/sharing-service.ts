@@ -67,6 +67,13 @@ export type { OrphanShareSweepOptions, OrphanShareSweepResult };
 export interface SharingEngine {
   find(object: string, options?: any): Promise<any[]>;
   findOne?(object: string, options?: any): Promise<any>;
+  /**
+   * [#39893] How many rows a filter matches (ObjectQL `count`), which runs no
+   * `afterFind` hook. The sharing-rule keyset reads ask it when a page comes
+   * back empty, to tell the end of the read from a page a hook emptied.
+   * Optional: without it those reads end on the first empty page.
+   */
+  count?(object: string, options?: any): Promise<number>;
   insert(object: string, data: any, options?: any): Promise<any>;
   update(object: string, idOrData: any, dataOrOptions?: any, options?: any): Promise<any>;
   delete(object: string, options?: any): Promise<any>;

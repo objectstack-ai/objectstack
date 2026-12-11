@@ -146,7 +146,7 @@ export class EnablementModule {
         // switches it on. Read off the package's own body for the version
         // installed now, so an upgrade that changes the default moves an
         // installation no one switched, and a `.custom` override does not
-        // move it ({@link AutomationEngine.packagedFlowDefault}).
+        // move it ({@link FlowSlotsModule.packagedFlowDefault}).
         shipsOff: (key) => this.packagedFlowDefault(key) === false,
     });
     /**

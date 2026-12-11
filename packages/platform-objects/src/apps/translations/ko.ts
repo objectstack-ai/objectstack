@@ -163,7 +163,6 @@ export const ko: TranslationData = {
         group_overview: { label: '개요' },
         nav_app_builder: { label: '앱 빌더' },
         nav_metadata_directory: { label: '모든 메타데이터 유형' },
-        nav_packages: { label: '패키지' },
         group_data_model: { label: '데이터 모델' },
         nav_objects: { label: '객체' },
         group_ux: { label: '사용자 경험' },

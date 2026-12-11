@@ -162,7 +162,6 @@ export const ar: TranslationData = {
         group_overview: { label: 'نظرة عامة' },
         nav_app_builder: { label: 'منشئ التطبيقات' },
         nav_metadata_directory: { label: 'كل أنواع البيانات الوصفية' },
-        nav_packages: { label: 'الحزم' },
         group_data_model: { label: 'نموذج البيانات' },
         nav_objects: { label: 'الكائنات' },
         group_ux: { label: 'تجربة المستخدم' },

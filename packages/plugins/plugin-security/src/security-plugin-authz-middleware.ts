@@ -1782,25 +1782,38 @@ export function registerAuthzMiddleware(
           const platformWritePredicate = markFilterSubtreeProvenance({ $and: writeParts }, 'policy');
           // Three outcomes of the re-read, classified by `readUnlessRefused`
           // (#7505): a row or no row; a declared 4xx refusal (the read door
-          // refuses this caller), which keeps the record-level denial below,
-          // one answer for every id; anything else is a store fault and
-          // propagates as raised — an outage is neither a hidden row nor a
-          // refusal, and answering it as either would relabel it.
+          // refuses this caller), which is no row to write; anything else is
+          // a store fault and propagates as raised — an outage is neither a
+          // hidden row nor a refusal, and answering it as either would
+          // relabel it.
           const reRead = await readUnlessRefused(() =>
             this.ql.findOne(opCtx.object, {
               where: { $and: [{ id: targetId }, platformWritePredicate] },
               context: opCtx.context,
             }),
           );
-          const reReadRefused = reRead.refused;
           const visible: unknown = reRead.refused ? null : reRead.value;
-          if (
-            !visible &&
-            !reReadRefused &&
-            addressedId !== undefined &&
-            (await this.callerCannotReadAddressedRow(opCtx, addressedId))
-          ) {
-            throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+          // [#39225] A refused re-read asks the read door too. Whether a row
+          // reaches this branch or the one below follows the row's own
+          // sharing verdict (an `allow` drops the platform floor and can
+          // leave no write-class filter at all), so the caller's own row and
+          // another user's row of one object can take different branches. A
+          // caller the read door refuses the object (403: the read grant
+          // withheld, a capability the object requires for a read and not for
+          // a write) must get that one refusal from either (#21829 ruling B),
+          // for every id alike, as the branch below and the predicate leg
+          // answer it; the record-level 403 here would tell the caller's own
+          // row apart from another's and from a missing id. Any other refusal
+          // of the re-read (a policy predicate the driver will not compile, a
+          // refusal of the re-read alone) keeps the record-level 403 below,
+          // one answer for every id, as before.
+          if (!visible && addressedId !== undefined) {
+            if (reRead.refused) {
+              const asked = await readUnlessRefused(() => this.getCallerPreImage(opCtx, addressedId));
+              if (asked.refused && declaredHttpStatus(asked.error) === 403) throw asked.error;
+            } else if (await this.callerCannotReadAddressedRow(opCtx, addressedId)) {
+              throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+            }
           }
           if (!visible) {
             // [#7451] The refusal an ordinary business user is most likely to
@@ -1851,10 +1864,8 @@ export function registerAuthzMiddleware(
           // grant withheld, a capability the object requires for a read and
           // not for a write) is answered that refusal, thrown by the question
           // itself, for every id alike: a caller who cannot read the object
-          // writes none of its records by id. (The branch above needs no such
-          // step: a caller whose read is refused makes the caller-context
-          // re-read throw for every id, and the record-level 403 is one answer
-          // for all of them.)
+          // writes none of its records by id. The branch above asks the same
+          // question and throws the same refusal ([#39225]).
           throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
         }
       }

@@ -220,7 +220,6 @@ export const en: TranslationData = {
         group_overview: { label: 'Overview' },
         nav_app_builder: { label: 'App Builder' },
         nav_metadata_directory: { label: 'All Metadata Types' },
-        nav_packages: { label: 'Packages' },
         group_data_model: { label: 'Data Model' },
         nav_objects: { label: 'Objects' },
         group_ux: { label: 'User Experience' },
