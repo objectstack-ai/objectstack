@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { toFilterNodeSafely } from './filter-converter.js';
+import { toFilterNodeSafely, type FilterNode } from './filter-converter.js';
 
 /**
  * objectstack#34901 — the fields a DISABLED package contributes to an object it
@@ -141,7 +141,7 @@ export function withoutWithheldFilterFields<T>(
   filter: T,
   withheld: ReadonlySet<string>,
   dropped?: Set<string>,
-): T {
+): T | FilterNode | undefined {
   if (withheld.size === 0 || filter === undefined || filter === null) return filter;
   const lowered = toFilterNodeSafely(filter);
   if (!lowered.ok) return filter;
@@ -149,9 +149,9 @@ export function withoutWithheldFilterFields<T>(
   const kept = omitFilterFieldsNamed(lowered.node, withheld, removed);
   if (removed.size === 0) return filter;
   if (dropped) for (const name of removed) dropped.add(name);
-  // Typed as the caller's filter slot: the lowered AST is a value every
-  // `$filter` slot here accepts, the same value `toFilterNode` hands the wire.
-  return kept as T;
+  // The lowered AST (what `toFilterNode` hands the wire), or nothing when
+  // every comparison named a withheld field.
+  return kept as FilterNode | undefined;
 }
 
 /**
