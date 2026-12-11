@@ -21,6 +21,7 @@ import {
 import { classifiedRefusalAnswer, nestedRefusalEnvelope, sandboxFaultAnswer } from './error-response.js';
 import { mountDirectRoutes, type DirectMountedRoute } from './direct-mount.js';
 import { logError } from './log.js';
+import { platformReservedMarkerRefusal } from '@objectstack/metadata-protocol';
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
 
 /**
@@ -532,6 +533,19 @@ export function registerPackageRoutes(
 
       if (!manifest.id || !manifest.version) {
         sendError(res, 400, 'PACKAGE_MANIFEST_INVALID', 'Invalid manifest: id and version are required');
+        return;
+      }
+
+      // [#40601] The platform's markers are not an author's. A platform
+      // package loads with the runtime and is never published through this
+      // door, so a manifest declaring a platform-reserved namespace ("base",
+      // "system", "sys"), `scope: 'system'` or an id under `com.objectstack.`
+      // is refused `400` / `INVALID_REQUEST` with the markers named, before
+      // the package service is asked — the predicate the install doors and
+      // `os package publish` ask (`@objectstack/metadata-protocol`).
+      const reservedRefusal = platformReservedMarkerRefusal(manifest, { action: 'published' });
+      if (reservedRefusal !== undefined) {
+        sendError(res, 400, 'INVALID_REQUEST', reservedRefusal.message, { details: reservedRefusal.details });
         return;
       }
 

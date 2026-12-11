@@ -15,7 +15,7 @@ export const entry: SemanticMigration = {
     'manifest.namespace set to a platform-reserved namespace (base, system or sys), manifest.scope set to '
     + '\'system\', or manifest.id starting with \'com.objectstack.\' (com.objectstack.helpdesk), on a package that is '
     + 'installed through POST /api/v1/packages or the local marketplace install (a bundled packages[].manifest '
-    + 'included) or published with os package publish. Not the shape: the paired customization package of a '
+    + 'included), or published through POST /api/v1/packages/publish or os package publish. Not the shape: the paired customization package of a '
     + 'platform base (com.objectstack.workbench.custom, ADR-0146 D3), whose id the ensure door derives from the base',
   replacement:
     'Give the package a namespace, scope and id of its own: scope: \'project\', an id under your own reverse '

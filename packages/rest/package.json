@@ -32,6 +32,7 @@
     "@objectstack/core": "workspace:*",
     "@objectstack/metadata": "workspace:*",
     "@objectstack/metadata-core": "workspace:*",
+    "@objectstack/metadata-protocol": "workspace:*",
     "@objectstack/observability": "workspace:*",
     "@objectstack/platform-objects": "workspace:*",
     "@objectstack/service-package": "workspace:*",
@@ -42,7 +43,6 @@
   },
   "devDependencies": {
     "@objectstack/driver-sql": "workspace:*",
-    "@objectstack/metadata-protocol": "workspace:*",
     "@objectstack/objectql": "workspace:*",
     "@objectstack/plugin-email": "workspace:*",
     "@objectstack/plugin-hono-server": "workspace:*",
