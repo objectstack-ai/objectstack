@@ -2212,7 +2212,15 @@ export const CEILINGS = new Map([
   // absorb any of it, ceiling +235, the measured remainder, pinned AT the measurement. Raise path
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16387 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4097],
+  // 4097 -> 4079 (card #39720): § Expression Syntax says a choice field is compared with its
+  // option `value`, that a label is refused (`validation-condition-option-label`) and the two
+  // ways out for a stored rule. PAID DOWN FIRST inside the file: the two example comments
+  // restating the paragraph that a `script` / `cross_field` predicate is the failure case, the
+  // "prevent negative values" pattern and the second cross-field example, each the shape of the
+  // example beside it. -469 bytes cut, +398 added: 16387 -> 16316 bytes; LOWERED to the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16316 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4079],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)

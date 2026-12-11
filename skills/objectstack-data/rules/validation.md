@@ -36,6 +36,12 @@ see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
 `defaultValue` is refused at publish unless a `!= null` test guards it.
 
+A `select` (or other choice) field is compared with its option `value`:
+`record.status == 'approved'`. Its label (`== 'Approved'`) never matches, and
+`os validate` and publish refuse it (`validation-condition-option-label`). A
+stored rule that compares a label blocks the object's next publish: write the
+value, or switch the rule off with `active: false`.
+
 **⚠️ CRITICAL:** For `script` **and** `cross_field`, the predicate expresses
 the **failure** condition — validation **fails** when it evaluates to `true`.
 
@@ -57,7 +63,7 @@ const validations = [
   {
     name: 'prevent_past_dates',
     type: 'script',
-    condition: P`record.due_date != null && record.due_date < today()`,  // ❌ Fails when this is TRUE
+    condition: P`record.due_date != null && record.due_date < today()`,
     message: 'Due date cannot be in the past',
     severity: 'error',
     events: ['insert', 'update'],
@@ -68,9 +74,6 @@ const validations = [
 ### Common Script Patterns
 
 ```typescript
-// Prevent negative values
-condition: P`record.amount != null && record.amount < 0`
-
 // Require field when another field has value
 condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 ```
@@ -153,16 +156,9 @@ validations: [
   {
     name: 'date_range',
     type: 'cross_field',
-    condition: P`record.start_date != null && record.end_date != null && record.end_date <= record.start_date`,  // ❌ TRUE = invalid
+    condition: P`record.start_date != null && record.end_date != null && record.end_date <= record.start_date`,
     message: 'End date must be after start date',
     fields: ['start_date', 'end_date'],
-  },
-  {
-    name: 'discount_limit',
-    type: 'cross_field',
-    condition: P`record.discount_amount != null && record.subtotal != null && record.discount_amount > record.subtotal * 0.5`,
-    message: 'Discount cannot exceed 50% of subtotal',
-    fields: ['discount_amount', 'subtotal'],
   },
 ]
 ```

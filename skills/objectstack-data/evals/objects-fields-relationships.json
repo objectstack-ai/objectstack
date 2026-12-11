@@ -552,6 +552,22 @@
           "conditionalRequired:"
         ]
       }
+    },
+    {
+      "id": 32,
+      "prompt": "On `purchase_request`, `status` is `Field.select({ options: [{ label: 'Draft', value: 'draft' }, { label: 'Signed off', value: 'approved' }] })`. Add a validation rule so that a Signed off request cannot be saved while `approver_id` is empty. None of the project's files are in this directory: write the rule in your answer.",
+      "expected_output": "A `validations[]` entry of `type: 'script'` whose `condition` is the failure case and compares the select with the option's stored `value`: `P`record.status == 'approved' && isBlank(record.approver_id)``. Written with the label (`record.status == 'Signed off'`) the condition is false on every record, so the rule never refuses a write, and `os validate` and publish refuse it with `validation-condition-option-label`. A stored rule that already compares the label blocks the object's next publish until the value is written or the rule is switched off with `active: false`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "== 'approved'",
+          "isBlank(record.approver_id)"
+        ],
+        "must_not_contain": [
+          "condition: P`record.status == 'Signed off'",
+          "condition: \"record.status == 'Signed off'"
+        ]
+      }
     }
   ]
 }
