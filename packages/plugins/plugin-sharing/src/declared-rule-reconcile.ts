@@ -97,6 +97,15 @@ import { ACCESS_LEVELS, normalizeStoredAccessLevel } from './access-level.js';
 /** Rows per page of every read. A page size, never a cap. */
 export const DECLARED_RULE_RECONCILE_PAGE = 1000;
 
+/**
+ * [#39893] The widest re-read of a page an `afterFind` hook emptied, in pages:
+ * the keyset pager doubles its limit from one page up to this many
+ * ({@link keysetPages}). Past it the read is refused rather than widened
+ * further, so a hook hiding a long run of rows never makes one read
+ * materialise all of them (the engine clamps no `limit`).
+ */
+export const KEYSET_HIDDEN_RUN_MAX_PAGES = 16;
+
 /** Rule-wide recipient expansions held at once; the cache is cleared past it. */
 const EXPANSION_CACHE_LIMIT = 1000;
 
@@ -228,9 +237,13 @@ export function keysetPageSize(port: Pick<KeysetReadPort, 'pageSize'>): number {
  * again at twice the limit, capped at that count, until a read returns rows
  * (the cursor moves on from its last one) or a read whose limit covers every
  * row the count saw still comes back empty (every remaining row is one the
- * hook drops, so the read is over). A count that fails rejects the read like
- * a failed page. That costs one count per pass, at the closing read. A port
- * with no `count` ends on the first empty page, as it did before.
+ * hook drops, so the read is over). The limit never grows past
+ * {@link KEYSET_HIDDEN_RUN_MAX_PAGES} pages: a read at that width that still
+ * comes back empty, with more rows counted past the cursor, is refused, naming
+ * the object and the cursor, so the pass revokes nothing. A count that fails
+ * rejects the read like a failed page. That costs one count at the closing
+ * read, and one more at each cursor a hook emptied. A port with no `count`
+ * ends on the first empty page, as it did before.
  *
  * `atMost` is the most rows `filter` can match, when the caller knows it (a
  * filter on `id` in a list of ids). When that fits in one page, the first read
@@ -254,6 +267,7 @@ export async function* keysetPages(
   /** The rows past `after` by the hook-free count, once an empty page made the pager ask; reset when the cursor moves. */
   let remaining: number | undefined;
   let limit = pageSize;
+  const widest = pageSize * KEYSET_HIDDEN_RUN_MAX_PAGES;
   for (;;) {
     stopIfAsked(port);
     const pageFilter = after === undefined ? filter : { $and: [filter, { id: { $gt: after } }] };
@@ -279,7 +293,15 @@ export async function* keysetPages(
       // Nothing past the cursor, or this read already covered every row the
       // count saw: the read is over.
       if (limit >= remaining) return;
-      limit = Math.min(limit * 2, remaining);
+      if (limit >= widest) {
+        throw new Error(
+          `[sharing-rule] a hook dropped every row of a ${limit}-row read of '${object}' ` +
+            `${after === undefined ? 'from its first row' : `after id '${String(after)}'`} although ${remaining} ` +
+            'row(s) from there match, so the keyset read stops there ' +
+            `rather than read wider than ${KEYSET_HIDDEN_RUN_MAX_PAGES} pages, and its remaining rows cannot be reconciled`,
+        );
+      }
+      limit = Math.min(limit * 2, remaining, widest);
       continue;
     }
     remaining = undefined;

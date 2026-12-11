@@ -26,7 +26,8 @@
  * - [#39893] nor does a page it empties: the engine's `count` corroborates an
  *   empty page and the read goes on past the hidden rows, ends when every
  *   remaining row is hidden, and rejects (revoking nothing) when the count
- *   fails; an engine with no `count` ends on the first empty page;
+ *   fails or the hidden run is wider than `KEYSET_HIDDEN_RUN_MAX_PAGES`
+ *   pages; an engine with no `count` ends on the first empty page;
  * - the grant read and purge page through every grant, so a rule with many
  *   grants is reconciled in full;
  * - a page that fails part-way rejects the pass, revokes nothing and says so;
@@ -63,6 +64,7 @@ import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
 import {
   DECLARED_RULE_RECONCILE_PAGE,
+  KEYSET_HIDDEN_RUN_MAX_PAGES,
   isConfirmedCriteriaRefusal,
   reconcileDeclaredRuleAcrossOrganizations,
 } from './declared-rule-reconcile.js';
@@ -378,6 +380,48 @@ describe('[#39893] a page an `afterFind` hook empties is not the last page eithe
     expect(await h.granted()).toEqual(matchingIds.slice(0, CAP));
     // Never a read past the rows the count saw past the cursor.
     expect(reads).toEqual([PAGE, PAGE, PAGE, PAGE, PAGE, PAGE, PAGE * 2, hidden.size]);
+  });
+
+  describe('the widened re-read stops at KEYSET_HIDDEN_RUN_MAX_PAGES pages', () => {
+    // A small page, so the widest re-read fits inside the fixture: four pages
+    // read, then the hidden run starts at the fifth.
+    const SMALL = 5;
+    const WIDEST = SMALL * KEYSET_HIDDEN_RUN_MAX_PAGES;
+    const START = SMALL * 4;
+
+    it('fits the fixture', () => {
+      expect(START + WIDEST).toBeLessThan(MATCHES);
+    });
+
+    it('a hidden run the widest re-read reaches past: the read goes on (positive control)', async () => {
+      const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, MATCHES, SMALL);
+      await h.seedGrants(MATCHES);
+      const hidden = new Set(matchingIds.slice(START, START + WIDEST - SMALL));
+      hide(h, hidden);
+      const reads = h.traceCriteriaReads();
+
+      const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+      expect(pass).toMatchObject({ matchedRecords: MATCHES - hidden.size, grantsRevoked: hidden.size, grantsCreated: 0 });
+      expect(await h.granted()).toEqual(matchingIds.filter((id) => !hidden.has(id)));
+      expect(Math.max(...(reads as number[]))).toBe(WIDEST);
+    });
+
+    it('a hidden run wider than the widest re-read: the pass is refused, nothing is revoked, the object and cursor are said', async () => {
+      const h = await boot('user', { stage: 'won' }, DEAL_FIELDS, MATCHES, SMALL);
+      await h.seedGrants(MATCHES);
+      hide(h, new Set(matchingIds.slice(START, START + WIDEST)));
+      const reads = h.traceCriteriaReads();
+
+      await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(`rather than read wider than ${KEYSET_HIDDEN_RUN_MAX_PAGES} pages`);
+
+      expect(await h.granted()).toEqual(matchingIds);
+      expect(Math.max(...(reads as number[]))).toBe(WIDEST);
+      expect(h.warn).toHaveBeenCalledWith(
+        expect.stringContaining('criteria read failed'),
+        expect.objectContaining({ error: expect.stringMatching(new RegExp(`'${OBJECT}' after id '${dealId(START - 1)}'`)) }),
+      );
+    });
   });
 
   it('a count that fails rejects the pass and nothing is revoked', async () => {
