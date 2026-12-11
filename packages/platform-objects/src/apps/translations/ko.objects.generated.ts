@@ -326,11 +326,6 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "사용자 가장",
-        confirmText: "이 사용자로 가장 세션을 시작하시겠습니까? 정당한 지원 사례에만 사용하세요. 작업이 기록됩니다.",
-        successMessage: "지금 사용자로 가장 중"
-      },
       set_user_manager: {
         label: "상사 설정",
         description: "이 사용자의 상사를 설정합니다. 보고 체계에 따라 이 사용자의 요청을 누가 승인할지 정해지고, 상사는 부하 직원의 레코드를 볼 수 있습니다.",
@@ -341,6 +336,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             helpText: "이 사람이 보고하는 사용자입니다. 서버는 조직 외부의 상사, 자기 자신 지정, 보고 체계를 순환시키거나 너무 깊게 만드는 연결을 거부합니다."
           }
         }
+      },
+      impersonate_user: {
+        label: "사용자 가장",
+        confirmText: "이 사용자로 가장 세션을 시작하시겠습니까? 정당한 지원 사례에만 사용하세요. 작업이 기록됩니다.",
+        successMessage: "지금 사용자로 가장 중"
       },
       remove_user_manager: {
         label: "상사 제거",

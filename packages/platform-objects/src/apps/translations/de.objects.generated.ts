@@ -326,11 +326,6 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Als Benutzer agieren",
-        confirmText: "Eine Identitätsübernahme-Sitzung für diesen Benutzer starten? Nur für berechtigte Supportfälle verwenden – Aktionen werden protokolliert.",
-        successMessage: "Sie agieren jetzt als dieser Benutzer"
-      },
       set_user_manager: {
         label: "Vorgesetzten festlegen",
         description: "Legen Sie den Vorgesetzten dieses Benutzers fest. Die Berichtskette bestimmt, wer die Anträge dieses Benutzers genehmigt, und lässt Vorgesetzte die Datensätze ihrer Mitarbeitenden sehen.",
@@ -341,6 +336,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
             helpText: "Die Person, an die dieser Benutzer berichtet. Der Server lehnt einen Vorgesetzten außerhalb der Organisation, eine Selbstzuweisung und eine Verknüpfung ab, die die Berichtskette schließen oder zu tief machen würde."
           }
         }
+      },
+      impersonate_user: {
+        label: "Als Benutzer agieren",
+        confirmText: "Eine Identitätsübernahme-Sitzung für diesen Benutzer starten? Nur für berechtigte Supportfälle verwenden – Aktionen werden protokolliert.",
+        successMessage: "Sie agieren jetzt als dieser Benutzer"
       },
       remove_user_manager: {
         label: "Vorgesetzten entfernen",
