@@ -163,9 +163,18 @@ export function stepsAhead(
  *
  * From the decision, not from the opening: a request of the same run opened
  * while `current` was still pending is a sibling, not where the approval went
- * after `current`. A run opens one beside another when one node fans out to
- * two approval steps over unconditional edges (the engine runs those targets
- * together), which a flow can declare.
+ * after `current`. A run would open one beside another when one node fans out
+ * to two approval steps over unconditional edges (the engine runs those
+ * targets together). The flow parse refuses that shape at save, publish and
+ * registration (#38838), so this guard is defence for what the parse does not
+ * see: a body stored before the refusal and loaded at rest (#39282), and a
+ * pause behind a `subflow` / `map` call (#38876).
+ *
+ * A request opened in the same millisecond as the decision is later: a
+ * sibling was opened while `current` was pending, so strictly before its
+ * `completed_at`, and only a real next step can tie it (#38839). A row that
+ * records no decision time is read from its opening, where a tie can be a
+ * sibling, so that reading stays strict.
  *
  * `runRows` is the run's own request rows, as for {@link passedSteps};
  * `runEnded` is whether the record's approval is KNOWN to have stopped: the
@@ -182,13 +191,16 @@ export function routeOutcome(
   label: RouteStepLabel,
 ): RouteOutcome | undefined {
   const decidedAt = current.completed_at || current.created_at;
+  // A tie with `completed_at` is a later step; a tie with `created_at` may be a sibling.
+  const tieIsLater = !!current.completed_at;
   const later: Array<{ node: string; status: string; at: string }> = [];
   if (decidedAt) {
     for (const r of runRows) {
       const node = typeof r.flow_node_id === 'string' ? r.flow_node_id : undefined;
       const at = typeof r.created_at === 'string' ? r.created_at : undefined;
       const status = typeof r.status === 'string' ? r.status : undefined;
-      if (!node || !at || !status || String(r.id) === current.id || at <= decidedAt) continue;
+      if (!node || !at || !status || String(r.id) === current.id) continue;
+      if (tieIsLater ? at < decidedAt : at <= decidedAt) continue;
       later.push({ node, status, at });
     }
   }

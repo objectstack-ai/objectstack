@@ -153,6 +153,13 @@ export interface VerifyRefusal extends Error {
   status: number;
   statusCode: number;
   details?: unknown;
+  /**
+   * [#34274] The envelope's `userMessage`, verbatim, when the route served
+   * one: the producer-marked end-user sentence (a hook's catalogued,
+   * localized refusal, ruling B′ on #24914), which `message` (the run's
+   * diagnostic) does not carry. Absent when the route served none.
+   */
+  userMessage?: string;
 }
 
 /** `true` when `e` is a refusal a dispatcher-door method threw. */
@@ -659,6 +666,11 @@ function refusalFrom(status: number, body: unknown, fallback: string): VerifyRef
   err.status = status;
   err.statusCode = status;
   if (envelope?.details !== undefined) err.details = envelope.details;
+  const userMessage =
+    typeof envelope?.userMessage === 'string' ? envelope.userMessage
+      : typeof b?.userMessage === 'string' ? b.userMessage
+        : undefined;
+  if (userMessage !== undefined) err.userMessage = userMessage;
   return err;
 }
 
