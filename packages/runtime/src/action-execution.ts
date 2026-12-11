@@ -6412,20 +6412,26 @@ function knownDeclaringPackage(row: HandlerOwnerCandidate): string | undefined {
     return holder === '' ? undefined : holder;
 }
 
-/** One snapshot of the engine's handler listing: the `OBJECT:KEY` entries, with the owner label of each. */
-interface HandlerListing { entries: Set<string>; ownerOf: Map<string, string | undefined> }
+/**
+ * One snapshot of the engine's handler listing: the `OBJECT:KEY` entries, with
+ * the owner label of each and, in a package's listing, the coordinate whose
+ * slot holds it.
+ */
+interface HandlerListing { entries: Set<string>; ownerOf: Map<string, string | undefined>; coordinateOf: Map<string, string | undefined> }
 
 /** Read {@link HandlerListing} from `listRegisteredActions(options)`. */
 function readHandlerListing(ql: any, options?: { packageId: string }): HandlerListing {
     const entries = new Set<string>();
     const ownerOf = new Map<string, string | undefined>();
+    const coordinateOf = new Map<string, string | undefined>();
     const listing = (options === undefined ? ql.listRegisteredActions() : ql.listRegisteredActions(options)) as
-        Array<{ objectName: string; actionName: string; package?: string }> | undefined;
+        Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> | undefined;
     for (const row of listing ?? []) {
         entries.add(`${row.objectName}:${row.actionName}`);
         ownerOf.set(`${row.objectName}:${row.actionName}`, row.package);
+        coordinateOf.set(`${row.objectName}:${row.actionName}`, row.coordinate);
     }
-    return { entries, ownerOf };
+    return { entries, ownerOf, coordinateOf };
 }
 
 /** The one protocol verb {@link collectHandlerOwnerCandidates} reads: the merged listing `GET /api/v1/meta/TYPE` serves. */
@@ -6556,6 +6562,10 @@ const PLANE_AUTHORED_HANDLER_PACKAGE = 'metadata-service';
  *    is the invoked one, not a second owner, while a package's declaration
  *    under the same object key and name as a declaration of another holder
  *    is a second owner of a handler both reach;
+ *  - a package's declaration owns none of the handler a call naming another
+ *    package runs while its own package holds a handler under that key —
+ *    whether it is embedded in its object or standalone — and, holding none
+ *    there, owns what its own call naming no package runs;
  *  - two objects that each declare a same-named action are not coupled while
  *    each has its own entry: each declaration's dispatch stops at its own
  *    object's key before the object-less one;
@@ -6684,14 +6694,28 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
         };
     }
 
+    // The listing a call naming `declared` reads, read once per package.
+    const packageListings = new Map<string, HandlerListing>();
+    const packageListing = (declared: string): HandlerListing => {
+        let own = packageListings.get(declared);
+        if (own === undefined) {
+            own = readHandlerListing(ql, { packageId: declared });
+            packageListings.set(declared, own);
+        }
+        return own;
+    };
+
     // [ADR-0150 D4, #31673, review 6729902179 F2] A call naming its package
     // runs a package's own handler (its slot, `app:<id>`, or an override bound
-    // at that package's coordinate): a declaration KNOWN to belong to another
+    // at that package's coordinate). A declaration KNOWN to belong to another
     // package (its own stamp, or for one embedded in an object that object's
-    // package — {@link knownDeclaringPackage}) reaches a different handler
-    // under the same key and owns none of this one. A declaration whose package
-    // is not known, and every declaration reaching a shared handler (host code,
-    // a plugin), still owns it, as on the unqualified path.
+    // package — {@link knownDeclaringPackage}) owns none of this one when that
+    // package holds its own handler under the same key: its call naming it
+    // runs that one, and a call naming no package stops at the key two
+    // packages hold and runs nothing. Every other declaration — its package
+    // not known, its package holding no handler of its own there, or reaching
+    // a shared handler (host code, a plugin) — still owns it when its own
+    // dispatch reaches it, as on the unqualified path.
     const dispatchedOwner = packageOf.get(entry);
     const dispatchedPackage = packageId !== undefined && typeof dispatchedOwner === 'string' && dispatchedOwner.startsWith('app:')
         ? coordinateOf.get(entry)
@@ -6699,7 +6723,9 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     const ownsDispatched = (row: HandlerOwnerCandidate): boolean => {
         if (dispatchedPackage === undefined) return true;
         const declared = knownDeclaringPackage(row);
-        return declared === undefined || declared === dispatchedPackage;
+        if (declared === undefined || declared === dispatchedPackage) return true;
+        const own = packageListing(declared);
+        return !(own.entries.has(entry) && own.coordinateOf.get(entry) === declared);
     };
 
     // A declaration owns the dispatched handler only when ITS OWN dispatch
@@ -6716,7 +6742,6 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     // handler such a call really runs.
     const dispatchedLabel = packageOf.get(entry);
     let unqualified: HandlerListing | undefined;
-    const packageListings = new Map<string, HandlerListing>();
     const reachesSameHandler = (listing: HandlerListing, row: HandlerOwnerCandidate, keys: string[]): boolean => {
         const reached = reachedHandlerEntry(listing.entries, row.objectName, keys);
         return reached === entry && listing.ownerOf.get(reached) === dispatchedLabel;
@@ -6731,12 +6756,7 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
             if (reachesSameHandler(unqualified, row, keys)) return true;
         }
         if (declared === undefined || declared === packageId) return false;
-        let own = packageListings.get(declared);
-        if (own === undefined) {
-            own = readHandlerListing(ql, { packageId: declared });
-            packageListings.set(declared, own);
-        }
-        return reachesSameHandler(own, row, keys);
+        return reachesSameHandler(packageListing(declared), row, keys);
     };
     const owners = new Map<string, HandlerOwnerCandidate[]>();
     for (const row of population) {

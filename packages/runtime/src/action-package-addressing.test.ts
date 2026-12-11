@@ -2595,6 +2595,22 @@ describe('an addressed action call is judged as the item its resolved owner key 
             }
         });
 
+        it(`a package's declaration with no handler of its own owns the other package's handler its own call naming no package runs (A ${shape})`, async () => {
+            for (const [order, register] of bothOrders([alphaOnAccount(shape, true, false), packagedObjectLess])) {
+                freshEngine();
+                register();
+                // A's declaration, called naming no package, rotates to the object-less key and runs B's handler.
+                const own = await executeRegisteredAction(deps, engine, 'account', ['approve'], {}, undefined);
+                expect(own, order).toEqual({ dispatched: true, result: 'ran beta' });
+                ran = [];
+                const refused = await post('/actions/beta/global/approve', noGate);
+                expect([refused.status, refused.body?.error?.code], `${order}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                expect(ran, order).toEqual([]);
+                const admitted = await post('/actions/beta/global/approve', ownerGate);
+                expect([admitted.status, admitted.body?.data], `${order}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran beta']);
+            }
+        });
+
         it(`CONTROL — two packages' ungated declarations of the name on one object that reach one shared handler run it on either package's call (A ${shape})`, async () => {
             for (const [order, register] of bothOrders([alphaOnAccount(shape, false, false), betaOnAccount(false, false), sharedHandler])) {
                 for (const route of ['/actions/alpha/account/approve', '/actions/beta/account/approve']) {
