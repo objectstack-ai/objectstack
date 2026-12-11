@@ -99,11 +99,9 @@ export const fr: TranslationData = {
         nav_api_keys: { label: 'Clés API' },
         nav_access_directory: { label: 'Postes et autorisations' },
 
-        // Centre d’approbations = the Approvals Inbox component (#7234) — the
-        // surface with decision actions. The three below are the engine's raw
-        // tables; the first and last read as plugin-approvals' fr object plural
-        // labels.
-        nav_approvals_inbox: { label: 'Centre d’approbations' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Demandes d’approbation' },
         nav_approval_actions: { label: 'Historique des actions' },
         // `Délégations d’approbation` matches sys_approval_delegation's object
@@ -272,11 +270,11 @@ export const fr: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'Connexion au cloud',
-      subtitle: 'Connectez ce runtime à un plan de contrôle ObjectStack pour parcourir les packages privés de votre organisation et les installer ici.',
+      description: 'Connectez ce runtime à un plan de contrôle ObjectStack pour parcourir les packages privés de votre organisation et les installer ici.',
     },
     connect_agent: {
       label: 'Connecter un assistant IA',
-      subtitle: 'Consultez les données de ce système et faites avancer vos tâches depuis Claude, Doubao et d’autres assistants IA.',
+      description: 'Consultez les données de ce système et faites avancer vos tâches depuis Claude, Doubao et d’autres assistants IA.',
     },
     authorized_assistants: {
       label: 'Assistants IA autorisés',

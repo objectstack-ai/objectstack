@@ -99,11 +99,9 @@ export const de: TranslationData = {
         nav_api_keys: { label: 'API-Schlüssel' },
         nav_access_directory: { label: 'Positionen und Berechtigungen' },
 
-        // Genehmigungseingang = the Approvals Inbox component (#7234) — the
-        // surface with decision actions. The three below are the engine's raw
-        // tables; the first and last read as plugin-approvals' de object plural
-        // labels.
-        nav_approvals_inbox: { label: 'Genehmigungseingang' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Genehmigungsanfragen' },
         nav_approval_actions: { label: 'Aktionsverlauf' },
         // `Genehmigungsvertretungen` matches sys_approval_delegation's object
@@ -272,11 +270,11 @@ export const de: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'Cloud-Verbindung',
-      subtitle: 'Verbinden Sie diese Laufzeit mit einer ObjectStack-Steuerungsebene, um die privaten Pakete Ihrer Organisation zu durchsuchen und hier zu installieren.',
+      description: 'Verbinden Sie diese Laufzeit mit einer ObjectStack-Steuerungsebene, um die privaten Pakete Ihrer Organisation zu durchsuchen und hier zu installieren.',
     },
     connect_agent: {
       label: 'KI-Assistenten verbinden',
-      subtitle: 'Daten nachschlagen und Aufgaben erledigen: direkt aus Claude, Doubao und anderen KI-Assistenten.',
+      description: 'Daten nachschlagen und Aufgaben erledigen: direkt aus Claude, Doubao und anderen KI-Assistenten.',
     },
     authorized_assistants: {
       label: 'Autorisierte KI-Assistenten',

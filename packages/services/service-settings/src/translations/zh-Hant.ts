@@ -81,7 +81,7 @@ export const zhHant: PlatformTranslationData = {
       },
     },
     branding: {
-      title: '品牌',
+      title: '品牌外觀',
       description: '主控台與登入頁顯示的名稱、Logo 與顏色。未設定的值沿用部署本身的品牌。',
       groups: {
         identity: { title: '身分' },
