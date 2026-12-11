@@ -20,9 +20,11 @@
  *   GET    /share-links/:token/messages    → ai_conversations messages (PUBLIC)
  *
  * The resolve / messages routes are intentionally public — the token IS
- * the authorisation. The underlying record is fetched with a SYSTEM
- * context (per-env RLS is bypassed because the token gates access), and
- * `redactFields` are stripped before the record leaves the server. The answer
+ * the authorisation of the ROW. The underlying record is fetched with a SYSTEM
+ * context (per-env RLS is bypassed because the token gates access to the row),
+ * then served in the link's field shape — no field the link's owner may not
+ * read, and shaped for a reader who holds nothing (`readShareLinkFieldShape`)
+ * — and `redactFields` are stripped before the record leaves the server. The answer
  * also describes the fields the stripped record still carries (`fields`, the
  * display projection, #26991) and nothing else of the object.
  *
@@ -48,6 +50,7 @@
 
 import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
+    resolveUserSecurityContext,
 } from '@objectstack/core';
 import { SHARE_LINK_SERVICE } from '@objectstack/spec/contracts';
 // [#14637 -> #14935] The standing `publicSharing.enabled` switch, read through
@@ -79,6 +82,13 @@ import { readSharePasswordHeader, SHARE_LINK_PUBLIC_VARY, type SharePasswordHead
 // included — from the ONE builder the plugin-sharing mount serves it with; it
 // lives in `@objectstack/types` for the same dependency reason.
 import { buildShareLinkResolveAnswer, type ShareLinkLabelI18n, type ShareLinkLabelProtocol } from '@objectstack/types';
+// The public answers' field shape — capped to what the link's owner may read,
+// shaped for a reader who holds nothing — from the ONE helper the
+// plugin-sharing mount reads and applies it with.
+import {
+    readShareLinkFieldShape, shapeSharedRecord, shareLinkOwnerOf,
+    type ShareLinkFieldShape, type ShareLinkShapeSecurity,
+} from '@objectstack/types';
 
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
@@ -254,6 +264,37 @@ async function handleShareLinksRequestBody(
         return deps.resolveService(context, 'objectql', context.environmentId);
     };
     const asArray = (rows: any): any[] => (Array.isArray(rows) ? rows : Array.isArray(rows?.value) ? rows.value : []);
+    // The request's security service, from the same per-env kernel first; none
+    // registered is a defined state (the declarations' shape applies).
+    const getSecurity = async (): Promise<ShareLinkShapeSecurity | undefined> => {
+        try {
+            const s = await deps.getRequestKernelService(context, 'security');
+            if (s) return s as ShareLinkShapeSecurity;
+        } catch { /* fall through to scoped resolution */ }
+        try {
+            return ((await deps.resolveService(context, 'security', context.environmentId)) ?? undefined) as ShareLinkShapeSecurity | undefined;
+        } catch {
+            return undefined;
+        }
+    };
+    /**
+     * The field shape a public answer on `object` is served in, for the link
+     * `link`: capped to what the link's owner may read, resolved now, and
+     * shaped for a reader who holds nothing. The token admits the row; it
+     * confers no field access of its own. The plugin-sharing twin reads it
+     * through the same helper.
+     */
+    const fieldShapeOf = async (engine: any, object: string, link: unknown): Promise<ShareLinkFieldShape> =>
+        readShareLinkFieldShape({
+            object,
+            schema: engine?.getSchema?.(object),
+            security: await getSecurity(),
+            owner: async () => {
+                const owner = shareLinkOwnerOf(link);
+                if (!owner || !engine) return null;
+                return resolveUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId } : {});
+            },
+        });
 
     try {
         // ── PUBLIC: resolve a token → record ──────────────────────────
@@ -385,6 +426,7 @@ async function handleShareLinksRequestBody(
             } catch {
                 protocol = undefined;
             }
+            const shape = await fieldShapeOf(engine, resolved.link.object_name, resolved.link);
             return {
                 handled: true,
                 response: deps.success(
@@ -392,7 +434,7 @@ async function handleShareLinksRequestBody(
                         acceptLanguage: headerOf('accept-language'),
                         i18n: (i18n ?? undefined) as ShareLinkLabelI18n | undefined,
                         protocol: (protocol ?? undefined) as ShareLinkLabelProtocol | undefined,
-                    }),
+                    }, shape),
                 ),
             };
         }
@@ -427,7 +469,10 @@ async function handleShareLinksRequestBody(
                     context: SYSTEM_CTX,
                 } as any))
                 : [];
-            return { handled: true, response: deps.success(rows) };
+            // The messages are served in the link's field shape on their own
+            // object, as the shared record is on its.
+            const shape = await fieldShapeOf(engine, 'ai_messages', resolved.link);
+            return { handled: true, response: deps.success(shapeSharedRecord(rows, shape)) };
         }
 
         // ── AUTHENTICATED: create / list / revoke ─────────────────────
