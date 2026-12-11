@@ -1355,8 +1355,9 @@ source: {
 - **Nothing, alike.** A related record the caller may not read, one that no
   longer exists and an empty lookup all bring nothing, with no marker and no
   count; the answer then says no more than the row itself says to a caller
-  who may query the field. So does a member that is not a `lookup` or
-  `master_detail` field, and a read that fails (logged at `warn`).
+  who may query the field. So does a read that fails (logged at `warn`), and,
+  for a source registered in code through the service (which meets no save),
+  a member the refusals below name.
 - **`multiple`.** A multi-value lookup brings the first 10 records it names
   (`KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS`), in the order it holds them, each
   only when the caller may read it; one it may not read is not replaced by an
@@ -1367,7 +1368,14 @@ source: {
 - **No rebuild.** `follow` enters neither the index fingerprint nor the recipe
   hash; listing a new field in `metadataFields` for it does.
 - **Refused when it is written**, each with a sentence that names the fix: a
-  member that is not one of `metadataFields`, and a member named twice.
+  member that is not one of `metadataFields`, and a member named twice. A
+  member the hop could bring nothing through is refused at a save in Studio,
+  the metadata API or MCP, and by `os validate` and the publish gate
+  (`knowledge-source-follow-brings-nothing`): a field that is not a `lookup`
+  or `master_detail` field (a `user` field names a person), one that declares
+  no `reference`, and one whose target the record tools serve to no caller,
+  an object the API does not serve for `get` or a system object without
+  `enable.aiReadable`.
 
 ### Source admission: exposure and field-level rules
 

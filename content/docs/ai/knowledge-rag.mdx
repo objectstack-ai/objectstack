@@ -277,8 +277,11 @@ under the same gates as a read through the record tools, so a record they may
 not read, one that no longer exists and an empty lookup all bring nothing, and
 nothing in the answer says which. A multi-value lookup brings its first 10
 records. One hop only: the related record's own lookups are not followed. A
-source without `follow` answers exactly as before, and adding it rebuilds
-nothing. The rules are in
+member that is not a lookup or master_detail field, or whose target the record
+tools serve to no caller (a system object without `enable.aiReadable`, or one
+the API does not serve for `get`), could bring nothing, so it is refused when
+the source is saved and by `os validate`. A source without `follow` answers
+exactly as before, and adding it rebuilds nothing. The rules are in
 [the protocol](/docs/protocol/knowledge#related-records).
 
 ## Searching inside chosen records
