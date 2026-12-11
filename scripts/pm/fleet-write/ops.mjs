@@ -9,7 +9,8 @@
  * to the board repo and a workflow there executes the writes with a token the
  * runner minted. Everything that crosses that boundary is spelled here, once:
  *
- *   - `PAYLOAD_KEYS`      the closed envelope a seat sends (`client_payload`);
+ *   - `PAYLOAD_KEYS`      the closed envelope a seat sends (`client_payload`),
+ *                         its `dispatched_at` judged by `dead-letter.mjs`;
  *   - `OPS`               the closed op list, each with its REQUIRED keys, its
  *                         OPTIONAL keys, the endpoint(s) it becomes and the App
  *                         permission it spends;
@@ -1288,7 +1289,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, createPrivate
 import { GOVERNED_REPOS, HUMAN_MERGE_LINE_THRESHOLD } from '../check-governed-merges.mjs';
 
 /**
- * The relay's six files, repo-relative — the population a card touching any
+ * The relay's seven files, repo-relative — the population a card touching any
  * of them implicates (the dispatch derivation reads these literals as path
  * leads, so a bare `fleet-write/…` spelling would name nothing from the repo
  * root). `validate.mjs --self-test` checks each one is on disk. The fifth,
@@ -1296,7 +1297,10 @@ import { GOVERNED_REPOS, HUMAN_MERGE_LINE_THRESHOLD } from '../check-governed-me
  * "The one row that LISTS Dependabot alerts"), imported by the executor and
  * the seat and tested by their self-tests and the validator's; the sixth,
  * `version-pr-runs.mjs`, is the Version Packages runs approval's (header:
- * "The third row whose token carries `actions: write`"), wired the same way.
+ * "The third row whose token carries `actions: write`"), wired the same way;
+ * the seventh, `dead-letter.mjs`, is the envelope's `dispatched_at` and the
+ * late-start dead-letter (its header), read by the validator on the runner and
+ * by the seat's poller, and tested by both self-tests.
  */
 export const RELAY_FILES = Object.freeze([
   'scripts/pm/fleet-write/ops.mjs',
@@ -1305,6 +1309,7 @@ export const RELAY_FILES = Object.freeze([
   'scripts/pm/fleet-write/dispatch.mjs',
   'scripts/pm/fleet-write/dependabot.mjs',
   'scripts/pm/fleet-write/version-pr-runs.mjs',
+  'scripts/pm/fleet-write/dead-letter.mjs',
 ]);
 
 /** The board repository every relay lands on; `payload.repo` names the TARGET. */
@@ -3789,8 +3794,11 @@ export const CLIENT_PAYLOAD_MAX_TOP_LEVEL = 10;
 export const CLIENT_PAYLOAD_MAX_BYTES = 64 * 1024;
 export const EVENT_TYPE_MAX_CHARS = 100;
 
-/** The envelope. Every key required, nothing else admitted. */
-export const PAYLOAD_KEYS = Object.freeze(['request_id', 'repo', 'session', 'actions']);
+/**
+ * The envelope. Every key required, nothing else admitted. `dispatched_at` is the seat's clock at the POST, the age the
+ * relay dead-letters a late-starting run by (`dead-letter.mjs`, which owns its shape and its limits).
+ */
+export const PAYLOAD_KEYS = Object.freeze(['request_id', 'repo', 'session', 'actions', 'dispatched_at']);
 
 export const REQUEST_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export const SESSION_SHAPE = /^session_[A-Za-z0-9]{6,}$/;

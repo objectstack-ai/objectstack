@@ -94,15 +94,27 @@
  * name carries the request id (`run-name: fleet-write <request_id>`), then
  * polls that run until it completes:
  *
- *   `OS_FLEET_DISPATCH_START_MS`    how long a run may take to APPEAR (default 90 s);
+ *   `OS_FLEET_DISPATCH_START_MS`    how long a run may take to APPEAR (default 150 s, `NEVER_STARTED_AFTER_MS`);
  *   `OS_FLEET_DISPATCH_TIMEOUT_MS`  how long, from the dispatch, it may take to COMPLETE (default 5 min);
  *   `OS_FLEET_DISPATCH_POLL_MS`     the poll interval (default 5 s).
  *
- * Neither ceiling is a measured start latency yet — the relay workflow lands
- * separately, and the first live probe is what tunes them. On either ceiling
- * the answer is `UNCONFIRMED` with the run URL when there is one, exit
- * `EXIT_UNCONFIRMED` (6): ⛔ never silent, ⛔ never auto-retried — a retry of a
- * dispatch that may still run is a double write. ⛔ And never fallen back from,
+ * On either ceiling the answer is `UNCONFIRMED` with the run URL when there is
+ * one, exit `EXIT_UNCONFIRMED` (6): ⛔ never silent, ⛔ never auto-retried — a
+ * retry of a dispatch that may still run is a double write.
+ *
+ * Unless the run can no longer run: the relay DEAD-LETTERS a run whose job
+ * starts more than `DEAD_LETTER_MS` after the dispatch (zero writes), judged on
+ * the payload's `dispatched_at` — which `sendFleetWrite` stamps with the very
+ * clock reading it measures from, immediately before the POST. So a no-run, or
+ * a run still unstarted (`NOT_STARTED_RUN_STATUSES`), READ at least
+ * `NEVER_STARTED_AFTER_MS` after the dispatch (the limit plus `CLOCK_SKEW_MS`)
+ * is a run that will never write: the result carries `neverStarted: true` and
+ * `unconfirmedText` says NEVER STARTED, a resend is safe. The exit stays 6 —
+ * nothing was written, and a sender that reads exit codes reads one ladder. A
+ * run that started is never covered, and an unreadable run list is no reading.
+ * The default start window IS that reading point, so a default no-run is always
+ * a never-started one; an override below it gives the guarantee up. The
+ * ordering, the numbers and the measured margin live in `dead-letter.mjs`. ⛔ And never fallen back from,
  * under ANY transport request, `auto` included: a run that has not appeared
  * yet is evidence of the wait and of nothing else — the relay may be queued —
  * so a direct write after an accepted dispatch exchanges the fleet identity
@@ -669,6 +681,7 @@ import {
 } from './ops.mjs';
 import { EVENT_PATH_ENV, refusalText, validatePayload } from './validate.mjs';
 import { VERSION_PR_RUNS_OP, VERSION_PR_RUNS_SEAT_BATTERY, versionPrRunsSeatBattery, versionPrRunsSeatRows } from './version-pr-runs.mjs';
+import { DEAD_LETTER_SEAT_BATTERY, DISPATCHED_AT_KEY, NEVER_STARTED_AFTER_MS, deadLetterSeatBattery, dispatchStamp, neverStarted, neverStartedText } from './dead-letter.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_API = 'https://api.github.com';
@@ -698,7 +711,8 @@ export const RELAY_WORKFLOW_FILE = RELAY_WORKFLOW_PATH.slice(RELAY_WORKFLOW_PATH
 export const RELAY_WORKFLOW_ACTIVE_STATE = 'active';
 export const RELAY_LIVE_OVERRIDE_ENV = 'OS_FLEET_RELAY_LIVE';
 
-export const DEFAULT_START_MS = 90_000;
+/** How long a run may take to appear: exactly the reading point from which a no-run is a never-started one (`dead-letter.mjs`). */
+export const DEFAULT_START_MS = NEVER_STARTED_AFTER_MS;
 export const DEFAULT_CEILING_MS = 5 * 60 * 1000;
 export const DEFAULT_POLL_MS = 5_000;
 
@@ -1325,7 +1339,9 @@ export async function readStateGuard(rows, { repo, api = DEFAULT_API, fetch, tok
 }
 
 export function packRequest({ repo, session, actions, requestId = null, now = Date.now } = {}) {
-  const payload = { request_id: requestId ?? newRequestId(now()), repo, session, actions };
+  // `dispatched_at` is stamped here so the packed payload is whole; `sendFleetWrite` re-stamps it at the POST (header).
+  const at = now();
+  const payload = { request_id: requestId ?? newRequestId(at), repo, session, actions, [DISPATCHED_AT_KEY]: dispatchStamp(at) };
   const judged = validatePayload(payload);
   if (!judged.ok) return { ok: false, payload: null, errors: judged.errors };
   const pacing = strokePacing(judged.payload);
@@ -1357,6 +1373,9 @@ export function ceilingsFrom(env = process.env) {
 export function unconfirmedText(result, tool = 'fleet-write') {
   const where = result.run?.url ? ` Run: ${result.run.url}` : ' No run carrying this request id appeared.';
   const what = result.state === 'no-run' ? `no run named after request ${result.requestId} appeared within ${result.startMs} ms of the dispatch` : `run ${result.run?.id ?? '?'} had not completed ${result.ceilingMs} ms after the dispatch (last status: ${result.run?.status ?? '?'})`;
+  // A run read unstarted past the relay's dead-letter point will never write (`dead-letter.mjs`): say so, and that a
+  // resend is safe — the one case the "do not re-run" sentence below does not cover.
+  if (result.neverStarted === true) return `${tool}: UNCONFIRMED, NEVER STARTED — ${what}.${where}\n${neverStartedText(EXIT_UNCONFIRMED)}`;
   return (
     `${tool}: UNCONFIRMED — ${what}.${where}\n` +
     `  The dispatch was ACCEPTED (HTTP ${result.status}) and may still run. Go READ the run and the target; ⛔ do not re-run this\n` +
@@ -2648,8 +2667,11 @@ export async function sendFleetWrite(payload, deps = {}) {
   const requestId = payload.request_id;
   const base = { requestId, startMs, ceilingMs, run: null };
 
+  // The age the relay dead-letters by is THIS reading: stamped into the payload immediately before the POST, so the
+  // relay and the poller below measure one interval from one instant (`dead-letter.mjs`).
   const dispatchedAt = now();
-  const sent = await rest(api, `/repos/${RELAY_REPO}/dispatches`, { method: 'POST', body: { event_type: RELAY_EVENT_TYPE, client_payload: payload } }, t);
+  const stamped = { ...payload, [DISPATCHED_AT_KEY]: dispatchStamp(dispatchedAt) };
+  const sent = await rest(api, `/repos/${RELAY_REPO}/dispatches`, { method: 'POST', body: { event_type: RELAY_EVENT_TYPE, client_payload: stamped } }, t);
   const verdict = classifyHttp({ status: sent.status, rateRemaining: sent.rateRemaining, body: sent.json });
   if (sent.status !== 204) {
     log(`fleet-write: ${sent.call} -> HTTP ${sent.status}${sent.detail ? ` (${sent.detail})` : ''} — the dispatch was NOT accepted (${verdict}); nothing ran.`);
@@ -2662,7 +2684,10 @@ export async function sendFleetWrite(payload, deps = {}) {
   const since = new Date(dispatchedAt - 60_000).toISOString();
   let run = null;
   let listFailure = null;
+  // When the reading the poller acts on was REQUESTED: an answer reflects a moment after it (`neverStarted`).
+  let readAt = dispatchedAt;
   while (run === null) {
+    readAt = now();
     const list = await rest(api, `/repos/${RELAY_REPO}/actions/runs?event=repository_dispatch&per_page=20&created=%3E%3D${encodeURIComponent(since)}`, {}, t);
     if (list.status !== 200) {
       listFailure = list;
@@ -2672,12 +2697,13 @@ export async function sendFleetWrite(payload, deps = {}) {
       if (hit) run = { id: hit.id, url: hit.html_url ?? null, status: hit.status ?? null, conclusion: hit.conclusion ?? null };
     }
     if (run !== null) break;
-    if (now() - dispatchedAt >= startMs) {
+    // The window closes on the reading's own time, so the last reading of a default window is the never-started one.
+    if (readAt - dispatchedAt >= startMs) {
       if (listFailure) {
         log(`fleet-write: ${listFailure.call} -> HTTP ${listFailure.status}${listFailure.detail ? ` (${listFailure.detail})` : ''} — the run list could not be read, so the run cannot be found.`);
-        return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: `run list HTTP ${listFailure.status}`, listUnreadable: true };
+        return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: `run list HTTP ${listFailure.status}`, listUnreadable: true, neverStarted: false };
       }
-      return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: 'no run appeared' };
+      return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: 'no run appeared', neverStarted: neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, runStatus: null }) };
     }
     await sleep(pollMs);
   }
@@ -2685,10 +2711,14 @@ export async function sendFleetWrite(payload, deps = {}) {
 
   // ── wait for it ───────────────────────────────────────────────────────────
   while (run.status !== 'completed') {
-    if (now() - dispatchedAt >= ceilingMs) return { ...base, run, state: 'timeout', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: `run ${run.id} ${run.status}` };
+    if (now() - dispatchedAt >= ceilingMs) return { ...base, run, state: 'timeout', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: `run ${run.id} ${run.status}`, neverStarted: neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, runStatus: run.status }) };
     await sleep(pollMs);
+    const at = now();
     const one = await rest(api, `/repos/${RELAY_REPO}/actions/runs/${run.id}`, {}, t);
-    if (one.status === 200 && one.json) run = { id: run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null };
+    if (one.status === 200 && one.json) {
+      run = { id: run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null };
+      readAt = at;
+    }
   }
   const ok = run.conclusion === 'success';
   log(`fleet-write: run ${run.id} completed — conclusion ${run.conclusion}${run.url ? ` ${run.url}` : ''}.`);
@@ -2819,14 +2849,15 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "advisory_note at the seat: the note read from the file note_file names, composed under the seat's signature line and this door's own stamp, judged, then sealed HERE with a one-time digest key to the relay's committed half under the stroke's request id — the payload carrying the seal alone; a seal from the file, a file inside any git repository, and a missing, unreadable or unjudged one refused and a null committed half a prerequisite, all before anything is sent; the run's ONE notice confirmed against the byte count and keyed digest only this process holds, anything else UNVERIFIED, exit 6 — and no byte of the note on any line the seat prints": 23,
   "advisory_rewrite at the seat: the summary and/or description read from the files summary_file and description_file name, each placed outside every git repository by the note's own check, spelled as one JSON object with no signature or stamp and judged — an empty description refused — then sealed HERE through the note's path with a one-time digest key under the rewrite's own associated data, the payload carrying the seal alone; the real executor's ONE notice confirmed against that digest, a mismatch UNVERIFIED, exit 6 — and no byte of either text on any line the seat prints": 12,
   [VERSION_PR_RUNS_SEAT_BATTERY.name]: VERSION_PR_RUNS_SEAT_BATTERY.cases,
+  [DEAD_LETTER_SEAT_BATTERY.name]: DEAD_LETTER_SEAT_BATTERY.cases,
 });
 // Raised 21 → 22 with the run_rerun_failed seat battery, 22 → 23 with the signature battery, 23 → 24 with the
 // hierarchy link seat battery, 24 → 25 with the pull request body battery, 25 → 26 with the advisory rows' seat
 // battery, 26 → 27 with advisory_read's seat battery, 27 → 28 with the retired lane aliases battery, 29 → 30 with
 // advisory_list's seat battery, 30 → 31 with advisory_note's seat battery, 32 → 33 with the record tier's seat
 // battery: one battery, one row; 33 → 34 with advisory_rewrite's seat battery; 34 → 35 with dependabot_list's;
-// 35 → 36 with version_pr_runs_approve's (`version-pr-runs.mjs`).
-const SELF_TEST_BATTERY_FLOOR = 36;
+// 35 → 36 with version_pr_runs_approve's (`version-pr-runs.mjs`); 36 → 37 with the dead-letter's (`dead-letter.mjs`).
+const SELF_TEST_BATTERY_FLOOR = 37;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const REWRITE_SEAT_BATTERY = "advisory_rewrite at the seat: the summary and/or description read from the files summary_file and description_file name, each placed outside every git repository by the note's own check, spelled as one JSON object with no signature or stamp and judged — an empty description refused — then sealed HERE through the note's path with a one-time digest key under the rewrite's own associated data, the payload carrying the seal alone; the real executor's ONE notice confirmed against that digest, a mismatch UNVERIFIED, exit 6 — and no byte of either text on any line the seat prints";
 
@@ -3044,7 +3075,7 @@ export async function selfTest() {
     t('the request id carries the UTC instant and a random tail', id, 'fw-20260922T090400Z-abc123');
     t('…and is under the cap', id.length <= MAX_REQUEST_ID_CHARS);
     const packed = packRequest({ repo: 'objectstack-ai/objectstack', session: SESSION, actions: ACTIONS, now: () => NOW });
-    t('a stroke packs to a valid payload with the four keys', [packed.ok, Object.keys(packed.payload)], [true, ['request_id', 'repo', 'session', 'actions']]);
+    t('a stroke packs to a valid payload with the five keys', [packed.ok, Object.keys(packed.payload)], [true, ['request_id', 'repo', 'session', 'actions', 'dispatched_at']]);
     t('a given request id is kept', packRequest({ repo: 'objectstack-ai/objectstack', session: SESSION, actions: ACTIONS, requestId: 'given-1' }).payload.request_id, 'given-1');
     const bad = packRequest({ repo: 'someone/else', session: SESSION, actions: [{ op: 'merge' }] });
     t('a bad stroke is refused by the SHARED validator with every reason', [bad.ok, bad.errors.length >= 2], [false, true]);
@@ -3160,7 +3191,7 @@ export async function selfTest() {
     {
       const ok = await drive({ runs: (ms) => (ms >= 10_000 ? [RUN('completed', 'success')] : []) }, { file: paceFile });
       t('the POST goes to the BOARD repo, whatever the target', ok.seen[0].call, DISPATCH);
-      t('…with event_type fleet-write and the payload as client_payload, under the session token', [ok.seen[0].body, ok.seen[0].auth], [{ event_type: RELAY_EVENT_TYPE, client_payload: payload }, `Bearer ${TOKEN}`]);
+      t('…with event_type fleet-write and the payload as client_payload — re-stamped with the dispatch instant — under the session token', [ok.seen[0].body, ok.seen[0].auth], [{ event_type: RELAY_EVENT_TYPE, client_payload: { ...payload, [DISPATCHED_AT_KEY]: at(0) } }, `Bearer ${TOKEN}`]);
       t('…exactly ONE dispatch per stroke, however long the wait', ok.seen.filter((s) => s.call === DISPATCH).length, 1);
       const refused = await drive({ dispatch: { status: 404, json: { message: 'Not Found' } } });
       t('a 404 on the dispatch is refused — nothing ran, no run list read, exit 5', [refused.state, refused.seen.length, exitForResult(refused)], ['refused', 1, EXIT_PLATFORM_REFUSAL]);
@@ -3643,6 +3674,9 @@ export async function selfTest() {
       t('⛔ a run that failed — the relay refused at a fence, or the re-run did not read back — is exit 5 after ONE dispatch, never re-sent and never a direct write', [fenced.state, exitForResult(fenced), fenced.seen.filter((s) => s.call === DISPATCH).length, fenced.seen.filter((s) => s.call !== DISPATCH && !s.call.startsWith('GET ')).length], ['failure', EXIT_PLATFORM_REFUSAL, 1, 0]);
     }
 
+    // ── the dead-letter at the seat — `dead-letter.mjs`'s battery ─────────────
+    await deadLetterSeatBattery({ t, battery, packRequest, drive, RUN, DISPATCH, T0, unconfirmedText, exitForResult, DEFAULT_START_MS, DEFAULT_CEILING_MS, EXIT_UNCONFIRMED, REPO: 'objectstack-ai/objectstack', SESSION, ACTIONS });
+
     // ── the Version Packages runs approval at the seat — `version-pr-runs.mjs`'s battery ──
     await versionPrRunsSeatBattery({ t, battery, main, packRequest, writeFileSync, join, dir, TOKEN, SESSION, SESSION_ENV, EXIT_OK, EXIT_USAGE, EXIT_PREREQUISITE });
 
@@ -3772,7 +3806,7 @@ export async function selfTest() {
       // The key pair: made here, its public half in the action, its private half a KeyObject the map holds.
       const armed = armAdvisoryReads([READ, { op: 'comment', issue: 1, body: 'x' }]);
       const key = armed.keys.get(1);
-      t('the key pair is made HERE, per read: the read gains a public_key the validator accepts, the private half is a KeyObject held in memory by action index, other actions and the file\'s own array are untouched', [armed.refused, Object.keys(armed.actions[0]), armed.actions[0].public_key.length, validatePayload({ request_id: 'fw-test-1', repo: REPO, session: SESSION, actions: [armed.actions[0]] }).ok, [...armed.keys.keys()], key?.type, key?.asymmetricKeyType, armed.actions[1], Object.hasOwn(READ, 'public_key')], [[], ['op', 'ghsa_id', 'public_key'], 60, true, [1], 'private', 'x25519', { op: 'comment', issue: 1, body: 'x' }, false]);
+      t('the key pair is made HERE, per read: the read gains a public_key the validator accepts, the private half is a KeyObject held in memory by action index, other actions and the file\'s own array are untouched', [armed.refused, Object.keys(armed.actions[0]), armed.actions[0].public_key.length, validatePayload({ request_id: 'fw-test-1', repo: REPO, session: SESSION, actions: [armed.actions[0]], dispatched_at: '2026-09-22T09:00:00.000Z' }).ok, [...armed.keys.keys()], key?.type, key?.asymmetricKeyType, armed.actions[1], Object.hasOwn(READ, 'public_key')], [[], ['op', 'ghsa_id', 'public_key'], 60, true, [1], 'private', 'x25519', { op: 'comment', issue: 1, body: 'x' }, false]);
       const twice = [armAdvisoryReads([READ]), armAdvisoryReads([READ])];
       t('⛔ a fresh pair every time: two arms of one read never share a key, and the public half sent is the private half\'s own', [twice[0].actions[0].public_key === twice[1].actions[0].public_key, createPublicKey(key).export({ format: 'der', type: 'spki' }).toString('base64') === armed.actions[0].public_key], [false, true]);
       const own = readReal(SELF_PATH, 'utf8');
@@ -3912,7 +3946,7 @@ export async function selfTest() {
       const pages = { triage: [item(1, 'triage')], draft: [item(2, 'draft'), item(3, 'draft')], closed: [] };
       const listed = advisoryListPlaintext([...pages.triage, ...pages.draft]);
       const armed = armAdvisoryReads([LIST]);
-      t("the key pair is made HERE for a listing too — derived from the table, because the row requires a public_key: the listing gains a key the validator accepts, the private half a KeyObject in the map; a key from the file is refused", [ADVISORY_READ_OPS.includes('advisory_list'), Object.keys(armed.actions[0]), validatePayload({ request_id: 'fw-test-1', repo: REPO, session: SESSION, actions: armed.actions }).ok, [...armed.keys.keys()], armed.keys.get(1)?.asymmetricKeyType, armAdvisoryReads([{ ...LIST, public_key: MARKER }]).refused.length], [true, ['op', 'public_key'], true, [1], 'x25519', 1]);
+      t("the key pair is made HERE for a listing too — derived from the table, because the row requires a public_key: the listing gains a key the validator accepts, the private half a KeyObject in the map; a key from the file is refused", [ADVISORY_READ_OPS.includes('advisory_list'), Object.keys(armed.actions[0]), validatePayload({ request_id: 'fw-test-1', repo: REPO, session: SESSION, actions: armed.actions, dispatched_at: '2026-09-22T09:00:00.000Z' }).ok, [...armed.keys.keys()], armed.keys.get(1)?.asymmetricKeyType, armAdvisoryReads([{ ...LIST, public_key: MARKER }]).refused.length], [true, ['op', 'public_key'], true, [1], 'x25519', 1]);
       const stroke = packRequest({ repo: REPO, session: SESSION, actions: armed.actions, requestId: 'fw-test-1' }).payload;
       const own = readReal(SELF_PATH, 'utf8');
       const at = own.indexOf('export const READ_BACK_LOCATORS');
@@ -4009,7 +4043,7 @@ export async function selfTest() {
       const listed = dependabotListPlaintext(listedAlerts);
       const padded = advisoryListPadded(listed);
       const armed = armAdvisoryReads([DL]);
-      t('the key pair is made HERE for a Dependabot listing too — derived from the table, because the row requires a public_key: the listing gains a key the validator accepts, the private half a KeyObject in the map; a key from the file is refused', [ADVISORY_READ_OPS.includes('dependabot_list'), Object.keys(armed.actions[0]), validatePayload({ request_id: 'fw-test-1', repo: REPO, session: SESSION, actions: armed.actions }).ok, [...armed.keys.keys()], armed.keys.get(1)?.asymmetricKeyType, armAdvisoryReads([{ ...DL, public_key: MARKER }]).refused.length], [true, ['op', 'public_key'], true, [1], 'x25519', 1]);
+      t('the key pair is made HERE for a Dependabot listing too — derived from the table, because the row requires a public_key: the listing gains a key the validator accepts, the private half a KeyObject in the map; a key from the file is refused', [ADVISORY_READ_OPS.includes('dependabot_list'), Object.keys(armed.actions[0]), validatePayload({ request_id: 'fw-test-1', repo: REPO, session: SESSION, actions: armed.actions, dispatched_at: '2026-09-22T09:00:00.000Z' }).ok, [...armed.keys.keys()], armed.keys.get(1)?.asymmetricKeyType, armAdvisoryReads([{ ...DL, public_key: MARKER }]).refused.length], [true, ['op', 'public_key'], true, [1], 'x25519', 1]);
       const stroke = packRequest({ repo: REPO, session: SESSION, actions: armed.actions, requestId: 'fw-test-1' }).payload;
       const own = readReal(SELF_PATH, 'utf8');
       const at = own.indexOf('export const READ_BACK_LOCATORS');

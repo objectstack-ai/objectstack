@@ -59,6 +59,18 @@
 # ⛔ Only `repository_dispatch` with `types: [fleet-write]` starts this. No
 # push, no schedule, no manual dispatch: every run is a seat's stroke, named
 # after its request id so the seat's run-poller finds it by name.
+#
+# ⛔ A run that starts late writes nothing: there is no cancel op (the op
+# table refuses every cancel path), so the run DEAD-LETTERS itself instead.
+# The validate step reads the payload's `dispatched_at` — the seat's clock at
+# the POST — and refuses a payload more than 120 s old on this runner's clock,
+# or stamped more than 30 s ahead of it, before the token is minted: zero
+# writes, a failed run, and a `fleet-write dead-letter` annotation. A payload
+# with no stamp is refused by the closed envelope, so a run queued before the
+# stamp existed never writes either. The seat's poller says NEVER STARTED, a
+# resend is safe, only for a run it read unstarted 150 s or more after its
+# dispatch. The numbers, their order and the measured margin:
+# `scripts/pm/fleet-write/dead-letter.mjs`.
 name: Fleet Write
 
 run-name: 'fleet-write ${{ github.event.client_payload.request_id }}'
@@ -102,12 +114,15 @@ jobs:
       # inert JSON (`readEventPayload` in the validator). The validator refuses an
       # unknown key, an unknown op, a target outside the organization, a
       # non-integer number, an over-cap string or an over-cap payload with
-      # every reason in the step summary and zero writes; on success it hands
+      # every reason in the step summary and zero writes; it then DEAD-LETTERS a
+      # payload that has aged past the relay's limit since its dispatch (exit 4,
+      # zero writes, header above) before it writes a line of `$GITHUB_OUTPUT`;
+      # on success it hands
       # the mint below the repository NAMES its token must reach through
       # `$GITHUB_OUTPUT` — one for every stroke, two for a transfer stroke —
       # and one `permission_*` line per stroke-scoped grant: `write` for a
       # stroke whose one action spends it, EMPTY for every other stroke.
-      - name: Validate the payload (closed schema, zero writes on refusal)
+      - name: Validate the payload (closed schema, dead-letter past its age limit, zero writes on refusal)
         id: validate
         run: node scripts/pm/fleet-write/validate.mjs --from-event --github-output
 
