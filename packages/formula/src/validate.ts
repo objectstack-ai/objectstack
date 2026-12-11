@@ -146,7 +146,7 @@ export interface ExprSchemaHint {
    * column), not `… in record.<field>`, which the lowering refuses. Absent ⇒
    * the CEL spelling, every other caller's behaviour. [#40542] The
    * `date-number-ordering` sentence reads it too: such a site's ordering is a
-   * storage-order comparison, not a fault.
+   * filter that reads the number as epoch milliseconds, not a fault.
    */
   filterCompiled?: boolean;
   /**
@@ -861,15 +861,18 @@ function typeSoundnessIssue(
     const params = { operands: mismatch.operands, operator: mismatch.operator, ...(reference !== undefined ? { reference } : {}) };
     // [#40542 L1 F1] A sharing rule's condition is never evaluated as CEL: it
     // compiles to a storage filter (`record.due_date > 5` → `{ due_date: {
-    // $gt: 5 } }`), which orders the stored text against the number in the
-    // store's own order. It is refused all the same: that order is no date
-    // comparison (on SQLite any text sorts above any number).
+    // $gt: 5 } }`), and the driver reads a number compared with a date column
+    // as epoch milliseconds (`canonicalCalendarDay`, core
+    // temporal-storage-form.ts), so `5` binds 1970-01-01; a number field
+    // compiles to a `$field` comparison the SQL driver refuses across storage
+    // classes. Refused all the same, with that sentence.
     const fault = arm
       ? dateArmFault(arm, ref, 'date')
       : filterCompiled
-        ? 'this condition compiles to a query filter, which compares the stored text with the number in the ' +
-          'store\'s own order, not as dates (on SQLite any text sorts above any number, so `>` matches every row ' +
-          'and `<` none).'
+        ? 'this condition compiles to a query filter, which reads a number compared with a date column as epoch ' +
+          'milliseconds, so `5` there is 1 January 1970: `>` matches every row dated after 1970 and `<` none. A ' +
+          'number field there (`record.due_date < record.amount`) compiles to a comparison of two columns stored as ' +
+          'different classes, which the SQL driver refuses when the rule runs.'
         : 'this faults at runtime, so the expression silently evaluates to null.';
     // A query filter lowers a field against a literal only (no call), so the
     // rewrite there is a date literal; everywhere else, the span or the shift.

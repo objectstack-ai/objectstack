@@ -927,7 +927,7 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
     },
     {
       // [#40542 L1 F1] A sharing rule's condition compiles to a query filter:
-      // a storage-order comparison, not a fault, and the rewrite is a literal.
+      // the number reads as epoch milliseconds, not a fault; the rewrite is a literal.
       produce: () =>
         onlyError('predicate', 'record.close_date > 3', {
           scope: 'record', fieldTypes: { close_date: 'date' }, filterCompiled: true,
@@ -936,8 +936,10 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
       message:
         'date ordered against a number `google.protobuf.Timestamp > int` — `>` orders `record.close_date`, a date ' +
         'field, against a number. ' + DATE_NUMBER_ORDERING_HELD +
-        'this condition compiles to a query filter, which compares the stored text with the number in the store\'s ' +
-        'own order, not as dates (on SQLite any text sorts above any number, so `>` matches every row and `<` none). ' +
+        'this condition compiles to a query filter, which reads a number compared with a date column as epoch ' +
+        'milliseconds, so `5` there is 1 January 1970: `>` matches every row dated after 1970 and `<` none. A ' +
+        'number field there (`record.due_date < record.amount`) compiles to a comparison of two columns stored as ' +
+        'different classes, which the SQL driver refuses when the rule runs. ' +
         'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
         '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
         'so `daysBetween` and `daysFromNow` do not compile here.',

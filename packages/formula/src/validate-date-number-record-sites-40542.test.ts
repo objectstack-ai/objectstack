@@ -108,7 +108,7 @@ describe('a date ordered against a number at a record-scoped site (#40542)', () 
 describe('[#40542 L1 F1] a sharing rule condition, which compiles to a query filter', () => {
   const hint: ExprSchemaHint = { scope: 'record', fields, fieldTypes, filterCompiled: true };
 
-  it('is refused, and the message names the storage-order comparison, never a fault or a null', () => {
+  it('is refused, and the message names what the filter does, never a fault or a null', () => {
     for (const source of ['record.due_date > 5', 'record.due_date < record.amount']) {
       const compiled = compileCelToFilter(source);
       expect(compiled.ok, source).toBe(true);
