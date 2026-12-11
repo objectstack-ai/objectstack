@@ -166,10 +166,10 @@ const PLATFORM_SETTINGS_ENTRIES = [
   // group_routing_approvals: the group's own gate.
   'Requests',
   'Assignment Rules',
-  'Queues',
+  'Work Queues',
   // group_access_sharing: plugin-sharing's entries.
   'Sharing Rules',
-  'Record Shares',
+  'Sharing Details',
   // group_audit_data
   'Data Retention',
   'File Storage',
@@ -200,13 +200,13 @@ export const ROLES = {
       // Ruling 7363954462 (permission sets: option A): five entries.
       'Access & Sharing': [
         'Positions and Permissions',
-        'Position Holders',
-        'Permission Set Assignment',
+        'Position Members',
+        'Permission Set Grants',
         'Sharing Rules',
-        'Record Shares',
+        'Sharing Details',
       ],
       'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
-      'Routing & Approvals': ['Requests', 'Action History', 'Delegations (OOO)', 'Assignment Rules', 'Queues', 'Queue Members'],
+      'Routing & Approvals': ['Requests', 'Action History', 'Delegations (OOO)', 'Assignment Rules', 'Work Queues', 'Queue Members'],
       'Audit & Data': ['Audit Log', 'Recycle Bin', 'Data Retention', 'File Storage'],
       'Company Settings': ['Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
       'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
@@ -242,7 +242,7 @@ export const ROLES = {
     ],
     sees: {
       'Users & Organization': ['Company Information', 'Users'],
-      'Access & Sharing': ['Position Holders', 'Permission Set Assignment'],
+      'Access & Sharing': ['Position Members', 'Permission Set Grants'],
       'Audit & Data': ['Audit Log', 'Recycle Bin'],
       'Company Settings': ['Language & Region'],
       'Login & Security': ['Access policy'],
@@ -275,7 +275,7 @@ export const ROLES = {
     ],
     sees: {
       'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
-      'Access & Sharing': ['Position Holders', 'Permission Set Assignment'],
+      'Access & Sharing': ['Position Members', 'Permission Set Grants'],
       'Audit & Data': ['Recycle Bin'],
       'Company Settings': ['Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
       'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
