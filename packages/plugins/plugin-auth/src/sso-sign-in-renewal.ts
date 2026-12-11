@@ -9,14 +9,15 @@
  * sign-in opens records its provider (`sso-session-provider.ts`). A session
  * opened before sessions recorded their provider names none, and nothing on
  * the row tells how it was signed in. So once per deployment, at the first
- * boot that carries this step, everyone on a deployment that uses single
- * sign-on is asked to sign in once more: every live session that names no
- * provider and was opened before the step started is ended
+ * boot that carries this step, on a deployment that uses single sign-on,
+ * everyone whose session was opened before sign-ins recorded their provider is
+ * asked to sign in once more: every live session that names no provider and
+ * was opened before the step started is ended
  * ({@link SSO_SIGN_IN_RENEWAL_REVOKE_REASON}), whoever owns it and however it
- * was signed in (the maintainer's ruling on the advisory: on a deployment that
- * uses single sign-on, everyone signs in once more). Every session opened
- * through single sign-on from then on names its provider, and the delete rule
- * holds for all of them. The price is one more sign-in, once.
+ * was signed in (the maintainer's ruling). A session that already records its
+ * provider is left to the delete rule. Every session opened through single
+ * sign-on from then on names its provider, and the delete rule holds for all
+ * of them. The price is one more sign-in, once.
  *
  * ## Which deployments use single sign-on
  *
@@ -36,11 +37,14 @@
  * `idp_provisioned` (stamped by any non-password link: a social sign-in, the
  * hosting platform's identity provider, a SCIM directory), and a `sys_account`
  * row of a provider id that is not `credential` (a social provider's id is
- * spelled the same way). So a deployment whose providers were all deleted
- * before this release, and that kept none of the four facts (no recorded
- * session, no mapping, the audit rows aged out or never written), is not asked
- * to sign in again. Without any of them nothing is ended and the step is
- * recorded as done.
+ * spelled the same way). Without any of the four the step ends nothing and is
+ * recorded as done. An operator who removed every single sign-on provider
+ * before this release ends all sessions (has everyone sign in again) after
+ * upgrading.
+ *
+ * The `sys_audit_log` fact is read only where the engine says the object is
+ * registered: an engine that cannot say so does not have it read, so a
+ * kernel without the audit plugin does not fail the step at every boot.
  *
  * ## Once, and what a failure does
  *
@@ -56,9 +60,12 @@
  *
  * With no ledger on the kernel the step does not run (it could not be kept to
  * once), and with a ledger that cannot be read it waits for the next boot;
- * both are said at `warn`. A step that fails is said at `error`: sessions the
- * rule should reach stay live while nothing looks wrong. The step reads and
- * writes `sys_session` rows, as the delete does.
+ * both are said at `warn`, the first only where the deployment uses single
+ * sign-on or that could not be read. A step that fails is said at `error`:
+ * sessions the rule should reach stay live while nothing looks wrong. The step
+ * reads and writes `sys_session` rows, as the delete does: a deployment that
+ * keeps sessions in its own session store (a host-supplied better-auth
+ * `secondaryStorage`) ends them through that store.
  */
 
 import type { IDataEngine } from '@objectstack/core';
@@ -130,6 +137,19 @@ async function anyRow(reader: IDataEngine, object: string, where: Record<string,
   return rowsOf(await reader.find(object, { where, fields: ['id'], limit: 1 } as never)).length > 0;
 }
 
+/**
+ * Whether the engine says `object` is registered. Unlike `registered()`, an
+ * engine that cannot say (neither `getSchema` nor `getObject`) answers no: for
+ * an object of a plugin that may not be installed, an unasked read would fail
+ * the step at every boot.
+ */
+function saysRegistered(engine: IDataEngine, object: string): boolean {
+  const e = engine as unknown as { getSchema?: (name: string) => unknown; getObject?: (name: string) => unknown };
+  if (typeof e.getSchema === 'function') return Boolean(e.getSchema.call(engine, object));
+  if (typeof e.getObject === 'function') return Boolean(e.getObject.call(engine, object));
+  return false;
+}
+
 /** Whether the deployment uses single sign-on: any of the four stored facts the module doc lists. */
 async function usesSingleSignOn(engine: IDataEngine, reader: IDataEngine): Promise<boolean> {
   if (registered(engine, SSO_PROVIDER_OBJECT) && (await anyRow(reader, SSO_PROVIDER_OBJECT, {}))) return true;
@@ -137,7 +157,7 @@ async function usesSingleSignOn(engine: IDataEngine, reader: IDataEngine): Promi
   if (registered(engine, IDP_GROUP_MAPPING_OBJECT) && (await anyRow(reader, IDP_GROUP_MAPPING_OBJECT, { source_kind: SSO_MAPPING_SOURCE_KIND }))) {
     return true;
   }
-  return registered(engine, AUDIT_LOG_OBJECT)
+  return saysRegistered(engine, AUDIT_LOG_OBJECT)
     && anyRow(reader, AUDIT_LOG_OBJECT, { object_name: SSO_PROVIDER_OBJECT, action: { $in: ROW_WRITE_ACTIONS } });
 }
 
@@ -175,6 +195,20 @@ export async function renewSsoSignIns(engine: IDataEngine, now: number = Date.no
   return { ssoSignIns: true, revokedSessions };
 }
 
+/**
+ * Whether the step would have had sessions to end: the session object is
+ * registered and the deployment uses single sign-on. A read that fails
+ * answers yes, so a warning is not lost to it. Never throws.
+ */
+async function mayUseSingleSignOn(engine: IDataEngine): Promise<boolean> {
+  try {
+    if (!registered(engine, SESSION_OBJECT)) return false;
+    return await usesSingleSignOn(engine, withSystemContext(engine));
+  } catch {
+    return true;
+  }
+}
+
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 /**
@@ -190,12 +224,14 @@ export async function runSsoSignInRenewalOnce(
   const reading = await readLedgerDecision(engine, SSO_SIGN_IN_RENEWAL_MIGRATION_ID);
   if (reading === 'recorded') return { status: 'already-run' };
   if (reading === 'unavailable') {
-    logger?.warn(
-      '[auth] The one-time sign-in renewal for single sign-on did NOT run: the deployment ledger (sys_migration) is '
-        + 'not available on this kernel, so it could not be kept to once. Sessions people opened through single '
-        + 'sign-on before this release stay live, and deleting their provider does not end them. Compose '
-        + 'PlatformObjectsPlugin (it provisions the ledger), or have those people sign out and in again.',
-    );
+    if (await mayUseSingleSignOn(engine)) {
+      logger?.warn(
+        '[auth] The one-time sign-in renewal for single sign-on did NOT run: the deployment ledger (sys_migration) is '
+          + 'not available on this kernel, so it could not be kept to once. Sessions people opened through single '
+          + 'sign-on before this release stay live, and deleting their provider does not end them. Compose '
+          + 'PlatformObjectsPlugin (it provisions the ledger), or end all sessions (have everyone sign in again).',
+      );
+    }
     return { status: 'ledger-unavailable' };
   }
   if (reading === 'unreadable') {
@@ -225,7 +261,7 @@ export async function runSsoSignInRenewalOnce(
   if (renewal.revokedSessions > 0) {
     logger?.info?.(
       `[auth] Single sign-on: ended ${plural(renewal.revokedSessions, 'live session')} opened before this release; `
-        + 'everyone on this deployment signs in once more, so every session opened through single sign-on records its provider.',
+        + 'their owners sign in once more, so every session opened through single sign-on records its provider.',
       { revokedSessions: renewal.revokedSessions },
     );
   }
@@ -238,7 +274,7 @@ export async function runSsoSignInRenewalOnce(
     ),
     'The one-time sign-in renewal for single sign-on',
     logger,
-    'The next boot runs it AGAIN, and asks everyone on this deployment to sign in once more again.',
+    'The next boot runs it AGAIN, and asks everyone whose session records no provider to sign in once more, again.',
   );
   return { status: recorded ? 'ran' : 'ran-unrecorded', renewal };
 }

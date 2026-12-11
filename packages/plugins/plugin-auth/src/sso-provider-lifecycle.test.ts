@@ -753,13 +753,16 @@ describe('every session a single sign-on provider vouched for ends when the prov
     return cookiesFrom(res);
   };
 
-  it('on a deployment that uses single sign-on, every session opened before the step ends, however it was signed in; one opened since stays through a provider delete', async () => {
+  it('on a deployment that uses single sign-on, every session opened before the step that records no provider ends, however it was signed in; one that records its provider, and one opened since, are left to the delete', async () => {
     const s = await stage();
     await withLedger(s);
     await storeProvider(s, { providerId: PROVIDER, domain: 'acme.example' });
     const mia = await ssoOnlyUser(s, 'mia@acme.example');
     await link(s, mia, PROVIDER, 'idp-sub-mia');
     await earlierSession(s, 'ses_mia_earlier', mia);
+    const tom = await ssoOnlyUser(s, 'tom@acme.example');
+    await link(s, tom, PROVIDER, 'idp-sub-tom');
+    await earlierSession(s, 'ses_tom_stamped', tom, { sso_provider_id: PROVIDER });
     await s.signUp('bob@example.com');
     const bob = await s.userIdOf('bob@example.com');
     const [bobEarlier] = await live(s, bob);
@@ -767,6 +770,7 @@ describe('every session a single sign-on provider vouched for ends when the prov
     await boot(s.engine);
 
     expect(await live(s, mia)).toEqual([]);
+    expect(await live(s, tom)).toEqual(['ses_tom_stamped']);
     expect(await live(s, bob)).toEqual([]);
     expect(await live(s, s.adminId)).toEqual([]);
     expect((await rows(s, 'sys_session', { id: bobEarlier }))[0]?.revoke_reason).toBe(SSO_SIGN_IN_RENEWAL_REVOKE_REASON);
@@ -780,6 +784,8 @@ describe('every session a single sign-on provider vouched for ends when the prov
     const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER }, adminCookie);
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await live(s, bob)).toEqual(bobSince);
+    expect(await live(s, tom)).toEqual([]);
+    expect((await rows(s, 'sys_session', { id: 'ses_tom_stamped' }))[0]?.revoke_reason).toBe('sso_provider_deleted');
   });
 
   it('runs once: a later boot leaves a session opened since alone, and the ledger records the run', async () => {
@@ -909,6 +915,35 @@ describe('every session a single sign-on provider vouched for ends when the prov
     expect((await runSsoSignInRenewalOnce(s.engine as never, { warn })).status).toBe('ledger-unavailable');
     expect(warn).toHaveBeenCalledTimes(1);
     expect(await live(s, mia)).toEqual(['ses_mia_earlier']);
+  });
+
+  it('with no ledger on a deployment that never had single sign-on, it does not run and says nothing', async () => {
+    const s = await stage();
+    const ann = await ssoOnlyUser(s, 'ann@example.com');
+    await earlierSession(s, 'ses_ann', ann);
+    const warn = vi.fn();
+    expect((await runSsoSignInRenewalOnce(s.engine as never, { warn })).status).toBe('ledger-unavailable');
+    expect(warn).not.toHaveBeenCalled();
+    expect(await live(s, ann)).toEqual(['ses_ann']);
+  });
+
+  it('on an engine that cannot say which objects are registered, a kernel without the audit log runs the step and records it', async () => {
+    const s = await stage();
+    await withLedger(s);
+    const ann = await ssoOnlyUser(s, 'ann@example.com');
+    await earlierSession(s, 'ses_ann', ann);
+    const real = s.engine as any;
+    // The same engine, minus `getSchema`: `sys_audit_log` is not registered here, and reading it fails.
+    const bare = new Proxy(real, {
+      get: (target, key) => (key === 'getSchema' ? undefined : typeof target[key] === 'function' ? target[key].bind(target) : target[key]),
+    });
+    const warn = vi.fn();
+    const error = vi.fn();
+    expect((await runSsoSignInRenewalOnce(bare as never, { warn, error })).status).toBe('ran');
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    expect(await live(s, ann)).toEqual(['ses_ann']);
+    expect(JSON.parse(String((await ledgerRow(s))?.details))).toEqual({ outcome: 'no-sso-sign-ins', revokedSessions: 0 });
   });
 });
 

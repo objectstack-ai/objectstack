@@ -1041,15 +1041,19 @@ Provider** (or `POST /api/v1/auth/sso/delete-provider` with
   `sso_provider_deleted`, so their next request is signed out. A session signed
   in any other way (a password, another provider) is left as it is. Sessions
   opened before this rule shipped are included: at the first start of the
-  release that carries it, everyone on a deployment that uses single sign-on
-  is asked to sign in once more, whoever they are and however they signed in
-  (`revoke_reason` `sso_sign_in_renewal`). It happens once per deployment and
-  is recorded in `sys_migration` (id `sso-sign-in-renewal`), so later starts
-  do not repeat it. A deployment counts as using single sign-on when it stores
-  an SSO provider, a session that recorded a provider, a group mapping of an
-  SSO provider, or an audit log entry about an SSO provider. A deployment whose
-  providers were all removed before this release and that kept no trace of
-  them is not asked to sign in again;
+  release that carries it, on a deployment that uses single sign-on, everyone
+  whose session was opened before sign-ins recorded their provider is asked to
+  sign in once more, however they signed in (`revoke_reason`
+  `sso_sign_in_renewal`). It happens once per deployment and is recorded in
+  `sys_migration` (id `sso-sign-in-renewal`), so later starts do not repeat
+  it. A deployment counts as using single sign-on when it stores an SSO
+  provider, a session that recorded a provider, a group mapping of an SSO
+  provider, or an audit log entry about an SSO provider. If you removed every
+  single sign-on provider before this release, end all sessions (have everyone
+  sign in again) after upgrading. The delete ends a session by writing its
+  `sys_session` row: a deployment that keeps sessions in its own session store
+  (a host-supplied better-auth `secondaryStorage`) ends them through that
+  store, after upgrading and whenever it deletes a provider;
 - **removes its group mappings and the permission-set grants they projected**
   (the grants whose `reason` is the provider's projection marker), never a grant
   made by hand or by SCIM.
