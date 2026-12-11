@@ -7072,10 +7072,10 @@ const en = {
     clientKeep: 'Keep the stored client',
     clientReplace: 'Replace the stored client',
   },
-  // Setup → People & organization: Position holders and Permission set
-  // assignment (ADR-0146 D7).
+  // Setup → People & organization: Position Members and Permission Set
+  // Grants (ADR-0146 D7; renamed with their Setup entries, #39204 / #40782).
   setupAssignments: {
-    positionsTitle: 'Position holders',
+    positionsTitle: 'Position Members',
     positionsSubtitle: 'Pick a position to see who holds it, and add or remove holders. What a position grants is defined on the position itself.',
     positionsList: 'Positions',
     positionsFilter: 'Filter positions',
@@ -7083,7 +7083,7 @@ const en = {
     positionsEmptyBody: 'No position is defined in this environment yet.',
     positionsPick: 'Pick a position to see its holders.',
     positionsLoadFailed: 'Could not read the positions.',
-    setsTitle: 'Permission set assignment',
+    setsTitle: 'Permission Set Grants',
     setsSubtitle: 'Pick a permission set to see who holds it, directly or through a position, and assign or unassign users. What a set grants is defined on the set itself.',
     setsList: 'Permission sets',
     setsFilter: 'Filter permission sets',

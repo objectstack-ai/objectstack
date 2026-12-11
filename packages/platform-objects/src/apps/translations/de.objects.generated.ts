@@ -223,6 +223,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Berechtigungssatz",
             helpText: "Optional. Gewährt dem neuen Benutzer diesen Berechtigungssatz, damit er seine Apps bei der ersten Anmeldung öffnen kann."
+          },
+          position: {
+            label: "Position",
+            helpText: "Optional. Die Position, die dieser Benutzer von Anfang an innehat. Genehmigungsschritte und Freigaberegeln, die eine Position nennen, erreichen nur deren Inhaber."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "E-Mail",
             "user.phoneNumber": "Telefonnummer",
             permissionSetLabel: "Berechtigungssatz",
+            positionLabel: "Position",
             temporaryPassword: "Temporäres Passwort: Kopieren Sie es jetzt; es wird nur einmal angezeigt und nie gespeichert"
           }
         }
@@ -509,7 +514,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Widerrufsgrund",
-        help: "Warum die Sitzung widerrufen wurde (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, …)."
+        help: "Warum die Sitzung widerrufen wurde (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
       },
       sso_provider_id: {
         label: "SSO-Anbieter",
@@ -1383,9 +1388,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Widerrufsgrund",
-        help: "Warum der Schlüssel widerrufen wurde, sofern das entscheidet, wer ihn wiederherstellen kann. Passwortzurücksetzung durch Administrator: Nur ein Plattformadministrator kann den Schlüssel wiederherstellen. Mitgliedschaft in der Organisation beendet: Der Eigentümer hat die Organisation verlassen, und niemand kann den Schlüssel wiederherstellen; ein Mitglied legt einen neuen an. Von einem Administrator gesperrt: Ein Plattformadministrator hat einen Schlüssel widerrufen, der ihm nicht gehört, und nur ein Plattformadministrator kann ihn wiederherstellen. Durch das Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Eigentümer deaktiviert oder gelöscht, und niemand kann den Schlüssel wiederherstellen, auch nicht nach der Reaktivierung des Eigentümers; der Eigentümer legt einen neuen an. Wird beim Wiederherstellen des Schlüssels gelöscht. Leer bei einem Schlüssel, den sein Eigentümer in der Liste der API-Schlüssel widerrufen hat.",
+        help: "Warum der Schlüssel widerrufen wurde, sofern das entscheidet, wer ihn wiederherstellen kann. Passwortzurücksetzung durch Administrator: Nur ein Plattformadministrator kann den Schlüssel wiederherstellen. Entwicklungs-Seed zurückgezogen: Ein Server außerhalb des Entwicklungsmodus hat den Schlüssel zurückgezogen, weil sein Eigentümer noch das Passwort des Entwicklungs-Seeds hatte, und nur ein Plattformadministrator kann ihn wiederherstellen. Mitgliedschaft in der Organisation beendet: Der Eigentümer hat die Organisation verlassen, und niemand kann den Schlüssel wiederherstellen; ein Mitglied legt einen neuen an. Von einem Administrator gesperrt: Ein Plattformadministrator hat einen Schlüssel widerrufen, der ihm nicht gehört, und nur ein Plattformadministrator kann ihn wiederherstellen. Durch das Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Eigentümer deaktiviert oder gelöscht, und niemand kann den Schlüssel wiederherstellen, auch nicht nach der Reaktivierung des Eigentümers; der Eigentümer legt einen neuen an. Wird beim Wiederherstellen des Schlüssels gelöscht. Leer bei einem Schlüssel, den sein Eigentümer in der Liste der API-Schlüssel widerrufen hat.",
         options: {
           admin_password_reset: "Passwortzurücksetzung durch Administrator",
+          dev_seed_retired: "Entwicklungs-Seed zurückgezogen",
           organization_membership_ended: "Mitgliedschaft in der Organisation beendet",
           administrator_suspended: "Von einem Administrator gesperrt",
           scim_deactivated: "Durch das Verzeichnis deaktiviert"

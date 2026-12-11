@@ -223,6 +223,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Conjunto de permisos",
             helpText: "Opcional. Concede este conjunto de permisos al nuevo usuario para que pueda abrir sus aplicaciones desde el primer inicio de sesión."
+          },
+          position: {
+            label: "Puesto",
+            helpText: "Opcional. El puesto que este usuario ocupa desde el principio. Los pasos de aprobación y las reglas de uso compartido que nombran un puesto solo llegan a quienes lo ocupan."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "Correo electrónico",
             "user.phoneNumber": "Número de teléfono",
             permissionSetLabel: "Conjunto de permisos",
+            positionLabel: "Puesto",
             temporaryPassword: "Contraseña temporal: cópiela ahora, se muestra una sola vez y no se almacena"
           }
         }
@@ -509,7 +514,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo de la revocación",
-        help: "Por qué se revocó la sesión (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, …)."
+        help: "Por qué se revocó la sesión (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
       },
       sso_provider_id: {
         label: "Proveedor SSO",
@@ -1383,9 +1388,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Motivo de la revocación",
-        help: "Por qué se revocó la clave, cuando eso decide quién puede restaurarla. Restablecimiento forzado de la contraseña por un administrador: solo un administrador de la plataforma puede restaurar la clave. Fin de la pertenencia a la organización: el propietario dejó la organización y nadie puede restaurar la clave; un miembro crea una nueva. Suspendida por un administrador: un administrador de la plataforma revocó una clave que no es suya, y solo un administrador de la plataforma puede restaurarla. Desactivada por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al propietario, y nadie puede restaurar la clave, ni siquiera después de reactivar al propietario; el propietario crea una nueva. Se borra cuando la clave se restaura. Vacío para una clave que su propietario revocó desde la lista de claves de API.",
+        help: "Por qué se revocó la clave, cuando eso decide quién puede restaurarla. Restablecimiento forzado de la contraseña por un administrador: solo un administrador de la plataforma puede restaurar la clave. Semilla de desarrollo retirada: un servidor fuera del modo de desarrollo retiró la clave porque su propietario aún tenía la contraseña de la semilla de desarrollo, y solo un administrador de la plataforma puede restaurarla. Fin de la pertenencia a la organización: el propietario dejó la organización y nadie puede restaurar la clave; un miembro crea una nueva. Suspendida por un administrador: un administrador de la plataforma revocó una clave que no es suya, y solo un administrador de la plataforma puede restaurarla. Desactivada por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al propietario, y nadie puede restaurar la clave, ni siquiera después de reactivar al propietario; el propietario crea una nueva. Se borra cuando la clave se restaura. Vacío para una clave que su propietario revocó desde la lista de claves de API.",
         options: {
           admin_password_reset: "Restablecimiento forzado de la contraseña por un administrador",
+          dev_seed_retired: "Semilla de desarrollo retirada",
           organization_membership_ended: "Fin de la pertenencia a la organización",
           administrator_suspended: "Suspendida por un administrador",
           scim_deactivated: "Desactivada por el directorio"

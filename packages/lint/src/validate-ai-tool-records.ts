@@ -60,18 +60,28 @@
  *   of either that carries a value (anything but a `null` or `''` constant)
  *   is refused there too.
  * - {@link AI_TOOL_BINDING_MCP_UNNARROWED} (`warning`): a record that fixes an
- *   `input` value (a constant, or `{ context: 'current_user' }`) on an action
- *   that also declares `ai.exposed`. The record narrows the in-product tool
- *   only: the MCP action tools answer from the action's own `ai.exposed` and
- *   run the action itself (A12), so over MCP the action runs un-narrowed.
+ *   `input` value (a constant, or `{ context: 'current_user' }`), or declares
+ *   a policy key, on an action that also declares `ai.exposed`. The record
+ *   narrows the in-product tool only: the MCP action tools answer from the
+ *   action's own `ai.exposed` and run the action itself (A12), so over MCP
+ *   the action runs un-narrowed, and unconfirmed by the record's
+ *   `requiresConfirmation`. On an `action` binding that key is the one policy
+ *   key the parse lets through (`effect` is refused there, "Policy fields");
+ *   it is not reported when the action declares its own
+ *   `ai.requiresConfirmation: true`, which the MCP `run_action` door asks too,
+ *   so MCP confirms the call either way.
+ * - {@link AI_TOOL_EFFECT_READ_FLOW_WRITES} (`warning`): a record that declares
+ *   `effect: 'read'` on a flow holding a node of a type in
+ *   `FLOW_WRITE_NODE_TYPES` (`validate-flow-node-writes.ts`), the nodes the
+ *   lint already walks as record writes, region nodes included. The
+ *   tool-record door reads the record's key as the flow's effect ("Policy
+ *   fields"): a `read` call of a flow of the record's own package runs without
+ *   the asking person's confirmation. A warning, not an error: the writing
+ *   node may sit on a branch the call never takes, which only the author
+ *   knows.
  *
- * Two advisories the M2 row lists are not here yet: "declares a policy key
- * on an exposed action" and "`effect: 'read'` on a flow holding a write
- * node". A record's policy keys (`effect`, `requiresConfirmation`) parse
- * since objectstack#40564, enforced by the tool-record door ("Policy
- * fields"), so both advisories now have a subject; each joins this rule as
- * its own change. A `connector` binding (and its `rest` `method` and
- * `path` constants) is M3's and is refused at parse today.
+ * A `connector` binding (and its `rest` `method` and `path` constants) is
+ * M3's and is refused at parse today.
  *
  * ## Which stack is the record's package
  *
@@ -115,6 +125,8 @@ import { ACTION_PARAM_BUILTIN_KEYS } from '@objectstack/spec/ui';
 import { isPairOf, type AppLookupManifest } from '@objectstack/metadata-core';
 
 import { listNames, packagesOf, recordsOf, suggestName } from './object-graph.js';
+import { walkFlowNodes } from './flow-walk.js';
+import { FLOW_WRITE_NODE_TYPES } from './validate-flow-node-writes.js';
 
 /** The binding names no action or flow in the record's reach. */
 export const AI_TOOL_BINDING_TARGET_UNKNOWN = 'ai-tool-binding-target-unknown';
@@ -128,6 +140,8 @@ export const AI_TOOL_BINDING_INPUT_UNSOURCED = 'ai-tool-binding-input-unsourced'
 export const AI_TOOL_BINDING_INPUT_UNKNOWN = 'ai-tool-binding-input-unknown';
 /** A record fixes an input of an action that is also AI-exposed, so MCP still runs it un-narrowed. */
 export const AI_TOOL_BINDING_MCP_UNNARROWED = 'ai-tool-binding-mcp-unnarrowed';
+/** A record declares `effect: 'read'` on a flow holding a record-write node. */
+export const AI_TOOL_EFFECT_READ_FLOW_WRITES = 'ai-tool-effect-read-flow-writes';
 
 export type AiToolRecordSeverity = 'error' | 'warning';
 
@@ -462,6 +476,40 @@ function fixedInputs(input: AnyRec): string[] {
 }
 
 /**
+ * The policy keys a record on an `action` binding declares that the MCP action
+ * tools never read (A12): they run the action by its own declaration. `effect`
+ * is refused at parse on an `action` binding ("Policy fields"), so
+ * `requiresConfirmation` is the one key that reaches this rule there.
+ */
+const ACTION_BINDING_POLICY_KEYS: readonly string[] = ['requiresConfirmation'];
+
+/** The policy keys a record declares on an action binding that MCP leaves unapplied to `action`. */
+function unappliedPolicyKeys(tool: AnyRec, action: AnyRec): string[] {
+  const ai = isRec(action.ai) ? action.ai : {};
+  return ACTION_BINDING_POLICY_KEYS.filter((key) => {
+    if (tool[key] === undefined) return false;
+    // The MCP `run_action` door asks the action's own flag
+    // (`actionConfirmationRefusal`, `@objectstack/runtime`), so an action that
+    // confirms by itself is confirmed over MCP too: the key narrows nothing more.
+    return !(key === 'requiresConfirmation' && ai.requiresConfirmation === true);
+  });
+}
+
+/** The node types the lint walks as record writes (`validate-flow-node-writes.ts`). */
+const WRITE_NODE_TYPES: ReadonlySet<string> = new Set(FLOW_WRITE_NODE_TYPES);
+
+/** The first node of a flow whose type writes records, region nodes included; `undefined` for none. */
+function firstWriteNode(flow: AnyRec): { type: string; label: string } | undefined {
+  for (const walked of walkFlowNodes(flow, 'flow')) {
+    const type = strName(walked.node.type);
+    if (type !== undefined && WRITE_NODE_TYPES.has(type)) {
+      return { type, label: strName(walked.node.label) ?? strName(walked.node.id) ?? type };
+    }
+  }
+  return undefined;
+}
+
+/**
  * The `binding.input` keys an action target takes, as the action door judges
  * the bag (`enforceActionParams`, `@objectstack/runtime`): `accepts` is the
  * declared params' names (each param's `name`, else its `field`) and the
@@ -669,6 +717,13 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
       if (flows.length > 0) {
         const input = isRec(binding.input) ? binding.input : {};
         findings.push(...unknownInputs(where, at, input, `flow '${name}'`, flows.map(flowInputKeys)));
+        // Judged only when every candidate flow writes, as the checks on an
+        // action target judge, so the union pass never says more.
+        const writers = flows.map(firstWriteNode);
+        const writer = writers[0];
+        if (tool.effect === 'read' && writer !== undefined && writers.every((w) => w !== undefined)) {
+          findings.push(readEffectOnWritingFlow(tool, toolName, `tools[${ti}]`, name, writer, reach.own.flows.has(name)));
+        }
         continue;
       }
       const holder = outside.find((p) => p.flows.has(name));
@@ -753,7 +808,8 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
       resolved.map((r) => actionInputKeys(r.target.action, r.target.objectName)), resolved.map((r) => r.target.action)));
 
     const fixed = fixedInputs(input);
-    const exposed = resolved.find((r) => isRec(r.target.action.ai) && (r.target.action.ai as AnyRec).exposed === true);
+    const isExposed = (r: ResolvedAction) => isRec(r.target.action.ai) && (r.target.action.ai as AnyRec).exposed === true;
+    const exposed = resolved.find(isExposed);
     if (fixed.length > 0 && exposed) {
       findings.push({
         severity: 'warning',
@@ -769,8 +825,68 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
           : 'Remove `ai.exposed` from the action to make the record its only AI route, or accept that MCP runs it un-narrowed',
       });
     }
+
+    // A policy key on an exposed action is not applied over MCP either (A12).
+    const unconfirmed = resolved
+      .filter(isExposed)
+      .map((r) => ({ r, keys: unappliedPolicyKeys(tool, r.target.action) }))
+      .find((c) => c.keys.length > 0);
+    if (unconfirmed) {
+      for (const key of unconfirmed.keys) {
+        findings.push({
+          severity: 'warning',
+          rule: AI_TOOL_BINDING_MCP_UNNARROWED,
+          where,
+          path: `tools[${ti}].${key}`,
+          message:
+            `The record declares \`${key}\` on ${targetLabel(name, objectName)}, which also declares \`ai.exposed\`: ` +
+            'the record\'s confirmation applies to the in-product tool only, and the MCP action tools still run the ' +
+            'action itself, which declares no `ai.requiresConfirmation`, so over MCP a call runs unconfirmed.',
+          hint: unconfirmed.r.fromBase
+            ? 'The base app exposes the action, and only its owner can remove `ai.exposed` or set its ' +
+              '`ai.requiresConfirmation: true`: over MCP the action is not confirmed'
+            : 'Remove `ai.exposed` from the action to make the record its only AI route, or set the action\'s own ' +
+              '`ai.requiresConfirmation: true`, which MCP asks too',
+        });
+      }
+    }
   }
   return findings;
+}
+
+/**
+ * The {@link AI_TOOL_EFFECT_READ_FLOW_WRITES} advisory. `ownFlow` says the
+ * flow is the record's own package's: a `read` call of one runs without the
+ * asking person's confirmation unless the record asks for one. A base app's
+ * flow, reached from its pair, is confirmed on every call whatever the key
+ * says (A9, G-b), so there the key is only misleading.
+ */
+function readEffectOnWritingFlow(
+  tool: AnyRec,
+  toolName: string,
+  at: string,
+  name: string,
+  writer: { type: string; label: string },
+  ownFlow: boolean,
+): AiToolRecordFinding {
+  const unconfirmed = ownFlow && tool.requiresConfirmation !== true;
+  const consequence = unconfirmed
+    ? 'the tool-record door reads the key as the flow\'s effect, so a call of it runs without asking the person ' +
+      'to confirm, and can change records.'
+    : 'a call is still confirmed here (the record declares `requiresConfirmation: true`, or the flow is the base ' +
+      'app\'s, whose calls are always confirmed), but the record says a call changes nothing.';
+  return {
+    severity: 'warning',
+    rule: AI_TOOL_EFFECT_READ_FLOW_WRITES,
+    where: `tool "${toolName}" · effect`,
+    path: `${at}.effect`,
+    message:
+      `The record declares \`effect: 'read'\` on flow '${name}', which holds the \`${writer.type}\` node ` +
+      `'${writer.label}', a record write: ${consequence}`,
+    hint:
+      'Declare `effect: \'write\'` so every call waits for the asking person\'s confirmation, or bind a flow that ' +
+      'only reads',
+  };
 }
 
 function outOfReach(

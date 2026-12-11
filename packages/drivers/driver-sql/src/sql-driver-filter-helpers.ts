@@ -48,6 +48,7 @@ import { emitBalancedGroup } from './sql-driver-balanced-group.js';
 import { assertInListWithinRequestCeiling, emitInList, emitNotInValueTest } from './sql-driver-in-list-ceiling.js';
 import { findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
 import { presentStoredBoolean, sqliteBooleanBinding } from './sql-driver-sqlite-serialisation.js';
+import { needsBooleanTextCellRead, sqliteBooleanCellSql, SQLITE_BOOLEAN_CELL_EXPR_REFS } from './sql-driver-boolean-text-cell.js';
 import type { Knex } from 'knex';
 import {
   AUDIT_TIMESTAMP_COLUMNS, CROSS_FIELD_COMPARISON_OPERATORS, SQLITE_TIME_EXPR_REFS, TEXT_OPERATORS,
@@ -94,6 +95,7 @@ export interface FilterHelpersHost {
   applyTextOperatorOverNonTextColumn: SqlDriver['applyTextOperatorOverNonTextColumn'];
   assertOperatorAppliesToColumn: SqlDriver['assertOperatorAppliesToColumn'];
   readonly booleanFields: SqlDriver['booleanFields'];
+  readonly canonicalBooleanFields: SqlDriver['canonicalBooleanFields'];
   readonly canonicalDatetimeFields: SqlDriver['canonicalDatetimeFields'];
   readonly canonicalTimeFields: SqlDriver['canonicalTimeFields'];
   coerceFilterValue: SqlDriver['coerceFilterValue'];
@@ -188,8 +190,11 @@ export class FilterHelpersFacet {
     // [#35341] A boolean comparand against a declared scalar boolean column is
     // bound the way `formatInput` binds the write (`sqliteBooleanBinding`), so
     // `= false` selects the rows the row read presents as `false`.
-    if (this.isSqlite && typeof value === 'boolean' && this.booleanFields[table]?.includes(field) === true) {
-      return sqliteBooleanBinding(value);
+    // The numbers `1` / `0` take the same binding: a boolean column read
+    // through `sqliteBooleanCellSql` compares as that text, and against the
+    // bare column `'1'` matches exactly what `1` matched.
+    if (this.isSqlite && (typeof value === 'boolean' || value === 1 || value === 0) && this.booleanFields[table]?.includes(field) === true) {
+      return sqliteBooleanBinding(value === true || value === 1);
     }
 
     // [#31390] Oracle: a comparand against a `RAW(16)` uuid column (as the
@@ -374,7 +379,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#filterColumnExpr`; the method's docblock there is its contract. */
-  static filterColumnExpr(this: Pick<FilterHelpersHost, 'dateFields' | 'dateFieldsOnInstantColumn' | 'isMysql' | 'isSqlite' | 'needsLegacyDatetimeRepair' | 'needsLegacyTimeRepair' | 'sqliteCanonicalDatetimeSql' | 'sqliteCanonicalTimeSql'>, table: string | null | undefined, field: string, column: string): { sql: string; bindings: any[] } | null {
+  static filterColumnExpr(this: Pick<FilterHelpersHost, 'booleanFields' | 'canonicalBooleanFields' | 'dateFields' | 'dateFieldsOnInstantColumn' | 'isMysql' | 'isSqlite' | 'jsonFields' | 'needsLegacyDatetimeRepair' | 'needsLegacyTimeRepair' | 'sqliteCanonicalDatetimeSql' | 'sqliteCanonicalTimeSql'>, table: string | null | undefined, field: string, column: string): { sql: string; bindings: any[] } | null {
     // [#32851] A `Field.date` on a Postgres `timestamptz` column compares as its
     // UTC calendar day, the day the read door presents — never cast in the
     // session's zone. [#33002] On SQLite and MySQL such a column compares as
@@ -400,6 +405,12 @@ export class FilterHelpersFacet {
         bindings: Array(SQLITE_TIME_EXPR_REFS).fill(column),
       };
     }
+    // A SQLite boolean column not yet proved clean is read as the boolean each
+    // cell spells, the way the row read presents it (ADR-0053 D-B3, read for
+    // booleans; `sql-driver-boolean-text-cell.ts`).
+    if (needsBooleanTextCellRead(this, table, field)) {
+      return { sql: sqliteBooleanCellSql('??'), bindings: Array(SQLITE_BOOLEAN_CELL_EXPR_REFS).fill(column) };
+    }
     return null;
   }
 
@@ -409,7 +420,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#temporalFilterColumnSql`; the method's docblock there is its contract. */
-  static temporalFilterColumnSql(this: Pick<FilterHelpersHost, 'dateFields' | 'dateFieldsOnInstantColumn' | 'isMysql' | 'isSqlite' | 'needsLegacyDatetimeRepair' | 'needsLegacyTimeRepair' | 'sqliteCanonicalDatetimeSql' | 'sqliteCanonicalTimeSql'>, objectName: string, field: string, columnSql: string): string {
+  static temporalFilterColumnSql(this: Pick<FilterHelpersHost, 'booleanFields' | 'canonicalBooleanFields' | 'dateFields' | 'dateFieldsOnInstantColumn' | 'isMysql' | 'isSqlite' | 'jsonFields' | 'needsLegacyDatetimeRepair' | 'needsLegacyTimeRepair' | 'sqliteCanonicalDatetimeSql' | 'sqliteCanonicalTimeSql'>, objectName: string, field: string, columnSql: string): string {
     // [#32851] [#33002] The outside-the-builder twin of `filterColumnExpr`'s arm.
     if (isDateOnInstantColumn(this, objectName, field)) {
       if (this.isSqlite) return sqliteCalendarDaySql(this.sqliteCanonicalDatetimeSql(columnSql));
@@ -421,6 +432,11 @@ export class FilterHelpersFacet {
     }
     if (this.needsLegacyTimeRepair(objectName, field)) {
       return this.sqliteCanonicalTimeSql(columnSql);
+    }
+    // The boolean arm of `filterColumnExpr`, for the compilers outside the
+    // builder (the Turso remote face's `buildWhereSQL` asks here).
+    if (needsBooleanTextCellRead(this, objectName, field)) {
+      return sqliteBooleanCellSql(columnSql);
     }
     return columnSql;
   }

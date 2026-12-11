@@ -223,6 +223,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Conjunto de permissões",
             helpText: "Opcional. Concede este conjunto de permissões ao novo usuário, para que ele possa abrir seus apps no primeiro login."
+          },
+          position: {
+            label: "Cargo",
+            helpText: "Opcional. O cargo que este usuário ocupa desde o início. Etapas de aprovação e regras de compartilhamento que citam um cargo alcançam apenas quem o ocupa."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "E-mail",
             "user.phoneNumber": "Número de telefone",
             permissionSetLabel: "Conjunto de permissões",
+            positionLabel: "Cargo",
             temporaryPassword: "Senha temporária: copie-a agora, ela é mostrada apenas uma vez e nunca é armazenada"
           }
         }
@@ -509,7 +514,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo da revogação",
-        help: "Por que a sessão foi revogada (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, …)."
+        help: "Por que a sessão foi revogada (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
       },
       sso_provider_id: {
         label: "Provedor de SSO",
@@ -1383,9 +1388,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Motivo da revogação",
-        help: "Por que a chave foi revogada, quando isso decide quem pode restaurá-la. Redefinição de senha pelo administrador: somente um administrador da plataforma pode restaurar a chave. Fim da associação à organização: o proprietário saiu da organização e ninguém pode restaurar a chave; um membro cria uma nova. Suspensa por um administrador: um administrador da plataforma revogou uma chave que não é dele, e somente um administrador da plataforma pode restaurá-la. Desativada pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o proprietário, e ninguém pode restaurar a chave, nem mesmo depois que o proprietário for reativado; o proprietário cria uma nova. Limpo quando a chave é restaurada. Vazio para uma chave que o proprietário revogou na lista de Chaves de API.",
+        help: "Por que a chave foi revogada, quando isso decide quem pode restaurá-la. Redefinição de senha pelo administrador: somente um administrador da plataforma pode restaurar a chave. Seed de desenvolvimento retirado: um servidor fora do modo de desenvolvimento retirou a chave porque o proprietário ainda tinha a senha do seed de desenvolvimento, e somente um administrador da plataforma pode restaurá-la. Fim da associação à organização: o proprietário saiu da organização e ninguém pode restaurar a chave; um membro cria uma nova. Suspensa por um administrador: um administrador da plataforma revogou uma chave que não é dele, e somente um administrador da plataforma pode restaurá-la. Desativada pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o proprietário, e ninguém pode restaurar a chave, nem mesmo depois que o proprietário for reativado; o proprietário cria uma nova. Limpo quando a chave é restaurada. Vazio para uma chave que o proprietário revogou na lista de Chaves de API.",
         options: {
           admin_password_reset: "Redefinição de senha pelo administrador",
+          dev_seed_retired: "Seed de desenvolvimento retirado",
           organization_membership_ended: "Fim da associação à organização",
           administrator_suspended: "Suspensa por um administrador",
           scim_deactivated: "Desativada pelo diretório"

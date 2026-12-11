@@ -418,7 +418,9 @@ function lifecycleRefusalOf(
       // (`sys_api_key`'s own row action): the key works at once, no re-issue.
       // Who may clear it depends on why it was set, read off the row's
       // `revoked_reason`: a key an administrator's forced password reset
-      // revoked (`admin_password_reset`), and a key a platform administrator
+      // revoked (`admin_password_reset`), a key the boot-time retirement of
+      // a development-seed credential revoked (`dev_seed_retired`, plugin-auth
+      // `dev-seed-credential-retirement.ts`), and a key a platform administrator
       // revoked although it is not theirs (`administrator_suspended`), is
       // restored by a platform administrator only (plugin-auth
       // `api-key-restore-guard.ts` refuses its owner); a key revoked because
@@ -437,6 +439,11 @@ function lifecycleRefusalOf(
         ? `${label} was revoked by an administrator's forced password reset. Only a platform administrator can `
           + 'restore it (the Restore API Key action on the API Keys list); otherwise create a new key '
           + '(POST /api/v1/keys, or the API Keys page) and replace this one wherever it is configured.'
+        : row.revoked_reason === 'dev_seed_retired'
+          ? `${label} was retired when the server started outside development mode, because the account it belongs to `
+            + 'still had its development seed password. Only a platform administrator can restore it (the Restore API '
+            + 'Key action on the API Keys list); otherwise create a new key (POST /api/v1/keys, or the API Keys page) '
+            + 'and replace this one wherever it is configured.'
         : row.revoked_reason === 'administrator_suspended'
           ? `${label} was suspended by a platform administrator. Only a platform administrator can restore it `
             + '(the Restore API Key action on the API Keys list); otherwise create a new key (POST /api/v1/keys, or '

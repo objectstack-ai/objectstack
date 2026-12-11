@@ -76,6 +76,16 @@
       "en": "You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Grants.",
       "reason": "en caught up with the Setup entry's new English name (Permission Set Grants); every other pack already named that entry by its translated grants label (权限集授权, Concesiones de conjuntos de permisos, 権限セットの付与, …), so their sentences already say what en now says.",
       "issue": "objectstack#39204"
+    },
+    "setupAssignments.positionsTitle": {
+      "en": "Position Members",
+      "reason": "zh already named the renamed Setup entry from #39204 (岗位成员 / 職位成員); the other eight packs follow en to their own entry label in this change, so the zh heading already says what en now says.",
+      "issue": "objectstack#40782"
+    },
+    "setupAssignments.setsTitle": {
+      "en": "Permission Set Grants",
+      "reason": "zh already named the renamed Setup entry from #39204 (权限集授权 / 權限集授權); the other eight packs follow en to their own entry label in this change, so the zh heading already says what en now says.",
+      "issue": "objectstack#40782"
     }
   },
   "designerWaivers": {

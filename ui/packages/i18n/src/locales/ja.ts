@@ -6161,7 +6161,7 @@ const ja = {
     clientReplace: "保存済みのクライアントを置き換える",
   },
   setupAssignments: {
-    positionsTitle: "役職の保持者",
+    positionsTitle: "ポジションのメンバー",
     positionsSubtitle: "役職を選んで保持者を確認し、保持者を追加または削除します。役職が付与する内容は役職そのものに定義されています。",
     positionsList: "役職",
     positionsFilter: "役職を絞り込む",
@@ -6169,7 +6169,7 @@ const ja = {
     positionsEmptyBody: "この環境にはまだ役職が定義されていません。",
     positionsPick: "役職を選ぶと保持者が表示されます。",
     positionsLoadFailed: "役職を読み込めませんでした。",
-    setsTitle: "権限セットの割り当て",
+    setsTitle: "権限セットの付与",
     setsSubtitle: "権限セットを選んで、直接または役職を通じて保持しているユーザーを確認し、ユーザーを割り当てまたは割り当て解除します。セットが付与する内容はセットそのものに定義されています。",
     setsList: "権限セット",
     setsFilter: "権限セットを絞り込む",
