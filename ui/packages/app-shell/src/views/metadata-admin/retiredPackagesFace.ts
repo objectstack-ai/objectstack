@@ -19,8 +19,9 @@
  *  | View info, Enable, Disable, Delete    | Setup → Packages' detail sheet                                |
  *  | the loose items                       | Setup → Packages' loose-items line (adoption retired, objectstack#38150) |
  *
- * Its addresses are bookmarks, the Studio app's 「Package management」 item and
- * the retired `metadata/package` routes, so each still opens a working page,
+ * Its addresses are bookmarks and the retired `metadata/package` routes (the
+ * Studio app's 「Package management」 item that opened it is gone too,
+ * objectstack#40310), so each still opens a working page,
  * in ONE redirect, the way the retired Studio pillars do (objectstack#36909):
  *
  *  - for a holder of the Setup → Packages pair: Setup → Packages, with the

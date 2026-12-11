@@ -29,6 +29,11 @@
  *   address, within `package`, capped with `contentsTruncated`; the answer is
  *   the same with or without a page the caller cannot read. A search with a
  *   hit answers as it always did.
+ * - [#38977, ruling 6942962369] A read naming no package answers the
+ *   environment's own page of the name (no package) beside one or two apps
+ *   shipping it, as `/meta/doc/:name` serves it; `package` still reads each
+ *   app's page; with no such page two apps' name is refused, naming only the
+ *   apps; a search hit for the environment's page reads back as that page.
  * - The door's twin for the tool layer is `packages/mcp/src/mcp-package-doc-tools-35442.test.ts`.
  */
 
@@ -611,5 +616,60 @@ describe('[#38445] a search that finds nothing lists the pages the caller may re
             }],
             truncated: false,
         });
+    });
+});
+
+describe('[#38977] a name the environment\'s own page shares with apps: the environment\'s page answers first', () => {
+    const SHARED = 'shared_doc';
+    const entry = { name: SHARED, label: 'Our own page', content: '# Our own page\n\nWritten in this environment.\n' };
+    const shipped = (pkg: string) => ({ name: SHARED, label: `${pkg} page`, _packageId: pkg, content: `# ${pkg} page\n\nShipped by ${pkg}.\n` });
+    const ENTRY_READ = { name: SHARED, title: 'Our own page', content: entry.content };
+
+    it.each([
+        { cell: 'one app', holders: [CRM] },
+        { cell: 'two apps', holders: [CRM, HR] },
+    ])('$cell: a read naming no package answers the environment\'s page; `package` reads each app\'s own', async ({ holders }) => {
+        // Listed after the apps' pages, as the `/meta/doc` list lists it.
+        const bridge = await bridgeFor('u1', { doc: [...holders.map(shipped), entry], book: [] });
+        expect(await bridge.readPackageDoc({ name: SHARED })).toStrictEqual(ENTRY_READ);
+        for (const pkg of holders) {
+            const read = await bridge.readPackageDoc({ name: SHARED, package: pkg });
+            expect([read.package, read.title, read.content]).toEqual([pkg, `${pkg} page`, shipped(pkg).content]);
+        }
+    });
+
+    it('the environment\'s page answers whatever order the list carries it in', async () => {
+        const bridge = await bridgeFor('u1', { doc: [entry, shipped(CRM), shipped(HR)], book: [] });
+        expect(await bridge.readPackageDoc({ name: SHARED })).toStrictEqual(ENTRY_READ);
+    });
+
+    it('CONTROL (no environment page): two apps\' name is refused until package names one, naming only the apps', async () => {
+        const bridge = await bridgeFor('u1', { doc: [shipped(CRM), shipped(HR)], book: [] });
+        const refused = await bridge.readPackageDoc({ name: SHARED }).then(() => undefined, (e: any) => e);
+        expect([refused?.code, refused?.status]).toEqual(['VALIDATION_ERROR', 400]);
+        expect(refused.message).toContain(`(${CRM}, ${HR})`);
+        expect(refused.message).not.toContain('(none)');
+    });
+
+    it('CONTROL (no environment page): one app\'s page is read with no package, as before', async () => {
+        const bridge = await bridgeFor('u1', { doc: [shipped(CRM)], book: [] });
+        expect((await bridge.readPackageDoc({ name: SHARED })).package).toBe(CRM);
+    });
+
+    it('a search hit for the environment\'s page reads back as that page', async () => {
+        const bridge = await bridgeFor('u1', { doc: [shipped(CRM), shipped(HR), entry], book: [] });
+        const found = await bridge.searchPackageDocs({ terms: ['Written in this environment'] }, MAX);
+        expect(found.results).toHaveLength(1);
+        const [hit] = found.results;
+        expect(hit).toMatchObject({ name: SHARED, title: 'Our own page' });
+        expect(hit).not.toHaveProperty('package');
+        expect(await bridge.readPackageDoc({ name: hit.name, ...(hit.package ? { package: hit.package } : {}) })).toStrictEqual(ENTRY_READ);
+    });
+
+    it('a page the named app does not ship is not found, and the refusal names no package-less placeholder', async () => {
+        const bridge = await bridgeFor('u1', { doc: [shipped(CRM), entry], book: [] });
+        const refused = await bridge.readPackageDoc({ name: SHARED, package: HR }).then(() => undefined, (e: any) => e);
+        expect([refused?.code, refused?.status]).toEqual(['RESOURCE_NOT_FOUND', 404]);
+        expect(refused.message).not.toContain('(none)');
     });
 });

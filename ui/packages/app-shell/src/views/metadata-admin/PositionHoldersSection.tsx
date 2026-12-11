@@ -45,6 +45,18 @@
  * holder, so offering one offered a pick that does nothing. The picker's title
  * says they are not listed, and when every member already holds the position
  * it stays shut and says so.
+ *
+ * ## A position outside a delegated scope (objectstack#35393, ADR-0090 D6/D12)
+ *
+ * The rule `AssignedUsersSection` gives a permission set (objectstack#34741),
+ * read off the same `my-delegable-scope` report: where it names delegated
+ * scopes and the position is not among its `assignablePositions`, the server's
+ * delegated-administration gate refuses every Add and Remove of the position
+ * (`DELEGATION_SCOPE_VIOLATION`), so neither is offered — the holders are
+ * still listed ({@link outsideDelegatedPositionScope}). No report (in flight,
+ * not served, or failed), a tenant-level administrator and a caller holding no
+ * delegated scope keep the controls as the affordance gate draws them; the
+ * server decides. No client copy of the server's rule beyond that list.
  */
 
 import * as React from 'react';
@@ -60,7 +72,7 @@ import {
   Button,
   buttonVariants,
 } from '@object-ui/components';
-import { useAuth } from '@object-ui/auth';
+import { useAuth, type DelegableScope } from '@object-ui/auth';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { RecordPickerDialog } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -68,6 +80,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/react';
 import { AlertCircle, Loader2, Plus, UserCheck, X } from 'lucide-react';
 import { membershipOrganization, readOrganizationMemberIds, type MemberFilter } from './organization-members.js';
+import { useDelegableScope } from './AssignedUsersSection.js';
 
 export interface PositionHoldersSectionProps {
   /** The position's machine name. */
@@ -172,6 +185,18 @@ function useCopy() {
   );
 }
 
+/**
+ * Does the caller's delegable-scope report put `position` outside what it may
+ * assign (module doc)? `true` only where the report names delegated scopes and
+ * its `assignablePositions` does not list the position. No report, a
+ * tenant-level administrator and a caller holding no delegated scope answer
+ * `false` — the server decides.
+ */
+export function outsideDelegatedPositionScope(report: DelegableScope | null | undefined, position: string): boolean {
+  if (!report || report.isTenantAdmin || report.scopes.length === 0) return false;
+  return !report.assignablePositions.includes(position);
+}
+
 export function PositionHoldersSection({ name }: PositionHoldersSectionProps): React.ReactElement {
   const adapter = useAdapter() as any;
   const c = useCopy();
@@ -199,7 +224,11 @@ export function PositionHoldersSection({ name }: PositionHoldersSectionProps): R
    */
   const [memberFilter, setMemberFilter] = React.useState<PickerFilter | undefined>(undefined);
   const [openingPicker, setOpeningPicker] = React.useState(false);
-  const activeOrganizationId = useAuth().activeOrganization?.id ?? null;
+  const auth = useAuth();
+  const activeOrganizationId = auth.activeOrganization?.id ?? null;
+  const delegable = useDelegableScope(auth.describeDelegableScope, activeOrganizationId);
+  /** The position is outside what the server reports the caller may assign (module doc). */
+  const outsideScope = outsideDelegatedPositionScope(delegable, name);
 
   /**
    * May the caller add or remove a holder? Each is a write of a
@@ -220,7 +249,8 @@ export function PositionHoldersSection({ name }: PositionHoldersSectionProps): R
    * repo's pin `organization_admin creates and removes assignment rows, never
    * edits them — both variants`) — so it is offered Add and Remove; what it may
    * create or remove is bounded on the server by the delegated-administration
-   * gate.
+   * gate — and where its report puts the position outside what the caller may
+   * assign, neither is offered (`outsideScope`, module doc).
    */
   const { objects } = useMetadata();
   const perms = usePermissions();
@@ -230,8 +260,8 @@ export function PositionHoldersSection({ name }: PositionHoldersSectionProps): R
     objectName: USER_POSITION_OBJECT,
     perms,
   };
-  const canAdd = resolveAffordance('relatedNew', holdingSource).allowed;
-  const canRemove = resolveAffordance('relatedRowDelete', holdingSource).allowed;
+  const canAdd = !outsideScope && resolveAffordance('relatedNew', holdingSource).allowed;
+  const canRemove = !outsideScope && resolveAffordance('relatedRowDelete', holdingSource).allowed;
   const memberOrganization = membershipOrganization(activeOrganizationId, objects);
   /**
    * `sys_user` as the registry serves it, read from the metadata this section

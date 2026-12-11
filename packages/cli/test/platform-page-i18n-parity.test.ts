@@ -68,7 +68,7 @@ describe('plugin-carried Setup pages — i18n drift guard (#3589)', () => {
   });
 
   it('keeps the `en` bundle byte-identical to the metadata literals', () => {
-    // The real drift: someone edits `properties.subtitle` in the plugin and
+    // The real drift: someone edits the page's `description` in the plugin and
     // leaves the bundle alone. `en` requests then render the STALE bundle
     // text, so the edit appears to do nothing.
     const en = pagesOf(EN);
@@ -110,33 +110,26 @@ describe('plugin-carried Setup pages — i18n drift guard (#3589)', () => {
     }
   });
 
-  it('rewrites the page:header copy end-to-end for a non-English locale', () => {
-    // The whole point of the chain: metadata in, localized header out.
-    const headerOf = (page: Record<string, any>) => {
-      for (const region of page.regions ?? []) {
-        for (const component of region.components ?? []) {
-          if (component.type === 'page:header') return component.properties ?? {};
-        }
-      }
-      return {};
-    };
-
+  it('rewrites the page label and description end-to-end for a non-English locale', () => {
+    // The whole point of the chain: metadata in, localized header out. The
+    // console draws the page's label and description in its page header; the
+    // pages carry no `page:header` of their own (#39047).
     for (const page of PAGES) {
       // Snapshot by value up front — comparing two live reads of the same
       // object afterwards could not detect a mutation.
-      const before = { ...headerOf(page) };
-      const translated = translatePage(page as any, SetupAppTranslations, { locale: 'zh-CN' });
-      const after = headerOf(translated);
+      const before = { label: page.label, description: page.description };
+      expect({ page: page.name, hasDescription: typeof before.description === 'string' })
+        .toEqual({ page: page.name, hasDescription: true });
+      const translated = translatePage(page as any, SetupAppTranslations, { locale: 'zh-CN' }) as Record<string, any>;
 
-      expect({ page: page.name, titleChanged: after.title !== before.title })
-        .toEqual({ page: page.name, titleChanged: true });
-      expect({ page: page.name, subtitleChanged: after.subtitle !== before.subtitle })
-        .toEqual({ page: page.name, subtitleChanged: true });
-      // Non-translatable props survive the overlay.
-      expect({ page: page.name, icon: after.icon }).toEqual({ page: page.name, icon: before.icon });
+      expect({ page: page.name, labelChanged: translated.label !== before.label })
+        .toEqual({ page: page.name, labelChanged: true });
+      expect({ page: page.name, descriptionChanged: translated.description !== before.description })
+        .toEqual({ page: page.name, descriptionChanged: true });
       // The shared plugin-owned page object must not be mutated — it is a
       // module-level singleton the kernel registers once.
-      expect({ page: page.name, header: headerOf(page) }).toEqual({ page: page.name, header: before });
+      expect({ page: page.name, label: page.label, description: page.description })
+        .toEqual({ page: page.name, ...before });
     }
   });
 });

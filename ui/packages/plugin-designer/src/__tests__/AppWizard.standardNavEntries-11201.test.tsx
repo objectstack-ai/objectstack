@@ -7,9 +7,8 @@
  */
 
 /**
- * objectui#11201 (ruling B, stage 1) — the app wizard writes the object
- * entries it generates with no `label`, unless it has text inheritance cannot
- * produce.
+ * objectui#11201 (ruling B, stage 1), objectstack#40663 — the app wizard
+ * writes the object entries it generates with no `label`.
  *
  * Ruling B keeps one rule, the spec's: a present label renders verbatim, and an
  * absent one inherits its target's current label at render time, which is the
@@ -19,18 +18,23 @@
  * object's MACHINE NAME, and a labelled one stored a copy of the label the
  * entry would inherit anyway.
  *
+ * Stage 1 still wrote an object's declared plural label, the one text
+ * inheritance could not produce then. Since objectstack#40629 an unlabelled
+ * object entry inherits the plural (`pluralLabel`, else `label`) at render
+ * time, so objectstack#40663 writes no label at all: a written plural froze the
+ * authored English into every locale and stopped following a rename.
+ *
  * Driven through the REAL `CreateAppPage` → `AppCreationWizard`, reading the
- * body that reaches `saveItem`:
- *   - an unlabelled object's entry carries NO `label` key;
- *   - a singular-labelled object's entry carries NO `label` key;
- *   - a declared plural label that spells the object's machine name is not
- *     written either;
- *   - CONTROL: a declared plural label inheritance cannot produce is written.
+ * body that reaches `saveItem`, and the Navigation step's preview:
+ *   - no generated entry carries a `label` key, a declared plural included;
+ *   - no authored read is made: there is nothing left for it to decide;
+ *   - the preview names an object entry as the console's sidebar does: the
+ *     served plural label, else the served label.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { AppSchema as SpecAppSchema } from '@objectstack/spec/ui';
 
 const saveItem = vi.fn().mockResolvedValue({});
@@ -96,9 +100,8 @@ async function createWithAllObjects(): Promise<Array<Record<string, unknown>>> {
   fireEvent.change(screen.getByTestId('app-title-input'), { target: { value: 'Acme CRM' } });
   next(); // → objects
   for (const o of OBJECTS) fireEvent.click(screen.getByTestId(`object-card-${o.name}`));
-  next(); // → navigation, generated from the selected objects' authored reads
+  next(); // → navigation, generated from the selected objects
   await screen.findByTestId('wizard-step-navigation-content');
-  expect(getAuthoredItem).toHaveBeenCalledTimes(OBJECTS.length);
   next(); // → branding
   fireEvent.click(screen.getByTestId('wizard-complete'));
   await waitFor(() => expect(saveItem).toHaveBeenCalledTimes(1));
@@ -138,67 +141,55 @@ describe('objectui#11201 — the wizard’s generated object entries are label-l
     expect(entry).not.toHaveProperty('label');
   });
 
-  it('CONTROL — a declared plural label inheritance cannot produce is written verbatim', async () => {
+  it('a declared plural label is not written either: the entry inherits it (objectstack#40663)', async () => {
     const entry = entryFor(await createWithAllObjects(), 'account');
-    expect(entry.label).toBe('Accounts');
-  });
-});
-
-describe('objectstack#35101 — the generated entry’s label is decided from the AUTHORED object, never the served one', () => {
-  it('a zh-CN session stores the authored plural, not the served translation', async () => {
-    const entry = entryFor(await createWithAllObjects(), 'project');
-    expect(entry.label).toBe('Projects');
-  });
-
-  it('a translated plural equal to the translated label does not suppress the authored plural', async () => {
-    const entry = entryFor(await createWithAllObjects(), 'task');
-    expect(entry.label).toBe('Tasks');
-  });
-
-  it('no stored label carries served (translated) text', async () => {
-    const labels = (await createWithAllObjects()).map((e) => e.label).filter((l) => l !== undefined);
-    expect(labels.some((l) => /\p{Script=Han}/u.test(String(l)))).toBe(false);
-  });
-
-  it('a packaged object is read at the package the served object came from', async () => {
-    entryFor(await createWithAllObjects(), 'packaged_thing');
-    expect(getAuthoredItem).toHaveBeenCalledWith('object', 'packaged_thing', { packageId: 'com.acme.widgets' });
-    expect(getAuthoredItem).toHaveBeenCalledWith('object', 'account', {});
-  });
-
-  it('a refused authored read writes no label: the entry inherits, never the served plural', async () => {
-    const entry = entryFor(await createWithAllObjects(), 'unreadable');
     expect(entry).not.toHaveProperty('label');
+    expect(entry).toMatchObject({ id: 'account', type: 'object', icon: 'Building', objectName: 'account' });
   });
 });
 
-describe('objectstack#35101 — the selection cannot move under the authored reads', () => {
-  it('while the reads run, the step buttons and the object cards are disabled; the step advances once they settle', async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    getAuthoredItem.mockImplementationOnce(async (_type: string, name: string) => {
-      await gate;
-      return AUTHORED[name] ?? null;
-    });
+describe('objectstack#40663 — a generated entry stores no label, so nothing is read to decide one', () => {
+  it('no generated entry carries a `label` key, whatever the object declares', async () => {
+    const navigation = await createWithAllObjects();
+    expect(navigation.map((e) => e.objectName)).toEqual(OBJECTS.map((o) => o.name));
+    for (const entry of navigation) expect(entry).not.toHaveProperty('label');
+  });
+
+  it('no authored object read is made, and the Navigation step opens without waiting on one', async () => {
     render(<CreateAppPage />);
     fireEvent.change(screen.getByTestId('app-name-input'), { target: { value: 'acme_crm' } });
     fireEvent.change(screen.getByTestId('app-title-input'), { target: { value: 'Acme CRM' } });
     next(); // → objects
     fireEvent.click(screen.getByTestId('object-card-project'));
-    next(); // → reads start
-    await waitFor(() => expect(getAuthoredItem).toHaveBeenCalledTimes(1));
-    expect(screen.getByTestId('wizard-next').hasAttribute('disabled')).toBe(true);
-    expect(screen.getByTestId('wizard-back').hasAttribute('disabled')).toBe(true);
-    expect(screen.getByTestId('object-card-task').hasAttribute('disabled')).toBe(true);
-    expect(screen.queryByTestId('wizard-step-navigation-content')).toBeNull();
-    release();
-    await screen.findByTestId('wizard-step-navigation-content');
-    expect(screen.getByTestId('wizard-next').hasAttribute('disabled')).toBe(false);
+    next(); // → navigation
+    expect(screen.getByTestId('wizard-step-navigation-content')).toBeTruthy();
     next(); // → branding
     fireEvent.click(screen.getByTestId('wizard-complete'));
     await waitFor(() => expect(saveItem).toHaveBeenCalledTimes(1));
-    const navigation = (saveItem.mock.calls[0][2] as { navigation: Array<Record<string, unknown>> }).navigation;
-    expect(navigation.filter((e) => e.type === 'object').map((e) => e.objectName)).toEqual(['project']);
-    expect(entryFor(navigation, 'project').label).toBe('Projects');
+    expect(getAuthoredItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('objectstack#40663 — the Navigation step previews an object entry as the console names it', () => {
+  /** The text the preview row of `objectName`'s generated entry shows. */
+  async function previewOf(objectName: string): Promise<HTMLElement> {
+    render(<CreateAppPage />);
+    fireEvent.change(screen.getByTestId('app-name-input'), { target: { value: 'acme_crm' } });
+    fireEvent.change(screen.getByTestId('app-title-input'), { target: { value: 'Acme CRM' } });
+    next(); // → objects
+    for (const o of OBJECTS) fireEvent.click(screen.getByTestId(`object-card-${o.name}`));
+    next(); // → navigation
+    return screen.findByTestId(`nav-item-${objectName}`);
+  }
+
+  it('an object with a served plural label previews the plural, not the singular', async () => {
+    const row = await previewOf('project');
+    expect(within(row).queryByText('项目列表')).not.toBeNull();
+    expect(within(row).queryByText('项目')).toBeNull();
+  });
+
+  it('an object with no plural label previews its label', async () => {
+    const row = await previewOf('invoice');
+    expect(within(row).queryByText('发票')).not.toBeNull();
   });
 });

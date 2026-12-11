@@ -2221,6 +2221,15 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.disableTitle': 'Disable "{name}"?',
   'engine.packages.detail.disableDescription': 'The package is taken out of service for every user until it is enabled again. No records are deleted, and you can enable it again at any time.',
   'engine.packages.detail.disableMayBeRefused': 'The disable is refused while an active validation rule reads a field this package adds; the refusal names each such rule.',
+  'engine.packages.detail.disableAccessHeadline': 'Disabling it also takes away the access it grants: the positions ({positions}) and permission sets ({permissionSets}) below go out of service until the package is enabled again.',
+  'engine.packages.detail.disableAccessHoldersCounting': 'Counting the people who hold them…',
+  'engine.packages.detail.disableAccessHoldersUnknown': 'Could not count the people who hold them; everyone who does loses that access.',
+  'engine.packages.detail.disableAccessHoldersOne': '{count} person loses the access they grant.',
+  'engine.packages.detail.disableAccessHoldersOther': '{count} people lose the access they grant.',
+  'engine.packages.detail.disableAccessHoldersAtLeast': 'At least {count} people lose the access they grant.',
+  'engine.packages.detail.disableAccessHoldersEveryone': 'A permission set here is granted to everyone: every signed-in member loses that access.',
+  'engine.packages.detail.disableAccessLoading': 'Reading the positions and permission sets this package holds…',
+  'engine.packages.detail.disableAccessFailed': 'Could not read whether this package holds positions or permission sets. Any it holds stop granting access while it is disabled.',
   'engine.packages.detail.disableRestricted': 'This package cannot be disabled while an active validation rule reads a field it adds. Switch off or change each rule named below first, or keep the package enabled.',
   'engine.packages.detail.export': 'Export',
   'engine.packages.detail.exporting': 'Exporting…',
@@ -3875,6 +3884,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.pkg.readonlyHint': 'Read-only package — switch to or create a writable package to edit.',
   // objectstack#39472 — the reason on a read-only package Studio customizes: an edit is saved in its customization.
   'engine.studio.pkg.customizableHint': 'Read-only package — your changes are saved as this environment’s customization of it, and the package itself stays as installed.',
+  // objectstack#40208 — the reason on an installed package's shared picklist whose page offers Add option
+  // (ruling 7406020670, term 3): a customer value goes into the customization package, never another package.
+  'engine.studio.pkg.picklistAddOptionHint': 'Read-only package — the list’s own options stay as installed. To offer another value, use Add option under Extensions: it is saved in this environment’s customization package.',
   // objectstack#39472 — the translation readers see, beside the source text Studio edits.
   'engine.studio.shownTranslated': 'Shown in {language} as “{label}”.',
   // objectui#12453 — the item header's read-only link, every pillar.

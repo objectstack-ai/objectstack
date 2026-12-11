@@ -75,7 +75,7 @@ export function unknownNodeTypes(flow: FlowParsed, known: Set<string>): string[]
     )];
 }
 
-/** The body of {@link AutomationEngine.setNodeError}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.setNodeError}, moved unedited; that method's docblock is its contract. */
 export function setNodeError(variables: Map<string, unknown>, nodeId: string, message: string): void {
     const prior = variables.get(nodeId);
     const base = prior && typeof prior === 'object' && !Array.isArray(prior)
@@ -84,7 +84,7 @@ export function setNodeError(variables: Map<string, unknown>, nodeId: string, me
     variables.set(nodeId, { ...base, error: message });
 }
 
-/** The body of {@link AutomationEngine.renderRefusalMessage}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.renderRefusalMessage}, moved unedited; that method's docblock is its contract. */
 export function renderRefusalMessage(
     this: Pick<NodeTextRenderingHost, 'renderFlowTextSlot'>,
     flowName: string,

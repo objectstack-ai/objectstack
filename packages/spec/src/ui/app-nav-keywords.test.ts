@@ -127,6 +127,23 @@ describe('nav item `keywords` (#39052)', () => {
     expect(issues).not.toMatch(/#\d+/);
   });
 
+  it('an empty list is refused at both doors with one issue on `keywords` that says to leave the key out', () => {
+    // #39447 — the `.min(1)` refusal carries a prescription, not zod's default
+    // text: the nav item door and the translation bundle node door alike.
+    const bundle = { apps: { setup: { navigation: { nav_position_members: { label: '岗位成员', keywords: [] } } } } };
+    const doors: Array<[string, { success: boolean; error?: unknown }, PropertyKey[]]> = [
+      ['nav item', ObjectNavItemSchema.safeParse({ ...BASE, type: 'object', objectName: 'sys_position', keywords: [] }), ['keywords']],
+      ['translation node', TranslationDataSchema.safeParse(bundle), ['apps', 'setup', 'navigation', 'nav_position_members', 'keywords']],
+    ];
+    for (const [door, r, path] of doors) {
+      expect(r.success, door).toBe(false);
+      const issues = (r.error as { issues: Array<{ code: string; path: PropertyKey[]; message: string }> }).issues;
+      expect(issues.map((i) => ({ code: i.code, path: i.path })), door).toEqual([{ code: 'too_small', path }]);
+      expect(issues[0].message, door).toContain('leave the key out');
+      expect(issues[0].message, door).not.toMatch(/#\d+/);
+    }
+  });
+
   it('the separator refuses it with its own prescription, not a rename', () => {
     const r = AppSchema.safeParse(app([{ type: 'separator', keywords: KEYWORDS }]));
     expect(r.success).toBe(false);

@@ -103,6 +103,23 @@ export interface NamespaceRename {
      * name.
      */
     rewrite(type: string, name: string, item: unknown): NamespaceRewriteOutcome;
+    /**
+     * [#39358] A `seed` body as the copy writes it. A seed's `records` are rows
+     * of DATA, never metadata, so the body never goes through {@link rewrite}:
+     * its free-text pass would rename a record value spelled like a prefixed
+     * object name, and its reference-site pass a record field keyed `object`.
+     * Only the two places a seed names an object follow the copy, each mapped
+     * through {@link objectRenames} whole: `object`, and every `dependsOn`
+     * entry — `dependsOn` is not a reference site, so a name the free-text pass
+     * does not reach (a bare object, or a prefixed one that is also a field
+     * key) stayed the source's and the copy's seed load refused it. No `name`
+     * is set: a seed is addressed by its row name, and `SeedSchema` refuses one.
+     *
+     * `objectNamed`: the caller already set `object` to the copy's name (the
+     * unmanaged import plans it), so only `dependsOn` is mapped — mapping a
+     * copy name through the source map again could rename it twice.
+     */
+    rewriteSeed(item: unknown, options?: { objectNamed?: boolean }): unknown;
 }
 
 /**
@@ -980,6 +997,14 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
                 }
             }
             return { item: rewritten };
+        },
+        rewriteSeed(item, options) {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+            const seed = { ...(item as Record<string, unknown>) };
+            const follow = (name: unknown): unknown => (typeof name === 'string' ? renameMap.get(name) ?? name : name);
+            if (!options?.objectNamed && 'object' in seed) seed.object = follow(seed.object);
+            if (Array.isArray(seed.dependsOn)) seed.dependsOn = seed.dependsOn.map(follow);
+            return seed;
         },
     };
 }

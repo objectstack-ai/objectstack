@@ -903,9 +903,18 @@ export function detectBareReference(source: string): string | null {
  *    Ordering against a date or text, equality and concatenation of a date
  *    field are runtime-tolerated and never flagged; ordering against a NUMBER
  *    faults on every row (`options.dateOrdering` of {@link firstTypeMismatch}).
+ *  - `double` — [#40560] a number field (`NUMERIC_VALUE_TYPES`), which every
+ *    read door hands out as a JS number. Never part of the default typing:
+ *    `validate.ts` types number fields `double` only to ask
+ *    {@link firstTypeMismatch} for a date ordered against a number field
+ *    (`record.due_date > record.amount`), and keeps that answer alone.
+ *  - `int` — the same number field, asked only where the `double` typing
+ *    found no date ordering: a branch pair that unifies the field with an int
+ *    literal (`record.done ? record.amount : 0`) faults the check on the
+ *    ternary under `double`, before the ordering is reached.
  * See {@link firstTypeMismatch}.
  */
-export type FieldCelType = 'string' | 'bool' | 'timestamp' | 'dyn';
+export type FieldCelType = 'string' | 'bool' | 'timestamp' | 'double' | 'int' | 'dyn';
 
 /** The cel-js type name a {@link FieldCelType} declares in a typed env. */
 function celTypeName(t: FieldCelType): string {
@@ -933,8 +942,11 @@ const NUMERIC_CEL_TYPES = new Set(['int', 'uint', 'double']);
 /** Arithmetic operators (excludes ordering `< > <= >=`, which dates tolerate). */
 const ARITH_OPS = new Set(['+', '-', '*', '/', '%']);
 
-/** Concrete types the soundness env pins — each needs a `== null` overload below. */
-const NULL_GUARD_TYPES = ['string', 'bool', 'google.protobuf.Timestamp', 'google.protobuf.Duration'];
+/**
+ * Concrete types the soundness env pins — each needs a `== null` overload below.
+ * `double` / `int`: [#40560] a number field the date-number pass types.
+ */
+const NULL_GUARD_TYPES = ['string', 'bool', 'double', 'int', 'google.protobuf.Timestamp', 'google.protobuf.Duration'];
 
 /**
  * cel-js has no `<scalar/message> == null` overload, so a `record.<field> != null`
@@ -1639,7 +1651,9 @@ function typeMismatchIn(
 } | null {
   if (typeof source !== 'string' || !source.trim()) return null;
   // An all-`dyn` record can never fault an overload — skip the parse entirely.
-  if (!Object.values(fieldCelTypes).some((t) => t === 'string' || t === 'bool' || t === 'timestamp')) return null;
+  // [#40542] A number field typed for the date-number pass (`double` / `int`)
+  // can fault against `today()` with no date field declared.
+  if (!Object.values(fieldCelTypes).some((t) => t !== 'dyn')) return null;
   /** The faulting overload `source` meets in `env`'s typing, or `null`. */
   const unsoundOverload = (env: Environment): RegExpExecArray | null => {
     // A null-guarded numeric branch (`cond ? n : null`) faults cel-js's ternary
@@ -1749,6 +1763,22 @@ function typeMismatchIn(
       }
       // A date/duration ORDERED against a number faults on every row too.
       if (options.dateOrdering && isDateNumberOrdering(m)) {
+        // [#40542] A bare date in arithmetic against a record read
+        // (`due_date + record.amount > 0`): the bare typing leaves the record
+        // read `dyn`, reads `dyn + Timestamp` as a Timestamp and meets the `>`.
+        // The record-root typing meets the `+` the run faults on first.
+        if (scope === 'flattened' && RECORD_ROOT_READ_RE.test(source)) {
+          const rootTyped = unsoundOverload(buildTypedEnv(bareTypes, 'flattened', 'timestamp', fieldCelTypes, throughEquality));
+          if (rootTyped && isDateArith(rootTyped)) {
+            const read = offendingRecordRead(source, fieldCelTypes, 'timestamp');
+            return {
+              operator: rootTyped[2], operands: `${rootTyped[1]} ${rootTyped[2]} ${rootTyped[3]}`,
+              celType: 'timestamp', category: 'date-arith',
+              field: read?.field ?? offendingField(source, bareTypes, 'timestamp', scope),
+              ...(read ? { root: read.root } : {}),
+            };
+          }
+        }
         // [#40520] Found past what the date text answers: named by the ordering's own date read.
         // `as`: set inside `confirmAgainstDateText`, which control-flow narrowing does not see.
         const found = numberSubject as string | null;
@@ -1804,12 +1834,14 @@ function typeMismatchIn(
     // A date ordered against a number: the date-text family does not judge an
     // ordering, so the index spelling (`record['due_date'] > 5`) takes this
     // verdict here as the member spelling does, named by its member spelling.
+    // [#40662 L2 N2] Where only the number is a record read (`due_date >
+    // record.amount`), the date is the bare name, named as `due_date > 5` is.
     if (options.dateOrdering && rootTyped && isDateNumberOrdering(rootTyped)) {
       const read = offendingRecordRead(source, fieldCelTypes, 'timestamp', true);
       return {
         operator: rootTyped[2], operands: `${rootTyped[1]} ${rootTyped[2]} ${rootTyped[3]}`,
         celType: 'timestamp', category: 'date-ordering',
-        field: read?.field ?? null,
+        field: read?.field ?? offendingField(source, bareTypes, 'timestamp', 'flattened'),
         ...(read ? { root: read.root } : {}),
       };
     }

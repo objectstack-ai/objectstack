@@ -192,7 +192,7 @@ Platform translation data — the per-app groups plus the platform-only `setting
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **objects** | `Record<string, { label?: string; pluralLabel?: string; description?: string; fields?: Record<string, object>; … }>` | optional | Object translations keyed by object name |
-| **picklists** | `Record<string, { label?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
+| **picklists** | `Record<string, { label?: string; description?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
 | **apps** | `Record<string, { label?: string; description?: string; navigation?: Record<string, object> }>` | optional | App translations keyed by app name |
 | **messages** | `Record<string, string>` | optional | UI message translations keyed by message ID |
 | **globalActions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Global action translations keyed by action name |
@@ -235,6 +235,7 @@ Translation data for a single object
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated picklist label |
+| **description** | `string` | optional | Translated picklist description — what the list enumerates, shown to authors choosing one |
 | **options** | `Record<string, string>` | ✅ | Option value to translated label map — inherited by every field that references the picklist |
 
 ### Nested Shape: `PlatformTranslationData.apps[string]`
@@ -405,7 +406,7 @@ Served translation data — the platform groups the browser reads, without the s
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **objects** | `Record<string, { label?: string; pluralLabel?: string; description?: string; fields?: Record<string, object>; … }>` | optional | Object translations keyed by object name |
-| **picklists** | `Record<string, { label?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
+| **picklists** | `Record<string, { label?: string; description?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
 | **apps** | `Record<string, { label?: string; description?: string; navigation?: Record<string, object> }>` | optional | App translations keyed by app name |
 | **messages** | `Record<string, string>` | optional | UI message translations keyed by message ID |
 | **globalActions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Global action translations keyed by action name |
@@ -447,6 +448,7 @@ Translation data for a single object
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated picklist label |
+| **description** | `string` | optional | Translated picklist description — what the list enumerates, shown to authors choosing one |
 | **options** | `Record<string, string>` | ✅ | Option value to translated label map — inherited by every field that references the picklist |
 
 ### Nested Shape: `ServedTranslationData.apps[string]`
@@ -680,7 +682,7 @@ Per-app translation data for objects, apps, and UI messages
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **objects** | `Record<string, { label?: string; pluralLabel?: string; description?: string; fields?: Record<string, object>; … }>` | optional | Object translations keyed by object name |
-| **picklists** | `Record<string, { label?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
+| **picklists** | `Record<string, { label?: string; description?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
 | **apps** | `Record<string, { label?: string; description?: string; navigation?: Record<string, object> }>` | optional | App translations keyed by app name |
 | **messages** | `Record<string, string>` | optional | UI message translations keyed by message ID |
 | **globalActions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Global action translations keyed by action name |
@@ -722,6 +724,7 @@ Translation data for a single object
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated picklist label |
+| **description** | `string` | optional | Translated picklist description — what the list enumerates, shown to authors choosing one |
 | **options** | `Record<string, string>` | ✅ | Option value to translated label map — inherited by every field that references the picklist |
 
 ### Nested Shape: `TranslationData.apps[string]`
@@ -913,7 +916,7 @@ One locale of translations — the `translation` metadata type
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **objects** | `Record<string, { label?: string; pluralLabel?: string; description?: string; fields?: Record<string, object>; … }>` | optional | Object translations keyed by object name |
-| **picklists** | `Record<string, { label?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
+| **picklists** | `Record<string, { label?: string; description?: string; options: Record<string, string> }>` | optional | Picklist translations keyed by picklist name |
 | **apps** | `Record<string, { label?: string; description?: string; navigation?: Record<string, object> }>` | optional | App translations keyed by app name |
 | **messages** | `Record<string, string>` | optional | UI message translations keyed by message ID |
 | **globalActions** | `Record<string, { label?: string; description?: string; confirmText?: string; successMessage?: string; … }>` | optional | Global action translations keyed by action name |
@@ -966,6 +969,7 @@ Translation data for a single object
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated picklist label |
+| **description** | `string` | optional | Translated picklist description — what the list enumerates, shown to authors choosing one |
 | **options** | `Record<string, string>` | ✅ | Option value to translated label map — inherited by every field that references the picklist |
 
 ### Nested Shape: `TranslationItem.apps[string]`

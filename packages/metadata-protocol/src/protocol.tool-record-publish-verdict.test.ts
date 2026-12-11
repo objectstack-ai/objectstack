@@ -95,6 +95,9 @@ function harness(options: { canList?: boolean } = {}) {
         return null;
     };
     const packageRecord = (id: string) => (MANIFESTS[id] ? { manifest: { id, ...MANIFESTS[id] } } : undefined);
+    // Each collection listing of a type, registry and stored halves apart:
+    // what a write paid to read, by the type it listed.
+    const listed: Rec = { registry: [] as string[], stored: [] as string[] };
     const registry: Rec = {
         registerItem: () => {},
         registerObject: () => {},
@@ -106,7 +109,12 @@ function harness(options: { canList?: boolean } = {}) {
         isPackageDisabled: () => false,
         getArtifactItem: () => undefined,
     };
-    if (options.canList !== false) registry.listItems = (type: string) => registryItems(type);
+    if (options.canList !== false) {
+        registry.listItems = (type: string) => {
+            listed.registry.push(type);
+            return registryItems(type);
+        };
+    }
     const engine: Rec = {
         // The base app is a booted code package (read-only); the sibling app takes runtime writes.
         manifests: new Map([[BASE, {}]]),
@@ -117,6 +125,8 @@ function harness(options: { canList?: boolean } = {}) {
         },
         async find(table: string, opts?: { where?: Rec; limit?: number }) {
             if (table !== 'sys_metadata') return [];
+            // A listing names a type and no item: the stored half of a collection read.
+            if (typeof opts?.where?.type === 'string' && opts.where.name === undefined) listed.stored.push(opts.where.type);
             const hits = Array.from(rows.values()).filter((r) => matches(r, opts?.where ?? {}));
             return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
         },
@@ -157,7 +167,12 @@ function harness(options: { canList?: boolean } = {}) {
     };
     const seedDraft = (type: string, name: string, packageId: string, body: Rec) => seedRow(type, name, packageId, 'draft', body);
     const stored = () => Array.from(rows.values()).map((r) => ({ type: r.type, name: r.name, package_id: r.package_id, state: r.state }));
-    return { protocol, seedDraft, seedRow, stored };
+    /** The listings of `types` this harness answered since it was built, `registry` and `stored` apart. */
+    const listings = (types: readonly string[]) => ({
+        registry: (listed.registry as string[]).filter((t) => types.includes(t)),
+        stored: (listed.stored as string[]).filter((t) => types.includes(t)),
+    });
+    return { protocol, seedDraft, seedRow, stored, listings };
 }
 
 const record = (name: string, binding: Rec, extra: Rec = {}): Rec => ({
@@ -257,6 +272,32 @@ describe('a tool record saved in an environment is judged at publish (ADR-0109 M
         expect(rulesOf(result.advisories)).toEqual([]);
     });
 
+    // A stored target bound to no package belongs to no package's reach, so a
+    // record binding it is refused as unknown, as the tool-record door finds
+    // nothing for it at call time. CONTROL: the same row stored under the
+    // record's package resolves, so the refusal is the holder's, not a row
+    // the read never saw.
+    for (const [type, target, tool] of [
+        ['flow', { name: 'loose_flow', label: 'Loose', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] },
+            record('run_loose', { type: 'flow', name: 'loose_flow' }, { effect: 'write' })],
+        ['action', { name: 'loose_ping', label: 'Ping', type: 'script', body: { language: 'js', source: 'return { success: true };' } },
+            record('run_loose', { type: 'action', name: 'loose_ping' })],
+    ] as const) {
+        it(`a record bound to a package-less stored ${type} is refused as unknown; stored under its package it resolves`, async () => {
+
+            const loose = harness();
+            loose.seedRow(type, target.name, null, 'active', target);
+            const e = await thrown(loose.protocol.saveMetaItem({ type: 'tool', name: 'run_loose', packageId: SIBLING, item: tool }));
+            expect(shape(e)).toEqual(REFUSED);
+            expect(rulesOf(e.issues)).toEqual(['ai-tool-binding-target-unknown']);
+
+            const held = harness();
+            held.seedRow(type, target.name, SIBLING, 'active', target);
+            const result = await held.protocol.saveMetaItem({ type: 'tool', name: 'run_loose', packageId: SIBLING, item: tool });
+            expect(rulesOf(result.advisories)).toEqual([]);
+        });
+    }
+
     it('a batch publishing an action beside the record that binds it resolves its sibling; without it the batch is refused', async () => {
         const action = { name: 'pair_ping', label: 'Ping', type: 'script', body: { language: 'js', source: 'return { success: true };' } };
         const tool = record('ping', { type: 'action', name: 'pair_ping' });
@@ -347,5 +388,96 @@ describe('a tool record saved in an environment is judged at publish (ADR-0109 M
             item: { name: 'pair_flow', label: 'Pair flow', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] },
         });
         expect(rulesOf(result.advisories)).not.toContain(TOOL_RECORD_BINDING_UNJUDGED);
+    });
+
+    // The read itself, not only its absent advisory: the tool targets are two
+    // collection listings (actions, flows), each a registry half and a stored
+    // half, paid on a `tool` write and on no other.
+    it('another write type pays no action or flow listing for tool targets; a tool write pays both', async () => {
+        const TARGET_TYPES = ['action', 'actions', 'flow', 'flows'];
+        const other = harness();
+        await other.protocol.saveMetaItem({
+            type: 'permission', name: 'pair_reader', packageId: PAIR,
+            item: { name: 'pair_reader', label: 'Pair reader', objects: {} },
+        });
+        expect(other.listings(TARGET_TYPES)).toEqual({ registry: [], stored: [] });
+        // The write did reach the gate's read: its objects were listed.
+        expect(other.listings(['object']).registry).toEqual(['object']);
+
+        // CONTROL: the same harness reads both collections, both halves, on a tool write.
+        const tool = harness();
+        await tool.protocol.saveMetaItem({ type: 'tool', name: 'escalate_case', packageId: PAIR, item: CORRECTED });
+        const paid = tool.listings(TARGET_TYPES);
+        expect(new Set(paid.registry)).toEqual(new Set(['action', 'flow']));
+        expect(new Set(paid.stored.map((t) => t.replace(/s$/, '')))).toEqual(new Set(['action', 'flow']));
+    });
+});
+
+// [ADR-0109 amendment, the M2 row's two advisories] The warnings the rule
+// gives a record ride the publish verdict as they ride `os validate`: a policy
+// key on an action that also declares `ai.exposed` (A12), and `effect: 'read'`
+// on a flow holding a record-write node. Warnings never refuse the publish.
+describe('the M2 advisories ride the publish verdict as os validate gives them', () => {
+    const writingFlow = {
+        name: 'close_flow', label: 'Close', type: 'autolaunched', edges: [],
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'close', type: 'update_record', label: 'Close it', config: { objectName: 'invoice_doc', fields: { status: 'closed' } } },
+        ],
+    };
+    const readingFlow = {
+        ...writingFlow, name: 'look_flow',
+        nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'look', type: 'get_record', label: 'Look', config: { objectName: 'invoice_doc' } }],
+    };
+    const exposedAction = {
+        name: 'notify_billing', label: 'Notify', type: 'script', body: { language: 'js', source: 'return { success: true };' },
+        ai: { exposed: true, description: 'Notifies billing' },
+    };
+    /** The CLI's per-package pass over the sibling app holding the same targets the stored rows hold. */
+    const cliWarnings = (tool: Rec) => {
+        const body = {
+            id: SIBLING, ...MANIFESTS[SIBLING],
+            actions: [...BODIES[SIBLING].actions, exposedAction], flows: [writingFlow, readingFlow],
+        };
+        return validateAiToolRecords({ ...body, manifest: body, packages: [{ manifest: body }], tools: [tool] })
+            .map((f) => ({ rule: f.rule, severity: f.severity, message: f.message }));
+    };
+    const seeded = () => {
+        const h = harness();
+        h.seedRow('flow', writingFlow.name, SIBLING, 'active', writingFlow);
+        h.seedRow('flow', readingFlow.name, SIBLING, 'active', readingFlow);
+        h.seedRow('action', exposedAction.name, SIBLING, 'active', exposedAction);
+        return h;
+    };
+    const ruleWarnings = (issues: ReadonlyArray<Rec> | undefined) =>
+        doorVerdict((issues ?? []).filter((i) => String(i.rule).startsWith('ai-tool-')));
+
+    for (const [what, tool, rule] of [
+        ['`effect: \'read\'` on a flow holding an update_record node',
+            record('close_billing', { type: 'flow', name: 'close_flow' }, { effect: 'read' }), 'ai-tool-effect-read-flow-writes'],
+        ['`requiresConfirmation` on an action that also declares ai.exposed',
+            record('notify', { type: 'action', name: 'notify_billing' }, { requiresConfirmation: true }), 'ai-tool-binding-mcp-unnarrowed'],
+    ] as const) {
+        it(`${what}: warned at publish, stored, and the warning is os validate's`, async () => {
+            const { protocol, stored } = seeded();
+            const result = await protocol.saveMetaItem({ type: 'tool', name: tool.name, packageId: SIBLING, item: tool });
+            const cli = cliWarnings(tool);
+            expect(cli.map((f) => `${f.severity}:${f.rule}`)).toEqual([`warning:${rule}`]);
+            expect(ruleWarnings(result.advisories)).toEqual(cli);
+            expect(stored()).toContainEqual({ type: 'tool', name: tool.name, package_id: SIBLING, state: 'active' });
+        });
+    }
+
+    it('control: `effect: \'write\'` on the writing flow and `read` on a reading flow publish with no advisory', async () => {
+        for (const tool of [
+            record('close_billing', { type: 'flow', name: 'close_flow' }, { effect: 'write' }),
+            record('look_billing', { type: 'flow', name: 'look_flow' }, { effect: 'read' }),
+            record('notify', { type: 'action', name: 'notify_billing' }),
+        ]) {
+            const { protocol } = seeded();
+            const result = await protocol.saveMetaItem({ type: 'tool', name: tool.name, packageId: SIBLING, item: tool });
+            expect(ruleWarnings(result.advisories), tool.name).toEqual([]);
+            expect(cliWarnings(tool), tool.name).toEqual([]);
+        }
     });
 });

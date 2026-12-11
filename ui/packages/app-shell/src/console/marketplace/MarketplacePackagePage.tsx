@@ -97,7 +97,9 @@ import {
   type LocalInstallStrippedLock,
   type CloudInstallationInfo,
   type CloudUnmanagedCopyInfo,
+  type EarlierSampleData,
 } from './marketplaceApi.js';
+import { EarlierSampleDataPrompt, SampleDataNotLoadedNotice, type EarlierSampleDataChoice } from './EarlierSampleDataPrompt.js';
 import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalled.js';
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
@@ -332,6 +334,9 @@ function MarketplacePackagePageBody() {
   const [cloudCopy, setCloudCopy] = useState<CloudUnmanagedCopyInfo | null>(null);
   const [sampleDataBusy, setSampleDataBusy] = useState<'reseed' | 'purge' | null>(null);
   const [sampleDataMsg, setSampleDataMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // objectstack#39798 — an install that found an earlier install's sample rows, and the choice being carried out.
+  const [earlierPrompt, setEarlierPrompt] = useState<{ manifestId: string; name: string; earlier: EarlierSampleData } | null>(null);
+  const [earlierBusy, setEarlierBusy] = useState<EarlierSampleDataChoice | null>(null);
   // Set once the control plane refuses a cloud Re-seed / Purge with
   // `ENVIRONMENT_KERNEL_UNAVAILABLE` (cloud#2072): it registers no environment
   // kernel, a fact of this deployment's composition rather than a passing
@@ -901,6 +906,9 @@ function MarketplacePackagePageBody() {
         packageId,
         ...(installMode ? { installMode } : {}),
         ...confirmations,
+        // objectstack#39798 — a first install asks before loading beside an
+        // earlier install's sample rows; a copy loads none, so it never asks.
+        ...(!reinstall && installMode !== 'unmanaged' ? { earlierSampleData: 'ask' as const } : {}),
       });
       setLocalConfirm(null);
       const name = data?.package ? localizePackage(data.package as any, language).displayName : result.manifestId;
@@ -915,6 +923,9 @@ function MarketplacePackagePageBody() {
       // The note itself says what the run did, its failures included.
       const loaded = sampleRecordsLoaded(result);
       const outcome = sampleDataOutcome(result);
+      if (result.seeded?.earlierSampleData && result.seeded.earlierSampleData.count > 0) {
+        setEarlierPrompt({ manifestId: result.manifestId, name, earlier: result.seeded.earlierSampleData });
+      }
       const withSampleData = outcome !== null ? { sampleData: { count: loaded, reinstall, outcome } } : {};
       if (loaded !== null) {
         rememberSampleData({ manifestId: result.manifestId, name, count: loaded, path: `${basePath}/system/marketplace/${packageId}` });
@@ -1099,9 +1110,11 @@ function MarketplacePackagePageBody() {
     setSampleDataMsg(null);
     try {
       const r = await reseedLocalSampleData(localInstall.manifestId);
-      setLocalInstalls((prev) => prev.map((i) =>
-        i.manifestId === localInstall.manifestId ? { ...i, withSampleData: true } : i,
-      ));
+      setLocalInstalls((prev) => prev.map((i) => {
+        if (i.manifestId !== localInstall.manifestId) return i;
+        const { sampleDataNotLoaded: _loaded, ...rest } = i;
+        return { ...rest, withSampleData: true };
+      }));
       const inserted = r.inserted ?? 0;
       const updated = r.updated ?? 0;
       const errored = r.errors ?? 0;
@@ -1123,6 +1136,45 @@ function MarketplacePackagePageBody() {
       setSampleDataMsg({ ok: false, text: err?.message || 'Re-seed failed' });
     } finally {
       setSampleDataBusy(null);
+    }
+  };
+
+  /**
+   * objectstack#39798 — what the installer chose about an earlier install's
+   * sample rows: keep them and load (the reseed door), delete them and load
+   * (the purge door, then the reseed door), or no sample data. The dialog
+   * names the count the delete removes; nothing runs before a button is pressed.
+   */
+  const chooseEarlierSampleData = async (choice: EarlierSampleDataChoice) => {
+    const prompt = earlierPrompt;
+    if (!prompt || choice === 'none') {
+      setEarlierPrompt(null);
+      return;
+    }
+    setEarlierBusy(choice);
+    setSampleDataMsg(null);
+    try {
+      const texts: string[] = [];
+      if (choice === 'clear') {
+        const purged = await purgeLocalSampleData(prompt.manifestId);
+        forgetSampleData(prompt.manifestId);
+        texts.push(t('marketplace.detail.purgeSuccess', { count: purged.deleted ?? 0 }));
+      }
+      const r = await reseedLocalSampleData(prompt.manifestId);
+      setLocalInstalls((prev) => prev.map((i) => {
+        if (i.manifestId !== prompt.manifestId) return i;
+        const { sampleDataNotLoaded: _loaded, ...rest } = i;
+        return { ...rest, withSampleData: true };
+      }));
+      const errored = r.errors ?? 0;
+      texts.push(t('marketplace.detail.reseedLocalSuccess', { inserted: r.inserted ?? 0, updated: r.updated ?? 0 }));
+      if (errored > 0) texts.push(t('marketplace.detail.reseedPartialErrors', { count: errored }));
+      setSampleDataMsg({ ok: errored === 0, text: texts.join(' ') });
+    } catch (err: any) {
+      setSampleDataMsg({ ok: false, text: err?.message || 'Sample data load failed' });
+    } finally {
+      setEarlierBusy(null);
+      setEarlierPrompt(null);
     }
   };
 
@@ -1318,6 +1370,23 @@ function MarketplacePackagePageBody() {
   // runtime's (objectstack#30616) or, when that could not be read, the one the
   // install answered. A cloud purge draws none.
   const purgeConfirmCount = purgeConfirm?.target === 'local' ? localSampleCount : null;
+  // objectstack#39798 — sample data deliberately not loaded, with the one-click load.
+  const notLoadedNotice = localInstall && !localInstall.notLoaded && !localInstall.withSampleData && localInstall.sampleDataNotLoaded && !earlierPrompt ? (
+    <SampleDataNotLoadedNotice
+      notLoaded={localInstall.sampleDataNotLoaded}
+      busy={sampleDataBusy !== null}
+      onLoad={() => { void doReseedLocalSampleData(); }}
+    />
+  ) : null;
+  const earlierSampleDataDialog = (
+    <EarlierSampleDataPrompt
+      open={earlierPrompt !== null}
+      name={earlierPrompt?.name ?? ''}
+      earlier={earlierPrompt?.earlier ?? null}
+      busy={earlierBusy}
+      onChoose={(choice) => { void chooseEarlierSampleData(choice); }}
+    />
+  );
   const purgeConfirmDialog = (
     <AlertDialog open={purgeConfirm !== null} onOpenChange={(open) => { if (!open) setPurgeConfirm(null); }}>
       <AlertDialogContent data-testid="purge-sample-data-dialog">
@@ -1573,10 +1642,12 @@ function MarketplacePackagePageBody() {
             </div>
           </div>
         )}
+        {notLoadedNotice}
         {sampleDataNote}
         {installedSuggestions(localInstall?.manifestId ?? null, false)}
         {localResultNote(null)}
         {purgeConfirmDialog}
+        {earlierSampleDataDialog}
         {leaveBanner}
         <MarketplaceDisabled />
       </div>
@@ -1671,11 +1742,18 @@ function MarketplacePackagePageBody() {
   const cloudUpdateAvailable = updateTarget(cloudInstalledVersion, latestVersion) !== null;
   // objectstack#39472 — a loaded local install at the latest version (or one
   // of higher precedence) has nothing to install: the page says so as a
-  // status, and Reinstall moves into the local menu. A not-loaded install, an
-  // older one and a version that does not compare keep Reinstall as the
-  // page's button: there it is the repair or the update.
+  // status, and Reinstall moves into the local menu. A not-loaded install and
+  // a version that does not compare keep Reinstall as the page's button (the
+  // repair); an older loaded one gets the update (`localUpdate` below).
   const localUpToDate = !!localInstall && !localInstall.notLoaded && !!latestVersion
     && (compareVersionPrecedence(localInstall.version, latestVersion) ?? -1) >= 0;
+  // objectstack#39472 — a loaded local install at a version that compares
+  // OLDER than the latest: installing over it is the update, so the button,
+  // the confirm's title, opening line and action name the update, not a
+  // reinstall. A not-loaded install (the repair) and a version that does not
+  // compare keep Reinstall.
+  const localUpdate = !!localInstall && !localInstall.notLoaded && !!latestVersion
+    && compareVersionPrecedence(localInstall.version, latestVersion) === -1;
 
   // ADR-0131 D6 — where the package permits more than one mode, the install
   // waits for the operator's pick.
@@ -1732,9 +1810,11 @@ function MarketplacePackagePageBody() {
     ? {
       label: installingLocal
         ? t('marketplace.action.working')
-        : localInstall
-          ? t('marketplace.action.reinstall')
-          : t('marketplace.action.install'),
+        : localUpdate
+          ? t('marketplace.install.updateTo', { version: latestVersion })
+          : localInstall
+            ? t('marketplace.action.reinstall')
+            : t('marketplace.action.install'),
       onClick: doInstallLocal,
     }
     : {
@@ -2006,6 +2086,7 @@ function MarketplacePackagePageBody() {
         </div>
       </div>
 
+      {notLoadedNotice}
       {sampleDataNote}
 
       {!installOpen && deployNote}
@@ -2014,6 +2095,7 @@ function MarketplacePackagePageBody() {
 
       {localResultNote(pkg.manifest_id)}
       {purgeConfirmDialog}
+      {earlierSampleDataDialog}
       {leaveBanner}
 
       {/* `min-w-0` on each cell: a grid item's automatic minimum is its content's
@@ -2090,7 +2172,9 @@ function MarketplacePackagePageBody() {
         <AlertDialogContent data-testid="install-preview-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {localInstall
+              {localUpdate
+                ? t('marketplace.update.dialogTitle', { name: loc.displayName })
+                : localInstall
                 ? t('marketplace.install.preview.reinstallTitle', { name: loc.displayName })
                 : t('marketplace.install.preview.title', { name: loc.displayName })}
             </AlertDialogTitle>
@@ -2098,7 +2182,9 @@ function MarketplacePackagePageBody() {
               {!localPreviewRead
                 ? t('marketplace.install.preview.reading')
                 : localPreviewRead.preview
-                  ? t(localInstall ? 'marketplace.install.preview.reinstallIntro' : 'marketplace.install.preview.intro')
+                  ? localUpdate
+                    ? t('marketplace.install.preview.updateIntro', { version: latestVersion, from: localInstall!.version })
+                    : t(localInstall ? 'marketplace.install.preview.reinstallIntro' : 'marketplace.install.preview.intro')
                   : t('marketplace.install.preview.unreadable')}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2190,7 +2276,9 @@ function MarketplacePackagePageBody() {
             >
               {localPending
                 ? t(installConfirmActionKey(localPending.pending.family))
-                : localInstall ? t('marketplace.action.reinstall') : t('marketplace.action.install')}
+                : localUpdate
+                  ? t('marketplace.action.updateTo')
+                  : localInstall ? t('marketplace.action.reinstall') : t('marketplace.action.install')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

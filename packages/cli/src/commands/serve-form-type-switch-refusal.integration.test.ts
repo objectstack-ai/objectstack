@@ -33,7 +33,13 @@ import { FORM_TYPE_SWITCH_MIGRATION_ID } from '@objectstack/spec/system';
  *      the boot is refused, naming the plugin name. Shapes 1 and 2 are its
  *      control: the same stack with that plugin under a name of its own;
  *   4. the named command, through the same binary, records the switch, and the
- *      next boot is served.
+ *      next boot is served;
+ *   2b. a database the previous major left (the ownership act done, no switch
+ *      record, tables this release adds missing, a legacy telemetry file
+ *      beside it) is refused by a development boot with NOTHING written to it
+ *      (no table created, no index reconciled away, no telemetry row merged),
+ *      and the printed refusal carries `FORM_TYPE_SWITCH_REQUIRED` on the line
+ *      that names the command.
  *
  * ## Why `bin/run.js` with `NODE_ENV` unset
  *
@@ -139,8 +145,8 @@ interface Outcome {
  * first: the complete ready banner (the child is then stopped and awaited, so
  * the file is closed before the caller reads it) or the child's own exit.
  */
-function serve(cwd: string, database: string): Promise<Outcome> {
-  const child = spawn(process.execPath, [CLI, 'serve', 'objectstack.config.ts', '--no-server'], {
+function serve(cwd: string, database: string, extraArgs: string[] = []): Promise<Outcome> {
+  const child = spawn(process.execPath, [CLI, 'serve', 'objectstack.config.ts', '--no-server', ...extraArgs], {
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: childEnv(cwd, database),
@@ -178,6 +184,21 @@ function switchMarker(database: string): MarkerRow | undefined {
   try {
     return db.prepare('SELECT verified_at, applied_at, blocking, details FROM sys_migration WHERE id = ?')
       .get(FORM_TYPE_SWITCH_MIGRATION_ID) as MarkerRow | undefined;
+  } finally {
+    db.close();
+  }
+}
+
+/** Every table and index of `database` with its DDL, and each table's row count: what a refused boot must leave as it found it. */
+function storeState(database: string): { schema: unknown[]; rows: Record<string, number> } {
+  const db = new Database(database, { readonly: true });
+  try {
+    const schema = db.prepare('SELECT type, name, sql FROM sqlite_master ORDER BY type, name').all() as Array<{ type: string; name: string }>;
+    const rows: Record<string, number> = {};
+    for (const { type, name } of schema) {
+      if (type === 'table') rows[name] = (db.prepare(`SELECT count(*) AS n FROM "${name}"`).get() as { n: number }).n;
+    }
+    return { schema, rows };
   } finally {
     db.close();
   }
@@ -239,6 +260,45 @@ describe('os serve — a database is served only once the protocol-19 switch is 
     expect(outcome.output, seen).toContain('--apply --yes');
     expect(outcome.output, `the refusal printed the auth secret${seen}`).not.toContain(AUTH_SECRET);
     expect(switchMarker(unswitched), 'a refused boot records nothing').toBeUndefined();
+  }, 240_000);
+
+  it('2b. a database the previous major left is refused by os dev with nothing written to it, printing FORM_TYPE_SWITCH_REQUIRED beside the command', async () => {
+    // How an 18 database reads to a 19 boot: the organization-ownership act
+    // done (the birth marker this boot wrote), no switch record, the tables
+    // 19 adds missing, an index 19 retired still there, and the legacy
+    // telemetry file a development boot used to keep beside it.
+    const database = join(root, 'previous-major.db');
+    copyFileSync(born, database);
+    const db = new Database(database);
+    let dropped: string[];
+    try {
+      expect(db.prepare('DELETE FROM sys_migration WHERE id = ?').run(FORM_TYPE_SWITCH_MIGRATION_ID).changes).toBe(1);
+      const tables = new Set((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((t) => t.name));
+      dropped = ['sys_note', 'sys_task', 'sys_unit'].filter((t) => tables.has(t));
+      for (const table of dropped) db.exec(`DROP TABLE "${table}"`);
+      db.exec('CREATE INDEX idx_sys_assignment_rule_organization_id ON sys_assignment_rule (organization_id)');
+    } finally {
+      db.close();
+    }
+    expect(dropped.length, 'the fixture drops at least one table this release adds').toBeGreaterThan(0);
+    const legacy = new Database(join(root, 'previous-major.telemetry.db'));
+    try {
+      legacy.exec("CREATE TABLE fx_legacy_log (id TEXT PRIMARY KEY, note TEXT); INSERT INTO fx_legacy_log VALUES ('l1', 'kept')");
+    } finally {
+      legacy.close();
+    }
+
+    const before = storeState(database);
+    const outcome = await serve(plainDir, database, ['--dev']);
+    const seen = `\n--- output ---\n${outcome.output}`;
+    expect(outcome.served, `an unswitched database was served${seen}`).toBe(false);
+    expect(outcome.code, `the refused boot exited 0${seen}`).not.toBe(0);
+    // Nothing written: no table created, no index dropped, no row merged.
+    expect(storeState(database), `the refused boot wrote to the database${seen}`).toEqual(before);
+    // The code, on the line that names the command.
+    const refusalLine = outcome.output.split('\n').find((line) => line.includes('FORM_TYPE_SWITCH_REQUIRED'));
+    expect(refusalLine, `the refusal does not print its code${seen}`).toBeDefined();
+    expect(refusalLine).toContain('os migrate protocol --to 19 --dev');
   }, 240_000);
 
   it('3. a stack plugin under the guard\'s name does not take its place: the boot is refused, naming that name', async () => {

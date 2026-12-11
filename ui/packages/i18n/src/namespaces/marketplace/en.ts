@@ -11,6 +11,24 @@
  */
 const en = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "Sample data from an earlier install is still here",
+      body: "{{count}} sample records from an earlier install of {{name}} are still here. This install has not loaded its own sample data yet. What should happen to them?",
+      body_one: "{{count}} sample record from an earlier install of {{name}} is still here. This install has not loaded its own sample data yet. What should happen to it?",
+      body_other: "{{count}} sample records from an earlier install of {{name}} are still here. This install has not loaded its own sample data yet. What should happen to them?",
+      bodyInLanguages: "{{count}} sample records from an earlier install of {{name}} are still here, in {{languages}}. This install has not loaded its own sample data yet. What should happen to them?",
+      bodyInLanguages_one: "{{count}} sample record from an earlier install of {{name}} is still here, in {{languages}}. This install has not loaded its own sample data yet. What should happen to it?",
+      bodyInLanguages_other: "{{count}} sample records from an earlier install of {{name}} are still here, in {{languages}}. This install has not loaded its own sample data yet. What should happen to them?",
+      keep: "Keep them and load the new sample data too",
+      clear: "Delete those {{count}} records and load the new sample data",
+      clear_one: "Delete that {{count}} record and load the new sample data",
+      clear_other: "Delete those {{count}} records and load the new sample data",
+      none: "Continue without sample data",
+      notLoadedRestored: "This app was restored after a database reset. Its sample data was not loaded.",
+      notLoadedHeld: "This app was installed without its sample data.",
+      load: "Load sample data",
+    },
     title: 'App Marketplace',
       subtitle: 'Browse approved apps published to the ObjectStack catalog. Click an app to view details and install it into one of your environments.',
       searchPlaceholder: 'Search apps by name or app ID…',
@@ -202,7 +220,7 @@ const en = {
         preview: {
           title: "Install {{name}}?",
           reinstallTitle: "Reinstall {{name}}?",
-          keepsCustomizations: "This environment's customizations of {{name}} are kept: reinstalling replaces only the package's own metadata, and the changes saved in its customization package stay as they are.",
+          keepsCustomizations: "This environment's customizations of {{name}} are kept: installing over it replaces only the package's own metadata, and the changes saved in its customization package stay as they are.",
           intro: "Installing adds the following to this runtime:",
           reading: "Reading what this package adds…",
           unreadable: "What this package adds could not be read before install. The install result says what it loaded.",
@@ -215,6 +233,8 @@ const en = {
           suggestsEveryone: "Afterwards it suggests granting \"{{set}}\" to all signed-in users (the Everyone position). Nothing is granted until you accept.",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: 'Reinstalling registers this package again, with the following:',
+          // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+          updateIntro: 'Updating installs v{{version}} over the installed v{{from}}, with the following:',
           sampleLanguage: 'Sample data language',
           sampleLanguageReading: 'Reading…',
           sampleLanguageAll: 'every language the app ships',

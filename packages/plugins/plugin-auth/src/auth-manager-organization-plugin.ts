@@ -96,6 +96,7 @@ import { invitationRoleCapFailure, isPlainMemberInvitation } from './invitation-
 import { blankInvitationRoleRefusal } from './invite-role-not-found-code.js';
 import { invitationRoleLabel } from './invitation-role-label.js';
 import { requireVerifiedAddressOnListing } from './list-user-invitations-verification.js';
+import { answerAlreadyAcceptedInvitation } from './invitation-already-accepted.js';
 import { resolveMembershipLimitOption } from './membership-limit.js';
 import { withSystemContext, withSystemReadContext } from './objectql-adapter.js';
 import { isDefaultOrganizationTarget, removeOrganizationAuthStructure } from './organization-delete.js';
@@ -745,6 +746,24 @@ export async function buildOrganizationPlugin(this: OrganizationPluginHost) {
       '`listUserInvitations` endpoint at /organization/list-user-invitations, ' +
       'so the invitation inbox could NOT be held to a verified address by ' +
       'list-user-invitations-verification.ts; update it for the new vendor shape.',
+    );
+  }
+
+  // [#33681] `GET /organization/get-invitation` — a signed-in recipient who
+  // reopens an invitation they already accepted, and is still a member, is
+  // answered `409 INVITATION_ALREADY_ACCEPTED` naming the organization; every
+  // other caller and state keeps the vendor's answer. Rebuilt in place, the
+  // vendor endpoint still answering (`invitation-already-accepted.ts`).
+  const getInvitationRewired = await answerAlreadyAcceptedInvitation(
+    organizationPlugin,
+    organizationOptions,
+  );
+  if (!getInvitationRewired) {
+    console.warn(
+      '[AuthManager] better-auth\'s organization plugin no longer exposes a ' +
+      '`getInvitation` endpoint at /organization/get-invitation, so an ' +
+      'already-accepted invitation reads as not found again ' +
+      '(invitation-already-accepted.ts); update it for the new vendor shape.',
     );
   }
   return organizationPlugin;

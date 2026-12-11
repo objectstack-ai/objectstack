@@ -50,6 +50,7 @@ const fr = {
     remove: 'Supprimer {{label}}',
     selectFirst: 'Sélectionnez d’abord {{fields}}',
     selectRecord: 'Sélectionner un enregistrement',
+    multipleSelection: '(sélection multiple)',
     recordCount: '{{count}} enregistrements',
     recordCount_one: '{{count}} enregistrement',
     recordCount_many: "{{count}} d'enregistrements",
@@ -881,6 +882,13 @@ const fr = {
       invalidOption: "« {{value}} » ne fait pas partie des options autorisées",
       requiredValue: "Ce champ est obligatoire",
       matchAmbiguous: "Correspond à plusieurs enregistrements existants — utilisez une valeur unique ou l'identifiant de l'enregistrement",
+      invalidEmail: "Adresse e-mail invalide",
+      invalidPhone: "Numéro de téléphone invalide — utilisez le format international commençant par +",
+      identityMissing: "La ligne doit comporter un e-mail ou un numéro de téléphone",
+      phoneNotEnabled: "La connexion par téléphone n'est pas activée ici, les numéros de téléphone ne peuvent donc pas être importés",
+      inviteNeedsEmail: "Une invitation nécessite un e-mail sur cette ligne — ajoutez-en un ou choisissez un autre mode de connexion",
+      inviteNeedsMailService: "Les invitations nécessitent un service de messagerie qui distribue — configurez-en un ou choisissez un autre mode de connexion",
+      userExists: "Un utilisateur avec cet e-mail ou ce numéro de téléphone existe déjà",
       history: "Historique",
       historyBack: "Retour à l'import",
       historyDescription: "Imports récents pour cet objet.",
@@ -3730,6 +3738,13 @@ const fr = {
     unauthorized: "Vous n'êtes pas autorisé à effectuer cette action.",
     forbidden: "Accès refusé.",
     unknown: "Une erreur inattendue s'est produite.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Impossible de créer ici de nouveaux enregistrements {{object}} : l'application n'autorise pas la création d'enregistrements {{object}}. Demandez à votre administrateur si vous en avez besoin.",
+      update: "Impossible de modifier ici les enregistrements {{object}} : l'application n'autorise pas la modification des enregistrements {{object}}. Demandez à votre administrateur si vous en avez besoin.",
+      delete: "Impossible de supprimer ici les enregistrements {{object}} : l'application n'autorise pas la suppression des enregistrements {{object}}. Demandez à votre administrateur si vous en avez besoin.",
+    },
   },
   refusalDetails: {
     more: "Plus",
@@ -4346,6 +4361,7 @@ const fr = {
     description: "Veuillez saisir les informations requises pour continuer.",
     selectPlaceholder: "Sélectionner {{label}}",
     requiredError: "{{label}} est obligatoire",
+    placementIncomplete: "Choisissez aussi {{label}} : un placement exige une unité commerciale et au moins un poste, ou aucun des deux.",
     unresolvedParam: 'Ce paramètre ne peut pas être affiché : le champ dont il dépend est absent des métadonnées de l’objet, le contrôle nécessaire ne peut donc pas être construit. Demandez à un administrateur de corriger la définition de l’action.',
     carryOverHint: 'Repris tel quel (lecture seule)',
     preflight: {
@@ -4926,6 +4942,10 @@ const fr = {
   shareRecipientAccess: {
     cannotOpen: 'Ne peut pas ouvrir {{object}}',
     remedy: 'Cet utilisateur ne peut ouvrir aucun enregistrement {{object}} : aucun de ses ensembles d’autorisations n’accorde la lecture sur {{object}}, donc partager des enregistrements avec lui n’a aucun effet. Attribuez-lui un ensemble d’autorisations qui accorde la lecture sur {{object}}.',
+  },
+  sharingRuleRef: {
+    deleted: 'Règle supprimée',
+    deletedHint: 'Aucune règle de partage ne correspond plus à cette valeur : la règle a été supprimée. Valeur enregistrée : {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Configuration → Paramètres de l’entreprise → Langue et région.",
@@ -6306,7 +6326,7 @@ const fr = {
     clientReplace: "Remplacer le client enregistré",
   },
   setupAssignments: {
-    positionsTitle: "Titulaires de postes",
+    positionsTitle: "Membres des postes",
     positionsSubtitle: "Choisissez un poste pour voir qui l’occupe, et ajoutez ou retirez des titulaires. Ce qu’un poste accorde est défini sur le poste lui-même.",
     positionsList: "Postes",
     positionsFilter: "Filtrer les postes",
@@ -6314,7 +6334,7 @@ const fr = {
     positionsEmptyBody: "Aucun poste n’est encore défini dans cet environnement.",
     positionsPick: "Choisissez un poste pour voir ses titulaires.",
     positionsLoadFailed: "Impossible de lire les postes.",
-    setsTitle: "Attribution des ensembles d’autorisations",
+    setsTitle: "Octroi des ensembles d’autorisations",
     setsSubtitle: "Choisissez un ensemble d’autorisations pour voir qui le détient, directement ou par un poste, et attribuez-le ou retirez-le à des utilisateurs. Ce qu’un ensemble accorde est défini sur l’ensemble lui-même.",
     setsList: "Ensembles d’autorisations",
     setsFilter: "Filtrer les ensembles d’autorisations",
@@ -6564,6 +6584,13 @@ const fr = {
     noSwitchPermission: "Activer ou désactiver des formulaires nécessite l'autorisation de modifier la configuration de l'application, que vous n'avez pas.",
     shippedOff: "Désactivé (par son application)",
     statusUnknown: "Inconnu (impossible de lire la version de ce formulaire dans son application)",
+    afterSubmit: "Après envoi : {{owner}} · {{notify}}",
+    afterSubmitNoRule: "aucune règle d'attribution",
+    afterSubmitRules: "attribué par {{names}}",
+    afterSubmitNoFlow: "aucun flux de notification",
+    afterSubmitFlows: "notifié par {{names}}",
+    afterSubmitUnreadable: "Après envoi : lecture impossible",
+    afterSubmitHowTo: "Comment configurer",
   },
   slackSetup: {
     title: "Messages directs Slack",

@@ -1324,6 +1324,7 @@ const appTranslationDataShape = () => ({
    * `data/picklist.zod.ts`).
    *
    *   picklists.<name>.label            → the picklist's own `label`
+   *   picklists.<name>.description      → the picklist's own `description`
    *   picklists.<name>.options.<value>  → the label of the option whose `value` matches
    *
    * Every field that references the picklist (`Field.select({ picklist })`)
@@ -1337,6 +1338,9 @@ const appTranslationDataShape = () => ({
     aliases: { name: 'label', title: 'label', values: 'options', choices: 'options' },
   }, {
     label: z.string().optional().describe('Translated picklist label'),
+    description: z.string().optional().describe(
+      'Translated picklist description — what the list enumerates, shown to authors choosing one',
+    ),
     options: z.record(z.string(), z.string()).describe(
       'Option value to translated label map — inherited by every field that references the picklist',
     ),

@@ -16,9 +16,13 @@
  *   action or flow in the record's reach. An `action` binding without
  *   `objectName` names a top-level action and nothing else (A8): an
  *   object-bound action of that name is not its target, and the fix line names
- *   the `objectName` to write. In a pair (`<app id>.custom`, ADR-0146 D3)
- *   whose base app the artifact does not carry, the base's targets cannot be
- *   read, so the verdict is a `warning` there.
+ *   the `objectName` to write. A top-level action is one declared under an
+ *   object-less owner key (none, `'global'` or `'*'`), and owner keys match as
+ *   the tool-record door matches them, so a binding the door runs is never
+ *   refused here (`bindingNamesOwner`). In a pair (`<app id>.custom`, ADR-0146 D3)
+ *   whose base app is not there to read (the artifact does not carry it, or,
+ *   at the publish door, the environment has not installed it), the base's
+ *   targets cannot be read, so the verdict is a `warning` there.
  * - {@link AI_TOOL_BINDING_TARGET_OUT_OF_REACH} (`error`): the target exists,
  *   in another package of the artifact the record cannot reach. The reach is
  *   the record's own package (A1), and for a record in an app's pair the pair
@@ -50,19 +54,34 @@
  *   the flow declares `isInput`: the engine binds a start param only to such a
  *   variable, so the value is dropped and the run never reads it. A flow that
  *   declares no input takes no key, so every key is judged.
+ *   An action bound to no object (a top-level action) takes no record key:
+ *   the door refuses `recordId` and `_selectedIds` on it before its param
+ *   contract (`objectLessActionRecordKeyFailure`), built-ins or not, so a key
+ *   of either that carries a value (anything but a `null` or `''` constant)
+ *   is refused there too.
  * - {@link AI_TOOL_BINDING_MCP_UNNARROWED} (`warning`): a record that fixes an
- *   `input` value (a constant, or `{ context: 'current_user' }`) on an action
- *   that also declares `ai.exposed`. The record narrows the in-product tool
- *   only: the MCP action tools answer from the action's own `ai.exposed` and
- *   run the action itself (A12), so over MCP the action runs un-narrowed.
+ *   `input` value (a constant, or `{ context: 'current_user' }`), or declares
+ *   a policy key, on an action that also declares `ai.exposed`. The record
+ *   narrows the in-product tool only: the MCP action tools answer from the
+ *   action's own `ai.exposed` and run the action itself (A12), so over MCP
+ *   the action runs un-narrowed, and unconfirmed by the record's
+ *   `requiresConfirmation`. On an `action` binding that key is the one policy
+ *   key the parse lets through (`effect` is refused there, "Policy fields");
+ *   it is not reported when the action declares its own
+ *   `ai.requiresConfirmation: true`, which the MCP `run_action` door asks too,
+ *   so MCP confirms the call either way.
+ * - {@link AI_TOOL_EFFECT_READ_FLOW_WRITES} (`warning`): a record that declares
+ *   `effect: 'read'` on a flow holding a node of a type in
+ *   `FLOW_WRITE_NODE_TYPES` (`validate-flow-node-writes.ts`), the nodes the
+ *   lint already walks as record writes, region nodes included. The
+ *   tool-record door reads the record's key as the flow's effect ("Policy
+ *   fields"): a `read` call of a flow of the record's own package runs without
+ *   the asking person's confirmation. A warning, not an error: the writing
+ *   node may sit on a branch the call never takes, which only the author
+ *   knows.
  *
- * Two advisories the M2 row lists are not here yet: "declares a policy key
- * on an exposed action" and "`effect: 'read'` on a flow holding a write
- * node". A record's policy keys (`effect`, `requiresConfirmation`) parse
- * since objectstack#40564, enforced by the tool-record door ("Policy
- * fields"), so both advisories now have a subject; each joins this rule as
- * its own change. A `connector` binding (and its `rest` `method` and
- * `path` constants) is M3's and is refused at parse today.
+ * A `connector` binding (and its `rest` `method` and `path` constants) is
+ * M3's and is refused at parse today.
  *
  * ## Which stack is the record's package
  *
@@ -106,6 +125,8 @@ import { ACTION_PARAM_BUILTIN_KEYS } from '@objectstack/spec/ui';
 import { isPairOf, type AppLookupManifest } from '@objectstack/metadata-core';
 
 import { listNames, packagesOf, recordsOf, suggestName } from './object-graph.js';
+import { walkFlowNodes } from './flow-walk.js';
+import { FLOW_WRITE_NODE_TYPES } from './validate-flow-node-writes.js';
 
 /** The binding names no action or flow in the record's reach. */
 export const AI_TOOL_BINDING_TARGET_UNKNOWN = 'ai-tool-binding-target-unknown';
@@ -119,6 +140,8 @@ export const AI_TOOL_BINDING_INPUT_UNSOURCED = 'ai-tool-binding-input-unsourced'
 export const AI_TOOL_BINDING_INPUT_UNKNOWN = 'ai-tool-binding-input-unknown';
 /** A record fixes an input of an action that is also AI-exposed, so MCP still runs it un-narrowed. */
 export const AI_TOOL_BINDING_MCP_UNNARROWED = 'ai-tool-binding-mcp-unnarrowed';
+/** A record declares `effect: 'read'` on a flow holding a record-write node. */
+export const AI_TOOL_EFFECT_READ_FLOW_WRITES = 'ai-tool-effect-read-flow-writes';
 
 export type AiToolRecordSeverity = 'error' | 'warning';
 
@@ -187,7 +210,12 @@ function doorStack(tools: unknown, door: AiToolRecordDoorReach): AnyRec {
     flows: ownBody.flows,
     objects: ownBody.objects,
     // The door's own pass is the package's: an entry whose body IS the
-    // manifest marks it so ("Which stack is the record's package").
+    // manifest marks it so ("Which stack is the record's package"). Without
+    // it the stack reads as the union pass, which leaves unjudged a record
+    // another package holds by name; an installed manifest is the package
+    // body as the registry records it, so a code package that ships tool
+    // records carries them as `tools` here, and a pair's record named like
+    // one its base app ships would go unjudged.
     packages: [{ manifest: ownBody }, ...others],
     tools,
   };
@@ -334,12 +362,35 @@ interface ResolvedAction {
 }
 
 /**
+ * The owner key the runtime registers a top-level action under when it names
+ * no object (`GLOBAL_ACTION_OBJECT_KEY`, `@objectstack/objectql`), the key
+ * `standaloneActionOwnerKey` gives it; spelled here because this package does
+ * not depend on objectql.
+ */
+const GLOBAL_OWNER_KEY = 'global';
+
+/**
+ * Does a binding's `objectName` name an action declared under `declared`, as
+ * the tool-record door's `forwardAction` (`@objectstack/runtime`) matches its
+ * declaration rows? A binding with no `objectName` names any action whose
+ * owner key is object-less ({@link isObjectLessOwner}: absent, `'global'` or
+ * `'*'`). A binding with one names exactly that owner key, where a top-level
+ * action that declares no `objectName` is keyed `'global'`.
+ */
+function bindingNamesOwner(declared: string | undefined, objectName: string | undefined): boolean {
+  if (objectName === undefined) return isObjectLessOwner(declared);
+  return (declared ?? GLOBAL_OWNER_KEY) === objectName;
+}
+
+/**
  * The actions a binding names, by A8: `objectName` with `name` names the
- * object-bound action of that object and name; `name` alone names a top-level
- * action, never an object-bound one that happens to bear the name.
+ * action of that object and name; `name` alone names a top-level action (one
+ * declared under an object-less owner key), never an object-bound one that
+ * happens to bear the name. Owner keys match as {@link bindingNamesOwner}
+ * says, which is how the door resolves them.
  */
 function actionsNamed(pkg: PackageTargets, name: string, objectName?: string): DeclaredAction[] {
-  return pkg.actions.filter((a) => a.name === name && a.objectName === objectName);
+  return pkg.actions.filter((a) => a.name === name && bindingNamesOwner(a.objectName, objectName));
 }
 
 /**
@@ -425,6 +476,40 @@ function fixedInputs(input: AnyRec): string[] {
 }
 
 /**
+ * The policy keys a record on an `action` binding declares that the MCP action
+ * tools never read (A12): they run the action by its own declaration. `effect`
+ * is refused at parse on an `action` binding ("Policy fields"), so
+ * `requiresConfirmation` is the one key that reaches this rule there.
+ */
+const ACTION_BINDING_POLICY_KEYS: readonly string[] = ['requiresConfirmation'];
+
+/** The policy keys a record declares on an action binding that MCP leaves unapplied to `action`. */
+function unappliedPolicyKeys(tool: AnyRec, action: AnyRec): string[] {
+  const ai = isRec(action.ai) ? action.ai : {};
+  return ACTION_BINDING_POLICY_KEYS.filter((key) => {
+    if (tool[key] === undefined) return false;
+    // The MCP `run_action` door asks the action's own flag
+    // (`actionConfirmationRefusal`, `@objectstack/runtime`), so an action that
+    // confirms by itself is confirmed over MCP too: the key narrows nothing more.
+    return !(key === 'requiresConfirmation' && ai.requiresConfirmation === true);
+  });
+}
+
+/** The node types the lint walks as record writes (`validate-flow-node-writes.ts`). */
+const WRITE_NODE_TYPES: ReadonlySet<string> = new Set(FLOW_WRITE_NODE_TYPES);
+
+/** The first node of a flow whose type writes records, region nodes included; `undefined` for none. */
+function firstWriteNode(flow: AnyRec): { type: string; label: string } | undefined {
+  for (const walked of walkFlowNodes(flow, 'flow')) {
+    const type = strName(walked.node.type);
+    if (type !== undefined && WRITE_NODE_TYPES.has(type)) {
+      return { type, label: strName(walked.node.label) ?? strName(walked.node.id) ?? type };
+    }
+  }
+  return undefined;
+}
+
+/**
  * The `binding.input` keys an action target takes, as the action door judges
  * the bag (`enforceActionParams`, `@objectstack/runtime`): `accepts` is the
  * declared params' names (each param's `name`, else its `field`) and the
@@ -436,13 +521,50 @@ function fixedInputs(input: AnyRec): string[] {
 interface AcceptedInputs {
   accepts: ReadonlySet<string>;
   passThrough: boolean;
+  /**
+   * The action is bound to no object, so the door refuses a call carrying a
+   * record key ({@link OBJECT_LESS_RECORD_KEYS}) before its param contract
+   * reads the bag, built-in or not, pass-through or not.
+   */
+  objectLess?: boolean;
   /** The declared names (built-ins aside), listed in the verdict and read for a near-miss hint. */
   known: readonly string[];
   /** What the target calls a key it takes, for the verdict. */
   noun: 'param' | 'input';
 }
 
-function actionInputKeys(action: AnyRec): AcceptedInputs {
+/**
+ * The record keys an action bound to no object never takes: `recordId` (the
+ * action door's record key, which the tool-record door forwards beside the
+ * params) and `_selectedIds` (a selection, read from the params). The runtime's
+ * `objectLessActionRecordKeyFailure` (`@objectstack/runtime`,
+ * `action-execution.ts`) refuses a call carrying either, before the param
+ * contract and whatever the action declares; `objectName`, the third
+ * built-in, it does not judge.
+ */
+const OBJECT_LESS_RECORD_KEYS: readonly string[] = ['recordId', '_selectedIds'];
+
+/**
+ * Is the owner key an action is bound under the key of no object? Spelled as
+ * `isObjectLessActionKey` (`@objectstack/objectql`, `action-governance.ts`),
+ * which this package does not depend on: absent, the canonical `'global'`
+ * key, or `'*'`.
+ */
+function isObjectLessOwner(objectName: string | undefined): boolean {
+  return objectName === undefined || objectName === 'global' || objectName === '*';
+}
+
+/**
+ * Does a `binding.input` value put a record key on the call, as the door reads
+ * one? Absent, `null` and `''` carry none (the door's `carries`); a `{ param }`
+ * carries whatever the model supplies, so it is judged as the door judges the
+ * calls that supply it, and `{ context: 'current_user' }` always carries an id.
+ */
+function carriesRecordKey(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== '';
+}
+
+function actionInputKeys(action: AnyRec, objectName?: string): AcceptedInputs {
   const declared: string[] = [];
   for (const param of recordsOf(action.params)) {
     const name = strName(param.name) ?? strName(param.field);
@@ -452,6 +574,7 @@ function actionInputKeys(action: AnyRec): AcceptedInputs {
   return {
     accepts: new Set([...declared, ...ACTION_PARAM_BUILTIN_KEYS]),
     passThrough,
+    objectLess: isObjectLessOwner(objectName),
     known: declared,
     noun: 'param',
   };
@@ -498,14 +621,19 @@ function builtinNearMiss(key: string): string | undefined {
 function unknownInputs(
   where: string,
   at: string,
-  keys: readonly string[],
+  input: AnyRec,
   label: string,
   candidates: readonly AcceptedInputs[],
   actions?: readonly AnyRec[],
 ): AiToolRecordFinding[] {
   const findings: AiToolRecordFinding[] = [];
-  for (const key of keys) {
+  for (const key of Object.keys(input)) {
+    // The door's record-key check runs before its param contract, so on an
+    // object-less action it decides the key whatever the contract would say.
+    const recordKeyRefused = (c: AcceptedInputs) =>
+      c.objectLess === true && OBJECT_LESS_RECORD_KEYS.includes(key) && carriesRecordKey(input[key]);
     const refusedBy = candidates.filter((c, i) => {
+      if (recordKeyRefused(c)) return true;
       if (c.passThrough) return builtinNearMiss(key) !== undefined;
       return !c.accepts.has(key) && !foldsDecisionOutput(actions?.[i], key);
     });
@@ -515,7 +643,12 @@ function unknownInputs(
     const declares = first.known.length === 0 ? 'it declares none' : `it declares ${listNames(first.known)}`;
     let message: string;
     let hint: string;
-    if (first.passThrough) {
+    if (recordKeyRefused(first)) {
+      message =
+        `\`binding.input\` names '${key}', a record key, and ${label} is bound to no object, so it accepts no ` +
+        'record: the action door refuses every call that carries it.';
+      hint = 'Remove the key, or bind an action declared on the records\' object (`binding.objectName`) to act on records';
+    } else if (first.passThrough) {
       message =
         `\`binding.input\` names '${key}', one underscore away from the built-in '${builtin}': ${label} declares ` +
         'no params, and its door refuses that spelling on every call that carries it.';
@@ -536,6 +669,12 @@ function unknownInputs(
   }
   return findings;
 }
+
+/**
+ * Why a pair's base app was not read, in words true at both doors: `os
+ * validate` reads the artifact, and the publish door the environment.
+ */
+const BASE_UNREAD = 'the base app is not there to read (the artifact does not carry it, or the environment has not installed it)';
 
 function targetLabel(name: string, objectName?: string): string {
   return objectName ? `action '${objectName}.${name}'` : `top-level action '${name}'`;
@@ -577,7 +716,14 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
       const flows = inReach.flatMap((p) => (p.flows.has(name) ? [p.flows.get(name)!] : []));
       if (flows.length > 0) {
         const input = isRec(binding.input) ? binding.input : {};
-        findings.push(...unknownInputs(where, at, Object.keys(input), `flow '${name}'`, flows.map(flowInputKeys)));
+        findings.push(...unknownInputs(where, at, input, `flow '${name}'`, flows.map(flowInputKeys)));
+        // Judged only when every candidate flow writes, as the checks on an
+        // action target judge, so the union pass never says more.
+        const writers = flows.map(firstWriteNode);
+        const writer = writers[0];
+        if (tool.effect === 'read' && writer !== undefined && writers.every((w) => w !== undefined)) {
+          findings.push(readEffectOnWritingFlow(tool, toolName, `tools[${ti}]`, name, writer, reach.own.flows.has(name)));
+        }
         continue;
       }
       const holder = outside.find((p) => p.flows.has(name));
@@ -594,7 +740,7 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
           `\`binding\` names flow '${name}', which the record's package does not declare, so the tool can never ` +
           `run it.${suggestName(name, inReach.flatMap((p) => [...p.flows.keys()]))}`,
         hint: reach.baseUnread
-          ? 'Check the name against the base app\'s flows (the artifact does not carry the base app, so this is not proven), or bind a flow of this package'
+          ? `Check the name against the base app's flows (${BASE_UNREAD}, so this is not proven), or bind a flow of this package`
           : 'Bind a flow this package declares (check the spelling), or declare the flow',
       });
       continue;
@@ -658,11 +804,12 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
       });
     }
 
-    findings.push(...unknownInputs(where, at, Object.keys(input), targetLabel(name, objectName),
-      resolved.map((r) => actionInputKeys(r.target.action)), resolved.map((r) => r.target.action)));
+    findings.push(...unknownInputs(where, at, input, targetLabel(name, objectName),
+      resolved.map((r) => actionInputKeys(r.target.action, r.target.objectName)), resolved.map((r) => r.target.action)));
 
     const fixed = fixedInputs(input);
-    const exposed = resolved.find((r) => isRec(r.target.action.ai) && (r.target.action.ai as AnyRec).exposed === true);
+    const isExposed = (r: ResolvedAction) => isRec(r.target.action.ai) && (r.target.action.ai as AnyRec).exposed === true;
+    const exposed = resolved.find(isExposed);
     if (fixed.length > 0 && exposed) {
       findings.push({
         severity: 'warning',
@@ -678,8 +825,68 @@ export function validateAiToolRecords(input: AnyRec, door?: AiToolRecordDoorReac
           : 'Remove `ai.exposed` from the action to make the record its only AI route, or accept that MCP runs it un-narrowed',
       });
     }
+
+    // A policy key on an exposed action is not applied over MCP either (A12).
+    const unconfirmed = resolved
+      .filter(isExposed)
+      .map((r) => ({ r, keys: unappliedPolicyKeys(tool, r.target.action) }))
+      .find((c) => c.keys.length > 0);
+    if (unconfirmed) {
+      for (const key of unconfirmed.keys) {
+        findings.push({
+          severity: 'warning',
+          rule: AI_TOOL_BINDING_MCP_UNNARROWED,
+          where,
+          path: `tools[${ti}].${key}`,
+          message:
+            `The record declares \`${key}\` on ${targetLabel(name, objectName)}, which also declares \`ai.exposed\`: ` +
+            'the record\'s confirmation applies to the in-product tool only, and the MCP action tools still run the ' +
+            'action itself, which declares no `ai.requiresConfirmation`, so over MCP a call runs unconfirmed.',
+          hint: unconfirmed.r.fromBase
+            ? 'The base app exposes the action, and only its owner can remove `ai.exposed` or set its ' +
+              '`ai.requiresConfirmation: true`: over MCP the action is not confirmed'
+            : 'Remove `ai.exposed` from the action to make the record its only AI route, or set the action\'s own ' +
+              '`ai.requiresConfirmation: true`, which MCP asks too',
+        });
+      }
+    }
   }
   return findings;
+}
+
+/**
+ * The {@link AI_TOOL_EFFECT_READ_FLOW_WRITES} advisory. `ownFlow` says the
+ * flow is the record's own package's: a `read` call of one runs without the
+ * asking person's confirmation unless the record asks for one. A base app's
+ * flow, reached from its pair, is confirmed on every call whatever the key
+ * says (A9, G-b), so there the key is only misleading.
+ */
+function readEffectOnWritingFlow(
+  tool: AnyRec,
+  toolName: string,
+  at: string,
+  name: string,
+  writer: { type: string; label: string },
+  ownFlow: boolean,
+): AiToolRecordFinding {
+  const unconfirmed = ownFlow && tool.requiresConfirmation !== true;
+  const consequence = unconfirmed
+    ? 'the tool-record door reads the key as the flow\'s effect, so a call of it runs without asking the person ' +
+      'to confirm, and can change records.'
+    : 'a call is still confirmed here (the record declares `requiresConfirmation: true`, or the flow is the base ' +
+      'app\'s, whose calls are always confirmed), but the record says a call changes nothing.';
+  return {
+    severity: 'warning',
+    rule: AI_TOOL_EFFECT_READ_FLOW_WRITES,
+    where: `tool "${toolName}" · effect`,
+    path: `${at}.effect`,
+    message:
+      `The record declares \`effect: 'read'\` on flow '${name}', which holds the \`${writer.type}\` node ` +
+      `'${writer.label}', a record write: ${consequence}`,
+    hint:
+      'Declare `effect: \'write\'` so every call waits for the asking person\'s confirmation, or bind a flow that ' +
+      'only reads',
+  };
 }
 
 function outOfReach(
@@ -727,8 +934,8 @@ function unknownAction(
   const all = inReach.flatMap((p) => p.actions);
   // A8: no inference by uniqueness. Point at the spelling that names the
   // action the author meant, never resolve it.
-  const objectsOfName = [...new Set(all.filter((a) => a.name === name && a.objectName !== undefined).map((a) => a.objectName!))];
-  const topLevel = all.some((a) => a.name === name && a.objectName === undefined);
+  const objectsOfName = [...new Set(all.filter((a) => a.name === name && !isObjectLessOwner(a.objectName)).map((a) => a.objectName!))];
+  const topLevel = all.some((a) => a.name === name && isObjectLessOwner(a.objectName));
   let hint: string;
   if (objectName === undefined && objectsOfName.length > 0) {
     hint =
@@ -741,8 +948,8 @@ function unknownAction(
   } else {
     hint = 'Bind an action this package declares (check the spelling), or declare the action';
   }
-  const known = all.filter((a) => a.objectName === objectName).map((a) => a.name);
-  if (baseUnread) hint += '. The artifact does not carry the base app, so a base app action is not proven absent';
+  const known = all.filter((a) => bindingNamesOwner(a.objectName, objectName)).map((a) => a.name);
+  if (baseUnread) hint += `. A base app action is not proven absent: ${BASE_UNREAD}`;
   return {
     severity: baseUnread ? 'warning' : 'error',
     rule: AI_TOOL_BINDING_TARGET_UNKNOWN,

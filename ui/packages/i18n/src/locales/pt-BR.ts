@@ -50,6 +50,7 @@ const pt = {
     remove: 'Remover {{label}}',
     selectFirst: 'Selecione primeiro {{fields}}',
     selectRecord: 'Selecionar registro',
+    multipleSelection: '(seleção múltipla)',
     recordCount: '{{count}} registros',
     recordCount_one: '{{count}} registro',
     recordCount_many: '{{count}} de registros',
@@ -881,6 +882,13 @@ const pt = {
       invalidOption: "\"{{value}}\" não está entre as opções permitidas",
       requiredValue: "Este campo é obrigatório",
       matchAmbiguous: "Corresponde a mais de um registro existente — use um valor único ou o id do registro",
+      invalidEmail: "Endereço de e-mail inválido",
+      invalidPhone: "Número de telefone inválido — use o formato internacional começando com +",
+      identityMissing: "A linha precisa de um e-mail ou de um número de telefone",
+      phoneNotEnabled: "O login por telefone não está ativado aqui, então números de telefone não podem ser importados",
+      inviteNeedsEmail: "Um convite precisa de um e-mail nesta linha — adicione um ou escolha outra configuração de login",
+      inviteNeedsMailService: "Convites precisam de um serviço de e-mail que entregue — configure um ou escolha outra configuração de login",
+      userExists: "Já existe um usuário com este e-mail ou número de telefone",
       history: "Histórico",
       historyBack: "Voltar para a importação",
       historyDescription: "Importações recentes deste objeto.",
@@ -3729,6 +3737,13 @@ const pt = {
     unauthorized: "Você não tem permissão para realizar esta ação.",
     forbidden: "Acesso negado.",
     unknown: "Ocorreu um erro inesperado.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Não é possível criar novos registros de {{object}} aqui: o aplicativo não permite criar registros de {{object}}. Peça ao seu administrador se precisar.",
+      update: "Não é possível alterar registros de {{object}} aqui: o aplicativo não permite editar registros de {{object}}. Peça ao seu administrador se precisar.",
+      delete: "Não é possível excluir registros de {{object}} aqui: o aplicativo não permite excluir registros de {{object}}. Peça ao seu administrador se precisar.",
+    },
   },
   refusalDetails: {
     more: "Mais",
@@ -4345,6 +4360,7 @@ const pt = {
     description: "Insira as informações necessárias para continuar.",
     selectPlaceholder: "Selecionar {{label}}",
     requiredError: "{{label}} é obrigatório",
+    placementIncomplete: "Escolha também {{label}}: uma alocação precisa de uma unidade de negócio e pelo menos um cargo, ou nenhum dos dois.",
     unresolvedParam: 'Não é possível exibir este parâmetro: o campo em que ele se baseia não está nos metadados do objeto, portanto o controle necessário não pode ser construído. Peça a um administrador para corrigir a definição da ação.',
     carryOverHint: 'Mantido sem alterações (somente leitura)',
     preflight: {
@@ -4925,6 +4941,10 @@ const pt = {
   shareRecipientAccess: {
     cannotOpen: 'Não pode abrir {{object}}',
     remedy: 'Este usuário não pode abrir nenhum registro de {{object}}: nenhum dos seus conjuntos de permissões concede leitura em {{object}}, então compartilhar registros com ele não tem efeito. Atribua a ele um conjunto de permissões que conceda leitura em {{object}}.',
+  },
+  sharingRuleRef: {
+    deleted: 'Regra excluída',
+    deletedHint: 'Nenhuma regra de compartilhamento corresponde mais a este valor: a regra foi excluída. Valor armazenado: {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "O fuso horário do ambiente foi definido como {{zone}} com base no seu navegador quando ele foi criado. Você pode alterá-lo em Configuração → Configurações da empresa → Idioma e região.",
@@ -6305,7 +6325,7 @@ const pt = {
     clientReplace: "Substituir o cliente armazenado",
   },
   setupAssignments: {
-    positionsTitle: "Titulares de cargos",
+    positionsTitle: "Membros de cargos",
     positionsSubtitle: "Escolha um cargo para ver quem o ocupa e adicionar ou remover titulares. O que um cargo concede é definido no próprio cargo.",
     positionsList: "Cargos",
     positionsFilter: "Filtrar cargos",
@@ -6313,7 +6333,7 @@ const pt = {
     positionsEmptyBody: "Ainda não há nenhum cargo definido neste ambiente.",
     positionsPick: "Escolha um cargo para ver seus titulares.",
     positionsLoadFailed: "Não foi possível ler os cargos.",
-    setsTitle: "Atribuição de conjuntos de permissões",
+    setsTitle: "Concessões de conjuntos de permissões",
     setsSubtitle: "Escolha um conjunto de permissões para ver quem o possui, diretamente ou por meio de um cargo, e atribuir ou remover usuários. O que um conjunto concede é definido no próprio conjunto.",
     setsList: "Conjuntos de permissões",
     setsFilter: "Filtrar conjuntos de permissões",
@@ -6563,6 +6583,13 @@ const pt = {
     noSwitchPermission: "Ativar ou desativar formulários exige permissão para alterar a configuração do aplicativo, que você não tem.",
     shippedOff: "Desativado (pelo aplicativo)",
     statusUnknown: "Desconhecido (não foi possível ler a versão do aplicativo deste formulário)",
+    afterSubmit: "Após o envio: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "sem regra de atribuição",
+    afterSubmitRules: "atribuído por {{names}}",
+    afterSubmitNoFlow: "sem fluxo de notificação",
+    afterSubmitFlows: "notificado por {{names}}",
+    afterSubmitUnreadable: "Após o envio: não foi possível ler",
+    afterSubmitHowTo: "Como configurar",
   },
   slackSetup: {
     title: "Mensagens diretas do Slack",

@@ -18,6 +18,7 @@
 import type { FlowParsed } from '@objectstack/spec/automation';
 import { describeTurnedOffPackagedItem } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EnablementModule } from './engine-enablement.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
@@ -25,6 +26,7 @@ import { subflowNoticeTrap, transitiveSubflowCallers } from './subflow-notice-gu
 import { regionSuspendingCall, subflowCalls } from './subflow-region-guard.js';
 import { branchSuspendingCall } from './subflow-branch-guard.js';
 import { subflowRetriedCallout } from './subflow-retry-guard.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
@@ -45,11 +47,11 @@ import { subflowRetriedCallout } from './subflow-retry-guard.js';
 export interface SubflowGuardsHost {
     readonly flowLedgerDisabled: EnablementModule['flowLedgerDisabled'];
     readonly flows: AutomationEngine['flows'];
-    readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
+    readonly isPackagedFlow: FlowSlotsModule['isPackagedFlow'];
     readonly subflowTargets: EnablementModule['subflowTargets'];
     readonly readSuspendedRuns: SuspensionModule['readSuspendedRuns'];
     readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
-    readonly flowStatusDisabled: AutomationEngine['flowStatusDisabled'];
+    readonly flowStatusDisabled: ReturnType<FlowCatalogModule['readFlowStatusDisabled']>;
     readonly ledgerDisabledChainReaches: EnablementModule['ledgerDisabledChainReaches'];
     readonly disabledPackagedSubflows: EnablementModule['disabledPackagedSubflows'];
     readonly describeDisabledSubflows: EnablementModule['describeDisabledSubflows'];

@@ -164,6 +164,7 @@ import {
     metaWriteCapabilityVerdict,
     walledCatalogWriteVerdict,
 } from '@objectstack/metadata-core';
+import { listSlotNameOf, OBJECT_EXTENSION_TYPE } from '@objectstack/metadata-protocol';
 import { resolveKnowledgeServiceForSave } from '../knowledge-service-lookup.js';
 import {
     createMetaItemReadGate,
@@ -1629,9 +1630,13 @@ function requiredString(value: unknown): string | undefined {
  * row reads them there. `name` is the id `get_metadata_item` reads the
  * package by, and `packageId` is that same id: a package holds itself, and it
  * is the value `save_metadata_draft`'s `package` names. Every other type's row
- * reads the item's own `name`, `label` and owning package.
+ * reads its label and owning package from the item, and its `name` is the name
+ * the list read slots the item under (`listSlotNameOf`): the item's own `name`,
+ * and for a body that states none — an `object_extension` carries `extend`
+ * and no `name` — its target, which is the name `get_metadata_item` reads it
+ * by. An `object_extension` row also says what it extends, as `extend`.
  */
-function summaryOf(raw: unknown, type: string): { name: string | null; label: unknown; packageId: string | null; draft: boolean } {
+function summaryOf(raw: unknown, type: string): { name: string | null; label: unknown; packageId: string | null; draft: boolean; extend?: string } {
     const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
     if (type === 'package') {
         const manifest = (item.manifest && typeof item.manifest === 'object' ? item.manifest : {}) as Record<string, unknown>;
@@ -1644,10 +1649,12 @@ function summaryOf(raw: unknown, type: string): { name: string | null; label: un
         };
     }
     const pkg = item._packageId ?? item.packageId;
+    const name = listSlotNameOf(type, item);
     return {
-        name: typeof item.name === 'string' ? item.name : null,
+        name: typeof name === 'string' ? name : null,
         label: item.label ?? null,
         packageId: typeof pkg === 'string' ? pkg : null,
         draft: item._draft === true,
+        ...(type === OBJECT_EXTENSION_TYPE && typeof item.extend === 'string' ? { extend: item.extend } : {}),
     };
 }

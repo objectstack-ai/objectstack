@@ -14,15 +14,16 @@
  *      Backgrounded, that is indistinguishable from a server that came up and
  *      died: the process is gone, nothing is listening, and every instinct for
  *      "did it start?" (exit code, stderr) answers yes.
- *   2. `objectstack dev --no-ui` fails the oclif parse (`dev` has a `--ui` flag
- *      but, unlike `serve`, no `allowNo`), and oclif answers with the error line
- *      followed by a full usage dump. In a background log the dump is what the
- *      eye lands on, and the one sentence that matters scrolls past unread.
+ *   2. `objectstack dev --no-ui` used to fail the oclif parse (`dev` declared a
+ *      `--ui` flag but, unlike `serve`, no `allowNo`), and oclif answers with the
+ *      error line followed by a full usage dump. In a background log the dump is
+ *      what the eye lands on, and the one sentence that matters scrolls past
+ *      unread. `dev` now takes `--[no-]ui` (default true, like `serve`), so that
+ *      exact invocation parses; the same shape of failure still occurs for any
+ *      other flag oclif refuses, which is what this module keeps legible.
  *
- * ⛔ Fixing (2) by teaching `dev` to accept `--no-ui` is deliberately NOT what
- * this module does: that widens the public CLI flag surface and is a product
- * decision, not a diagnosability one. Nothing here adds or removes an accepted
- * input — it only changes what the CLI SAYS when it rejects one.
+ * Nothing here adds or removes an accepted input — it only changes what the CLI
+ * SAYS when it rejects one.
  *
  * ## Why this file imports nothing but `node:` builtins
  *

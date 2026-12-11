@@ -44,8 +44,8 @@ const makeService = () => {
   // is the inbox display enrichment, which swallows every failure by design.
   // Reading it directly is what makes the manufactured name assertable at all.
   const resolve = (object: string) =>
-    (service as unknown as { resolveLookupFields(o: string): Array<{ key: string; reference: string }> })
-      .resolveLookupFields(object);
+    (service as unknown as { display: { resolveLookupFields(o: string): Array<{ key: string; reference: string }> } })
+      .display.resolveLookupFields(object);
   return { resolve, warn };
 };
 

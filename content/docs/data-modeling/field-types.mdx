@@ -307,8 +307,10 @@ Date and time value with timezone support.
 ```
 
 **In the Console:** a combined date and time picker. A datetime is an instant and renders in
-the workspace's time zone, the `timezone` that `GET /api/v1/auth/me/localization` answers;
-without one it renders in the viewer's own zone. A datetime can be declared a deadline; see
+the workspace's time zone, the `timezone` that `GET /api/v1/auth/me/localization` answers.
+A workspace with no time zone set answers the deployment's default time zone, set by
+`OS_LOCALIZATION_TIMEZONE` or a global setting and `UTC` when the deployment pins none, so its
+datetimes render in that zone, never in the viewer's own. A datetime can be declared a deadline; see
 [Deadlines: `dueLike` and `settledWhen`](#deadlines-duelike-and-settledwhen).
 
 ### `time`
@@ -792,7 +794,7 @@ the field sets a `scale` (`15750.5` reads `15,750.5`; at `scale: 2`, `15,750.50`
 else is shown as text. A roll-up that declares its currency in `currencyConfig` is drawn as
 money instead: `fixed` in its code, `record` in the parent's code, and `dynamic`, admitted
 only on a roll-up of an amount in the home currency (a `dynamic` `currency` field, a stored
-home amount included), in the organization's home currency
+home amount included, or a roll-up that itself declares `dynamic`), in the organization's home currency
 ([Currency fields](/docs/data-modeling/currency#totals-in-the-home-currency)).
 
 ### `autonumber`
@@ -1210,6 +1212,26 @@ field accepts is still stored, up to the field's `maxLength`, and a stored tag t
 hold is shown as written. The widget fills nothing in: a new record shows the field's declared
 `defaultValue`, not the organization's language. The settings page is for administrators
 (`setup.access`); for anyone else, and whenever the read fails, the field is the plain text box.
+
+### Naming a sharing rule (`sharing-rule-ref`)
+
+A `text` field that stores which sharing rule something came from can declare
+`widget: 'sharing-rule-ref'`. A list cell and the record page then draw the rule's label instead
+of the stored value. The stored value may be either of the two things a rule is addressed by: a
+rule a package declares is found by its `name` in the `sharing_rule` registry
+(`GET /api/v1/meta/sharing_rule`), and a rule an organization authors is found by its
+`sys_sharing_rule` row `id`.
+
+The face names a value only on a row whose `source` field is `rule`, so declare
+`dependsOn: ['source']` beside the widget: a list then fetches `source` even when it shows no
+Source column. On any other row, or a row read without `source`, the stored text is drawn. A value
+that neither list holds is drawn as a deleted rule, with the stored value in its tooltip. If
+either list cannot be read, including a declared list the console's metadata store reports as
+failed to load, the stored text is drawn.
+
+`sys_record_share.source_id` declares both, so Setup's record shares name the rule behind each
+rule grant, in a list column and on a phone-width card (`source_id` is one of the object's
+`highlightFields`). The face only reads. The field stays a text field, and nothing else is stored.
 
 ### A widget's face on the record heading
 

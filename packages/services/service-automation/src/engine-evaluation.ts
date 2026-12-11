@@ -57,7 +57,6 @@ import {
     renderFlowTextSlot,
     translatedFlowTemplate,
 } from './node-text-rendering.js';
-import { RegistrationFacet } from './engine-registration-facet.js';
 import type {
     FlowFunctionRegistration,
     FlowFunctionResolver,
@@ -70,7 +69,7 @@ import type {
 import type { RefusalI18nService, FlowTextSlotTranslation } from './engine-signals.js';
 import type { SuspendedRun } from './engine-resume.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
-import type { AutomationEngine } from './engine.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /** Flow evaluation for one `AutomationEngine`, over its collaborators holder. */
 export class FlowEvaluation {
@@ -81,8 +80,8 @@ export class FlowEvaluation {
      */
     constructor(
         private readonly collaborators: EngineCollaborators,
-        private readonly flowCallerPackage: AutomationEngine['flowCallerPackage'],
-        private readonly flowSlotName: AutomationEngine['flowSlotName'],
+        private readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'],
+        private readonly flowSlotName: FlowSlotsModule['flowSlotName'],
     ) {}
 
     /** The engine's logger, off the holder. */
@@ -321,7 +320,9 @@ export class FlowEvaluation {
      * Get the runtime type name of a value for schema validation.
      */
     getValueType(value: unknown): string {
-        return RegistrationFacet.getValueType(value);
+        if (Array.isArray(value)) return 'array';
+        if (typeof value === 'object' && value !== null) return 'object';
+        return typeof value;
     }
 
     /**
