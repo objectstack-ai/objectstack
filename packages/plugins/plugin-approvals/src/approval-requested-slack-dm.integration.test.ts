@@ -99,9 +99,13 @@ afterEach(async () => {
 /**
  * `origin.publicBaseUrl` is the plugin's option, as a host passes it; `origin.env` is the address the
  * environment names (`OS_BASE_URL`; `null`: none at all), {@link ORIGIN} when not said. `origin.startOnly`
- * starts the plugin without its `init()`, as a harness that builds the service alone does.
+ * starts the plugin without its `init()`, as a harness that builds the service alone does. `origin.plugin`
+ * composes an instance the caller built (and may have composed before) in place of a new one.
  */
-async function boot(setup: Setup, origin: { publicBaseUrl?: string; env?: string | null; startOnly?: boolean } = {}) {
+async function boot(
+  setup: Setup,
+  origin: { publicBaseUrl?: string; env?: string | null; startOnly?: boolean; plugin?: ApprovalsServicePlugin } = {},
+) {
   vi.stubEnv('OS_AUTH_URL', undefined);
   vi.stubEnv('BETTER_AUTH_URL', undefined);
   vi.stubEnv('OS_BASE_URL', origin.env === null ? undefined : origin.env ?? ORIGIN);
@@ -151,7 +155,8 @@ async function boot(setup: Setup, origin: { publicBaseUrl?: string; env?: string
   await messagingPlugin.init(ctx);
   // The kernel's order: every plugin's `init()` before any `start()`. The plugin registers its
   // `publicBaseUrl` option as the deployment's public origin in `init()`.
-  const approvalsPlugin = new ApprovalsServicePlugin(origin.publicBaseUrl === undefined ? {} : { publicBaseUrl: origin.publicBaseUrl });
+  const approvalsPlugin = origin.plugin
+    ?? new ApprovalsServicePlugin(origin.publicBaseUrl === undefined ? {} : { publicBaseUrl: origin.publicBaseUrl });
   if (!origin.startOnly) await approvalsPlugin.init(ctx);
   await engine.syncSchemas();
   await installDefaultOrganization(engine);
@@ -283,6 +288,19 @@ describe('the approval e-mail and the Slack DM link the request under one origin
     const t = await boot('confirmed', { publicBaseUrl: OPTION_ORIGIN, env: null, startOnly: true });
     const got = await links(t);
     expect(got.mail).toBe(`${OPTION_ORIGIN}${t.page}`);
+    expect(got.dm).toBe(got.mail);
+  });
+
+  it('one plugin instance composed into a second kernel registers there too: its e-mail and DM links do not part ways', async () => {
+    const plugin = new ApprovalsServicePlugin({ publicBaseUrl: OPTION_ORIGIN });
+    const first = await boot('confirmed', { plugin, env: null });
+    expect((await links(first)).dm).toBe(`${OPTION_ORIGIN}${first.page}`);
+    await stop?.();
+    await plugin.destroy();
+    // A new kernel: its own service registry, so its own resolver.
+    const second = await boot('confirmed', { plugin, env: null });
+    const got = await links(second);
+    expect(got.mail).toBe(`${OPTION_ORIGIN}${second.page}`);
     expect(got.dm).toBe(got.mail);
   });
 

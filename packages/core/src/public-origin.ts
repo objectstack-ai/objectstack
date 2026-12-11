@@ -141,7 +141,7 @@ export function normalizePublicOrigin(value: string | undefined): string | undef
 export function resolveEnvPublicOrigin(env: PublicOriginEnv = process.env): PublicOriginResolution {
   const name = PUBLIC_ORIGIN_ENV_NAMES.find((candidate) => env[candidate] !== undefined);
   if (!name) {
-    return { origin: undefined, source: 'none', problem: 'neither OS_AUTH_URL nor OS_BASE_URL is set' };
+    return { origin: undefined, source: 'none', problem: 'none of OS_AUTH_URL, BETTER_AUTH_URL (legacy) or OS_BASE_URL is set' };
   }
   const origin = normalizePublicOrigin(env[name]);
   if (!origin) {

@@ -60,21 +60,24 @@ GET-executes design gets requests approved by robots.
   link a channel outside the Console, such as the Slack DM, makes
   absolute when it sends. The origin is asked of the kernel's
   `public-origin` resolver (`publicOriginService`, `@objectstack/core`),
-  by the channel at send time, never copied from one plugin into
-  another. `publicBaseUrl` REGISTERS that origin, in the plugin's
-  `init()`; it is one registrant, not a source private to this plugin,
-  so a host that sets only this option gets the same absolute
-  destination in the e-mail and in the DM. With nothing registered the
-  resolver answers the deployment's configured address — `OS_AUTH_URL`,
-  legacy `BETTER_AUTH_URL`, then `OS_BASE_URL`, the fallback the option
-  has had since #30509 — normalised the same way for every reader, and
-  never a guessed `localhost`; with none of them set, links stay
-  relative, as above. Two registrants naming different origins are an
-  error that fails the boot and names both settings, and so is a
-  registration that arrives after the origin was read and would change
-  it. A notification's own `actionUrl` stays relative: a channel outside
-  the Console makes it absolute under this origin and the Console's
-  mount.)
+  never copied from one plugin into another, at two moments: a channel
+  outside the Console asks on every send, and this plugin asks once, in
+  its `start()`, and builds the e-mail's link and the action links
+  under that answer for as long as it runs. `publicBaseUrl` REGISTERS
+  that origin, in the plugin's `init()`; it is one registrant, not a
+  source private to this plugin, so a host that sets only this option
+  gets the same absolute destination in the e-mail and in the DM. With
+  nothing registered the resolver answers the deployment's configured
+  address — `OS_AUTH_URL`, legacy `BETTER_AUTH_URL`, then `OS_BASE_URL`,
+  the fallback the option has had since #30509 — normalised the same
+  way for every reader, and never a guessed `localhost`; with none of
+  them set, links stay relative, as above. Two registrants naming
+  different origins are an error that fails the boot and names both
+  settings, and so is a registration that arrives after the origin was
+  read and would change it, which is what lets the plugin's one reading
+  in `start()` stand. A notification's own `actionUrl` stays relative:
+  a channel outside the Console makes it absolute under this origin and
+  the Console's mount.)
 
 ## Non-goals (v1)
 

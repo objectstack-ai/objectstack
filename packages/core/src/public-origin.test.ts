@@ -82,8 +82,8 @@ describe('resolveEnvPublicOrigin', () => {
   it('with nothing set there is no origin — never a guessed localhost — and the reason names the variables', () => {
     const got = resolveEnvPublicOrigin({ OS_PORT: '3000' });
     expect(got).toMatchObject({ origin: undefined, source: 'none' });
-    expect(got.problem).toContain('OS_AUTH_URL');
-    expect(got.problem).toContain('OS_BASE_URL');
+    // All three, the legacy name included: any of them would have been read.
+    for (const name of ['OS_AUTH_URL', 'BETTER_AUTH_URL', 'OS_BASE_URL']) expect(got.problem).toContain(name);
   });
 
   it('a value that is not an absolute http(s) URL is refused, named by its variable and never repeated', () => {

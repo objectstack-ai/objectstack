@@ -150,13 +150,7 @@ export class ApprovalsServicePlugin implements Plugin {
   private service?: ApprovalService;
   /** [#34862] A Console page's link under the approval links' base and the Console's mount. */
   private consoleLink?: (pagePath: string) => string;
-  /**
-   * The deployment's public-origin resolver this plugin registered its
-   * `publicBaseUrl` option with in `init()`; `start()` builds its links under
-   * the same one's answer.
-   */
-  private publicOrigins?: PublicOriginService;
-  /** Set in `init()` when the `publicBaseUrl` option is unusable: what `start()` warns of. */
+  /** Set when the `publicBaseUrl` option is registered and found unusable: what `start()` warns of. */
   private publicBaseUrlOptionProblem?: string;
   private engine?: IObjectQLEngine;
   private escalationJobScheduled = false;
@@ -174,17 +168,28 @@ export class ApprovalsServicePlugin implements Plugin {
   }
 
   /**
-   * Register the `publicBaseUrl` option with the deployment's public-origin
-   * resolver, once. `init()` calls it; `start()` calls it again for a
-   * composition that started this plugin without its `init()` (a harness that
-   * builds the service alone), so a configured option is never dropped in
-   * silence — there it is subject to the resolver's own rule for a
-   * registration that arrives after a read.
+   * Register the `publicBaseUrl` option with the public-origin resolver of
+   * the kernel `ctx` belongs to, and answer that resolver.
+   *
+   * Keyed on `ctx`, never on this instance: the resolver is asked of the
+   * kernel on every call and nothing about it is kept here, so a plugin
+   * instance composed into a second kernel registers there too. An instance
+   * that remembered its first kernel's resolver would build its own links
+   * under it while the second kernel's Slack channel read a resolver nothing
+   * was registered with, and the e-mail and the DM would part ways again.
+   *
+   * `init()` calls it; `start()` calls it again, which is a no-op on a
+   * resolver that already holds this origin and is what registers the option
+   * for a composition that started this plugin without its `init()` (a
+   * harness that builds the service alone) — there it is subject to the
+   * resolver's own rule for a registration that arrives after a read.
    */
-  private registerPublicBaseUrl(ctx: PluginContext): void {
-    if (this.publicOrigins || this.options.disableService || !this.options.publicBaseUrl?.trim()) return;
-    this.publicOrigins = publicOriginService(ctx);
-    this.publicBaseUrlOptionProblem = registerPublicBaseUrlOption(this.publicOrigins, this.options.publicBaseUrl);
+  private registerPublicBaseUrl(ctx: PluginContext): PublicOriginService {
+    const origins = publicOriginService(ctx);
+    this.publicBaseUrlOptionProblem = this.options.publicBaseUrl?.trim()
+      ? registerPublicBaseUrlOption(origins, this.options.publicBaseUrl)
+      : undefined;
+    return origins;
   }
 
   async init(ctx: PluginContext): Promise<void> {
@@ -196,7 +201,7 @@ export class ApprovalsServicePlugin implements Plugin {
     // `start()` on) and the messaging service's Slack DM alike. Another
     // registrant naming a different origin is refused by the resolver, and
     // the refusal fails this boot rather than leaving two addresses in use.
-    this.registerPublicBaseUrl(ctx);
+    if (!this.options.disableService && this.options.publicBaseUrl?.trim()) this.registerPublicBaseUrl(ctx);
     ctx.getService<{ register(m: any): void }>('manifest').register({
       id: 'com.objectstack.service.approvals',
       name: 'Approvals Service',
@@ -308,8 +313,7 @@ export class ApprovalsServicePlugin implements Plugin {
     // never a guessed one. Read here, in `start()`, once every `init()` has
     // run; the resolver refuses a registration that would change an answer it
     // has handed out, so what is read now stays the deployment's origin.
-    this.registerPublicBaseUrl(ctx);
-    const publicBase = (this.publicOrigins ?? publicOriginService(ctx)).resolve();
+    const publicBase = this.registerPublicBaseUrl(ctx).resolve();
     const publicBaseUrl = publicBase.origin ?? '';
     if (this.publicBaseUrlOptionProblem) {
       ctx.logger.warn(
