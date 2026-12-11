@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 11 |
-| Object name statically decidable | 6 |
+| Write call sites | 12 |
+| Object name statically decidable | 7 |
 | Object name chosen at run time | 5 |
 | Object name spelled inline | 6 |
-| Object name spelled through a `const` | 0 |
+| Object name spelled through a `const` | 1 |
 | Object name is an `object: string` parameter | 0 |
 | Object name is some other run-time expression | 5 |
-| Against a tenancy-enabled object | 6 |
+| Against a tenancy-enabled object | 7 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 8 |
+| Threading a tenant context | 9 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 3 |
 | …and decidably tenancy-enabled | 0 |
 | Threading a decidably elevated (`isSystem`) context | 5 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 6 |
-| Receiver carried a readable engine type | 2 |
+| Threading a context of undecidable elevation | 7 |
+| Receiver carried a readable engine type | 3 |
 | Receiver erased, placed by the object NAME | 6 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 3 |
@@ -57,3 +57,4 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/services/service-settings/src/settings-service-plugin.ts` | `insert` | `sys_setting_audit` | enabled | elevated | 1 |
 | `packages/services/service-settings/src/settings-service.ts` | `insert` | `object` | undecidable | context, elevation undecidable | 1 |
 | `packages/services/service-settings/src/settings-service.ts` | `update` | `object` | undecidable | context, elevation undecidable | 1 |
+| `packages/services/service-settings/src/settings-service.ts` | `insert` | `sys_platform_setting` | enabled | context, elevation undecidable | 1 |

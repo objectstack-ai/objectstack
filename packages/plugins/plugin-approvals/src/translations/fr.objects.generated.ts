@@ -367,7 +367,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "Délégation d’approbation",
     pluralLabel: "Délégations d’approbation",
-    description: "Pendant l’absence d’une personne, les approbations qui lui sont attribuées personnellement vont à son délégué.",
+    description: "Pendant l’absence d’une personne, les approbations qui lui sont attribuées personnellement vont à son délégué. Chacun configure les siennes dans Compte → Boîte de réception → Absence du bureau.",
     fields: {
       id: {
         label: "ID de la délégation"
@@ -410,6 +410,13 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       active: {
         label: "Actives",
+        emptyState: {
+          title: "Aucune délégation",
+          message: "Déclarez une délégation d’absence pour que les approbations aillent à un remplaçant pendant votre absence."
+        }
+      },
+      mine: {
+        label: "Mes délégations",
         emptyState: {
           title: "Aucune délégation",
           message: "Déclarez une délégation d’absence pour que les approbations aillent à un remplaçant pendant votre absence."

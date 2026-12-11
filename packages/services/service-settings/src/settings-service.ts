@@ -117,6 +117,15 @@ const DEFAULT_OBJECT = 'sys_setting';
 const PLATFORM_SETTING_OBJECT = 'sys_platform_setting';
 
 /**
+ * [#40808] The prefix of a namespace {@link SettingsService.recordOnce} keeps
+ * its rows under. `registerManifest` refuses any namespace under it, in any
+ * letter case, so no
+ * manifest can register one: the settings door answers `SETTINGS_UNKNOWN_NAMESPACE` for it,
+ * and Setup neither lists nor writes it.
+ */
+export const INTERNAL_RECORD_NAMESPACE_PREFIX = 'internal:';
+
+/**
  * The platform-scope capability (`PLATFORM_CAPABILITIES`,
  * `@objectstack/spec/security`) every platform-scope settings manifest reads
  * and writes behind, and the one that marks an HTTP caller as the platform
@@ -1476,8 +1485,22 @@ export class SettingsService {
    * {@link auditEnvOverrides}. Registration REPORTS, it never rejects: a value
    * that was legal yesterday and left the table today must not keep an
    * existing deployment from booting.
+   *
+   * The one refusal is the reserved {@link INTERNAL_RECORD_NAMESPACE_PREFIX}
+   * (#40808): a namespace under it holds platform records written by
+   * {@link recordOnce}, and a manifest there would give those records a door.
+   * The prefix is compared in any letter case (#40923): a store whose text
+   * comparison ignores case (MySQL's default collation) would address the
+   * record's row from a manifest spelled `INTERNAL:auth` all the same.
    */
   registerManifest(manifest: SettingsManifest): void {
+    if (typeof manifest?.namespace === 'string'
+      && manifest.namespace.toLowerCase().startsWith(INTERNAL_RECORD_NAMESPACE_PREFIX)) {
+      throw new Error(
+        `SettingsService.registerManifest: '${manifest.namespace}' is under the reserved `
+          + `'${INTERNAL_RECORD_NAMESPACE_PREFIX}' prefix, which holds platform records and takes no manifest.`,
+      );
+    }
     const scopes = new Map<string, SpecifierScope>();
     const encryptedKeys = new Set<string>();
     const defaults = new Map<string, unknown>();
@@ -2209,6 +2232,91 @@ export class SettingsService {
     let byKey = this.declaredDefaults.get(namespace);
     if (!byKey) this.declaredDefaults.set(namespace, (byKey = new Map()));
     byKey.set(key, provider);
+  }
+
+  /**
+   * [#40808] Record one deployment-wide value ONCE and answer the value that
+   * is recorded: the one this call wrote, or the one already there.
+   *
+   * For a value the platform itself records (the API-key policy start date),
+   * that a setting serves as its declared default ({@link registerDeclaredDefault})
+   * rather than storing it on the key's own global rung, where every reader
+   * would take it for a person's edit. It is not a setting: no manifest, no
+   * cascade, no change event, no config-change audit row. The row lives in
+   * `sys_platform_setting` under a namespace that starts with
+   * {@link INTERNAL_RECORD_NAMESPACE_PREFIX}, which no manifest can register,
+   * so the settings door refuses it and Setup cannot write it.
+   *
+   * Once means once across restarts AND replicas: the store's UNIQUE
+   * (`namespace`, `key`) index lets one insert win, and a replica whose insert
+   * loses reads the winner's row back and answers that value, so every
+   * replica runs on the same one. ⛔ Never overwrites: a recorded value is
+   * returned as it is, whatever `value` this call carries.
+   */
+  async recordOnce(namespace: string, key: string, value: unknown): Promise<unknown> {
+    if (typeof namespace !== 'string' || !namespace.startsWith(INTERNAL_RECORD_NAMESPACE_PREFIX)
+      || namespace.length <= INTERNAL_RECORD_NAMESPACE_PREFIX.length) {
+      throw new Error(
+        `SettingsService.recordOnce: '${String(namespace)}' is not an internal record namespace; it must start with `
+          + `'${INTERNAL_RECORD_NAMESPACE_PREFIX}', which no settings manifest can register.`,
+      );
+    }
+    if (typeof key !== 'string' || key.trim() === '') {
+      throw new Error(`SettingsService.recordOnce: '${namespace}' needs a non-empty key.`);
+    }
+    if (value === undefined || value === null) {
+      throw new Error(`SettingsService.recordOnce: '${namespace}.${key}' needs a value to record.`);
+    }
+    this.assertEngineBound(namespace, [key]);
+    const where = { namespace, key };
+    if (this.engine) {
+      const engine = this.engine;
+      const readBack = async (): Promise<{ value: unknown } | undefined> =>
+        (await engine.find(PLATFORM_SETTING_OBJECT, { where, limit: 1, context: SETTINGS_SYSTEM_CONTEXT }))[0];
+      const existing = await readBack();
+      if (existing && existing.value !== undefined && existing.value !== null) return existing.value;
+      try {
+        await engine.insert(
+          PLATFORM_SETTING_OBJECT,
+          {
+            namespace,
+            key,
+            value,
+            value_enc: null,
+            encrypted: false,
+            updated_at: new Date().toISOString(),
+            updated_by: null,
+          },
+          { context: SETTINGS_SYSTEM_CONTEXT },
+        );
+      } catch (err) {
+        // Another replica's insert won the unique index: its value is the one.
+        const winner = await readBack();
+        if (winner && winner.value !== undefined && winner.value !== null) return winner.value;
+        throw err;
+      }
+      // Read back rather than answer `value`: what the store holds is what every
+      // replica reads, and an engine that coerces a JSON column answers it here.
+      const stored = await readBack();
+      return stored && stored.value !== undefined && stored.value !== null ? stored.value : value;
+    }
+    const row: SettingsRow = {
+      namespace,
+      key,
+      scope: 'global',
+      user_id: null,
+      value,
+      value_enc: null,
+      encrypted: false,
+      updated_by: null,
+    };
+    const idx = this.memoryIndexOf(row);
+    if (idx >= 0 && this.memory[idx].value !== undefined && this.memory[idx].value !== null) {
+      return this.memory[idx].value;
+    }
+    if (idx >= 0) this.memory[idx] = row;
+    else this.memory.push(row);
+    return value;
   }
 
   /**

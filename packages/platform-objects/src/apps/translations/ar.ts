@@ -50,6 +50,7 @@ export const ar: TranslationData = {
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'ربط مساعد ذكاء اصطناعي' },
         nav_authorized_assistants: { label: 'مساعدو الذكاء الاصطناعي المصرّح لهم' },
+        nav_account_approval_delegations: { label: 'خارج المكتب' },
       },
     },
     setup: {

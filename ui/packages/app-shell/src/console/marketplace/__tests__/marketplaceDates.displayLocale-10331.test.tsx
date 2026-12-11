@@ -37,10 +37,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { isMachineLocale, recordLocaleArgumentsAsync } from '@object-ui/test-support';
 
-vi.mock('react-router-dom', () => {
+vi.mock('react-router-dom', async () => {
   const navigate = () => {};
   const params = {};
-  return { useNavigate: () => navigate, useParams: () => params };
+  return { useNavigate: () => navigate, useParams: () => params, Link: (await import('./routerLinkStub.js')).Link };
 });
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({

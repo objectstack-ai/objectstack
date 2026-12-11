@@ -53,8 +53,10 @@ describe('ApprovalsServicePlugin schema + nav contribution (ADR-0029 K2.b)', () 
 
     // Contributes its menu into the Setup app's Routing & Approvals slot, named
     // directly (#39058): the retired `group_approvals` reaches it only through
-    // the anchor's `renamedFrom`, which warns.
-    expect(manifest.navigationContributions).toHaveLength(1);
+    // the anchor's `renamedFrom`, which warns. The second contribution is the
+    // member's Out of Office entry in the Account app (#39417), pinned in
+    // `account-delegation-entry-39417.test.ts`.
+    expect(manifest.navigationContributions.map((c: any) => c.app)).toEqual(['setup', 'account']);
     const contribution = manifest.navigationContributions[0];
     expect(contribution).toMatchObject({ app: 'setup', group: 'group_routing_approvals', priority: 100 });
 

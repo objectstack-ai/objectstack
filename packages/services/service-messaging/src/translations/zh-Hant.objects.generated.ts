@@ -366,7 +366,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           "data.record.deleted": "記錄刪除",
           "data.record.restored": "記錄還原",
           "data.records.updated": "批次更新記錄",
-          "data.records.deleted": "批次刪除記錄"
+          "data.records.deleted": "批次刪除記錄",
+          "webhook.test": "測試傳送"
         }
       },
       url: {

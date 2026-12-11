@@ -1072,6 +1072,11 @@ export type {
 
 export { validateNavAccess, NAV_OBJECT_UNGRANTED } from './validate-nav-access.js';
 export type { NavAccessFinding, NavAccessSeverity } from './validate-nav-access.js';
+export { validateCallerWriteUngranted, ACTION_CALLER_WRITE_UNGRANTED } from './validate-caller-write-ungranted.js';
+export type {
+  CallerWriteUngrantedFinding,
+  CallerWriteUngrantedSeverity,
+} from './validate-caller-write-ungranted.js';
 // [#15922] A declared field with zero consumers across the registered
 // metadata roots — advisory, object-aware, one rule id with the verdict
 // carried on the finding (see the module note for the taxonomy decision).

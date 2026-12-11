@@ -71,7 +71,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -2318,9 +2318,16 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // downloaded file agreeing with the screen: both read `schemaFilter`
       // AFTER `toFilterNode`, so an authored `ViewFilterRule[]` cannot reach
       // the wire as bare rule objects on one path and as AST on the other.
-      const filter = Array.isArray(schemaFilter) ? schemaFilter : undefined;
-      const sort = Array.isArray(schemaSort)
-        ? schemaSort
+      //
+      // objectstack#34989 — less what names a field a disabled package
+      // withholds, as the fetch leaves it out (`objectGridRowLoad`): the door
+      // refuses the name, and with it the download.
+      const withheld = readWithheldFieldNames(objectSchema);
+      const servedFilter = withoutWithheldFilterFields(schemaFilter, withheld);
+      const filter = Array.isArray(servedFilter) ? servedFilter : undefined;
+      const servedSort = withoutWithheldSort(schemaSort, withheld);
+      const sort = Array.isArray(servedSort)
+        ? servedSort
             .filter((s: any) => s && s.field)
             .map((s: any) => ({ field: s.field, direction: (s.order as 'asc' | 'desc') ?? 'asc' }))
         : undefined;

@@ -366,7 +366,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           "data.record.deleted": "レコード削除",
           "data.record.restored": "レコード復元",
           "data.records.updated": "レコード一括更新",
-          "data.records.deleted": "レコード一括削除"
+          "data.records.deleted": "レコード一括削除",
+          "webhook.test": "テスト送信"
         }
       },
       url: {

@@ -366,7 +366,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           "data.record.deleted": "Registro excluído",
           "data.record.restored": "Registro restaurado",
           "data.records.updated": "Registros atualizados em massa",
-          "data.records.deleted": "Registros excluídos em massa"
+          "data.records.deleted": "Registros excluídos em massa",
+          "webhook.test": "Envio de teste"
         }
       },
       url: {

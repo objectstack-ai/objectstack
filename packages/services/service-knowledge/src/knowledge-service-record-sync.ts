@@ -403,9 +403,14 @@ export function publishRecordSyncs(
  * is `undefined` when there is nothing to wait for: a service a host mounts
  * itself, and one whose reading is settled. Otherwise it resolves `true` once
  * the reading is taken, or `false` when the service stops first
- * (`KnowledgeService.stopBuilds`, a boot that failed before the reading):
- * the sync then completes without one, so a stopping worker never waits on a
- * reading that will not come.
+ * (`KnowledgeService.stopBuilds`, a boot that failed before the reading), so a
+ * stopping worker never waits on a reading that will not come. [#39421] The
+ * worker's message is then RELEASED, not completed: the per-message path
+ * throws {@link stoppedBeforeReadingError} and the batch path answers it for
+ * each message, so the queue retries the message on its backoff (a later boot
+ * reads the service) and, once its attempts are spent, keeps it as a dead
+ * letter; none leaves its source's backlog. An inline sync has no queue to
+ * release to, and is dropped without one.
  */
 function enablementSettled(
   host: Pick<KnowledgeRecordSyncHost, 'buildsStopped' | 'enablementPending' | 'enablementWaiters'>,
@@ -413,6 +418,22 @@ function enablementSettled(
   if (!host.enablementPending) return undefined;
   if (host.buildsStopped) return Promise.resolve(false);
   return new Promise<boolean>((wake) => host.enablementWaiters.push(wake));
+}
+
+/**
+ * [#39421] What a record-sync message the worker took before the boot's
+ * enablement reading answers when the service stopped first: ADR-0112
+ * `SERVICE_UNAVAILABLE` (503), so the queue retries it rather than completing
+ * it unsynced ({@link enablementSettled}).
+ */
+function stoppedBeforeReadingError(): Error {
+  return Object.assign(
+    new Error(
+      '[knowledge] the knowledge service stopped before the boot read whether it is enabled, so this record sync ' +
+        'did not run; the queue retries it at a later boot.',
+    ),
+    { code: 'SERVICE_UNAVAILABLE', status: 503 },
+  );
 }
 
 /** The body of {@link KnowledgeService.processRecordSync}; the member's docblock there is its contract. */
@@ -442,8 +463,9 @@ async function syncOneMessage(
   publishedAt?: number,
 ): Promise<KnowledgeRecordSyncOutcome> {
   // [#38479] The worker may take a message before the boot's reading: it
-  // waits for it, so a held deployment calls no store for it.
-  if ((await enablementSettled(this)) === false) return 'not-synced';
+  // waits for it, so a held deployment calls no store for it. [#39421] A
+  // service that stopped first releases the message to the queue's retry.
+  if ((await enablementSettled(this)) === false) throw stoppedBeforeReadingError();
   const resolved = this.resolveRecordSync(data, publishedAt);
   if ('outcome' in resolved) return resolved.outcome;
   const { source, message, engine } = resolved;
@@ -569,9 +591,9 @@ async function syncBatch(
   >,
   batch: readonly KnowledgeRecordSyncBatchItem[],
 ): Promise<KnowledgeRecordSyncBatchResult[]> {
-  // [#38479] As on the per-message path: a batch taken before the boot's
-  // reading waits for it.
-  if ((await enablementSettled(this)) === false) return batch.map(() => ({ ok: true, outcome: 'not-synced' }));
+  // [#38479, #39421] As on the per-message path: a batch taken before the
+  // boot's reading waits for it, and is released if the service stops first.
+  if ((await enablementSettled(this)) === false) return batch.map(() => ({ ok: false, error: stoppedBeforeReadingError() }));
   const results: KnowledgeRecordSyncBatchResult[] = new Array(batch.length);
   const groups = new Map<string, RecordSyncGroup>();
   batch.forEach((item, index) => {

@@ -367,7 +367,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "审批委派",
     pluralLabel: "审批委派",
-    description: "某人不在岗期间，直接指派给其本人的审批会转给其委派人。",
+    description: "某人不在岗期间，直接指派给其本人的审批会转给其委派人。每个人在「账户 → 收件箱 → 外出委派」中设置自己的委派。",
     fields: {
       id: {
         label: "委派 ID"
@@ -410,6 +410,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       active: {
         label: "生效中",
+        emptyState: {
+          title: "暂无委派",
+          message: "声明一条不在岗委派，休假期间审批自动改派给候补人。"
+        }
+      },
+      mine: {
+        label: "我的委派",
         emptyState: {
           title: "暂无委派",
           message: "声明一条不在岗委派，休假期间审批自动改派给候补人。"

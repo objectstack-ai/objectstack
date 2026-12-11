@@ -1,23 +1,23 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const fetched = vi.hoisted(() => ({
+const fetched = {
   answers: new Map<string, { status: number; body: unknown }>(),
   paths: [] as string[],
-}));
-vi.mock('@object-ui/auth', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  createAuthenticatedFetch: () => async (input: RequestInfo | URL) => {
-    const url = String(input);
-    const path = url.slice(url.indexOf('/api/v1') + '/api/v1'.length);
-    fetched.paths.push(path);
-    const answer = [...fetched.answers.entries()].find(([prefix]) => path.startsWith(prefix))?.[1];
-    if (!answer) return new Response('{}', { status: 404 });
-    return new Response(JSON.stringify(answer.body), { status: answer.status });
-  },
-}));
-vi.mock('../../utils/apiBase.js', () => ({ apiBase: () => '/api/v1' }));
+};
+// The doors are answered at the global `fetch`, under the console's real
+// authenticated fetch, not by mocking `@object-ui/auth`: the `unit` project
+// runs `isolate: false`, so a sibling file that loaded `publicForms.ts` first
+// leaves it bound to the real module and a `vi.mock` here never reaches it.
+const answerDoor = async (input: RequestInfo | URL) => {
+  const url = String(input);
+  const path = url.slice(url.indexOf('/api/v1') + '/api/v1'.length);
+  fetched.paths.push(path);
+  const answer = [...fetched.answers.entries()].find(([prefix]) => path.startsWith(prefix))?.[1];
+  if (!answer) return new Response('{}', { status: 404 });
+  return new Response(JSON.stringify(answer.body), { status: answer.status });
+};
 
 import { afterSubmitOf, readAfterSubmitSources, type AfterSubmitSources } from './publicForms';
 
@@ -138,7 +138,11 @@ describe('afterSubmitOf — the flows that tell someone', () => {
 });
 
 describe('readAfterSubmitSources', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(answerDoor));
+  });
   afterEach(() => {
+    vi.unstubAllGlobals();
     fetched.answers.clear();
     fetched.paths = [];
   });

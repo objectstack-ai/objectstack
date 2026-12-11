@@ -94,7 +94,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Neueste",
+        label: "Aktionen von Personen",
         emptyState: {
           title: "Keine Audit-Ereignisse",
           message: "Aktivitäten erscheinen hier, sobald Benutzer mit der Plattform arbeiten."
@@ -117,7 +117,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Konfiguration"
       },
       all_events: {
-        label: "Alle"
+        label: "Alle, einschließlich Systemereignisse"
       }
     }
   },

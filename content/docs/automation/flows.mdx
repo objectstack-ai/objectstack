@@ -2053,11 +2053,16 @@ A paused run reports its trigger attribution and its variable snapshot exactly
 as it did before the restart; it carries no `durationMs`, because a suspension
 records when the run started, not when it parked.
 
-While a process resumes a parked run, `getRun` in that process reports it
-`running`, from the moment the resume takes the run's pause until the run parks
-again or ends. The mark is held in this process only, so another process
-reading the same run sees what the stored rows say by then: no pause, and no
-newer row yet.
+While a process resumes a parked run, `getRun` reports it `running`, from the
+moment the resume takes the run's pause until the run parks again or ends. On a
+multi-node deployment (a cluster driver whose state every process shares, such
+as Redis), the resuming process also keeps a mark for the run in the cluster's
+key-value store, with a 30-second time-to-live that it renews every ten seconds
+while the resume runs, so `getRun` in every other process reports the run
+`running` too. If the resuming process dies, its mark lapses on its own within
+that time-to-live, and other processes read the stored rows again; nothing is
+written to the run for it. With the in-process cluster driver, or no cluster
+service, the mark is held in the resuming process only.
 
 ### Run summaries
 

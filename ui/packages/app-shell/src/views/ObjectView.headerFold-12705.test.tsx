@@ -31,7 +31,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, within, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
 /** Controllable principal verdict, keyed by action (`can()` is permissive by default). */
@@ -324,7 +324,33 @@ describe('the object list’s header folds its actions (objectui#12705)', () => 
     expect(openMenu()).toContain('Add to favorites');
   });
 
-  it('a `?runAction=` deep link to a toolbar action runs it exactly once, though the header folds after arrival', async () => {
+  it('a `?runAction=` deep link to a toolbar action opens it exactly once, though the header folds after arrival', async () => {
+    const open = vi.fn(() => null);
+    vi.stubGlobal('open', open);
+    // The address opens the action's confirmation, never runs it directly
+    // (the page-address rule); the run waits for the person's yes.
+    const OPEN_REPORT = {
+      name: 'open_report',
+      label: 'Open Report',
+      type: 'url',
+      target: 'https://example.test/report',
+      openIn: 'new-tab',
+      confirmText: 'Open the report?',
+      locations: ['list'],
+    };
+    headerWidth = 400;
+    const { cluster } = renderList({ ...OPPORTUNITY, actions: [UPDATE_STAGE, OPEN_REPORT] }, '?runAction=open_report');
+    const dialog = await screen.findByRole('alertdialog');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The header is folded by now, and only the confirmation opened, once.
+    expect(cluster.getAttribute('data-folded')).toBe('true');
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open Report' }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  });
+
+  it('a `?runAction=` deep link to a toolbar action that asks nothing first runs nothing', async () => {
     const open = vi.fn(() => null);
     vi.stubGlobal('open', open);
     const OPEN_REPORT = {
@@ -336,11 +362,10 @@ describe('the object list’s header folds its actions (objectui#12705)', () => 
       locations: ['list'],
     };
     headerWidth = 400;
-    const { cluster } = renderList({ ...OPPORTUNITY, actions: [UPDATE_STAGE, OPEN_REPORT] }, '?runAction=open_report');
+    renderList({ ...OPPORTUNITY, actions: [UPDATE_STAGE, OPEN_REPORT] }, '?runAction=open_report');
     await new Promise((resolve) => setTimeout(resolve, 50));
-    // The header is folded by now, and the action ran once, on arrival.
-    expect(cluster.getAttribute('data-folded')).toBe('true');
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });
 
