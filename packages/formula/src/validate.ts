@@ -870,7 +870,8 @@ function typeSoundnessIssue(
       ? dateArmFault(arm, ref, 'date')
       : filterCompiled
         ? 'this condition compiles to a query filter, which reads a number compared with a date column as epoch ' +
-          'milliseconds, so `5` there is 1 January 1970: `>` matches every row dated after 1970 and `<` none. A ' +
+          'milliseconds: a small number such as `5` is read as 1 January 1970, so `>` matches every row dated after ' +
+          'it and `<` every row dated before it. A ' +
           'number field there (`record.due_date < record.amount`) compiles to a comparison of two columns stored as ' +
           'different classes, which the SQL driver refuses when the rule runs.'
         : 'this faults at runtime, so the expression silently evaluates to null.';

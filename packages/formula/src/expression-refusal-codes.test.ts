@@ -937,7 +937,8 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         'date ordered against a number `google.protobuf.Timestamp > int` — `>` orders `record.close_date`, a date ' +
         'field, against a number. ' + DATE_NUMBER_ORDERING_HELD +
         'this condition compiles to a query filter, which reads a number compared with a date column as epoch ' +
-        'milliseconds, so `5` there is 1 January 1970: `>` matches every row dated after 1970 and `<` none. A ' +
+        'milliseconds: a small number such as `5` is read as 1 January 1970, so `>` matches every row dated after ' +
+          'it and `<` every row dated before it. A ' +
         'number field there (`record.due_date < record.amount`) compiles to a comparison of two columns stored as ' +
         'different classes, which the SQL driver refuses when the rule runs. ' +
         'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
