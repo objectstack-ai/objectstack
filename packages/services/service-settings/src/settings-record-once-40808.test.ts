@@ -128,4 +128,10 @@ describe('#40808 SettingsService.recordOnce', () => {
     expect(await svc.recordOnce(NS, KEY, 'first')).toBe('first');
     expect(await svc.recordOnce(NS, KEY, 'second')).toBe('first');
   });
+  it('registerManifest refuses a namespace under the reserved prefix', async () => {
+    const svc = new SettingsService({ env: {} });
+    expect(() => svc.registerManifest({ namespace: 'internal:auth', label: 'x', specifiers: [] } as never))
+      .toThrow(/reserved 'internal:' prefix/);
+    await expect(svc.getNamespace('internal:auth', {})).rejects.toBeInstanceOf(UnknownNamespaceError);
+  });
 });

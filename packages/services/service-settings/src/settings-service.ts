@@ -118,8 +118,8 @@ const PLATFORM_SETTING_OBJECT = 'sys_platform_setting';
 
 /**
  * [#40808] The prefix of a namespace {@link SettingsService.recordOnce} keeps
- * its rows under. A manifest namespace is snake_case, so no manifest can ever
- * register one: the settings door answers `SETTINGS_UNKNOWN_NAMESPACE` for it,
+ * its rows under. `registerManifest` refuses any namespace under it, so no
+ * manifest can register one: the settings door answers `SETTINGS_UNKNOWN_NAMESPACE` for it,
  * and Setup neither lists nor writes it.
  */
 export const INTERNAL_RECORD_NAMESPACE_PREFIX = 'internal:';
@@ -1484,8 +1484,18 @@ export class SettingsService {
    * {@link auditEnvOverrides}. Registration REPORTS, it never rejects: a value
    * that was legal yesterday and left the table today must not keep an
    * existing deployment from booting.
+   *
+   * The one refusal is the reserved {@link INTERNAL_RECORD_NAMESPACE_PREFIX}
+   * (#40808): a namespace under it holds platform records written by
+   * {@link recordOnce}, and a manifest there would give those records a door.
    */
   registerManifest(manifest: SettingsManifest): void {
+    if (typeof manifest?.namespace === 'string' && manifest.namespace.startsWith(INTERNAL_RECORD_NAMESPACE_PREFIX)) {
+      throw new Error(
+        `SettingsService.registerManifest: '${manifest.namespace}' is under the reserved `
+          + `'${INTERNAL_RECORD_NAMESPACE_PREFIX}' prefix, which holds platform records and takes no manifest.`,
+      );
+    }
     const scopes = new Map<string, SpecifierScope>();
     const encryptedKeys = new Set<string>();
     const defaults = new Map<string, unknown>();
@@ -2243,7 +2253,7 @@ export class SettingsService {
       || namespace.length <= INTERNAL_RECORD_NAMESPACE_PREFIX.length) {
       throw new Error(
         `SettingsService.recordOnce: '${String(namespace)}' is not an internal record namespace; it must start with `
-          + `'${INTERNAL_RECORD_NAMESPACE_PREFIX}', so no settings manifest can register it.`,
+          + `'${INTERNAL_RECORD_NAMESPACE_PREFIX}', which no settings manifest can register.`,
       );
     }
     if (typeof key !== 'string' || key.trim() === '') {
