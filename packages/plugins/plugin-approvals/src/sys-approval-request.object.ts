@@ -39,7 +39,10 @@ const APPROVAL_STATUS_COLORS: Partial<Record<ApprovalStatus, string>> = {
  * snapshots the Approval node config (approvers / behaviour) the request was
  * opened with.
  *
- * `payload_json` captures a snapshot of the target record at submission time.
+ * `payload_json` captures a snapshot of the target record: the run's own copy,
+ * taken when the run started and the same on every request of the run, so at a
+ * later step or a later round it is not what that request was opened on
+ * (ADR-0019 R3; `prior_values_json` holds that opening reading).
  * It is retained as **audit evidence of what was actually submitted**, so the
  * column stays whole AT REST; it is served **redacted per reader** — the
  * SUBJECT object's field-level read controls are applied at serve time from
@@ -481,14 +484,36 @@ export const SysApprovalRequest = ObjectSchema.create({
     // reader), the decide-time approver re-resolution and the org backfill,
     // both under SYSTEM_CTX, and the free-text predicate.
     //
-    // The `description` below is deliberately UNCHANGED: it is accurate, and
-    // it is extracted into the four generated i18n bundles as `help`. The
-    // false sentence lived only in the JSDoc above, which is not extracted —
-    // so this correction moves no translation leaf.
+    // [ADR-0019 R3, #40399] The `description` says what the snapshot is: the
+    // run's own copy of the record, taken when the run started and the same on
+    // every request of the run. "At submission time" read as the moment THIS
+    // request opened, which at a later step or a later round it is not; the
+    // record as a request opened is `prior_values_json`'s opening reading.
+    // The column is written once per request from `$record` and never
+    // rewritten at a later round.
     payload_json: Field.textarea({
       label: 'Snapshot',
       required: false,
-      description: 'Record snapshot at submission time',
+      description: 'Record snapshot taken when the run started: the run\'s own copy, the same on every request of the run',
+      group: 'State',
+    }),
+
+    // [ADR-0019 R3 / R8, #40399] What the request holds of the record beside
+    // the snapshot, as one JSON value: `prior_values`, the values the fields
+    // the run's triggering update changed held before that update (null when
+    // the run was not started by an update of this record: holding none is a
+    // recorded fact, apart from an empty set); `opening_reading`, the stored
+    // record as this request opened, kept on every request; and
+    // `send_back_reading`, the record as the request was sent back, once it
+    // is. Engine-written; null on a request opened before requests recorded
+    // them. It holds the subject record's field values, so it is served as
+    // `payload_json` is: redacted per reader on the approvals door and on the
+    // generic data door (`payload-redaction.ts`). Not in `searchableFields`.
+    prior_values_json: Field.textarea({
+      label: 'Prior Values',
+      required: false,
+      readonly: true,
+      description: 'The values the fields the approval concerns held before the update that started it, and the record as this request opened',
       group: 'State',
     }),
 

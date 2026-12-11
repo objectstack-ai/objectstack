@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import {
+  redactHeldReadings,
   redactSnapshot,
   resolveReadableSnapshotFields,
   type FieldVisibilitySource,
@@ -42,6 +43,15 @@ import {
  * in the column as the approval record's audit evidence of what was actually
  * submitted, which is the half of the maintainer's ruling that write-time
  * trimming would have given away.
+ *
+ * ## The prior values and the readings too (ADR-0019 R3, #40399)
+ *
+ * `prior_values_json` holds the same subject record's field values: the prior
+ * values of the fields the triggering update changed, the reading of the record
+ * as the request opened and, once sent back, the reading as the revise window
+ * opened. R3 serves them "as the snapshot is", so the same pass narrows them,
+ * with the same per-object answer the snapshot on that row is narrowed by
+ * ({@link redactHeldReadings}). Storage is untouched for this column as well.
  */
 
 /** The engine surface this seam needs. */
@@ -54,6 +64,9 @@ export interface MiddlewareEngine {
 
 export const APPROVAL_REQUEST_OBJECT = 'sys_approval_request';
 
+/** The column that holds the prior values and the readings ({@link redactHeldReadings}). */
+export const HELD_READINGS_COLUMN = 'prior_values_json';
+
 /** Parse a stored snapshot string; non-JSON is left alone. */
 function parseSnapshot(raw: unknown): { ok: boolean; value: unknown } {
   if (typeof raw !== 'string' || raw.trim() === '') return { ok: false, value: undefined };
@@ -65,7 +78,8 @@ function parseSnapshot(raw: unknown): { ok: boolean; value: unknown } {
 }
 
 /**
- * Redact `payload_json` on rows a generic read is about to hand back.
+ * Redact `payload_json`, and the prior values and readings in
+ * `prior_values_json`, on rows a generic read is about to hand back.
  *
  * Exported for direct testing: the middleware body is this function plus the
  * registration, so a test can pin the narrowing without standing up an engine.
@@ -82,9 +96,9 @@ export async function redactRowsInPlace(
   const cache = new Map<string, string[] | undefined>();
   for (const row of list as any[]) {
     if (!row || typeof row !== 'object') continue;
-    const raw = row.payload_json;
-    const parsed = parseSnapshot(raw);
-    if (!parsed.ok) continue;
+    const parsed = parseSnapshot(row.payload_json);
+    const held = parseSnapshot(row[HELD_READINGS_COLUMN]);
+    if (!parsed.ok && !held.ok) continue;
     const object = String(row.object_name ?? '').trim();
     if (!object) continue;
     if (!cache.has(object)) {
@@ -92,9 +106,14 @@ export async function redactRowsInPlace(
     }
     const readable = cache.get(object);
     if (readable === undefined) continue;
-    const { payload, redactedKeys } = redactSnapshot(parsed.value, readable);
-    if (redactedKeys.length === 0) continue;
-    row.payload_json = JSON.stringify(payload);
+    if (parsed.ok) {
+      const { payload, redactedKeys } = redactSnapshot(parsed.value, readable);
+      if (redactedKeys.length > 0) row.payload_json = JSON.stringify(payload);
+    }
+    if (held.ok) {
+      const { value, redactedKeys } = redactHeldReadings(held.value, readable);
+      if (redactedKeys.length > 0) row[HELD_READINGS_COLUMN] = JSON.stringify(value);
+    }
   }
 }
 
