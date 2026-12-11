@@ -187,12 +187,12 @@ describe("a guest-origin run is judged at the organization wall as the guest's e
     { id: 'write', type: 'create_record', label: 'Write', config: { objectName: TASK, fields: { name, organization_id: org } } },
   ];
   const noteSeen = async (tag: string) =>
-    ((await ql.find(NOTE, { where: { name: tag }, context: SYS } as any)) as any[]).map((r) => r.seen);
+    ((await ql.find(NOTE, { where: { name: tag }, context: SYS })) as any[]).map((r) => r.seen);
   /** The stored tasks, every organization's or one's, read as the platform. */
   const tasksOf = async (org?: string) =>
-    (await ql.find(TASK, { where: org ? { organization_id: org } : {}, context: SYS } as any)) as any[];
+    (await ql.find(TASK, { where: org ? { organization_id: org } : {}, context: SYS })) as any[];
   const taskNamed = async (name: string) =>
-    ((await ql.find(TASK, { where: { name }, context: SYS } as any)) as any[]).map((r) => r.organization_id);
+    ((await ql.find(TASK, { where: { name }, context: SYS })) as any[]).map((r) => r.organization_id);
 
   it("reads: the run and the guest's elevated hook read the guest's organization's rows and no other's", async () => {
     const hookRows = (await guestHookApi().object(TASK).find({})) as any[];
