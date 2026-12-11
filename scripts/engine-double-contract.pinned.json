@@ -4147,6 +4147,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-auth/src/admin-import-users-existing.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-auth/src/admin-import-users-manager-pass.test.ts",
       "verb": "update",
       "pinned": 2

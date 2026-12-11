@@ -906,6 +906,13 @@ const zh = {
       invalidOption: '"{{value}}" 不在允许的选项范围内',
       requiredValue: '此字段为必填项',
       matchAmbiguous: '匹配到多条已有记录，请使用唯一值或记录 ID',
+      invalidEmail: '邮箱格式无效',
+      invalidPhone: '手机号格式无效，请使用以 + 开头的国际格式',
+      identityMissing: '该行需要邮箱或手机号',
+      phoneNotEnabled: '本系统未开启手机号登录，不能导入手机号',
+      inviteNeedsEmail: '发送邀请需要该行有邮箱：请补充邮箱，或换一种登录设置',
+      inviteNeedsMailService: '发送邀请需要能投递的邮件服务：请先配置，或换一种登录设置',
+      userExists: '已存在使用该邮箱或手机号的用户',
       // 导入选项 / 写入模式
       options: '导入选项',
       writeMode: '当某行匹配到已有记录时',

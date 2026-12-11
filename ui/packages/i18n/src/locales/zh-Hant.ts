@@ -906,6 +906,13 @@ const zhHant = {
       invalidOption: '"{{value}}" 不在允許的選項範圍內',
       requiredValue: '此欄位為必填項',
       matchAmbiguous: '匹配到多條已有記錄，請使用唯一值或記錄 ID',
+      invalidEmail: '郵箱格式無效',
+      invalidPhone: '手機號格式無效，請使用以 + 開頭的國際格式',
+      identityMissing: '該行需要郵箱或手機號',
+      phoneNotEnabled: '本系統未開啟手機號登入，不能匯入手機號',
+      inviteNeedsEmail: '傳送邀請需要該行有郵箱：請補充郵箱，或換一種登入設定',
+      inviteNeedsMailService: '傳送邀請需要能投遞的郵件服務：請先配置，或換一種登入設定',
+      userExists: '已存在使用該郵箱或手機號的使用者',
       // 匯入選項 / 寫入模式
       options: '匯入選項',
       writeMode: '當某行匹配到已有記錄時',
