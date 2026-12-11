@@ -4833,6 +4833,10 @@ const ja = {
     cannotOpen: '{{object}}を開けません',
     remedy: 'このユーザーは{{object}}のレコードを開けません。どの権限セットも{{object}}の参照を許可していないため、レコードを共有しても効果がありません。{{object}}の参照を許可する権限セットを割り当ててください。',
   },
+  sharingRuleRef: {
+    deleted: '削除されたルール',
+    deletedHint: 'この値に対応する共有ルールはもうありません。ルールは削除されました。保存値：{{value}}',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「セットアップ → 会社設定 → 言語と地域」で変更できます。",
   },

@@ -321,7 +321,7 @@ A refused save then reads `Total $1,200.00 is below what was received ($1,500.00
 | Root | Holds |
 | :--- | :--- |
 | `record` | The record the rule judged: the stored row with this write applied |
-| `previous` | The stored row before an update. On insert there is none, so a `previous` hole renders empty |
+| `previous` | The stored row before an update, on a multi-row update too (each refused row reads its own). On insert there is none, so a `previous` hole renders empty |
 
 `objectstack validate`, `objectstack compile` and the publish gate refuse a single-brace token (`{total_price}`, `${total_price}`), a hole over any other root (`{{ user.name }}`), a hole that reads through a field (`{{ record.account.name }}`), a field the object does not declare, and logic in a hole. Each refusal names the spelling to use. A rule stored before these checks keeps loading and is judged at its next save.
 
@@ -333,7 +333,7 @@ A refused save then reads `Total $1,200.00 is below what was received ($1,500.00
 | `currency`, `currency:EUR` | An amount in the organization's default currency, or in the ISO 4217 code written in capitals |
 | `percent`, `percent:1` | A 0–1 ratio as a percentage |
 | `date`, `date:long`, `date:iso` | A calendar date |
-| `datetime`, `datetime:long`, `datetime:iso` | An instant, in the organization's time zone, UTC when none is set (`iso` stays UTC) |
+| `datetime`, `datetime:long`, `datetime:iso` | An instant, in the organization's time zone, UTC when none is set. A write that carries no time zone, such as a platform job or an anonymous form submission, renders in the server's time zone (`iso` stays UTC) |
 | `upper`, `lower`, `trim`, `truncate:80` | Text, changed or cut with an ellipsis |
 | `default:'n/a'` | The text given, when the field is empty |
 

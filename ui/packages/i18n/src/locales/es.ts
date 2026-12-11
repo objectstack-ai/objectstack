@@ -4933,6 +4933,10 @@ const es = {
     cannotOpen: 'No puede abrir {{object}}',
     remedy: 'Este usuario no puede abrir ningún registro de {{object}}: ninguno de sus conjuntos de permisos concede lectura sobre {{object}}, así que compartir registros con él no tiene efecto. Asígnele un conjunto de permisos que conceda lectura sobre {{object}}.',
   },
+  sharingRuleRef: {
+    deleted: 'Regla eliminada',
+    deletedHint: 'Ya no hay ninguna regla de uso compartido para este valor: la regla se eliminó. Valor guardado: {{value}}',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Configuración de la empresa → Idioma y región.",
   },

@@ -5771,6 +5771,12 @@ const en = {
     cannotOpen: 'Cannot open {{object}}',
     remedy: 'This user cannot open any {{object}} record: none of their permission sets grants read on {{object}}, so sharing records with them has no effect. Assign them a permission set that grants read on {{object}}.',
   },
+  // The sharing-rule face's words for a grant whose rule no list holds any more
+  // (objectstack#39706). `{{value}}` is the grant's stored rule id or name.
+  sharingRuleRef: {
+    deleted: 'Deleted rule',
+    deletedHint: 'No sharing rule holds this value any more: the rule was deleted. Stored value: {{value}}',
+  },
   // `cloud:workspace-timezone-notice` — the Cloud welcome page's line naming the
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`
   // is the seed, an IANA id printed verbatim.
