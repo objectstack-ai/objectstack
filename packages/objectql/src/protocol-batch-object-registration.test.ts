@@ -968,8 +968,8 @@ describe('an object_extension\'s two-segment currencyField whose segment 1 is no
         expect(err).toMatchObject({ status: 422, code: 'INVALID_METADATA', name: 'RecordCurrencyFollowRefusedError', objectName: 'via_line', fieldName: 'fee' });
         expect(err.message).toContain("Object 'via_line' field 'fee' currencyConfig.currencyField: 'ref_invoice.currency_code'");
         expect(err.message).toContain("a 'lookup' field of 'via_line'");
-        // The REST error envelope cuts a message at 500 characters: the candidates come before the cut.
-        expect(err.message.slice(0, 500)).toContain("candidates: 'invoice.currency_code'");
+        // The REST error envelope keeps 499 characters of a message: the candidates come before the cut.
+        expect(err.message.slice(0, 499)).toContain("candidates: 'invoice.currency_code'");
         expect(registered(h, 'via_line')?.fields?.fee).toBeUndefined();
         expect(activeRow(h, 'object_extension', 'via_line', P)).toBeUndefined();
     });
@@ -995,6 +995,7 @@ describe('an object_extension\'s two-segment currencyField whose segment 1 is no
         const none = await caught(() => saveExtension(orphan, { fee: fee('ref_invoice.currency_code') }));
         expect(none).toMatchObject({ status: 422, code: 'INVALID_METADATA', fieldName: 'fee' });
         expect(none.message).toContain("'via_line' has no master_detail field as it is served");
+        expect(none.message).not.toContain('its own code field');
     });
 
     it('CONTROL: a pointer starting at the owner\'s master_detail, or at one the same body adds, is saved and served', async () => {
@@ -1023,7 +1024,8 @@ describe('an object_extension\'s two-segment currencyField whose segment 1 is no
         for (const refusal of [asExtension, asOwner]) {
             expect(refusal).toMatchObject({ name: 'RecordCurrencyFollowRefusedError', status: 422, code: 'INVALID_METADATA', objectName: 'via_line', fieldName: 'fee' });
         }
-        expect(String(asOwner?.message)).toContain(`package '${X}'`);
+        // The owner's author reads whose amount it is inside the 499 characters the REST envelope keeps.
+        expect(String(asOwner?.message).slice(0, 499)).toContain(`package '${X}'`);
     });
 
     it('the owner re-saved with the master_detail an extension\'s amount starts at turned into a lookup is refused, naming that package', async () => {
@@ -1037,6 +1039,29 @@ describe('an object_extension\'s two-segment currencyField whose segment 1 is no
         const refusal = registry.objectRegistrationRefusal(demoted as never, P, 'own', { againstRegistry: true });
         expect(refusal).toMatchObject({ name: 'RecordCurrencyFollowRefusedError', status: 422, code: 'INVALID_METADATA', objectName: 'via_line', fieldName: 'fee' });
         expect(String(refusal?.message)).toContain("a 'lookup' field of 'via_line'");
-        expect(String(refusal?.message)).toContain(`package '${X}'`);
+        expect(String(refusal?.message).slice(0, 499)).toContain(`package '${X}'`);
+    });
+
+    // A single save asks with its slot left empty (`before: null`), so it does
+    // not get the run's comparison: a pointer already starting at no
+    // master_detail when the save arrives (registered unasked, as a cold boot
+    // registers it) refuses both an unchanged re-publish of that extension and
+    // an unchanged owner save.
+    it('a published single save is refused over a via pointer already served: the extension\'s unchanged re-publish, and the owner\'s unchanged save', async () => {
+        const h = await bootWithLine();
+        h.engine.registry.registerObject({ name: 'via_line', fields: { fee: fee('ref_invoice.currency_code') } } as never, P, undefined, 'extend');
+        expect(registered(h, 'via_line')?.fields?.fee?.currencyConfig?.currencyField).toBe('ref_invoice.currency_code');
+
+        const republish = await caught(() => saveExtension(h, { fee: fee('ref_invoice.currency_code') }));
+        expect(republish).toMatchObject({ status: 422, code: 'INVALID_METADATA', name: 'RecordCurrencyFollowRefusedError', objectName: 'via_line', fieldName: 'fee' });
+        expect(activeRow(h, 'object_extension', 'via_line', P)).toBeUndefined();
+
+        const other = await bootWithLine();
+        other.engine.registry.registerObject({ name: 'via_line', fields: { fee: fee('ref_invoice.currency_code') } } as never, X, undefined, 'extend');
+        // Asked as the single save asks it (a protocol re-save of the owner first meets the destructive-change
+        // door, which reads the extension's column as one the body would drop).
+        const ownerSave = other.engine.registry.objectRegistrationRefusal(line() as never, P, 'own', { againstRegistry: true });
+        expect(ownerSave).toMatchObject({ status: 422, code: 'INVALID_METADATA', name: 'RecordCurrencyFollowRefusedError', objectName: 'via_line', fieldName: 'fee' });
+        expect(String(ownerSave?.message).slice(0, 499)).toContain(`package '${X}'`);
     });
 });
