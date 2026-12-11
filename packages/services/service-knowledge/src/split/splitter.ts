@@ -85,7 +85,10 @@ export const SPLIT_ALGORITHM_VERSION_BY_STRATEGY: Readonly<Record<KnowledgeSplit
   // own, under its own path; it was carried into the next section as a line.
   // And a section that fits the bounds is one passage, whatever `minChars`
   // is; it was cut as `recursive` cuts and its pieces merged up to `minChars`.
-  markdown: 2,
+  // 3: a heading's path resolves its backslash escapes, and a run of `#` at
+  // its end closes it only after a space or tab, as in CommonMark (`## C \#`
+  // reads `C #`, it read `C \`; `# C#` reads `C#`, it read `C`).
+  markdown: 3,
 });
 
 /** The split a source resolves to: what {@link splitDocument} cuts by. */
@@ -532,8 +535,13 @@ const LINE_END_CHAR = /[\n\r\u2028\u2029]/;
  * at least one space or tab, then the text. The text drops a closing run of
  * `#` and the spaces and tabs around it, but always keeps its first
  * character; a line of only `#` and spaces or tabs is a heading only when
- * something follows the first space or tab. Read by scans from both ends, so a
- * line of any length costs time linear in its length.
+ * something follows the first space or tab. As in CommonMark, a run of `#` is
+ * a closing run only when a space or tab comes before it or it is the whole
+ * text: `# C#` reads `C#` and `# x###` reads `x###`, while `# x ###` reads
+ * `x`. So a backslash-escaped `#` never starts a closing run, and `## C \#`
+ * keeps its last `#`; the text then resolves its backslash escapes
+ * ({@link resolveBackslashEscapes}), so that line reads `C #`. Read by scans from both ends, so a line of any length
+ * costs time linear in its length.
  *
  * @internal exported for its tests only.
  */
@@ -550,9 +558,90 @@ export function matchHeading(line: string): { level: number; text: string } | nu
   }
   let end = line.length;
   while (end > start && isSpaceOrTab(line[end - 1])) end--;
+  const runEnd = end;
   while (end > start && line[end - 1] === '#') end--;
+  // A closing run follows a space or tab, or is the whole text; any other run
+  // is text (`# C#` reads `C#`, and `## C \#` keeps its escaped `#`).
+  if (end > start && !isSpaceOrTab(line[end - 1])) end = runEnd;
   while (end > start && isSpaceOrTab(line[end - 1])) end--;
-  return { level, text: line.slice(start, Math.max(end, start + 1)) };
+  return { level, text: resolveBackslashEscapes(line.slice(start, Math.max(end, start + 1))) };
+}
+
+/** ASCII punctuation: the characters a backslash escapes in CommonMark. */
+const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
+
+/**
+ * Heading text with its backslash escapes resolved the CommonMark way: a
+ * backslash before ASCII punctuation is dropped and the punctuation kept as
+ * written; any other backslash stays. Inside a code span (a run of backticks
+ * up to the next run of exactly as many) a backslash is literal, so the span
+ * is kept as written; an escaped backtick opens no span. Other inline markup
+ * (emphasis, links, entities, autolinks, raw HTML) is kept as written too, as
+ * the heading path always kept it. One scan, plus a pointer per backtick-run
+ * length that only moves forward, so a text of any length costs time linear
+ * in its length.
+ *
+ * @internal exported for its tests only.
+ */
+export function resolveBackslashEscapes(text: string): string {
+  if (!text.includes('\\')) return text;
+  const closers = backtickRunsByLength(text);
+  let out = '';
+  let at = 0;
+  while (at < text.length) {
+    const c = text[at];
+    if (c === '\\' && at + 1 < text.length && ASCII_PUNCTUATION.test(text[at + 1])) {
+      out += text[at + 1];
+      at += 2;
+    } else if (c === '`') {
+      let runEnd = at;
+      while (text[runEnd] === '`') runEnd++;
+      const close = nextRun(closers, runEnd - at, runEnd);
+      const to = close === -1 ? runEnd : close + (runEnd - at);
+      out += text.slice(at, to);
+      at = to;
+    } else {
+      out += c;
+      at++;
+    }
+  }
+  return out;
+}
+
+interface BacktickRuns {
+  starts: number[];
+  next: number;
+}
+
+/** Every maximal run of backticks in `text`, by its length: the starts in order. */
+function backtickRunsByLength(text: string): Map<number, BacktickRuns> {
+  const runs = new Map<number, BacktickRuns>();
+  let at = 0;
+  while (at < text.length) {
+    if (text[at] !== '`') {
+      at++;
+      continue;
+    }
+    const from = at;
+    while (text[at] === '`') at++;
+    const length = at - from;
+    const entry = runs.get(length);
+    if (entry) entry.starts.push(from);
+    else runs.set(length, { starts: [from], next: 0 });
+  }
+  return runs;
+}
+
+/**
+ * The start of the first run of exactly `length` backticks at or after
+ * `from`, or -1. Callers ask with `from` never decreasing, so each length's
+ * pointer only moves forward.
+ */
+function nextRun(runs: Map<number, BacktickRuns>, length: number, from: number): number {
+  const entry = runs.get(length);
+  if (!entry) return -1;
+  while (entry.next < entry.starts.length && entry.starts[entry.next] < from) entry.next++;
+  return entry.next < entry.starts.length ? entry.starts[entry.next] : -1;
 }
 
 /**

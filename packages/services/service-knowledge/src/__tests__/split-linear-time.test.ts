@@ -8,11 +8,14 @@
  * The capture tables below are the readings the splitter gave these lines
  * before the line matching was rewritten; they pin that every ordinary
  * heading and separator row still reads exactly the same, so no passage of an
- * existing index changes.
+ * existing index changes. Two entries read differently since `markdown`
+ * version 3, where a run of `#` closes a heading only after a space or tab,
+ * as in CommonMark: `# C#` reads `C#` (it read `C`) and `# x###` reads `x###`
+ * (it read `x`).
  */
 
 import { describe, expect, it } from 'vitest';
-import { isTableSeparatorRow, matchHeading } from '../split/splitter.js';
+import { isTableSeparatorRow, matchHeading, resolveBackslashEscapes } from '../split/splitter.js';
 import { resolveSplit, splitDocument, type ResolvedSplit } from '../split/index.js';
 
 const HEADING_CAPTURES: Array<[line: string, reading: { level: number; text: string } | null]> = [
@@ -34,7 +37,7 @@ const HEADING_CAPTURES: Array<[line: string, reading: { level: number; text: str
   ['# closing #', { level: 1, text: 'closing' }],
   ['# closing ##   ', { level: 1, text: 'closing' }],
   ['# closing\t##\t', { level: 1, text: 'closing' }],
-  ['# C#', { level: 1, text: 'C' }],
+  ['# C#', { level: 1, text: 'C#' }],
   ['# a#b', { level: 1, text: 'a#b' }],
   ['# a # b', { level: 1, text: 'a # b' }],
   ['# #', { level: 1, text: '#' }],
@@ -56,7 +59,8 @@ const HEADING_CAPTURES: Array<[line: string, reading: { level: number; text: str
   ['# a b c', { level: 1, text: 'a b c' }],
   ['# a  #  ', { level: 1, text: 'a' }],
   ['# ###x', { level: 1, text: '###x' }],
-  ['# x###', { level: 1, text: 'x' }],
+  ['# x###', { level: 1, text: 'x###' }],
+  ['# x ###', { level: 1, text: 'x' }],
   ['#\t#\t', { level: 1, text: '#' }],
   ['## ', null],
   ['##  x  ##  y', { level: 2, text: 'x  ##  y' }],
@@ -115,6 +119,10 @@ const LONG_HEADING_LINES: Array<[shape: string, line: string]> = [
   ['spaces after the hashes', pad('#', ' ', 'x')],
   ['spaces only', pad('#', ' ', '')],
   ['a closing run', pad('# a ', '#', '')],
+  ['backslashes inside the text', pad('# a', '\\', '#')],
+  ['escaped hashes inside the text', pad('# a', '\\#', '')],
+  ['single backticks inside the text', pad('# a\\', '`', '')],
+  ['backtick runs of growing length', '# \\' + Array.from({ length: 447 }, (_, n) => '`'.repeat(n + 1) + 'x').join('')],
 ];
 
 const LONG_SEPARATOR_ROWS: Array<[shape: string, row: string]> = [
@@ -176,6 +184,12 @@ describe('the splitter matches each document line in linear time', () => {
   it.each(LONG_SEPARATOR_ROWS)('a 100,000-character table row (%s) is matched in linear time', (_shape, row) => {
     expect(row.length).toBeGreaterThanOrEqual(LINE_LENGTH);
     expect(bestOf(5, () => isTableSeparatorRow(row))).toBeLessThan(LINE_MATCH_BOUND_MS);
+  });
+
+  it('resolving the escapes of 100,000 characters of unmatched backtick runs is linear', () => {
+    const text = '\\' + Array.from({ length: 447 }, (_, n) => '`'.repeat(447 - n) + 'x').join('');
+    expect(text.length).toBeGreaterThanOrEqual(LINE_LENGTH);
+    expect(bestOf(5, () => resolveBackslashEscapes(text))).toBeLessThan(LINE_MATCH_BOUND_MS);
   });
 
   it('a markdown document with a 100,000-character heading line splits in linear time', () => {
