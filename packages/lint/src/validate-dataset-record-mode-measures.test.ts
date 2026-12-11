@@ -291,4 +291,37 @@ describe('the doors', () => {
     const clean = datasetOf([{ name: 'total', aggregate: 'sum', field: 'qty' }], [dim('unit_code')]);
     expect(write(clean).errors.filter((f) => f.rule === MEASURE_RECORD_MODE_UNGROUPED_REFUSED)).toEqual([]);
   });
+
+  describe('the runtime object save: a field newly made record-mode under a stored dataset that totals it', () => {
+    const LINE = OBJECTS[0]!;
+    /** The line object before the edit: `plain` is a plain number. */
+    const before = LINE;
+    /** The edit: `plain` becomes a record-unit quantity over `unit_code`. */
+    const after = {
+      ...LINE,
+      fields: { ...LINE.fields, plain: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code' } } },
+    };
+    const objectWrite = (item: unknown, datasets: unknown[]) =>
+      runRuntimeAuthoringRules({ type: 'object', item, context: { objects: [before, OBJECTS[1]!, OBJECTS[2]!], datasets } });
+    const ruleIds = (r: ReturnType<typeof objectWrite>) => r.errors.map((f) => f.rule);
+    const sumsPlain = datasetOf([{ name: 'plain_total', aggregate: 'sum', field: 'plain' }], [dim('region')]);
+
+    it('is refused, naming the stored dataset that would stop compiling', () => {
+      const result = objectWrite(after, [sumsPlain]);
+      expect(ruleIds(result)).toContain(MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
+      const f = result.errors.find((e) => e.rule === MEASURE_RECORD_MODE_UNGROUPED_REFUSED)!;
+      expect(f.message).toContain('no dimension over "unit_code"');
+    });
+
+    it('CONTROL: the same edit saves clean when the stored dataset already groups by the unit field', () => {
+      const grouped = datasetOf([{ name: 'plain_total', aggregate: 'sum', field: 'plain' }], [dim('unit_code')]);
+      expect(ruleIds(objectWrite(after, [grouped]))).not.toContain(MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
+    });
+
+    it('CONTROL: an unrelated object edit is not refused for a dataset that was already ungrouped', () => {
+      const alreadyBroken = datasetOf([{ name: 'total', aggregate: 'sum', field: 'amount' }], [dim('region')]);
+      const relabelled = { ...before, label: 'Order line' };
+      expect(ruleIds(objectWrite(relabelled, [alreadyBroken]))).not.toContain(MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
+    });
+  });
 });

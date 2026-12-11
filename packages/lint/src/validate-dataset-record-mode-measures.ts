@@ -6,7 +6,11 @@
  * (`measure-record-mode-grouping.ts` in `@objectstack/service-analytics`),
  * made where the author is standing — `os validate`, `os build`, `os lint` and
  * the runtime dataset save (`422`). The compile leg is unchanged; this is the
- * save door's half of one rule.
+ * save door's half of one rule. The runtime OBJECT save runs it too: an object
+ * edit that makes a summed field `record`-mode (or re-points its code or unit
+ * field) newly breaks the stored datasets that total it ungrouped, and is
+ * refused naming them; a dataset that was already ungrouped before the edit
+ * is not that write's to answer for.
  *
  * ## `measure-record-mode-ungrouped-refused`
  *

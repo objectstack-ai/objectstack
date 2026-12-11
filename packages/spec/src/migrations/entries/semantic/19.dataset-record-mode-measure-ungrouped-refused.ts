@@ -5,7 +5,7 @@ import type { SemanticMigration } from '../../types.js';
 // [ADR-0144 "At build", ADR-0158 U7 R1] A declared aggregate over a value whose
 // currency or unit is per record is judged where it is declared: the dataset
 // compile (`400 DATASET_INVALID`) and the authoring rules (`os validate`,
-// `os build`, `os lint`, the `dataset` save door) refuse a raw measure no
+// `os build`, `os lint`, the `dataset` and `object` save doors) refuse a raw measure no
 // declared dimension can group, and a derived sum across units. A narrowing of
 // what compiles and saves, not of any key: `DatasetSchema` is unchanged, so no
 // tombstone and no conversion. Sibling of `dataset-dimension-virtual-field-refused`.

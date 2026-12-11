@@ -305,6 +305,10 @@ dimension over `order.currency_code`. A `derived` `sum` or
 `difference` combining such a quantity with a measure in another unit is
 refused under `measure-derived-unit-mixed-refused`. The analytics service
 refuses the same dataset with `400 DATASET_INVALID`, the whole dataset at once.
+So an object save that turns a field some stored dataset totals ungrouped into a
+`record`-mode amount or quantity is refused as well, naming that dataset: add the
+dimension to the dataset first. A dataset that was already ungrouped before the
+save is not that save's to answer for.
 
 ### 7. Navigation exposing objects nobody can read
 
@@ -518,7 +522,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | View container shape | ✓ | ✓ | ✓ | — |
 | Widget-binding integrity (ADR-0021) — and a dashboard with no widgets, which opens on its header over an empty canvas (`dashboard-without-widgets`, #35143): a warning at every door, since Studio, the create seed and `os generate dashboard` write it empty and fill it afterwards | ✓ | ✓ | ✓ | ✓ᵈ |
 | Dataset measure `aggregate` × the field's declared type — a pair the spec's compatibility table refuses, e.g. `avg` over a `datetime` field (#16354) | ✓ | ✓ | ✓ | ✓ᵈᵗ |
-| Dataset measure totals over a per-record currency or unit — a `sum` / `avg` / `min` / `max` with no dimension over the code or unit field, or a derived sum across units (`measure-record-mode-ungrouped-refused`, `measure-derived-unit-mixed-refused`) | ✓ | ✓ | ✓ | ✓ᵈᵗ |
+| Dataset measure totals over a per-record currency or unit — a `sum` / `avg` / `min` / `max` with no dimension over the code or unit field, or a derived sum across units (`measure-record-mode-ungrouped-refused`, `measure-derived-unit-mixed-refused`); an object save that newly breaks a stored dataset this way, by making a totalled field `record`-mode, is refused too | ✓ | ✓ | ✓ | ✓ᵒᵈᵗ |
 | Dashboard action/route references (ADR-0049) | ✓ | ✓ | ✓ | — |
 | Filter placeholder resolvability (#3574) | ✓ | ✓ | ✓ | — |
 | Ordering comparands naming a date-range preset — `last_30_days` in a `>=` position (#8793) | ✓ | ✓ | ✓ | ✓ᵈᵛᵒᵖᶠʳ |

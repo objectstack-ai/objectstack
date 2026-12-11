@@ -1197,9 +1197,15 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // `service-analytics`) refuses the same dataset with `400 DATASET_INVALID`;
   // this leg refuses it at the save door, where the author is standing.
   // `parsed`, like the dataset rules above, for the same positions. On the
-  // runtime door for `dataset` alone: the rule reads the written dataset's own
-  // members and the declared objects, so another type's write would only
-  // re-judge a stored dataset.
+  // runtime door for `dataset` AND `object` (L2 N4, filing gate 7627703965):
+  // an object save that turns a summed field to `record` mode, or re-points
+  // its code or unit field, breaks every stored dataset that totals it
+  // ungrouped, and the compile then refuses each whole dataset. The object
+  // write's snapshot carries every stored dataset (`datasets` is never
+  // narrowed), so that NEW finding is this write's; a dataset that was already
+  // ungrouped before the write is cancelled by the #22118 stored pass as a
+  // pre-existing condition on another entry, so an unrelated object edit is
+  // not refused for it.
   {
     name: 'validateDatasetRecordModeMeasures',
     tier: 'gating',
@@ -1207,7 +1213,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-dataset-record-mode-measures.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['dataset'],
+    runtimeTypes: ['dataset', 'object'],
     run: (stack) => validateDatasetRecordModeMeasures(stack),
   },
   // ADR-0149 D1 — a dataset measure or dimension with neither `synonyms` nor a
