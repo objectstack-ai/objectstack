@@ -306,6 +306,7 @@ const ACTION_BODY = [
 const ACTION_TYPE = ['ui-action-type-ask-ai-retired', 'action-locations-page-parts-retired', 'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused'];
 const LIST_VIEW = [
   'navigation-mode-record-open-deprecated',
+  'publish-refuses-kanban-gallery-grouping-by-a-dotted-path',
   'publish-refuses-list-view-grouping-by-a-dotted-path',
   'publish-refuses-list-view-grouping-the-engine-does-not-group-by',
   'publish-refuses-views-and-dashboards-that-save-and-do-not-work',

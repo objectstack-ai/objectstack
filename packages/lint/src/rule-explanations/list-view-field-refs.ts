@@ -74,7 +74,11 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       '(a list view whose `type` is `grid` or absent) is one `groupBy` column of that same query, and the ' +
       'engine groups by the object\'s own fields by their bare names, 0 hops deep: a dotted name the object ' +
       'does not declare is refused whatever its head or leaf (`assertGroupByTargetsAreStored`, ' +
-      '`400 INVALID_FIELD`), so `account.name` is refused exactly as `account.tags` is.',
+      '`400 INVALID_FIELD`), so `account.name` is refused exactly as `account.tags` is. The same name is ' +
+      'refused at a gallery\'s grouping levels and at a kanban board\'s first level (its swimlane): no door ' +
+      'fails those views, but both read the name as a flat key of each fetched row, walking no path, so every ' +
+      'card lands in one empty group, and the grid of the same grouping could not walk it either. A name with ' +
+      'an empty head (`.name`) names no field and is refused alike.',
     'The ways out are the doors\' own. At a projection position, name the whole column and read ' +
       'into its value in the client, or read the related record with `expand`; at a filter position, ' +
       'filter on a column of the bound object itself; at a grouping level whose head is a single-valued ' +
@@ -82,11 +86,9 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'the value onto the bound object — a stored field, written when the source changes — and name that.',
     'Not judged, because each is read client-side out of the fetched row, where a dotted path ' +
       'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]` and every ' +
-      'renderer binding. The grouping of every kind but a grid is not judged either, for another reason: ' +
-      'no door fails that view. A kanban board\'s one grouped count read is refused and absorbed, and the ' +
-      'board and the gallery read the name as a flat key of the row, walking no path, so a dotted name ' +
-      'there groups nothing. `sort` keeps its own rule. Always an error: every judged position is ' +
-      'refused outright by its door.',
+      'renderer binding. Calendar, timeline, gantt and map views do not read grouping, and a board reads no ' +
+      'level past its first, so those levels are not judged. `sort` keeps its own rule. Always an error: every ' +
+      'judged position is refused outright by its door or groups every record into one empty group.',
   ],
 };
 

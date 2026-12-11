@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
 import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope } from '@object-ui/react';
-import { ComponentRegistry, buildExpandFields, getRecordDisplayName, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, type SchemaLike } from '@object-ui/core';
+import { ComponentRegistry, buildExpandFields, getRecordDisplayName, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { cn, Card, CardContent, NavigationOverlay } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
@@ -669,12 +669,21 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         if (!isGrouped || !groupingFields) return [];
         const map = new Map<string, { label: string; items: Record<string, unknown>[] }>();
         const keyOrder: string[] = [];
+        // [#38794] A lookup cell is the expanded record: keyed by its id and
+        // named by the shared referenced-record ladder, never "[object Object]".
+        const ref = (val: unknown): { id: string; title?: string } | null => {
+            if (!val || typeof val !== 'object' || Array.isArray(val)) return null;
+            const v = val as Record<string, unknown>;
+            return { id: String(v.id ?? v._id ?? ''), title: referencedRecordTitle(undefined, v) };
+        };
         for (const item of items) {
-            const key = groupingFields.map((f) => String(item[f.field] ?? '')).join(' / ');
+            const key = groupingFields.map((f) => ref(item[f.field])?.id ?? String(item[f.field] ?? '')).join(' / ');
             if (!map.has(key)) {
                 const label = groupingFields
                     .map((f) => {
                         const val = item[f.field];
+                        const r = ref(val);
+                        if (r) return r.title ?? (r.id || '(empty)');
                         return val !== undefined && val !== null && val !== '' ? String(val) : '(empty)';
                     })
                     .join(' / ');
@@ -685,7 +694,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         }
         const primaryOrder = groupingFields[0]?.order ?? 'asc';
         keyOrder.sort((a, b) => {
-            const cmp = a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+            const cmp = map.get(a)!.label.localeCompare(map.get(b)!.label, undefined, { numeric: true, sensitivity: 'base' });
             return primaryOrder === 'desc' ? -cmp : cmp;
         });
         return keyOrder.map((key) => {
