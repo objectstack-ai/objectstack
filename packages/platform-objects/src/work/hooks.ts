@@ -187,10 +187,11 @@ async function writerCanRead(ctx: any, target: string, id: string): Promise<bool
  *
  * A system write (engine self-writes, seeds, imports) is not asked the read
  * question, nor is a context-less programmatic call on a bare kernel (no
- * session, so no principal to ask about; every real transport carries one). A seed's first pass may insert the object half alone, while its
- * id half waits on a record seeded later in the same load (the loader drops
- * the column and back-fills it in its second pass, or reports the row): that
- * one insert is let through.
+ * session, so no principal to ask about; every real transport carries one).
+ * A seed's first pass may write the object half alone, on an insert or on its
+ * update of a row an earlier load landed, while its id half waits on a record
+ * seeded later in the same load (the loader drops the column and back-fills it
+ * in its second pass, or reports the row): that write is let through.
  */
 export async function checkPrimaryRecord(
   object: 'sys_task' | 'sys_note',
@@ -227,9 +228,11 @@ export async function checkPrimaryRecord(
   if (target === null && recordId === null) return;
   if (target === null) throw halfPairRefusal(object, OBJ, REC);
   if (recordId === null) {
-    // The seed loader's first pass: the id half is deferred (the key is absent,
-    // not blank) and back-filled by its second pass.
-    const seedDeferral = event === 'beforeInsert' && isSystem && session?.skipTriggers === true && !has(REC);
+    // The seed loader's first pass, on its insert and on its update of a row
+    // an earlier load landed: the id half is deferred (the key is absent, not
+    // blank) and back-filled by its second pass, which then writes `record_id`
+    // over the object half this write stores.
+    const seedDeferral = isSystem && session?.skipTriggers === true && !has(REC);
     if (seedDeferral) return;
     throw halfPairRefusal(object, REC, OBJ);
   }

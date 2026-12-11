@@ -22,7 +22,10 @@
  *    `created_by == current_user.id`) defers to that share;
  *  - a task or note names its primary record (`object_name` + `record_id`)
  *    only when the writer's own read returns that record: the hook's
- *    `ctx.api` is caller-scoped here, under the target's private sharing.
+ *    `ctx.api` is caller-scoped here, under the target's private sharing;
+ *    and a seed load points a task at a record seeded later in the same load,
+ *    on a new row and on a row an earlier load landed (the loader's deferral
+ *    and second-pass back-fill, through the real loader).
  *
  * Real stack: an `ObjectKernel` with `ObjectQLPlugin` over an in-memory
  * better-sqlite3 database, `PlatformObjectsPlugin`, `SecurityPlugin` with the platform permission
@@ -46,6 +49,7 @@ import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { mapDataError } from '@objectstack/types';
+import { SeedLoaderService } from '@objectstack/metadata-protocol';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
@@ -242,6 +246,43 @@ describe('sys_task and sys_note in a real runtime: registration, the completion 
     // One half alone is refused for any caller.
     expect(await refusal(ql.insert('sys_task', { id: 't_ptr_half', title: 'half', object_name: 'sys_note' }, { context: as(CREATOR) } as never)))
       .toEqual({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
+  });
+
+  it('a seed load points a task at a note seeded later in the same load: on a new row, and on a row an earlier load landed', async () => {
+    const loader = new SeedLoaderService(
+      ql as never,
+      { getObject: async () => undefined, listObjects: async () => [], register: async () => {}, get: async () => undefined, list: async () => [], unregister: async () => {}, exists: async () => false } as never,
+      { info() {}, warn() {}, error() {}, debug() {} } as never,
+    );
+    const CONFIG = { dryRun: false, haltOnError: false, multiPass: true, defaultMode: 'upsert', batchSize: 1000, transaction: false };
+    const ENV = ['prod', 'dev', 'test'];
+    const taskSeed = (records: Array<Record<string, unknown>>) => ({ object: 'sys_task', externalId: 'title', mode: 'upsert', env: ENV, records });
+
+    // An earlier load lands a task with no pointer.
+    const first = await loader.load({ seeds: [taskSeed([{ title: 'seed: landed task', organization_id: ORG }])], config: CONFIG } as never);
+    expect(first.success).toBe(true);
+
+    // The next load gives it a pointer, and adds a new pointed task, both
+    // BEFORE the note they name: pass 1 defers `record_id`, pass 2 back-fills it.
+    const second = await loader.load({
+      seeds: [
+        taskSeed([
+          { title: 'seed: landed task', object_name: 'sys_note', record_id: 'seed: plan', organization_id: ORG },
+          { title: 'seed: new task', object_name: 'sys_note', record_id: 'seed: plan', organization_id: ORG },
+        ]),
+        { object: 'sys_note', externalId: 'title', mode: 'upsert', env: ENV, records: [{ title: 'seed: plan', body: 'plan', organization_id: ORG }] },
+      ],
+      config: CONFIG,
+    } as never);
+    expect(second.errors, JSON.stringify(second.errors)).toEqual([]);
+    expect(second.success).toBe(true);
+
+    const note = ((await ql.find('sys_note', { where: { title: 'seed: plan' }, context: SYSTEM } as never)) as Array<{ id: string }>)[0];
+    expect(note?.id).toBeTruthy();
+    for (const title of ['seed: landed task', 'seed: new task']) {
+      const task = ((await ql.find('sys_task', { where: { title }, context: SYSTEM } as never)) as Array<Record<string, unknown>>)[0];
+      expect(task, title).toMatchObject({ object_name: 'sys_note', record_id: note.id });
+    }
   });
 
   it('the assignee edits the task and marks it done; another member is refused as if the task did not exist', async () => {

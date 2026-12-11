@@ -101,11 +101,17 @@ describe('the primary record — both halves or neither', () => {
     const seed = { isSystem: true, skipTriggers: true };
     const { ctx } = ctxFor({}, seed);
     await expect(checkPrimaryRecord('sys_task', 'beforeInsert', { title: 't', object_name: 'account' }, undefined, ctx)).resolves.toBeUndefined();
+    // …and on its update of a row an earlier load landed with no pointer.
+    await expect(checkPrimaryRecord('sys_task', 'beforeUpdate', { title: 't', object_name: 'account' }, { title: 't', object_name: null, record_id: null }, ctx)).resolves.toBeUndefined();
+    expect(await refusal(checkPrimaryRecord('sys_task', 'beforeUpdate', { object_name: 'account', record_id: null }, { object_name: null, record_id: null }, ctx)))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
     expect(await refusal(checkPrimaryRecord('sys_task', 'beforeInsert', { object_name: 'account', record_id: null }, undefined, ctx)))
       .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
     // An API write leaving the key out is not a seed deferral.
     const member = ctxFor({}).ctx;
     expect(await refusal(checkPrimaryRecord('sys_task', 'beforeInsert', { object_name: 'account' }, undefined, member)))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
+    expect(await refusal(checkPrimaryRecord('sys_task', 'beforeUpdate', { object_name: 'account' }, { object_name: null, record_id: null }, member)))
       .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
   });
 });
