@@ -597,6 +597,17 @@ describe('a validation rule or requiredWhen over an injected system column is ju
     }
   });
 
+  it('⭐ LIT — a rule an objectExtensions entry adds is judged against its target\'s injected columns at os build', () => {
+    const stack = {
+      objects: [account],
+      objectExtensions: [{ extend: 'crm_account', validations: [{ name: 'ext_rule', type: 'script', condition: "record.owner_id > 'a'", message: 'Probe', severity: 'error' }] }],
+    };
+    const build = runAuthoringRules('build', { normalized: stack, parsed: stack })
+      .filter((f) => f.rule === EXPRESSION_INVALID).map(shape);
+    expect(build.filter(nullGuardOn('owner_id'))).toHaveLength(1);
+    expect(build[0]!.where).toContain('objectExtensions[0]');
+  });
+
   it('⭐ LIT — an advisory rule is judged too, with the fail-open consequence', () => {
     const obj = { ...account, validations: [{ name: 'probe_rule', type: 'script', condition: "record.organization_id > 'a'", message: 'Probe', severity: 'warning' }] };
     const build = atBuild(obj).filter(nullGuardOn('organization_id'));
