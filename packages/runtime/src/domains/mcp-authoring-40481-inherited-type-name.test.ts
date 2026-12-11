@@ -122,7 +122,7 @@ describe('[#40481] the MCP single-item doors answer an inherited member type nam
   it.each(INHERITED)('delete_metadata_draft with type %s answers what `fieldz` answers', async (type) => {
     const call = door(await realProtocol());
     const control = await call('delete_metadata_draft', { type: CONTROL, name: FLOW, package: PKG });
-    // The control discards nothing and is not an error: there is no draft of an unknown type.
+    // The control is not an error and names the draft; no draft of an unknown type exists, so nothing is removed.
     expect(control.isError).toBe(false);
     expect(control.body.discarded).toMatchObject({ type: CONTROL, name: FLOW, package: PKG });
     const answer = await call('delete_metadata_draft', { type, name: FLOW, package: PKG });
