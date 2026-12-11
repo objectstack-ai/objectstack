@@ -15,7 +15,9 @@
  * `sharing` above all: the sharing block is the door's own access
  * configuration, never the form's content. A key the form body gains later is
  * withheld until it is named here (`public-form-sharing.test.ts` holds every
- * `FormViewSchema` key to one of the two sides).
+ * `FormViewSchema` key to one of the two sides). An input-only alias the
+ * parse folds away (`groups`, folded onto `sections`) is withheld too: a
+ * form's steps are served from `sections` alone.
  *
  * ## The declared restrictions
  *
@@ -42,7 +44,6 @@ export const PUBLIC_FORM_SERVED_BODY_KEYS: ReadonlySet<string> = new Set([
   'allowSkip',
   'showStepIndicator',
   'sections',
-  'groups',
   'submitBehavior',
   'buttons',
   'defaults',

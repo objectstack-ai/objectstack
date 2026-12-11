@@ -14,7 +14,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { FormViewSchema, defineForm, projectedFormsOf } from '@objectstack/spec/ui';
 import { RestServer } from './rest-server';
-import { PUBLIC_FORM_SERVED_BODY_KEYS } from './public-form-sharing';
+import { PUBLIC_FORM_SERVED_BODY_KEYS, publicFormServedBody } from './public-form-sharing';
 
 // Pay the first transform of `@objectstack/objectql`, which the route source
 // reaches through a dynamic `import()`, at MODULE LOAD rather than inside a
@@ -181,6 +181,7 @@ describe('the anonymous form body allow-list', () => {
   const WITHHELD: Readonly<Record<string, string>> = {
     sharing: 'the door\'s own access configuration, never the form\'s content',
     data: 'the data binding; the answer names the object on its own `object` key',
+    groups: 'input-only alias of `sections`, folded onto it at parse; the steps are served from `sections` alone',
     splitDirection: 'retired key, refused at authoring',
     splitSize: 'retired key, refused at authoring',
     splitResizable: 'retired key, refused at authoring',
@@ -196,5 +197,30 @@ describe('the anonymous form body allow-list', () => {
     const both = keys.filter((k) => PUBLIC_FORM_SERVED_BODY_KEYS.has(k) && k in WITHHELD);
     const stale = [...PUBLIC_FORM_SERVED_BODY_KEYS, ...Object.keys(WITHHELD)].filter((k) => !keys.includes(k));
     expect({ undecided, both, stale }).toEqual({ undecided: [], both: [], stale: [] });
+  });
+
+  it('serves a form\'s steps from `sections` alone: an anonymous answer never carries `groups`', () => {
+    const body = { type: 'simple', title: 'File a ticket', sections: SECTIONS, groups: [{ fields: ['subject'] }] };
+    const served = publicFormServedBody(body) as Record<string, unknown>;
+    expect(Object.keys(served)).toEqual(['type', 'title', 'sections']);
+    expect(PUBLIC_FORM_SERVED_BODY_KEYS.has('groups')).toBe(false);
+  });
+
+  it('serves a form\'s steps from `sections` alone: the resolve door answers no `groups` for a body that carries it', async () => {
+    // A form item as a protocol may hand it over unparsed, with the alias
+    // still beside `sections`.
+    const b = buildServer([{
+      name: 'ticket.intake',
+      object: 'ticket',
+      type: 'simple',
+      title: 'File a ticket',
+      sections: SECTIONS,
+      groups: [{ fields: ['subject', 'email'] }],
+      sharing: sharingWith(),
+    }]);
+    const res = await b.get();
+    expect(res.statusCode, JSON.stringify(res.body)).toBe(200);
+    expect(Object.keys(res.body.form)).not.toContain('groups');
+    expect(res.body.form.sections.map((s: any) => s.fields)).toEqual([['subject', 'email']]);
   });
 });

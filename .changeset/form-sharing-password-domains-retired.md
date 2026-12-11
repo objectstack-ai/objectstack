@@ -4,7 +4,7 @@
 
 feat(spec)!: a form's sharing block no longer declares `password` or `allowedDomains`
 
-Clause-②: yes (narrowing)
+Clause-②: no (narrowing)
 
 Metadata-protocol: narrowed
 
