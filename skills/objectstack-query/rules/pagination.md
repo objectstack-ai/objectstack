@@ -106,10 +106,10 @@ const query: QueryInput = {
 
 ## REST API Pagination Pattern
 
-When building paginated REST endpoints:
+The list route takes the page as query parameters:
 
 ```typescript
-// GET /api/v1/posts?limit=20&offset=40
+// GET /api/v1/data/post?limit=20&offset=40&sort=-created_at
 // Maps to:
 {
   object: 'post',
@@ -118,15 +118,12 @@ When building paginated REST endpoints:
   orderBy: [{ field: 'created_at', order: 'desc' }]
 }
 
-// Response includes pagination metadata
+// Response (`count=false` omits `total`)
 {
-  data: [...],
-  pagination: {
-    total: 150,
-    limit: 20,
-    offset: 40,
-    hasMore: true
-  }
+  object: 'post',
+  records: [...],
+  total: 150,
+  hasMore: true
 }
 ```
 
