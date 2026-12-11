@@ -13,7 +13,7 @@
  * what the link's owner may read when the link is redeemed.
  */
 
-import { resolveUserAuthzGrants, type UserAuthzGrants } from './resolve-authz-context.js';
+import { resolveUserAuthzGrants, vetOrganizationClaim, type UserAuthzGrants } from './resolve-authz-context.js';
 
 /**
  * The evaluation context the resolver's envelope describes for `userId`. It
@@ -52,6 +52,16 @@ export interface ResolveUserSecurityContextOptions {
    * active organization.
    */
   tenantId?: string;
+  /**
+   * Resolve the user in `tenantId` only while a current membership backs it
+   * ({@link vetOrganizationClaim}, the one membership rule): once none does,
+   * the user is resolved with NO active organization, as the session arm of
+   * `resolveAuthzContext` resolves a session whose organization claim its
+   * membership no longer backs. Off by default: a caller that vets the
+   * organization itself (the permission explainer, the delegator readers)
+   * passes the organization it already vetted.
+   */
+  vetMembership?: boolean;
   /** Clock injection for grant validity windows (tests). */
   nowMs?: number;
 }
@@ -66,13 +76,20 @@ export async function resolveUserSecurityContext(
   userId: string,
   opts: ResolveUserSecurityContextOptions = {},
 ): Promise<Record<string, any>> {
-  const grants = await resolveUserAuthzGrants(ql, userId, {
-    ...(opts.tenantId ? { tenantId: opts.tenantId } : {}),
-    ...(opts.nowMs !== undefined ? { nowMs: opts.nowMs } : {}),
+  let tenantId = opts.tenantId || undefined;
+  const nowMs = opts.nowMs;
+  const read = (tenant: string | undefined) => resolveUserAuthzGrants(ql, userId, {
+    ...(tenant ? { tenantId: tenant } : {}),
+    ...(nowMs !== undefined ? { nowMs } : {}),
   });
+  let grants = await read(tenantId);
+  if (opts.vetMembership && tenantId && vetOrganizationClaim(tenantId, grants.accessible_org_ids) === undefined) {
+    tenantId = undefined;
+    grants = await read(undefined);
+  }
   return {
     ...contextOfUserGrants(userId, grants),
-    ...(opts.tenantId ? { tenantId: opts.tenantId } : {}),
+    ...(tenantId ? { tenantId } : {}),
     isSystem: false,
   };
 }

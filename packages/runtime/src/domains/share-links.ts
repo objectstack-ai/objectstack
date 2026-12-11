@@ -303,7 +303,12 @@ async function handleShareLinksRequestBody(
                 if (!owner || !engine) return null;
                 // `null` only for an owner who cannot be found; a found owner
                 // caps the answer whatever they hold, read on the object included.
-                return resolveFoundUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId } : {});
+                // The owner is resolved in the link's organization only while a
+                // current membership backs it (`vetMembership`), as a session's
+                // organization is.
+                return resolveFoundUserSecurityContext(
+                    engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId, vetMembership: true } : {},
+                );
             },
         });
     };

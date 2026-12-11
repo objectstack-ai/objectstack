@@ -20,7 +20,10 @@
  *    (it still answers; it is not invalidated). The owner is judged in the
  *    organization the link belongs to ({@link shareLinkOwnerOf}), the one its
  *    record belongs to: an owner who holds no grant there reads no field there,
- *    whatever they hold in another organization.
+ *    whatever they hold in another organization. The owner cap applies the
+ *    membership rule a session's organization is held to: the owner is judged
+ *    in that organization only while a current membership backs it, and with
+ *    no organization once none does, so grants held there no longer count.
  * 2. **Shaped for a reader who holds nothing.** The holder is served what a
  *    non-system caller with no permission set and no capability is served:
  *    every field declaring a `maskingRule` is served masked, and every field

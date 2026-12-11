@@ -241,6 +241,10 @@ interface HarnessOptions {
   record?: string;
   /** The organization the owner's membership and grant are held in; the link's own by default. */
   ownerGrantOrganization?: string;
+  /** `false` seeds the owner's grant row with no membership beside it. */
+  ownerMember?: boolean;
+  /** The organization the link carries; `null` stores a link that carries none. */
+  linkOrganization?: string | null;
 }
 
 async function harness(opts: HarnessOptions = {}) {
@@ -257,7 +261,7 @@ async function harness(opts: HarnessOptions = {}) {
     // member of the link's organization (or of `ownerGrantOrganization`),
     // granted the owner's set there.
     sys_user: [{ id: OWNER, email: 'owner@synthetic.test' }],
-    sys_member: [{ id: 'mem_1', user_id: OWNER, organization_id: grantOrg, role: 'member' }],
+    sys_member: opts.ownerMember === false ? [] : [{ id: 'mem_1', user_id: OWNER, organization_id: grantOrg, role: 'member' }],
     sys_user_permission_set: [{ id: 'ups_1', user_id: OWNER, permission_set: ownerSet.name, organization_id: grantOrg }],
     sys_share_link: [{
       id: 'shl_synthetic_01',
@@ -273,7 +277,7 @@ async function harness(opts: HarnessOptions = {}) {
       label: null,
       revoked_at: null,
       created_by: opts.createdBy === undefined ? OWNER : opts.createdBy,
-      organization_id: ORG,
+      ...(opts.linkOrganization === null ? {} : { organization_id: opts.linkOrganization ?? ORG }),
       created_at: new Date().toISOString(),
       last_used_at: null,
       use_count: 0,
@@ -376,6 +380,33 @@ describe('a public share link answers with field-level security applied', () => 
     const res = await resolve();
     expect(res.status).toBe(200);
     expect(res.body?.success).toBe(true);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('the owner cap applies the membership rule: an owner with grants in the link\'s organization but no current membership there is served no field', async () => {
+    // Control: the same grant rows with the membership beside them serve the record's fields.
+    const member = await (await harness()).resolve();
+    expect(member.status).toBe(200);
+    expect(member.body.data.record.name).toBe('SYNTH-NAME');
+    expect(member.body.data.record.bank).toBe('***************1234');
+    const res = await (await harness({ ownerMember: false })).resolve();
+    expect(res.status).toBe(200);
+    expect(res.body?.success).toBe(true);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('the owner cap applies the membership rule to the messages a conversation link exposes', async () => {
+    const res = await (await harness({ object: 'ai_conversations', record: CONVERSATION, ownerMember: false })).messages();
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0]).toEqual({});
+  });
+
+  it('a link that carries no organization judges its owner with no organization: organization-scoped grants do not count', async () => {
+    const res = await (await harness({ linkOrganization: null })).resolve();
+    expect(res.status).toBe(200);
     expect(res.body.data.record).toEqual({});
     expect(res.body.data.fields).toEqual({});
   });

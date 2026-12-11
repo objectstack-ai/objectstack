@@ -210,6 +210,10 @@ interface Link {
   createdBy?: string | null; ownerSet?: PermissionSet; redactFields?: string[]; object?: string; record?: string;
   /** The organization the owner's membership and grant are held in; the link's own by default. */
   ownerGrantOrganization?: string;
+  /** `false` seeds the owner's grant row with no membership beside it. */
+  ownerMember?: boolean;
+  /** The organization the link carries; `null` stores a link that carries none. */
+  linkOrganization?: string | null;
   /** Dispatcher twin only: how the `security` lookup answers. */
   securityLookup?: 'served' | 'never-registered' | 'fails';
 }
@@ -222,13 +226,14 @@ async function harness(mount: Mount, link: Link = {}) {
     ai_conversations: [{ id: CONVERSATION, title: 'SYNTH-TITLE', owner_id: OWNER }],
     ai_messages: [{ id: 'm1', conversation_id: CONVERSATION, content: 'SYNTH-CONTENT', contact_phone: '13987654321', created_at: '2026-01-01T00:00:00.000Z' }],
     sys_user: [{ id: OWNER, email: 'owner@synthetic.test' }],
-    sys_member: [{ id: 'mem_1', user_id: OWNER, organization_id: link.ownerGrantOrganization ?? ORG, role: 'member' }],
+    sys_member: link.ownerMember === false ? [] : [{ id: 'mem_1', user_id: OWNER, organization_id: link.ownerGrantOrganization ?? ORG, role: 'member' }],
     sys_user_permission_set: [{ id: 'ups_1', user_id: OWNER, permission_set: ownerSet.name, organization_id: link.ownerGrantOrganization ?? ORG }],
     sys_share_link: [{
       id: 'shl_synthetic_01', token: TOKEN, object_name: link.object ?? OBJECT, record_id: link.record ?? RECORD,
       permission: 'view', audience: 'link_only', expires_at: null, email_allowlist: null, password_hash: null,
       redact_fields: link.redactFields ?? null, label: null, revoked_at: null,
-      created_by: link.createdBy === undefined ? OWNER : link.createdBy, organization_id: ORG,
+      created_by: link.createdBy === undefined ? OWNER : link.createdBy,
+      ...(link.linkOrganization === null ? {} : { organization_id: link.linkOrganization ?? ORG }),
       created_at: new Date().toISOString(), last_used_at: null, use_count: 0,
     }],
   };
@@ -312,6 +317,32 @@ describe.each(MOUNTS)('%s: a public share link serves no more than its owner may
 
   it('the owner is judged in the link\'s organization: one found holding no grant there is served no field, whatever they hold elsewhere', async () => {
     const res = await (await harness(mount, { ownerGrantOrganization: OTHER_ORG }))('resolve');
+    expect(res.status).toBe(200);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('the owner cap applies the membership rule: an owner with grants in the link\'s organization but no current membership there is served no field', async () => {
+    // Control: the same grant rows with the membership beside them serve the record's fields.
+    const member = await (await harness(mount))('resolve');
+    expect(member.status).toBe(200);
+    expect(member.body.data.record.name).toBe('SYNTH-NAME');
+    expect(member.body.data.record.bank).toBe('***************1234');
+    const res = await (await harness(mount, { ownerMember: false }))('resolve');
+    expect(res.status).toBe(200);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('the owner cap applies the membership rule to the messages a conversation link exposes', async () => {
+    const res = await (await harness(mount, { object: 'ai_conversations', record: CONVERSATION, ownerMember: false }))('messages');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0]).toEqual({});
+  });
+
+  it('a link that carries no organization judges its owner with no organization: organization-scoped grants do not count', async () => {
+    const res = await (await harness(mount, { linkOrganization: null }))('resolve');
     expect(res.status).toBe(200);
     expect(res.body.data.record).toEqual({});
     expect(res.body.data.fields).toEqual({});

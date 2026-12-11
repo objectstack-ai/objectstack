@@ -340,8 +340,12 @@ export function registerShareLinkRoutes(
       owner: async () => {
         const owner = shareLinkOwnerOf(link);
         // `null` only for an owner who cannot be found; a found owner caps the
-        // answer whatever they hold, read on the object included.
-        return owner ? resolveFoundUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId } : {}) : null;
+        // answer whatever they hold, read on the object included. The owner is
+        // resolved in the link's organization only while a current membership
+        // backs it (`vetMembership`), as a session's organization is.
+        return owner
+          ? resolveFoundUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId, vetMembership: true } : {})
+          : null;
       },
     });
 
