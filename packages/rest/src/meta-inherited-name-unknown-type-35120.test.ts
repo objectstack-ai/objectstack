@@ -145,31 +145,31 @@ describe('[#35120] RestServer /meta doors: an inherited object-property name ans
     });
 });
 
-describe('[#35120] RESIDUE, pinned as measured: the single-item read and the delete do not yet answer what `fieldz` answers', () => {
-    // Not this card's fix (file header): the spelling verdict passes, then
-    // `@objectstack/metadata-protocol` indexes `PLURAL_TO_SINGULAR` /
-    // `SINGULAR_TO_PLURAL` with the raw segment and the store refuses the
-    // inherited member as a filter value. The change that closes it turns
-    // each inherited-name expectation below into the `fieldz` one.
-    it.each(INHERITED)('GET /meta/%s/:name answers 503 SERVICE_UNAVAILABLE, where `fieldz` answers 404 RESOURCE_NOT_FOUND', async (type) => {
+describe('[#40481] the single-item read and the delete answer what `fieldz` answers', () => {
+    // #40481 closed the #35120 residue: `@objectstack/metadata-protocol` now
+    // folds the raw segment through the own-key `pluralToSingular` /
+    // `singularToPlural` instead of indexing `PLURAL_TO_SINGULAR` /
+    // `SINGULAR_TO_PLURAL` with it, so an inherited member is an unknown word
+    // there too and each door answers what it answers for `fieldz`.
+    it.each(INHERITED)('GET /meta/%s/:name answers 404 RESOURCE_NOT_FOUND, as `fieldz` does', async (type) => {
         const { call } = await boot();
         const control = await call('GET', ITEM, { type: CONTROL, name: NAME });
         expect([control.status, control.code]).toEqual([404, 'RESOURCE_NOT_FOUND']);
 
         const answer = await call('GET', ITEM, { type, name: NAME });
-        expect([answer.status, answer.code]).toEqual([503, 'SERVICE_UNAVAILABLE']);
-        // No item is served on the residue path either.
+        expect([answer.status, answer.code]).toEqual([control.status, control.code]);
         expect(answer.body?.item).toBeUndefined();
     });
 
-    it.each(INHERITED)('DELETE /meta/%s/:name answers 503 SERVICE_UNAVAILABLE, where `fieldz` answers 200 nothing to delete', async (type) => {
+    it.each(INHERITED)('DELETE /meta/%s/:name answers 200 nothing to delete, as `fieldz` does, and deletes nothing', async (type) => {
         const { call, storedRows } = await boot();
         const control = await call('DELETE', ITEM, { type: CONTROL, name: NAME });
         expect(control.status).toBe(200);
         expect(control.body).toMatchObject({ success: true, reset: false });
 
         const answer = await call('DELETE', ITEM, { type, name: NAME });
-        expect([answer.status, answer.code]).toEqual([503, 'SERVICE_UNAVAILABLE']);
+        expect(answer.status).toBe(control.status);
+        expect(answer.body).toMatchObject({ success: true, reset: false });
         expect(await storedRows()).toHaveLength(0);
     });
 });

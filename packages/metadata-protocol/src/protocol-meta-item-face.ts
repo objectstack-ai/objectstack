@@ -46,7 +46,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { packageDependencyClosure, pairsOf, type PackageClosureRegistry } from '@objectstack/metadata-core';
 import { disabledExactAddressHolder } from './protocol-exact-qualifier.js';
 import type { PrereadActiveRows } from './protocol-meta-item-reads.js';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { RELATED_LISTS_ARRANGEMENT_DECORATION, type RelatedListsArrangement } from '@objectstack/spec/data';
 import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
@@ -665,7 +665,7 @@ export async function declaredMemberOverrideAddressOf(
         host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
         activeRows = [];
     }
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const where = { type: singular, name, state: 'active', ...overlayMemberWhere(singular, addressed) };
     const installed = installedManifestsOfEngine(host.engine);
     return activeRows.some((row) => rowMatchesOverlayWhere(row, where) && isServedOverrideRowOf(row, shipper, installed))
@@ -757,7 +757,7 @@ export async function rowHeldBaseAddressOf(
     // addresses it (reachable without `?member=` and from `/published`). That
     // mirror is left as it was: a dependent's canonical row over a base that
     // holds only another member is served naming no package (the S1 pin).
-    return typeof overlayMemberValue(PLURAL_TO_SINGULAR[type] ?? type, member) === 'string' ? base : undefined;
+    return typeof overlayMemberValue(pluralToSingular(type), member) === 'string' ? base : undefined;
 }
 
 /**
@@ -776,7 +776,7 @@ async function rowHeldBaseJudgment(
 ): Promise<{ base: string; atMember: ReadonlySet<string>; pairAmongHolders: boolean } | undefined> {
     const registry: any = host.engine?.registry;
     if (typeof registry?.readsByPackage !== 'function' || registry.readsByPackage(type) !== true) return undefined;
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     // [#34441 contract review M1] A bundled type only. For a type with no
     // members every row of the name is at the member, and the registry names
     // every holder (`packageScopedHoldersOf` with no discriminator: a bundle
