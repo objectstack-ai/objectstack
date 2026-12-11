@@ -401,6 +401,8 @@ export function followedIdsOf(value: unknown, multiple: boolean): string[] {
  * (not credential-class or `internal`) and the caller may query it: the
  * security service's queryable fields, else its readable fields less those
  * declaring a `maskingRule`, else (no security service) any field without one.
+ * The same question for every caller: the field answer is the security
+ * service's, so no caller is answered by an elevation of this module's own.
  * `undefined`: no record of `object` is brought. Throws what a lookup throws.
  */
 async function relatedReadOf(
@@ -421,7 +423,6 @@ async function relatedReadOf(
   ]);
   const field = documentTitleField(schema);
   if (field === undefined || field === 'id' || withheld.has(field)) return { schema, withheld };
-  if (ctx.isSystem === true) return { schema, titleField: field, withheld };
   const def = declaredFields(schema)?.find(([name]) => name === field)?.[1];
   const masked = (def as { maskingRule?: unknown } | null | undefined)?.maskingRule != null;
   const security = deps.resolveSecurity();
