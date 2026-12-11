@@ -1438,8 +1438,13 @@ async function closeRows(options, deps = {}) {
       if (sent.state === 'no-run' || sent.state === 'timeout') {
         record(unconfirmedText(sent, 'close-cards'));
         record(
-          `⛔ #${issue} is UNCONFIRMED. ⛔ Not retried, and ⛔ not fallen back to direct under any ${TRANSPORT_ENV}: the pack's first ` +
-            `action is a comment, so replaying a dispatch that may still run is a second closing comment. Stopping — ${stopNote()}`,
+          sent.neverStarted === true
+            ? // The relay dead-letters this run (`fleet-write/dead-letter.mjs`): nothing of the pack can land, so a resend is
+              // safe — but it is the operator's next run of this row, never this one's.
+              `⛔ #${issue} NEVER STARTED: the relay will not write any of its pack, so nothing landed and a later run of this row ` +
+                `may resend it. ⛔ Not retried here, and ⛔ not fallen back to direct under any ${TRANSPORT_ENV}. Stopping — ${stopNote()}`
+            : `⛔ #${issue} is UNCONFIRMED. ⛔ Not retried, and ⛔ not fallen back to direct under any ${TRANSPORT_ENV}: the pack's first ` +
+                `action is a comment, so replaying a dispatch that may still run is a second closing comment. Stopping — ${stopNote()}`,
         );
         return result(EXIT_UNCONFIRMED, { stoppedAt: issue, relay: sent });
       }
@@ -1662,7 +1667,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the relay pack: ONE card, ONE dispatch — comment → labels_add → labels_remove → issue_patch — ONE write on the throttle': 13,
   'the size ceiling: a payload over 64KB is refused before it is packed, zero writes': 6,
   'the read-back: step ④ reads the BOARD — comment, labels and close — and must MATCH': 9,
-  'the relay miss: a refused, failed or unconfirmed run is read back, never retried, never fallen back from': 8,
+  'the relay miss: a refused, failed or unconfirmed run is read back, never retried, never fallen back from': 9,
   'the stateless close: `--stateless` closes a card carrying NO pm-state — comment → labels_add → issue_patch, ONE dispatch': 13,
   'the resume: a half-written close sends only what the board still owes — ⛔ never a second closing comment': 27,
   [DIRECT_STRIP_BATTERY]: 10,
@@ -1806,6 +1811,7 @@ function fakeRelay(api, outcome, sent, clock) {
     sent.push(payload);
     const base = { requestId: payload.request_id, startMs: 1, ceilingMs: 2, status: 204, verdict: 'ok', detail: '', dispatchedAt: clock() };
     if (outcome === 'no-run') return { ...base, state: 'no-run', ok: false, run: null, detail: 'no run appeared' };
+    if (outcome === 'never-started') return { ...base, state: 'no-run', ok: false, run: null, detail: 'no run appeared', neverStarted: true };
     if (outcome === 'timeout') return { ...base, state: 'timeout', ok: false, run: { ...RUN, status: 'in_progress', conclusion: null } };
     if (outcome === 'refused') return { ...base, state: 'refused', ok: false, status: 422, verdict: 'refusal', run: null, detail: 'Unprocessable Entity' };
     const failAt = /^failure@(\d+)$/.exec(outcome ?? '');
@@ -2316,6 +2322,8 @@ export async function selfTest() {
     const noRunAuto = await driveOffline({ numbers: [88] }, { cards: QUEUED(88) }, { route: dispatchRoute('auto'), relay: 'no-run' });
     t('⛔ under AUTO a run that never appeared is UNCONFIRMED too — no direct fall-back: no comment, no label, no PATCH', [noRunAuto.res.exit, noRunAuto.posted.length, noRunAuto.labelled.length, noRunAuto.api.calls.some((c) => c.kind === 'patch')], [EXIT_UNCONFIRMED, 0, 0, false]);
     t('…and it says why it will not fall back', /not fallen back to direct/.test(noRunAuto.text));
+    const never = await driveOffline({ numbers: [89] }, { cards: QUEUED(89) }, { route: dispatchRoute(), relay: 'never-started' });
+    t('a NEVER STARTED run says nothing landed and a later run of the row may resend — and never says "may still run"; exit 6, not re-sent here', [never.res.exit, /NEVER STARTED: the relay will not write any of its pack/.test(never.text), /a dispatch that may still run/.test(never.text), never.sent.length], [EXIT_UNCONFIRMED, true, false, 1]);
     t('⛔ nothing is ever re-sent: one card, one dispatch, whatever the outcome', [refused, fail0, fail1, fail2, timedOut, noRunAuto].map((r) => r.sent.length), [1, 1, 1, 1, 1, 1]);
   }
 
