@@ -136,6 +136,7 @@ import { validateFieldConsumers } from './validate-field-consumers.js';
 import { validateSemanticRoles } from './validate-semantic-roles.js';
 import { validateFormLayout } from './validate-form-layout.js';
 import { validatePublicFormFileFields } from './validate-public-form-file-fields.js';
+import { validateRequiredInGatedSections } from './validate-required-in-gated-section.js';
 import { validateFormConsumers, validateFormPublicAddresses } from './validate-form-items.js';
 import { validateThankYouRecordFields } from './validate-thank-you-record-fields.js';
 import { validateAssignmentRules } from './validate-assignment-rules.js';
@@ -2032,6 +2033,25 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['form'],
     run: (stack) => validatePublicFormFileFields(stack),
+  },
+  // Ruling C on #39852 — an object-required field (no default) inside a form
+  // section whose `visibleWhen` reads the acting user is refused: a signed-in
+  // user the predicate hides the section from cannot submit the form, and the
+  // record save, which reads no form (#13252), names a field off their screen.
+  // The author-time fence ADR-0113 names, moved off the retired `view`
+  // inspector into the one registry every door runs. Gating, so all three
+  // commands run it. Runtime publish gate: a `form` write's snapshot carries
+  // `objects` as context; `object` is not declared, for the reason the
+  // file-field rule above gives.
+  {
+    name: 'validateRequiredInGatedSections',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-required-in-gated-section.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['form'],
+    run: (stack) => validateRequiredInGatedSections(stack),
   },
   // Ruling B on #28005 — a form's `thank-you` panel may name, as
   // `{{record.field_name}}`, only a field the engine generates on insert

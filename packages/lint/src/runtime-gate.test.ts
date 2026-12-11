@@ -383,6 +383,8 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
       // #25650 — a form open to anonymous intake declaring a file field;
       // the snapshot's `objects` context carries the field types it reads.
       'validatePublicFormFileFields',
+      // #39852 — an object-required field in a section gated on the acting user.
+      'validateRequiredInGatedSections',
       // #28005 — a thank-you panel naming a field the engine does not
       // generate; the same `objects` context carries the types it reads.
       'validateThankYouRecordFields',
@@ -623,6 +625,7 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     expect(result.rulesRun).toEqual([
       'validateFormLayout', // #29309 — a form's field and group references, clean here
       'validatePublicFormFileFields', // #25650 — a public form's file fields, clean here
+      'validateRequiredInGatedSections', // #39852 — a required field in a user-gated section, clean here
       'validateThankYouRecordFields', // #28005 — a thank-you panel's named fields, clean here
       'validateVisibilityPredicates',
       'validatePredicatePathRefs',
