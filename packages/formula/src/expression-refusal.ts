@@ -368,6 +368,24 @@ export interface ExpressionRefusalParams {
    */
   'date-number-ordering': { readonly operands: string; readonly operator: string; readonly reference?: string };
   /**
+   * [#40826] ERROR: `daysFromNow` / `daysAgo` handed a number-valued field
+   * (`daysFromNow(record.amount)`): both are declared `(int)`, and the run
+   * hands the field over as a double, so the call faults on every row it is
+   * evaluated for. `call` is the call as written, `function` its name,
+   * `reference` the field read, `fieldType` its declared type, `rewrite` the
+   * call with the read wrapped in `int(…)`, and `alternative` the same date
+   * through `addDays(today(), …)` (the read negated for `daysAgo`). One code at
+   * every site: its sentence names no site's outcome.
+   */
+  'day-offset-number-field': {
+    readonly call: string;
+    readonly function: string;
+    readonly reference: string;
+    readonly fieldType: string;
+    readonly rewrite: string;
+    readonly alternative: string;
+  };
+  /**
    * [#40542] ERROR: `date-number-ordering` at a site that FAILS CLOSED (an
    * `error` validation rule, a field write rule, an option `visibleWhen`, a
    * hook `condition`) — the fault refuses the write on every row.
@@ -494,6 +512,7 @@ const CODE_TABLE = {
   'date-number-ordering-run-fails': true,
   'date-number-ordering-run-may-fail': true,
   'date-number-ordering': true,
+  'day-offset-number-field': true,
   'date-number-ordering-fail-closed': true,
   'date-number-ordering-fail-open': true,
   'field-near-miss': true,

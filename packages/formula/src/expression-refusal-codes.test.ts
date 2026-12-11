@@ -962,6 +962,28 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         'so `daysBetween` and `daysFromNow` do not compile here.',
     },
   ],
+  'day-offset-number-field': [
+    {
+      // [#40826] An `(int)` day offset handed a number field: no overload takes the double the run holds.
+      produce: () =>
+        onlyError('value', 'daysFromNow(record.amount)', {
+          scope: 'record', fields: ['amount'], fieldTypes: { amount: 'number' },
+        }),
+      params: {
+        call: 'daysFromNow(record.amount)',
+        function: 'daysFromNow',
+        reference: 'record.amount',
+        fieldType: 'number',
+        rewrite: 'daysFromNow(int(record.amount))',
+        alternative: 'addDays(today(), record.amount)',
+      },
+      message:
+        '`daysFromNow(record.amount)` — `daysFromNow` takes a whole number of days (an int), and `record.amount` is ' +
+        'a `number` field: the run hands a number-valued field over as a double, a whole value included, and no ' +
+        'overload of `daysFromNow` takes a double, so the call faults on every row it is evaluated for. Write ' +
+        '`daysFromNow(int(record.amount))`, or `addDays(today(), record.amount)`; both drop any fraction of a day.',
+    },
+  ],
   'date-number-ordering-fail-closed': [
     {
       produce: () =>
@@ -1244,6 +1266,8 @@ const SWEEP_SOURCES: readonly string[] = [
   "label(record.name) + label(record.status)",
   // [#36167] A list-valued field compared with a scalar.
   "record.tags == 'frontend'",
+  // [#40826] An `(int)` day offset handed a number field.
+  'daysFromNow(record.amount)',
 ];
 
 const SWEEP_INPUTS: readonly ExprInput[] = [
@@ -1316,6 +1340,8 @@ const SWEEP_SCHEMAS: readonly (ExprSchemaHint | undefined)[] = [
   // [#29959] A flattened (flow) condition with no declared outcome reaches
   // `type-mismatch-run-may-fail`, bare and through `record.`.
   { scope: 'flattened', objectName: 'deal', fields: ['amount', 'name', 'active'], fieldTypes: { name: 'text', active: 'boolean' } },
+  // [#40826] A number field typed, so a day offset handed it is refused.
+  { scope: 'record', objectName: 'deal', fields: ['amount'], fieldTypes: { amount: 'number' } },
   // [#34660] A flow value envelope with a date field reaches the date-text
   // verdicts' `-value-run-may-fail` codes.
   { fieldTypes: { close_date: 'date' }, flowValueEnvelope: true },
