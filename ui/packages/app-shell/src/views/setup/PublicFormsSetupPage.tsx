@@ -177,7 +177,7 @@ function AfterSubmitLine({ row, routing }: { row: PublicFormRow; routing: Routin
     <p
       // A floor on the line's width: on a phone the table scrolls sideways
       // rather than folding the sentence a word per line.
-      className="mt-0.5 min-w-[13rem] text-xs font-normal text-muted-foreground"
+      className="mt-0.5 min-w-[13rem] max-w-[17rem] text-xs font-normal text-muted-foreground"
       data-testid={`public-form-after-submit-${row.name}`}
       data-unreadable={routing === null ? 'true' : undefined}
     >
@@ -426,7 +426,7 @@ function PublicFormsSetupBody() {
                     </TableCell>
                     <TableCell>{label ? <Badge variant="secondary">{label}</Badge> : null}</TableCell>
                     <TableCell>
-                      <code className="break-all text-xs text-muted-foreground">{address}</code>
+                      <code className="whitespace-nowrap text-xs text-muted-foreground">{address}</code>
                     </TableCell>
                     <TableCell>
                       <div className="inline-flex items-center gap-2">
