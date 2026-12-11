@@ -101,6 +101,7 @@
 
 import { BUILTIN_MEMBERSHIP_ROLES } from '@objectstack/spec/identity';
 import { SystemObjectName } from '@objectstack/spec/system';
+import { keysetWalk } from '@objectstack/types';
 
 /** The closed membership-role vocabulary (ADR-0108), indexed for lookup. */
 const KNOWN_ROLES: ReadonlySet<string> = new Set<string>(BUILTIN_MEMBERSHIP_ROLES);
@@ -315,7 +316,11 @@ export interface CanonicalizeStoredMemberRolesResult {
 
 export interface CanonicalizeStoredMemberRolesOptions {
   logger?: LoggerLike;
-  /** Safety valve for very large tables; rows beyond it wait for the next boot. */
+  /**
+   * Rows per keyset page (default 1,000). Every row is read whatever it is: a
+   * fixed window would hand back the same rows on every boot, so the rows past
+   * it would never converge.
+   */
   limit?: number;
 }
 
@@ -363,7 +368,8 @@ export async function canonicalizeStoredMemberRoles(
   ql: any,
   options: CanonicalizeStoredMemberRolesOptions = {},
 ): Promise<CanonicalizeStoredMemberRolesResult> {
-  const limit = options.limit ?? 5000;
+  const pageSize =
+    typeof options.limit === 'number' && Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 1000;
   const logger = options.logger;
   const result: CanonicalizeStoredMemberRolesResult = {
     scanned: 0,
@@ -375,15 +381,40 @@ export async function canonicalizeStoredMemberRoles(
   };
   if (!ql || typeof ql.find !== 'function' || typeof ql.update !== 'function') return result;
 
-  let rows: any[] = [];
+  // Every row, in keyset pages ordered by `id` (`keysetWalk`, the one walk
+  // implementation): the census below must describe the whole table, and the
+  // rewrite must reach rows a window would leave out on every boot.
+  const rows: any[] = [];
+  const walk = keysetWalk<Record<string, unknown>>(
+    (q) => ql.find(MEMBER_OBJECT, { ...q }, { context: SYSTEM_CTX }),
+    { pageSize },
+  );
+  // A walk that stops because a page did not advance has already handed that
+  // page over once more: keep each row once, so the census counts the table.
+  const seen = new Set<unknown>();
   try {
-    rows = await ql.find(MEMBER_OBJECT, { limit }, { context: SYSTEM_CTX });
+    for await (const page of walk.pages()) {
+      for (const row of page) {
+        if (row?.id != null && seen.has(row.id)) continue;
+        seen.add(row?.id);
+        rows.push(row);
+      }
+    }
   } catch (e: any) {
     // No membership table yet (fresh boot, mock mode) — nothing to converge.
     logger?.debug?.('[MemberRoleCanonical] sys_member not readable — skipping the pass', {
       error: e?.message ?? String(e),
     });
     return result;
+  }
+
+  if (walk.truncated) {
+    // The driver handed back a page that did not move the cursor (it ignored
+    // the bound) or a row without an id: the walk stopped rather than loop.
+    // What was read is still converged; the rest waits for a driver that pages.
+    logger?.warn?.('[MemberRoleCanonical] the sys_member walk stopped early — its pages did not advance', {
+      read: rows.length,
+    });
   }
 
   result.scanned = rows.length;
