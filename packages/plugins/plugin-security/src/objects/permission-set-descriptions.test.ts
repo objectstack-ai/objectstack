@@ -69,7 +69,7 @@ function expectLabel(text: unknown, english: string, where: string): void {
 }
 
 describe('built-in permission set descriptions', () => {
-  it('ships the nine built-in sets', () => {
+  it('ships the ten built-in sets', () => {
     expect(SET_NAMES).toEqual([
       'admin_full_access',
       'organization_admin',
@@ -80,6 +80,7 @@ describe('built-in permission set descriptions', () => {
       'mcp_agent_data_read',
       'mcp_agent_data_write',
       'mcp_agent_restricted',
+      'member_owned_work',
     ]);
   });
 

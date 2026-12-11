@@ -22,8 +22,13 @@ describe('securityBuiltinPositions', () => {
   it('carries the spec’s label and description for every identity name', () => {
     for (const name of BUILTIN_IDENTITY_NAMES) {
       const declared = securityBuiltinPositions.find((p) => p.name === name);
-      // [Ruling 6355206139 E4] `org_external` alone also names its own baseline set.
-      const binding = name === 'org_external' ? { permissionSets: ['external_default'] } : {};
+      // [Ruling 6355206139 E4] `org_external` also names its own baseline set;
+      // [#40893] `org_member` names the set that deletes a member's own tasks and notes.
+      const bindings: Record<string, { permissionSets: string[] }> = {
+        org_external: { permissionSets: ['external_default'] },
+        org_member: { permissionSets: ['member_owned_work'] },
+      };
+      const binding = bindings[name] ?? {};
       expect(declared).toEqual({ name, ...BUILTIN_IDENTITY_METADATA[name], ...binding });
     }
   });
