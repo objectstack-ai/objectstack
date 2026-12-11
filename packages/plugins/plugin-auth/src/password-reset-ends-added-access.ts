@@ -380,16 +380,29 @@ async function unrevokedApiKeys(engine: ApiKeyStore, userId: string, offset?: nu
   return page.filter((row) => !isRevoked(row));
 }
 
+/** How many grant rows of one store one read asks for. */
+const GRANT_PAGE = 500;
+
+/**
+ * How many reads of one store {@link endGrantRows} makes before it stops and
+ * fails: rows that keep appearing as fast as they are deleted never end the
+ * loop, so it is bounded, and what it could not finish is a failure.
+ */
+const MAX_GRANT_READS = 100;
+
 /**
  * Delete every `model` row that names `userId` through the vendor's adapter,
- * reading again until a read answers none; `deleted` is called once for each
- * row deleted, as it is deleted. A row a pass deleted and the next read still
- * answers was not deleted, which is a failure, never a loop.
+ * a page at a time, reading again until a read answers none; `deleted` is
+ * called once for each row deleted, as it is deleted. A row a pass deleted
+ * and the next read still answers was not deleted, which is a failure, never
+ * a loop; so is a store that still answers rows after
+ * {@link MAX_GRANT_READS} reads.
  */
 async function endGrantRows(store: OAuthGrantRows, model: string, userId: string, deleted: () => void): Promise<void> {
   const ids = new Set<string>();
-  for (;;) {
-    const rows = (await store.findMany({ model, where: [{ field: 'userId', value: userId }] })) ?? [];
+  for (let read = 0; ; read += 1) {
+    if (read === MAX_GRANT_READS) throw new Error(`${model} rows of the account still read after ${MAX_GRANT_READS} reads`);
+    const rows = (await store.findMany({ model, where: [{ field: 'userId', value: userId }], limit: GRANT_PAGE })) ?? [];
     if (rows.length === 0) return;
     for (const row of rows) {
       const id: unknown = (row as { id?: unknown } | null)?.id;

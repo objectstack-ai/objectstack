@@ -117,7 +117,7 @@ describe('a reset ends every session that acts for the account', () => {
       },
     });
 
-    const outcome = await revokeSessionsAndApiKeys(racing as never, RESET, { maxRowScan: 2 });
+    const outcome = await revokeSessionsAndApiKeys(racing as never, RESET, { pageSize: 2 });
 
     expect({
       live: (await Promise.all(['ses_b', 'ses_c', 'ses_d', 'ses_e'].map(async (id) => [id, !(await revoked(engine, id))])))
@@ -180,17 +180,16 @@ describe('a forced reset ends every way back in before it ends sessions, without
     }
 
     // A page of two rows: five of each kind is more than any one read asks for.
-    const outcome = await revokeSessionsAndApiKeys(engine as never, RESET, { maxRowScan: 2 });
+    const outcome = await revokeSessionsAndApiKeys(engine as never, RESET, { pageSize: 2 });
 
     expect({ keys: await liveKeys(engine), links: await links(engine) }).toEqual({ keys: [], links: [] });
     expect(outcome).toMatchObject({ apiKeys: 5, signInAccounts: 5, failed: 0, complete: true });
   }, 30_000);
 
-  it('a forced reset ends every way back in before it ends sessions, so a sign-in between its steps leaves nothing alive', async () => {
+  it('a forced reset ends every way back in before it ends sessions', async () => {
     const engine = await rig();
     await link(engine, 'lnk_provider');
     await session(engine, 'ses_before', { user_id: RESET });
-    // A sign-in through a linked provider lands as the linked sign-ins are read.
     const racing = onFirstRead(engine, 'sys_account', () => session(engine, 'ses_signed_in', { user_id: RESET }));
 
     const outcome = await revokeSessionsAndApiKeys(racing as never, RESET);
@@ -202,7 +201,6 @@ describe('a forced reset ends every way back in before it ends sessions, without
   it('a way back in added while a forced reset runs is ended before the reset reports complete', async () => {
     const engine = await rig();
     await session(engine, 'ses_live', { user_id: RESET });
-    // A live session adds a key and a linked sign-in as the sessions are read.
     const racing = onFirstRead(engine, 'sys_session', async () => {
       await apiKey(engine, 'key_added');
       await link(engine, 'lnk_added');
@@ -214,4 +212,136 @@ describe('a forced reset ends every way back in before it ends sessions, without
       .toEqual({ sessions: [], keys: [], links: [] });
     expect(outcome).toMatchObject({ sessions: 1, apiKeys: 1, signInAccounts: 1, complete: true });
   }, 30_000);
+});
+
+/** The engine, with `before` run ahead of every read of `object` whose query `matches`. */
+function onEveryRead(
+  engine: ObjectQL,
+  object: string,
+  matches: (query: any) => boolean,
+  before: () => Promise<void>,
+): ObjectQL {
+  const find = engine.find.bind(engine);
+  return Object.create(engine, {
+    find: {
+      value: async (name: string, query: any, opts?: any) => {
+        if (name === object && matches(query)) await before();
+        return find(name, query, opts);
+      },
+    },
+  });
+}
+
+/** The engine, with `after` run after every update of `object` that lands. */
+function onUpdate(
+  engine: ObjectQL,
+  object: string,
+  after: (doc: Record<string, any>, call: number) => Promise<void>,
+): ObjectQL {
+  const update = engine.update.bind(engine);
+  let calls = 0;
+  return Object.create(engine, {
+    update: {
+      value: async (name: string, doc: Record<string, any>, opts?: any) => {
+        if (name !== object) return update(name, doc, opts);
+        calls += 1;
+        const result = await update(name, doc, opts);
+        await after(doc, calls);
+        return result;
+      },
+    },
+  });
+}
+
+const ownSessionRead = (query: any): boolean => query?.where?.user_id === RESET;
+
+describe('a forced reset settles only on a read of the ways in that ends nothing', () => {
+  it('the revocation settles only on a read of the ways in taken after the last read of the sessions', async () => {
+    const engine = await rig();
+    let added = 0;
+    const racing = onEveryRead(engine, 'sys_session', ownSessionRead, async () => {
+      if (added === 0) await apiKey(engine, `key_${++added}`);
+    });
+
+    const outcome = await revokeSessionsAndApiKeys(racing as never, RESET);
+
+    expect({ added, keys: await liveKeys(engine) }).toEqual({ added: 1, keys: [] });
+    expect(outcome).toMatchObject({ apiKeys: 1, failed: 0, complete: true });
+  }, 30_000);
+
+  it('a revocation that does not settle reports itself incomplete', async () => {
+    const engine = await rig();
+    let added = 0;
+    const racing = onEveryRead(engine, 'sys_session', ownSessionRead, () => apiKey(engine, `key_${++added}`));
+
+    const outcome = await revokeSessionsAndApiKeys(racing as never, RESET);
+
+    expect({ added, keys: await liveKeys(engine) }).toEqual({ added: 3, keys: ['key_3'] });
+    expect(outcome).toMatchObject({ apiKeys: 2, failed: 0, complete: false });
+  }, 30_000);
+
+  it('a refusal a later read of the ways in lands is not counted', async () => {
+    const engine = await rig();
+    await apiKey(engine, 'key_refused_once');
+    const update = engine.update.bind(engine);
+    let refused = 0;
+    const refusing = Object.create(engine, {
+      update: {
+        value: async (name: string, doc: Record<string, any>, opts?: any) => {
+          if (name === 'sys_api_key' && refused === 0) {
+            refused += 1;
+            throw new Error('write refused');
+          }
+          return update(name, doc, opts);
+        },
+      },
+    });
+
+    const outcome = await revokeSessionsAndApiKeys(refusing as never, RESET);
+
+    expect({ refused, keys: await liveKeys(engine) }).toEqual({ refused: 1, keys: [] });
+    expect(outcome).toMatchObject({ apiKeys: 1, failed: 0, complete: true });
+  }, 30_000);
+
+  it('a row the revocation ended that a later read answers live is a failure, counted once', async () => {
+    const engine = await rig();
+    await apiKey(engine, 'key_restored');
+    let linked = 0;
+    const restoring = onUpdate(engine, 'sys_api_key', async (doc) => {
+      await engine.update('sys_api_key', { id: doc.id, revoked: false }, SYS);
+    });
+    const racing = onEveryRead(restoring, 'sys_session', ownSessionRead, async () => {
+      if (linked === 0) await link(engine, `lnk_${++linked}`);
+    });
+
+    const outcome = await revokeSessionsAndApiKeys(racing as never, RESET);
+
+    expect({ linked, keys: await liveKeys(engine), links: await links(engine) })
+      .toEqual({ linked: 1, keys: ['key_restored'], links: [] });
+    expect(outcome).toMatchObject({ apiKeys: 1, signInAccounts: 1, failed: 1, complete: false });
+  }, 30_000);
+
+  it('a grant store that answers rows on every read is read a bounded number of times', async () => {
+    const engine = await rig();
+    let added = 0;
+    const racing = onEveryRead(engine, 'sys_device_code', (query) => query?.where?.user_id === RESET, async () => {
+      added += 1;
+      await engine.insert(
+        'sys_device_code',
+        {
+          id: `dc_${added}`,
+          device_code: `device_${added}`,
+          user_code: `user_${added}`,
+          user_id: RESET,
+          status: 'approved',
+          expires_at: new Date(Date.now() + 600_000),
+        },
+        SYS,
+      );
+    });
+
+    const outcome = await revokeSessionsAndApiKeys(racing as never, RESET);
+
+    expect(outcome).toMatchObject({ failed: 1, complete: false });
+  }, 60_000);
 });
