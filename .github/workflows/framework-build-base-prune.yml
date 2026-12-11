@@ -1,0 +1,162 @@
+name: Framework Build Base Prune
+
+# Deletes old versions of ghcr.io/objectstack-ai/framework-build-base, the
+# image framework-build-base.yml publishes on every push to main (about 99 a
+# day, about 0.8 GB each, no layer shared between them).
+#
+# The rule (maintainer ruling 7303953938 on #38283): keep 14 days; a pinned
+# image is kept forever, and so is the image of a release commit. A version is
+# deleted only when it is older than 14 days, carries no `pinned-SHA-DIGEST12`
+# tag, names no commit a git tag of this repository points at, is not the
+# newest version, and carries no tag of a shape the planner does not know. The
+# planner, its self-check and the cap are in scripts/ci/framework-build-base-prune.mjs.
+#
+# A pin is the `pinned-SHA-DIGEST12` tag framework-build-base.yml writes when a
+# downstream requests that commit (repository_dispatch) or a dispatch sets
+# `pin: true`. A downstream that pins this image by digest must request its
+# commit that way: an image no one requested is deleted after 14 days.
+#
+# The dry run: every run plans first and self-checks the plan; a refused plan
+# deletes nothing. A pull request touching this file or the planner, and a
+# manual dispatch without `apply`, stop after the plan, so the plan's table is
+# the dry-run reading. Deletion is OFF while `DELETES_ENABLED` below is
+# 'false': every run is then a dry run. Once it is 'true', the daily schedule
+# and a dispatch with `apply: true` delete, at most 200 versions a run, oldest
+# first. A deleted version can be restored from the package's settings for 30 days.
+
+# dispatch-gates: no-check-families -- the steps are the planner's --self-test, registry reads and package-version deletes, not named local checks
+
+on:
+  schedule:
+    # Daily, 03:17 UTC: off the hour, outside the busiest push window.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Delete the planned versions. Off: plan only (the dry run).'
+        required: false
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/framework-build-base-prune.yml'
+      - 'scripts/ci/framework-build-base-prune.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: framework-build-base-prune-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  OWNER: objectstack-ai
+  PACKAGE: framework-build-base
+  # 'false' = every run is a dry run. Turned on by its own reviewed change,
+  # after the seat has read a dry-run plan of the live package.
+  DELETES_ENABLED: 'false'
+
+jobs:
+  plan:
+    name: Plan the prune (dry run, deletes nothing)
+    if: github.repository == 'objectstack-ai/objectstack'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      ids: ${{ steps.plan.outputs.ids }}
+      apply: ${{ steps.mode.outputs.apply }}
+    steps:
+      - name: Check out the planner
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/framework-build-base-prune.mjs
+            scripts/invoked-as.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Self-test the planner
+        run: node scripts/ci/framework-build-base-prune.mjs --self-test
+
+      - name: Read the package versions and the release tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "orgs/$OWNER/packages/container/$PACKAGE/versions?per_page=100" \
+            --jq '.[] | {id, name, created_at, tags: .metadata.container.tags}' > "$RUNNER_TEMP/versions.jsonl"
+          git ls-remote --tags "https://github.com/$REPO" > "$RUNNER_TEMP/release-refs.txt"
+          echo "versions read: $(wc -l < "$RUNNER_TEMP/versions.jsonl"); tag refs read: $(wc -l < "$RUNNER_TEMP/release-refs.txt")"
+
+      - name: Plan and self-check the plan
+        id: plan
+        run: |
+          set -euo pipefail
+          node scripts/ci/framework-build-base-prune.mjs \
+            --versions "$RUNNER_TEMP/versions.jsonl" \
+            --release-refs "$RUNNER_TEMP/release-refs.txt" \
+            --out "$RUNNER_TEMP/delete-ids.txt"
+          echo "ids=$(tr '\n' ' ' < "$RUNNER_TEMP/delete-ids.txt")" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether this run deletes
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          APPLY: ${{ inputs.apply && 'true' || 'false' }}
+          COUNT: ${{ steps.plan.outputs.delete_count }}
+        run: |
+          set -euo pipefail
+          apply=false
+          if [ "$DELETES_ENABLED" = true ] && [ "$REF" = refs/heads/main ] && [ "$COUNT" != 0 ]; then
+            case "$EVENT" in
+              schedule) apply=true ;;
+              workflow_dispatch) apply="$APPLY" ;;
+            esac
+          fi
+          echo "apply=$apply" >> "$GITHUB_OUTPUT"
+          if [ "$apply" = true ]; then
+            echo "this run deletes the $COUNT planned versions"
+          else
+            echo "dry run: nothing is deleted (deletes enabled: $DELETES_ENABLED, event: $EVENT, planned: $COUNT)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  apply:
+    name: Delete the planned versions
+    needs: plan
+    if: github.repository == 'objectstack-ai/objectstack' && needs.plan.outputs.apply == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      packages: write
+    steps:
+      - name: Delete each planned version, re-reading its tags first
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDS: ${{ needs.plan.outputs.ids }}
+        run: |
+          set -uo pipefail
+          deleted=0; skipped=0; failed=0
+          for id in $IDS; do
+            case "$id" in *[!0-9]*|'') echo "::error::refusing a version id that is not a number: '$id'"; failed=$((failed + 1)); continue ;; esac
+            url="orgs/$OWNER/packages/container/$PACKAGE/versions/$id"
+            # A dispatch may have pinned the version since the plan was read.
+            if ! tags="$(gh api "$url" --jq '.metadata.container.tags | join(" ")' 2>&1)"; then
+              echo "::warning::version $id could not be re-read, so it is not deleted: $tags"; skipped=$((skipped + 1)); continue
+            fi
+            case " $tags " in *" pinned-"*) echo "version $id was pinned since the plan ($tags); kept"; skipped=$((skipped + 1)); continue ;; esac
+            if out="$(gh api -X DELETE "$url" 2>&1)"; then
+              echo "deleted version $id ($tags)"; deleted=$((deleted + 1))
+            elif printf '%s' "$out" | grep -qi 'download'; then
+              # The registry refuses to delete a public version past 5,000 downloads.
+              echo "::warning::the registry kept version $id ($tags): $out"; skipped=$((skipped + 1))
+            else
+              echo "::error::could not delete version $id ($tags): $out"; failed=$((failed + 1))
+            fi
+          done
+          echo "### framework-build-base prune: deleted $deleted, kept at delete time $skipped, failed $failed" >> "$GITHUB_STEP_SUMMARY"
+          [ "$failed" -eq 0 ]

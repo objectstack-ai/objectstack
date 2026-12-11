@@ -24,13 +24,13 @@ name: Framework Build Base Image
 # repository_dispatch carries neither input, so it never replaces anything.
 #
 # Every digest this workflow publishes also carries a tag of its own,
-# `<sha>-<the first 12 hex of the digest>`, and that tag is never deleted or
-# re-pointed. A downstream pins this image by digest (cloud's committed
-# .objectstack-base-image), and a registry serves a digest only while some tag
-# holds it: a cleanup of untagged versions, or a replace that moves the `<sha>`
-# tag, would otherwise take the pinned digest away. A request whose `<sha>` tag
-# already exists writes its missing digest tag too, so a digest published
-# before this rule becomes durable the next time it is requested.
+# `<sha>-<the first 12 hex of the digest>`, that is never re-pointed. It is kept
+# while the image is under 14 days old, pinned, or a release commit's; after
+# that framework-build-base-prune.yml deletes it (ruling 7303953938). A pin is
+# a `pinned-<sha>-<digest12>` tag, written when a downstream requests the commit:
+# a repository_dispatch, or a dispatch with `pin: true`. A downstream that pins
+# by digest (cloud's .objectstack-base-image) requests its commit that way. A
+# request whose `<sha>` tag exists writes its missing digest and pin tags too.
 #
 # The image definition always comes from THIS run's checkout of main; only the
 # build context is the requested commit. So a commit that predates this file can
@@ -57,10 +57,15 @@ name: Framework Build Base Image
 # dispatch run of 2026-11-28 took 21.5 min) against the one merge-queue CI run
 # each push already pays, about 600 (ci.yml 527 + lint.yml 76 on one queue
 # run): about 3.5% more. Storage: about 0.8 GB per build with no layer shared
-# between builds (no cache-from), so about 80 GB a day; digest tags are never
-# deleted, and retention is a decision of its own. A push for a commit already
+# between builds (no cache-from), so about 80 GB a day; the prune keeps about
+# 14 days of that plus every pinned and release image. A push for a commit already
 # packaged builds nothing, and a push never carries `rebuild` or
 # `replace_published`, so it never moves a published tag.
+#
+# Why a digest needs a tag of its own: a downstream pins this image by digest,
+# and a registry serves a digest only while some tag holds it. A cleanup of
+# untagged versions, or a replace that moves the `<sha>` tag, would otherwise
+# take the pinned digest away; the pin tag is what keeps it past 14 days.
 on:
   push:
     branches: [main]
@@ -77,6 +82,11 @@ on:
         default: false
       replace_published:
         description: 'With rebuild, move a published tag to the new digest (the old digest stays served under its own sha-digest tag; downstream pins must then be rewritten)'
+        required: false
+        type: boolean
+        default: false
+      pin:
+        description: 'Pin the digest the sha tag holds after this run (a pinned-sha-digest tag), so the daily prune keeps it forever. A repository_dispatch always pins.'
         required: false
         type: boolean
         default: false
@@ -268,7 +278,7 @@ jobs:
           fi
 
       # Every published digest keeps a tag of its own, `<sha>-<12 hex>`, that is
-      # never deleted or re-pointed (see the header). The two steps below run the
+      # never re-pointed (see the header for when it is pruned). The two steps below run the
       # same script: this one for the digest already published under `<sha>`
       # (the backfill, before a replace can move the `<sha>` tag), the next one
       # for the digest this run pushed.
@@ -392,6 +402,36 @@ jobs:
           echo "$TAG holds $DIGEST"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
+      # A downstream's request is its pin (see the header): the digest the
+      # `<sha>` tag holds after this run gets `pinned-<sha>-<12 hex>`, which the
+      # prune never deletes. A push is not a request, so it pins nothing.
+      - name: Pin the digest a downstream requested
+        if: github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && inputs.pin)
+        id: pin
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+          DIGEST: ${{ steps.build.outputs.digest || steps.existing.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::refusing to pin '$DIGEST': a digest is sha256: followed by 64 lowercase hex"
+            exit 1
+          fi
+          TAG="$IMAGE:pinned-$SHA-${DIGEST:7:12}"
+          held() { docker buildx imagetools inspect "$TAG" --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true; }
+          HELD="$(held)"
+          if [ -z "$HELD" ]; then
+            # --prefer-index=false: see the digest-tag steps above.
+            docker buildx imagetools create --prefer-index=false --tag "$TAG" "$IMAGE@$DIGEST"
+            HELD="$(held)"
+          fi
+          if [ "$HELD" != "$DIGEST" ]; then
+            echo "::error::$TAG holds ${HELD:-nothing}, not $DIGEST, so $DIGEST is not pinned. A pin tag is never re-pointed; read the tag's history in the package's settings."
+            exit 1
+          fi
+          echo "$TAG holds $DIGEST"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
       # The image is for anyone to pull, so it is read back the way a stranger
       # would: logged out. A fresh build is pulled whole and looked inside; an
       # existing tag only has its manifest read, anonymously.
@@ -430,6 +470,7 @@ jobs:
           BUILT: ${{ steps.build.outputs.digest }}
           PUSHED_TAG: ${{ steps.digest_tag.outputs.tag }}
           KEPT_TAG: ${{ steps.kept.outputs.tag }}
+          PIN_TAG: ${{ steps.pin.outputs.tag }}
         run: |
           {
             echo "### $IMAGE"
@@ -438,11 +479,12 @@ jobs:
             echo "- tag: \`$IMAGE:$SHA\`"
             echo "- digest: \`${DIGEST:-none}\`"
             if [ -n "$BUILT" ]; then
-              echo "- digest tag (never deleted or re-pointed): \`${PUSHED_TAG:-not written}\`"
+              echo "- digest tag (never re-pointed; pruned after 14 days unless pinned): \`${PUSHED_TAG:-not written}\`"
               if [ -n "$KEPT_TAG" ]; then echo "- the replaced digest stays served under: \`$KEPT_TAG\`"; fi
             else
-              echo "- digest tag (never deleted or re-pointed): \`${KEPT_TAG:-not written}\`"
+              echo "- digest tag (never re-pointed; pruned after 14 days unless pinned): \`${KEPT_TAG:-not written}\`"
             fi
+            echo "- pin tag (kept forever): \`${PIN_TAG:-none, this run was not a downstream request}\`"
             if [ "$SKIPPED" = true ]; then
               echo "- build: skipped, the tag already existed"
             else
