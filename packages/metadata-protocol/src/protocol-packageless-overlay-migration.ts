@@ -74,8 +74,12 @@
  * customization of it: neither is listed.
  *
  * Two rows of one item from different bindings — a package-less one and one
- * bound to the base — would both land on the pair's one row. The move takes
- * the package-less rows first; a row of an item this run has already moved a
+ * bound to the base — would both land on the pair's one row. The move keeps
+ * the row that is served today: it takes the rows in the order the base's
+ * address serves them ({@link addressPackages}, the package dimension of
+ * {@link servedOverlayRowCandidates}: the row bound to the base, then the
+ * package-less row), so the pair serves after the move the body the base's
+ * address served before it. A row of an item this run has already moved a
  * row of another binding into the pair is kept, its outcome `failed`, and the
  * next run lists it `shadowed` (the pair holds the item now), with that
  * disposition's two ways out. Nothing is overwritten.
@@ -151,6 +155,7 @@ import {
 } from './protocol-packaged-base-refusal.js';
 import { readOnlyShippingPackages, shippingPackageIds } from './protocol-environment-rows.js';
 import { isServedOverrideRowOf } from './served-override.js';
+import { addressPackages } from './protocol-overlay-merge.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 
 /** The class members this module reads, typed as the class declares them. */
@@ -574,12 +579,16 @@ export async function migratePackagelessOverlays(
         for (const row of await environmentRowsOfTypes.call(this, OVERRIDABLE_TYPE_SPELLINGS)) rowsById.set(String(row.id), row);
     }
 
-    // [#29392] The package-less rows first, then the rows bound to a base; an
-    // item this run moved a row of one binding into keeps a row of the other
-    // (module header, "the rows bound to a read-only base").
+    // [#29392] The rows in the order the base's address serves them — the
+    // row bound to the base, then the package-less row — so the pair keeps
+    // the body served today; an item this run moved a row of one binding into
+    // keeps a row of the other (module header, "the rows bound to a read-only
+    // base").
     const movedFrom = new Map<string, boolean>();
     const toMove = census.rows.filter((row) => row.disposition === 'movable' && row.base !== undefined && row.pair !== undefined);
-    for (const row of [...toMove.filter((r) => !r.boundToBase), ...toMove.filter((r) => r.boundToBase)]) {
+    const servedRank = (row: PackagelessOverlayRow) =>
+        addressPackages(row.base).indexOf(row.boundToBase === true ? row.base! : null);
+    for (const row of toMove.slice().sort((a, b) => servedRank(a) - servedRank(b))) {
         if (row.base === undefined || row.pair === undefined) continue;
         const line = lineOf(row.base, row.pair);
         const fail = (error: string) => {

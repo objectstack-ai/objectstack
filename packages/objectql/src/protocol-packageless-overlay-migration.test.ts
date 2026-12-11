@@ -760,10 +760,14 @@ describe('[#29392] the census and the move reach a row bound to the read-only ba
         expect(rows(VIEW).slice().sort()).toEqual([[BASE, 'active'], [PAIR, 'active']]);
     });
 
-    it('a package-less row and a row bound to the base of one item: the package-less row moves, the bound row is kept (never merged over it), and the next run lists it `shadowed`', async () => {
+    it('migrating overlay rows keeps the row that is served today: of a package-less row and a row bound to the base of one item, the row the base\'s address serves moves, the other is kept (never merged over it), and the next run lists it `shadowed`', async () => {
         const { engine, protocol, rows, rowOf } = await boot();
         await storeRow(engine, VIEW, 'showcase_task', UNBOUND_COLUMNS);
         await storeRow(engine, VIEW, 'showcase_task', EDITED_COLUMNS, BASE);
+        // What the base's address serves today: the row bound to it, ahead of the package-less row.
+        expect(columnsOf(await read(protocol, BASE))).toEqual(EDITED_COLUMNS);
+        expect(columnsOf((await layered(protocol, BASE)).effective)).toEqual(EDITED_COLUMNS);
+        expect(await listed(protocol, BASE)).toEqual([EDITED_COLUMNS]);
         const dry = await census(protocol);
         expect(listedRows(dry).slice().sort()).toEqual([
             `${VIEW}@active movable ${BASE} → ${PAIR}`,
@@ -773,15 +777,29 @@ describe('[#29392] the census and the move reach a row bound to the read-only ba
 
         const result = await migrate(protocol);
         expect(result.outcomes.map((o: any) => [o.id === bound.id ? 'bound' : 'package-less', o.outcome])).toEqual([
-            ['package-less', 'moved'], ['bound', 'failed'],
+            ['bound', 'moved'], ['package-less', 'failed'],
         ]);
         expect(result.outcomes[1].error).toContain(`'${PAIR}' now holds this item`);
         expect(result.bases).toEqual([{ base: BASE, pair: PAIR, pairCreated: true, moved: 1, declarationsCompleted: 0, failed: 1, shadowed: 0 }]);
-        // Nothing overwritten: the pair holds the package-less row's content, the bound row is untouched.
-        expect(rows(VIEW).slice().sort()).toEqual([[BASE, 'active'], [PAIR, 'active']]);
-        expect(columnsOf(JSON.parse(String(rowOf(VIEW, PAIR)!.metadata)))).toEqual(UNBOUND_COLUMNS);
-        expect(columnsOf(JSON.parse(String(rowOf(VIEW, BASE)!.metadata)))).toEqual(EDITED_COLUMNS);
-        expect(listedRows(await census(protocol))).toEqual([`${VIEW}@active shadowed ${BASE} → ${PAIR} bound`]);
+        // Nothing overwritten: the pair holds the served row's content, the package-less row is untouched.
+        expect(rows(VIEW).slice().sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([[PAIR, 'active'], [null, 'active']]);
+        expect(columnsOf(JSON.parse(String(rowOf(VIEW, PAIR)!.metadata)))).toEqual(EDITED_COLUMNS);
+        expect(columnsOf(JSON.parse(String(rowOf(VIEW, null)!.metadata)))).toEqual(UNBOUND_COLUMNS);
+        // The base's address serves after what it served before.
+        expect(columnsOf(await read(protocol, BASE))).toEqual(EDITED_COLUMNS);
+        expect(columnsOf((await layered(protocol, BASE)).effective)).toEqual(EDITED_COLUMNS);
+        expect(await listed(protocol, BASE)).toEqual([EDITED_COLUMNS]);
+        expect(listedRows(await census(protocol))).toEqual([`${VIEW}@active shadowed ${BASE} → ${PAIR}`]);
+    });
+
+    it('…whichever row was stored first: the row bound to the base is the one moved', async () => {
+        const { engine, protocol, rowOf } = await boot();
+        await storeRow(engine, VIEW, 'showcase_task', EDITED_COLUMNS, BASE);
+        await storeRow(engine, VIEW, 'showcase_task', UNBOUND_COLUMNS);
+        expect(columnsOf(await read(protocol, BASE))).toEqual(EDITED_COLUMNS);
+        expect((await migrate(protocol)).outcomes.map((o: any) => o.outcome)).toEqual(['moved', 'failed']);
+        expect(columnsOf(JSON.parse(String(rowOf(VIEW, PAIR)!.metadata)))).toEqual(EDITED_COLUMNS);
+        expect(columnsOf(await read(protocol, BASE))).toEqual(EDITED_COLUMNS);
     });
 
     it('CONTROL: a package-less row still moves as before, beside a row bound to a writable package (not listed) and a row bound to a read-only package that does not ship the name (not listed)', async () => {
