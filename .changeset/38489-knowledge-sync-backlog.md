@@ -6,7 +6,7 @@
 
 feat(service-knowledge): the sync state shows each source's record-sync backlog while it drains
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A knowledge source's sync state now carries its backlog: the record syncs published for it and not yet settled (completed, or kept as a dead letter). An administrator can see how far a source's search is behind while its record-sync worker drains, per source, instead of only the queue's count for every source together.
