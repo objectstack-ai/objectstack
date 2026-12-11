@@ -110,6 +110,15 @@ export type DeclaredRuleReconcileHalf = 'revoke' | 'grant' | 'both';
 export interface DeclaredRuleReconcilePort {
   /** An elevated read with no tenant: the caller supplies the system context. */
   find(object: string, options: Record<string, unknown>): Promise<unknown>;
+  /**
+   * [#39893] How many rows `options.filter` matches, read in the same context
+   * as {@link find} but by a read no `afterFind` hook can shorten (the engine's
+   * `count`). The keyset pager asks it only when a page comes back empty, to
+   * tell the real end of the read from a page a hook emptied
+   * ({@link keysetPages}). Optional: a port without it ends on the first empty
+   * page.
+   */
+  count?(object: string, options: Record<string, unknown>): Promise<number>;
   getSchema?(object: string): unknown;
   /** The ADR-0049 match-all backstop: an inert rule matches nothing. */
   isInert(rule: SharingRuleRow): boolean;
@@ -183,8 +192,8 @@ const rank = (level: unknown): number => ACCESS_LEVELS.indexOf(normalizeStoredAc
 
 const GRANT_FIELDS = ['id', 'record_id', 'recipient_id', 'access_level', 'organization_id'];
 
-/** The seams a keyset read needs: the read itself, the stop request, and the page size. */
-export type KeysetReadPort = Pick<DeclaredRuleReconcilePort, 'find' | 'shouldStop' | 'pageSize'>;
+/** The seams a keyset read needs: the read itself, its hook-free count, the stop request, and the page size. */
+export type KeysetReadPort = Pick<DeclaredRuleReconcilePort, 'find' | 'count' | 'shouldStop' | 'pageSize'>;
 
 /**
  * The rows per page `port` reads at: {@link DECLARED_RULE_RECONCILE_PAGE}
@@ -211,6 +220,18 @@ export function keysetPageSize(port: Pick<KeysetReadPort, 'pageSize'>): number {
  * last row the page returned, whatever the hook kept, which costs one more
  * (empty) read per pass.
  *
+ * [#39893] ⛔ Nor until an empty page alone, when the port can count. A hook
+ * that drops every row of a page empties it although later rows match. So an
+ * empty page is corroborated by `port.count` (the engine's `count`, which runs
+ * no `afterFind` hook) over the rows past the cursor: none means the read is
+ * over. Some means the page was emptied by a hook, and the same cursor is read
+ * again at twice the limit, capped at that count, until a read returns rows
+ * (the cursor moves on from its last one) or a read whose limit covers every
+ * row the count saw still comes back empty (every remaining row is one the
+ * hook drops, so the read is over). A count that fails rejects the read like
+ * a failed page. That costs one count per pass, at the closing read. A port
+ * with no `count` ends on the first empty page, as it did before.
+ *
  * `atMost` is the most rows `filter` can match, when the caller knows it (a
  * filter on `id` in a list of ids). When that fits in one page, the first read
  * IS the whole answer: the driver returned every row there is, and a row a hook
@@ -230,16 +251,39 @@ export async function* keysetPages(
 ): AsyncGenerator<Record<string, unknown>[]> {
   const pageSize = keysetPageSize(port);
   let after: unknown;
+  /** The rows past `after` by the hook-free count, once an empty page made the pager ask; reset when the cursor moves. */
+  let remaining: number | undefined;
+  let limit = pageSize;
   for (;;) {
     stopIfAsked(port);
+    const pageFilter = after === undefined ? filter : { $and: [filter, { id: { $gt: after } }] };
     const page = await port.find(object, {
-      filter: after === undefined ? filter : { $and: [filter, { id: { $gt: after } }] },
+      filter: pageFilter,
       fields,
       orderBy: [{ field: 'id', order: 'asc' }],
-      limit: pageSize,
+      limit,
     });
     const rows = (Array.isArray(page) ? page : []) as Record<string, unknown>[];
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      if (!port.count) return;
+      if (remaining === undefined) {
+        const counted = await port.count(object, { filter: pageFilter });
+        if (typeof counted !== 'number' || !Number.isInteger(counted) || counted < 0) {
+          throw new Error(
+            `[sharing-rule] the count of '${object}' that corroborates an empty page answered ${String(counted)}, ` +
+              'not a row count, so the keyset read cannot tell its end and its remaining rows cannot be reconciled',
+          );
+        }
+        remaining = counted;
+      }
+      // Nothing past the cursor, or this read already covered every row the
+      // count saw: the read is over.
+      if (limit >= remaining) return;
+      limit = Math.min(limit * 2, remaining);
+      continue;
+    }
+    remaining = undefined;
+    limit = pageSize;
     yield rows;
     if (after === undefined && atMost !== undefined && atMost <= pageSize) return;
     const last = rows[rows.length - 1]?.id;
