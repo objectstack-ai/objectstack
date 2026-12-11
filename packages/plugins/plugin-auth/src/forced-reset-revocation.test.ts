@@ -12,7 +12,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { assertEngineDeleteDispatch, ObjectQL } from '@objectstack/objectql';
 import { SqlDriver, type SqlDriverConfig } from '@objectstack/driver-sql';
 import { authIdentityObjects } from './manifest.js';
 import { revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
@@ -585,6 +585,7 @@ describe("one chunk of a grant store's delete fits every SQL dialect the engine 
         return ids.filter((id) => after === undefined || id > after).slice(0, query?.limit).map((id) => ({ id }));
       },
       async delete(_object: string, options: any) {
+        assertEngineDeleteDispatch(options);
         deletes.push(options.where);
         const n = (options.where.id.$in as string[]).length;
         ids.splice(0, n);
