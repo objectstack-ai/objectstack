@@ -131,8 +131,6 @@ function setup(source: KnowledgeSource, opts: SetupOptions = {}) {
   return { svc, adapter, warn, reads, repairs, tools };
 }
 
-const passages = (source: KnowledgeSource, row: Row) => cutOf(source, row).map((c) => c.content);
-
 describe('the cut, as pure functions', () => {
   const source = policySource({ window: 1 });
   const chunks = cutOf(source, POLICIES()[0]!);
