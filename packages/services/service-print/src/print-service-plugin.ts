@@ -32,8 +32,8 @@ export type PrintServicePluginOptions = PrintPlacementOptions;
  * kernel's HTTP server (`print-routes.ts`), which answers the record's PDF as
  * a download. The plugin registers no action. An app's declared `type: 'api'`
  * action that targets the route delivers the PDF: the REST action door relays
- * the attachment byte for byte and the console saves it; the MCP action door
- * answers a file `502`.
+ * the attachment byte for byte and the console saves it; MCP `run_action` and
+ * the host door `dispatchAction` carry no file and answer it `502`.
  *
  * Lifecycle:
  *   - `init`: read the placement (options, then `OS_PRINT_*`), build the
