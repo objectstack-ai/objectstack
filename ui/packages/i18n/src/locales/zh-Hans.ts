@@ -62,6 +62,7 @@ const zh = {
     remove: '移除 {{label}}',
     selectFirst: '请先选择{{fields}}',
     selectRecord: '选择记录',
+    multipleSelection: '（可多选）',
     recordCount: '{{count}} 条记录',
     recordCount_one: '{{count}} 条记录',
     recordCount_other: '{{count}} 条记录',
@@ -217,7 +218,7 @@ const zh = {
     discardMessage: '您有未保存的更改。如果现在关闭此表单，您的编辑将会丢失。',
     // objectui#4024 — the create/edit dialog's `sr-only` accessible
     // description, used when the form declares no `description` of its own.
-    dialogDescriptionFallback: '填写表单字段,然后提交或取消。',
+    dialogDescriptionFallback: '填写表单字段，然后提交或取消。',
     sectionNav: '表单分组',
     sectionNavErrors: '待修正字段：{{number}}',
     deniedDescription: '您没有此字段的编辑权限。',

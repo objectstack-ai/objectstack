@@ -50,6 +50,7 @@ const de = {
     remove: '{{label}} entfernen',
     selectFirst: 'Zuerst {{fields}} auswählen',
     selectRecord: 'Datensatz auswählen',
+    multipleSelection: '(Mehrfachauswahl)',
     recordCount: '{{count}} Datensätze',
     recordCount_one: '{{count}} Datensatz',
     recordCount_other: '{{count}} Datensätze',

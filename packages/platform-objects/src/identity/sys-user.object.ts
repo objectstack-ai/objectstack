@@ -474,7 +474,8 @@ export const SysUser = ObjectSchema.create({
           // phone-based users, temporaryPassword only when the server minted one.
           { path: 'user.email', label: 'Email', format: 'text' },
           { path: 'user.phoneNumber', label: 'Phone Number', format: 'text' },
-          { path: 'permissionSet', label: 'Permission Set', format: 'text' },
+          // The set's label (falling back to its name), not the machine name (#39801).
+          { path: 'permissionSetLabel', label: 'Permission Set', format: 'text' },
           { path: 'temporaryPassword', label: TEMPORARY_PASSWORD_LABEL, format: 'secret' },
         ],
       },
@@ -795,7 +796,7 @@ export const SysUser = ObjectSchema.create({
       // The action collects a param, so its explanatory line rides
       // `description` and ⛔ never `confirmText` — pairing the two shows two
       // dialogs for one decision (#7278/#7309).
-      description: "Set this user's manager. The reporting chain drives approval routing and the own_and_reports record scope.",
+      description: "Set this user's manager. The reporting chain decides who approves this user's requests and lets managers see the records of the people who report to them.",
       params: [
         {
           // FIELD-BACKED on `manager_id` and seeded from the row
@@ -864,7 +865,7 @@ export const SysUser = ObjectSchema.create({
       visible: 'current_user.isPlatformAdmin == true && has(record.manager_id) && record.manager_id != null',
       recordIdParam: 'userId',
       bodyExtra: { managerId: null },
-      confirmText: "Remove this user's manager? They will report to no one until a manager is set again; approval routing and the own_and_reports record scope follow the change.",
+      confirmText: "Remove this user's manager? They will report to no one until a manager is set again; approval routing and the records their managers can see follow the change.",
       successMessage: 'Manager removed',
       refreshAfter: true,
     },
@@ -1638,7 +1639,7 @@ export const SysUser = ObjectSchema.create({
       readonly: true, // ADR-0092 — drives own_and_reports RLS scope; org-structure maintenance is its own surface
       group: 'Organization',
       // ADR-0057 / @objectstack/security-enterprise walk this chain.
-      description: "This user's direct manager. Forms the reporting chain the `own_and_reports` hierarchy scope walks.",
+      description: "This user's direct manager. Forms the reporting chain that approval routing and managers' record access follow.",
     }),
 
     primary_business_unit_id: Field.lookup('sys_business_unit', {

@@ -50,6 +50,7 @@ const pt = {
     remove: 'Remover {{label}}',
     selectFirst: 'Selecione primeiro {{fields}}',
     selectRecord: 'Selecionar registro',
+    multipleSelection: '(seleção múltipla)',
     recordCount: '{{count}} registros',
     recordCount_one: '{{count}} registro',
     recordCount_many: '{{count}} de registros',

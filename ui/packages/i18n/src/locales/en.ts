@@ -60,6 +60,8 @@ const en = {
     remove: 'Remove {{label}}',
     selectFirst: 'Select {{fields}} first',
     selectRecord: 'Select record',
+    // objectstack#39801 — the picker title's screen-reader suffix when several records may be chosen.
+    multipleSelection: '(multiple selection)',
     recordCount: '{{count}} records',
     recordCount_one: '{{count}} record',
     recordCount_other: '{{count}} records',

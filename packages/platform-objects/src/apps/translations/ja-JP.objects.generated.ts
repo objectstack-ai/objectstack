@@ -113,7 +113,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "マネージャー",
-        help: "このユーザーの直属のマネージャー。`own_and_reports` 階層スコープがたどるレポートラインを形成します。"
+        help: "このユーザーの直属のマネージャー。承認ルーティングとマネージャーによる部下のレコード閲覧は、このレポートラインに従います。"
       },
       primary_business_unit_id: {
         label: "主所属ビジネスユニット",
@@ -231,7 +231,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "メールアドレス",
             "user.phoneNumber": "電話番号",
-            permissionSet: "権限セット",
+            permissionSetLabel: "権限セット",
             temporaryPassword: "一時パスワード：今すぐコピーしてください。表示は一度きりで、保存されません"
           }
         }
@@ -333,7 +333,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       set_user_manager: {
         label: "マネージャーを設定",
-        description: "このユーザーのマネージャーを設定します。レポートラインは承認ルーティングと own_and_reports のレコード範囲を決定します。",
+        description: "このユーザーのマネージャーを設定します。レポートラインによって、このユーザーの申請を誰が承認するかが決まり、マネージャーは部下のレコードを閲覧できるようになります。",
         successMessage: "マネージャーを更新しました",
         params: {
           managerId: {
@@ -344,7 +344,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_user_manager: {
         label: "マネージャーを解除",
-        confirmText: "このユーザーのマネージャーを解除しますか?マネージャーを再設定するまで、このユーザーには報告先がありません。承認ルーティングと own_and_reports レコードスコープもこの変更に従います。",
+        confirmText: "このユーザーのマネージャーを解除しますか？マネージャーを再設定するまで、このユーザーには報告先がありません。承認ルーティングとマネージャーが閲覧できるレコードもこの変更に従います。",
         successMessage: "マネージャーを解除しました"
       },
       list_platform_admins: {

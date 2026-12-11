@@ -113,7 +113,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "상사",
-        help: "이 사용자의 직속 상사입니다. `own_and_reports` 계층 범위가 따라가는 보고 체계를 이룹니다."
+        help: "이 사용자의 직속 상사입니다. 승인 라우팅과 상사의 부하 직원 레코드 열람은 이 보고 체계를 따릅니다."
       },
       primary_business_unit_id: {
         label: "주 사업부",
@@ -231,7 +231,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "이메일",
             "user.phoneNumber": "전화번호",
-            permissionSet: "권한 세트",
+            permissionSetLabel: "권한 세트",
             temporaryPassword: "임시 비밀번호: 지금 복사하세요. 한 번만 표시되며 저장되지 않습니다"
           }
         }
@@ -333,7 +333,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       set_user_manager: {
         label: "상사 설정",
-        description: "이 사용자의 상사를 설정합니다. 보고 체계는 승인 라우팅과 own_and_reports 레코드 범위를 결정합니다.",
+        description: "이 사용자의 상사를 설정합니다. 보고 체계에 따라 이 사용자의 요청을 누가 승인할지 정해지고, 상사는 부하 직원의 레코드를 볼 수 있습니다.",
         successMessage: "상사 업데이트됨",
         params: {
           managerId: {
@@ -344,7 +344,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_user_manager: {
         label: "상사 제거",
-        confirmText: "이 사용자의 상사를 제거하시겠습니까? 상사를 다시 지정할 때까지 이 사용자는 아무에게도 보고하지 않으며, 승인 라우팅과 own_and_reports 레코드 범위도 이 변경을 따릅니다.",
+        confirmText: "이 사용자의 상사를 제거하시겠습니까? 상사를 다시 지정할 때까지 이 사용자는 아무에게도 보고하지 않으며, 승인 라우팅과 상사가 볼 수 있는 레코드도 이 변경을 따릅니다.",
         successMessage: "상사가 제거되었습니다"
       },
       list_platform_admins: {

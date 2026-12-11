@@ -50,6 +50,7 @@ const ko = {
     remove: '{{label}} 제거',
     selectFirst: '먼저 {{fields}}을(를) 선택하세요',
     selectRecord: '레코드 선택',
+    multipleSelection: '(다중 선택)',
     recordCount: '레코드 {{count}}개',
     recordCount_one: '레코드 {{count}}개',
     recordCount_other: '레코드 {{count}}개',
