@@ -65,16 +65,7 @@
  * (`resolveUserAuthzGrants`, `@objectstack/core`), so none of the deployment's
  * defaults above reach it. What does is the one set its identity position
  * names, statically — `external_default`, its own identity rows and nothing of
- * the member directory.
- *
- * ## And `org_member`'s: deleting the tasks and notes a member owns
- *
- * [#40893, the maintainer's 2026-12-11 「能」] `org_member` names
- * `member_owned_work`, which carries `allowDelete` on `sys_task` and `sys_note`
- * under an `owner_id` delete policy. Delete is a bit the `everyone` anchor
- * forbids (ADR-0090 D5), so it cannot ride `member_default`; a rank-and-file
- * member holds it through this identity instead (`member-owned-work-set.ts`).
- * No other built-in names a set.
+ * the member directory. No other built-in names a set.
  */
 
 import {
@@ -82,12 +73,10 @@ import {
   BUILTIN_IDENTITY_METADATA,
   BUILTIN_IDENTITY_NAMES,
   BUILTIN_IDENTITY_ORG_EXTERNAL,
-  BUILTIN_IDENTITY_ORG_MEMBER,
   EVERYONE_POSITION,
   GUEST_POSITION,
 } from '@objectstack/spec';
 import { EXTERNAL_DEFAULT_PERMISSION_SET } from './objects/default-permission-sets.js';
-import { MEMBER_OWNED_WORK_PERMISSION_SET } from './objects/member-owned-work-set.js';
 
 /** One built-in position declaration: identity and display, and `org_external`'s static binding (module doc). */
 export interface BuiltinPositionDeclaration {
@@ -97,9 +86,8 @@ export interface BuiltinPositionDeclaration {
   readonly permissionSets?: readonly string[];
 }
 
-/** [Ruling 6355206139 E4; #40893] The static bindings a built-in identity carries — `org_external`'s and `org_member`'s (module doc). */
+/** [Ruling 6355206139 E4] The static bindings a built-in identity carries — `org_external`'s alone (module doc). */
 const BUILTIN_IDENTITY_BINDINGS: Readonly<Record<string, readonly string[]>> = {
-  [BUILTIN_IDENTITY_ORG_MEMBER]: Object.freeze([MEMBER_OWNED_WORK_PERMISSION_SET]),
   [BUILTIN_IDENTITY_ORG_EXTERNAL]: Object.freeze([EXTERNAL_DEFAULT_PERMISSION_SET]),
 };
 

@@ -50,10 +50,6 @@ export const zhCNPermissionSets: PermissionSetTranslations = {
     label: '外部成员 — 仅本人记录',
     description: '组织外部人员（如客户或供应商）：仅限本人的资料和记录，以及与其共享的内容。',
   },
-  member_owned_work: {
-    label: '成员 — 删除本人的任务和备忘',
-    description: '组织成员：删除本人拥有的任务和备忘，删除后无法恢复。',
-  },
   mcp_agent_data_read: {
     label: 'MCP AI 助手 — 只读',
     description: '用户以只读权限连接的 AI 助手：可读取该用户能读取的内容，不做任何修改。',
@@ -92,10 +88,6 @@ export const jaJPPermissionSets: PermissionSetTranslations = {
   external_default: {
     label: '外部メンバー — 自分のレコードのみ',
     description: '顧客や仕入先など組織外の人：自分のプロフィールとレコード、および共有されたものだけを扱えます。',
-  },
-  member_owned_work: {
-    label: 'メンバー — 自分のタスクとメモの削除',
-    description: '組織メンバー：自分が所有するタスクとメモを削除でき、削除したものは復元できません。',
   },
   mcp_agent_data_read: {
     label: 'MCP AI アシスタント — 読み取り専用',
@@ -136,10 +128,6 @@ export const esESPermissionSets: PermissionSetTranslations = {
     label: 'Miembro externo — Solo sus registros',
     description: 'Personas ajenas a la organización, como clientes o proveedores: su propio perfil y registros, y solo lo que se comparte con ellas.',
   },
-  member_owned_work: {
-    label: 'Miembro — Eliminar sus tareas y notas',
-    description: 'Miembros de la organización: eliminan las tareas y notas de las que son propietarios, sin posibilidad de restaurarlas.',
-  },
   mcp_agent_data_read: {
     label: 'Asistente de IA MCP — Solo lectura',
     description: 'Asistentes de IA que un usuario conecta con acceso de lectura: leen lo que ese usuario puede leer y no cambian nada.',
@@ -178,10 +166,6 @@ export const zhHantPermissionSets: PermissionSetTranslations = {
   external_default: {
     label: '外部成員 — 僅限本人記錄',
     description: '組織外部人員（例如客戶或供應商）：僅限本人的個人資料與記錄，以及與其共用的內容。',
-  },
-  member_owned_work: {
-    label: '成員 — 刪除本人的任務與備忘',
-    description: '組織成員：刪除本人擁有的任務與備忘，刪除後無法復原。',
   },
   mcp_agent_data_read: {
     label: 'MCP AI 助理 — 唯讀',
@@ -222,10 +206,6 @@ export const arPermissionSets: PermissionSetTranslations = {
     label: 'عضو خارجي — سجلاته فقط',
     description: 'أشخاص من خارج المؤسسة، مثل العملاء أو المورّدين: ملفهم الشخصي وسجلاتهم فقط، وما يُشارَك معهم.',
   },
-  member_owned_work: {
-    label: 'عضو — حذف مهامه وملاحظاته',
-    description: 'أعضاء المؤسسة: يحذفون المهام والملاحظات التي يملكونها، ولا يمكن استعادتها بعد الحذف.',
-  },
   mcp_agent_data_read: {
     label: 'مساعد MCP للذكاء الاصطناعي — قراءة فقط',
     description: 'مساعدو الذكاء الاصطناعي الذين يربطهم المستخدم بصلاحية القراءة: يقرؤون ما يستطيع ذلك المستخدم قراءته ولا يغيّرون شيئًا.',
@@ -264,10 +244,6 @@ export const frPermissionSets: PermissionSetTranslations = {
   external_default: {
     label: 'Membre externe — Ses propres enregistrements',
     description: 'Personnes extérieures à l’organisation, comme clients ou fournisseurs : leur profil et leurs enregistrements, et seulement ce qui est partagé avec elles.',
-  },
-  member_owned_work: {
-    label: 'Membre — Supprimer ses tâches et notes',
-    description: 'Membres de l’organisation : suppriment les tâches et notes dont ils sont propriétaires, sans possibilité de les restaurer.',
   },
   mcp_agent_data_read: {
     label: 'Assistant IA MCP — Lecture seule',
@@ -308,10 +284,6 @@ export const ptBRPermissionSets: PermissionSetTranslations = {
     label: 'Membro externo — Somente os próprios registros',
     description: 'Pessoas de fora da organização, como clientes ou fornecedores: o próprio perfil e registros, e só o que é compartilhado com elas.',
   },
-  member_owned_work: {
-    label: 'Membro — Excluir suas tarefas e notas',
-    description: 'Membros da organização: excluem as tarefas e notas de que são proprietários, sem possibilidade de restaurá-las.',
-  },
   mcp_agent_data_read: {
     label: 'Assistente de IA MCP — Somente leitura',
     description: 'Assistentes de IA que um usuário conecta com acesso de leitura: leem o que esse usuário pode ler e não alteram nada.',
@@ -350,10 +322,6 @@ export const ruPermissionSets: PermissionSetTranslations = {
   external_default: {
     label: 'Внешний участник — только свои записи',
     description: 'Люди вне организации, например клиенты или поставщики: только их профиль и записи, а также то, чем с ними поделились.',
-  },
-  member_owned_work: {
-    label: 'Участник — удаление своих задач и заметок',
-    description: 'Участники организации: удаляют задачи и заметки, владельцами которых являются, без возможности восстановления.',
   },
   mcp_agent_data_read: {
     label: 'ИИ-помощник MCP — только чтение',
@@ -394,10 +362,6 @@ export const dePermissionSets: PermissionSetTranslations = {
     label: 'Externes Mitglied — Nur eigene Datensätze',
     description: 'Personen außerhalb der Organisation, etwa Kunden oder Lieferanten: das eigene Profil und die eigenen Datensätze sowie nur das, was mit ihnen geteilt wird.',
   },
-  member_owned_work: {
-    label: 'Mitglied — Eigene Aufgaben und Notizen löschen',
-    description: 'Organisationsmitglieder: löschen die Aufgaben und Notizen, deren Eigentümer sie sind, ohne Möglichkeit der Wiederherstellung.',
-  },
   mcp_agent_data_read: {
     label: 'MCP-KI-Assistent — Nur Lesen',
     description: 'KI-Assistenten, die ein Benutzer mit Lesezugriff verbindet: lesen, was dieser Benutzer lesen darf, und ändern nichts.',
@@ -436,10 +400,6 @@ export const koPermissionSets: PermissionSetTranslations = {
   external_default: {
     label: '외부 구성원 — 본인 레코드만',
     description: '고객이나 공급업체처럼 조직 외부의 사람: 본인의 프로필과 레코드, 그리고 그들과 공유된 것만 다룹니다.',
-  },
-  member_owned_work: {
-    label: '구성원 — 본인 작업 및 메모 삭제',
-    description: '조직 구성원: 본인이 소유한 작업과 메모를 삭제하며, 삭제한 항목은 복원할 수 없습니다.',
   },
   mcp_agent_data_read: {
     label: 'MCP AI 도우미 — 읽기 전용',

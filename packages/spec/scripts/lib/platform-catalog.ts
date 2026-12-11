@@ -107,8 +107,8 @@ export const APP_FACING_OBJECT_GROUPS: readonly { readonly title: string; readon
   {
     title: 'Tasks and notes',
     rows: [
-      { name: 'sys_task', builds: 'a task or to-do object', reach: 'a `type: \'object\'` navigation entry with `objectName` and `requiresObject` both `sys_task`. Title, status, due time, assignee, platform-written `completed_at`. Neither it nor `sys_note` links to another record. Views `assigned_to_me`, `created_by_me`, `all`. Private: creator and assignee open a task; `member_default` grants read, create and edit without widening that, and `member_owned_work`, bound to the `org_member` position, lets the owner alone delete it, permanently (no recycle bin); data API' },
-      { name: 'sys_note', builds: 'a notes object', reach: 'as `sys_task`, naming `sys_note`. Title and rich-text body. Views `mine`, `all`. Private to its creator, under the same `member_default` grant; the owner deletes it, permanently; data API' },
+      { name: 'sys_task', builds: 'a task or to-do object', reach: 'a `type: \'object\'` navigation entry with `objectName` and `requiresObject` both `sys_task`. Title, status, due time, assignee, platform-set `completed_at`. Neither it nor `sys_note` links to another record. Views `assigned_to_me`, `created_by_me`, `all`. Private: creator and assignee open it; `member_default` grants read, create, edit; owner deletes `DELETE /api/v1/work/tasks/ID`; data API' },
+      { name: 'sys_note', builds: 'a notes object', reach: 'as `sys_task`, naming `sys_note`. Title and rich-text body. Views `mine`, `all`. Private to its creator, under the same `member_default` grant; data API' },
     ],
   },
   {

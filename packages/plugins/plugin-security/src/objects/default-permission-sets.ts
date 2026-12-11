@@ -17,7 +17,6 @@ import {
   MCP_AGENT_PERMISSION_SET_RESTRICTED,
 } from '@objectstack/spec/ai';
 import { SysUser } from '@objectstack/platform-objects/identity';
-import { memberOwnedWorkPermissionSet } from './member-owned-work-set.js';
 
 /**
  * Identity tables managed by the better-auth plugin (see
@@ -1014,13 +1013,13 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // that share: the `owner_only_writes` floor below defers to an `edit`
       // share, measured there too, so no per-object alternative is added.
       //
-      // ⛔ No `allowDelete` here, for the anchor reason above. [#40893, the
+      // ⛔ No `allowDelete`, for the anchor reason above. [#40893, the
       // maintainer's 2026-12-11 「能」, narrowing ruling 7131539862 for delete
-      // by owner] A member deletes the tasks and notes they OWN through
-      // `member_owned_work` (`member-owned-work-set.ts`), the set the
-      // `org_member` built-in position names, with an `owner_id` delete
-      // policy: the assignee and any other reader are refused. An external
-      // member resolves `external_default` and gets neither line.
+      // by owner] The owner deletes their task or note through plugin-auth's
+      // own-row delete doors (`DELETE /api/v1/work/tasks/:id`,
+      // `DELETE /api/v1/work/notes/:id`, `task-note-routes.ts`), authorized by
+      // `owner_id`, not by a bit here (the D5 note, ruling 6879388034). An
+      // external member resolves `external_default` and gets no such line.
       sys_task: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
       sys_note: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
     },
@@ -1871,10 +1870,6 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       'AI assistants a user connects without data access: they can run the actions they were allowed, but read or change no record.',
     objects: {},
   }),
-  // [#40893] A member deletes the tasks and notes they own: a set of its own,
-  // bound to the `org_member` built-in position, because delete is a bit the
-  // `everyone` anchor forbids on `member_default`. See its module.
-  memberOwnedWorkPermissionSet,
 ];
 
 /**

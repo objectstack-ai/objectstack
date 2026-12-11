@@ -14,23 +14,21 @@
  *    cleared when it leaves done, through the engine's write path;
  *  - the platform's member baseline (`member_default`) opens both objects
  *    (maintainer ruling 7131539862, option A: read, create and edit, no
- *    delete on that set), and with that grant in place a task is still read by its
+ *    delete), and with that grant in place a task is still read by its
  *    creator and its assignee only, a note by its creator only — by id and by
  *    list. The ruling rests on that premise;
  *  - the assignee edits the task: the declared `sys_task_assignee` rule grants
  *    `edit`, and the member baseline's ownership floor (`owner_only_writes`,
- *    `created_by == current_user.id`) defers to that share;
- *  - [#40893, the maintainer's 2026-12-11 「能」, narrowing ruling 7131539862
- *    for delete by owner] the owner deletes their task or note through
- *    `member_owned_work`, the set the `org_member` built-in position names;
- *    the assignee, who reads and edits the task, is refused its delete, and so
- *    is any other member (`code` and `status` asserted). The delete is
- *    permanent: platform objects never enter the recycle bin.
+ *    `created_by == current_user.id`) defers to that share.
+ *
+ * [#40893] The owner's delete is not a bit of that grant: it is plugin-auth's
+ * own-row delete doors (`task-note-routes.ts`), pinned on a real runtime in
+ * `task-note-doors.test.ts` there. The `no delete` pin below stays.
  *
  * Real stack: an `ObjectKernel` with `ObjectQLPlugin` over an in-memory
  * better-sqlite3 database, `PlatformObjectsPlugin`, `SecurityPlugin` with the platform permission
- * sets only (every member resolves `member_default` and the set its
- * `org_member` position names — no application set) and `SharingServicePlugin`.
+ * sets only (every member resolves `member_default` and nothing else — no
+ * application set) and `SharingServicePlugin`.
  *
  * ## One boot, the organization created after it
  *
@@ -50,8 +48,6 @@ import { PlatformObjectsPlugin } from '@objectstack/platform-objects';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
-import { securityBuiltinPositions } from './builtin-positions.js';
-import { MEMBER_OWNED_WORK_PERMISSION_SET } from './objects/member-owned-work-set.js';
 
 const ORG = 'org_tn';
 const CREATOR = 'usr_tn_creator';
@@ -66,16 +62,10 @@ const SYSTEM = { isSystem: true, tenantId: ORG } as const;
  * `everyone` audience anchor), and the org peer set. `org_member` is what
  * brings the member baseline's ownership floor into force (`owner_only_writes`
  * is bound to it), so the assignee's edit below is measured under that floor.
- * Its `permissions` are what the resolver (`resolveUserAuthzGrants`, §6a)
- * pushes for those positions: the set the `org_member` declaration names, read
- * off that declaration here, never spelled, so the binding is what is tested.
- * The member baseline is added by the plugin.
+ * No permission set of its own: the member baseline is all it holds.
  */
 const MEMBER_POSITIONS = ['user', 'org_member', 'everyone'];
-const POSITION_BOUND_SETS = MEMBER_POSITIONS.flatMap(
-  (name) => securityBuiltinPositions.find((p) => p.name === name)?.permissionSets ?? [],
-);
-const as = (userId: string) => ({ userId, tenantId: ORG, positions: MEMBER_POSITIONS, permissions: [...POSITION_BOUND_SETS], org_user_ids: PEOPLE });
+const as = (userId: string) => ({ userId, tenantId: ORG, positions: MEMBER_POSITIONS, permissions: [], org_user_ids: PEOPLE });
 
 type Outcome = { kind: 'landed' } | { kind: 'refused'; code?: string; status?: number };
 const outcomeOf = (p: Promise<unknown>): Promise<Outcome> =>
@@ -194,7 +184,7 @@ describe('sys_task and sys_note in a real runtime: registration, the completion 
   const listedAs = async (userId: string, object: string) =>
     ((await ql.find(object, { context: as(userId) } as never)) as Array<{ id: string }>).map((row) => row.id);
 
-  it('the member baseline opens both objects: read, create and edit, no delete on that set', () => {
+  it('the member baseline opens both objects: read, create and edit, no delete', () => {
     const baseline = defaultPermissionSets.find((set) => set.name === 'member_default');
     // No widening bit either: the rows stay the objects' own sharing's.
     const shape = {
@@ -240,47 +230,5 @@ describe('sys_task and sys_note in a real runtime: registration, the completion 
       ql.update('sys_task', { title: 'renamed' }, { where: { id }, context: as(STRANGER) } as never),
     )).toEqual({ kind: 'refused', code: 'RECORD_NOT_FOUND', status: 404 });
     expect(await stored('sys_task', id)).toMatchObject({ title: `task ${id}` });
-  });
-  it('the delete is the org_member position\'s own set: delete on these two objects alone, under an owner_id delete policy', () => {
-    expect(POSITION_BOUND_SETS).toEqual([MEMBER_OWNED_WORK_PERMISSION_SET]);
-    const set = defaultPermissionSets.find((s) => s.name === MEMBER_OWNED_WORK_PERMISSION_SET);
-    expect(Object.keys(set?.objects ?? {}).sort()).toEqual(['sys_note', 'sys_task']);
-    for (const object of ['sys_task', 'sys_note']) {
-      expect(set?.objects?.[object]).toMatchObject({ allowDelete: true, allowCreate: false, allowEdit: false });
-      expect(set?.rowLevelSecurity?.filter((p) => p.object === object)).toEqual([
-        expect.objectContaining({ operation: 'delete', using: 'owner_id == current_user.id' }),
-      ]);
-    }
-  });
-
-  it('the owner deletes their task; the assignee and another member are refused, and the task stays', async () => {
-    const id = await createTask('t_delete');
-
-    expect(await outcomeOf(
-      ql.delete('sys_task', { where: { id }, context: as(ASSIGNEE) } as never),
-    )).toEqual({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403 });
-    expect(await outcomeOf(
-      ql.delete('sys_task', { where: { id }, context: as(STRANGER) } as never),
-    )).toEqual({ kind: 'refused', code: 'RECORD_NOT_FOUND', status: 404 });
-    expect(await stored('sys_task', id)).toMatchObject({ id, owner_id: CREATOR });
-
-    expect(await outcomeOf(
-      ql.delete('sys_task', { where: { id }, context: as(CREATOR) } as never),
-    )).toEqual({ kind: 'landed' });
-    expect(await stored('sys_task', id)).toBeNull();
-  });
-
-  it('the owner deletes their note; another member is refused, and the note stays', async () => {
-    await ql.insert('sys_note', { id: 'n_delete', body: 'scratch' }, { context: as(CREATOR) } as never);
-
-    expect(await outcomeOf(
-      ql.delete('sys_note', { where: { id: 'n_delete' }, context: as(STRANGER) } as never),
-    )).toEqual({ kind: 'refused', code: 'RECORD_NOT_FOUND', status: 404 });
-    expect(await stored('sys_note', 'n_delete')).toMatchObject({ id: 'n_delete', owner_id: CREATOR });
-
-    expect(await outcomeOf(
-      ql.delete('sys_note', { where: { id: 'n_delete' }, context: as(CREATOR) } as never),
-    )).toEqual({ kind: 'landed' });
-    expect(await stored('sys_note', 'n_delete')).toBeNull();
   });
 });

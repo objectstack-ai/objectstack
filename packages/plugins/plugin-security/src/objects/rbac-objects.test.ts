@@ -26,8 +26,6 @@ describe('default permission sets', () => {
       'mcp_agent_data_write',
       'mcp_agent_restricted',
       'member_default',
-      // [#40893] Deleting the tasks and notes a member owns, bound to `org_member`.
-      'member_owned_work',
       'organization_admin',
       // [ADR-0105 D4] The wall-less variant of `organization_admin`, DERIVED
       // from it by dropping the wildcard viewAllRecords/modifyAllRecords bits.
