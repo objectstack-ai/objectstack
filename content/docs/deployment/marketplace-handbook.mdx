@@ -260,6 +260,10 @@ the detail.
    from the running kernel and revokes its permission sets and their grants. The
    answer's `note` and `cleanups` say whether any part stays loaded until the
    next restart. **Records stored in the app's objects stay in the database.**
+   So does a customization of one of its items saved without a package and
+   never moved into its customization package: it stays in the environment as
+   an item of no package, at once, and a reinstall makes it the app's
+   customization again.
    An uninstall that would withdraw a field an active validation rule of
    another enabled package reads is refused with
    `409 PACKAGE_DISABLE_RESTRICTED_BY_VALIDATION_RULE`, naming the rule, and
