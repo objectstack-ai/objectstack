@@ -71,6 +71,11 @@
       "en": "Includes changes drafted by the AI assistant",
       "reason": "ar already reads \"AI assistant\" (مساعد الذكاء الاصطناعي): en followed the panel's new name, so the ar sentence already says what en now says.",
       "issue": "objectstack#34725"
+    },
+    "console.studio.accessRequired": {
+      "en": "You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Grants.",
+      "reason": "en caught up with the Setup entry's new English name (Permission Set Grants); every other pack already named that entry by its translated grants label (权限集授权, Concesiones de conjuntos de permisos, 権限セットの付与, …), so their sentences already say what en now says.",
+      "issue": "objectstack#39204"
     }
   },
   "designerWaivers": {
