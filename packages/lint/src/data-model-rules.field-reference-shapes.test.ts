@@ -130,6 +130,21 @@ describe('field/count-named-lookup', () => {
     expect(rulesOf(findings)).not.toContain(COUNT_NAMED_LOOKUP);
   });
 
+  it('is silent on a lookup named after the object it links, whose name carries the word', () => {
+    const findings = lintFieldReferenceShapes([
+      object({
+        own_total: { type: 'lookup', label: 'Own total', reference: 'own_total' },
+        order_total: { type: 'master_detail', label: 'Order total', reference: 'order_total' },
+      }),
+    ]);
+    expect(rulesOf(findings)).not.toContain(COUNT_NAMED_LOOKUP);
+    // The word must be the target's: a different target still warns.
+    const hit = lintFieldReferenceShapes([
+      object({ own_total: { type: 'lookup', label: 'Own total', reference: 'own_budget' } }),
+    ]).filter((f) => f.rule === COUNT_NAMED_LOOKUP);
+    expect(hit).toHaveLength(1);
+  });
+
   it('rides the runtime publish gate as an advisory, never a refusal', () => {
     const verdict = runRuntimeAuthoringRules({
       type: 'object',

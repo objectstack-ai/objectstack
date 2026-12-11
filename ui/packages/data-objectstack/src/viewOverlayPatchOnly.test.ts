@@ -105,11 +105,11 @@ const FAT_WRITE = {
   columns: ['name', 'status'],
   filter: [{ field: 'status', operator: 'equals', value: 'open' }],
   isDefault: true,
-  columnState: { order: ['status', 'name'] },
+  hiddenFields: ['email'],
 };
 
 describe('narrowPersonalizationOverlay — what an overlay may contribute', () => {
-  it('keeps the five keys the toolbar owns and drops the copied view body', () => {
+  it('keeps the four keys the toolbar owns and drops the copied view body', () => {
     const narrowed: any = narrowPersonalizationOverlay({
       ...FAT_WRITE,
       object: 'crm_lead',
@@ -129,7 +129,6 @@ describe('narrowPersonalizationOverlay — what an overlay may contribute', () =
       rowHeight: 'compact',
       sort: [{ field: 'created_at', order: 'desc' }],
       hiddenFields: ['owner'],
-      columnState: { order: ['status', 'name'] },
       inlineEdit: true,
     });
     // Named individually as well as by the shape above: these four are the
@@ -200,9 +199,11 @@ describe('narrowPersonalizationOverlay — what an overlay may contribute', () =
     expect(narrowPersonalizationOverlay(arr)).toBe(arr);
   });
 
-  it('the owned-key list is the five the retired toolbar write wrote, and is frozen', () => {
+  it('the owned-key list is the four the retired toolbar write wrote that a stored row still carries, and is frozen', () => {
+    // `columnState` left the stored view row with objectstack#36403: a row at
+    // rest is served without it, so it is not an entry here.
     expect([...VIEW_OVERLAY_OWNED_KEYS]).toEqual(
-      ['rowHeight', 'sort', 'hiddenFields', 'columnState', 'inlineEdit'],
+      ['rowHeight', 'sort', 'hiddenFields', 'inlineEdit'],
     );
     expect(Object.isFrozen(VIEW_OVERLAY_OWNED_KEYS)).toBe(true);
   });
@@ -228,7 +229,7 @@ describe('narrowPersonalizationOverlay — the round trip it is defined against'
 
     // Read AS A PATCH, the same row contributes only what the user changed.
     const asPatch: any = narrowPersonalizationOverlay(stored);
-    expect(asPatch.columnState).toEqual({ order: ['status', 'name'] });
+    expect(asPatch.hiddenFields).toEqual(['email']);
     expect('filter' in asPatch).toBe(false);
   });
 });
