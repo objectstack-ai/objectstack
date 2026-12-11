@@ -1,0 +1,293 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The platform administrators' slot across organizations (ruling 7626577500
+ * on #34409, letter A).
+ *
+ * ## The defect
+ *
+ * A request opened on the `platform_admin:*` slot lives in the organization
+ * of the record under review, which its deciders are usually not members of.
+ * The approvals door kept every read inside the caller's active organization,
+ * so a platform administrator working in another organization did not find
+ * the request in the list or the count, could not open it by id, and a
+ * decision by id was recorded and then answered `READ_BACK_FAILED` (a 500),
+ * leaving the run where it was.
+ *
+ * ## What this pins
+ *
+ * Driven through the real `ApprovalService` on a real `ObjectQL` over
+ * `SqlDriver` (better-sqlite3, in-memory, real DDL), with the real
+ * `hasPlatformAdminStanding` reading the stored grant rows, and a real package
+ * registry stating the flow's origin (a `code` package, the only one that may
+ * name the slot):
+ *
+ * - a platform administrator narrowed to organization A lists, counts and
+ *   opens organization B's slot request (the row names organization B),
+ *   decides it with a normal answer, and the run is resumed; on the
+ *   transport's envelope (posture and grant) and on a bare one (standing from
+ *   the stored rows alone) alike; a mixed slate is listed too;
+ * - a request decided under the slot stays in sight, as a position's does;
+ * - an approver filter naming the caller's own id is the caller's acting
+ *   addresses: it serves the slot's requests, in the caller's organization
+ *   and outside it, with no identity list built by the client;
+ * - CONTROL: organization B's ordinary request stays absent from the same
+ *   administrator's list, answers as missing on the bare envelope, and its
+ *   override decision answers as before (the decision lands, the echo is
+ *   refused); a tenant administrator and a member of organization A see
+ *   nothing of organization B; a revoked administrator sees nothing of it;
+ *   the data door's read gate and its "waiting on me" are unchanged.
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { bindSecurityCatalogReader, type SecurityCatalogEntry, type SecurityCatalogReader } from '@objectstack/core';
+import { ApprovalService, requestVisibilitySourceOf } from './approval-service.js';
+import { ApprovalsServicePlugin } from './approvals-plugin.js';
+import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
+
+const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
+const SLOT = 'platform_admin:*';
+const ORG_A = 'org_a';
+const ORG_B = 'org_b';
+const DEFAULT_ORG = 'org_default';
+
+/** A fresh envelope per call, as a transport builds one per request. Bare: no posture, no permissions. */
+const as = (userId: string, org = ORG_A, permissions: string[] = []) =>
+  ({ userId, tenantId: org, positions: [], permissions }) as any;
+/** The envelope the transport resolves for a platform administrator: the grant and the posture. */
+const asPlatform = (userId: string, org = ORG_A) =>
+  ({ ...as(userId, org, ['admin_full_access']), posture: 'PLATFORM_ADMIN' }) as any;
+
+const USERS = ['u_root', 'u_revoked', 'u_member_a', 'u_admin_a', 'u_sub_a', 'u_sub_b', 'u_member_b']
+  .map((id) => ({ id, email: `${id}@example.com` }));
+/** The platform administrators are members of organization A only, never of B. */
+const MEMBERS: Array<[string, string, string]> = [
+  ['u_root', ORG_A, 'member'],
+  ['u_revoked', ORG_A, 'member'],
+  ['u_member_a', ORG_A, 'member'],
+  ['u_admin_a', ORG_A, 'admin'],
+  ['u_sub_a', ORG_A, 'member'],
+  ['u_sub_b', ORG_B, 'member'],
+  ['u_member_b', ORG_B, 'member'],
+];
+/** The platform grant lives in the Default Organization (ADR-0131 D5). */
+const GRANTS: Array<[string, string, string, string]> = [
+  ['ups_root', 'u_root', 'admin_full_access', DEFAULT_ORG],
+  ['ups_revoked', 'u_revoked', 'admin_full_access', DEFAULT_ORG],
+  ['ups_admin_a', 'u_admin_a', 'organization_admin', ORG_A],
+];
+
+const ARMED_NODE = { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'platform_admin' }] } };
+const RESUMED: Array<{ runId: string; requestId: unknown }> = [];
+/** A stand-in for the flow engine: the host's code flow is armed, and a resume is recorded. */
+const STAND_IN_AUTOMATION = {
+  armedFlowPackage: (name: string) => (name === 'host_review' ? 'com.host.review' : undefined),
+  packagedFlowOwner: (name: string) => (name === 'host_review' ? 'com.host.review' : undefined),
+  getFlow: async () => ({ nodes: [{ id: 'start', type: 'start' }, ARMED_NODE] }),
+  resume: async (runId: string, signal: any) => {
+    RESUMED.push({ runId, requestId: signal?.output?.requestId });
+    return { status: 'completed' };
+  },
+} as any;
+
+const text = (name: string) => ({ name, label: name, type: 'text' as const });
+const objectDef = (name: string, fields: string[], extra: Record<string, unknown> = {}) => ({
+  name,
+  label: name,
+  fields: Object.fromEntries([
+    ['id', { ...text('id'), primaryKey: true }],
+    ...fields.map((f) => [f, text(f)]),
+    ...Object.entries(extra),
+  ]),
+});
+
+function catalogServing(names: string[]): SecurityCatalogReader {
+  const entry = (name: string): SecurityCatalogEntry => ({ type: 'permission', name, definition: { name }, source: 'registry' });
+  return {
+    async resolve(type, name) { return type === 'permission' && names.includes(name) ? entry(name) : undefined; },
+    async list(type) { return type === 'permission' ? names.map(entry) : []; },
+  };
+}
+
+async function packageObjects(): Promise<any[]> {
+  let manifest: any;
+  const ctx: any = {
+    getService: (name: string) => {
+      if (name === 'manifest') return { register: (m: any) => { manifest = m; } };
+      throw new Error(`no service '${name}'`);
+    },
+    logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+  };
+  await new ApprovalsServicePlugin().init(ctx);
+  return manifest.objects;
+}
+
+describe('the platform slot across organizations (#34409)', () => {
+  let engine: ObjectQL;
+  let svc: ApprovalService;
+  let now = Date.parse('2026-12-11T09:00:00.000Z');
+
+  /** Open a request on `approvers` in `org`, by the host's code flow. */
+  const open = async (key: string, org: string, approvers: any[]) => {
+    const submitter = org === ORG_A ? 'u_sub_a' : 'u_sub_b';
+    await engine.insert('crm_deal', { id: `D_${key}`, title: key, organization_id: org }, { context: SYSTEM } as any);
+    const opened = await svc.openNodeRequest({
+      object: 'crm_deal', recordId: `D_${key}`, runId: `run_${key}`, nodeId: 'review', flowName: 'host_review',
+      config: { approvers, behavior: 'first_response' } as any,
+      submitterId: submitter, record: { id: `D_${key}`, title: key }, organizationId: org, node: ARMED_NODE,
+    }, as(submitter, org));
+    if ('autoApproved' in opened) throw new Error(`node ${key} auto-approved instead of opening`);
+    return opened;
+  };
+  const PLATFORM = [{ type: 'platform_admin' }];
+  const listed = async (ctx: any, filter: Record<string, unknown> = { status: 'pending' }): Promise<string[]> =>
+    (await svc.listRequests(filter as any, ctx)).map((r) => r.id);
+  const stored = async (id: string): Promise<any> =>
+    (await engine.find('sys_approval_request', { where: { id }, context: SYSTEM }))[0];
+  const actionsOf = async (id: string): Promise<any[]> =>
+    engine.find('sys_approval_action', { where: { request_id: id }, context: SYSTEM });
+
+  beforeAll(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({
+      client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
+    }), true);
+    await engine.init();
+    const defs = [
+      { ...objectDef('sys_user', ['name', 'email']), systemFields: { tenant: false } },
+      { ...objectDef('sys_organization', ['name', 'slug']), systemFields: { tenant: false } },
+      objectDef('sys_member', ['user_id', 'organization_id', 'role']),
+      objectDef('sys_user_position', ['user_id', 'position', 'organization_id']),
+      objectDef('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id']),
+      objectDef('crm_deal', ['title', 'organization_id']),
+      ...(await packageObjects()),
+    ];
+    for (const def of defs) engine.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
+    await engine.syncSchemas();
+    await relaxTenantColumns(engine, ['sys_user', 'sys_user_permission_set', 'crm_deal']);
+    bindSecurityCatalogReader(engine, catalogServing(['organization_admin', 'admin_full_access']));
+    for (const [id, slug] of [[DEFAULT_ORG, 'default'], [ORG_A, 'org-a'], [ORG_B, 'org-b']]) {
+      await engine.insert('sys_organization', { id, slug, name: slug }, { context: SYSTEM } as any);
+    }
+    for (const u of USERS) await engine.insert('sys_user', { name: u.id, ...u }, { context: SYSTEM } as any);
+    for (const [i, [user_id, organization_id, role]] of MEMBERS.entries()) {
+      await engine.insert('sys_member', { id: `m_${i}`, user_id, organization_id, role }, { context: SYSTEM } as any);
+    }
+    for (const [id, user_id, permission_set, organization_id] of GRANTS) {
+      await engine.insert('sys_user_permission_set', { id, user_id, permission_set, organization_id }, { context: SYSTEM } as any);
+    }
+    engine.registry.installPackage({ id: 'com.host.review', name: 'com.host.review', version: '1.0.0', type: 'app' } as never, 'code');
+
+    svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(now += 1000) },
+      logger: { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} } as any,
+    });
+    svc.attachAutomation(STAND_IN_AUTOMATION);
+  });
+
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  describe('a platform administrator narrowed to organization A, on a slot request of organization B', () => {
+    for (const [envelope, ctx] of [['the transport envelope', () => asPlatform('u_root')], ['a bare envelope', () => as('u_root')]] as const) {
+      it(`lists, counts and opens it, the row naming organization B, on ${envelope}`, async () => {
+        const inB = await open(`find_${envelope.length}`, ORG_B, PLATFORM);
+        const inA = await open(`find_a_${envelope.length}`, ORG_A, PLATFORM);
+        const rows = await svc.listRequests({ status: 'pending', approverId: [SLOT] }, ctx());
+        expect(rows.map((r) => [r.id, (r as any).organization_id])).toEqual(expect.arrayContaining([[inB.id, ORG_B], [inA.id, ORG_A]]));
+        expect(await svc.countRequests({ status: 'pending', approverId: [SLOT] }, ctx())).toBe(rows.length);
+        expect(await listed(ctx())).toEqual(expect.arrayContaining([inB.id, inA.id]));
+        const opened: any = await svc.getRequest(inB.id, ctx());
+        expect(opened).toMatchObject({ id: inB.id, organization_id: ORG_B });
+        expect(opened.viewer.can_act).toBe(true);
+        expect((await svc.listActions(inB.id, ctx())).map((a) => a.action)).toEqual(['submit']);
+      });
+
+      it(`decides it with a normal answer, and the run is resumed, on ${envelope}`, async () => {
+        const inB = await open(`decide_${envelope.length}`, ORG_B, PLATFORM);
+        const before = RESUMED.length;
+        const out = await svc.decide(inB.id, { decision: 'approve' } as any, ctx());
+        expect([out.finalized, out.request.id, out.request.status]).toEqual([true, inB.id, 'approved']);
+        expect(RESUMED.slice(before)).toEqual([{ runId: `run_decide_${envelope.length}`, requestId: inB.id }]);
+        expect((await actionsOf(inB.id)).find((a) => a.action === 'approve'))
+          .toMatchObject({ actor_id: 'u_root', acted_as: SLOT });
+        // Decided under the slot: still in sight, as a position's decision is.
+        expect(await listed(ctx(), { status: 'approved' })).toContain(inB.id);
+        expect(await svc.getRequest(inB.id, ctx())).toMatchObject({ id: inB.id, status: 'approved' });
+      });
+    }
+
+    it('lists a mixed slate that holds the slot', async () => {
+      const mixed = await open('mixed', ORG_B, [...PLATFORM, { type: 'user', value: 'u_member_b' }]);
+      expect(await svc.listRequests({ status: 'pending', approverId: [SLOT] }, as('u_root')))
+        .toEqual(expect.arrayContaining([expect.objectContaining({ id: mixed.id })]));
+    });
+
+    it('an approver filter naming the caller\'s own id serves the slot\'s requests, inside A and outside it', async () => {
+      const inB = await open('own_id_b', ORG_B, PLATFORM);
+      const inA = await open('own_id_a', ORG_A, PLATFORM);
+      for (const targets of [['u_root'], ['u_root', 'u_root@example.com']]) {
+        expect(await listed(as('u_root'), { status: 'pending', approverId: targets }))
+          .toEqual(expect.arrayContaining([inB.id, inA.id]));
+        expect(await svc.countRequests({ status: 'pending', approverId: targets } as any, as('u_root')))
+          .toBeGreaterThanOrEqual(2);
+      }
+      // CONTROL: a member who holds no slot is served nothing by naming their own id.
+      expect(await listed(as('u_member_a'), { status: 'pending', approverId: ['u_member_a'] })).toEqual([]);
+    });
+  });
+
+  describe('CONTROL: nothing else crosses', () => {
+    it('an ordinary request of organization B stays absent from the platform administrator, and its override answers as before', async () => {
+      const ordinary = await open('ordinary', ORG_B, [{ type: 'user', value: 'u_member_b' }]);
+      const slot = await open('beside_ordinary', ORG_B, PLATFORM);
+      for (const ctx of [() => asPlatform('u_root'), () => as('u_root')]) {
+        const ids = await listed(ctx());
+        expect(ids).toContain(slot.id);
+        expect(ids).not.toContain(ordinary.id);
+      }
+      expect(await svc.getRequest(ordinary.id, as('u_root'))).toBeNull();
+      await expect(svc.decide(ordinary.id, { decision: 'approve' } as any, as('u_root')))
+        .rejects.toThrow(/^REQUEST_NOT_FOUND: /);
+      expect((await stored(ordinary.id)).status).toBe('pending');
+      // The override crosses organizations as it did: the decision lands and the echo is refused.
+      await expect(svc.decide(ordinary.id, { decision: 'approve' } as any, asPlatform('u_root')))
+        .rejects.toThrow(/^READ_BACK_FAILED: /);
+      expect((await stored(ordinary.id)).status).toBe('approved');
+    });
+
+    it('a tenant administrator and a member of organization A see nothing of organization B', async () => {
+      const inB = await open('walled', ORG_B, PLATFORM);
+      for (const ctx of [() => as('u_admin_a', ORG_A, ['organization_admin']), () => as('u_member_a')]) {
+        expect(await listed(ctx())).not.toContain(inB.id);
+        expect(await listed(ctx(), { status: 'pending', approverId: [SLOT] })).not.toContain(inB.id);
+        expect(await svc.getRequest(inB.id, ctx())).toBeNull();
+        await expect(svc.decide(inB.id, { decision: 'approve' } as any, ctx())).rejects.toThrow(/^REQUEST_NOT_FOUND: /);
+      }
+      expect((await stored(inB.id)).status).toBe('pending');
+    });
+
+    it('the data door\'s read gate and its "waiting on me" are unchanged', async () => {
+      const inB = await open('data_door', ORG_B, PLATFORM);
+      const source = requestVisibilitySourceOf(svc);
+      expect(await source.visibleRequestIdsFor(as('u_root'), {})).not.toContain(inB.id);
+      expect(await source.visibleRequestIdsFor(as('u_root'), { requestId: inB.id })).not.toContain(inB.id);
+      expect(await source.waitingOnCallerIds(as('u_root'))).not.toContain(inB.id);
+    });
+
+    it('a revoked administrator sees nothing of organization B', async () => {
+      const inB = await open('revoked', ORG_B, PLATFORM);
+      expect(await listed(as('u_revoked'))).toContain(inB.id);
+      await engine.delete('sys_user_permission_set', { where: { id: 'ups_revoked' }, context: SYSTEM } as any);
+      expect(await listed(as('u_revoked'))).not.toContain(inB.id);
+      expect(await listed(as('u_revoked'), { status: 'pending', approverId: ['u_revoked'] })).not.toContain(inB.id);
+      expect(await svc.getRequest(inB.id, as('u_revoked'))).toBeNull();
+      await expect(svc.decide(inB.id, { decision: 'approve' } as any, as('u_revoked'))).rejects.toThrow(/^REQUEST_NOT_FOUND: /);
+      expect((await stored(inB.id)).status).toBe('pending');
+    });
+  });
+});

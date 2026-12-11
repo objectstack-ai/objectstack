@@ -123,6 +123,17 @@ export function filterAsksForPlatformSlot(targets: readonly string[]): boolean {
 }
 
 /**
+ * The participant set `visible` with the reach's ids joined to it. `null`
+ * ("every request in scope", the override actor) stays `null`: the reach is
+ * already in that scope through {@link widenOrgScope}.
+ */
+export function withReach(visible: Set<string> | null, reach: ReadonlySet<string>): Set<string> | null {
+  if (!visible) return visible;
+  for (const id of reach) visible.add(id);
+  return visible;
+}
+
+/**
  * Widen a request filter's organization narrowing by the reach: the rows of
  * `tenantOrg`, or one of `reach`. The filter is changed in place; with an
  * empty reach it is left as it is. Written as an `$and` member so it composes

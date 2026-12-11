@@ -1,0 +1,14 @@
+---
+'@objectstack/plugin-approvals': patch
+---
+
+feat(plugin-approvals): a platform administrator finds, opens and decides the platform administrators' requests of every organization
+
+Clause-②: yes (widening)
+Metadata-protocol: none
+
+A request whose step routes to the platform administrators (`{ type: 'platform_admin' }`) lives in the organization of the record under review, which a platform administrator is usually not a member of. The approvals door now serves those requests to a caller in platform-administrator standing whichever organization the caller is working in: in the list and the count (`GET /api/v1/approvals/requests`), on the request by id with its timeline and attachments, and in a decision's answer. Requests already decided under that slot stay in sight too, and each row names its organization. Before, such a request was missing from the list, answered as missing by id, and a decision by id was recorded and then answered `500 READ_BACK_FAILED` without continuing the run; the decision now answers normally and the run continues.
+
+The `approverId` filter also reads the caller's own user id as every identity the caller acts under: the email on their account, the positions they hold, and the platform administrators' slot when they have that standing. `approverId=<your user id>` alone lists everything waiting on you; other values match as before.
+
+Nothing else crosses organizations: other requests, the record itself, the generic data door and MCP (`GET /api/v1/data/sys_approval_request`, `query_records`), and the administrators' override are unchanged.
