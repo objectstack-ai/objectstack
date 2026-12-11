@@ -39,9 +39,14 @@ function bindOver(requests: Array<Record<string, unknown>>) {
     find: async (object: string, args: any) => {
       if (object !== 'sys_approval_request') return [];
       const where = args?.where ?? {};
-      return requests.filter((r) =>
-        Object.entries(where).every(([k, v]) => (k === 'unjudged_since' ? false : matches(v, r[k]))),
+      const rows = requests.filter((r) =>
+        Object.entries(where).every(([k, v]) => {
+          // This double matches plain field equality and `$in` only: refuse a combinator, never read it as a field.
+          if (k.startsWith('$')) throw new Error(`fake find: combinator '${k}' is not implemented`);
+          return k === 'unjudged_since' ? false : matches(v, r[k]);
+        }),
       );
+      return typeof args?.limit === 'number' ? rows.slice(0, args.limit) : rows;
     },
   } as any);
   return handler;

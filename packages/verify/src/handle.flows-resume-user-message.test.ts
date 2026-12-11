@@ -23,6 +23,9 @@ import type { Flow } from '@objectstack/spec/automation';
 
 import { bootStack, type VerifyStack } from './harness.js';
 import { isVerifyRefusal, type FlowRun } from './handle.js';
+// The boot's dynamic loads, paid at collection rather than inside a clocked case.
+import '@objectstack/service-datasource';
+import '@objectstack/service-automation';
 
 const BOOT_TIMEOUT = 120_000;
 
