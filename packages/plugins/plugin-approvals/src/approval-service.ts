@@ -218,6 +218,11 @@ import {
   stopOf,
 } from './approval-service/run-step-log.js';
 import { parseJson } from './approval-service/parse-json.js';
+import {
+  heldReadingsAtOpening,
+  heldReadingsAtSendBack,
+  heldReadingsAtWindowClose,
+} from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
@@ -3023,6 +3028,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
        */
       submitterId?: string | null;
       record?: any;
+      /**
+       * [ADR-0019 R3, #40399] The pre-image of the save that started the run:
+       * the record as it stood before the update, as the run holds it
+       * (`previous`). Absent or not this record's: the request holds no prior
+       * values ({@link heldReadingsAtOpening}).
+       */
+      previous?: unknown;
       organizationId?: string | null;
       /**
        * #3447 P2: flow variables at node entry (nested by dotted key, as the
@@ -3516,6 +3528,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       pending_approvers: approvers.join(','),
       pending_approver_labels: await this.display.slateLabels(approvers),
       payload_json: input.record != null ? JSON.stringify(this.snapshotRecord(input.object, input.record)) : null,
+      // [ADR-0019 R3, #40399] The approval's prior values and the record as
+      // this request opens, beside the snapshot (`held-readings-store.ts`).
+      prior_values_json: await heldReadingsAtOpening(this.engine, {
+        object: input.object, recordId: input.recordId, runId: input.runId, rootRunId: input.rootRun?.runId ?? null,
+        record: input.record, previous: input.previous, statusField: input.config.approvalStatusField ?? null,
+      }, this.logger),
       flow_run_id: input.runId,
       flow_node_id: input.nodeId,
       // [ADR-0162 Execution item 7] The request's approval: its root run.
@@ -4576,8 +4594,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
     }), { context: SYSTEM_CTX });
 
+    // [ADR-0019 R8 ▲9, #40399] A recall from the revise window grows the held
+    // set by the fields first changed inside the window.
+    const windowHeld = inReviseWindow
+      ? await heldReadingsAtWindowClose(this.engine, raw, config.approvalStatusField ?? null, this.logger)
+      : undefined;
     await this.engine.update('sys_approval_request', {
       id: requestId, status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+      ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
     if (config.approvalStatusField) {
@@ -5048,8 +5072,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       return { request: fresh, runId, resumed, autoRejected: true, ...(resumeError ? { resumeError } : {}) };
     }
 
+    // [ADR-0019 R8, #40399] The reading of the record as the revise window opens.
+    const sendBackHeld = await heldReadingsAtSendBack(this.engine, raw, config.approvalStatusField ?? null, this.logger);
     await this.engine.update('sys_approval_request', {
       id: requestId, status: 'returned', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+      ...(sendBackHeld !== undefined ? { prior_values_json: sendBackHeld } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
     if (config.approvalStatusField) {
@@ -5169,6 +5196,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       step_name: nodeId, step_index: 0, action: 'resubmit',
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
     }), { context: SYSTEM_CTX });
+    // [ADR-0019 R8 ▲9, #40399] The revise window closes: the held set grows by
+    // the fields first changed inside it, written on the returned request
+    // BEFORE the resume, so the next round's request carries the grown set.
+    const resubmitConfig = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [] } as any);
+    const windowHeld = await heldReadingsAtWindowClose(
+      this.engine, raw, resubmitConfig.approvalStatusField ?? null, this.logger,
+    );
+    if (windowHeld !== undefined) {
+      await this.engine.update('sys_approval_request', {
+        id: requestId, prior_values_json: windowHeld, updated_at: now,
+      }, { context: SYSTEM_CTX });
+    }
 
     let resumed = false;
     let resumeError: string | undefined;
