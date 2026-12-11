@@ -357,6 +357,18 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Libellé",
         help: "Libellé de diagnostic / type d’événement — exposé dans X-Objectstack-Event"
       },
+      event: {
+        label: "Événement",
+        help: "Le changement d’enregistrement qui a envoyé cette livraison. La colonne Libellé, à côté, montre le même événement tel que le système destinataire le reçoit. Vide pour un appel de flux.",
+        options: {
+          "data.record.created": "Enregistrement créé",
+          "data.record.updated": "Enregistrement modifié",
+          "data.record.deleted": "Enregistrement supprimé",
+          "data.record.restored": "Enregistrement restauré",
+          "data.records.updated": "Enregistrements modifiés en masse",
+          "data.records.deleted": "Enregistrements supprimés en masse"
+        }
+      },
       url: {
         label: "URL cible",
         help: "Figée à la mise en file pour que les modifications de configuration ne réécrivent pas les lignes actives"

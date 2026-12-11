@@ -357,6 +357,18 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Bezeichnung",
         help: "Diagnosebezeichnung / Ereignistyp — erscheint in X-Objectstack-Event"
       },
+      event: {
+        label: "Ereignis",
+        help: "Welche Datensatzänderung diese Zustellung ausgelöst hat. Die Spalte Bezeichnung daneben zeigt dasselbe Ereignis so, wie das empfangende System es erhält. Leer bei einem Aufruf aus einem Flow.",
+        options: {
+          "data.record.created": "Datensatz erstellt",
+          "data.record.updated": "Datensatz aktualisiert",
+          "data.record.deleted": "Datensatz gelöscht",
+          "data.record.restored": "Datensatz wiederhergestellt",
+          "data.records.updated": "Datensätze per Massenänderung aktualisiert",
+          "data.records.deleted": "Datensätze per Massenänderung gelöscht"
+        }
+      },
       url: {
         label: "Ziel-URL",
         help: "Beim Einreihen festgehalten, damit Konfigurationsänderungen aktive Zeilen nicht umschreiben"

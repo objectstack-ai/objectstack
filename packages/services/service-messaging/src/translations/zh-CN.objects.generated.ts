@@ -357,6 +357,18 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "标签",
         help: "诊断标签 / 事件类型——通过 X-Objectstack-Event 头暴露"
       },
+      event: {
+        label: "事件",
+        help: "这次投递由哪种记录变更触发。旁边的「标签」列是接收系统看到的同一事件原值。流程发出的调用此处为空。",
+        options: {
+          "data.record.created": "记录创建",
+          "data.record.updated": "记录更新",
+          "data.record.deleted": "记录删除",
+          "data.record.restored": "记录恢复",
+          "data.records.updated": "批量更新记录",
+          "data.records.deleted": "批量删除记录"
+        }
+      },
       url: {
         label: "目标 URL",
         help: "入队时快照,配置修改不会改写已存在的行"

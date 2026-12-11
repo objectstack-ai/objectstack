@@ -357,6 +357,18 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "التسمية",
         help: "تسمية تشخيصية / نوع الحدث — تظهر في X-Objectstack-Event"
       },
+      event: {
+        label: "الحدث",
+        help: "أي تغيير في السجل أرسل هذا التسليم. يعرض عمود «التسمية» المجاور الحدث نفسه كما يستلمه النظام المستقبِل. فارغ عند الاستدعاء من تدفق.",
+        options: {
+          "data.record.created": "تم إنشاء سجل",
+          "data.record.updated": "تم تحديث سجل",
+          "data.record.deleted": "تم حذف سجل",
+          "data.record.restored": "تمت استعادة سجل",
+          "data.records.updated": "تم تحديث سجلات بشكل جماعي",
+          "data.records.deleted": "تم حذف سجلات بشكل جماعي"
+        }
+      },
       url: {
         label: "عنوان URL الهدف",
         help: "تُلتقط لقطة منه عند الإدراج في قائمة الانتظار حتى لا تعيد تعديلات الإعداد كتابة الصفوف الحيّة"
