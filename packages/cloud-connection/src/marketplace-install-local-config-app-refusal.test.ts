@@ -26,6 +26,9 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objects
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { isLoadedFromServerConfiguration } from './marketplace-install-local-config-app-refusal.js';
+// The doors reach the runtime through a dynamic import; paid here, during
+// collection, so no clocked window measures that load.
+import '@objectstack/runtime';
 
 type Handler = (c: any) => Promise<any>;
 
