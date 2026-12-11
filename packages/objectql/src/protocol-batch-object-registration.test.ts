@@ -917,3 +917,125 @@ describe('an object_extension\'s record-mode amount naming a sibling code field 
         expect(String(ownerSave?.message)).toContain(`package '${X}'`);
     });
 });
+
+// ── [ADR-0144 D2, amended] An extension's TWO-segment pointer whose segment 1 is no master_detail ──
+//
+// `ObjectSchema` refuses an object body whose record-mode amount's path
+// `currencyField` starts at a field the object does not declare, or at a
+// `lookup` or any other non-`master_detail` field. `ObjectExtensionSchema`
+// cannot (segment 1 may be a field only the owner declares), and the follow
+// door's path arm reads only a pointer whose segment 1 IS a master_detail, so
+// such an extension was saved and served, and every write of its amount was
+// refused. The door now judges segment 1 against the object as served.
+describe('an object_extension\'s two-segment currencyField whose segment 1 is no master_detail is judged against its object as served', () => {
+    const P = 'com.qa.via';
+    const X = 'com.qa.viaext';
+    const fee = (pointer: string) => ({ name: 'fee', type: 'currency', label: 'Fee', currencyConfig: { currencyMode: 'record', currencyField: pointer } });
+    /** A child of `via_invoice` that also looks one up. */
+    const line = (withMaster = true) => ({
+        name: 'via_line', label: 'Line', sharingModel: 'private',
+        fields: {
+            title: { name: 'title', type: 'text', label: 'Title' },
+            ...(withMaster ? { invoice: { name: 'invoice', type: 'master_detail', reference: 'via_invoice', label: 'Invoice' } } : {}),
+            ref_invoice: { name: 'ref_invoice', type: 'lookup', reference: 'via_invoice', label: 'Referenced invoice' },
+        },
+    });
+    const caught = async (run: () => Promise<unknown>): Promise<any> => {
+        try {
+            await run();
+        } catch (e) {
+            return e;
+        }
+        return undefined;
+    };
+    async function bootWithLine(child: Record<string, unknown> = line()): Promise<Harness> {
+        const h = await boot();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await h.protocol.installPackage({ manifest: { id: P, name: 'Via', type: 'app' } });
+        for (const item of [invoice('via'), child]) {
+            await h.protocol.saveMetaItem({ type: 'object', name: String(item.name), packageId: P, item, writeFace: 'external-import' });
+        }
+        return h;
+    }
+    const saveExtension = (h: Harness, fields: Record<string, unknown>) => h.protocol.saveMetaItem({
+        type: 'object_extension', name: 'via_line', packageId: P, mode: 'publish', writeFace: 'meta-envelope',
+        item: { extend: 'via_line', fields },
+    });
+
+    it('refuses 422 INVALID_METADATA a pointer starting at a lookup, naming the field, the pointer and the master_detail candidates, and stores nothing', async () => {
+        const h = await bootWithLine();
+        const err = await caught(() => saveExtension(h, { fee: fee('ref_invoice.currency_code') }));
+        expect(err).toMatchObject({ status: 422, code: 'INVALID_METADATA', name: 'RecordCurrencyFollowRefusedError', objectName: 'via_line', fieldName: 'fee' });
+        expect(err.message).toContain("Object 'via_line' field 'fee' currencyConfig.currencyField: 'ref_invoice.currency_code'");
+        expect(err.message).toContain("a 'lookup' field of 'via_line'");
+        expect(err.message).toContain("candidates: 'invoice.currency_code'");
+        expect(registered(h, 'via_line')?.fields?.fee).toBeUndefined();
+        expect(activeRow(h, 'object_extension', 'via_line', P)).toBeUndefined();
+    });
+
+    it('refuses a pointer starting at a field the served object does not hold, or at the amount itself', async () => {
+        const h = await bootWithLine();
+        for (const pointer of ['zz_parent.currency_code', 'fee.currency_code']) {
+            const err = await caught(() => saveExtension(h, { fee: fee(pointer) }));
+            expect(err, pointer).toMatchObject({ status: 422, code: 'INVALID_METADATA', objectName: 'via_line', fieldName: 'fee' });
+            expect(err.message).toContain(`'${pointer}' starts at '${pointer.split('.')[0]}', which names no other field of 'via_line' as it is served`);
+            expect(activeRow(h, 'object_extension', 'via_line', P)).toBeUndefined();
+        }
+    });
+
+    it('refuses a pointer starting at a non-lookup field, and says so when the served object has no master_detail', async () => {
+        const h = await bootWithLine();
+        const err = await caught(() => saveExtension(h, { fee: fee('title.currency_code') }));
+        expect(err).toMatchObject({ status: 422, code: 'INVALID_METADATA', fieldName: 'fee' });
+        expect(err.message).toContain("a 'text' field of 'via_line'");
+        expect(err.message).not.toContain('a lookup may be blank');
+
+        const orphan = await bootWithLine(line(false));
+        const none = await caught(() => saveExtension(orphan, { fee: fee('ref_invoice.currency_code') }));
+        expect(none).toMatchObject({ status: 422, code: 'INVALID_METADATA', fieldName: 'fee' });
+        expect(none.message).toContain("'via_line' has none as it is served");
+    });
+
+    it('CONTROL: a pointer starting at the owner\'s master_detail, or at one the same body adds, is saved and served', async () => {
+        const h = await bootWithLine();
+        await saveExtension(h, { fee: fee('invoice.currency_code') });
+        expect(registered(h, 'via_line')?.fields?.fee?.currencyConfig?.currencyField).toBe('invoice.currency_code');
+        expect(activeRow(h, 'object_extension', 'via_line', P)).toBeDefined();
+
+        const other = await bootWithLine(line(false));
+        await saveExtension(other, {
+            parent: { name: 'parent', type: 'master_detail', reference: 'via_invoice', label: 'Parent' },
+            fee: fee('parent.currency_code'),
+        });
+        expect(registered(other, 'via_line')?.fields?.fee?.currencyConfig?.currencyField).toBe('parent.currency_code');
+    });
+
+    it('batch writer: a registered extension row starting at a lookup is refused from either end, the owner\'s naming the package that adds it', async () => {
+        const h = await bootWithLine();
+        const registry = h.engine.registry;
+        const extension = { name: 'via_line', fields: { fee: fee('ref_invoice.currency_code') } };
+        registry.registerObject(extension as never, X, undefined, 'extend');
+
+        // Asked as `batch-object-registration.ts` asks a registered row.
+        const asExtension = registry.objectRegistrationRefusal(extension as never, X, 'extend', { againstRegistry: true });
+        const asOwner = registry.objectRegistrationRefusal(line() as never, P, 'own', { againstRegistry: true });
+        for (const refusal of [asExtension, asOwner]) {
+            expect(refusal).toMatchObject({ name: 'RecordCurrencyFollowRefusedError', status: 422, code: 'INVALID_METADATA', objectName: 'via_line', fieldName: 'fee' });
+        }
+        expect(String(asOwner?.message)).toContain(`package '${X}'`);
+    });
+
+    it('the owner re-saved with the master_detail an extension\'s amount starts at turned into a lookup is refused, naming that package', async () => {
+        const h = await bootWithLine();
+        const registry = h.engine.registry;
+        registry.registerObject({ name: 'via_line', fields: { fee: fee('invoice.currency_code') } } as never, X, undefined, 'extend');
+        expect(registry.objectRegistrationRefusal(line() as never, P, 'own', { againstRegistry: true })).toBeNull();
+
+        const demoted = line();
+        (demoted.fields as Record<string, unknown>).invoice = { name: 'invoice', type: 'lookup', reference: 'via_invoice', label: 'Invoice' };
+        const refusal = registry.objectRegistrationRefusal(demoted as never, P, 'own', { againstRegistry: true });
+        expect(refusal).toMatchObject({ name: 'RecordCurrencyFollowRefusedError', status: 422, code: 'INVALID_METADATA', objectName: 'via_line', fieldName: 'fee' });
+        expect(String(refusal?.message)).toContain("a 'lookup' field of 'via_line'");
+        expect(String(refusal?.message)).toContain(`package '${X}'`);
+    });
+});
