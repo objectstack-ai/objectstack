@@ -111,6 +111,9 @@ describe('[#40481] the MCP single-item doors answer an inherited member type nam
   it.each(INHERITED)('get_metadata_item with type %s answers what `fieldz` answers', async (type) => {
     const call = door(await realProtocol());
     const control = await call('get_metadata_item', { type: CONTROL, name: FLOW });
+    // The control is the ADR-0112 unknown-item refusal, so a control that broke cannot carry the comparison.
+    expect(control.isError).toBe(true);
+    expect(control.body.error).toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
     const answer = await call('get_metadata_item', { type, name: FLOW });
     expect(shape(answer, type)).toEqual(shape(control, CONTROL));
     expect(JSON.stringify(answer.body)).not.toMatch(/could not be read|unreachable|unavailable/i);
@@ -119,6 +122,9 @@ describe('[#40481] the MCP single-item doors answer an inherited member type nam
   it.each(INHERITED)('delete_metadata_draft with type %s answers what `fieldz` answers', async (type) => {
     const call = door(await realProtocol());
     const control = await call('delete_metadata_draft', { type: CONTROL, name: FLOW, package: PKG });
+    // The control discards nothing and is not an error: there is no draft of an unknown type.
+    expect(control.isError).toBe(false);
+    expect(control.body.discarded).toMatchObject({ type: CONTROL, name: FLOW, package: PKG });
     const answer = await call('delete_metadata_draft', { type, name: FLOW, package: PKG });
     expect(shape(answer, type)).toEqual(shape(control, CONTROL));
     expect(JSON.stringify(answer.body)).not.toMatch(/could not be read|unreachable|unavailable|rejected the delete/i);

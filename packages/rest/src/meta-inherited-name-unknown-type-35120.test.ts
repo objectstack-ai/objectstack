@@ -17,23 +17,26 @@
  *
  *   door                         | `fieldz`                 | inherited name
  *   ---------------------------- | ------------------------ | ------------------------------
- *   `GET  /meta/:type`           | 400 INVALID_REQUEST      | 400 INVALID_REQUEST (the fix)
- *   `PUT  /meta/:type/:name`     | 400 INVALID_REQUEST      | 400 INVALID_REQUEST (the fix)
- *   `GET  /meta/:type/:name`     | 404 RESOURCE_NOT_FOUND   | 503 SERVICE_UNAVAILABLE (residue)
- *   `DELETE /meta/:type/:name`   | 200 nothing to delete    | 503 SERVICE_UNAVAILABLE (residue)
+ *   `GET  /meta/:type`           | 400 INVALID_REQUEST      | 400 INVALID_REQUEST (#35120)
+ *   `PUT  /meta/:type/:name`     | 400 INVALID_REQUEST      | 400 INVALID_REQUEST (#35120)
+ *   `GET  /meta/:type/:name`     | 404 RESOURCE_NOT_FOUND   | 404 RESOURCE_NOT_FOUND (#40481)
+ *   `DELETE /meta/:type/:name`   | 200 nothing to delete    | 200 nothing to delete (#40481)
  *
- * The two RESIDUE rows are not this card's fix. The spelling verdict in
- * `@objectstack/spec` (`metadata-url-spelling.ts`) is fixed and both doors get
- * past it, but `@objectstack/metadata-protocol` then indexes the manifest
- * collection maps (`PLURAL_TO_SINGULAR` / `SINGULAR_TO_PLURAL`) with the raw
- * segment (`readItemActiveRows`, `deleteMetaItem`'s `singularTypeForRepo`).
- * Those are plain objects, so the lookup answers `Object` or `Object.prototype`,
- * the store refuses the non-string filter and the door answers 503. Nothing is
- * read, written or deleted. They are pinned as measured, so the change that
- * closes them flips these two rows to the `fieldz` answer on purpose.
+ * The last two rows were a residue of #35120: the spelling verdict in
+ * `@objectstack/spec` (`metadata-url-spelling.ts`) let both doors past, and
+ * `@objectstack/metadata-protocol` then indexed the manifest collection maps
+ * (`PLURAL_TO_SINGULAR` / `SINGULAR_TO_PLURAL`) with the raw segment
+ * (`readItemActiveRows`, `deleteMetaItem`'s `singularTypeForRepo`). Those are
+ * plain objects, so the lookup answered `Object` or a prototype method, the
+ * store refused the non-string filter and both doors answered 503 SERVICE_UNAVAILABLE
+ * with nothing read, written or deleted. #40481 folds the segment by own key
+ * (`pluralToSingular`, `singularToPlural`, `otherCollectionSpelling`), so an
+ * inherited name is an unknown word there too and both rows answer what
+ * `fieldz` answers.
  *
  * Before the spelling fix (measured by reverting it): both list and save rows
- * answered 503 SERVICE_UNAVAILABLE, and both residue rows 500 INTERNAL_ERROR.
+ * answered 503 SERVICE_UNAVAILABLE, and the item read and delete rows 500
+ * INTERNAL_ERROR.
  *
  * Driven on the real stack: a better-sqlite3 `:memory:` engine, the real
  * `sys_metadata*` objects, a real `ObjectStackProtocolImplementation` and the
@@ -42,7 +45,9 @@
  * ⚠️ `@objectstack/metadata-protocol` and `@objectstack/spec` resolve to their
  * `dist/`: rebuild them before reading a result here.
  *
- * Every assertion reads the wire `status` and the ADR-0112 `code` together.
+ * Every refusal is read by the wire `status` and the ADR-0112 `code` together.
+ * The DELETE rows are not refusals: they read the `status` and the body
+ * (`success: true`, `reset: false`) and that no row was stored.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
