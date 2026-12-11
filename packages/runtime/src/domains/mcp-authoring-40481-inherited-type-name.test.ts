@@ -54,18 +54,6 @@ const WRITER: OpenAuthoringWriter = {
   itemSaveRefusal: async () => undefined,
 };
 
-/** An autolaunched flow, labelled so each save differs. */
-const flow = (label: string) => ({
-  name: FLOW,
-  label,
-  type: 'autolaunched',
-  nodes: [
-    { id: 'start', type: 'start', label: 'Start' },
-    { id: 'end', type: 'end', label: 'End' },
-  ],
-  edges: [{ id: 'e1', source: 'start', target: 'end' }],
-});
-
 let cleanup: Array<() => void> = [];
 afterEach(() => {
   for (const c of cleanup.reverse()) c();
