@@ -153,6 +153,7 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       // A translation is no type whose borrowed envelope the hydrator declines:
       // the restart registers the row itself, and the equality above is the pin.
       if (type !== 'translation') expect(restarted).toMatchObject({ label: 'beta own', _packageId: B });
+      else expect(restarted).toMatchObject({ label: 'bound row', _packageId: B, _provenance: 'package' }); // N8 (record 7638015610)
       await p.hydrate(type);
       expect(p.bare(type), 'a later read hydrates the same answer').toEqual(restarted);
       // B stayed installed and A came back after it: the restart installs

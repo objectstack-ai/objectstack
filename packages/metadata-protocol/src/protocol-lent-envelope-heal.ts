@@ -197,9 +197,15 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         // kept here for the install or enable that serves a holder again.
         const rebuilt = registry.getItem(row.type, row.name, undefined, row.member);
         if (!records.rows.has(key) && rebuilt !== undefined) {
-            const artifactOf = declined ? (rebuilt as { _packageId?: unknown })._packageId : undefined;
-            records.rows.set(key, typeof artifactOf === 'string'
-                ? { ...row, lender: artifactOf, registered: rebuilt, declined: true }
+            // The package the kept entry names: the artifact a declined row's
+            // name is left to, or, where the hydrator did not get to record an
+            // entry wearing an envelope (it threw), that envelope's package
+            // (record 7638015610, N7), so that package's uninstall hands the
+            // row back.
+            const entry = rebuilt as { _packageId?: unknown; _provenance?: unknown };
+            const lentBy = (declined || entry._provenance === 'package') && typeof entry._packageId === 'string' ? entry._packageId : undefined;
+            records.rows.set(key, lentBy !== undefined
+                ? { ...row, lender: lentBy, registered: rebuilt, declined: declined ? true : undefined }
                 : { ...row, lender: undefined, registered: rebuilt, declined: undefined });
         }
     }
