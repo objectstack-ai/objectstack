@@ -39,9 +39,10 @@
  *
  * Today's console treats any 200 from this route as an invitation it may
  * accept, so a successful read of an accepted invitation would put an Accept
- * button back on screen. A coded refusal reaches an older console as one more
- * refusal it does not know, which it already words with the not-found
- * sentence. The envelope is the vendor's flat `{ message, code }` (the shape
+ * button back on screen. A coded refusal reaches a console that does not know
+ * the code as one more refusal: it shows the refusal's own message (this
+ * module's English sentence below) rather than offering Accept, until the
+ * console reads the code by name. The envelope is the vendor's flat `{ message, code }` (the shape
  * `invitation-accept-verified-email.ts` keeps on purpose), plus the three
  * organization fields.
  *
@@ -54,7 +55,9 @@
  * the vendor's handler is restated here: the new handler CALLS the vendor
  * endpoint (the internal-call shape better-auth's own `getSessionFromCtx`
  * uses) and returns its body; only a thrown `INVITATION_NOT_FOUND` is looked
- * at again. The reads in that branch are the vendor's exported
+ * at again. The session is read on the outer context first, so the response
+ * headers the session read sets (the sliding-refresh cookie) reach the
+ * response: an inner endpoint call keeps its own header bag. The reads in that branch are the vendor's exported
  * `getOrgAdapter(ctx.context, options)` — `findInvitationById`,
  * `findMemberByOrgId`, `findOrganizationById` — the same reads the vendor
  * handler makes.
@@ -110,6 +113,15 @@ export async function answerAlreadyAcceptedInvitation(
     GET_INVITATION_PATH,
     vendor.options,
     async (ctx: any) => {
+      // The session is read HERE, on the outer context, before the vendor is
+      // called. better-call gives every endpoint call its own response-header
+      // bag, so a session read made only inside the vendor call would append
+      // the sliding-refresh `Set-Cookie` to the inner bag, which this handler
+      // discards: the stored session would be extended while the cookie is
+      // not renewed. Read here, the refresh cookie lands on the outer bag (the
+      // one the response carries) and the session is cached on the shared
+      // `ctx.context.session`, which the vendor's own read then returns.
+      await getSessionFromCtx(ctx);
       try {
         // The vendor's body, returned as the vendor built it: this module
         // builds no success body of its own.

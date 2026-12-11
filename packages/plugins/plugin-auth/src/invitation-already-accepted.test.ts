@@ -347,6 +347,32 @@ describe('#33681 — an already-accepted invitation tells its own recipient, and
     expect(theirs.body.code).toBe('YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION');
   });
 
+  it('CONTROL: a canceled invitation reads the vendor not-found for its recipient', async () => {
+    const { engine, manager, b, bDefault } = await bootAccepted();
+    const row = (engine.tables.get('sys_invitation') ?? []).find((i) => i.id === bDefault.id);
+    row!.status = 'canceled';
+    expectVendorNotFound(await answer(await read(manager, bDefault.id, b.cookie)));
+  });
+
+  it('CONTROL: an expired pending invitation reads the vendor not-found for its recipient', async () => {
+    const { engine, manager, owner } = await bootAccepted();
+    const pending = await invite(manager, owner.cookie, 'd@example.com', PARTNER_ORG);
+    const d = await signUp(manager, engine, 'd@example.com');
+    verify(engine, d.userId);
+    const row = (engine.tables.get('sys_invitation') ?? []).find((i) => i.id === pending.id);
+    row!.expires_at = new Date(Date.now() - 60_000);
+    expectVendorNotFound(await answer(await read(manager, pending.id, d.cookie)));
+  });
+
+  it('an unverified recipient who is a member reads the 409 too — the route\'s declared posture (it stays open before verification)', async () => {
+    const { engine, manager, b, bPartner } = await bootAccepted();
+    const user = (engine.tables.get('sys_user') ?? []).find((u) => u.id === b.userId);
+    user!.email_verified = false;
+    const a = await answer(await read(manager, bPartner.id, b.cookie));
+    expect(a.status, a.text).toBe(409);
+    expect(a.body.code).toBe(INVITATION_ALREADY_ACCEPTED.code);
+  });
+
   it('CONTROL: signed out, the route still answers the vendor 401', async () => {
     const { manager, bPartner } = await bootAccepted();
     const a = await answer(await read(manager, bPartner.id));
@@ -356,6 +382,61 @@ describe('#33681 — an already-accepted invitation tells its own recipient, and
 });
 
 describe('#33681 — the rebuilt endpoint is the vendor\'s, in place', () => {
+  /**
+   * A bare better-auth instance (memory adapter, `session.updateAge: 0`, so
+   * every signed-in read is due its sliding refresh) where B reads the pending
+   * invitation addressed to them: the vendor's own 200, on which the rebuilt
+   * handler's refusal branch never runs. The vendor endpoint sets the refresh
+   * `Set-Cookie`; the rebuilt one must too: an inner endpoint call keeps its
+   * own header bag, so the session is read on the outer context first.
+   */
+  const refreshCookieOnRead = async (rebuilt: boolean) => {
+    const { betterAuth } = await import('better-auth');
+    const { memoryAdapter } = await import('better-auth/adapters/memory');
+    const { organization } = await import('better-auth/plugins/organization');
+    const db: Record<string, any[]> = { user: [], session: [], account: [], verification: [], organization: [], member: [], invitation: [] };
+    const options = {};
+    const plugin: any = organization(options);
+    if (rebuilt) expect(await answerAlreadyAcceptedInvitation(plugin, options)).toBe(true);
+    const auth = betterAuth({
+      secret: SECRET,
+      baseURL: BASE,
+      database: memoryAdapter(db),
+      emailAndPassword: { enabled: true },
+      session: { updateAge: 0 },
+      plugins: [plugin],
+    });
+    const call = async (path: string, init: { body?: unknown; cookie?: string } = {}) =>
+      auth.handler(
+        new Request(`${BASE}/api/auth${path}`, {
+          method: init.body === undefined ? 'GET' : 'POST',
+          headers: { 'content-type': 'application/json', ...(init.cookie ? { cookie: init.cookie } : {}) },
+          ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+        }),
+      );
+    const ok = async (res: Response) => {
+      expect(res.status, await res.clone().text()).toBe(200);
+      return res;
+    };
+    const owner = cookieFrom(await ok(await call('/sign-up/email', { body: { email: 'owner@example.com', password: PASSWORD, name: 'owner' } })));
+    const org: any = await (await ok(await call('/organization/create', { body: { name: 'Acme', slug: 'acme' }, cookie: owner }))).json();
+    const invitation: any = await (
+      await ok(await call('/organization/invite-member', { body: { email: 'b@example.com', role: 'member', organizationId: org.id }, cookie: owner }))
+    ).json();
+    const b = cookieFrom(await ok(await call('/sign-up/email', { body: { email: 'b@example.com', password: PASSWORD, name: 'b' } })));
+    const res = await ok(await call(`${GET_INVITATION_PATH}?id=${invitation.id}`, { cookie: b }));
+    expect(((await res.json()) as any).status).toBe('pending');
+    return (res.headers.getSetCookie?.() ?? []).filter((c) => c.startsWith('better-auth.session_token='));
+  };
+
+  it('positive control: the vendor endpoint renews the session cookie on a read due its sliding refresh', async () => {
+    expect(await refreshCookieOnRead(false)).toHaveLength(1);
+  });
+
+  it('the rebuilt endpoint keeps the vendor\'s session-refresh Set-Cookie', async () => {
+    expect(await refreshCookieOnRead(true)).toHaveLength(1);
+  });
+
   it('replaces the endpoint IN PLACE, under the vendor\'s key, from the vendor\'s own options object', async () => {
     const { organization } = await import('better-auth/plugins/organization');
     const options = {};
