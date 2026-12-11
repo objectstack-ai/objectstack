@@ -74,12 +74,11 @@ function visibility(readable: string[] | undefined, queryable: string[] | undefi
 const asUser = (userId: string) => ({ userId, tenantId: 't1', positions: [], permissions: [] }) as any;
 
 describe('#40399 the stored column', () => {
-  it('sys_approval_request declares `prior_values_json`, engine-written and outside free-text search', () => {
+  it('sys_approval_request declares `prior_values_json`, engine-written (its search exclusion: sys-approval-request.search-fields.test.ts)', () => {
     const field = (SysApprovalRequest as any).fields.prior_values_json;
     expect(field).toBeDefined();
     expect(field.readonly).toBe(true);
     expect(field.required).toBe(false);
-    expect((SysApprovalRequest as any).searchableFields).not.toContain('prior_values_json');
     expect(HELD_READINGS_COLUMN).toBe('prior_values_json');
   });
 
