@@ -206,15 +206,15 @@ function resolveListMapConfig(schema: { map?: unknown }): Record<string, unknown
  * flattened block. Empty for the grid, whose fields are its columns.
  */
 function activeViewBindingBlocks(view: ListViewVisualization, schema: any): unknown[] {
-  switch (view) {
-    case 'kanban': return [schema.kanban];
-    case 'calendar': return [schema.calendar];
-    case 'gallery': return [schema.gallery];
-    case 'timeline': return [schema.timeline, resolveTimelineDateBinding(schema)];
-    case 'gantt': return [schema.gantt];
-    case 'map': return [resolveListMapConfig(schema)];
-    default: return [];
-  }
+  // No `switch` here: source-text pins locate the render switch's branches by
+  // their first `case '<view>':` label in this file.
+  if (view === 'timeline') return [schema.timeline, resolveTimelineDateBinding(schema)];
+  if (view === 'map') return [resolveListMapConfig(schema)];
+  if (view === 'kanban') return [schema.kanban];
+  if (view === 'calendar') return [schema.calendar];
+  if (view === 'gallery') return [schema.gallery];
+  if (view === 'gantt') return [schema.gantt];
+  return [];
 }
 
 /**

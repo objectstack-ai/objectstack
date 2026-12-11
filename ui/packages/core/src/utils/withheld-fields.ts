@@ -137,11 +137,11 @@ export function omitFilterFieldsNamed(node: unknown, names: ReadonlySet<string>,
  * read raises that refusal itself. The removed root names are added to
  * `dropped` when one is passed.
  */
-export function withoutWithheldFilterFields(
-  filter: unknown,
+export function withoutWithheldFilterFields<T>(
+  filter: T,
   withheld: ReadonlySet<string>,
   dropped?: Set<string>,
-): unknown {
+): T {
   if (withheld.size === 0 || filter === undefined || filter === null) return filter;
   const lowered = toFilterNodeSafely(filter);
   if (!lowered.ok) return filter;
@@ -149,7 +149,9 @@ export function withoutWithheldFilterFields(
   const kept = omitFilterFieldsNamed(lowered.node, withheld, removed);
   if (removed.size === 0) return filter;
   if (dropped) for (const name of removed) dropped.add(name);
-  return kept;
+  // Typed as the caller's filter slot: the lowered AST is a value every
+  // `$filter` slot here accepts, the same value `toFilterNode` hands the wire.
+  return kept as T;
 }
 
 /**
