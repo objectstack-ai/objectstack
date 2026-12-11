@@ -128,3 +128,90 @@ describe('a reset ends every session that acts for the account', () => {
     expect(outcome).toMatchObject({ sessions: 5, failed: 0, complete: true });
   }, 30_000);
 });
+
+async function apiKey(engine: ObjectQL, id: string): Promise<void> {
+  await engine.insert('sys_api_key', { id, name: id, key: `h_${id}`, prefix: 'p', user_id: RESET, revoked: false }, SYS);
+}
+
+async function link(engine: ObjectQL, id: string): Promise<void> {
+  await engine.insert('sys_account', { id, user_id: RESET, account_id: id, provider_id: 'github' }, SYS);
+}
+
+async function liveKeys(engine: ObjectQL): Promise<string[]> {
+  const rows = (await engine.find('sys_api_key', { where: { user_id: RESET }, ...SYS })) as any[];
+  return rows.filter((row) => row.revoked !== true && row.revoked !== 1).map((row) => String(row.id)).sort();
+}
+
+async function links(engine: ObjectQL): Promise<string[]> {
+  const rows = (await engine.find('sys_account', { where: { user_id: RESET }, ...SYS })) as any[];
+  return rows.filter((row) => row.provider_id !== 'credential').map((row) => String(row.id)).sort();
+}
+
+async function liveSessions(engine: ObjectQL): Promise<string[]> {
+  const rows = (await engine.find('sys_session', { where: { user_id: RESET }, ...SYS })) as any[];
+  const live: string[] = [];
+  for (const row of rows) if (!(await revoked(engine, String(row.id)))) live.push(String(row.id));
+  return live.sort();
+}
+
+/** The engine, with `before` run once ahead of the first read of `object` that matches. */
+function onFirstRead(engine: ObjectQL, object: string, before: () => Promise<void>): ObjectQL {
+  const find = engine.find.bind(engine);
+  let done = false;
+  return Object.create(engine, {
+    find: {
+      value: async (name: string, query: any, opts?: any) => {
+        if (name === object && !done) {
+          done = true;
+          await before();
+        }
+        return find(name, query, opts);
+      },
+    },
+  });
+}
+
+describe('a forced reset ends every way back in before it ends sessions, without a row cap', () => {
+  it('a forced reset ends every API key and every linked sign-in of the account, however many it holds', async () => {
+    const engine = await rig();
+    for (let i = 0; i < 5; i += 1) {
+      await apiKey(engine, `key_${i}`);
+      await link(engine, `lnk_${i}`);
+    }
+
+    // A page of two rows: five of each kind is more than any one read asks for.
+    const outcome = await revokeSessionsAndApiKeys(engine as never, RESET, { maxRowScan: 2 });
+
+    expect({ keys: await liveKeys(engine), links: await links(engine) }).toEqual({ keys: [], links: [] });
+    expect(outcome).toMatchObject({ apiKeys: 5, signInAccounts: 5, failed: 0, complete: true });
+  }, 30_000);
+
+  it('a forced reset ends every way back in before it ends sessions, so a sign-in between its steps leaves nothing alive', async () => {
+    const engine = await rig();
+    await link(engine, 'lnk_provider');
+    await session(engine, 'ses_before', { user_id: RESET });
+    // A sign-in through a linked provider lands as the linked sign-ins are read.
+    const racing = onFirstRead(engine, 'sys_account', () => session(engine, 'ses_signed_in', { user_id: RESET }));
+
+    const outcome = await revokeSessionsAndApiKeys(racing as never, RESET);
+
+    expect({ sessions: await liveSessions(engine), links: await links(engine) }).toEqual({ sessions: [], links: [] });
+    expect(outcome).toMatchObject({ sessions: 2, signInAccounts: 1, complete: true });
+  }, 30_000);
+
+  it('a way back in added while a forced reset runs is ended before the reset reports complete', async () => {
+    const engine = await rig();
+    await session(engine, 'ses_live', { user_id: RESET });
+    // A live session adds a key and a linked sign-in as the sessions are read.
+    const racing = onFirstRead(engine, 'sys_session', async () => {
+      await apiKey(engine, 'key_added');
+      await link(engine, 'lnk_added');
+    });
+
+    const outcome = await revokeSessionsAndApiKeys(racing as never, RESET);
+
+    expect({ sessions: await liveSessions(engine), keys: await liveKeys(engine), links: await links(engine) })
+      .toEqual({ sessions: [], keys: [], links: [] });
+    expect(outcome).toMatchObject({ sessions: 1, apiKeys: 1, signInAccounts: 1, complete: true });
+  }, 30_000);
+});

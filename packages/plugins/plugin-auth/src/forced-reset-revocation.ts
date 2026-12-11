@@ -17,6 +17,11 @@
  *
  * ## What this module does
  *
+ * Every way back in (keys, linked sign-ins, authorized apps) is ended before
+ * any session is, every set is read whole a page at a time with no row cap,
+ * and the revocation goes round again until a round ends nothing
+ * ({@link revokeSessionsAndApiKeys}).
+ *
  * - Every live `sys_session` row that acts for the user is revoked through the
  *   existing mechanism (ADR-0069 D4, the shape `enforceSessionControls` and
  *   `membership-ended-session.ts` write): `expires_at` a second in the past,
@@ -124,8 +129,8 @@ export const DEV_SEED_RETIRED_REVOKE_REASON = 'dev_seed_retired';
 /** The reasons this module's revocation can record. */
 export type ForcedRevocationReason = typeof FORCED_RESET_REVOKE_REASON | typeof DEV_SEED_RETIRED_REVOKE_REASON;
 
-/** How many rows of one kind this revocation will consider for one user. */
-const DEFAULT_MAX_ROW_SCAN = 500;
+/** How many rows of one kind one read of this revocation asks for; every row is read, a page at a time. */
+const DEFAULT_PAGE_SIZE = 500;
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
@@ -192,14 +197,16 @@ async function endAuthorizedApps(
   outcome: ForcedResetRevocationOutcome,
   oauth: MountedOAuthGrants | undefined,
   userId: string,
-): Promise<void> {
+): Promise<{ ended: number; failed: number }> {
   const ended: EndedOAuthGrants = { authorizedApps: 0, oauthTokens: 0, deviceCodes: 0 };
+  let failed = 0;
   try {
     await endOAuthGrants(oauth, userId, ended);
   } catch {
-    outcome.failed += 1;
+    failed = 1;
   }
-  outcome.authorizedApps = ended.authorizedApps;
+  outcome.authorizedApps += ended.authorizedApps;
+  return { ended: ended.authorizedApps + ended.oauthTokens + ended.deviceCodes, failed };
 }
 
 /**
@@ -258,6 +265,63 @@ export function isLiveSession(row: Record<string, any>, now: number): boolean {
   return true;
 }
 
+/** The engine slice every walk below reads through. */
+type ReadingEngine = ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> };
+
+/**
+ * Read every row of `object` that `where` selects, a page at a time, and hand
+ * each row to `visit` once. Returns `false` when a read did not finish, so a
+ * selected row may remain unread. Never throws on a read; `visit` must not
+ * throw.
+ *
+ * The walk goes by key, never by offset: a page is the next rows ordered by
+ * `id` whose `id` is past the last one read, so a row that leaves the set
+ * between two reads (deleted, revoked, tombstoned, by this walk or by another
+ * writer) cannot shift a later row out of reach, and no number of rows stops
+ * it short. A full page that brings no row not already read means the engine
+ * is not paging; the walk stops there and reports the read unfinished, so no
+ * caller claims a completeness it did not reach.
+ */
+async function walkByKey(
+  engine: ReadingEngine,
+  object: string,
+  where: Record<string, unknown>,
+  fields: string[],
+  pageSize: number,
+  visit: (row: Record<string, any>, id: string) => Promise<void>,
+): Promise<boolean> {
+  const seen = new Set<string>();
+  let after: string | undefined;
+  for (;;) {
+    const query: Record<string, unknown> = { ...where };
+    if (after !== undefined) query.id = { $gt: after };
+    let page: Array<Record<string, any>>;
+    try {
+      page = rowsOf(
+        await engine.find(
+          object,
+          { where: query, fields, orderBy: [{ field: 'id', order: 'asc' }], limit: pageSize },
+          { context: SYSTEM_CTX },
+        ),
+      );
+    } catch {
+      return false;
+    }
+    let fresh = 0;
+    for (const row of page) {
+      const id = row?.id ? String(row.id) : '';
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      fresh += 1;
+      await visit(row, id);
+    }
+    if (page.length < pageSize) return true;
+    const last = page[page.length - 1]?.id;
+    if (fresh === 0 || !last) return false;
+    after = String(last);
+  }
+}
+
 /** What {@link endSessionsActingFor} did. */
 export interface EndedSessions {
   /** Live sessions tombstoned. */
@@ -274,21 +338,16 @@ export interface EndedSessions {
  * account (`impersonated_by`), which read as that account and act for this
  * one. Never throws.
  *
- * Each set is walked by key, never by offset: a page is the next rows ordered
- * by `id` whose `id` is past the last one read, so a row that leaves the set
- * between two reads (a sign-out or a revoke deletes it, another writer
- * tombstones it, this arm tombstones it) cannot shift a later row out of
- * reach. That is also why the query itself filters to unrevoked rows
+ * Each set is walked by key ({@link walkByKey}), so every row is reached
+ * however many the user holds and whatever rows leave the set while it is
+ * read. That is also why the query itself filters to unrevoked rows
  * (`revoked_at: null`): the walk does not depend on the set staying put.
  * Expiry is judged on each row read ({@link isLiveSession}), not in the query:
  * a row with no readable `expires_at` reads as live, which an
- * `expires_at: { $gt: … }` predicate would narrow away. A full page that
- * brings no row not already read means the engine is not paging; the walk
- * stops there and reports the read unfinished, so the outcome never claims a
- * completeness it did not reach.
+ * `expires_at: { $gt: … }` predicate would narrow away.
  */
 export async function endSessionsActingFor(
-  engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> },
+  engine: ReadingEngine,
   userId: string,
   opts: {
     pageSize?: number;
@@ -298,35 +357,18 @@ export async function endSessionsActingFor(
   } = {},
 ): Promise<EndedSessions> {
   const reason = opts.reason ?? FORCED_RESET_REVOKE_REASON;
-  const pageSize = Math.max(1, opts.pageSize ?? DEFAULT_MAX_ROW_SCAN);
+  const pageSize = Math.max(1, opts.pageSize ?? DEFAULT_PAGE_SIZE);
   const now = opts.now ?? Date.now();
   const result: EndedSessions = { ended: 0, failed: 0, read: true };
   for (const column of ['user_id', 'impersonated_by'] as const) {
-    const seen = new Set<string>();
-    let after: string | undefined;
-    for (;;) {
-      const where: Record<string, unknown> = { [column]: userId, revoked_at: null };
-      if (after !== undefined) where.id = { $gt: after };
-      let page: Array<Record<string, any>>;
-      try {
-        page = rowsOf(
-          await engine.find(
-            SystemObjectName.SESSION,
-            { where, fields: ['id', 'expires_at', 'revoked_at'], orderBy: [{ field: 'id', order: 'asc' }], limit: pageSize },
-            { context: SYSTEM_CTX },
-          ),
-        );
-      } catch {
-        result.read = false;
-        break;
-      }
-      let fresh = 0;
-      for (const row of page) {
-        const id = row?.id ? String(row.id) : '';
-        if (!id || seen.has(id)) continue;
-        seen.add(id);
-        fresh += 1;
-        if (!isLiveSession(row, now)) continue;
+    const read = await walkByKey(
+      engine,
+      SystemObjectName.SESSION,
+      { [column]: userId, revoked_at: null },
+      ['id', 'expires_at', 'revoked_at'],
+      pageSize,
+      async (row, id) => {
+        if (!isLiveSession(row, now)) return;
         try {
           await engine.update(
             SystemObjectName.SESSION,
@@ -342,32 +384,99 @@ export async function endSessionsActingFor(
         } catch {
           result.failed += 1;
         }
-      }
-      if (page.length < pageSize) break;
-      const last = page[page.length - 1]?.id;
-      if (fresh === 0 || !last) {
-        result.read = false;
-        break;
-      }
-      after = String(last);
-    }
+      },
+    );
+    if (!read) result.read = false;
   }
   return result;
 }
 
+/** What one pass over one kind of row did. */
+interface ArmPass {
+  ended: number;
+  failed: number;
+  read: boolean;
+}
+
 /**
- * Revoke every live session that acts for `userId` ({@link endSessionsActingFor})
- * and every unrevoked API key of it, unlink
- * every sign-in account linked to it other than its password, end its OAuth
- * grants, disable the OAuth applications it registered and revoke the SCIM
- * credentials it minted. Never throws; the outcome says what landed.
+ * Revoke every unrevoked `sys_api_key` row of `userId`, walked by key
+ * ({@link walkByKey}): every key the admission seam would admit, a `revoked`
+ * flag that is false or null (it refuses only `true`/`1`, and a null reads as
+ * live).
+ */
+async function revokeApiKeys(engine: ReadingEngine, userId: string, pageSize: number, reason: ForcedRevocationReason): Promise<ArmPass> {
+  const pass: ArmPass = { ended: 0, failed: 0, read: true };
+  pass.read = await walkByKey(
+    engine,
+    SystemObjectName.API_KEY,
+    { user_id: userId, $or: [{ revoked: false }, { revoked: null }] },
+    ['id', 'revoked'],
+    pageSize,
+    async (row, id) => {
+      if (row.revoked === true || row.revoked === 1) return;
+      try {
+        await engine.update(SystemObjectName.API_KEY, { id, revoked: true, revoked_reason: reason }, { context: SYSTEM_CTX });
+        pass.ended += 1;
+      } catch {
+        pass.failed += 1;
+      }
+    },
+  );
+  return pass;
+}
+
+/**
+ * Delete every `sys_account` row of `userId` other than its password, walked
+ * by key ({@link walkByKey}). The password row is never touched.
+ */
+async function unlinkSignInAccounts(engine: ReadingEngine, userId: string, pageSize: number): Promise<ArmPass> {
+  const pass: ArmPass = { ended: 0, failed: 0, read: true };
+  pass.read = await walkByKey(
+    engine,
+    SystemObjectName.ACCOUNT,
+    { user_id: userId, provider_id: { $ne: CREDENTIAL_PROVIDER_ID } },
+    ['id', 'provider_id'],
+    pageSize,
+    async (row, id) => {
+      if (row.provider_id === CREDENTIAL_PROVIDER_ID) return;
+      if (typeof engine.delete !== 'function') {
+        pass.failed += 1;
+        return;
+      }
+      try {
+        await engine.delete(SystemObjectName.ACCOUNT, { where: { id }, context: SYSTEM_CTX });
+        pass.ended += 1;
+      } catch {
+        pass.failed += 1;
+      }
+    },
+  );
+  return pass;
+}
+
+/**
+ * How many times the revocation goes round (the ways back in, then the
+ * sessions) before it stops and reports itself incomplete. A round that ends
+ * nothing closes the revocation; an ordinary reset needs two.
+ */
+const MAX_REVOCATION_ROUNDS = 3;
+
+/**
+ * Revoke every unrevoked API key of `userId`, unlink every sign-in account
+ * linked to it other than its password, end its OAuth grants and then revoke
+ * every live session that acts for it ({@link endSessionsActingFor}), in that
+ * order, round after round until a round ends nothing (at most
+ * {@link MAX_REVOCATION_ROUNDS}; one that never settles is reported
+ * incomplete); then disable the OAuth applications it registered and revoke
+ * the SCIM credentials it minted. Every set is read whole, by key. Never
+ * throws; the outcome says what landed.
  */
 export async function revokeSessionsAndApiKeys(
   engine: ForcedResetRevocationEngine | undefined,
   userId: string,
   opts: {
     logger?: { warn(msg: string): void };
-    /** How many rows of one kind one read considers (sessions: one page of a paged read). */
+    /** How many rows of one kind one read asks for: the page size; every row is read, a page at a time. */
     maxRowScan?: number;
     /**
      * better-auth's own grant store ({@link vendorOAuthGrants}), where the
@@ -408,77 +517,50 @@ export async function revokeSessionsAndApiKeys(
     );
     // The grants are ended all the same in the store the caller handed, and
     // the outcome stays incomplete.
-    if (grants) await endAuthorizedApps(outcome, grants, userId);
+    if (grants) outcome.failed += (await endAuthorizedApps(outcome, grants, userId)).failed;
     return outcome;
   }
-  const maxScan = opts.maxRowScan ?? DEFAULT_MAX_ROW_SCAN;
+  const pageSize = Math.max(1, opts.maxRowScan ?? DEFAULT_PAGE_SIZE);
   const now = Date.now();
+  const reading = engine as ReadingEngine;
+  const grants = resetOAuthGrantStore(engine, opts.oauthFallback);
   let incomplete = false;
+  let failed = 0;
 
-  // ── Sessions ────────────────────────────────────────────────────────────
-  const sessions = await endSessionsActingFor(engine as Parameters<typeof endSessionsActingFor>[0], userId, { pageSize: maxScan, now, reason });
-  outcome.sessions += sessions.ended;
-  outcome.failed += sessions.failed;
-  if (!sessions.read) incomplete = true;
+  // Every way back in is ended before any session is: a session an unended
+  // way in opens after the session walk is past it would outlive the reset.
+  // And a round ends only once a whole round ends nothing, since a session
+  // that was live while the ways in were read can add one back before it is
+  // ended. Only the last round's refusals and unfinished reads stand: a row a
+  // later round ended is ended.
+  let settled = false;
+  for (let round = 0; round < MAX_REVOCATION_ROUNDS && !settled; round += 1) {
+    failed = 0;
+    incomplete = false;
+    let ended = 0;
 
-  // ── API keys ────────────────────────────────────────────────────────────
-  try {
-    const keys = rowsOf(
-      await engine.find(
-        SystemObjectName.API_KEY,
-        // Every key the admission seam would admit: a `revoked` flag that is
-        // false or null (it refuses only `true`/`1`, and a null reads as live).
-        { where: { user_id: userId, $or: [{ revoked: false }, { revoked: null }] }, fields: ['id', 'revoked'], limit: maxScan + 1 },
-        { context: SYSTEM_CTX },
-      ),
-    );
-    if (keys.length > maxScan) incomplete = true;
-    for (const row of keys.slice(0, maxScan)) {
-      if (!row.id || row.revoked === true || row.revoked === 1) continue;
-      try {
-        await engine.update(
-          SystemObjectName.API_KEY,
-          { id: String(row.id), revoked: true, revoked_reason: reason },
-          { context: SYSTEM_CTX },
-        );
-        outcome.apiKeys += 1;
-      } catch {
-        outcome.failed += 1;
-      }
-    }
-  } catch {
-    incomplete = true;
+    // ── API keys ──────────────────────────────────────────────────────────
+    const keys = await revokeApiKeys(reading, userId, pageSize, reason);
+    outcome.apiKeys += keys.ended;
+
+    // ── Linked sign-in accounts ───────────────────────────────────────────
+    const links = await unlinkSignInAccounts(reading, userId, pageSize);
+    outcome.signInAccounts += links.ended;
+
+    // ── Authorized apps and device sign-ins ──────────────────────────────
+    const apps = await endAuthorizedApps(outcome, grants, userId);
+
+    // ── Sessions, last ────────────────────────────────────────────────────
+    const sessions = await endSessionsActingFor(reading, userId, { pageSize, now, reason });
+    outcome.sessions += sessions.ended;
+
+    ended = keys.ended + links.ended + apps.ended + sessions.ended;
+    failed = keys.failed + links.failed + apps.failed + sessions.failed;
+    incomplete = !keys.read || !links.read || !sessions.read;
+    settled = ended === 0;
   }
-
-  // ── Linked sign-in accounts ─────────────────────────────────────────────
-  try {
-    const accounts = rowsOf(
-      await engine.find(
-        SystemObjectName.ACCOUNT,
-        { where: { user_id: userId, provider_id: { $ne: CREDENTIAL_PROVIDER_ID } }, fields: ['id', 'provider_id'], limit: maxScan + 1 },
-        { context: SYSTEM_CTX },
-      ),
-    );
-    if (accounts.length > maxScan) incomplete = true;
-    for (const row of accounts.slice(0, maxScan)) {
-      if (row.provider_id === CREDENTIAL_PROVIDER_ID) continue;
-      if (!row.id || typeof engine.delete !== 'function') {
-        outcome.failed += 1;
-        continue;
-      }
-      try {
-        await engine.delete(SystemObjectName.ACCOUNT, { where: { id: String(row.id) }, context: SYSTEM_CTX });
-        outcome.signInAccounts += 1;
-      } catch {
-        outcome.failed += 1;
-      }
-    }
-  } catch {
-    incomplete = true;
-  }
-
-  // ── Authorized apps and device sign-ins ────────────────────────────────
-  await endAuthorizedApps(outcome, resetOAuthGrantStore(engine, opts.oauthFallback), userId);
+  if (!settled) incomplete = true;
+  outcome.failed += failed;
 
   // ── Registered OAuth applications and minted SCIM credentials ──────────
   await endRegistrations(outcome, engine as Parameters<typeof endRegistrations>[1], userId, opts);
@@ -491,7 +573,7 @@ export async function revokeSessionsAndApiKeys(
         + `unlinked, ${outcome.authorizedApps} authorized app(s) ended, ${outcome.ownedApps} registered OAuth `
         + `application(s) disabled, ${outcome.scimCredentials} minted SCIM credential(s) revoked, `
         + `${outcome.failed} write(s) refused`
-        + (incomplete ? ', and a read did not finish or more rows exist than were scanned' : '')
+        + (incomplete ? ', and a read did not finish or the revocation did not settle' : '')
         + '. The password reset itself landed; credentials that were not revoked still work. '
         + 'Remedy: revoke the remaining sessions and keys, unlink the remaining sign-in accounts and '
         + 'withdraw the remaining authorized apps, disable the remaining OAuth applications the user registered '
