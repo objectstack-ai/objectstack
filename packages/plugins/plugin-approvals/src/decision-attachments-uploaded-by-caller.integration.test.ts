@@ -164,7 +164,7 @@ async function boot() {
     where: { id: requestId }, context: SYSTEM,
   } satisfies EngineQueryOptions)) as any[])[0]?.status;
 
-  return { svc, open, actionsOf, statusOf };
+  return { engine, svc, open, actionsOf, statusOf };
 }
 
 type Rig = Awaited<ReturnType<typeof boot>>;
@@ -238,5 +238,37 @@ describe('a decision attaches only files its caller uploaded', () => {
     // The decision itself is recorded; this rig attaches no flow to resume.
     await refusalOf(reject(rig, requestId, [F_APPROVER_OWN]));
     expect(await rig.actionsOf(requestId)).toContainEqual({ action: 'reject', attachments: [F_APPROVER_OWN] });
+  });
+});
+
+describe('a decision or a comment that attaches files is written in its request\'s organization', () => {
+  /**
+   * The organization each `sys_approval_action` insert is written in, as the
+   * hooks on that write read it (`HookContext.session.organizationId`): the
+   * organization a file copy made for the row is stamped with.
+   */
+  const recordWriteOrganizations = (rig: Rig) => {
+    const seen: Array<{ action: unknown; organization: unknown }> = [];
+    rig.engine.registerHook('beforeInsert', async (ctx: any) => {
+      seen.push({ action: ctx?.input?.data?.action, organization: ctx?.session?.organizationId ?? null });
+    }, { object: 'sys_approval_action' });
+    return seen;
+  };
+
+  it('a comment', async () => {
+    const rig = await boot();
+    const requestId = await rig.open();
+    const seen = recordWriteOrganizations(rig);
+    expect(await refusalOf(comment(rig, requestId, [F_SUBMITTER_OWN]))).toBeNull();
+    expect(seen).toEqual([{ action: 'comment', organization: ORG_A }]);
+  });
+
+  it('a decision', async () => {
+    const rig = await boot();
+    const requestId = await rig.open();
+    const seen = recordWriteOrganizations(rig);
+    // The decision itself is recorded; this rig attaches no flow to resume.
+    await refusalOf(reject(rig, requestId, [F_APPROVER_OWN]));
+    expect(seen).toEqual([{ action: 'reject', organization: ORG_A }]);
   });
 });

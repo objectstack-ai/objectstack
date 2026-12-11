@@ -93,6 +93,14 @@ export async function findReferenceableFile(
 }
 
 /**
+ * Is this a file attached to records (the `attachments` scope)? A record's
+ * file field never takes one.
+ */
+export function isAttachedFile(row: Record<string, unknown>): boolean {
+  return row.scope === 'attachments';
+}
+
+/**
  * [#26043] The sentence a write door answers a `'refused'` file with, for the
  * field (`label`) that named it. It names the field only: the same words for a
  * file the caller may not open and for an id that does not exist, and nothing
