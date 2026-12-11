@@ -19,7 +19,10 @@
  *    list. The ruling rests on that premise;
  *  - the assignee edits the task: the declared `sys_task_assignee` rule grants
  *    `edit`, and the member baseline's ownership floor (`owner_only_writes`,
- *    `created_by == current_user.id`) defers to that share.
+ *    `created_by == current_user.id`) defers to that share;
+ *  - a task or note names its primary record (`object_name` + `record_id`)
+ *    only when the writer's own read returns that record: the hook's
+ *    `ctx.api` is caller-scoped here, under the target's private sharing.
  *
  * Real stack: an `ObjectKernel` with `ObjectQLPlugin` over an in-memory
  * better-sqlite3 database, `PlatformObjectsPlugin`, `SecurityPlugin` with the platform permission
@@ -42,6 +45,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
+import { mapDataError } from '@objectstack/types';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
@@ -210,6 +214,34 @@ describe('sys_task and sys_note in a real runtime: registration, the completion 
     expect(await listedAs(CREATOR, 'sys_note')).toContain('n_read');
     expect(await listedAs(STRANGER, 'sys_note')).not.toContain('n_read');
     expect(await listedAs(ASSIGNEE, 'sys_note')).not.toContain('n_read');
+  });
+
+  it('a task or note is put only on a record its writer can read: another member\'s private note is refused at record_id, the writer\'s own lands', async () => {
+    await ql.insert('sys_note', { id: 'n_target', body: 'account plan' }, { context: as(CREATOR) } as never);
+    const refusal = (p: Promise<unknown>) =>
+      p.then(
+        () => null,
+        (e: any) => {
+          const door = mapDataError(e, 'sys_task');
+          return { code: e?.code, status: door.status, fields: (e?.fields ?? []).map((f: any) => `${f.field}:${f.code}`) };
+        },
+      );
+
+    // The stranger cannot read the creator's private note, so cannot point at it.
+    expect(await refusal(ql.insert('sys_task', { id: 't_ptr_refused', title: 'follow up', object_name: 'sys_note', record_id: 'n_target' }, { context: as(STRANGER) } as never)))
+      .toEqual({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:reference_not_found'] });
+    expect(await refusal(ql.insert('sys_note', { id: 'n_ptr_refused', body: 'x', object_name: 'sys_note', record_id: 'n_target' }, { context: as(STRANGER) } as never)))
+      .toEqual({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:reference_not_found'] });
+    expect(await stored('sys_task', 't_ptr_refused')).toBeNull();
+
+    // The creator reads it, so the pointer lands, both halves stored.
+    expect(await refusal(ql.insert('sys_task', { id: 't_ptr_landed', title: 'follow up', object_name: 'sys_note', record_id: 'n_target' }, { context: as(CREATOR) } as never)))
+      .toBeNull();
+    expect(await stored('sys_task', 't_ptr_landed')).toMatchObject({ object_name: 'sys_note', record_id: 'n_target' });
+
+    // One half alone is refused for any caller.
+    expect(await refusal(ql.insert('sys_task', { id: 't_ptr_half', title: 'half', object_name: 'sys_note' }, { context: as(CREATOR) } as never)))
+      .toEqual({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
   });
 
   it('the assignee edits the task and marks it done; another member is refused as if the task did not exist', async () => {

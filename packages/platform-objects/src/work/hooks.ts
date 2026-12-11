@@ -186,7 +186,8 @@ async function writerCanRead(ctx: any, target: string, id: string): Promise<bool
  * sharing, which the engine applies before any hook runs.
  *
  * A system write (engine self-writes, seeds, imports) is not asked the read
- * question. A seed's first pass may insert the object half alone, while its
+ * question, nor is a context-less programmatic call on a bare kernel (no
+ * session, so no principal to ask about; every real transport carries one). A seed's first pass may insert the object half alone, while its
  * id half waits on a record seeded later in the same load (the loader drops
  * the column and back-fills it in its second pass, or reports the row): that
  * one insert is let through.

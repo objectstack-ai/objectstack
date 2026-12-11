@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import { mapDataError, resolveThrownHttpError } from '@objectstack/types';
 import { checkPrimaryRecord, installWorkObjectHooks } from './hooks.js';
 
 /**
@@ -35,7 +36,15 @@ async function refusal(p: Promise<void>) {
   try {
     await p;
   } catch (err: any) {
-    return { name: err.name, code: err.code, fields: (err.fields ?? []).map((f: any) => `${f.field}:${f.code}`) };
+    // The status both HTTP doors answer (the REST mapping and the dispatcher's).
+    const rest = mapDataError(err).status;
+    const dispatcher = resolveThrownHttpError(err).status;
+    return {
+      name: err.name,
+      code: err.code,
+      status: rest === dispatcher ? rest : `rest ${rest} / dispatcher ${dispatcher}`,
+      fields: (err.fields ?? []).map((f: any) => `${f.field}:${f.code}`),
+    };
   }
   return null;
 }
@@ -53,11 +62,13 @@ describe('the primary record — both halves or neither', () => {
       expect(await refusal(checkPrimaryRecord(object, 'beforeInsert', { object_name: 'account' }, undefined, ctx))).toEqual({
         name: 'ValidationError',
         code: 'VALIDATION_FAILED',
+        status: 400,
         fields: ['record_id:required'],
       });
       expect(await refusal(checkPrimaryRecord(object, 'beforeInsert', { record_id: 'a1' }, undefined, ctx))).toEqual({
         name: 'ValidationError',
         code: 'VALIDATION_FAILED',
+        status: 400,
         fields: ['object_name:required'],
       });
     }
@@ -68,34 +79,34 @@ describe('the primary record — both halves or neither', () => {
     const data: Record<string, unknown> = { object_name: '  ', record_id: '' };
     await checkPrimaryRecord('sys_note', 'beforeInsert', data, undefined, ctx);
     expect(data).toEqual({ object_name: null, record_id: null });
-    expect((await refusal(checkPrimaryRecord('sys_note', 'beforeInsert', { object_name: 'account', record_id: ' ' }, undefined, ctx)))?.fields)
-      .toEqual(['record_id:required']);
+    expect(await refusal(checkPrimaryRecord('sys_note', 'beforeInsert', { object_name: 'account', record_id: ' ' }, undefined, ctx)))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
   });
 
   it('an update reads the half it leaves out from the snapshot: clearing one half alone is refused, clearing both is not', async () => {
     const { ctx } = ctxFor({ account: ['a1'] });
     const previous = { object_name: 'account', record_id: 'a1' };
-    expect((await refusal(checkPrimaryRecord('sys_task', 'beforeUpdate', { record_id: null }, previous, ctx)))?.fields)
-      .toEqual(['record_id:required']);
+    expect(await refusal(checkPrimaryRecord('sys_task', 'beforeUpdate', { record_id: null }, previous, ctx)))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
     await expect(checkPrimaryRecord('sys_task', 'beforeUpdate', { object_name: null, record_id: null }, previous, ctx)).resolves.toBeUndefined();
   });
 
   it('a predicate update (no snapshot) that writes one half is refused, the other half named', async () => {
     const { ctx } = ctxFor({ account: ['a1'] });
-    expect((await refusal(checkPrimaryRecord('sys_task', 'beforeUpdate', { record_id: 'a1' }, undefined, ctx)))?.fields)
-      .toEqual(['object_name:required']);
+    expect(await refusal(checkPrimaryRecord('sys_task', 'beforeUpdate', { record_id: 'a1' }, undefined, ctx)))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['object_name:required'] });
   });
 
   it("a seed's first pass, which defers the id half by leaving its key out, is let through; a system write that blanks it is not", async () => {
     const seed = { isSystem: true, skipTriggers: true };
     const { ctx } = ctxFor({}, seed);
     await expect(checkPrimaryRecord('sys_task', 'beforeInsert', { title: 't', object_name: 'account' }, undefined, ctx)).resolves.toBeUndefined();
-    expect((await refusal(checkPrimaryRecord('sys_task', 'beforeInsert', { object_name: 'account', record_id: null }, undefined, ctx)))?.fields)
-      .toEqual(['record_id:required']);
+    expect(await refusal(checkPrimaryRecord('sys_task', 'beforeInsert', { object_name: 'account', record_id: null }, undefined, ctx)))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
     // An API write leaving the key out is not a seed deferral.
     const member = ctxFor({}).ctx;
-    expect((await refusal(checkPrimaryRecord('sys_task', 'beforeInsert', { object_name: 'account' }, undefined, member)))?.fields)
-      .toEqual(['record_id:required']);
+    expect(await refusal(checkPrimaryRecord('sys_task', 'beforeInsert', { object_name: 'account' }, undefined, member)))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
   });
 });
 
@@ -115,6 +126,7 @@ describe('the primary record — only a record the writer can read', () => {
       expect(await refusal(checkPrimaryRecord('sys_note', 'beforeInsert', { ...data }, undefined, ctx))).toEqual({
         name: 'ValidationError',
         code: 'VALIDATION_FAILED',
+        status: 400,
         fields: ['record_id:reference_not_found'],
       });
     }
@@ -126,8 +138,8 @@ describe('the primary record — only a record the writer can read', () => {
     await expect(checkPrimaryRecord('sys_task', 'beforeUpdate', { title: 'renamed' }, previous, ctx)).resolves.toBeUndefined();
     await expect(checkPrimaryRecord('sys_task', 'beforeUpdate', { object_name: 'account', record_id: 'a_deleted' }, previous, ctx)).resolves.toBeUndefined();
     expect(reads).toEqual([]);
-    expect((await refusal(checkPrimaryRecord('sys_task', 'beforeUpdate', { record_id: 'a_other' }, previous, ctx)))?.fields)
-      .toEqual(['record_id:reference_not_found']);
+    expect(await refusal(checkPrimaryRecord('sys_task', 'beforeUpdate', { record_id: 'a_other' }, previous, ctx)))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:reference_not_found'] });
   });
 
   it('a system write and a context-less call are not asked the read question', async () => {
@@ -140,8 +152,8 @@ describe('the primary record — only a record the writer can read', () => {
   });
 
   it('a writer with no hook api is refused, not admitted', async () => {
-    expect((await refusal(checkPrimaryRecord('sys_task', 'beforeInsert', { object_name: 'account', record_id: 'a1' }, undefined, { session: MEMBER })))?.fields)
-      .toEqual(['record_id:reference_not_found']);
+    expect(await refusal(checkPrimaryRecord('sys_task', 'beforeInsert', { object_name: 'account', record_id: 'a1' }, undefined, { session: MEMBER })))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:reference_not_found'] });
   });
 });
 
@@ -153,9 +165,9 @@ describe('installWorkObjectHooks — the primary-record check', () => {
       for (const h of hooks) if (h.event === event && h.object === object) await h.handler(ctx);
     };
     const { ctx } = ctxFor({ account: ['a1'] });
-    await expect(fire('beforeInsert', 'sys_note', { ...ctx, input: { data: [{ object_name: 'account', record_id: 'a1' }, { object_name: 'account' }] } }))
-      .rejects.toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'record_id', code: 'required' }] });
-    await expect(fire('beforeUpdate', 'sys_task', { ...ctx, input: { id: 't1', data: { record_id: null } }, previous: { object_name: 'account', record_id: 'a1' } }))
-      .rejects.toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'record_id', code: 'required' }] });
+    expect(await refusal(fire('beforeInsert', 'sys_note', { ...ctx, input: { data: [{ object_name: 'account', record_id: 'a1' }, { object_name: 'account' }] } })))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
+    expect(await refusal(fire('beforeUpdate', 'sys_task', { ...ctx, input: { id: 't1', data: { record_id: null } }, previous: { object_name: 'account', record_id: 'a1' } })))
+      .toMatchObject({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
   });
 });
