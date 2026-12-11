@@ -367,6 +367,9 @@ export {
   type BootstrapProbe,
   type BootstrapStatus,
 } from './console/auth/bootstrapStatus.js';
+// objectstack#40859 — the console's sign-in and `/setup` offer no first-owner
+// path under a walled tenancy posture; one spelling of ADR-0105's wall rule.
+export { postureHasOrgWall } from './hooks/useTenancyPosture.js';
 // The register-first prompt both login pages show a signed-out visitor who
 // arrived from an invitation link (#25886), and the signed-out invitation
 // preview both login and both register pages greet that visitor with (#26473),

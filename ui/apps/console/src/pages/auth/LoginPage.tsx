@@ -41,9 +41,10 @@
  * A deployment with no account yet — `GET /auth/bootstrap-status` answered
  * `hasOwner: false`, the probe whose `status` also switches the footer between
  * "Sign up" and "Have an invitation?" — is set up, not signed in to: the card
- * says so and leads with Create the owner account (the sign-up form), with the
- * sign-in form below it. Only on the server's own answer: a probe that failed
- * keeps the returning-user copy.
+ * says so and leads with Create the owner account (the first-run owner wizard
+ * at `/setup`, objectstack#40859), with the sign-in form below it. Only on the
+ * server's own answer: a probe that failed keeps the returning-user copy. Never
+ * under a walled tenancy posture, where the first registrant is not promoted.
  *
  * A wrong password names the administrator instead of promising a reset when
  * the server reports that no mail leaves this deployment
@@ -77,6 +78,7 @@ import {
   isInvitationRedirect,
   needsOwnerProbe,
   useBootstrapProbe,
+  postureHasOrgWall,
   InvitationGoneNotice,
   InvitationLinkHint,
   InvitationSignUpPrompt,
@@ -434,7 +436,14 @@ export function LoginPage() {
   const offerSignUp = configRead === 'known' && signUpOffer === 'form';
   // Nobody has an account here yet, on the server's word, and the server takes
   // this visitor's sign-up: lead with creating the owner account.
-  const firstOwner = offerSignUp && !invitationRedirect && ownerProbe.noOwner;
+  // objectstack#40859 — never under a walled tenancy posture (`group`,
+  // `isolated`), where the first registrant is not promoted (ruling 7618467217
+  // item 12); there the page keeps its returning-user copy.
+  const firstOwner =
+    offerSignUp
+    && !invitationRedirect
+    && ownerProbe.noOwner
+    && !postureHasOrgWall(authConfig?.features?.tenancyPosture);
   const emailDelivery = authConfig?.features?.emailDelivery;
   // A refused origin names the served address to open instead (objectstack#40296).
   const publicBaseUrl = authConfig?.features?.publicBaseUrl;
@@ -541,7 +550,7 @@ export function LoginPage() {
               ) : null}
               {firstOwner ? (
                 <div className="mb-5">
-                  <FirstOwnerPrompt registerUrl={registerUrl} />
+                  <FirstOwnerPrompt />
                 </div>
               ) : null}
               <LoginFormCard
@@ -784,11 +793,13 @@ export function ServerUnreachable({ retrying, onRetry }: { retrying: boolean; on
  * layout `InvitationSignUpPrompt` gives an invitee, with the form's own
  * primary button style because nothing else on the card is the way in.
  */
-function FirstOwnerPrompt({ registerUrl }: { registerUrl: string }) {
+function FirstOwnerPrompt() {
   const { t } = useObjectTranslation();
   return (
     <div data-testid="first-owner-sign-up" className="flex flex-col gap-4">
-      <Link to={registerUrl} className={AUTH_PRIMARY_BUTTON_CLASS}>
+      {/* objectstack#40859 — the first-run owner wizard (`/setup`, `SetupRoute`),
+          not the generic register form. */}
+      <Link to="/setup" className={AUTH_PRIMARY_BUTTON_CLASS}>
         {t('auth.login.firstOwner.createButton', { defaultValue: 'Create the owner account' })}
       </Link>
       <div className="flex items-center gap-3 text-xs text-muted-foreground">

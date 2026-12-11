@@ -205,8 +205,9 @@ describe('LoginPage — the "Sign up" link follows the audience posture (objectu
     await loginConfigApplied();
     await waitFor(() => expect(wire.bootstrapProbes).toBe(1));
 
-    // objectstack#32021 — as the lead (the owner-account prompt), not the small link.
-    expect((await screen.findByRole('link', FIRST_OWNER_LINK)).getAttribute('href')).toBe('/register');
+    // objectstack#32021 — as the lead (the owner-account prompt), not the small link;
+    // objectstack#40859 — the lead opens the first-run owner wizard.
+    expect((await screen.findByRole('link', FIRST_OWNER_LINK)).getAttribute('href')).toBe('/setup');
     expect(screen.queryByRole('link', SIGN_UP_LINK)).toBeNull();
   });
 
@@ -340,7 +341,8 @@ describe('a deployment nobody has an account on leads with creating the owner ac
       expect(await screen.findByRole('heading', { name: en.login.firstOwner.title })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: en.login.welcomeTitle })).toBeNull();
       expect(screen.getByTestId('first-owner-sign-up')).toHaveTextContent(en.login.firstOwner.signInDivider);
-      expect(screen.getByRole('link', FIRST_OWNER_LINK).getAttribute('href')).toBe('/register');
+      // objectstack#40859 — to the first-run owner wizard, not the register form.
+      expect(screen.getByRole('link', FIRST_OWNER_LINK).getAttribute('href')).toBe('/setup');
       expect(screen.queryByRole('link', SIGN_UP_LINK)).toBeNull();
       // Signing in to an existing account stays on the same card.
       expect(screen.getByLabelText('Email')).toBeInTheDocument();
@@ -348,14 +350,12 @@ describe('a deployment nobody has an account on leads with creating the owner ac
     },
   );
 
-  it('the owner-account button reaches the register page, titled for the first owner', async () => {
+  it('the owner-account button reaches the first-run owner wizard (objectstack#40859)', async () => {
     renderAt('/login', configFor('open'), { hasOwner: false });
     await loginConfigApplied();
     await userEvent.click(await screen.findByRole('link', FIRST_OWNER_LINK));
 
-    expect(await screen.findByRole('heading', { name: en.register.firstOwner.title })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create Account' })).toBeInTheDocument();
-    expect(seen[seen.length - 1]).toBe('/register');
+    await waitFor(() => expect(seen[seen.length - 1]).toBe('/setup'));
   });
 
   it('CONTROL: a deployment with an owner still says "Welcome back" and keeps "Have an invitation?"', async () => {

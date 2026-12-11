@@ -45,12 +45,13 @@
  * {@link decideSetupEntry}.
  */
 
+import { useEffect, useState } from 'react';
 import { useAuth } from '@object-ui/auth';
 // The `hasOwner` probe and its state type live in `@object-ui/app-shell`
 // (objectui#11705): the sign-up decision there reads the same probe, for the
 // console's login and register pages and the package's exported default ones.
 // `BootstrapStatus` documents why a FAILED probe reads `fresh`.
-import { useBootstrapStatus, type BootstrapStatus } from '@object-ui/app-shell';
+import { postureHasOrgWall, useBootstrapStatus, type BootstrapStatus } from '@object-ui/app-shell';
 
 /** Which surface `/setup` resolves to. */
 export type SetupEntryMode =
@@ -85,8 +86,16 @@ export interface SetupEntryAuth {
 export function decideSetupEntry(
   status: BootstrapStatus,
   auth: SetupEntryAuth,
+  wall: SetupWall = 'open',
 ): SetupEntryMode {
-  if (status === 'fresh') return 'first-run';
+  if (status === 'fresh') {
+    // objectstack#40859 — no wizard under a walled tenancy posture (ruling
+    // 7618467217 item 12): there the first registrant is never promoted, so
+    // "create the owner account" would be false. Nothing is decided before the
+    // posture is read, so the wizard never flashes on a walled boot.
+    if (wall === 'pending') return 'pending';
+    if (wall === 'open') return 'first-run';
+  }
   if (auth.isLoading) return 'pending';
   if (auth.isAuthenticated) return 'settings';
   if (status === 'unknown') return 'pending';
@@ -105,5 +114,42 @@ export function decideSetupEntry(
 export function useSetupEntryMode(): SetupEntryMode {
   const { isAuthenticated, isLoading } = useAuth();
   const status = useBootstrapStatus(!isLoading && !isAuthenticated);
-  return decideSetupEntry(status, { isAuthenticated, isLoading });
+  const wall = useSetupWall();
+  return decideSetupEntry(status, { isAuthenticated, isLoading }, wall);
+}
+
+/**
+ * Whether the first-run wizard may open on this deployment's tenancy posture
+ * (objectstack#40859): `closed` under a walled posture (`group`, `isolated` —
+ * app-shell's `postureHasOrgWall`), `open` under `single` or an undeclared one,
+ * `pending` until the public auth config answers.
+ *
+ * A config read that fails, or a provider with no `getAuthConfig`, reads
+ * `open`: the reading the console's other posture reader (`useTenancyPosture`)
+ * gives an unanswered config, and the one `/setup` had before this gate. The
+ * server stays the enforcer either way — under a walled posture it promotes no
+ * first registrant, whatever this page draws.
+ */
+export type SetupWall = 'pending' | 'open' | 'closed';
+
+function useSetupWall(): SetupWall {
+  const { getAuthConfig } = useAuth();
+  // A test double or a host provider may hand no reader (see the doc above).
+  const canRead = typeof getAuthConfig === 'function';
+  const [wall, setWall] = useState<SetupWall>(canRead ? 'pending' : 'open');
+  useEffect(() => {
+    if (!canRead) return undefined;
+    let cancelled = false;
+    getAuthConfig()
+      .then((cfg) => {
+        if (!cancelled) setWall(postureHasOrgWall(cfg?.features?.tenancyPosture) ? 'closed' : 'open');
+      })
+      .catch(() => {
+        if (!cancelled) setWall('open');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canRead, getAuthConfig]);
+  return wall;
 }
