@@ -429,6 +429,7 @@ export {
   KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK,
   KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET,
   KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN,
+  KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING,
 } from './validate-knowledge-source.js';
 export type { KnowledgeSourceFinding, KnowledgeSourceSeverity } from './validate-knowledge-source.js';
 

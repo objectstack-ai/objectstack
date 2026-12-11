@@ -16,6 +16,8 @@ import {
   KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING,
   validateKnowledgeSource,
 } from './validate-knowledge-source.js';
+import { KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING as FROM_BARREL } from './index.js';
+import { explainRule } from './rule-explanations.js';
 import { runAuthoringRules } from './authoring-rules.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 
@@ -201,5 +203,17 @@ describe('validateKnowledgeSource: source.expand.follow members (runtime publish
     const verdict = atPublish(noteSource(['account', 'board']));
     expect(verdict.errors).toEqual([]);
     expect(verdict.advisories.filter((f) => f.rule.startsWith('knowledge-source-'))).toEqual([]);
+  });
+});
+
+describe('the expand.follow rule id is published and explained', () => {
+  it('the root barrel re-exports it', () => {
+    expect(FROM_BARREL).toBe('knowledge-source-follow-brings-nothing');
+  });
+
+  it('os explain answers it', () => {
+    const entry = explainRule(RULE);
+    expect(entry?.rule).toBe(RULE);
+    expect(entry?.paragraphs.join(' ')).toContain('brings nothing for every caller');
   });
 });
