@@ -30,6 +30,7 @@ import {
   legacyRecordDrawerWidthKey,
   recordOverlayWidthStorageKey,
   toast,
+  WithheldFieldsNotice,
 } from '@object-ui/components';
 import { createSafeTranslation } from '@object-ui/i18n';
 import { Lock } from 'lucide-react';
@@ -57,6 +58,8 @@ import {
   refersToWithheldField,
   withoutWithheldFilterFields,
   withoutWithheldSort,
+  withheldNamesLeftOut,
+  NO_WITHHELD_NAMES_LEFT_OUT,
   type SchemaLike,
 } from '@object-ui/core';
 import {
@@ -790,6 +793,17 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   // not re-query.
   const filterScope = useFilterScope();
   const queryFilter = useResolvedFilter(schema.filter, filterScope);
+
+  // objectstack#40991 — the withheld names this board's own read leaves out
+  // (its filter's comparisons, its sort entries, its lane field), drawn as the
+  // list view's notice line. A board whose cards come from a host draws none:
+  // the host prunes its own request and says so itself.
+  const withheldLeftOut = useMemo(
+    () => (recordsComeFromFetch
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectDef), { filter: queryFilter, sort: schema.sort, refs: [schema.groupBy] })
+      : NO_WITHHELD_NAMES_LEFT_OUT),
+    [recordsComeFromFetch, objectDef, queryFilter, schema.sort, schema.groupBy],
+  );
 
   // objectui#10572 — the data-invalidation bus (`notifyDataChanged` from
   // `@object-ui/react`), read the objectui#10494 way: the nonce moves when a
@@ -2964,6 +2978,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
 
   return (
     <>
+      <WithheldFieldsNotice fields={withheldLeftOut} />
       {boardView}
       {renderRecordOverlay()}
     </>

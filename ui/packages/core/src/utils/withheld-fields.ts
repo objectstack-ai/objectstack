@@ -166,6 +166,41 @@ export function withoutWithheldSort<T>(sort: T, withheld: ReadonlySet<string>): 
   return (kept.length === sort.length ? sort : kept) as T;
 }
 
+/** One shared empty list, so a dependency list never sees a new identity when nothing is left out. */
+export const NO_WITHHELD_NAMES_LEFT_OUT: readonly string[] = Object.freeze([]);
+
+/**
+ * objectstack#40991 — the withheld names a standalone renderer's own read
+ * leaves out: the roots of the comparisons {@link withoutWithheldFilterFields}
+ * drops from `filter`, of the entries {@link withoutWithheldSort} drops from
+ * `sort`, and of any other reference the read names (`refs`, such as a board's
+ * lane field). In first-seen order, without repeats; the one shared empty list
+ * when nothing is left out.
+ *
+ * Read from the same `filter` and `sort` the renderer's read is built from, so
+ * the notice it draws names exactly what that read lost. A renderer whose
+ * records come from a host (a list view's `data`) draws nothing from this: the
+ * host prunes its own request and says so in its own notice.
+ */
+export function withheldNamesLeftOut(
+  withheld: ReadonlySet<string>,
+  read: { filter?: unknown; sort?: unknown; refs?: readonly unknown[] },
+): readonly string[] {
+  if (withheld.size === 0) return NO_WITHHELD_NAMES_LEFT_OUT;
+  const names = new Set<string>();
+  withoutWithheldFilterFields(read.filter, withheld, names);
+  if (Array.isArray(read.sort)) {
+    for (const entry of read.sort) {
+      const field = (entry as { field?: unknown } | null)?.field;
+      if (refersToWithheldField(field, withheld)) names.add(field.split('.')[0]);
+    }
+  }
+  for (const ref of read.refs ?? []) {
+    if (refersToWithheldField(ref, withheld)) names.add(ref.split('.')[0]);
+  }
+  return names.size === 0 ? NO_WITHHELD_NAMES_LEFT_OUT : [...names];
+}
+
 /**
  * objectstack#34989 — the field names a view-type block binds (`kanban`,
  * `calendar`, `gallery`, `timeline`, `gantt`, the map's flattened block):

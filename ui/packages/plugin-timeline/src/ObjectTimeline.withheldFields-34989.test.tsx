@@ -81,3 +81,31 @@ describe('ObjectTimeline over a field a disabled package withholds (objectstack#
     await waitFor(() => expect(everyRead(ds)).toContain(WITHHELD));
   });
 });
+
+/**
+ * objectstack#40991 — the same drop, said on screen. The list view draws a
+ * notice line when its request leaves a withheld name out; a standalone view
+ * left its filter comparison and sort entry out silently and showed more
+ * records than its author's filter selects. It now draws the list view's line
+ * (`role="status"`, the `list.withheldFieldsLeftOut` words) naming the field.
+ */
+describe('ObjectTimeline says what its read left out (objectstack#40991)', () => {
+  afterEach(() => cleanup());
+  const notice = () => document.querySelector('[data-testid="view-withheld-fields-notice"]');
+
+  it('package off: the notice line names the withheld field', async () => {
+    const ds = makeDataSource(true);
+    renderRail(ds);
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(notice()!.getAttribute('role')).toBe('status');
+    expect(notice()!.textContent).toContain(WITHHELD);
+    expect(notice()!.textContent).toContain('the package that adds it is disabled');
+  });
+
+  it('control: with the package on, the read names the field and no notice is drawn', async () => {
+    const ds = makeDataSource(false);
+    renderRail(ds);
+    await waitFor(() => expect(JSON.stringify(ds.find.mock.calls)).toContain(WITHHELD));
+    expect(notice()).toBeNull();
+  });
+});
