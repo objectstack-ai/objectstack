@@ -62,7 +62,10 @@ import type { PrincipalSessionMinter, PrintSession } from './principal-session.j
 
 /** A request to print one record. */
 export interface PrintRecordRequest {
-  /** The app the console opens the record in (its route segment: the package id or the app name). */
+  /**
+   * The app the console opens the record in (its route segment: the package id
+   * or the app name). Well-formed text: a lone UTF-16 surrogate is refused.
+   */
   app: string;
   /** The record's object. */
   object: string;
@@ -504,6 +507,12 @@ function validateRequest(request: PrintRecordRequest): ValidRequest {
   if (!request || typeof request !== 'object') fail('the request must be an object');
   for (const field of ['app', 'object', 'recordId', 'page'] as const) {
     if (!nonEmptyString(request[field])) fail(`'${field}' must be a non-empty string`);
+  }
+  // `app` is the one segment of the print page's URL that nothing looks up
+  // first ({@link printPageUrl}), so it is the one that must be judged here:
+  // `encodeURIComponent` throws on a lone surrogate.
+  if (hasLoneSurrogate(request.app)) {
+    fail("'app' must be well-formed text: it holds a lone UTF-16 surrogate, which no URL can carry");
   }
   if (request.filename !== undefined && !nonEmptyString(request.filename)) {
     fail("'filename' must be a non-empty string when given");

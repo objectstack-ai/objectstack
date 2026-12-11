@@ -111,6 +111,17 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       all_webhooks: {
         label: "Все"
       }
+    },
+    _actions: {
+      send_test: {
+        label: "Отправить тест",
+        confirmText: "Отправить сейчас тестовую доставку на URL этого вебхука? Она не содержит записи, и принимающая система увидит её как тест (событие webhook.test).",
+        outcomeMessages: {
+          delivered: "Тест доставлен: принимающая система ответила {{ result.responseCode }}.",
+          not_delivered: "Тест не доставлен. Все попытки — в разделе «HTTP-доставки». Причина: {{ result.error }}",
+          sending: "Тест отправлен, но принимающая система ещё не ответила. Результат — в разделе «HTTP-доставки»."
+        }
+      }
     }
   }
 };

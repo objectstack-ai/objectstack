@@ -417,11 +417,11 @@ export const PUBLIC_AUTH_FEATURES = {
         'organization-create door accepts the developer edition.',
     },
     notes:
-      'Its intended reader is the console create-organization form, which ' +
-      'reads /auth/config straight (hence shell, not login). No form reads ' +
-      'it yet: the form is to draw organizationEditions (the non-flag list ' +
-      'carrying the host\'s label, hint and member cap), and this boolean is ' +
-      'the same fact kept for requiresFeature gates.',
+      'Its surface is the console create-organization form, which reads ' +
+      '/auth/config straight (hence shell, not login). That form draws ' +
+      'organizationEditions (the non-flag list carrying the host\'s label, ' +
+      'hint and member cap) and does not read this boolean, which is the ' +
+      'same fact kept for requiresFeature gates.',
   },
 } as const satisfies Record<string, PublicAuthFeatureEntry>;
 
@@ -467,9 +467,10 @@ export const PUBLIC_AUTH_FEATURE_NAMES = Object.keys(PUBLIC_AUTH_FEATURES) as [
  * door's edition value, a label and a hint the host resolved in the request
  * language, an optional member cap). Served only when the host sets
  * `AuthManagerOptions.organizationEditions`; absent ⇒ the door takes no
- * edition. Its intended reader is the console create-organization form, which
- * draws each entry with a generic block and no product words of its own (no
- * form reads it yet). `developerEditionCreate` is derived from it.
+ * edition. Its reader is the console create-organization form
+ * (`CreateWorkspaceDialog` in app-shell), which draws each entry with a generic
+ * block and no product words of its own. `developerEditionCreate` is derived
+ * from it.
  *
  * `signUpOffer` says what an account created here gets (`SignUpOfferTextSchema`:
  * a title and one to three short items the host resolved in the request language).

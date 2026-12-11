@@ -66,7 +66,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -197,6 +197,24 @@ function pickFlatMapConfig(
  */
 function resolveListMapConfig(schema: { map?: unknown }): Record<string, unknown> {
   return pickFlatMapConfig(schema.map);
+}
+
+/**
+ * objectstack#34989 — the blocks whose field bindings the drawn kind reads,
+ * each through the resolver its render branch uses: the timeline's dates fall
+ * back to the calendar block (`resolveTimelineDateBinding`), the map reads its
+ * flattened block. Empty for the grid, whose fields are its columns.
+ */
+function activeViewBindingBlocks(view: ListViewVisualization, schema: any): unknown[] {
+  // No `switch` here: source-text pins locate the render switch's branches by
+  // their first `case '<view>':` label in this file.
+  if (view === 'timeline') return [schema.timeline, resolveTimelineDateBinding(schema)];
+  if (view === 'map') return [resolveListMapConfig(schema)];
+  if (view === 'kanban') return [schema.kanban];
+  if (view === 'calendar') return [schema.calendar];
+  if (view === 'gallery') return [schema.gallery];
+  if (view === 'gantt') return [schema.gantt];
+  return [];
 }
 
 /**
@@ -1190,7 +1208,7 @@ export function buildEffectiveFilter(
 ): any[] | Record<string, any> | undefined {
   const merged = mergeEffectiveFilterSources(baseFilter, currentFilters, userFilterConditions, queueSittingConditions);
   if (draftOnly.size === 0) return merged;
-  return omitDraftOnlyFilterFields(merged, draftOnly, new Set()) as any[] | Record<string, any> | undefined;
+  return omitFilterFieldsNamed(merged, draftOnly, new Set()) as any[] | Record<string, any> | undefined;
 }
 
 function mergeEffectiveFilterSources(
@@ -2092,38 +2110,6 @@ function withoutDraftOnlyFields(fields: unknown, draftOnly: ReadonlySet<string>)
   }
   if (!fields || typeof fields !== 'object') return fields;
   return Object.fromEntries(Object.entries(fields as Record<string, unknown>).filter(([name]) => !draftOnly.has(name)));
-}
-
-/**
- * The array filter AST without every comparison on a draft-only field, or
- * `undefined` when nothing is left. The shapes are the ones the server reads:
- * an `and` / `or` group, a flat list (implicit AND) and a 2- or 3-element
- * comparison. A group left with one child becomes that child. Anything else is
- * returned as it came. The names removed are added to `dropped`.
- */
-function omitDraftOnlyFilterFields(node: unknown, draftOnly: ReadonlySet<string>, dropped: Set<string>): unknown {
-  if (!Array.isArray(node) || node.length === 0) return node;
-  const head = node[0];
-  const keyword = typeof head === 'string' ? head.toLowerCase() : undefined;
-  if (keyword === 'and' || keyword === 'or') {
-    const kept = node.slice(1)
-      .map((child) => omitDraftOnlyFilterFields(child, draftOnly, dropped))
-      .filter((child) => child !== undefined);
-    if (kept.length === 0) return undefined;
-    return kept.length === 1 ? kept[0] : [head, ...kept];
-  }
-  if (Array.isArray(head)) {
-    const kept = node
-      .map((child) => omitDraftOnlyFilterFields(child, draftOnly, dropped))
-      .filter((child) => child !== undefined);
-    return kept.length === 0 ? undefined : kept;
-  }
-  if (typeof head === 'string' && typeof node[1] === 'string' && node.length <= 3
-      && refersToDraftOnlyField(head, draftOnly)) {
-    dropped.add(head.split('.')[0]);
-    return undefined;
-  }
-  return node;
 }
 
 /**
@@ -3358,7 +3344,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       if (refersToDraftOnlyField(item.field, draftOnlyFields)) dropped.add(item.field.split('.')[0]);
     }
     try {
-      omitDraftOnlyFilterFields(
+      omitFilterFieldsNamed(
         mergeEffectiveFilterSources(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions),
         draftOnlyFields,
         dropped,
@@ -3387,8 +3373,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     for (const item of currentSort) note(item.field);
     for (const level of chosenGroupingConfig?.fields ?? []) note(level.field);
     for (const field of schema.searchableFields ?? []) note(field);
+    // objectstack#34989 — the drawn kind's own bindings (a kanban lane field, a
+    // calendar date, a gallery cover, a map coordinate…): a withheld one draws
+    // nothing (every card in Uncategorized, every event unscheduled), so the
+    // line says why. The calendar window and every renderer's own read leave
+    // the name out of the request.
+    for (const ref of viewBindingFieldRefs(...activeViewBindingBlocks(currentView, schema))) note(ref);
     try {
-      omitDraftOnlyFilterFields(
+      omitFilterFieldsNamed(
         mergeEffectiveFilterSources(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions),
         withheldFields,
         named,
@@ -3398,7 +3390,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       if (!(error instanceof FilterOperatorError)) throw error;
     }
     return named.size > 0 ? Array.from(named) : NO_DRAFT_ONLY_QUERY_DROPS;
-  }, [withheldFields, schema.columns, currentSort, chosenGroupingConfig, schema.searchableFields, authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions]);
+  }, [withheldFields, schema.columns, currentSort, chosenGroupingConfig, schema.searchableFields, currentView, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions]);
 
   // User filters render ONLY when explicitly configured (ADR-0047 §data
   // mode): saved list views already act as the preset switcher, so an
@@ -4178,6 +4170,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    */
   const calendarStartField: string | undefined = schema.calendar?.startDateField || undefined;
   const calendarEndField: string | undefined = schema.calendar?.endDateField || undefined;
+  // objectstack#34989 — the window's filter names these two fields, and the
+  // data door refuses a name a disabled package withholds (`400 INVALID_FIELD`),
+  // and with it the whole calendar. A withheld start leaves the view unwindowed
+  // (the one batch every non-grid kind gets; every record draws as
+  // unscheduled), a withheld end windows on the start alone; the line above the
+  // rows names the field (`withheldViewRefs`).
+  const calendarWindowStartField = refersToWithheldField(calendarStartField, withheldFields) ? undefined : calendarStartField;
+  const calendarWindowEndField = refersToWithheldField(calendarEndField, withheldFields) ? undefined : calendarEndField;
 
   /**
    * Does this view fetch a DATE WINDOW for the calendar it hosts?
@@ -4205,7 +4205,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * (`initialCalendarWindow`), so the first fetch does not wait for the
    * calendar to mount and the calendar's first report falls inside it.
    */
-  const calendarWindowed = currentView === 'calendar' && listFetchesForItself && !!calendarStartField;
+  const calendarWindowed = currentView === 'calendar' && listFetchesForItself && !!calendarWindowStartField;
   // The window this view fetches for the calendar, and whether its last fetch
   // stopped at the ceiling: a truncated window is asked again for a narrower
   // range even when it covers it, since the narrower one may fit.
@@ -4834,8 +4834,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // `calendarWindowed`): the window's node joins the effective filter
         // under one `and`, so every view filter, panel filter, user filter and
         // search still narrows it.
-        const calendarWindowNode = calendarWindowed && calendarStartField
-          ? calendarWindowFilter(calendarWindow, calendarStartField, calendarEndField)
+        const calendarWindowNode = calendarWindowed && calendarWindowStartField
+          ? calendarWindowFilter(calendarWindow, calendarWindowStartField, calendarWindowEndField)
           : undefined;
         const queryFilter = calendarWindowNode ? mergeFilterNodes(finalFilter, calendarWindowNode) : finalFilter;
 
