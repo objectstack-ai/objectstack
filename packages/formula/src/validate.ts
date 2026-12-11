@@ -653,6 +653,34 @@ const DATE_FAIL_CLOSED_CLAUSE =
   'not skipped (it does not read null).';
 
 /**
+ * [#40734 N1] What a date verdict's fault does at a record-scoped site that
+ * declares no fault outcome: a formula field reads null (objectql `evaluateFormula`),
+ * and a display condition — a field or field group `visibleWhen`,
+ * `uiReadonlyWhen`, `settledWhen`, a `conditionalFormatting` condition, an
+ * action's `visible` / `disabled` / `pressed` — takes its caller's fallback
+ * with one console warning (`evalFieldPredicate`, field-predicate.ts). The validator is not told
+ * which of the two a site is, so the sentence names both.
+ */
+const RECORD_NO_OUTCOME_FAULT =
+  'this faults at runtime on every row, and nothing refuses a write over it: a formula field silently evaluates ' +
+  'to null, and a display condition (a visibility, read-only or formatting condition, an action\'s visible, ' +
+  'disabled or pressed) falls back to its default with one console warning, so it never takes effect.';
+
+/**
+ * [#40705, #40734 N3] A sharing rule's condition the query filter cannot lower
+ * (a call, date arithmetic): there is no filter to say anything about.
+ */
+const FILTER_UNLOWERABLE_FAULT =
+  'this condition is compiled to a query filter, which cannot lower this one, so the rule cannot be enforced as ' +
+  'written.';
+
+/** [#40542] The date rewrite a query filter lowers: a date written as text (no function call compiles there). */
+const FILTER_DATE_USE =
+  'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
+  '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
+  'so `daysBetween` and `daysFromNow` do not compile here.';
+
+/**
  * #1928 / #3306 — a type-soundness verdict for an expression, or `null` when
  * sound. Two categories, with different severities:
  *  - `date-arith` (**error**): arithmetic on a date field against a number
@@ -851,16 +879,16 @@ function typeSoundnessIssue(
     // outcome whatever binds the bare names (#30025), as its type mismatch and
     // its date-text verdicts do ({@link recordRootDateTextIssue}).
     const arm = dateArm(scope, faultOutcome, mismatch.root !== undefined ? false : bareNamesUnproven);
+    // [#40734 N3] A sharing rule's condition is never evaluated as CEL: it
+    // compiles to a query filter, which lowers no arithmetic, so no field and
+    // no null are involved there.
     return {
       severity: 'error',
       issue: arm
         ? refusal(`date-arithmetic-${arm}`, params, source, `${head}${dateArmFault(arm, ref, 'date')} ${use}`)
-        : refusal(
-          'date-arithmetic',
-          params,
-          source,
-          `${head}this faults at runtime, so the field silently evaluates to null. ${use}`,
-        ),
+        : filterCompiled
+          ? refusal('date-arithmetic', params, source, `${head}${FILTER_UNLOWERABLE_FAULT} ${FILTER_DATE_USE}`)
+          : refusal('date-arithmetic', params, source, `${head}${RECORD_NO_OUTCOME_FAULT} ${use}`),
     };
   }
   if (mismatch.category === 'date-ordering') {
@@ -897,21 +925,18 @@ function typeSoundnessIssue(
         // [#40705] `timestamp(record.x) > record.amount`, `date(record.d) >
         // record.amount`: a call the filter cannot lower, so no filter exists
         // to say anything about.
-        ? 'this condition is compiled to a query filter, which cannot lower this one, so the rule cannot be ' +
-          'enforced as written.'
+        ? FILTER_UNLOWERABLE_FAULT
       : filterCompiled
         ? 'this condition compiles to a query filter, which reads a number compared with a date column as epoch ' +
           'milliseconds: a small number such as `5` is read as 1 January 1970, so `>` matches every row dated after ' +
           'it and `<` every row dated before it. A ' +
           'number field there (`record.due_date < record.amount`) compiles to a comparison of two columns stored as ' +
           'different classes, which the SQL driver refuses when the rule runs.'
-        : 'this faults at runtime, so the expression silently evaluates to null.';
+        : RECORD_NO_OUTCOME_FAULT;
     // A query filter lowers a field against a literal only (no call), so the
     // rewrite there is a date literal; everywhere else, the span or the shift.
     const use = !arm && filterCompiled
-      ? 'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
-        '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
-        'so `daysBetween` and `daysFromNow` do not compile here.'
+      ? FILTER_DATE_USE
       : 'Use `daysBetween(a, b)` for the whole days from one date to another ' +
         '(`daysBetween(d, today()) > 5`: more than five days after `d`), and compare a date with a date — ' +
         '`daysFromNow(n)` / `addDays(d, n)` shift one (`d < daysFromNow(5)`: earlier than five days from now).';
@@ -1170,7 +1195,8 @@ function dateTextIssue(
           'date-text-arithmetic',
           params,
           source,
-          `${head}this faults at runtime, so the field silently evaluates to null. ${use}`,
+          // [#40734 N1] The display sites' fallback too, as `date-arithmetic` says.
+          `${head}${RECORD_NO_OUTCOME_FAULT} ${use}`,
         ),
     };
   }
@@ -1237,7 +1263,8 @@ function dateTextCallIssue(
         'date-text-call',
         params,
         source,
-        `${head}this faults at runtime, so the field silently evaluates to null. ${use}`,
+        // [#40734 N1] The display sites' fallback too, as `date-arithmetic` says.
+        `${head}${RECORD_NO_OUTCOME_FAULT} ${use}`,
       ),
   };
 }

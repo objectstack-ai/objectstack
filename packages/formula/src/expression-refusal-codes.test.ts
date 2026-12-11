@@ -98,6 +98,11 @@ const METHOD_CALL_TAIL =
   '(`record.name.split(\',\')`) are written after a dot.';
 
 /** [#39099] The middle and the tail of every `date-number-ordering-*` sentence. */
+/** [#40734 N1] A date verdict's fault at a record-scoped site with no declared outcome: a formula field or a display condition. */
+const RECORD_NO_OUTCOME_FAULT =
+  'this faults at runtime on every row, and nothing refuses a write over it: a formula field silently evaluates ' +
+  'to null, and a display condition (a visibility, read-only or formatting condition, an action\'s visible, ' +
+  'disabled or pressed) falls back to its default with one console warning, so it never takes effect. ';
 const DATE_NUMBER_ORDERING_HELD =
   'The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as its ISO-8601 instant), and no overload ' +
   'orders that text, a date or a duration against a number: ';
@@ -305,7 +310,7 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
       params: { operands: 'google.protobuf.Timestamp + int', reference: 'record.close_date' },
       message:
         'date arithmetic `google.protobuf.Timestamp + int` — `record.close_date` is a date, and CEL can\'t do arithmetic ' +
-        'on dates: this faults at runtime, so the field silently evaluates to null. Use `daysBetween(a, b)` for the span ' +
+        'on dates: ' + RECORD_NO_OUTCOME_FAULT + 'Use `daysBetween(a, b)` for the span ' +
         'in whole days, and `daysFromNow(n)` / `addDays(d, n)` / `addMonths(d, n)` to shift a date.',
     },
   ],
@@ -388,8 +393,8 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
       params: { operands: 'DateText - DateText', reference: 'record.start_date' },
       message:
         'date arithmetic `DateText - DateText` — `record.start_date` is a date field, and the runtime holds a date field ' +
-        'as its text (`YYYY-MM-DD`, or an ISO-8601 instant for a date-time), which CEL can\'t do arithmetic on: this ' +
-        'faults at runtime, so the field silently evaluates to null. Use `daysBetween(a, b)` for the span in whole days, ' +
+        'as its text (`YYYY-MM-DD`, or an ISO-8601 instant for a date-time), which CEL can\'t do arithmetic on: ' +
+        RECORD_NO_OUTCOME_FAULT + 'Use `daysBetween(a, b)` for the span in whole days, ' +
         'and `daysFromNow(n)` / `addDays(d, n)` / `addMonths(d, n)` to shift a date. ' +
         'For a span in hours or minutes, wrap each side in `datetime(…)` and read the Duration: ' +
         '`(datetime(b) - datetime(a)).getMinutes()` / `.getHours()`.',
@@ -502,7 +507,7 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
       message:
         '`isoDate(record.start_at)` — `record.start_at` is a date field, and the runtime holds a date field as its text ' +
         '(`YYYY-MM-DD`, or an ISO-8601 instant for a date-time), which this call does not accept: ' +
-        'this faults at runtime, so the field silently evaluates to null. ' +
+        RECORD_NO_OUTCOME_FAULT +
         'Parse the text into a timestamp first: `isoDate(date(record.start_at))`.',
     },
     {
@@ -516,7 +521,7 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
       message:
         '`record.start_date.getFullYear()` — `record.start_date` is a date field, and the runtime holds a date field as its text ' +
         '(`YYYY-MM-DD`, or an ISO-8601 instant for a date-time), which this call does not accept: ' +
-        'this faults at runtime, so the field silently evaluates to null. ' +
+        RECORD_NO_OUTCOME_FAULT +
         'Parse the text into a timestamp first: `date(record.start_date).getFullYear()`.',
     },
     {
@@ -535,7 +540,7 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
       message:
         '`timestamp(record.borrow_date)` — `record.borrow_date` is a date field, and the runtime holds a date field as its text ' +
         '(`YYYY-MM-DD`, or an ISO-8601 instant for a date-time), which this call does not accept: ' +
-        'this faults at runtime, so the field silently evaluates to null. ' +
+        RECORD_NO_OUTCOME_FAULT +
         'Parse the text into a timestamp first: `date(record.borrow_date)`. ' +
         'To shift it by N whole days and keep it a date, write `isoDate(addDays(record.borrow_date, N))`.',
     },
@@ -913,7 +918,7 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
       message:
         'date ordered against a number `google.protobuf.Timestamp > int` — `>` orders `record.close_date`, a date ' +
         'field, against a number. ' + DATE_NUMBER_ORDERING_HELD +
-        'this faults at runtime, so the expression silently evaluates to null. ' + DATE_NUMBER_ORDERING_USE,
+        RECORD_NO_OUTCOME_FAULT + DATE_NUMBER_ORDERING_USE,
     },
     {
       // [#40662 L2 N1] No date field written: the subject is `a date`.
@@ -923,7 +928,7 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
       message:
         'date ordered against a number `google.protobuf.Timestamp > double` — `>` orders a date against a number. ' +
         DATE_NUMBER_ORDERING_HELD +
-        'this faults at runtime, so the expression silently evaluates to null. ' + DATE_NUMBER_ORDERING_USE,
+        RECORD_NO_OUTCOME_FAULT + DATE_NUMBER_ORDERING_USE,
     },
     {
       // [#40542 L1 F1] A sharing rule's condition compiles to a query filter:

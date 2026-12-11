@@ -1421,7 +1421,7 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
       }
       const formula = found.filter(i => !/validation/.test(i.where));
       expect(formula).toHaveLength(1);
-      expect(formula[0]!.message).toContain('this faults at runtime, so the field silently evaluates to null');
+      expect(formula[0]!.message).toContain('a formula field silently evaluates to null, and a display condition');
     });
 
     // [#30494] An advisory (`warning` / `info`) validation rule fails open: a
@@ -1454,7 +1454,7 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
       }
       const formula = found.filter(i => !/validation/.test(i.where));
       expect(formula).toHaveLength(1);
-      expect(formula[0]!.message).toContain('this faults at runtime, so the field silently evaluates to null');
+      expect(formula[0]!.message).toContain('a formula field silently evaluates to null, and a display condition');
     });
 
     // [#29959] `seedRunVariables` seeds the flow's declared variables before it
