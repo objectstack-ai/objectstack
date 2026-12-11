@@ -39,7 +39,7 @@ import { actionRendersAt } from '@object-ui/types';
 import type { ActionBarSchema } from '@object-ui/types';
 import { NAV_RUN_ACTION_PARAM } from '@object-ui/layout';
 import type { ActionContext, ActionDef, ActionResult } from '@object-ui/core';
-import { useOfferedNavRunAction } from '../useNavRunAction';
+import { useArmFromAddress, useOfferedNavRunAction } from '../useNavRunAction';
 import { useObjectViewHeaderToolbar } from '../../views/objectViewHeaderToolbar';
 
 const ROUTE = '/apps/crm/account';
@@ -61,7 +61,8 @@ const paramNow = () => new URL(window.location.href).searchParams.get(NAV_RUN_AC
 /** What `ObjectView` does with the hook's answer, verbatim in shape. */
 function Toolbar({ actions, enabled = true }: { actions: any[]; enabled?: boolean }) {
   const armed = useOfferedNavRunAction(actions, (a: any) => actionRendersAt(a, 'list'), enabled);
-  const composed = armed === null ? actions : actions.map((a) => (a?.name === armed ? { ...a, autoTrigger: true } : a));
+  const armFromAddress = useArmFromAddress();
+  const composed = armed === null ? actions : actions.map((a) => (a?.name === armed ? armFromAddress(a) : a));
   // Typed as the `action:bar` node it is (objectui#11355), as `ObjectView` types its own.
   const bar: ActionBarSchema = { type: 'action:bar', location: 'list', actions: composed };
   return <SchemaRenderer schema={bar} />;
@@ -69,9 +70,11 @@ function Toolbar({ actions, enabled = true }: { actions: any[]; enabled?: boolea
 
 function mount(actions: any[], opts: { scope?: Record<string, unknown>; enabled?: boolean } = {}) {
   const run = vi.fn<(action: ActionDef, ctx: ActionContext) => Promise<ActionResult>>(async () => ({ success: true }));
+  // The user accepts the question an address puts before an action that has
+  // no dialog of its own (see the last block of this file).
   const view = render(
     <PredicateScopeProvider scope={opts.scope ?? {}}>
-      <ActionProvider handlers={{ api: run }}>
+      <ActionProvider onConfirm={accept} handlers={{ api: run }}>
         <Toolbar actions={actions} enabled={opts.enabled} />
       </ActionProvider>
     </PredicateScopeProvider>,
@@ -80,6 +83,7 @@ function mount(actions: any[], opts: { scope?: Record<string, unknown>; enabled?
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const accept = async () => true;
 
 let notice: ReturnType<typeof vi.spyOn>;
 let diagnostic: ReturnType<typeof vi.spyOn>;
@@ -132,7 +136,7 @@ describe('the deep-link preparation step honours the declared visible gate (obje
     for (let i = 0; i < 3; i++) {
       view.rerender(
         <PredicateScopeProvider scope={{}}>
-          <ActionProvider handlers={{ api: view.run }}>
+          <ActionProvider onConfirm={accept} handlers={{ api: view.run }}>
             <Toolbar actions={[{ ...CREATE, visible: false }]} />
           </ActionProvider>
         </PredicateScopeProvider>,

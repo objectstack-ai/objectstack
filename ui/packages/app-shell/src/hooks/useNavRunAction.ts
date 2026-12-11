@@ -15,9 +15,20 @@
  * `NavigationRenderer.resolveHref` encodes an object nav entry's declared
  * `runAction` as {@link NAV_RUN_ACTION_PARAM} on the list href. When the shell
  * lands on that list, this hook reads the name back through the SAME constant
- * and hands it to the toolbar, which marks the matching action `autoTrigger` so
- * it runs through the ordinary execute path — param dialogs, confirms and
- * entitlement gates all still apply.
+ * and hands it to the toolbar, which arms the matching action with
+ * {@link useArmFromAddress} so it starts through the ordinary execute path —
+ * param dialogs, confirms and entitlement gates all still apply.
+ *
+ * ## An address opens an action, never runs it
+ *
+ * An address is something anyone can send a signed-in user, so arriving on one
+ * is not the user asking for the action. What the address may do is OPEN the
+ * action: its own param dialog, its own surface (`modal` / `form`), or a
+ * question the user must accept. An action that would open none of those — a
+ * `script`, `api`, `flow` or `url` action with no params and no declared
+ * `confirmText` — is asked first ({@link armFromAddress}), and nothing runs
+ * before the user says yes. Every consumer of the param arms through that one
+ * function, so no surface can arm an action the short way.
  *
  * ## Why this is a hook and not two `window.location` reads (#5216)
  *
@@ -48,7 +59,7 @@
  * the param is a one-shot signal rather than navigation state.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { NAV_RUN_ACTION_PARAM } from '@object-ui/layout';
 import { hasDeclaredVisibilityGate } from '@object-ui/components';
@@ -103,6 +114,70 @@ export function useNavRunAction(armed: (requested: string) => boolean): string |
   // re-read an already-emptied search string and lose the name mid-flight.
   const [requested] = useState<string | null>(readRequested);
   return useConsumeOnce(requested, armed);
+}
+
+/**
+ * Action kinds whose dispatch only OPENS something — a modal, or a form page —
+ * and runs nothing by itself. Every other kind (and an undeclared one, which
+ * the spec defaults to `script`) dispatches straight to its handler.
+ */
+const OPENING_KINDS: ReadonlySet<string> = new Set(['modal', 'form']);
+
+/** The fields of an action {@link armFromAddress} reads. */
+interface AddressArmable {
+  type?: unknown;
+  operation?: unknown;
+  confirmText?: unknown;
+  params?: unknown;
+  actionParams?: unknown;
+}
+
+/**
+ * Does this action stop for the user before anything runs: a declared
+ * confirmation, a param dialog to fill in, or a kind that only opens a
+ * surface? The same three tests `ActionRunner.execute` applies, in its order.
+ */
+export function opensBeforeItRuns(action: AddressArmable): boolean {
+  if (action.confirmText) return true;
+  const defs = Array.isArray(action.actionParams) ? action.actionParams : action.params;
+  if (Array.isArray(defs) && defs.length > 0) return true;
+  return action.operation === undefined && typeof action.type === 'string' && OPENING_KINDS.has(action.type);
+}
+
+/**
+ * Arm `action` for the address that named it: `autoTrigger` so it starts once,
+ * and — when it would otherwise run with nothing to accept — `question` as its
+ * `confirmText`, so the runner asks first in its own confirm dialog and runs
+ * nothing until the user accepts. An action that already opens something keeps
+ * exactly that, with no second question.
+ */
+export function armFromAddress<T extends AddressArmable>(action: T, question: string): T & { autoTrigger: true } {
+  return opensBeforeItRuns(action)
+    ? { ...action, autoTrigger: true }
+    : { ...action, autoTrigger: true, confirmText: question };
+}
+
+/**
+ * {@link armFromAddress} with the question in the session's language. The ONE
+ * way a consumer of {@link NAV_RUN_ACTION_PARAM} arms the action it names.
+ */
+export function useArmFromAddress(): <T extends AddressArmable & { label?: unknown; name?: unknown }>(
+  action: T,
+) => T & { autoTrigger: true } {
+  const { t } = useObjectTranslation();
+  return useCallback(
+    (action) => {
+      const shown = typeof action.label === 'string' && action.label !== '' ? action.label : action.name;
+      return armFromAddress(
+        action,
+        t('actions.runFromAddressConfirm', {
+          defaultValue: 'Run "{{action}}" now?',
+          action: typeof shown === 'string' ? shown : '',
+        }),
+      );
+    },
+    [t],
+  );
 }
 
 /** The fields of a declared action the preparation step reads. */

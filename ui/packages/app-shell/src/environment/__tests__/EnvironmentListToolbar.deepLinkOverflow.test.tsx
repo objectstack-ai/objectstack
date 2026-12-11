@@ -104,7 +104,12 @@ function mountStack(actions: any[]) {
   const execute = vi.fn(async (_action: ActionDef, _ctx?: ActionContext) => ({ success: true }));
   const view = render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
-      <ActionProvider context={{ user: { id: 'u1' } } as any} handlers={{ api: execute as any }}>
+      <ActionProvider
+        context={{ user: { id: 'u1' } } as any}
+        // The user accepts the question the address puts first.
+        onConfirm={async () => true}
+        handlers={{ api: execute as any }}
+      >
         <EnvironmentListToolbar actions={actions} entitlements={SETUP_PRODUCTION} />
       </ActionProvider>
     </I18nProvider>,

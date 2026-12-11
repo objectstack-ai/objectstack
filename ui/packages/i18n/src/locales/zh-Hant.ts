@@ -171,6 +171,7 @@ const zhHant = {
       copied: '已複製到剪貼簿',
     },
     notAvailableHere: '「{{action}}」在當前頁面不可用。',
+    runFromAddressConfirm: '現在執行「{{action}}」？',
     notAvailableForRecord: '對此記錄不可用',
     completedSuccessfully: '操作已成功完成',
     completedNamed: '“{{action}}”已完成',

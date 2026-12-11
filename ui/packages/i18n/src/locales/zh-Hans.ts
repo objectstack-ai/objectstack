@@ -171,6 +171,7 @@ const zh = {
       copied: '已复制到剪贴板',
     },
     notAvailableHere: '「{{action}}」在当前页面不可用。',
+    runFromAddressConfirm: '现在执行「{{action}}」？',
     notAvailableForRecord: '对此记录不可用',
     completedSuccessfully: '操作已成功完成',
     completedNamed: '“{{action}}”已完成',

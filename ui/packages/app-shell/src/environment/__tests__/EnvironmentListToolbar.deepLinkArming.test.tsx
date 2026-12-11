@@ -95,6 +95,8 @@ function mountStack(opts: {
   actions: any[];
   entitlements: EnvironmentEntitlementsState | null;
   held?: string[];
+  /** The user's answer to the question the address puts first; accepts by default. */
+  onConfirm?: (message: string) => Promise<boolean>;
 }) {
   // The implementation spells out the `(action, ctx)` parameters `handlers`
   // entries are called with, even though it reads neither: a zero-arity
@@ -109,6 +111,10 @@ function mountStack(opts: {
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <ActionProvider
         context={{ user: { id: 'u1', ...(opts.held ? { systemPermissions: opts.held } : {}) } } as any}
+        onConfirm={opts.onConfirm ?? (async () => {
+          events.push('user:accepted');
+          return true;
+        })}
         handlers={{ api: execute as any }}
       >
         <EnvironmentListToolbar
@@ -255,5 +261,35 @@ describe('EnvironmentListToolbar — the non-arming affordances read the same li
       expect(screen.queryByTestId('environment-development-locked')).toBeNull();
       unmount();
     }
+  });
+});
+
+describe('EnvironmentListToolbar — an address opens an action, never runs it', () => {
+  it('the create action named by the address is asked first, and runs only once accepted', async () => {
+    deepLink();
+    let answer!: (yes: boolean) => void;
+    const asked = vi.fn((_message: string) => new Promise<boolean>((resolve) => { answer = resolve; }));
+    const { execute } = mountStack({ actions: [CREATE], entitlements: SETUP_PRODUCTION, onConfirm: asked });
+
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(asked.mock.calls[0][0]).toContain('Set up your production environment');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(execute).not.toHaveBeenCalled();
+
+    answer(true);
+    await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+  });
+
+  it('declined, nothing runs', async () => {
+    deepLink();
+    const { execute } = mountStack({
+      actions: [CREATE],
+      entitlements: SETUP_PRODUCTION,
+      onConfirm: async () => false,
+    });
+
+    await waitFor(() => expect(runActionParam()).toBeNull());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(execute).not.toHaveBeenCalled();
   });
 });

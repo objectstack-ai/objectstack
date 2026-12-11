@@ -61,7 +61,7 @@ import { actionRendersAt } from '@object-ui/types';
 import type { ActionBarSchema } from '@object-ui/types';
 import { Skeleton } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { useNavRunAction } from '../hooks/useNavRunAction.js';
+import { useArmFromAddress, useNavRunAction } from '../hooks/useNavRunAction.js';
 import { decideEnvironmentCta, type EnvironmentEntitlementsState } from './entitlements.js';
 
 const CREATE_ACTION = 'create_environment';
@@ -159,6 +159,10 @@ export function EnvironmentListToolbar({ actions, entitlements }: Props) {
   // so a toolbar carrying any other action consumed `?runAction=create_environment`
   // and triggered nothing (measured: `urlParam=null execute=0`), unrecoverably.
   const autoRunCreate = useAutoRunCreate(hasCreateAction, ctaKind);
+  // An address opens an action, never runs it: armed through the one function
+  // every consumer of the param uses, which asks first when the action would
+  // open no dialog of its own.
+  const armFromAddress = useArmFromAddress();
 
   if (toolbarActions.length === 0) return null;
 
@@ -202,12 +206,8 @@ export function EnvironmentListToolbar({ actions, entitlements }: Props) {
   // the "who owns this button's text" note at the top of the file.
   const renderedActions = toolbarActions.map((a: any) => {
     if (a?.name !== CREATE_ACTION || ctaKind == null) return a;
-    return {
-      ...a,
-      label: t('environment.setUpProduction'),
-      variant: 'primary',
-      ...(autoRunCreate ? { autoTrigger: true } : {}),
-    };
+    const cta = { ...a, label: t('environment.setUpProduction'), variant: 'primary' };
+    return autoRunCreate ? armFromAddress(cta) : cta;
   });
 
   // Typed as the `action:bar` node it is (objectui#11355); see `OtherActionsBar`.

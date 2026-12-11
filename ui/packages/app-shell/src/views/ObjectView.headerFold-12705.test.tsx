@@ -291,7 +291,7 @@ describe('the object list’s header folds its actions (objectui#12705)', () => 
     expect(within(cluster).getByTestId('object-view-more-actions')).toBeTruthy();
   });
 
-  it('a `?runAction=` deep link to a toolbar action runs it exactly once, though the header folds after arrival', async () => {
+  it('a `?runAction=` deep link to a toolbar action asks once and runs it once accepted, though the header folds after arrival', async () => {
     const open = vi.fn(() => null);
     vi.stubGlobal('open', open);
     const OPEN_REPORT = {
@@ -305,8 +305,16 @@ describe('the object list’s header folds its actions (objectui#12705)', () => 
     headerWidth = 400;
     const { cluster } = renderList({ ...OPPORTUNITY, actions: [UPDATE_STAGE, OPEN_REPORT] }, '?runAction=open_report');
     await new Promise((resolve) => setTimeout(resolve, 50));
-    // The header is folded by now, and the action ran once, on arrival.
+    // The header is folded by now. An address opens an action, never runs it:
+    // the action has no dialog of its own, so arrival asks first and nothing
+    // has run yet.
     expect(cluster.getAttribute('data-folded')).toBe('true');
+    const question = await screen.findByRole('alertdialog');
+    expect(question.textContent).toContain('Open Report');
+    expect(open).not.toHaveBeenCalled();
+    // Accepted, it runs once.
+    fireEvent.click(within(question).getByRole('button', { name: 'Open Report' }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(open).toHaveBeenCalledTimes(1);
   });
 });
