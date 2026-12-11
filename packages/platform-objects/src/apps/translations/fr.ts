@@ -50,6 +50,7 @@ export const fr: TranslationData = {
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'Connecter un assistant IA' },
         nav_authorized_assistants: { label: 'Assistants IA autorisés' },
+        nav_account_approval_delegations: { label: 'Absence du bureau' },
       },
     },
     setup: {

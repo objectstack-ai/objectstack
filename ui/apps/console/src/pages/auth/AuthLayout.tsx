@@ -33,7 +33,14 @@
 import { useEffect, type ReactNode } from 'react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { cn } from '@object-ui/components';
-import { getProductName, getLogoUrl, isDefaultProductName } from '@object-ui/app-shell';
+import {
+  AUTH_BRAND_PRIMARY_CLASSES,
+  authBrandPrimary,
+  getProductName,
+  getLogoUrl,
+  getServedBrandColor,
+  isDefaultProductName,
+} from '@object-ui/app-shell';
 
 /**
  * The developer site the Community Console's "Powered by ObjectStack" mark
@@ -143,6 +150,7 @@ export function AuthLayout({ children, formWidth = 'sm' }: AuthLayoutProps) {
   // built on; a runtime that pushed its own `branding.productName` (Cloud,
   // Enterprise, a cloud-connected workspace) keeps its single brand line.
   const showPoweredBy = isDefaultProductName();
+  const brandPrimary = authBrandPrimary(getServedBrandColor());
 
   useEffect(() => {
     if (typeof document === 'undefined' || !host) return;
@@ -158,7 +166,15 @@ export function AuthLayout({ children, formWidth = 'sm' }: AuthLayoutProps) {
     // below paints above the root's own `bg-background` and under the form.
     // Without it the layer sank beneath that background and neither the dot
     // grid nor the glow ever showed (objectui#12600).
-    <div className="relative isolate flex min-h-svh w-full items-center justify-center overflow-hidden bg-background p-6">
+    <div
+      data-testid="auth-layout"
+      data-brand-primary={brandPrimary ? '' : undefined}
+      style={brandPrimary}
+      className={cn(
+        'relative isolate flex min-h-svh w-full items-center justify-center overflow-hidden bg-background p-6',
+        brandPrimary && AUTH_BRAND_PRIMARY_CLASSES,
+      )}
+    >
       {/* Refined depth: a faint dot-grid fading toward the edges, plus a single
           soft glow behind the card, tinted from `--primary` at 10 % in both
           themes. Kept very low-opacity so the canvas reads as calm and

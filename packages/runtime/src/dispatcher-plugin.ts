@@ -2701,6 +2701,10 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                                         callData(execDeps, protocolContext, action, params, driver, scope, ec),
                                     ...(automationService !== undefined ? { automationService } : {}),
                                     ...(registry && typeof registry === 'object' ? { registry } : {}),
+                                    // [ADR-0151 D3 rule 3] What the trigger routes
+                                    // read for an AI service account's start of a
+                                    // flow a confirmation-gated action targets.
+                                    actionDeclarations: () => dispatcher.flowStartActionDeclarations(protocolContext),
                                 },
                                 ...(protocolContext.executionContext !== undefined
                                     ? { executionContext: protocolContext.executionContext }

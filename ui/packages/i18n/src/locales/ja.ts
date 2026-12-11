@@ -865,6 +865,13 @@ const ja = {
       invalidOption: "「{{value}}」は許可された選択肢に含まれていません",
       requiredValue: "この項目は必須です",
       matchAmbiguous: "既存の複数レコードに一致します — 一意の値かレコード ID を使用してください",
+      invalidEmail: "メールアドレスの形式が正しくありません",
+      invalidPhone: "電話番号の形式が正しくありません — + で始まる国際形式を使用してください",
+      identityMissing: "この行にはメールアドレスか電話番号が必要です",
+      phoneNotEnabled: "ここでは電話番号でのサインインが有効になっていないため、電話番号はインポートできません",
+      inviteNeedsEmail: "招待にはこの行のメールアドレスが必要です — 追加するか、別のサインイン設定を選択してください",
+      inviteNeedsMailService: "招待には配信できるメールサービスが必要です — 設定するか、別のサインイン設定を選択してください",
+      userExists: "このメールアドレスまたは電話番号のユーザーは既に存在します",
       history: "履歴",
       historyBack: "インポートに戻る",
       historyDescription: "このオブジェクトの最近のインポート。",
@@ -1175,6 +1182,12 @@ const ja = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "編集可",
+    },
+    readOnly: {
+      short: "読み取り専用",
+    },
     systemWritable: {
       short: "組み込み · 編集可",
       title: "プラットフォーム定義・管理者が編集可能",
@@ -3331,6 +3344,7 @@ const ja = {
     },
     register: {
       title: "アカウントを作成",
+      byInvitationTitle: '登録は招待制です',
       description: "情報を入力して始めましょう",
       invitationTitle: "アカウントを作成して参加する",
       invitationDescription: "招待を受け取ったメールアドレスで登録してください。招待はそのアドレスでのみ承諾できます。",
@@ -3608,6 +3622,8 @@ const ja = {
       upload: "アップロード",
       replace: "変更",
       remove: "削除",
+      updated: '写真を更新しました。',
+      removed: '写真を削除しました。',
     },
     info: {
       title: "個人情報",
@@ -4693,6 +4709,8 @@ const ja = {
   },
   notifications: {
     regionLabel: "通知",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "通知を閉じる",
     groupCount: "通知 {{count}} 件",
     groupUnread: "未読 {{count}} 件",
     groupUnread_one: "未読 {{count}} 件",
@@ -5297,8 +5315,8 @@ const ja = {
       details: "詳細",
     },
     uninstall: {
-      confirm: "このランタイムから {{manifestId}} v{{version}} をアンインストールしますか？\n\nアプリは実行中のカーネルから直ちに削除され、その権限セットと権限セットの付与も併せて削除されます。キャッシュされたマニフェストも削除されます。オブジェクトに保存されたレコードはデータベースに残ります。",
-      confirmNotLoaded: "このランタイムから {{manifestId}} v{{version}} をアンインストールしますか？\n\nキャッシュされたマニフェストが削除されます。このランタイムはこのパッケージを読み込んでいないため、実行中の部分はありません。",
+      confirm: "このランタイムから {{name}} v{{version}} をアンインストールしますか？\n\nアプリは実行中のカーネルから直ちに削除され、その権限セットと権限セットの付与も併せて削除されます。キャッシュされたマニフェストも削除されます。オブジェクトに保存されたレコードはデータベースに残ります。",
+      confirmNotLoaded: "このランタイムから {{name}} v{{version}} をアンインストールしますか？\n\nキャッシュされたマニフェストが削除されます。このランタイムはこのパッケージを読み込んでいないため、実行中の部分はありません。",
       successInList: "{{manifestId}} を削除しました。アプリは実行中のカーネルから削除され、その権限セットと権限セットの付与も削除されました。オブジェクトに保存されたレコードはデータベースに残ります。",
       successNotLoaded: "{{manifestId}} を削除しました。読み込まれていなかったため、再起動は不要です。",
     },
@@ -5313,8 +5331,8 @@ const ja = {
         unreadableDeclaration: "{{packageId}} の依存関係の宣言を読み取れません。パッケージ ID からバージョン範囲へのマップとして記述し、パッケージを再公開してください。",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} は対応するプラットフォームプロトコルを宣言していないため、互換性チェックなしでプロトコル {{protocolVersion}} の下にインストールされました。このプラットフォームバージョンでは正しく動作しない可能性があります。対応プロトコル（engines.protocol）を宣言したパッケージのビルドはインストール時にチェックされます。",
-        unparsedRange: "{{packageId}} はプラットフォームプロトコルを {{requiredRange}} と宣言していますが、このランタイムでは解釈できないため、互換性チェックなしでプロトコル {{protocolVersion}} の下にインストールされました。このプラットフォームバージョンでは正しく動作しない可能性があります。解釈可能な範囲（engines.protocol）を宣言したパッケージのビルドはインストール時にチェックされます。",
+        noRange: "{{name}} は対応するプラットフォームのバージョンを示していないため、互換性を確認せずにインストールしました。一部が正しく動作しない可能性があります。動作しない機能がある場合は、発行元に更新版を依頼してください。",
+        unparsedRange: "{{name}} が示す対応プラットフォームのバージョン（{{requiredRange}}）をこのシステムは読み取れないため、互換性を確認せずにインストールしました。一部が正しく動作しない可能性があります。動作しない機能がある場合は、発行元に更新版を依頼してください。",
       },
     },
   },
@@ -6419,6 +6437,13 @@ const ja = {
     noSwitchPermission: "フォームのオン/オフにはアプリ構成を変更する権限が必要ですが、お持ちではありません。",
     shippedOff: "オフ（アプリによりオフ）",
     statusUnknown: "不明（所属アプリのこのフォームを読み込めませんでした）",
+    afterSubmit: "送信後: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "割り当てルールなし",
+    afterSubmitRules: "割り当てルール {{names}}",
+    afterSubmitNoFlow: "通知フローなし",
+    afterSubmitFlows: "通知フロー {{names}}",
+    afterSubmitUnreadable: "送信後: 読み込めません",
+    afterSubmitHowTo: "設定方法",
   },
   slackSetup: {
     title: "Slack のダイレクトメッセージ",

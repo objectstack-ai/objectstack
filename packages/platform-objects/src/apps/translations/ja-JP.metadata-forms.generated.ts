@@ -3631,6 +3631,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           hybrid: "ハイブリッド（両方）"
         }
       },
+      "source.expand": {
+        label: "ヒット時に一緒に返す",
+        helpText: "ヒットと一緒に返す内容。回答が段落の途中で切れないようにします。空欄にすると何も返しません。設定しても再構築は行われません。"
+      },
+      "source.expand.window": {
+        label: "隣接する段落",
+        helpText: "省略可。ヒットした段落の前後それぞれ何段落を、同じドキュメント内から一緒に返すか（1〜9）。ヒット件数には数えず、回答に既にある段落は重ねて返しません。分割方式 whole では使えません（ドキュメント全体が1段落のため）。"
+      },
       "source.where": {
         label: "インデックス化するレコード",
         helpText: "オブジェクトに対する ObjectQL フィルター。例：{\"status\": {\"$ne\": \"done\"}}。一致するレコードだけがインデックス化されます。空欄：すべてのレコード。"

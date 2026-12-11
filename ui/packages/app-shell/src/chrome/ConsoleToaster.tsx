@@ -303,6 +303,10 @@ export function ConsoleToaster(props: ToasterProps) {
           // each of the ~100 `toast.error(...)` call sites. `closeButton` below
           // already gives every toast a manual exit.
           duration: 4000,
+          // objectstack#39802 — the close button's accessible name, in the
+          // reader's language: sonner's own default is the English "Close
+          // toast", which a screen reader announced in every locale.
+          closeButtonAriaLabel: t('notifications.closeLabel', { defaultValue: 'Close notification' }),
           classNames: {
             // objectui#11723 — `pointer-events-auto`: a toast takes its own
             // clicks under an open Radix modal (see `stopAtToaster`). A plain

@@ -280,6 +280,9 @@ export * from './field-value.zod';
 // server's /import coercion and objectui's Import Wizard preview both check.
 export * from './import-coercion';
 export * from './autonumber-format';
+// The `url` field's bare-domain rule (`acme.example` → `https://acme.example`),
+// one rule for the server's write doors and the Console's `UrlField`.
+export * from './url-value';
 export * from './validation.zod';
 export * from './hook.zod';
 export * from './hook-body.zod';

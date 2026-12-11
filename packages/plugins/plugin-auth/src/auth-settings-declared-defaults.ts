@@ -43,6 +43,12 @@
  *  - `api_key_default_expiry_days`: the declared default under the ceiling in
  *    force (a stored `api_key_max_expiry_days` included), as the signing door
  *    clamps it (`AuthManager#resolveApiKeyLifecyclePolicy`).
+ *  - `api_key_policy_started_at` (#40808): the date the first boot that ran
+ *    the API-key policy recorded (an internal record, not the key's global
+ *    rung; `AuthPlugin#recordApiKeyPolicyStart`), which the plugin makes the
+ *    deployment's declared value, or a date the deployment declares itself.
+ *    A fresh install reads it with `source: 'default'`, and a clear returns
+ *    to it rather than wiping the anchor.
  *  - The password, MFA, API-key, session, network and lockout keys, the
  *    membership policy and the audience trio: the declared option the manager
  *    reads, through the manager's own default and clamp where it has one
@@ -64,8 +70,6 @@
  *    the page's live-status banner says in words which of the two runs until
  *    a value is saved (`describeRateLimitLiveStatus`,
  *    `auth-settings-live-status.ts`).
- *  - `api_key_policy_started_at`: recorded into the store by the first boot
- *    that runs the policy, so it is not left unstored.
  *  - `google_enabled`: an intent toggle whose runtime default is the manifest
  *    default (on); a Google button needs it and both credentials.
  *  - `google_client_id` / `google_client_secret`: a credential declared in the
@@ -157,6 +161,14 @@ export const AUTH_DECLARED_DEFAULTS: Readonly<Record<string, (facts: AuthDeclare
     ),
   api_key_max_expiry_days: (facts) => apiKeyDays(facts.declared().apiKeyMaxExpiryDays, API_KEY_MAX_EXPIRY_DAYS, 1),
   api_key_inactivity_days: (facts) => apiKeyDays(facts.declared().apiKeyInactivityDays, API_KEY_INACTIVITY_DAYS, 0),
+  // [#40808] The policy start date the first boot recorded (`AuthPlugin#recordApiKeyPolicyStart`
+  // makes it the declared value), or one the deployment declares; served as the UTC instant the
+  // specifier's pattern takes. Nothing recorded yet answers nothing.
+  api_key_policy_started_at: (facts) => {
+    const raw = facts.declared().apiKeyPolicyStartedAt;
+    const ms = typeof raw === 'string' ? Date.parse(raw) : Number.NaN;
+    return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
+  },
   // The auth instance's `session` block, seconds as days.
   session_expiry_days: (facts) => (facts.declared().session?.expiresIn || 60 * 60 * 24 * 7) / 86_400,
   session_refresh_days: (facts) => (facts.declared().session?.updateAge || 60 * 60 * 24) / 86_400,
@@ -187,7 +199,6 @@ export const AUTH_KEYS_NOT_DECLARED: Readonly<Record<string, string>> = {
     + 'the live-status banner states which until a value is saved',
   rate_limit_window_seconds: 'the auth library\'s per-path rules or a declared global pair run, not one number: '
     + 'the live-status banner states which until a value is saved',
-  api_key_policy_started_at: 'recorded into the store by the first boot',
   google_enabled: 'an intent toggle whose runtime default is the manifest default',
   google_client_id: 'a declared credential outranks a saved one',
   google_client_secret: 'a declared credential outranks a saved one, and a secret is never served',

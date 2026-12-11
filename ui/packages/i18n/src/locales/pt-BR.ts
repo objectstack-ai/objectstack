@@ -882,6 +882,13 @@ const pt = {
       invalidOption: "\"{{value}}\" não está entre as opções permitidas",
       requiredValue: "Este campo é obrigatório",
       matchAmbiguous: "Corresponde a mais de um registro existente — use um valor único ou o id do registro",
+      invalidEmail: "Endereço de e-mail inválido",
+      invalidPhone: "Número de telefone inválido — use o formato internacional começando com +",
+      identityMissing: "A linha precisa de um e-mail ou de um número de telefone",
+      phoneNotEnabled: "O login por telefone não está ativado aqui, então números de telefone não podem ser importados",
+      inviteNeedsEmail: "Um convite precisa de um e-mail nesta linha — adicione um ou escolha outra configuração de login",
+      inviteNeedsMailService: "Convites precisam de um serviço de e-mail que entregue — configure um ou escolha outra configuração de login",
+      userExists: "Já existe um usuário com este e-mail ou número de telefone",
       history: "Histórico",
       historyBack: "Voltar para a importação",
       historyDescription: "Importações recentes deste objeto.",
@@ -1204,6 +1211,12 @@ const pt = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Editável",
+    },
+    readOnly: {
+      short: "Somente leitura",
+    },
     systemWritable: {
       short: "Integrado · editável",
       title: "Definido pela plataforma, gravável pelo administrador",
@@ -3404,6 +3417,7 @@ const pt = {
     },
     register: {
       title: "Criar uma conta",
+      byInvitationTitle: 'O cadastro é somente por convite',
       description: "Digite suas informações para começar",
       invitationTitle: "Crie uma conta para participar",
       invitationDescription: "Cadastre-se com o e-mail para o qual o convite foi enviado. Ele só pode ser aceito com esse endereço.",
@@ -3681,6 +3695,8 @@ const pt = {
       upload: "Enviar",
       replace: "Substituir",
       remove: "Remover",
+      updated: 'Foto atualizada.',
+      removed: 'Foto removida.',
     },
     info: {
       title: "Informações pessoais",
@@ -4782,6 +4798,8 @@ const pt = {
   },
   notifications: {
     regionLabel: "Notificações",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "Fechar notificação",
     groupCount: "{{count}} notificações",
     groupUnread: "{{count}} não lidas",
     groupUnread_one: "{{count}} não lida",
@@ -5396,8 +5414,8 @@ const pt = {
       details: "Detalhes",
     },
     uninstall: {
-      confirm: "Desinstalar {{manifestId}} v{{version}} deste runtime?\n\nO aplicativo será removido do kernel em execução imediatamente, junto com seus conjuntos de permissões e as respectivas atribuições, e o manifesto em cache será removido. Os registros armazenados em seus objetos permanecem no banco de dados.",
-      confirmNotLoaded: "Desinstalar {{manifestId}} v{{version}} deste runtime?\n\nO manifesto em cache será removido. Este runtime não carregou o pacote, então nenhuma parte dele está em execução.",
+      confirm: "Desinstalar {{name}} v{{version}} deste runtime?\n\nO aplicativo será removido do kernel em execução imediatamente, junto com seus conjuntos de permissões e as respectivas atribuições, e o manifesto em cache será removido. Os registros armazenados em seus objetos permanecem no banco de dados.",
+      confirmNotLoaded: "Desinstalar {{name}} v{{version}} deste runtime?\n\nO manifesto em cache será removido. Este runtime não carregou o pacote, então nenhuma parte dele está em execução.",
       successInList: "{{manifestId}} removido: o aplicativo saiu do kernel em execução, junto com seus conjuntos de permissões e as respectivas atribuições. Os registros armazenados em seus objetos permanecem no banco de dados.",
       successNotLoaded: "{{manifestId}} removido. Não estava carregado, então não é necessário reiniciar.",
     },
@@ -5412,8 +5430,8 @@ const pt = {
         unreadableDeclaration: "{{packageId}} declara as suas dependências num formato que a instalação não consegue ler. Escreva-as como um mapa de ID de pacote para intervalo de versões e publique o pacote novamente.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} não indica qual protocolo de plataforma suporta, por isso foi instalado sob o protocolo {{protocolVersion}} sem verificação de compatibilidade e pode não funcionar nesta versão da plataforma. Uma compilação do pacote que declara o protocolo suportado (engines.protocol) é verificada na instalação.",
-        unparsedRange: "{{packageId}} declara o seu protocolo de plataforma como {{requiredRange}}, que este runtime não consegue ler, por isso foi instalado sob o protocolo {{protocolVersion}} sem verificação de compatibilidade e pode não funcionar nesta versão da plataforma. Uma compilação do pacote que declara um intervalo legível (engines.protocol) é verificada na instalação.",
+        noRange: "{{name}} não informa qual versão da plataforma suporta, então foi instalado sem verificação de compatibilidade e pode não funcionar totalmente aqui. Se algo não funcionar, peça ao editor uma versão atualizada.",
+        unparsedRange: "{{name}} informa a versão da plataforma que suporta de uma forma que este sistema não consegue ler ({{requiredRange}}), então foi instalado sem verificação de compatibilidade e pode não funcionar totalmente aqui. Se algo não funcionar, peça ao editor uma versão atualizada.",
       },
     },
   },
@@ -6576,6 +6594,13 @@ const pt = {
     noSwitchPermission: "Ativar ou desativar formulários exige permissão para alterar a configuração do aplicativo, que você não tem.",
     shippedOff: "Desativado (pelo aplicativo)",
     statusUnknown: "Desconhecido (não foi possível ler a versão do aplicativo deste formulário)",
+    afterSubmit: "Após o envio: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "sem regra de atribuição",
+    afterSubmitRules: "atribuído por {{names}}",
+    afterSubmitNoFlow: "sem fluxo de notificação",
+    afterSubmitFlows: "notificado por {{names}}",
+    afterSubmitUnreadable: "Após o envio: não foi possível ler",
+    afterSubmitHowTo: "Como configurar",
   },
   slackSetup: {
     title: "Mensagens diretas do Slack",

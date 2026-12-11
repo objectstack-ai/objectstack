@@ -54,7 +54,7 @@ export const localizationSettingsManifest: SettingsManifest = {
       // organization's zone in effect (tenant scope, one row per organization),
       // and `sys_organization.timezone`, which no reader consults, does not
       // change it. That field's help says the same from its side.
-      description: 'Decides what "today" means in formulas, how reports group dates, and how dates and times are shown. Accepts any IANA time zone name (e.g. Europe/Paris). This is the timezone in effect for the organization: the Timezone field on the Organization record does not change it.',
+      description: 'Decides what "today" means in formulas, how reports group dates, and how dates and times are shown. This is the timezone in effect for the organization: the Timezone field on the Organization record does not change it. Accepts any IANA time zone name (e.g. Europe/Paris).',
       // The description has always promised the IANA domain; since #5712 the
       // declaration matches it: any valid IANA zone is accepted on the write
       // and env doors, and the curated options below are a UI convenience
@@ -82,7 +82,7 @@ export const localizationSettingsManifest: SettingsManifest = {
     },
     {
       type: 'select', key: 'locale', label: 'Default language', required: false, default: 'en-US',
-      description: 'BCP-47 locale for message catalogs and number/date formatting.',
+      description: 'Sets the language for messages and how numbers and dates are formatted. Takes a BCP-47 language tag, e.g. en-US.',
       // [#30286] What a running deployment offers and accepts here is NOT this
       // table: `SettingsServicePlugin` registers an option source for this key
       // (`localization-locale-options.ts`) that serves the i18n service's
@@ -128,7 +128,7 @@ export const localizationSettingsManifest: SettingsManifest = {
       // nothing is written (there is no fallback to `default_country` or
       // `locale`), and a value already set on any rung is never overwritten.
       // `organization-default-currency.ts` in plugin-auth is the authority.
-      description: 'ISO 4217 code applied when a currency field omits its own. Leave unset to render code-less amounts as plain numbers.',
+      description: 'The currency used for amounts whose field does not name one. Leave unset to show such amounts as plain numbers. Takes an ISO 4217 code, e.g. USD.',
       // As with `timezone`: the description promises ISO 4217, and since #5712
       // the declaration delivers it — any ISO 4217 code is accepted, the
       // curated options are a UI convenience list.

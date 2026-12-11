@@ -95,8 +95,8 @@ export const en: PlatformTranslationData = {
             'This is not the organization\'s own name, which is the Name on the Organization record.',
         },
         accent_color: {
-          label: 'Accent colour',
-          help: 'The browser and installed-app theme colour. Each app keeps its own colours.',
+          label: 'Browser and sign-in colour',
+          help: 'The colour of the browser tab bar and the installed app, and the main colour of the sign-in, sign-up and password pages. Each app keeps its own colours.',
         },
         logo_url: {
           label: 'Logo URL',
@@ -142,8 +142,8 @@ export const en: PlatformTranslationData = {
         finance: { title: 'Finance' },
       },
       keys: {
-        timezone: { label: 'Default timezone', help: 'Decides what "today" means in formulas, how reports group dates, and how dates and times are shown. Accepts any IANA time zone name (e.g. Europe/Paris). This is the timezone in effect for the organization: the Timezone field on the Organization record does not change it.' },
-        locale: { label: 'Default language', help: 'BCP-47 locale for message catalogs and number/date formatting.' },
+        timezone: { label: 'Default timezone', help: 'Decides what "today" means in formulas, how reports group dates, and how dates and times are shown. This is the timezone in effect for the organization: the Timezone field on the Organization record does not change it. Accepts any IANA time zone name (e.g. Europe/Paris).' },
+        locale: { label: 'Default language', help: 'Sets the language for messages and how numbers and dates are formatted. Takes a BCP-47 language tag, e.g. en-US.' },
         default_country: {
           label: 'Default country',
           help: 'Used for address and phone defaults. Type a country name and pick it from the list.',

@@ -865,6 +865,13 @@ const de = {
       invalidOption: "„{{value}}“ gehört nicht zu den zulässigen Optionen",
       requiredValue: "Dieses Feld ist erforderlich",
       matchAmbiguous: "Passt zu mehreren vorhandenen Datensätzen — verwenden Sie einen eindeutigen Wert oder die Datensatz-ID",
+      invalidEmail: "Keine gültige E-Mail-Adresse",
+      invalidPhone: "Keine gültige Telefonnummer — verwenden Sie das internationale Format mit +",
+      identityMissing: "Die Zeile benötigt eine E-Mail-Adresse oder eine Telefonnummer",
+      phoneNotEnabled: "Die Anmeldung per Telefon ist hier nicht aktiviert, daher können keine Telefonnummern importiert werden",
+      inviteNeedsEmail: "Eine Einladung benötigt in dieser Zeile eine E-Mail-Adresse — ergänzen Sie eine oder wählen Sie eine andere Anmeldeeinrichtung",
+      inviteNeedsMailService: "Einladungen benötigen einen zustellenden E-Mail-Dienst — richten Sie einen ein oder wählen Sie eine andere Anmeldeeinrichtung",
+      userExists: "Ein Benutzer mit dieser E-Mail-Adresse oder Telefonnummer existiert bereits",
       history: "Verlauf",
       historyBack: "Zurück zum Import",
       historyDescription: "Letzte Importe für dieses Objekt.",
@@ -1175,6 +1182,12 @@ const de = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Bearbeitbar",
+    },
+    readOnly: {
+      short: "Schreibgeschützt",
+    },
     systemWritable: {
       short: "Integriert · bearbeitbar",
       title: "Plattformdefiniert, für Admins beschreibbar",
@@ -3329,6 +3342,7 @@ const de = {
     },
     register: {
       title: "Konto erstellen",
+      byInvitationTitle: 'Registrierung nur auf Einladung',
       description: "Geben Sie Ihre Daten ein, um loszulegen",
       invitationTitle: "Konto erstellen, um beizutreten",
       invitationDescription: "Registrieren Sie sich mit der E-Mail-Adresse, an die die Einladung gesendet wurde. Nur mit dieser Adresse kann sie angenommen werden.",
@@ -3606,6 +3620,8 @@ const de = {
       upload: "Hochladen",
       replace: "Ersetzen",
       remove: "Entfernen",
+      updated: 'Foto aktualisiert.',
+      removed: 'Foto entfernt.',
     },
     info: {
       title: "Persönliche Informationen",
@@ -4691,6 +4707,8 @@ const de = {
   },
   notifications: {
     regionLabel: "Benachrichtigungen",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "Benachrichtigung schließen",
     groupCount: "{{count}} Benachrichtigungen",
     groupUnread: "{{count}} ungelesen",
     groupUnread_one: "{{count}} ungelesen",
@@ -5295,8 +5313,8 @@ const de = {
       details: "Details",
     },
     uninstall: {
-      confirm: "{{manifestId}} v{{version}} aus diesem Laufzeitsystem deinstallieren?\n\nDie App wird sofort aus dem laufenden Kernel entfernt, samt ihren Berechtigungssets und deren Zuweisungen, und das zwischengespeicherte Manifest wird gelöscht. Datensätze in ihren Objekten bleiben in der Datenbank erhalten.",
-      confirmNotLoaded: "{{manifestId}} v{{version}} aus diesem Laufzeitsystem deinstallieren?\n\nDas zwischengespeicherte Manifest wird entfernt. Dieses Laufzeitsystem hat das Paket nicht geladen, daher läuft nichts davon.",
+      confirm: "{{name}} v{{version}} aus diesem Laufzeitsystem deinstallieren?\n\nDie App wird sofort aus dem laufenden Kernel entfernt, samt ihren Berechtigungssets und deren Zuweisungen, und das zwischengespeicherte Manifest wird gelöscht. Datensätze in ihren Objekten bleiben in der Datenbank erhalten.",
+      confirmNotLoaded: "{{name}} v{{version}} aus diesem Laufzeitsystem deinstallieren?\n\nDas zwischengespeicherte Manifest wird entfernt. Dieses Laufzeitsystem hat das Paket nicht geladen, daher läuft nichts davon.",
       successInList: "{{manifestId}} entfernt: Die App ist aus dem laufenden Kernel entfernt, samt ihren Berechtigungssets und deren Zuweisungen. Datensätze in ihren Objekten bleiben in der Datenbank erhalten.",
       successNotLoaded: "{{manifestId}} entfernt. Es war nicht geladen, ein Neustart ist nicht nötig.",
     },
@@ -5311,8 +5329,8 @@ const de = {
         unreadableDeclaration: "{{packageId}} deklariert seine Abhängigkeiten in einer Form, die die Installation nicht lesen kann. Schreiben Sie sie als Zuordnung von Paket-ID zu Versionsbereich und veröffentlichen Sie das Paket erneut.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} gibt nicht an, welches Plattformprotokoll es unterstützt. Es wurde daher ohne Kompatibilitätsprüfung unter Protokoll {{protocolVersion}} installiert und funktioniert auf dieser Plattformversion möglicherweise nicht. Ein Build des Pakets, der sein unterstütztes Protokoll (engines.protocol) angibt, wird bei der Installation geprüft.",
-        unparsedRange: "{{packageId}} gibt sein Plattformprotokoll als {{requiredRange}} an, was diese Laufzeitumgebung nicht lesen kann. Es wurde daher ohne Kompatibilitätsprüfung unter Protokoll {{protocolVersion}} installiert und funktioniert auf dieser Plattformversion möglicherweise nicht. Ein Build des Pakets mit lesbarem Bereich (engines.protocol) wird bei der Installation geprüft.",
+        noRange: "{{name}} gibt nicht an, welche Plattformversion es unterstützt. Es wurde daher ohne Kompatibilitätsprüfung installiert und funktioniert hier möglicherweise nicht vollständig. Wenn etwas nicht funktioniert, bitten Sie den Herausgeber um eine aktualisierte Version.",
+        unparsedRange: "{{name}} gibt die unterstützte Plattformversion in einer Form an, die dieses System nicht lesen kann ({{requiredRange}}). Es wurde daher ohne Kompatibilitätsprüfung installiert und funktioniert hier möglicherweise nicht vollständig. Wenn etwas nicht funktioniert, bitten Sie den Herausgeber um eine aktualisierte Version.",
       },
     },
   },
@@ -6418,6 +6436,13 @@ const de = {
     noSwitchPermission: "Zum Ein- oder Ausschalten von Formularen ist die Berechtigung zum Ändern der App-Konfiguration nötig, die Sie nicht haben.",
     shippedOff: "Aus (von der App ausgeschaltet)",
     statusUnknown: "Unbekannt (die App-Version dieses Formulars konnte nicht gelesen werden)",
+    afterSubmit: "Nach dem Absenden: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "keine Zuweisungsregel",
+    afterSubmitRules: "zugewiesen durch {{names}}",
+    afterSubmitNoFlow: "kein Benachrichtigungs-Flow",
+    afterSubmitFlows: "benachrichtigt durch {{names}}",
+    afterSubmitUnreadable: "Nach dem Absenden: konnte nicht gelesen werden",
+    afterSubmitHowTo: "So richten Sie es ein",
   },
   slackSetup: {
     title: "Slack-Direktnachrichten",

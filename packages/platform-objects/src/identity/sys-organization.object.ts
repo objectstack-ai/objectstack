@@ -494,6 +494,10 @@ export const SysOrganization = ObjectSchema.create({
     // The ruled pair is one spelling, pinned in `org-hierarchy-timezone.test.ts`.
     timezone: Field.text({
       label: 'Timezone',
+      // objectstack#39047 item 9: hidden from create, edit and the record page
+      // until a date calculation reads it; the column stays, so stored values
+      // survive.
+      hidden: true,
       required: false,
       maxLength: 64,
       valueDomain: 'iana_time_zone',
