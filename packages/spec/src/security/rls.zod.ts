@@ -1052,11 +1052,9 @@ export const RLS = {
    * writes must still name them.
    *
    * It declares `check` equal to `using`, so a caller cannot hand a row they
-   * own to another user. Without a declared `check`, the write check is every
-   * applicable policy's `using`, OR-combined, the platform's ownership floor
-   * (`created_by == current_user.id`) included, so the creator of a row could
-   * write a new owner into it (see `check`). With it, the declared checks
-   * decide, OR-combined: a sibling that declares its own `check`
+   * own to another user: the row as written is judged by the owner column
+   * itself, not by whichever applicable `using` stands in (see `check`). The
+   * declared checks decide, OR-combined: a sibling that declares its own `check`
    * ({@link RLS.allowAllPolicy}, {@link RLS.tenantPolicy}) still admits what it
    * declares.
    *

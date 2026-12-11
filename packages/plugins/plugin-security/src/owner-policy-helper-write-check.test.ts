@@ -9,12 +9,8 @@
  *
  * A member cannot hand a row they own to another user. The helper declares the
  * write check its row scope implies (`check` equal to `using`), so the row as
- * written must still name the caller in the owner column. Without a declared
- * `check`, the published composition (ADR-0058 D4, `rls.zod.ts` `check`)
- * judges the written row by every applicable `using`, OR-combined, the
- * platform's ownership floor (`owner_only_writes`, `created_by ==
- * current_user.id`) included, and a row the member created keeps
- * `created_by` whatever its owner column says.
+ * written must still name the caller in the owner column, whatever other
+ * policy applies beside it (ADR-0058 D4, `rls.zod.ts` `check`).
  *
  * ## What else is pinned beside it
  *

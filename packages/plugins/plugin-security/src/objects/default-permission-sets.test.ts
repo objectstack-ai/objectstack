@@ -735,11 +735,9 @@ describe('managed-deny targets — independent-property floor + registry union r
 
 // A member cannot hand a row they own to another user. The census of every
 // object the two member baselines open for create or edit, each with what
-// keeps its owner column where it is. A row policy whose write check is only
-// its `using` does not do it alone: the write check is then the OR of every
-// applicable `using`, `owner_only_writes` (`created_by == current_user.id`)
-// included, so the creator of a row could write a new owner into it. Each
-// object is held by one of: a declared `check` on its own-row policy (judged
+// keeps its owner column where it is. An own-row `using` alone is not that
+// holder (the write check composition is `rls.zod.ts` `check`). Each object is
+// held by one of: a declared `check` on its own-row policy (judged
 // here), a save rule that refuses an owner change, a column whitelist that
 // leaves the owner column unwritable, a read-only owner column, the transfer
 // grant on `owner_id`, or no update at all. A new create or edit line on
