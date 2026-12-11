@@ -111,8 +111,9 @@ export async function answerAlreadyAcceptedInvitation(
     vendor.options,
     async (ctx: any) => {
       try {
-        const body = await vendor({ ...ctx, asResponse: false, returnHeaders: false, returnStatus: false });
-        return ctx.json(body);
+        // The vendor's body, returned as the vendor built it: this module
+        // builds no success body of its own.
+        return await vendor({ ...ctx, asResponse: false, returnHeaders: false, returnStatus: false });
       } catch (error: any) {
         if (error?.body?.code !== INVITATION_NOT_FOUND_CODE) throw error;
         const joined = await joinedOrganization(ctx, getSessionFromCtx, getOrgAdapter(ctx.context, options as any));
