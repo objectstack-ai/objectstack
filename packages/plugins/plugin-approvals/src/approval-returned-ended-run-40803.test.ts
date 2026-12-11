@@ -37,6 +37,12 @@ import { AutomationEngine } from '@objectstack/service-automation';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
+import {
+  assertEngineDeleteDispatch,
+  assertEngineUpdateDispatch,
+  type EngineDeleteDispatchInput,
+  type EngineUpdateDispatchInput,
+} from '@objectstack/metadata-core';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as any;
 const asUser = (userId: string) => ({ isSystem: false, userId, positions: [], permissions: [] }) as any;
@@ -65,15 +71,22 @@ function makeFakeEngine() {
       return out.map((r) => ({ ...r }));
     },
     async insert(object: string, data: any) { rows(object).push({ ...data }); return { ...data }; },
-    async update(object: string, data: any) {
-      const row = rows(object).find((r) => r.id === data.id);
-      if (row) Object.assign(row, data);
-      return row ? { ...row } : null;
+    async update(object: string, data: any, options?: EngineUpdateDispatchInput) {
+      const dispatch = assertEngineUpdateDispatch(data, options);
+      const targets = dispatch.kind === 'by-id'
+        ? rows(object).filter((r) => r.id === dispatch.id)
+        : rows(object).filter((r) => matches(r, options?.where));
+      for (const r of targets) Object.assign(r, data);
+      return dispatch.kind === 'by-id' ? (targets[0] ? { ...targets[0] } : null) : targets.length;
     },
-    async delete(object: string, opts: any = {}) {
+    async delete(object: string, options?: EngineDeleteDispatchInput) {
+      const dispatch = assertEngineDeleteDispatch(options);
       const list = rows(object);
-      for (let i = list.length - 1; i >= 0; i--) if (matches(list[i], opts.where ?? {})) list.splice(i, 1);
-      return { affected: 1 };
+      const targets = dispatch.kind === 'by-id'
+        ? list.filter((r) => r.id === dispatch.id)
+        : list.filter((r) => matches(r, options?.where));
+      tables.set(object, list.filter((r) => !targets.includes(r)));
+      return dispatch.kind === 'by-id' ? targets.length > 0 : targets.length;
     },
   };
 }
