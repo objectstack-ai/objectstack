@@ -6319,7 +6319,7 @@ const fr = {
     clientReplace: "Remplacer le client enregistré",
   },
   setupAssignments: {
-    positionsTitle: "Titulaires de postes",
+    positionsTitle: "Membres des postes",
     positionsSubtitle: "Choisissez un poste pour voir qui l’occupe, et ajoutez ou retirez des titulaires. Ce qu’un poste accorde est défini sur le poste lui-même.",
     positionsList: "Postes",
     positionsFilter: "Filtrer les postes",
@@ -6327,7 +6327,7 @@ const fr = {
     positionsEmptyBody: "Aucun poste n’est encore défini dans cet environnement.",
     positionsPick: "Choisissez un poste pour voir ses titulaires.",
     positionsLoadFailed: "Impossible de lire les postes.",
-    setsTitle: "Attribution des ensembles d’autorisations",
+    setsTitle: "Octroi des ensembles d’autorisations",
     setsSubtitle: "Choisissez un ensemble d’autorisations pour voir qui le détient, directement ou par un poste, et attribuez-le ou retirez-le à des utilisateurs. Ce qu’un ensemble accorde est défini sur l’ensemble lui-même.",
     setsList: "Ensembles d’autorisations",
     setsFilter: "Filtrer les ensembles d’autorisations",

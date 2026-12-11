@@ -2305,6 +2305,20 @@ describe('ApprovalService (node era)', () => {
     expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: false, reason: 'consumed' });
   });
 
+  it('[ruling 6271152775] redeem: the decision names the person in the request\'s organization, with no permission arrays beside them', async () => {
+    // A `runAs:'user'` consumer keeps carried arrays verbatim, so empty ones
+    // would leave it on the member baseline instead of the person's own grants.
+    svc.attachAutomation({ async resume() { /* noop */ } });
+    const { id: reqId } = (await svc.openNodeRequest(openInput(['u9']), CTX)) as { id: string };
+    const { approve } = await svc.issueActionTokens(reqId, 'u9');
+    const decide = vi.spyOn(svc, 'decide');
+    expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+    expect(decide).toHaveBeenCalledTimes(1);
+    // And the request's organization, so that consumer resolves the person in it.
+    expect(engine._tables['sys_approval_request'].find((r: any) => r.id === reqId)?.organization_id).toBe('t1');
+    expect(decide.mock.calls[0][2]).toEqual({ isSystem: true, userId: 'u9', tenantId: 't1' });
+  });
+
   it('redeem: a reject records the reason typed on the confirm page as its comment', async () => {
     const resumed: any[] = [];
     svc.attachAutomation({ async resume(runId, signal) { resumed.push({ runId, signal }); } });

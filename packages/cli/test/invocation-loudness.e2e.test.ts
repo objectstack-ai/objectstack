@@ -12,7 +12,7 @@
  * $ echo $?
  * 0                          # ...and not one byte on stdout or stderr
  *
- * $ objectstack dev --no-ui
+ * $ objectstack dev --no-ui        # refused then; `dev` declares `ui` now
  * Error: Nonexistent flag: --no-ui
  * See more help with --help
  *                            # followed by the full USAGE/FLAGS/ARGUMENTS dump
@@ -34,10 +34,12 @@
  *     `packages/cli/dist` having been built — `@objectstack/cli#test` depends on
  *     `^build` only, so this package's own `dist/` may legitimately be absent.
  *
- * ⛔ Not asserted, because it is out of scope and stays that way: that `dev`
- * ACCEPTS `--no-ui`. It does not, and this change does not add it. `serve`
- * declares its `ui` flag with `allowNo: true` and `dev` does not — reconciling
- * those two is a flag-surface decision, not a diagnosability one.
+ * The probe's subject is "a flag `dev` does not declare fails loudly", never any
+ * particular flag. The measurement above used `--no-ui`, which `dev` has since
+ * gained (it now declares `ui` with `allowNo: true`, the `serve` declaration),
+ * so the probe below uses `--not-a-real-flag`: a name chosen to be obviously
+ * fake, so an ordinary flag-surface change does not turn the probe into a dev
+ * boot again.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -106,7 +108,7 @@ beforeAll(async () => {
   // module, in a container several agents share.
   barrel = await runTsx([BARREL], dir);
   barrelViaSymlink = await runTsx([link], dir);
-  unknownFlag = await runTsx([CLI, 'dev', '--no-ui'], dir);
+  unknownFlag = await runTsx([CLI, 'dev', '--not-a-real-flag'], dir);
   missingValue = await runTsx([CLI, 'dev', '-d'], dir);
   version = await runTsx([CLI, '--version'], dir);
 }, RUN_TIMEOUT_MS);
@@ -150,19 +152,19 @@ describe('[#10111] the package `main` run as if it were the CLI', () => {
 describe('[#10111] an unknown flag on `dev`', () => {
   it('still fails — no flag surface was widened', () => {
     expect(unknownFlag.code).not.toBe(0);
-    expect(unknownFlag.stderr).toContain('Nonexistent flag: --no-ui');
+    expect(unknownFlag.stderr).toContain('Nonexistent flag: --not-a-real-flag');
   });
 
   it('puts ONE unmistakable line FIRST on stderr, ahead of the usage dump', () => {
     const line = firstLine(unknownFlag.stderr);
     expect(line).toContain('objectstack: INVOCATION ERROR');
-    expect(line).toContain('Nonexistent flag: --no-ui');
+    expect(line).toContain('Nonexistent flag: --not-a-real-flag');
     expect(line).toContain('The command never ran');
   });
 
   it('attributes the failure to the invocation, not to a server that died', () => {
     expect(firstLine(unknownFlag.stderr)).toContain('nothing is listening');
-    expect(firstLine(unknownFlag.stderr)).toContain('Invoked as: objectstack dev --no-ui');
+    expect(firstLine(unknownFlag.stderr)).toContain('Invoked as: objectstack dev --not-a-real-flag');
   });
 
   it('keeps stdout empty', () => {

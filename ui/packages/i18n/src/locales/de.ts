@@ -6160,7 +6160,7 @@ const de = {
     clientReplace: "Gespeicherten Client ersetzen",
   },
   setupAssignments: {
-    positionsTitle: "Positionsinhaber",
+    positionsTitle: "Positionsmitglieder",
     positionsSubtitle: "Wählen Sie eine Position, um zu sehen, wer sie innehat, und fügen Sie Inhaber hinzu oder entfernen Sie sie. Was eine Position gewährt, ist in der Position selbst festgelegt.",
     positionsList: "Positionen",
     positionsFilter: "Positionen filtern",
@@ -6168,7 +6168,7 @@ const de = {
     positionsEmptyBody: "In dieser Umgebung ist noch keine Position definiert.",
     positionsPick: "Wählen Sie eine Position, um ihre Inhaber zu sehen.",
     positionsLoadFailed: "Die Positionen konnten nicht gelesen werden.",
-    setsTitle: "Berechtigungssatz-Zuweisung",
+    setsTitle: "Vergabe von Berechtigungssätzen",
     setsSubtitle: "Wählen Sie einen Berechtigungssatz, um zu sehen, wer ihn direkt oder über eine Position innehat, und weisen Sie Benutzer zu oder heben Sie die Zuweisung auf. Was ein Satz gewährt, ist im Satz selbst festgelegt.",
     setsList: "Berechtigungssätze",
     setsFilter: "Berechtigungssätze filtern",

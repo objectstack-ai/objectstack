@@ -230,8 +230,14 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
       // while its spinner showed, and a second execution could start. Taking
       // it off `rest` removes that second writer; the trigger consumes it.
       disabled: hostDisabled,
+      // objectstack#40749 — the host page's own entries, handed over by the
+      // `action:bar` this menu is the overflow of (`ActionBarHostMenuContext`).
+      // Taken by name so they are never spread onto the trigger.
+      hostMenuItems,
       ...rest
     } = props;
+    const hostEntries = hostMenuItems as React.ReactNode;
+    const hasHostEntries = hostEntries !== null && hostEntries !== undefined && hostEntries !== false;
 
     // Every label read in this menu goes through the shared guard (see
     // `renderableLabel`): the trigger's own label here, and each member's below
@@ -371,7 +377,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     const actions: UIActionSchema[] = (schema.actions || []).map((action, index) =>
       withRenderableLabel(action, action.name ?? `${menuKey}#${index}`, 'action:menu'),
     );
-    if (actions.length === 0) return null;
+    if (actions.length === 0 && !hasHostEntries) return null;
 
     return (
       <>
@@ -433,7 +439,10 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
             </Button>
           </DropdownMenuTrigger>
 
-          <DropdownMenuContent align="end">
+          {/* With the host's entries the menu takes the width the page's own
+              menu had, so the object's description wraps rather than widening
+              it (objectstack#40749). */}
+          <DropdownMenuContent align="end" className={hasHostEntries ? 'w-64' : undefined}>
             {actions.map((action, index) => {
               // Render separator for actions tagged with 'separator-before'
               const showSeparator = action.tags?.includes('separator-before') && index > 0;
@@ -444,6 +453,12 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
                 </React.Fragment>
               );
             })}
+            {/* objectstack#40749 — the host page's entries, after the bar's own
+                and behind a separator, as drawn by the host. */}
+            {hasHostEntries && actions.length > 0 && (
+              <DropdownMenuSeparator data-testid="action-menu-host-separator" />
+            )}
+            {hasHostEntries && hostEntries}
           </DropdownMenuContent>
         </DropdownMenu>
       </>

@@ -6318,7 +6318,7 @@ const pt = {
     clientReplace: "Substituir o cliente armazenado",
   },
   setupAssignments: {
-    positionsTitle: "Titulares de cargos",
+    positionsTitle: "Membros de cargos",
     positionsSubtitle: "Escolha um cargo para ver quem o ocupa e adicionar ou remover titulares. O que um cargo concede é definido no próprio cargo.",
     positionsList: "Cargos",
     positionsFilter: "Filtrar cargos",
@@ -6326,7 +6326,7 @@ const pt = {
     positionsEmptyBody: "Ainda não há nenhum cargo definido neste ambiente.",
     positionsPick: "Escolha um cargo para ver seus titulares.",
     positionsLoadFailed: "Não foi possível ler os cargos.",
-    setsTitle: "Atribuição de conjuntos de permissões",
+    setsTitle: "Concessões de conjuntos de permissões",
     setsSubtitle: "Escolha um conjunto de permissões para ver quem o possui, diretamente ou por meio de um cargo, e atribuir ou remover usuários. O que um conjunto concede é definido no próprio conjunto.",
     setsList: "Conjuntos de permissões",
     setsFilter: "Filtrar conjuntos de permissões",
