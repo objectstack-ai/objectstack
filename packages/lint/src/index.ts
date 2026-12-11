@@ -388,6 +388,7 @@ export type { CapabilityRefFinding, CapabilityRefSeverity } from './validate-cap
 export {
   validateBookAudienceClaims,
   BOOK_GATED_CATCH_ALL_INCLUDE,
+  BOOK_PUBLIC_CATCH_ALL_INCLUDE,
 } from './validate-book-audience-claims.js';
 export type { BookAudienceClaimFinding } from './validate-book-audience-claims.js';
 
