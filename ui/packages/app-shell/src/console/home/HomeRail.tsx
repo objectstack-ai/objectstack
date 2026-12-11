@@ -18,7 +18,7 @@ import {
   FileText, Database, LayoutDashboard, File, List, CircleAlert, Rocket, Lock,
 } from 'lucide-react';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { Button, cn, NeutralIconTile, ObjectIconTile } from '@object-ui/components';
+import { Button, cn, NeutralIconTile, ObjectIconTile, Skeleton } from '@object-ui/components';
 import type { ActivityFeedReading } from '../../hooks/sharedUserFeeds.js';
 import type { HomeInboxStatus, HomeNotification, PendingApprovalRequest } from '../../hooks/useHomeInbox.js';
 import type { RecentItem } from '../../hooks/useRecentItems.js';
@@ -88,10 +88,32 @@ export function WorkRow({
 }
 
 /**
+ * What a read still in flight draws (objectstack#40086): grey bars in the
+ * shape of the row the answer will put there, never a "Loading…" line that
+ * flashes for a few frames between the page's first draw and the answer.
+ * The words stay the region's accessible name, so a screen reader still hears
+ * that it is loading; nothing is drawn as text.
+ */
+function PendingRowSkeleton({ t, children }: { t: TFn; children: React.ReactNode }) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={t('common.loading', { defaultValue: 'Loading…' })}
+      className="flex min-w-0 flex-1 items-center gap-2.5"
+      data-testid="home-row-skeleton"
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
  * A column's notice line: its empty line, or why it has no answer. "Nothing waiting" is an
  * ASSERTION about the source, so it is made only once the source has answered
- * (#4235): before that the column says it is loading, and after a failed read
- * it says the read failed — never the affirmative empty copy.
+ * (#4235): before that the column draws one skeleton row of a {@link WorkRow}'s
+ * 40 px (objectstack#40086), and after a failed read it says the read failed —
+ * never the affirmative empty copy.
  */
 function ColumnNotice({
   status,
@@ -118,7 +140,11 @@ function ColumnNotice({
           {t('errors.unknown', { defaultValue: 'An unexpected error occurred.' })}
         </>
       ) : (
-        t('common.loading', { defaultValue: 'Loading…' })
+        <PendingRowSkeleton t={t}>
+          <Skeleton className="h-6 w-6 shrink-0 rounded-md" />
+          <Skeleton className="h-3.5 max-w-[12rem] flex-1" />
+          <Skeleton className="h-3 w-10 shrink-0" />
+        </PendingRowSkeleton>
       )}
     </div>
   );
@@ -703,6 +729,7 @@ export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFee
           <div
             className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground"
             data-testid="home-activity-unanswered"
+            data-status={activity.status}
           >
             {activity.status === 'error' && activity.refused ? (
               <span className="flex items-center gap-2" data-testid="home-activity-access-denied">
@@ -717,7 +744,13 @@ export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFee
                 {t('errors.unknown', { defaultValue: 'An unexpected error occurred.' })}
               </>
             ) : (
-              t('common.loading', { defaultValue: 'Loading…' })
+              // A row's two lines, the actor's and the time's (objectstack#40086).
+              <PendingRowSkeleton t={t}>
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-0.5">
+                  <Skeleton className="h-3.5 w-2/3" />
+                  <Skeleton className="h-3 w-24" />
+                </div>
+              </PendingRowSkeleton>
             )}
           </div>
         )}
