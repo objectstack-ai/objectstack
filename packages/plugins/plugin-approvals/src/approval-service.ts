@@ -323,15 +323,6 @@ export { runStoredLabel } from './approval-service/run-step-record.js';
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 
 /**
- * The system context for a write that lands in `organizationId`: the
- * organization travels as `tenantId`, as the caller's own would, so the
- * write's hooks read it as the acting organization. None ⇒ plain system.
- */
-function systemContextIn(organizationId: string | null | undefined): ExecutionContext {
-  return organizationId ? { ...SYSTEM_CTX, tenantId: organizationId } : SYSTEM_CTX;
-}
-
-/**
  * The stored row request `requestId` names inside `tenantOrg` (every
  * organization when `null`), read as the system — the one read a by-id serve
  * (`ApprovalService.loadRequest`) and a by-id visibility question (the read
@@ -4250,9 +4241,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       via_override: viaOverride,
       attachments: input.attachments?.length ? input.attachments : null,
       created_at: now,
-      // Written in the request's organization, so whatever the row's file
-      // field makes of its attachments (a copy) is stamped with it too.
-    }), { context: systemContextIn(org) });
+      // Written in the request's organization (`tenantId`), so whatever the
+      // row's file field makes of its attachments (a copy) carries it too.
+    }), { context: { ...SYSTEM_CTX, ...(org ? { tenantId: org } : {}) } });
 
     // Multi-approver aggregation on approve (#3266). A rejection always
     // finalizes the node (one veto), so only the approve path can hold it open.
@@ -4393,7 +4384,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         where: { id: { $in: wanted } },
         fields: ['id', 'owner_id'],
         limit: wanted.length,
-        context: systemContextIn(organizationId),
+        context: organizationId ? { ...SYSTEM_CTX, tenantId: organizationId } : SYSTEM_CTX,
       })) ?? [];
     } catch {
       refuse();
@@ -6089,7 +6080,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       attachments: input.attachments?.length ? input.attachments : null,
       created_at: now,
       // In the request's organization, as a decision's row is written.
-    }), { context: systemContextIn(raw.organization_id ?? null) });
+    }), { context: { ...SYSTEM_CTX, ...(raw.organization_id ? { tenantId: raw.organization_id } : {}) } });
 
     // Notify the other side of the thread.
     const audience = isSubmitter ? pending : [String(raw.submitter_id ?? '')].filter(Boolean);
