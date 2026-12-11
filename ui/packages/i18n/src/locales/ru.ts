@@ -3892,6 +3892,7 @@ const ru = {
     aboutBuildUnknown: 'Неизвестная сборка (при сборке этой консоли версия не была задана)',
   },
   sidebar: {
+    packageManagement: "Управление пакетами",
     searchNavigation: "Поиск по навигации…",
     helpTooltip: "Помощь и документация",
     activityFeed: "Лента активности",

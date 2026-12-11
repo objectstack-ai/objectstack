@@ -3805,6 +3805,7 @@ const es = {
     aboutBuildUnknown: 'Compilación desconocida (no se definió ninguna versión al compilar esta consola)',
   },
   sidebar: {
+    packageManagement: "Gestión de paquetes",
     searchNavigation: "Buscar en la navegación…",
     helpTooltip: "Ayuda y documentación",
     activityFeed: "Feed de actividad",

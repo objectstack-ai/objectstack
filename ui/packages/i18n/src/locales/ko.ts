@@ -3723,6 +3723,7 @@ const ko = {
     aboutBuildUnknown: '알 수 없는 빌드(이 콘솔을 빌드할 때 버전이 설정되지 않음)',
   },
   sidebar: {
+    packageManagement: "패키지 관리",
     searchNavigation: "내비게이션 검색…",
     helpTooltip: "도움말 및 문서",
     activityFeed: "활동 피드",

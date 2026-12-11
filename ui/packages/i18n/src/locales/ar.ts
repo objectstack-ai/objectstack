@@ -4046,6 +4046,7 @@ const ar = {
     aboutBuildUnknown: 'إصدار غير معروف (لم يُحدَّد أي إصدار عند بناء وحدة التحكم هذه)',
   },
   sidebar: {
+    packageManagement: "إدارة الحزم",
     searchNavigation: "البحث في التنقل…",
     helpTooltip: "المساعدة والوثائق",
     activityFeed: "موجز النشاط",

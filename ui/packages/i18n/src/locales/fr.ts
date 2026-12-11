@@ -3801,6 +3801,7 @@ const fr = {
     aboutBuildUnknown: 'Build inconnu (aucune version n’a été définie lors de la compilation de cette console)',
   },
   sidebar: {
+    packageManagement: "Gestion des packages",
     searchNavigation: "Rechercher dans la navigation…",
     helpTooltip: "Aide et documentation",
     activityFeed: "Flux d'activité",

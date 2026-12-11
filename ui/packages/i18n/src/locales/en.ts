@@ -4467,6 +4467,9 @@ const en = {
     inbox: 'Inbox',
     inboxAriaLabel: 'Open inbox',
     area: 'Area',
+    // objectstack#40310 retired Studio's Package management item; this key stays
+    // published, unread, until a separate change retires it.
+    packageManagement: 'Package management',
     searchNavigation: 'Search navigation…',
     recent: 'Recent',
     starred: 'Starred',
