@@ -17,9 +17,10 @@ view / page / dashboard / report metadata.
   naming every tab it keeps (no page file); a field placed in its group's
   own `fields`; a child table placed between field sections by a group's
   `relatedList`; an object's list opening a record one way, with the
-  deprecated `navigation.mode` left unauthored; and `placedActions: true`
+  deprecated `navigation.mode` left unauthored; `placedActions: true`
   on a full page's `page:header` so packaged header actions draw without an
-  id list.
+  id list; and a section drawn in two columns by its field group's
+  `columns: 2`, with no page file.
 - `report-period-export.json` — a non-`joined` report's `dateRange` (one
   `type: 'date'` dataset dimension) and `exportOptions` (csv / xlsx under the
   base object's `allowExport` permission).

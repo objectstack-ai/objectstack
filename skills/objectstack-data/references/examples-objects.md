@@ -24,7 +24,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 | `activities` | `true` | Activity timeline (`sys_activity` mirror of CRUD); `false` stops mirroring and hides the timeline |
 | `aiReadable` | — | Platform `sys_*` objects only; on an app object, `false` included, refused at parse |
 
-## Field Groups (MVP)
+## Field Groups
 
 - Declare groups on `ObjectSchema.fieldGroups` — **array order is the display order**.
 - A group lists its members, in display order, in its own `fields`. Absent,
@@ -35,6 +35,8 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
   (`'none'` always open · `'expanded'` foldable, starts open ·
   `'collapsed'` starts closed). Forms keep it; the default record page
   lets readers fold any titled group.
+- `columns` (`1` | `2`) caps the group's columns on the record page (forms
+  ignore it); refused beside `relatedList`.
 - Hide a whole group, header included, with `visibleWhen` (CEL over
   `record.*`; FALSE or a fault hides it) or `requiresFeature` (a deployment
   feature flag from `PUBLIC_AUTH_FEATURES` in `@objectstack/spec/kernel`; an
@@ -55,7 +57,7 @@ export default ObjectSchema.create({
   sharingModel: 'private',
 
   fieldGroups: [
-    { key: 'contact_info', label: 'Contact Information', icon: 'user', fields: ['name', 'email', 'phone'] },
+    { key: 'contact_info', label: 'Contact Information', icon: 'user', columns: 2, fields: ['name', 'email', 'phone'] },
     { key: 'billing', label: 'Billing', collapse: 'collapsed', fields: ['vat_id', 'billing_address'] },
     { key: 'system', label: 'System', fields: ['created_at', 'created_by'] },
   ],
@@ -131,8 +133,7 @@ export default ObjectSchema.create({
 });
 ```
 
-Declared `indexes` are a separate decision — see
-[Index Strategy](../rules/indexing.md).
+Declared `indexes`: [Index Strategy](../rules/indexing.md).
 
 ### Lifecycle Hooks
 
@@ -174,21 +175,21 @@ A type excerpt, so `check:skill-examples` skips it:
 
 ```ts
 protection?: {
-  /** Lock level — controls what Studio can do to this item. */
+  /** What Studio can do to this item. */
   lock: 'none' | 'no-overlay' | 'no-delete' | 'full';
-  /** REQUIRED — reason shown in the Studio lock banner (1–500 chars). */
+  /** REQUIRED: shown in the Studio lock banner (1–500 chars). */
   reason: string;
-  /** Optional doc URL — renders as a "View docs" link in the banner. */
+  /** Renders as a "View docs" link in the banner. */
   docsUrl?: string;
 }
 ```
 
-| `lock` | Edit | Delete | Typical use |
+| `lock` | Edit | Delete | Use |
 |:---|:---:|:---:|:---|
-| `none` (default) | ✅ | ✅ | Normal authored metadata |
-| `no-overlay` | ❌ | ✅ | Platform-defined schema a deployment may drop (e.g. `sys_role`) |
-| `no-delete` | ✅ | ❌ | The object may be extended but must exist |
-| `full` | ❌ | ❌ | Core admin UI / platform identity (e.g. `sys_user`, `app/setup`) |
+| `none` (default) | ✅ | ✅ | Authored metadata |
+| `no-overlay` | ❌ | ✅ | Platform-defined schema a deployment may drop (`sys_role`) |
+| `no-delete` | ✅ | ❌ | Extendable, but must exist |
+| `full` | ❌ | ❌ | Core admin UI / platform identity (`sys_user`, `app/setup`) |
 
 ### Example
 

@@ -152,6 +152,26 @@
           "sections:"
         ]
       }
+    },
+    {
+      "id": 9,
+      "prompt": "On the account record page the Contact Information section should show its fields in two columns. The object already declares `fieldGroups: [{ key: 'contact_info', label: 'Contact Information', fields: ['name', 'email', 'phone', 'website'] }, { key: 'lines', label: 'Contracts', relatedList: 'contract' }]`. Make the change.",
+      "expected_output": "No page file and no form. The object declares its record page, so the change is one key on the group: `{ key: 'contact_info', label: 'Contact Information', columns: 2, fields: [...] }`. The value is a ceiling: a narrow surface (the drawer, a phone) still draws one column and a wide field takes the whole row. The New and Edit forms do not read it. `columns` is not written on the `lines` group: a group with `relatedList` draws a table, and `columns` beside it is refused. Not a `definePage` with `record:details` sections, not a form view's `sections`, and no `colSpan` on the fields.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "fieldGroups",
+          "columns: 2"
+        ],
+        "must_not_contain": [
+          "definePage(",
+          "defineForm(",
+          "sections:",
+          "colSpan",
+          "relatedList: 'contract', columns",
+          "columns: 2, relatedList"
+        ]
+      }
     }
   ]
 }
