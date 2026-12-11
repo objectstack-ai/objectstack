@@ -386,6 +386,7 @@ describe('the Localization page says what lifts the lock', () => {
     const zh = (await call('GET', { 'accept-language': 'zh-CN' })).body.data.manifest.specifiers[0];
     expect(zh.bannerText.startsWith('此值已由平台管理员固定，无法在这里修改。')).toBe(true);
     const refused = await call('PUT', {}, { currency: 'EUR' });
+    expect(refused.status).toBe(409);
     expect(refused.body.error.code).toBe('SETTINGS_LOCKED');
   });
 
