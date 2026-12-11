@@ -235,3 +235,80 @@ describe('#40399 served as the snapshot is — the generic data door', () => {
     expect(JSON.parse(sys.result[0].prior_values_json)).toEqual(column());
   });
 });
+
+/**
+ * The rule: `prior_values_json` is served under the reader's field-level
+ * redaction on every read, whatever columns the read projects. The middleware
+ * is driven here as the engine drives it: the projection is on `ast.fields`
+ * before `next()`, and the stand-in driver answers only the projected columns.
+ */
+describe('#40399 the prior values column is redacted whatever columns the read projects', () => {
+  const column = () => ({ prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK });
+
+  function mount(getSecurity: () => any) {
+    const registered: any[] = [];
+    bindSnapshotRedactionMiddleware({ registerMiddleware: (fn: any) => registered.push(fn) }, getSecurity);
+    expect(registered).toHaveLength(1);
+    return registered[0];
+  }
+
+  /** A driver that answers the projected columns of the stored row. */
+  const projectingDriver = (read: any, many: boolean) => async () => {
+    const full = stored(column()) as Record<string, unknown>;
+    const fields: string[] | undefined = read.ast?.fields;
+    const row = Array.isArray(fields) && fields.length > 0
+      ? Object.fromEntries(fields.filter((f) => f in full).map((f) => [f, full[f]]))
+      : full;
+    read.result = many ? [row] : row;
+  };
+
+  for (const [operation, many] of [['find', true], ['findOne', false]] as const) {
+    it(`${operation}: a withheld reader's projection naming the column alone is served it narrowed, in the projection asked for`, async () => {
+      const middleware = mount(() => visibility(READABLE));
+      const read: any = { operation, context: asUser('approver'), ast: { fields: ['id', HELD_READINGS_COLUMN] } };
+      await middleware(read, projectingDriver(read, many));
+      const row = many ? read.result[0] : read.result;
+      expect(Object.keys(row).sort()).toEqual(['id', HELD_READINGS_COLUMN].sort());
+      const served = JSON.parse(String(row[HELD_READINGS_COLUMN]));
+      for (const key of HELD_READING_KEYS) for (const name of WITHHELD) expect(served[key]).not.toHaveProperty(name);
+      expect(served.prior_values).toEqual({ discount: 20 });
+    });
+  }
+
+  it('a projection that names the subject column itself keeps it in the served row', async () => {
+    const middleware = mount(() => visibility(READABLE));
+    const read: any = { operation: 'find', context: asUser('approver'), ast: { fields: ['object_name', HELD_READINGS_COLUMN] } };
+    await middleware(read, projectingDriver(read, true));
+    expect(read.result[0].object_name).toBe(OBJECT);
+    expect(JSON.parse(read.result[0][HELD_READINGS_COLUMN]).opening_reading).not.toHaveProperty('salary_band');
+  });
+
+  it('a reader served every field is served the column whole under a projection, without the subject column added', async () => {
+    const middleware = mount(() => visibility(Object.keys(OPENING)));
+    const read: any = { operation: 'find', context: asUser('admin'), ast: { fields: [HELD_READINGS_COLUMN] } };
+    await middleware(read, projectingDriver(read, true));
+    expect(Object.keys(read.result[0])).toEqual([HELD_READINGS_COLUMN]);
+    expect(JSON.parse(read.result[0][HELD_READINGS_COLUMN])).toEqual(column());
+  });
+
+  it('a row that carries the column without its subject object loses the column', async () => {
+    const { object_name: _omit, ...row } = stored(column());
+    const rows: any[] = [row];
+    await redactRowsInPlace(rows, visibility(READABLE), asUser('approver'));
+    expect(rows[0]).not.toHaveProperty(HELD_READINGS_COLUMN);
+    expect(rows[0].id).toBe(REQUEST);
+  });
+
+  it('when the redaction throws, the column is not served (fail closed), and no added column is served', async () => {
+    const middleware = mount(() => { throw new Error('field visibility unavailable'); });
+    const read: any = { operation: 'find', context: asUser('approver'), ast: { fields: ['id', HELD_READINGS_COLUMN] } };
+    await middleware(read, projectingDriver(read, true));
+    expect(read.result[0]).not.toHaveProperty(HELD_READINGS_COLUMN);
+    expect(Object.keys(read.result[0])).toEqual(['id']);
+
+    const whole: any = { operation: 'findOne', context: asUser('approver'), ast: {} };
+    await middleware(whole, projectingDriver(whole, false));
+    expect(whole.result).not.toHaveProperty(HELD_READINGS_COLUMN);
+    expect(whole.result.id).toBe(REQUEST);
+  });
+});
