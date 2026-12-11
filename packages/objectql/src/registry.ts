@@ -43,7 +43,8 @@ import { applyProtection } from '@objectstack/spec/shared';
 // (`id || name`). The install gate's co-ownership set must name packages by the
 // same string the artifact loader ordered them by, or a co-owner would be
 // admitted — or refused — under a key nothing else in the path uses.
-import { artifactPackageId, declaredDependencyIds, PackageScopedNameRefusedError, permissionSetHoldersMeet, resolvePackageScopedHolders, type SecurityCatalogType } from '@objectstack/core';
+import { artifactPackageId, declaredDependencyIds, PackageScopedNameRefusedError, describeCallerlessPermissionSetUses, permissionSetHoldersMeet, resolvePackageScopedHolders, type CallerlessPermissionSetUse, type SecurityCatalogType } from '@objectstack/core';
+import { callerlessPermissionSetUsesOf, declaresDefaultPermissionSet } from './callerless-permission-set-names.js';
 // One name, one holder for positions, permission sets and capabilities — the
 // rule, the holders and the one place a declaration is read from (module doc).
 import {
@@ -165,7 +166,7 @@ import { StorageFacet } from './registry-storage.js';
 // [#33949 codemod] Restore on refusal: the methods of the same names below hand the bodies what they read (`RestoreHost`).
 import { RestoreFacet } from './registry-restore.js';
 // [#33949 codemod] Namespaces, default record pages and security catalog names: the methods of the same names below hand the bodies what they read (`NamespacesAndClaimsHost`).
-import { NamespacesAndClaimsFacet } from './registry-namespaces-and-claims.js';
+import { callerlessPermissionSetUsesForDoor, NamespacesAndClaimsFacet } from './registry-namespaces-and-claims.js';
 // [#33949 codemod] Bare names, one name one package holder: the methods of the same names below hand the bodies what they read (`BareNamesHost`).
 import { BareNamesFacet } from './registry-bare-names.js';
 // [#33949 codemod] Object registration (ownership model): the methods of the same names below hand the bodies what they read (`ObjectRegistrationHost`).
@@ -1237,12 +1238,17 @@ export class SecurityCatalogNameConflictError extends Error {
         `${securityCatalogTypeLabel(c.catalogType)} "${c.name}" is already held by ` +
         describeSecurityCatalogHolder(c.existingHolder),
     );
+    // [ADR-0150 D3, ruling 2026-12-11] Why a name resolved with no caller keeps
+    // one holder, once per name: its uses, the grant rows named.
+    const callerless = [...new Map(conflicts.filter((c) => c.callerless && c.callerless.length > 0)
+      .map((c) => [c.name, describeCallerlessPermissionSetUses(c.name, c.callerless!)] as const)).values()];
     super(
       options.door === 'cold-boot'
         ? coldBootConflictMessage(conflicts)
         : `Security catalog name conflict: package "${first.incomingPackageId}" cannot register ` +
           `${conflicts.length === 1 ? 'a name' : `${conflicts.length} names`} another holder ` +
-          `already holds — ${lines.join('; ')}. ${SECURITY_CATALOG_NAME_RULE} Under that rule ` +
+          `already holds — ${lines.join('; ')}. ${callerless.map((sentence) => `${sentence} `).join('')}` +
+          `${SECURITY_CATALOG_NAME_RULE} Under that rule ` +
           `"${first.incomingPackageId}" and each holder named here share one definition of the ` +
           `name, with nothing to tell two definitions of it apart, so with two holders which ` +
           `definition grants would depend on registration order. Rename the item in ` +
@@ -2496,7 +2502,7 @@ export class SchemaRegistry {
     type: SecurityCatalogType,
     name: string,
     exceptPackageId: string | undefined,
-    opts: { builtIns: boolean; environment: boolean; incomingNamespace: string | undefined },
+    opts: { builtIns: boolean; environment: boolean; incomingNamespace: string | undefined; incomingDefault?: boolean },
   ): SecurityCatalogHolder[] {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts`, its docblock with it (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.securityCatalogHoldersOtherThan.call(namespacesAndClaimsHost.of(this), type, name, exceptPackageId, opts);
@@ -2530,6 +2536,24 @@ export class SchemaRegistry {
   securityCatalogNamesHeldBy(packageId: string, type: SecurityCatalogType): string[] {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts` (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.securityCatalogNamesHeldBy.call(namespacesAndClaimsHost.of(this), packageId, type);
+  }
+
+  /**
+   * [ADR-0150 D3, maintainer ruling 2026-12-11] Every use that resolves the
+   * permission-set `name` with no caller — a holder's `isDefault` declaration,
+   * the `everyone` / `guest` anchor naming it, stored grants naming it with no
+   * package — so that it keeps one holder whatever the namespaces; `[]` when
+   * it may have one holder per namespace. The one reading the install doors
+   * ask, and that `@objectstack/metadata-protocol`'s save door and the
+   * security plugin's boot report read BY NAME
+   * (`callerless-permission-set-names.ts` states the rule).
+   */
+  callerlessPermissionSetUses(name: string): CallerlessPermissionSetUse[] {
+    return callerlessPermissionSetUsesOf({
+      metadata: this.metadata,
+      securityCatalogClaims: this.securityCatalogClaims,
+      getPackage: (id) => this.getPackage(id),
+    }, this, name);
   }
 
   private environmentHeldSecurityCatalogConflicts(): SecurityCatalogNameConflict[] {
@@ -4030,14 +4054,23 @@ export class SchemaRegistry {
     // definition keeps answering first from the bare slot (ADR-0005); the
     // declaration sits beside it.
     if (packageId && isSecurityCatalogType(type)) {
+      // [ADR-0150 D3, ruling 2026-12-11] A set registered `isDefault` is
+      // resolved with no caller, and keeps one holder whatever the namespaces.
+      const incomingDefault = type === 'permission' && declaresDefaultPermissionSet(item);
       const holders = this.securityCatalogHoldersOtherThan(type, baseName, packageId, {
         builtIns: false,
         environment: !BUILT_IN_SECURITY_CATALOG_NAMES[type].has(baseName),
         incomingNamespace: this.bareNameHolderNamespace(packageId),
+        incomingDefault,
       });
       if (holders.length > 0) {
+        const callerless = type === 'permission'
+          ? callerlessPermissionSetUsesForDoor.call(namespacesAndClaimsHost.of(this), baseName, incomingDefault ? packageId : undefined)
+          : [];
         throw new SecurityCatalogNameConflictError(
-          holders.map((existingHolder) => ({ catalogType: type, name: baseName, incomingPackageId: packageId, existingHolder })),
+          holders.map((existingHolder) => ({
+            catalogType: type, name: baseName, incomingPackageId: packageId, existingHolder, ...(callerless.length > 0 ? { callerless } : {}),
+          })),
         );
       }
     }
@@ -6122,6 +6155,8 @@ export class SchemaRegistry {
     }));
     namespacesAndClaimsHost.install((registry) => ({
       bareNameHolderNamespace: (...a) => registry.bareNameHolderNamespace(...a),
+      get bareNameHoldersAreSealed() { return registry.bareNameHoldersAreSealed; },
+      callerlessPermissionSetUses: (...a) => registry.callerlessPermissionSetUses(...a),
       get defaultRecordPageClaims() { return registry.defaultRecordPageClaims; },
       defaultRecordPageSlots: (...a) => registry.defaultRecordPageSlots(...a),
       forgetDefaultRecordPageClaims: (...a) => registry.forgetDefaultRecordPageClaims(...a),

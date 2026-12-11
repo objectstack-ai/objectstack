@@ -42,7 +42,8 @@
 import { isTenantAuthored } from '@objectstack/metadata-core';
 import type { ObjectStackManifest } from '@objectstack/spec/kernel';
 import { permissionSetHoldersMeet } from '@objectstack/core';
-import type { SecurityCatalogType } from '@objectstack/core';
+import type { CallerlessPermissionSetUse, SecurityCatalogType } from '@objectstack/core';
+import { manifestDeclaresDefaultPermissionSet } from './callerless-permission-set-names.js';
 import { BUILT_IN_SECURITY_CATALOG_NAMES, ENVIRONMENT_HELD_SECURITY_CATALOG_TYPES, declaredSecurityCatalogNames, securityCatalogHolderKey } from './security-catalog-namespace.js';
 import type { SecurityCatalogHolder } from './security-catalog-namespace.js';
 import { declaredDefaultRecordPages, defaultRecordPageHolderKey, holdsRecordPageSlot, misplacedDefaultPages, recordPageSlotKey } from './default-record-page.js';
@@ -55,6 +56,25 @@ import {
 import type { SchemaRegistry } from './registry.js';
 
 /**
+ * [ADR-0150 D3, maintainer ruling 2026-12-11] The uses that resolve the
+ * permission-set `name` with no caller, as a door judges them: `[]` until the
+ * cold boot has sealed the holders (`callerless-permission-set-names.ts`, "When
+ * the doors ask it"); else the registry's reading, with the arriving
+ * declaration's own `isDefault` first when `incomingDefault` names its package
+ * (`null`: a declaration with no package yet).
+ */
+export function callerlessPermissionSetUsesForDoor(
+  this: Pick<NamespacesAndClaimsHost, 'bareNameHoldersAreSealed' | 'callerlessPermissionSetUses'>,
+  name: string,
+  incomingDefault: string | null | undefined,
+): CallerlessPermissionSetUse[] {
+  if (!this.bareNameHoldersAreSealed) return [];
+  const uses = this.callerlessPermissionSetUses(name);
+  if (incomingDefault === undefined || uses.some((u) => u.kind === 'default-set' && u.packageId === incomingDefault)) return uses;
+  return [{ kind: 'default-set', packageId: incomingDefault }, ...uses];
+}
+
+/**
  * The `SchemaRegistry` members the bodies of {@link NamespacesAndClaimsFacet} read — every one of
  * them, and no other. Each is typed AS the class member (an indexed access on
  * the class), so a change to a member's signature on the class is a change
@@ -63,6 +83,8 @@ import type { SchemaRegistry } from './registry.js';
  */
 export interface NamespacesAndClaimsHost {
   bareNameHolderNamespace: SchemaRegistry['bareNameHolderNamespace'];
+  readonly bareNameHoldersAreSealed: SchemaRegistry['bareNameHoldersAreSealed'];
+  callerlessPermissionSetUses: SchemaRegistry['callerlessPermissionSetUses'];
   readonly defaultRecordPageClaims: SchemaRegistry['defaultRecordPageClaims'];
   defaultRecordPageSlots: SchemaRegistry['defaultRecordPageSlots'];
   forgetDefaultRecordPageClaims: SchemaRegistry['forgetDefaultRecordPageClaims'];
@@ -280,13 +302,23 @@ export class NamespacesAndClaimsFacet {
    * (`incomingNamespace`, the namespace the incoming package declares): two
    * packages of two namespaces each hold their own set of the name. Positions
    * and capabilities keep one holder per name.
+   *
+   * [ADR-0150 D3, maintainer ruling 2026-12-11] Except a permission-set name
+   * resolved with no caller ({@link callerlessPermissionSetUsesForDoor}: the
+   * incoming declaration is `isDefault` — `incomingDefault` — or the registry
+   * reads such a use), which keeps one holder whatever the namespaces. Judged
+   * once the cold boot has sealed the holders; the cold boot itself is told by
+   * the security plugin's boot report.
    */
-  static securityCatalogHoldersOtherThan(this: Pick<NamespacesAndClaimsHost, 'bareNameHolderNamespace' | 'metadata' | 'securityCatalogClaims'>, type: SecurityCatalogType, name: string, exceptPackageId: string | undefined, opts: { builtIns: boolean; environment: boolean; incomingNamespace: string | undefined }): SecurityCatalogHolder[] {
+  static securityCatalogHoldersOtherThan(this: Pick<NamespacesAndClaimsHost, 'bareNameHolderNamespace' | 'bareNameHoldersAreSealed' | 'callerlessPermissionSetUses' | 'metadata' | 'securityCatalogClaims'>, type: SecurityCatalogType, name: string, exceptPackageId: string | undefined, opts: { builtIns: boolean; environment: boolean; incomingNamespace: string | undefined; incomingDefault?: boolean }): SecurityCatalogHolder[] {
     const found = new Map<string, SecurityCatalogHolder>();
+    let callerless: boolean | undefined;
+    const isCallerless = (): boolean => (callerless ??= type === 'permission'
+      && callerlessPermissionSetUsesForDoor.call(this, name, opts.incomingDefault === true ? exceptPackageId ?? null : undefined).length > 0);
     const add = (holder: SecurityCatalogHolder) => {
       if (holder.kind === 'package' && holder.packageId === exceptPackageId) return;
       if (holder.kind === 'package' && type === 'permission'
-        && !permissionSetHoldersMeet(opts.incomingNamespace, this.bareNameHolderNamespace(holder.packageId), name)) return;
+        && !permissionSetHoldersMeet(opts.incomingNamespace, this.bareNameHolderNamespace(holder.packageId), name, isCallerless())) return;
       found.set(securityCatalogHolderKey(holder), holder);
     };
     if (opts.builtIns && BUILT_IN_SECURITY_CATALOG_NAMES[type].has(name)) add({ kind: 'built-in' });
@@ -326,7 +358,7 @@ export class NamespacesAndClaimsFacet {
    * @throws {SecurityCatalogNameConflictError} ADR-0112 envelope, naming both
    *   holders of each conflicting name.
    */
-  static refuseSecurityCatalogNameConflicts(this: Pick<NamespacesAndClaimsHost, 'securityCatalogHoldersOtherThan'>, manifest: ObjectStackManifest, selfId: string | undefined): void {
+  static refuseSecurityCatalogNameConflicts(this: Pick<NamespacesAndClaimsHost, 'bareNameHoldersAreSealed' | 'callerlessPermissionSetUses' | 'securityCatalogHoldersOtherThan'>, manifest: ObjectStackManifest, selfId: string | undefined): void {
     if (selfId === undefined) return;
     const conflicts: SecurityCatalogNameConflict[] = [];
     const seen = new Set<string>();
@@ -337,8 +369,15 @@ export class NamespacesAndClaimsFacet {
       const key = `${type}|${name}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      for (const existingHolder of this.securityCatalogHoldersOtherThan(type, name, selfId, { builtIns: true, environment: true, incomingNamespace })) {
-        conflicts.push({ catalogType: type, name, incomingPackageId: selfId, existingHolder });
+      // [ADR-0150 D3, ruling 2026-12-11] A set the incoming package declares
+      // `isDefault` is resolved with no caller from the moment it lands.
+      const incomingDefault = type === 'permission' && manifestDeclaresDefaultPermissionSet(manifest, name);
+      const holders = this.securityCatalogHoldersOtherThan(type, name, selfId, { builtIns: true, environment: true, incomingNamespace, incomingDefault });
+      const callerless = type === 'permission' && holders.length > 0
+        ? callerlessPermissionSetUsesForDoor.call(this, name, incomingDefault ? selfId : undefined)
+        : [];
+      for (const existingHolder of holders) {
+        conflicts.push({ catalogType: type, name, incomingPackageId: selfId, existingHolder, ...(callerless.length > 0 ? { callerless } : {}) });
       }
     }
     if (conflicts.length > 0) throw new SecurityCatalogNameConflictError(conflicts);

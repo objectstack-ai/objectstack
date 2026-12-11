@@ -175,7 +175,7 @@ export async function refuseRestoredBodyTheSaveDoorRefuses(
     binding: string | null,
     source: string,
 ): Promise<void> {
-    const nameCollision = await this.permissionSetNameCollisionRefusal(type, name, binding, 'restore');
+    const nameCollision = await this.permissionSetNameCollisionRefusal(type, name, binding, 'restore', body);
     if (nameCollision) throw nameCollision;
     const hookRefusal = runtimeHookWithoutBodyRefusal(type, body, name);
     if (hookRefusal) throw hookRefusal;
