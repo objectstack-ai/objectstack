@@ -54,9 +54,13 @@
  * clamp still holds. A catalog read that could not be read whole (one that
  * throws, or a list that reports it lost a loader) leaves what was read to
  * be judged, on every path that reads a disabled holder: where the name could
- * not be placed, every holder in hand, served or disabled, is judged, a breach
- * in any definition a reader gave refuses, and only where nothing read
- * breaches is it the catalog read that throws, below.
+ * not be placed, every definition the registry gives under it, served or
+ * disabled, and every disabled holder's is judged, a breach in any of them
+ * refuses, and only where nothing read breaches is it the catalog read that
+ * throws, below. A served holder only the metadata service keeps is not read
+ * there while that service cannot be read whole. These fault arms judge more
+ * than a read made whole does, so while one fails a write the healthy read
+ * admits may be refused.
  *
  * For an INSERT (one dispatch per row) and an UPDATE (one dispatch per
  * matched row, with that row's stored image as `previous`). The holder is the
@@ -356,8 +360,8 @@ async function disabledHolderItems(
 
 /**
  * [#32600] Every item of `(type, name)` the registry lists, served or
- * disabled: where a catalog read could not place the name, each holder in hand
- * is judged, so a breach in any definition a reader gave refuses the write.
+ * disabled: where a catalog read could not place the name, each is judged, so
+ * a breach in any definition the registry gives refuses the write.
  */
 function registryHoldersInHand(
   sources: DisabledHolderSources,
@@ -398,7 +402,7 @@ async function setBreaches(
   try {
     answer = await resolveCatalogReference(catalog, 'permission', name, scope);
   } catch (error) {
-    // An unread reference: the disabled holders in hand are judged as for "not found".
+    // An unread reference: judged below over every holder in hand, served or disabled.
     noteDegraded(sources, error);
   }
   if (answer?.status === 'resolved') return agentCeilingBreaches(answer.entry.definition);
