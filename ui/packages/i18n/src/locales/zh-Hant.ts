@@ -5094,7 +5094,7 @@ const zhHant = {
   // shared object (objectstack#39419). `{{object}}` is the object's label.
   shareRecipientAccess: {
     cannotOpen: '無法開啟{{object}}',
-    remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給他的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
+    remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給此使用者的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
   },
   sharingRuleRef: {
     deleted: '已刪除的規則',
