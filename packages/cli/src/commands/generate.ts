@@ -1071,8 +1071,9 @@ export default ${toCamelCase(name)}Dataset;
      * so a public form is two booleans away and never an accident. The
      * `publicLink` slug is derived from the name and is served only while both
      * are true. Who receives a submission is not this file's to say: a public
-     * submission arrives with no owner, and the emitted comment names the
-     * assignment rule and the record-after-create flow that route and tell.
+     * submission arrives with no owner, and the emitted comment names Setup >
+     * Assignment Rules (where an owner is chosen, ruling D on #40329) and the
+     * record-after-create flow that tells them.
      */
     namesObject: true,
     binds: { object: 'flag' },
@@ -1089,11 +1090,10 @@ export default ${toCamelCase(name)}Dataset;
  * Creates a ${tsString(object.name)} record from what is entered. It is private:
  * nobody outside the app reaches it until \`sharing\` below opens it.
  *
- * A submission from the public link arrives with no owner. To give it to
- * someone, declare an assignment rule on ${tsString(object.name)}
- * (defineAssignmentRule, the stack's \`assignmentRules\`); to tell the person
- * it picked, a flow that starts on 'record-after-create'. The rule tells
- * nobody by itself:
+ * A submission from the public link arrives with no owner. Choose who
+ * receives it in Setup > Assignment Rules, with a rule on ${tsString(object.name)};
+ * to tell that person, add a flow that starts on 'record-after-create'. The
+ * rule tells nobody by itself:
  * https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it
  */
 const ${toCamelCase(name)}Form = defineForm({
