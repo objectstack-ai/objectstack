@@ -375,6 +375,8 @@ describe('a tool record saved in an environment is judged at publish (ADR-0109 M
             item: { name: 'pair_reader', label: 'Pair reader', objects: {} },
         });
         expect(other.listings(TARGET_TYPES)).toEqual({ registry: [], stored: [] });
+        // The write did reach the gate's read: its objects were listed.
+        expect(other.listings(['object']).registry).toEqual(['object']);
 
         // CONTROL: the same harness reads both collections, both halves, on a tool write.
         const tool = harness();
