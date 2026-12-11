@@ -21,7 +21,8 @@ const recordFilter: ExprSchemaHint = { ...recordNoOutcome, filterCompiled: true 
 type Reading = { errors: Array<[string, unknown]>; warnings: Array<[string, unknown]> };
 function read(source: string, hint: ExprSchemaHint): Reading {
   const v = validateExpression('predicate', source, hint);
-  const pick = (list: typeof v.errors) => list.map((e) => [e.code, e.params?.reference] as [string, unknown]);
+  const pick = (list: typeof v.errors) =>
+    list.map((e) => [e.code, (e.params as { reference?: string } | undefined)?.reference] as [string, unknown]);
   return { errors: pick(v.errors), warnings: pick(v.warnings) };
 }
 

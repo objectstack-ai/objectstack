@@ -32,7 +32,7 @@ export const entry: SemanticMigration = {
     + 'record.status == "open" (before: the warning under bareNamesUnproven, and no field or the wrong one named). It '
     + 'now takes the type-mismatch verdict its member spelling takes (type-mismatch-run-fails, -sweep-run-fails, or the '
     + '-run-may-fail warning), named as its member spelling is: the field read inside the faulting operation first '
-    + '(previous.notes > 5 && record[\'title\'] == "x" names previous.notes, #39105), else the first field of the '
+    + '(previous.notes > 5 && record[\'title\'] == "x" names previous.notes), else the first field of the '
     + 'faulting type in the field table the source reads in either spelling; the optional spellings record[?\'FIELD\'] '
     + 'and record.?FIELD read the field the same way and take the same verdict. Not the shape: an index '
     + 'read\'s date arithmetic against a number and its date-text verdicts, which keep their date-text codes; an '
