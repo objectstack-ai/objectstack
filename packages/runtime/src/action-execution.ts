@@ -6415,23 +6415,32 @@ function knownDeclaringPackage(row: HandlerOwnerCandidate): string | undefined {
 /**
  * One snapshot of the engine's handler listing: the `OBJECT:KEY` entries, with
  * the owner label of each and, in a package's listing, the coordinate whose
- * slot holds it.
+ * slot holds it; in the unqualified listing, the entries where the engine
+ * refuses a call that names no package (`refused`, its own dispatch answer).
  */
-interface HandlerListing { entries: Set<string>; ownerOf: Map<string, string | undefined>; coordinateOf: Map<string, string | undefined> }
+interface HandlerListing {
+    entries: Set<string>;
+    ownerOf: Map<string, string | undefined>;
+    coordinateOf: Map<string, string | undefined>;
+    refused: Set<string>;
+}
 
 /** Read {@link HandlerListing} from `listRegisteredActions(options)`. */
 function readHandlerListing(ql: any, options?: { packageId: string }): HandlerListing {
     const entries = new Set<string>();
     const ownerOf = new Map<string, string | undefined>();
     const coordinateOf = new Map<string, string | undefined>();
+    const refused = new Set<string>();
     const listing = (options === undefined ? ql.listRegisteredActions() : ql.listRegisteredActions(options)) as
-        Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> | undefined;
+        Array<{ objectName: string; actionName: string; package?: string; coordinate?: string; refused?: true }> | undefined;
     for (const row of listing ?? []) {
-        entries.add(`${row.objectName}:${row.actionName}`);
-        ownerOf.set(`${row.objectName}:${row.actionName}`, row.package);
-        coordinateOf.set(`${row.objectName}:${row.actionName}`, row.coordinate);
+        const key = `${row.objectName}:${row.actionName}`;
+        entries.add(key);
+        ownerOf.set(key, row.package);
+        coordinateOf.set(key, row.coordinate);
+        if (row.refused === true) refused.add(key);
     }
-    return { entries, ownerOf, coordinateOf };
+    return { entries, ownerOf, coordinateOf, refused };
 }
 
 /** The one protocol verb {@link collectHandlerOwnerCandidates} reads: the merged listing `GET /api/v1/meta/TYPE` serves. */
@@ -6566,11 +6575,16 @@ const PLANE_AUTHORED_HANDLER_PACKAGE = 'metadata-service';
  *    package runs while its own package holds a handler under that key —
  *    whether it is embedded in its object or standalone — and, holding none
  *    there, owns what its own call naming no package really runs: nothing
- *    where that call is refused at the key (two enabled packages hold a
- *    handler under it, or on the object-less key a package beside a shared
- *    handler), and nothing where no door makes that call (another enabled
- *    package declares its name on its owner key, so its bare address is
- *    refused); so at a key one package and host code hold, where the call
+ *    where the engine refuses that call at the key (its own answer, the
+ *    unqualified listing's `refused`, which its dispatch acts on: two enabled
+ *    packages' code under the key, an override's code owner counted beneath
+ *    it, or on the object-less key a package beside a shared handler), and
+ *    nothing where no door makes that call (another enabled package declares
+ *    its name on its owner key, so its bare address is refused);
+ *  - a DISABLED package's declaration makes no call at any door, so it owns
+ *    no other holder's handler, whatever its name; a handler of its own
+ *    package's stays gated by it;
+ *  - so at a key one package and host code hold, where the call
  *    naming no package runs whichever handler was registered last, a
  *    handler-less declaration under another name owns that package's handler
  *    exactly while its own bare call runs it, and one under the package's
@@ -6757,41 +6771,19 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     };
     // A declaration's own call naming no package really runs the handler the
     // unqualified listing labels only where that call is made and is not
-    // refused. The listing keeps, at a key whose unqualified dispatch is
-    // refused, the entry the slot holds, which runs nothing; so a declaration
-    // reaches nothing through that call there. Nor through a call no door
-    // makes: a package's declaration whose bare address is refused, because
-    // another enabled package declares its name on its owner key too.
-    let unqualifiedRefusedAtEntry: boolean | undefined;
+    // refused. Whether the engine refuses it at the key is the engine's own
+    // answer, read off the unqualified listing (`refused`) — the answer its
+    // dispatch acts on, never a count of holders taken here: the listing keeps,
+    // at such a key, the entry the slot holds, which runs nothing, so a
+    // declaration reaches nothing through that call there. An engine that does
+    // not report it leaves the call unrefused, which only keeps an owner. Nor
+    // through a call no door makes: a package's declaration whose bare address
+    // is refused, because another enabled package declares its name on its
+    // owner key too.
     const enabledPackage = (coordinate: string): boolean => ql.registry?.isPackageDisabled?.(coordinate) !== true;
     const unqualifiedDispatchRefused = (): boolean => {
-        if (unqualifiedRefusedAtEntry !== undefined) return unqualifiedRefusedAtEntry;
-        // The engine refuses a call naming no package while two or more
-        // enabled packages hold a handler of their own under the key, or on the
-        // object-less key one package beside a shared handler. Holders are read
-        // per package this gate knows of, each in the listing a call naming it
-        // reads (its own slot's entry, labelled by a package): a holder it does
-        // not know of is not counted, which only keeps an owner the gate judges.
-        const known = new Set<string>();
-        if (dispatchedPackage !== undefined) known.add(dispatchedPackage);
-        for (const row of population) {
-            const declared = knownDeclaringPackage(row);
-            if (declared !== undefined) known.add(declared);
-        }
-        let holders = 0;
-        for (const coordinate of known) {
-            if (!enabledPackage(coordinate)) continue;
-            const own = packageListing(coordinate);
-            const label = own.ownerOf.get(entry);
-            if (own.coordinateOf.get(entry) === coordinate && typeof label === 'string' && label.startsWith('app:')) holders++;
-        }
-        let refused = holders > 1;
-        if (!refused && holders === 1 && isObjectLessActionKey(entry.slice(0, entry.indexOf(':')))) {
-            const platform = readHandlerListing(ql, { packageId: PLATFORM_DISPATCH_COORDINATE });
-            refused = platform.entries.has(entry) && platform.coordinateOf.get(entry) !== ENVIRONMENT_ACTION_COORDINATE;
-        }
-        unqualifiedRefusedAtEntry = refused;
-        return refused;
+        unqualified ??= readHandlerListing(ql);
+        return unqualified.refused.has(entry);
     };
     let declaringPackagesByIdentity: Map<string, Set<string>> | undefined;
     const bareAddressRefused = (row: HandlerOwnerCandidate, declared: string): boolean => {
@@ -6823,10 +6815,19 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
         if (declared === undefined || declared === packageId) return false;
         return reachesSameHandler(packageListing(declared), row, keys);
     };
+    // A disabled package's declaration answers no call at any door (each of
+    // its addresses is refused before dispatch), so its own calls run nothing
+    // and it owns no other holder's handler; a handler of its own package's
+    // stays its own.
+    const disabledElsewhere = (row: HandlerOwnerCandidate): boolean => {
+        const declared = knownDeclaringPackage(row);
+        return declared !== undefined && !enabledPackage(declared) && dispatchedLabel !== `app:${declared}`;
+    };
     const owners = new Map<string, HandlerOwnerCandidate[]>();
     for (const row of population) {
         const identity = `${row.objectName}:${row.action.name}`;
         if (isInvoked(identity, row)) continue;
+        if (disabledElsewhere(row)) continue;
         if (!ownsDispatched(row)) continue;
         if (!dispatchesThroughHandlerRegistry(row.action)) continue;
         if (!ownDispatchReaches(row)) continue;

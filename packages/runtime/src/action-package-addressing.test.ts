@@ -2876,7 +2876,20 @@ describe('an addressed action call is judged as the item its resolved owner key 
         });
 
         it(`an override bound at one package's coordinate is not reachable ungated through a call naming another package that holds no handler (A ${shape})`, async () => {
-            for (const [order, register] of bothOrders([alphaOnAccount(shape, false, false), betaOnAccount(true)])) {
+            /** A's ungated `approve` on its own `account`, exposed to agents, with no handler of A's own. */
+            const alphaExposed = () => {
+                install(A);
+                const declaration = {
+                    name: 'approve', label: 'alpha', type: 'script', target: 'approve', body,
+                    ai: { exposed: true, description: 'Approve the record this action is invoked on, for an agent.' },
+                };
+                engine.registry.registerObject({
+                    name: 'account', label: 'Account', fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+                    ...(shape === 'embedded' ? { actions: [declaration] } : {}),
+                } as never, A);
+                if (shape === 'standalone') engine.registry.registerItem('action', { ...declaration, objectName: 'account' } as never, 'name' as never, A);
+            };
+            for (const [order, register] of bothOrders([alphaExposed, betaOnAccount(true)])) {
                 freshEngine();
                 register();
                 overrideOverBeta();

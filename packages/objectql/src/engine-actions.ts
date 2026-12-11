@@ -113,6 +113,15 @@ class UnqualifiedActionHandlerAmbiguityError extends Error {
 }
 
 /**
+ * What a call that names no package does at one handler key
+ * ({@link ActionsFacet.unqualifiedDispatch}): runs `entry`, or is refused
+ * naming every owner and runs nothing.
+ */
+export type UnqualifiedDispatch =
+  | { refused: false; entry: ActionHandlerEntry | undefined }
+  | { refused: true; owners: readonly string[] };
+
+/**
  * [ADR-0150 D4, #31673] What a call of `ObjectQL#executeAction` says about
  * who is calling.
  */
@@ -343,6 +352,21 @@ export class ActionsFacet {
    * gates judge the call.
    */
   static unqualifiedHandler(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'registry'>, key: string): ActionHandlerEntry | undefined {
+    const answer = ActionsFacet.unqualifiedDispatch.call(this, key);
+    if (answer.refused) throw new UnqualifiedActionHandlerAmbiguityError(key, answer.owners);
+    return answer.entry;
+  }
+
+  /**
+   * The engine's one answer to "what does a call that names no package do at
+   * `key`": run `entry` (`undefined`: nothing is held there, the caller's "not
+   * found"), or be refused naming `owners` — the rule {@link unqualifiedHandler}
+   * documents. Dispatch ({@link unqualifiedHandler}, which throws the refusal)
+   * and the unqualified {@link listRegisteredActions} (which reports it as
+   * `refused`) both read it here, so a reader gating such a call reads the
+   * very answer the dispatch acts on and cannot count holders its own way.
+   */
+  static unqualifiedDispatch(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'registry'>, key: string): UnqualifiedDispatch {
     const packages: string[] = [];
     const shared: string[] = [];
     const live: Array<{ coordinate: string; isShared: boolean }> = [];
@@ -361,14 +385,14 @@ export class ActionsFacet {
     }
     const objectLess = isObjectLessActionKey(key.slice(0, key.lastIndexOf(':')));
     if (packages.length > 1 || (objectLess && packages.length > 0 && shared.length > 0)) {
-      throw new UnqualifiedActionHandlerAmbiguityError(key, [...packages, ...shared]);
+      return { refused: true, owners: [...packages, ...shared] };
     }
     const entry = this.actions.get(key);
     if (entry !== undefined && disabledCoordinates.has(ActionsFacet.coordinateOfUnqualified.call(this, key))) {
       const enabled = packages.length === 1 ? live.find((at) => !at.isShared) : shared.length === 1 ? live[0] : undefined;
-      if (enabled !== undefined) return this.packageActions.get(enabled.coordinate)?.get(key) ?? entry;
+      if (enabled !== undefined) return { refused: false, entry: this.packageActions.get(enabled.coordinate)?.get(key) ?? entry };
     }
-    return entry;
+    return { refused: false, entry };
   }
 
   /**
@@ -418,12 +442,12 @@ export class ActionsFacet {
   }
 
   /** The body of `ObjectQL#listRegisteredActions`; the method's docblock there is its contract. */
-  static listRegisteredActions(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'registry'>, options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> {
-    const out: Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> = [];
-    const entries: Iterable<[string, ActionHandlerEntry, string?]> = options?.packageId === undefined
+  static listRegisteredActions(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'registry'>, options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string; refused?: true }> {
+    const out: Array<{ objectName: string; actionName: string; package?: string; coordinate?: string; refused?: true }> = [];
+    const entries: Iterable<[string, ActionHandlerEntry, string?, boolean?]> = options?.packageId === undefined
       ? ActionsFacet.unqualifiedEntries.call(this)
       : ActionsFacet.packageScopedEntries.call(this, options.packageId);
-    for (const [key, entry, coordinate] of entries) {
+    for (const [key, entry, coordinate, refused] of entries) {
       const sep = key.indexOf(':');
       if (sep < 0) continue;
       out.push({
@@ -431,6 +455,7 @@ export class ActionsFacet {
         actionName: key.slice(sep + 1),
         ...(entry.package ? { package: entry.package } : {}),
         ...(coordinate !== undefined ? { coordinate } : {}),
+        ...(refused === true ? { refused: true as const } : {}),
       });
     }
     return out;
@@ -442,19 +467,15 @@ export class ActionsFacet {
    * resolution that dispatch reads, so a reader gating such a call judges the
    * handler it runs (a disabled package's handler held there while an enabled
    * owner remains is reported as that owner's). A key whose dispatch is
-   * refused as ambiguous keeps the entry the slot holds: the dispatch stops at
-   * that key and runs nothing.
+   * refused as ambiguous keeps the entry the slot holds, marked refused
+   * ({@link unqualifiedDispatch}'s own answer): the dispatch stops at that key
+   * and runs nothing.
    */
-  static unqualifiedEntries(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'registry'>): Array<[string, ActionHandlerEntry]> {
-    const out: Array<[string, ActionHandlerEntry]> = [];
+  static unqualifiedEntries(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'registry'>): Array<[string, ActionHandlerEntry, undefined, boolean]> {
+    const out: Array<[string, ActionHandlerEntry, undefined, boolean]> = [];
     for (const [key, held] of this.actions) {
-      let entry: ActionHandlerEntry = held;
-      try {
-        entry = ActionsFacet.unqualifiedHandler.call(this, key) ?? held;
-      } catch {
-        // Refused as ambiguous: the held entry, as the slot reports it.
-      }
-      out.push([key, entry]);
+      const answer = ActionsFacet.unqualifiedDispatch.call(this, key);
+      out.push(answer.refused ? [key, held, undefined, true] : [key, answer.entry ?? held, undefined, false]);
     }
     return out;
   }
