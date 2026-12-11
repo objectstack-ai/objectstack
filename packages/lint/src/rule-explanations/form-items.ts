@@ -84,3 +84,30 @@ export const FORM_OVERRIDE_BASE_SHIPS_NO_FORM_EXPLANATION: RuleExplanation = {
       'ships.',
   ],
 };
+
+// ── Required field in a user-gated section (`validate-required-in-gated-section.ts`) ──
+
+export const FORM_REQUIRED_IN_GATED_SECTION_EXPLANATION: RuleExplanation = {
+  rule: 'form-required-in-gated-section',
+  covers: 'why a required field cannot sit in a section shown only to some users',
+  paragraphs: [
+    'The record save judges the object\'s own field definitions and never reads a form. A form section ' +
+      'can carry a `visibleWhen` predicate, and on a signed-in form route that predicate can read who the ' +
+      'user is. When such a section holds a field the object requires and fills in for nobody, every user ' +
+      'the predicate hides it from gets a form they cannot submit: the hidden section is skipped, the save ' +
+      'goes out without the field, and the server refuses it naming a field that is not on their screen.',
+    'The rule does not decide whether the section really hides for someone: that depends on who opens the ' +
+      'form. It refuses the combination of a required field and a predicate the object\'s own field rule ' +
+      'cannot restate. A predicate over the record (`record`, `previous`, `parent`, a bare field) can be ' +
+      'restated as the field\'s own `requiredWhen`, which the server enforces, so it is not refused. ' +
+      'Roots fenced: current_user, user, ctx, os. `app` and `page` are not bound on a form route, so a ' +
+      'predicate reading them fails open and shows the section; `features` is refused on every form ' +
+      'predicate at parse.',
+    'A field counts as required when it declares `required: true`, no non-empty `defaultValue`, and no ' +
+      'choice option marked `default: true`. A section that takes its members from a field group ' +
+      '(`group`) is not read. To clear it, pick one: move the field to a section with no predicate on the ' +
+      'user; drop the predicate (to withhold data by role, declare field-level security on a permission ' +
+      'set, which the server enforces); or stop the object requiring the field, by removing `required`, ' +
+      'giving it a `defaultValue`, or stating the condition as its own `requiredWhen` over the record.',
+  ],
+};
