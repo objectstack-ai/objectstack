@@ -85,9 +85,10 @@
  * developer's sentence, which names objects by their API names, is carried on
  * `developerMessage`, which no person-facing surface reads and the data door
  * does not relay. A refusal that could not judge the write (D4's three cases)
- * keeps the developer's sentence as its `message` and marks no `userMessage`:
- * it is addressed to whoever scoped the write, as the pending lock's
- * unanswerable-bound refusal is.
+ * keeps the developer's sentence as its `message`, for whoever scoped the
+ * write, and carries the catalog's opaque `record_closed_unjudged` as its
+ * `userMessage` in the caller's locale: it names nothing and does not say the
+ * record is closed, which the lock does not know (#38518).
  */
 
 import { MAX_BULK_PER_ROW_HOOK_ROWS, REFERENCE_VALUE_TYPES, ReadableIds, resolveDisplayField, type FilterCondition } from '@objectstack/spec/data';

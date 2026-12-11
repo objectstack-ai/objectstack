@@ -349,9 +349,9 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * lock does not know that, and like the seven it names no record id, API name
  * or state value.
  *
- * Three keys are the `userMessage` of refusals whose `message` stays the
- * developer sentence (code, status and `message` unchanged). None takes a
- * placeholder, re-derived per site:
+ * Besides `record_closed_unjudged` above, three keys are the `userMessage` of
+ * refusals whose `message` stays the developer sentence (code, status and
+ * `message` unchanged). None takes a placeholder, re-derived per site:
  *
  *   - `record_not_found` — `404 RECORD_NOT_FOUND` from `recordNotFoundError`
  *     (`@objectstack/core`). The by-id doors answer an id the caller cannot
