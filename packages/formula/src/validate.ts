@@ -654,24 +654,26 @@ const DATE_FAIL_CLOSED_CLAUSE =
 
 /**
  * [#40734 N1] What a date verdict's fault does at a record-scoped site that
- * declares no fault outcome: a formula field reads null (objectql `evaluateFormula`),
- * and a display condition — a field or field group `visibleWhen`,
- * `uiReadonlyWhen`, `settledWhen`, a `conditionalFormatting` condition, an
- * action's `visible` / `disabled` / `pressed` — answers its fault fallback,
- * which differs by kind and is not "off": a field `visibleWhen` shows the
- * field, a `uiReadonlyWhen` LOCKS it (`UI_READONLY_WHEN_FAULTED`,
- * field-hand-lock.ts), an action's `visible` hides the action and its
- * `disabled` leaves it enabled (the dogfood expression-conformance ledger
- * rows `cel-action-visible` / `cel-action-disabled`). The validator is not
- * told which site it judges, so the sentence names both kinds and the
- * fallbacks that differ from "the condition is off".
+ * declares no fault outcome. The server refuses no write over it. A formula
+ * field reads null (objectql `evaluateFormula`). A display condition answers
+ * the fixed direction its kind takes on a fault, which is not "off" at every
+ * kind, so the sentence names the directions it can cite: a field
+ * `visibleWhen` shows the field (`VISIBLE_WHEN_FAULTED`, ui core
+ * fieldRules.ts) and a field group's hides the group (`sectionGateVisible`);
+ * a `uiReadonlyWhen` locks the field (`UI_READONLY_WHEN_FAULTED`,
+ * field-hand-lock.ts); an action's `visible` hides it (`ActionEngine`) and
+ * its `disabled` disables it (`declaredPredicate.ts`, every `disabled` leg);
+ * the console form refuses to submit while a field `visibleWhen` or a
+ * `uiReadonlyWhen` faults (form.tsx, ADR-0137 D2). The validator is not told
+ * which site it judges, so the sentence covers them all.
  */
 const RECORD_NO_OUTCOME_FAULT =
-  'this faults at runtime on every row, and nothing refuses a write over it: a formula field silently evaluates ' +
-'to null, and a display condition (a visibility, read-only or formatting condition, an action\'s visible, ' +
-  'disabled or pressed) answers its fault fallback on every row, whatever the record holds: a field visibleWhen ' +
-  'shows the field, a uiReadonlyWhen locks it, an action\'s visible hides the action and its disabled leaves it ' +
-  'enabled.';
+  'this faults at runtime on every row, and the server refuses no write over it: a formula field silently evaluates ' +
+  'to null, and a display condition (a visibility, read-only or formatting condition, an action\'s visible, ' +
+  'disabled or pressed) answers the fixed direction its kind takes on a fault, whatever the record holds: a ' +
+  'field\'s visibleWhen shows the field, a field group\'s visibleWhen hides the group, a uiReadonlyWhen locks the ' +
+  'field, an action\'s visible hides the action and its disabled disables it, and a console form can refuse to ' +
+  'submit over a faulting field visibleWhen or uiReadonlyWhen.';
 
 /**
  * [#40705, #40734 N3] A sharing rule's condition the query filter cannot lower

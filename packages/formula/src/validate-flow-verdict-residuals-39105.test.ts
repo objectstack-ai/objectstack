@@ -77,15 +77,15 @@ describe('#40734: a record-site date verdict says what its site does with the fa
   it('tells a formula field and a display condition apart from a refused write (N1)', () => {
     const v = validateExpression('predicate', 'record.due_date + record.copies > 5', recordNoOutcome);
     expect(v.errors.map((e) => e.code)).toEqual(['date-arithmetic']);
-    expect(v.errors[0]!.message).toContain('nothing refuses a write over it: a formula field silently evaluates to null');
-    expect(v.errors[0]!.message).toContain('a uiReadonlyWhen locks it, an action\'s visible hides the action');
+    expect(v.errors[0]!.message).toContain('the server refuses no write over it: a formula field silently evaluates to null');
+    expect(v.errors[0]!.message).toContain('a uiReadonlyWhen locks the field, an action\'s visible hides the action and its disabled disables it');
   });
 
   it('tells a filter-compiled condition that the filter cannot lower date arithmetic (N3)', () => {
     const v = validateExpression('predicate', 'record.due_date + record.copies > 5', recordFilter);
     expect(v.errors.map((e) => e.code)).toEqual(['date-arithmetic']);
     expect(v.errors[0]!.message).toContain('compiled to a query filter, which cannot lower this one');
-    expect(v.errors[0]!.message).not.toMatch(/evaluates to null|fault fallback/);
+    expect(v.errors[0]!.message).not.toMatch(/evaluates to null|fixed direction/);
   });
 });
 
@@ -97,7 +97,7 @@ describe('#40734 N3 at sibling codes: a filter-compiled date-text verdict names 
       expect(atFilter.errors.map((e) => e.code)).toEqual(atRecord.errors.map((e) => e.code));
       expect(atFilter.errors[0]!.code).toMatch(/^date-text-(?:arithmetic|call)$/);
       expect(atFilter.errors[0]!.message).toContain('compiled to a query filter, which cannot lower this one');
-      expect(atFilter.errors[0]!.message).not.toMatch(/formula field|fault fallback/);
+      expect(atFilter.errors[0]!.message).not.toMatch(/formula field|fixed direction/);
       expect(atRecord.errors[0]!.message).toContain('a formula field silently evaluates to null');
     });
   }
@@ -129,4 +129,3 @@ describe('record-site readings the same change moves (L2 N2)', () => {
       .toEqual([['date-arithmetic-fail-closed', 'record.due_date']]);
   });
 });
-

@@ -99,11 +99,12 @@ const METHOD_CALL_TAIL =
 
 /** [#40734 N1] A date verdict's fault at a record-scoped site with no declared outcome: a formula field or a display condition. */
 const RECORD_NO_OUTCOME_FAULT =
-  'this faults at runtime on every row, and nothing refuses a write over it: a formula field silently evaluates ' +
+  'this faults at runtime on every row, and the server refuses no write over it: a formula field silently evaluates ' +
   'to null, and a display condition (a visibility, read-only or formatting condition, an action\'s visible, ' +
-  'disabled or pressed) answers its fault fallback on every row, whatever the record holds: a field visibleWhen ' +
-  'shows the field, a uiReadonlyWhen locks it, an action\'s visible hides the action and its disabled leaves it ' +
-  'enabled. ';
+  'disabled or pressed) answers the fixed direction its kind takes on a fault, whatever the record holds: a ' +
+  'field\'s visibleWhen shows the field, a field group\'s visibleWhen hides the group, a uiReadonlyWhen locks the ' +
+  'field, an action\'s visible hides the action and its disabled disables it, and a console form can refuse to ' +
+  'submit over a faulting field visibleWhen or uiReadonlyWhen. ';
 /** [#39099] The middle and the tail of every `date-number-ordering-*` sentence. */
 const DATE_NUMBER_ORDERING_HELD =
   'The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as its ISO-8601 instant), and no overload ' +
