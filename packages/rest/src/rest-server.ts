@@ -33,9 +33,6 @@ import {
     // too: a signed-in non-member of the environment the host resolved is
     // refused at every door of that host alike.
     judgeEnvironmentMembership, type EnvironmentMembershipRefusal,
-    // The platform's one client-address trust rule, for the anonymous form
-    // doors' per-address limit (`resolveFormClientAddress`).
-    credentialUseClientFor,
     // `isAudienceBindingSuggestionStatus` and `unknownAudienceBindingSuggestionStatusMessage`,
     // the suggested-binding `?status=` vocabulary (#7678), moved with `registerSecurityEndpoints`'
     // body to `security-routes.ts` (#23050 slice 6).
@@ -368,6 +365,8 @@ import { registerSearchEndpoints, type SearchRouteHost } from './search-routes.j
 import { registerUiEndpoints, type UiRouteHost } from './ui-routes.js';
 // [#23050 slice 11] The public form routes' body moved to its own module — see its header.
 import { registerFormEndpoints, type FormRouteHost } from './form-routes.js';
+// The anonymous form doors' per-form, per-address budget, one per server.
+import { PublicFormBudget, type PublicFormDoor, type PublicFormRateLimitVerdict } from './public-form-rate-limit.js';
 // [#23050 slice 12] The CRUD routes' body moved to its own module — see its header.
 import { registerCrudEndpoints, type CrudRouteHost } from './crud-routes.js';
 // [#23050 slice 13a] The `/meta` type list, whole-store maintenance and per-type list
@@ -2170,6 +2169,18 @@ export class RestServer {
     private classifiedKernelServiceProvider?: (name: string, environmentId?: string) => Promise<ClassifiedKernelServiceLookup>;
     /** Whether {@link computeExecCtx} asks the environment-membership judgment. */
     private readonly environmentMembershipEnforced: boolean;
+    /**
+     * The anonymous form doors' per-form, per-address budget: ONE per server,
+     * shared by every base the doors are mounted on, counted under the
+     * environment the server resolves (`public-form-rate-limit.ts`). Each
+     * member is read at count time.
+     */
+    private readonly publicFormBudget = new PublicFormBudget({
+        resolveRequestEnvironmentId: (environmentId, req) => this.resolveRequestEnvironmentId(environmentId, req),
+        kernelManager: () => this.kernelManager,
+        authService: async (environmentId) => this.authServiceProvider?.(environmentId),
+        kernelService: async (name, environmentId) => this.kernelServiceProvider?.(name, environmentId),
+    }, { warn: (message, meta) => logWarn(message, meta) });
     /**
      * One-shot latch for the "no matcher wired" degradation notice below, so a
      * host that never wired {@link metadataServiceProvider} says so once per
@@ -6552,39 +6563,23 @@ export class RestServer {
             extractLocale: (...a) => this.extractLocale(...a),
             translateOptionsFor: (...a) => RestServer.translateOptionsFor(...a),
             packagedObjectBase: (...a) => this.packagedObjectBase(...a),
-            resolveFormClientAddress: (...a) => this.resolveFormClientAddress(...a),
+            takePublicFormBudget: (...a) => this.takePublicFormBudget(...a),
         };
         registerFormEndpoints.call(host, basePath);
     }
 
     /**
-     * The client address the anonymous form doors count their per-address
-     * limit under (`public-form-rate-limit.ts`): the platform's one
-     * client-address trust rule (`credentialUseClientFor`), applied by the auth
-     * service the request reaches the way {@link computeExecCtx} reaches it —
-     * the environment's kernel, then the single-kernel provider. `undefined`
-     * when no auth service is reached or the rule establishes no address; the
-     * doors then count under one shared key. Never throws.
+     * Count one request at an anonymous form door against the server's ONE
+     * per-form, per-address budget ({@link publicFormBudget};
+     * `public-form-rate-limit.ts` holds the rule and the numbers).
      */
-    private async resolveFormClientAddress(environmentId: string | undefined, req: any): Promise<string | undefined> {
-        try {
-            const envId = await this.resolveRequestEnvironmentId(environmentId, req);
-            let authService: any;
-            if (envId && envId !== 'platform' && this.kernelManager) {
-                const kernel = await this.kernelManager.getOrCreate(envId);
-                authService = await seamOrUndefined(() => kernel.getServiceAsync('auth'));
-            }
-            if (!authService && this.authServiceProvider) {
-                authService = await seamOrUndefined(() => this.authServiceProvider!(envId));
-            }
-            const client = credentialUseClientFor(authService, {
-                headers: req?.headers,
-                remoteAddress: typeof req?.remoteAddress === 'string' && req.remoteAddress ? req.remoteAddress : undefined,
-            });
-            return client.transport === 'http' ? client.address : undefined;
-        } catch {
-            return undefined;
-        }
+    private takePublicFormBudget(
+        door: PublicFormDoor,
+        environmentId: string | undefined,
+        slug: string,
+        req: any,
+    ): Promise<PublicFormRateLimitVerdict> {
+        return this.publicFormBudget.take(door, environmentId, slug, req);
     }
 
     /**

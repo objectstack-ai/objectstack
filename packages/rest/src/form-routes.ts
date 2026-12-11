@@ -8,13 +8,16 @@
  * calls the registrar once for each base it mounts, under no switch of its
  * own, and before the greedy `/data/:object` matcher.
  *
- * A MOVE, not a redesign. The function below is the body of
- * `RestServer#registerFormEndpoints` as it stood, re-indented one level: the
- * same two routes, registered in the same order, by the same handlers,
- * answering the same bodies, with the one form resolution
- * (`resolveFormBySlug`) still shared by both doors. Which forms are open is
- * still the one rule `@objectstack/metadata-core` owns, imported here under the
- * same names.
+ * The slice itself was a MOVE, not a redesign: the body of
+ * `RestServer#registerFormEndpoints` as it stood, re-indented one level, the
+ * same two routes registered in the same order by the same handlers, with the
+ * one form resolution (`resolveFormBySlug`) shared by both doors. Which forms
+ * are open is still the one rule `@objectstack/metadata-core` owns, imported
+ * here under the same names. The body has changed since the move: both doors
+ * now carry the server's per-form, per-address limit
+ * (`public-form-rate-limit.ts`), reached through the host's
+ * `takePublicFormBudget`, so the doors no longer answer only what they
+ * answered at the move.
  *
  * ## How the moved body reaches the class
  *
@@ -87,11 +90,7 @@ import { FILE_REFERENCE_TYPES, RUNTIME_OWNED_FIELD_TYPES } from '@objectstack/sp
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { isExpectedRouteError, mapDataError } from './error-response.js';
 import { logError } from './log.js';
-import {
-    PublicFormRateLimiter,
-    publicFormRateLimitRefusal,
-    type PublicFormDoor,
-} from './public-form-rate-limit.js';
+import { publicFormRateLimitRefusal, type PublicFormDoor } from './public-form-rate-limit.js';
 import { pairTranslationBundleOf, patchTranslationBundlesOf } from './meta-item-read-gate.js';
 import type { TransportScopedMetaRequest } from './meta-collection-routes.js';
 import type { RestServer } from './rest-server.js';
@@ -116,8 +115,8 @@ export interface FormRouteHost {
     extractLocale: RestServer['extractLocale'];
     translateOptionsFor: (typeof RestServer)['translateOptionsFor'];
     packagedObjectBase: RestServer['packagedObjectBase'];
-    /** The client address the per-address limit counts under (`public-form-rate-limit.ts`). */
-    resolveFormClientAddress: RestServer['resolveFormClientAddress'];
+    /** The server's one per-form, per-address budget (`public-form-rate-limit.ts`). */
+    takePublicFormBudget: RestServer['takePublicFormBudget'];
 }
 
 /**
@@ -186,17 +185,25 @@ function formBodyOf(item: unknown): any {
  * `RestServer#registerFormEndpoints`' body, called by that method with the
  * server as `this`. The method's own docblock, which the published declaration
  * carries, names the two routes and what authorizes them.
+ *
+ * Both routes carry a built-in, always-on limit per form and per client
+ * address — 20 requests per door per 60-second window
+ * (`PUBLIC_FORM_RATE_LIMIT`) — counted against the server's one budget for
+ * every base this is called for, and answered `429` with `Retry-After` past
+ * it (`public-form-rate-limit.ts`).
  */
 export function registerFormEndpoints(this: FormRouteHost, basePath: string): void {
     const isScoped = basePath.includes('/environments/:environmentId');
 
     // The per-form, per-client-address limit both doors carry, built in and
     // always on (`public-form-rate-limit.ts` holds the rule and the numbers).
-    // One counter store per mounted base. A door counts a request once the
+    // The budget is the SERVER's, one for every base this registrar is called
+    // for, counted under the environment the server resolves for the request,
+    // never under the URL segment as spelled. A door counts a request once the
     // slug has resolved to an open form and before it reads, validates or
     // writes anything the caller sent, so a refused submission spends the
-    // budget an accepted one does.
-    const limiter = new PublicFormRateLimiter();
+    // budget an accepted one does; a slug that names no open form spends
+    // nothing.
     const refusedOverLimit = async (
         door: PublicFormDoor,
         environmentId: string | undefined,
@@ -204,12 +211,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
         req: any,
         res: any,
     ): Promise<boolean> => {
-        const verdict = limiter.take({
-            door,
-            environmentId,
-            slug,
-            clientAddress: await this.resolveFormClientAddress(environmentId, req),
-        });
+        const verdict = await this.takePublicFormBudget(door, environmentId, slug, req);
         if (verdict.admitted) return false;
         const refusal = publicFormRateLimitRefusal(verdict.retryAfterSeconds);
         for (const [name, value] of Object.entries(refusal.headers)) res.header(name, value);
