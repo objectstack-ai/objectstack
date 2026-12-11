@@ -702,35 +702,11 @@ export const SysUser = ObjectSchema.create({
         ],
       },
     },
-    // #9968 — `set_user_role` (target: /api/v1/auth/admin/set-role) retired
-    // from here. Its only effect was `internalAdapter.updateUser(userId, {
-    // role })` — a gated, UI-driven writer for the legacy `sys_user.role`
-    // scalar ADR-0068 D2 stopped synthesizing. Platform-admin membership is
-    // granted through `sys_user_permission_set` / `admin_full_access`; a
-    // working "Set Platform Role" button was a supported, one-user-at-a-time
-    // resurrection channel for the dual identity representation the
-    // 2026-08-18 ruling permanently vetoed (Option 3). Removal, not a
-    // narrowed re-implementation — the vendor route itself stays mounted
-    // and vendor-gated, unchanged; only this action/button is gone.
     {
-      name: 'impersonate_user',
-      label: 'Impersonate User',
-      icon: 'user-cog',
-      variant: 'secondary',
-      locations: ['record'],
-      type: 'api',
-      target: '/api/v1/auth/admin/impersonate-user',
-      // The door's platform-admin gate, declared where both action doors read it (#30771).
-      requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
-      // Platform-admin standing (ADR-0068 D4) — see the block header above.
-      visible: 'current_user.isPlatformAdmin == true',
-      requiresFeature: 'admin',
-      recordIdParam: 'userId',
-      successMessage: 'Now impersonating user',
-      refreshAfter: true,
-      confirmText: 'Start an impersonation session for this user? Use only for legitimate support cases — actions will be logged.',
-    },
-    {
+      // Declared before `impersonate_user` (#39801): the record header draws
+      // actions in declaration order, and Set Manager belongs among the ones
+      // shown rather than under the overflow menu, since approvals that route
+      // to the manager need it set.
       // #16678 Phase 2 — set (or re-point) a user's manager. The ruling
       // (decision batch #127 item 1, maintainer 2026-09-13) is verbatim:
       // 「同意 经理 = 管理员在用户上显式设置的 manager_id;部门负责人 = 单元
@@ -832,6 +808,34 @@ export const SysUser = ObjectSchema.create({
           'Set the manager a user (the record) reports to (param: managerId, a user in the same organization). The reporting chain drives approval routing and the own_and_reports record scope. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
+    },
+    // #9968 — `set_user_role` (target: /api/v1/auth/admin/set-role) retired
+    // from here. Its only effect was `internalAdapter.updateUser(userId, {
+    // role })` — a gated, UI-driven writer for the legacy `sys_user.role`
+    // scalar ADR-0068 D2 stopped synthesizing. Platform-admin membership is
+    // granted through `sys_user_permission_set` / `admin_full_access`; a
+    // working "Set Platform Role" button was a supported, one-user-at-a-time
+    // resurrection channel for the dual identity representation the
+    // 2026-08-18 ruling permanently vetoed (Option 3). Removal, not a
+    // narrowed re-implementation — the vendor route itself stays mounted
+    // and vendor-gated, unchanged; only this action/button is gone.
+    {
+      name: 'impersonate_user',
+      label: 'Impersonate User',
+      icon: 'user-cog',
+      variant: 'secondary',
+      locations: ['record'],
+      type: 'api',
+      target: '/api/v1/auth/admin/impersonate-user',
+      // The door's platform-admin gate, declared where both action doors read it (#30771).
+      requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
+      // Platform-admin standing (ADR-0068 D4) — see the block header above.
+      visible: 'current_user.isPlatformAdmin == true',
+      requiresFeature: 'admin',
+      recordIdParam: 'userId',
+      successMessage: 'Now impersonating user',
+      refreshAfter: true,
+      confirmText: 'Start an impersonation session for this user? Use only for legitimate support cases — actions will be logged.',
     },
     {
       // The clear half of the same endpoint: `managerId: null` unsets the

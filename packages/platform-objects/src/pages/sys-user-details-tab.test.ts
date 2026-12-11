@@ -42,6 +42,8 @@ const SECTIONS = [
     // The reporting line: who this person reports to (see the describe below).
     label: { en: 'Reporting Line', 'zh-CN': '汇报关系', 'ja-JP': 'レポートライン', 'es-ES': 'Línea de reporte', 'zh-Hant': '匯報關係', ar: 'التسلسل الإداري', fr: 'Ligne hiérarchique', 'pt-BR': 'Linha de reporte', ru: 'Подчинённость', de: 'Berichtslinie', ko: '보고 라인' },
     fields: ['manager_id'],
+    // #39801: drawn with no manager set too, so the admin sees it is missing.
+    hideEmpty: false,
   },
   {
     // #27859: a banned user reads as banned, with the reason, not as active.
@@ -147,6 +149,9 @@ describe('sys_user_detail — the reporting line is shown in the Details tab', (
     // admin endpoint's to write, never a related-list insert.
     expect(props.filter).toBeUndefined();
     expect(props.add).toBeUndefined();
+    // #39801: an authored empty `actions` withholds the user list's toolbar
+    // (Invite / Create User / …), none of which acts on this person's reports.
+    expect(props.actions).toEqual([]);
   });
 
   it('both labels carry the same locales as the tab they sit in', () => {
