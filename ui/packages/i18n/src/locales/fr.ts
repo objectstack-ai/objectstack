@@ -50,6 +50,7 @@ const fr = {
     remove: 'Supprimer {{label}}',
     selectFirst: 'Sélectionnez d’abord {{fields}}',
     selectRecord: 'Sélectionner un enregistrement',
+    multipleSelection: '(sélection multiple)',
     recordCount: '{{count}} enregistrements',
     recordCount_one: '{{count}} enregistrement',
     recordCount_many: "{{count}} d'enregistrements",

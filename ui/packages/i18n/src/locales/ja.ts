@@ -50,6 +50,7 @@ const ja = {
     remove: '{{label}} を削除',
     selectFirst: 'まず {{fields}} を選択してください',
     selectRecord: 'レコードを選択',
+    multipleSelection: '（複数選択可）',
     recordCount: '{{count}} 件のレコード',
     recordCount_one: '{{count}} 件のレコード',
     recordCount_other: '{{count}} 件のレコード',

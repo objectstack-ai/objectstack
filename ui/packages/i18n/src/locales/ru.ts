@@ -50,6 +50,7 @@ const ru = {
     remove: 'Удалить {{label}}',
     selectFirst: 'Сначала выберите {{fields}}',
     selectRecord: 'Выбрать запись',
+    multipleSelection: '(множественный выбор)',
     recordCount: 'Записей: {{count}}',
     recordCount_one: '{{count}} запись',
     recordCount_few: '{{count}} записи',

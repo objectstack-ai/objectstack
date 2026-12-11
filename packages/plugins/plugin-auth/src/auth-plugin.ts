@@ -4982,6 +4982,9 @@ export class AuthPlugin implements Plugin {
             );
           }
           const { runAdminCreateUser } = await import('./admin-user-endpoints.js');
+          const metaReader = (() => {
+            try { return ctx.getService?.<MetaItemReaderSurface>('protocol'); } catch { return undefined; }
+          })();
           // [#4586] This route authorized the admin itself (`gateAdmin`) and
           // then drives better-auth SERVER-SIDE, so it never passes through
           // `AuthManager.handleRequest` and the request-scoped actor seam is
@@ -5004,6 +5007,11 @@ export class AuthPlugin implements Plugin {
                     | null;
                   return session?.session?.activeOrganizationId ?? null;
                 },
+                // [#39801] The answer names the granted set by its label too;
+                // the same protocol reader import-users is handed below.
+                ...(typeof metaReader?.getMetaItem === 'function'
+                  ? { getMetaItem: (ref: { type: string; name: string }) => metaReader.getMetaItem(ref) }
+                  : {}),
               },
               c.req.raw,
               actor,

@@ -50,6 +50,7 @@ const ar = {
     remove: 'إزالة {{label}}',
     selectFirst: 'اختر {{fields}} أولاً',
     selectRecord: 'اختيار سجل',
+    multipleSelection: '(تحديد متعدد)',
     // objectui#11445 — a count family: each of the six CLDR slots carries its
     // own noun form. The base key, a count-invariant form, answers a call made
     // without a count.

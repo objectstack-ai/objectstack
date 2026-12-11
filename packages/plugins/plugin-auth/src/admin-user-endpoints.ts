@@ -156,6 +156,14 @@ export interface AdminUserEndpointDeps {
    */
   createGrant?: AdminCreateGrantSeam;
   /**
+   * [#39801] Reads one metadata item by type and name — the run protocol's
+   * `getMetaItem`, the reader create-user uses to answer the granted permission
+   * set's LABEL beside its name (`permissionSetLabel`), so the result dialog
+   * shows what the picker showed rather than the machine name. Best-effort:
+   * absent, failing, or answering no label ⇒ the label is the name.
+   */
+  getMetaItem?(ref: { type: string; name: string }): Promise<unknown>;
+  /**
    * The CALLING administrator's current (active) organization, read from their
    * session, or `null` when they have none. In multi-org mode the new user
    * joins it, and `null` refuses the creation (ADR-0093 D3 amendment).
@@ -973,11 +981,29 @@ export async function runAdminCreateUser(
         mustChangePassword: stamped,
         ...(membership.organizationId ? { organizationId: membership.organizationId } : {}),
         membershipCreated: membership.membershipCreated,
-        ...(permissionSet !== undefined ? { permissionSet } : {}),
+        ...(permissionSet !== undefined
+          ? { permissionSet, permissionSetLabel: await readPermissionSetLabel(deps, permissionSet) }
+          : {}),
         ...(resolved.generated ? { temporaryPassword: resolved.password } : {}),
       },
     },
   };
+}
+
+/**
+ * [#39801] The granted permission set's label, for the answer only: the
+ * registry's `label` when the reader serves one, else the name. Never fails the
+ * call — the grant has landed by the time this runs.
+ */
+async function readPermissionSetLabel(deps: AdminUserEndpointDeps, name: string): Promise<string> {
+  if (!deps.getMetaItem) return name;
+  try {
+    const read = (await deps.getMetaItem({ type: 'permission', name })) as { item?: { label?: unknown } } | null | undefined;
+    const label = read?.item?.label;
+    return typeof label === 'string' && label.trim().length > 0 ? label : name;
+  } catch {
+    return name;
+  }
 }
 
 /** What `runAdminCreateUser`'s unit of work hands back when the account exists. */
