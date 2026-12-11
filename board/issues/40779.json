@@ -2,9 +2,9 @@
   "number": 40779,
   "kind": "pull_request",
   "title": "test(runtime): an action route runs the action on its own key, with its own gates",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-11T05:56:14Z",
-  "updated_at": "2026-12-11T07:49:29Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-11T11:27:58Z",
+  "closed_at": "2026-12-11T11:27:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T11:27:56Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40779",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DFjYFvFDusb6pdPLccUKHsL)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只加测试,钉住\"按钮按自己声明的权限运行\"这条规则,产品行为不变。\n\n## What changes\n\nRule pinned: an action route runs the action on its own key, with its own gates — on the bare REST route, the package address and MCP run_action, in both registration orders, and after either same-named item is withdrawn. Tests only.\n\n## Tests\n\n46 new cases, green on main. A mutation that served the other key turned 6 red. No changeset: test file outside every published files list.\n\nSecurity: the hardening rule is the whole public description; details are with the security seat.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1DXhGadTHLAPDLAHW\n\n<!-- signed: security@os-elon-musk · os-elon-musk · session_016WV4d1DXhGadTHLAPDLAHW -->"

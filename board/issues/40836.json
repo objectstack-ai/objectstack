@@ -1,0 +1,31 @@
+{
+  "number": 40836,
+  "kind": "issue",
+  "title": "fold plugin-email's and auth's own public-origin chains into the core deployment origin resolver",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-11T09:10:27Z",
+  "updated_at": "2026-12-11T09:15:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40836",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ③ follow-up owed by Bill's ruling C on #35844 (record 7606850596; Bill's card tap 2026-12-11 01:44Z in the seat thread, 「C 部署级地址解析器」). Grade: p3.\n\n## 维护者速读\n- 是什么：你选的 C(部署级地址解析器)已在 PR #40821 落到 core;邮件插件和认证插件还各自算一套站点地址，需要改用同一个解析器。\n- 要你做什么：无。\n\n## Item\nAfter PR #40821 adds the deployment-level public-origin resolver to `@objectstack/core`, plugin-email and plugin-auth still compute links from their own origin chains. Move both onto the resolver so every outbound link names the same origin.\n\nDone when: plugin-email and plugin-auth build their links through the core resolver, with a test each, and their own chains are removed."
+}

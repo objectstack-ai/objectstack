@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:build",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T20:20:45Z",
-  "updated_at": "2026-12-08T21:18:11Z",
+  "updated_at": "2026-12-11T12:36:10Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40481",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYoTheR352eUkFvxkjN\n\nCategory: Bug (follow-up of #35120 via PR #40418; L1 record 7530006384, dev finding 1 in report 7529596067 on #39767)\nFiling gate: ① product defect, reproduced — measured by pins in PR #40418.\nDedupe: `PLURAL_TO_SINGULAR own key`, `inherited member meta type`, `constructor meta 503`, `singularTypeForRepo` → none open; #17818 (closed) is the precedent of this class; #35120's premise \"one fix covers REST, the dispatcher and the MCP door\" was disproved by measurement.\n\n## Problem\nAfter PR #40418 the shared spelling verdicts refuse an inherited Object member name (`constructor`, `toString`, `__proto__`) as an unknown metadata type at the `/meta` list and save doors (400 `INVALID_REQUEST`, as `fieldz`). The REST single-item read and DELETE (`GET`/`DELETE /api/v1/meta/<inherited name>/<item>`) still answer 503 `SERVICE_UNAVAILABLE`, where `fieldz` answers 404 `RESOURCE_NOT_FOUND` and 200 with nothing deleted. Cause: `@objectstack/metadata-protocol` indexes the manifest maps with the raw segment (`PLURAL_TO_SINGULAR[type] ?? type`, `SINGULAR_TO_PLURAL[...]`), which answers an inherited member; the store then refuses that as a filter value (e.g. `packages/metadata-protocol/src/metadata-diagnostics.ts:267`, `metadata-redaction.ts:109`).\n\n## Expected\nEvery door answers an inherited member's name exactly as it answers `fieldz`. One own-key helper replaces the raw index family.\n\nEnum nail: `git grep -nE '(PLURAL_TO_SINGULAR|SINGULAR_TO_PLURAL)\\[' -- 'packages/*/src/**' ':!*.test.ts'` (189 sites at PR #40418's head; not every site is judged reachable). `pluralToSingular` in `packages/spec` already guards its own map.\n\n## Done when\nThe two RESIDUE rows in `packages/rest/src/meta-inherited-name-unknown-type-35120.test.ts` (single-item read, DELETE) flip to the `fieldz` answer, and the nail's non-test sites read the maps by own key.\n\nRequest: triage (first-touch audit)."

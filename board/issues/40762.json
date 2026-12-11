@@ -2,8 +2,8 @@
   "number": 40762,
   "kind": "issue",
   "title": "driver-sql: hooks inside live dialect cells keep vitest's 10 s hookTimeout — declareDialectCell's live cell budget reaches tests only",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,19 +14,24 @@
     "area:build",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p2",
     "tests"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T05:19:59Z",
-  "updated_at": "2026-12-11T06:14:42Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T10:13:54Z",
+  "closed_at": "2026-12-11T10:13:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40762",
   "body": "repo:objectstack@baozhoutao · baozhoutao · session_01RKKVngFfp7HBk6JUUr5vfN\n\nFiling gate: ① reproduced defect with a named location (a live-cell hook times out at 10 s under load; reproduced by CI and by ablation). Source: fleet. Grade: p2 — same defect class as the p2 card #14100 (driver-sql live work on vitest's default budget); each time one of these hooks crosses 10 s on a loaded runner the 4-hourly full run on `main` reads red, which costs a same-round p0 dispatch and holds the release gate's full-battery check.\n\n## 维护者速读\n- 是什么:driver-sql 的真库测试(PG/MySQL)给每个用例 60 秒预算,但 `beforeAll`/`afterAll` 这类钩子拿不到,仍按 vitest 默认 10 秒超时;机器一忙就红。\n- 为什么:今天的 4 小时全量红(#40751)就是这一条,已单文件修;同类钩子在约 120 个文件里还有(上限约 319 个,含只跑 SQLite 的)。\n- 要你做什么:无。修在测试工具一处,不碰产品代码。\n\n## Defect\n`declareDialectCell` wraps every live cell in `describe('live cell budget (60000 ms)', { timeout: LIVE_CELL_TIMEOUT_MS }, …)` (`packages/drivers/driver-sql/src/live-dialect-matrix.testkit.ts:606`). A suite `timeout` reaches the tests the consumer's describes declare, not its hooks: hooks keep vitest's `hookTimeout`, 10000 ms (the measurement #14213 recorded). So a hook doing live DDL in a live cell runs under 10 s while the tests beside it get 60 s.\n\nReach: named producer — CI run 48710510536 (scheduled, `58a9c5ba9`), job Temporal Conformance (live PG + MySQL): `sql-driver-upsert-conflict-target-dialects.test.ts:889` `beforeAll` (drops 5 tables + `initObjects` on live MySQL) → `Error: Hook timed out in 10000ms`; the same hook measures 172–204 ms on an idle local MySQL 8.0. Ablation (PR #40761's report, comment 7610806318): an 11 s delay in that hook fails the base file with the CI's exact error and passes once the hook carries `LIVE_CELL_TIMEOUT_MS`.\n\nScope: PR #40761 (`Fixes #40751`) budgets that one file's 7 hooks only. A syntactic census of `packages/drivers/driver-sql/src` reads 319 hooks with no timeout argument across 122 test files that use the live-cell testkit — an upper bound, since it counts hooks that only ever run in the SQLite cell. Even files that budget their hooks leave `afterAll` bare (`sql-driver-17590-json-column-membership.test.ts:144`, `sql-driver-json-column-refusal-wire-bound.test.ts:115`, `sql-driver-21009-json-column-text-operator-refusal.test.ts:136`). Largest counts: `mssql-federation-conformance` 15, `fixed-read-leaf-conformance` 9, `temporal-conformance` 9, `31901-pg-concurrent-index` 6, `33695-system-column-indexes` 6, `cross-field-conformance` 6. The full per-file line list is in comment 7610806318 on #40751.\n\n## Expected\n- [ ] Every hook that runs in a live cell gets the live cell budget from one seam (the testkit), not by hand per file — the same argument the testkit's own docblock makes for tests: a guard copied per suite weakens in one copy and a new live file arrives without it.\n- [ ] A pin in `live-dialect-matrix.budget.test.ts` (or beside it) that a hook inside a live cell runs under `LIVE_CELL_TIMEOUT_MS`, and one inside a SQLite cell keeps the default; if the seam cannot reach hooks, a guard that refuses a bare hook in a live cell.\n- [ ] ⛔ No package- or config-wide `hookTimeout`/`testTimeout` (the testkit docblock refuses it on purpose); no skip, no quarantine.\n\nActing reader: the seat that claims this card (an `area:fleet` test-tooling change in `packages/drivers/driver-sql/src`).\nDedupe: open issues — `hookTimeout driver-sql` 2 hits (#40751 the p0 this came from, #6015 a seat post), `LIVE_CELL_TIMEOUT_MS` 1 (#40751), `declareDialectCell hook` 1 (#40751), `Hook timed out in 10000ms` 1 (#40751); closed family: #14100 and #14213 (budgeted the hooks named then, file by file), #16434 (the live cell test budget).\nRe-check: `grep -rnE \"^\\s+(beforeAll|afterAll|beforeEach|afterEach)\\(\" packages/drivers/driver-sql/src --include=*.test.ts | wc -l`"

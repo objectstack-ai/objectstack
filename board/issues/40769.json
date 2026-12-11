@@ -13,18 +13,20 @@
   "labels": [
     "area:package",
     "domain:devx",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T05:45:15Z",
-  "updated_at": "2026-12-11T06:16:30Z",
+  "updated_at": "2026-12-11T13:58:20Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40769",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② dead copy with a named location (L2 7611292778 on PR #40713, finding N4 and ④f; zone package-1210 item 3b). Grade: p3. The copy is never read and nothing errors, but translators keep paying for it.\n\n## 维护者速读\n- 是什么：19 版迁移删掉某个记录表单后，翻译包里以那个表单名为键的 `forms['对象.键']` 译文会被静默留下，既没人读，也没有任何提示。\n- 为什么：译文成了死文本，作者不知道可以删。\n- 要你做什么：无。\n\n## Gap\nPR #40713 makes `os migrate meta` list the `_sections` tails of a record form that the 19 move (`packages/spec/src/conversions/entries/19/view-forms-to-form-items.ts`) deletes. It does not list a `forms['OBJECT.KEY']` entry keyed by the deleted form's name. `os validate` judges only the `sections` branch under a `forms.NAME` key, and skips a key whose form the stack does not author (`packages/lint/src/validate-translation-references.ts:2510-2518`; its comment says no rung judges the form key itself yet). So the entry is accepted silently.\n\n## Done when\nOne of these is true, and pinned by a test:\n- the move lists the `forms['OBJECT.KEY']` entry, since the move knows the deleted names; or\n- `os validate` gains a `forms.NAME` rung that reports a key with no authored form."

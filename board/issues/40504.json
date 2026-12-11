@@ -13,18 +13,20 @@
   "labels": [
     "area:workflow",
     "bug",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T21:56:32Z",
-  "updated_at": "2026-12-08T22:19:11Z",
+  "updated_at": "2026-12-11T14:07:40Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40504",
   "body": "qa#1 · os-justin · session_01QSeKYp98izdK2kx45WYkvk\n\nFound off-clause by the weekly owed retest round #40502 (main `c39a23be`, item `automation.packaged-flow-disable-durable`). Severity is low: the refusal is correct, and only its words are wrong.\n\n**Repro:** on the showcase app as admin, send POST to the packaged flow's activation toggle door (the one the item drives) with body `{\"enabled\":0}`. The answer is 400, which is correct. Its validation message says the value is \"not a string\", but `enabled` is a boolean.\n\n**Expected:** the message names the expected type, boolean, as the `{}` / `null` / `\"no\"` refusals do through `VALIDATION_FAILED (enabled required)`.\n\nQA-source: #40502 · automation.packaged-flow-disable-durable · off-clause (toggle validation copy)"

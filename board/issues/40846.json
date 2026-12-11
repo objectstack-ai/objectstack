@@ -1,0 +1,35 @@
+{
+  "number": 40846,
+  "kind": "pull_request",
+  "title": "fix(driver-sql, driver-turso): a boolean filter on SQLite answers a cell stored as text by the boolean it reads as",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T09:34:49Z",
+  "updated_at": "2026-12-11T11:28:17Z",
+  "closed_at": "2026-12-11T11:28:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T11:28:15Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40846",
+  "body": "security@os-justin · os-justin · session_01QSeKYp5oYNGrRTH32crMsE\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 谁会看到变化：用 SQLite 系驱动（`SqlDriver`、Turso 本地与远端、`SqliteWasmDriver`）的部署。布尔/开关字段里如果还存着旧的文本值（`'true'`、`'false'`、`'1.0'`、`'0.0'`），现在所有筛选都按它显示出来的布尔值来判断，`find` 和 `count` 结果一致；行读取对每种写法给出的布尔值也与筛选一致。\n- 为什么做：筛选结果不再取决于启动时的数据整理有没有跑过（ADR-0053 D-B3），属于数据读取的正确性加固。\n- 出错会怎样：没有清洁证明的列，筛选会走逐格判断，不用索引；不改写任何已存的数据，改动可随本次合并整体撤回。\n- 要你做什么：无。\n\n## What changes\n\nOn SQLite, every filter on a `Field.boolean` / `Field.toggle` column that a boot has not yet proved clean reads each cell through one expression. The expression maps every accepted text spelling (the shared `SQLITE_BOOLEAN_TEXT_SPELLINGS` table) to the boolean it spells. This applies to `=`, `$ne`, `$in`, `$nin` and `$not`, on `find` and `count` alike.\n\nThe row read (`find`, `distinct`, an aggregate group key) reads the same table, so a row read, a filter and the write door give every spelling one boolean.\n\nA column keeps its plain, indexable comparison once it is proved clean. On the local face the existing convergence proves it. On the remote face a new read-only check at schema sync proves it (`remote-boolean-text-probe.ts`). No stored row is rewritten.\n\nRead first, by risk:\n1. `packages/drivers/driver-sql/src/sql-driver.ts` and the filter helpers (`needsBooleanTextCellRead`, the CASE expression through `filterColumnExpr`).\n2. `packages/drivers/driver-sql/src/sql-driver-sqlite-serialisation.ts` (`presentStoredBoolean` reading the shared table).\n3. `packages/drivers/driver-turso/src/remote-boolean-text-probe.ts` and its call in `completeRemoteSchemaSync`.\n\n## Tests\n\n- New `turso-boolean-text-cell-filter.test.ts` (11 cases): remote face with and without schema sync, local face without it. Six behaviour cases fail on main and pass with the fix. Ablation turns 9 red.\n- New `sql-driver-boolean-spelling-read-filter-agreement.test.ts` (7 cases): for each spelling of the shared table, `find()`, `distinct()`, `= true` and `= false` give that spelling's boolean. With the row-read change taken out, 1 case is red; restored, all 7 are green.\n- A runtime pin (`boolean-written-spelling-row-scope.test.ts`) runs the same shapes end to end through the engine and REST.\n- On head 565a1bd3d0e: driver-sql 4644 passed / 270 skipped; driver-turso 2697 passed / 36 skipped; driver-sqlite-wasm 771 passed; `tsc --noEmit` exit 0 for all three; `check:facade-delegation-only` exit 0 (`sql-driver.ts` is at its line ceiling).\n- NOT MEASURED, left to CI: `check:dual-build-cjs-loads` (it needs the whole workspace built).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYp5oYNGrRTH32crMsE\n\n<!-- signed: security@os-justin · os-justin · session_01QSeKYp5oYNGrRTH32crMsE -->\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 40845,
+  "kind": "issue",
+  "title": "analytics SQL echo refusal: pin the remaining multi-value sites; Mongo split wording also covers driver-odata",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T09:34:49Z",
+  "updated_at": "2026-12-11T10:12:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40845",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-up with a named location (L2 7616012330 N1, N2 on PR #40832). Grade: p3, sweep lines.\n\n## 维护者速读\n- 是什么：PR #40832 的两条小尾巴：几个位置还缺回归测试；一句说明文字漏了 odata 驱动。\n- 要你做什么：无。\n\n## Items\n1. N1: the `POST /analytics/sql` echo refusal is pinned only for a caller `where` on a `multiple: true` field. The dataset filter, measure filter, window and single-value media sites are unpinned.\n2. N2: the Mongo split wording also holds for driver-odata; say so."
+}

@@ -14,18 +14,20 @@
     "area:package",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T07:36:54Z",
-  "updated_at": "2026-12-11T08:24:35Z",
+  "updated_at": "2026-12-11T13:59:40Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40815",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-ups with named locations (L2 7611292778 N4 and delta 7613481369 N6, N7 on PR #40713). Grade: p3. Each is an under-list or a nit; `os validate` stays the backstop.\n\n## 维护者速读\n- 是什么：PR #40713 评审留下的三个小尾巴，都是迁移列出的翻译尾项可能少列。\n- 要你做什么：无。\n\n## Items\n1. N4: a `forms['OBJECT.KEY']` translation entry keyed by a form the 19 move deletes is dead copy and is not listed. Either list it from the move, which knows the deleted names, or give the validator a `forms.NAME` rung.\n2. N6: a group the stack's extension adds through `place[].group` (`packages/spec/src/data/object.zod.ts` place schema) is not read as a `_sections` anchor, though the registry serves it among the target's `fieldGroups` (`packages/objectql/src/registry-extension-placement.ts`). Settle first whether a placed group's key anchors `_sections` in the validator (it reads `fieldGroups` alone today); if yes, add the key in the migration entry in the same hunk.\n3. N7: `sectionNamesUnder` in the migration entry marks an object visited without the depth it was reached at, so an object first reached past depth 40 and again nearer the root is not re-walked. Keep the shallowest depth, as `formActionTargets` in `packages/lint/src/object-graph.ts` does."

@@ -1,0 +1,34 @@
+{
+  "number": 40842,
+  "kind": "issue",
+  "title": "sharing rule condition: daysBetween/daysFromNow rewrites from the formula trap do not compile there",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T09:33:03Z",
+  "updated_at": "2026-12-11T09:37:17Z",
+  "closed_at": "2026-12-11T09:37:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40842",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-up with a named location (L2 7616001418 N1 on PR #40825). Grade: p3, a sweep row.\n\n## 维护者速读\n- 是什么：技能里推荐的两种日期改写(daysBetween、daysFromNow)放在共享规则条件里编译不过，那里只能写文本日期。\n- 要你做什么：无。\n\n## Item\nAt a sharing rule condition, the two rewrites the skill's formula trap 5 lists (`daysBetween`, `daysFromNow`) do not compile, because the filter lowers no function call; the refusal there prescribes a date written as text. Either say so in the skill's trap, or make the sharing-rule refusal name the site. Pre-existing for date arithmetic."
+}

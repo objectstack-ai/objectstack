@@ -1,0 +1,36 @@
+{
+  "number": 40839,
+  "kind": "pull_request",
+  "title": "fix(console): a list page draws one more-menu: the page's entries end the toolbar's overflow menu (#40749)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T09:24:43Z",
+  "updated_at": "2026-12-11T10:29:50Z",
+  "closed_at": "2026-12-11T10:29:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T10:29:47Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40839",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg6nEgxWYyYeQhAHrdQCzsLn)_\nFixes #40749\nClause-②: yes (widening: `@object-ui/components` exports `ActionBarHostMenuContext`)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员打开带工具栏操作的列表页（如设置 → 用户），右上角只剩一个「⋯」更多菜单：前面是放不下的工具栏操作，分隔线后是原来 ⋮ 里的对象设置、对象说明、导入/导出、添加到收藏。\n- 来自首次使用设置页的走查（#39047 第 3 项）：两个并排的「更多」让人要在两个菜单里找操作。\n- 只改列表页头的菜单摆放；出错最多是某个条目找不到或多出一个按钮，可直接撤回。\n- 无。\n\n## What changes\n\nOption A of #40749, through context: the toolbar's `action:bar` takes the page's menu entries and draws the only overflow menu.\n\n- **`@object-ui/components` `action:bar`** reads a new `ActionBarHostMenuContext` (exported from the package barrel, next to `PageHeaderTrailingContext`). A host puts its own menu content there (`DropdownMenuItem`, `DropdownMenuLabel`, …). The bar hands it to its `action:menu`, which draws it after the bar's own overflow entries, behind a separator (`action-menu-host-separator`), at the ⋮'s width (`w-64`) so the description wraps. With host entries the bar draws its menu even when none of its own actions spill, and still draws it alone when its `visible` gate hides the bar or no action is left, so the host's entries are never lost with the bar. No provider, or `null`: the bar is unchanged.\n- **`@object-ui/app-shell` list header** (`objectViewPageHeader.tsx`): the ⋮ menu's entries are split out as `ObjectViewMoreMenuEntries`. Where the page draws the toolbar's bar, they go to that bar (the plain bar, or the design-mode pinned row's trailing ⋯ bar) and no ⋮ is drawn. The entries keep their test ids (`object-view-object-settings`, `object-view-description`, `object-view-import-button`, `object-view-export-*`, `object-view-favorite`). The object description is kept: since objectstack#35548 the menu is the only place a list shows it.\n- Unchanged: a list with no toolbar action, the environment list (its toolbar is `EnvironmentListToolbar`, not this bar) and the phone's top row keep the ⋮. Measured at 390 px on `sys_user`: the phone draws only the ⋮ (the toolbar ⋯ is not drawn there), so `ObjectView.tsx` is not touched.\n\nRead first: the `barHidden` / `shownOverflow` hunk in `action-bar.tsx`, then `moreInToolbar` in `objectViewPageHeader.tsx`.\n\n## Tests\n\nAt head 675c1a31:\n- New `components/src/renderers/action/__tests__/action-bar-host-menu-40749.test.tsx` (6): host entries only, bar overflow only, both (order: bar's entries, separator, host's), bar hidden by `visible`, no action left, `null` provider.\n- `ObjectView.headerFold-12705.test.tsx`: the 1280 px case now finds the bar's one menu and no ⋮; two new cases: a list with spilled toolbar actions draws one menu holding them, then the description and Add to favorites; CONTROL: a list with no toolbar action keeps the ⋮. 13/13.\n- Ablation: with `objectViewPageHeader.tsx` restored from main, the two list-level cases fail (2 failed / 11 passed). Restored.\n- `vitest run packages/components/src/renderers/action` + the six app-shell files that pin `object-view-more-actions`: 43 files, 677 passed after the 1280 px case was updated. The e2e `list-header-narrow-35446.spec.ts` fixture has no toolbar action, so it keeps the ⋮ and is unchanged.\n- NOT MEASURED locally: the whole components + app-shell vitest run (stopped at the 30-minute cap in this container); the `Test UI` shards in CI cover it.\n- Derived gates (`dispatch-gates.mjs --commands`): 38 of 39 exit 0. `check:test-source-alias` first flagged the edited header-fold test (a dynamic `@objectstack/metadata-core` load reached in a clocked case); fixed with a module-top import, now exit 0. NOT MEASURED: `pnpm check:query-options-erasure`, which exceeded the 5-minute local cap; CI runs it.\n- `overlap-check.mjs`: clean against origin/main, #40775 (shares the header-fold test) and #40345 (os-warren, claims `components/src/index.ts`; textual merge clean, the export line sits next to `PageHeaderTrailingContext`, not at the end).\n\n## Screenshots\n\nLight theme, `examples/app-starter` (`--fresh`), zh-CN, dev admin, dsf 2. Files in the project folder `card-40749/`.\n\n- `user-before-1280.png`: main. Users list: 邀请用户, 创建用户, the toolbar's ⋯ and the page's ⋮ side by side.\n- `user-after-1280-open.png`: this branch. One ⋯; open: 平台管理员 and 注册 AI 服务账号, a separator, the object's description, 添加到收藏.\n- `team-after-1280.png`: Teams (toolbar action 创建团队 only, nothing spills): one ⋯ holding the page's entries.\n- `apikey-after-1280-open.png`: API keys, open: the description and 添加到收藏 only (host entries only).\n- `bu-after-1280.png`: neighbour page with no toolbar action, Business Units: the ⋮ as before.\n- `user-after-390.png`, `bu-after-390.png`: phone, unchanged, one ⋮ in the top row.\n\n## Acceptance notes\n\n- On pages with toolbar actions the remaining menu is the bar's ⋯ (horizontal), not ⋮.\n- The menu now sits before the page's New button, where the toolbar's ⋯ was; the ⋮ used to come after it.\n- The folded (narrow-header) face already used one menu (objectui#12705) and is unchanged.\n\n## Verification\n\nOpen Setup → Users at desktop width: one ⋯ at the right of the toolbar; it holds 平台管理员, 注册 AI 服务账号, the description and 添加到收藏. Open Setup → Business Units: the ⋮ as before.\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca94pq4szpCcKu7cEt -->\n"
+}

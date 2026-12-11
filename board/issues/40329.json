@@ -19,11 +19,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-08T05:23:46Z",
-  "updated_at": "2026-12-08T06:15:20Z",
+  "updated_at": "2026-12-11T09:20:37Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40329",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer direct order** · Source: maintainer — the maintainer, 2026-12-08, in the desktop session that ran the owner daily-operations walkthrough, on the seven held design items and their analysis, verbatim: 「其他同意」 (F14 and F21 held back for re-assessment).\nDedupe: `generate form scaffold` 100 hits (broad; no open card asks for a form generator), `public form submission owner notify` 7 hits, none open.\n\nGrading: `area:devpath` · Feature · p3 · evidence: measured (the walkthrough wrote `src/forms/contact-us.form.ts` by hand; `objectstack generate` has no `form` kind).\n\n## Problem\nWalkthrough: owner daily operations on a project made by `npm create objectstack` (blank template) from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite, no mail transport configured.\nAdding a public contact form took a hand-written `defineForm` file plus a manual `forms: [...]` entry in `objectstack.config.ts`; nothing produced the routing that makes submissions reach someone.\n\n## Asked\n`objectstack generate form <name> --object <object>` writes the form (sharing off by default), registers it the way other generators register their kind, and, behind a flag or prompt, an assignment rule giving submissions to the project owner and a flow notifying the owner on create — the recipe of #39580 as files. Follows the existing generators' conventions (index export, `validate` passes).\n\n## Business reason\nSame as the Setup hint card filed alongside: makes the right routing the default path for an owner who can edit code but does not know flows. Reader: `packages/cli` generate commands."

@@ -1,0 +1,36 @@
+{
+  "number": 40840,
+  "kind": "pull_request",
+  "title": "fix(plugin-detail): scope the related bulk-delete outcome to the list it was taken on",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T09:27:43Z",
+  "updated_at": "2026-12-11T10:14:10Z",
+  "closed_at": "2026-12-11T10:14:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T10:14:08Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40840",
+  "body": "Fixes #40804\n\nClause-②: no\nMetadata-protocol: none\n\nClaim: issue comment 7615007411 (PM loop round 40, seat `repo:objectstack@baozhoutao`, session `session_01RKKVngFfp7HBk6JUUr5vfN`, branch `claude/issue-40804-related-bulk-delete-outcome`).\n\n## 维护者速读\n\n- 记录页的相关标签里批量删除后,切到别的标签不再出现「已删除 N 条 某对象 记录」;只在真正删除的那个列表上保留结果。\n- 修复客户反馈的误报:用户在合同、销售订单标签看到「已删除 31 条」,以为数据丢了。\n- 若修错,最坏是本该显示的删除结果在原列表上不显示;不碰删除本身,可直接撤回。\n- 无。\n\n## What changes\n\n`ui/packages/plugin-detail/src/RelatedList.tsx`: the related list's bulk-delete outcome (and an open bulk-delete confirm) now belongs to the list it was taken on, identified by its child object (`api` / `objectName`), relationship (`referenceField`) and parent record (`parentId`).\n\n- When that identity changes on the same instance (the record page reuses one `RelatedList` across its related tabs), the outcome and the pending bulk-delete selection are dropped during render, so no frame draws the previous list's outcome under the new tab's object label.\n- The outcome now records the identity it was taken on, and is drawn only while the list still has that identity, so a delete that settles after the user switched tabs is not shown on the new list.\n- On the list the delete ran on, the outcome is unchanged, including the partial-failure line and its reasons.\n- No change to the bulk-delete call path, the confirm text or the outcome wording.\n\n## Why\n\nAfter a bulk delete in one related tab, every other tab showed \"Deleted N records\" under that tab's object label (zh 「已删除 31 条 合同 记录」) although nothing was deleted there. Users read it as data loss.\n\n## Tests\n\nNew file `ui/packages/plugin-detail/src/__tests__/RelatedList.bulkDeleteOutcomeScope-40804.test.tsx` (7 tests):\n\n- re-rendered as another child object, another relationship on the same child object, or another parent record: no outcome line (`it.each`, 3 cases);\n- a partial failure does not follow to another tab, reasons list included;\n- a delete that settles after the switch is not drawn on the new list;\n- CONTROL: the same list re-rendered keeps its success outcome;\n- CONTROL: the same list re-rendered keeps a partial failure with its reasons.\n\nReadings (head `a7801fb6b`):\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/plugin-detail/src/__tests__/RelatedList.bulkDeleteOutcomeScope-40804.test.tsx packages/plugin-detail/src/__tests__/RelatedList.tab-35892.test.tsx`: 2 files, 26 tests passed (the existing bulk-delete suite in `RelatedList.tab-35892.test.tsx` stays green).\n- Ablation: `RelatedList.tsx` restored to the base commit `31e559474` (tree only), new file run alone: 5 failed, 2 passed (the two CONTROL tests); every failure is the outcome line still present after the identity change (`expected div role=\"status\" ... to be null`). File restored from HEAD afterwards, `git status` clean.\n\n## Acceptance notes\n\n- The fix also drops an open bulk-delete confirm when the list's identity changes. Without that, a confirm opened on tab A and confirmed after a switch would send tab A's ids to tab B's object. This follows the card's fix direction (clear `bulkDeleteTargets` too); the confirm's text and the delete path are unchanged.\n- Local type-check of `@object-ui/plugin-detail` was NOT MEASURED: its `type-check` needs the built `@object-ui/*` declarations, which this container did not build (385 unresolved-module errors, none on the edited lines). `Type Check UI` in CI is the reading.\n\n## Verification\n\nTwo minutes: run the command below from the repository root; expect 7 tests passed.\n\n`pnpm --dir ui exec vitest run packages/plugin-detail/src/__tests__/RelatedList.bulkDeleteOutcomeScope-40804.test.tsx`\n\nIn the app: on an account record page with several related tabs, bulk delete rows in one tab, then open another tab; expect no \"Deleted N ... records\" line there. On the tab you deleted on, the line stays until you switch away.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (lint not run locally; CI `Lint UI` is the reading)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01RKKVngFfp7HBk6JUUr5vfN)_\n"
+}

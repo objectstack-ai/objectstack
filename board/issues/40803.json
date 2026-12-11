@@ -13,18 +13,20 @@
   "labels": [
     "area:workflow",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T07:08:09Z",
-  "updated_at": "2026-12-11T07:59:44Z",
+  "updated_at": "2026-12-11T14:05:44Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40803",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① behaviour defect with a named location. Found by the #40399 dev (out-of-scope class b, relayed by zone workflow-1210), and the seat re-read it on `main`. Grade: p3. It needs a run to end while the request sits in the revise window.\n\n## 维护者速读\n- 是什么：审批被退回修改(`returned`)期间，如果流程运行结束了，这条审批没人关闭，会一直挂着。\n- 为什么：清理死运行和「运行结束即关闭」两条路径都只看 `pending` 状态的审批；退回修改节点也没有释放钩子。\n- 要你做什么：无。\n\n## Defect\n- The dead-run sweep in `packages/plugins/plugin-approvals/src/approval-service.ts` (around `:7000`) reads only `status: 'pending'`.\n- `closeRequestForEndedRun` in `approval-ended-run-close.ts:47` returns `'closed'` for any status other than `pending`, so a `returned` request is treated as already closed.\n- The revise node has no release hook either.\n\nSo a request whose run ends during the revise window (`returned`) is never closed. It keeps its record lock and stays listed.\n\n## Done when\nA request in `returned` whose run has ended is closed (abandoned for a dead run) by the sweep or the ended-run close, with pins for both paths."

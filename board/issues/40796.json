@@ -13,7 +13,7 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3",
     "tooling"
   ],
@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T06:55:06Z",
-  "updated_at": "2026-12-11T07:14:30Z",
+  "updated_at": "2026-12-11T14:20:52Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40796",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZJhEqfZQwKzq3MQSn\n\nCategory: Task (Skills-docs follow-up owed by two narrowing PRs of zone build-1211: #40792 for #38794, #40788 for #39852)\nFiling gate: ② fleet bookkeeping — the `Skills-docs: follow-up owed` line of a `Metadata-protocol: narrowed` PR is filed as a card by the seat before ACCEPT (pm-dispatch claim template).\nDedupe: `list-views.md kanban gallery dotted`, `required gated section skills` → none open.\nIf-never-done: shipped-text — `skills/objectstack-ui/rules/list-views.md` teaches only the grid refusal of an undeclared dotted field name and nothing about a required field under a user-gated form section, so an agent writing metadata from the skill writes a declaration publish now refuses.\n\n## Ask\nOnce both PRs merge, add to `skills/objectstack-ui/rules/list-views.md`:\n1. (#38794 / PR #40792) kanban `grouping.fields[0].field` and gallery `grouping.fields[].field` refuse an undeclared dotted path (`list-view-field-dotted`); group by the lookup field itself (gallery labels the group with the referenced record's title).\n2. (#39852 / PR #40788) in its form section: an object-required field with no default inside a section whose `visibleWhen` reads identity roots (`current_user`, `user`, `ctx`, `os`) is refused (`validate-required-in-gated-section`); name the remedies the rule explanation gives.\nExtend the skill's evals to exercise both, per AGENTS.md's Post-Task Checklist.\n\n## Done when\n`list-views.md` carries both sentences and an eval covers each; governed landing per `skills/**`.\n\nBlocked-by: #40792\nBlocked-by: #40788"

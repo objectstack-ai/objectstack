@@ -2,9 +2,9 @@
   "number": 40800,
   "kind": "pull_request",
   "title": "fix(formula)!: timestamp(record.x) ordered against a number field is refused at every site",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -13,7 +13,6 @@
   "labels": [
     "documentation",
     "needs:dogfood-battery",
-    "pm:awaiting-merge",
     "size/m",
     "tests",
     "tooling"
@@ -24,10 +23,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-11T07:00:35Z",
-  "updated_at": "2026-12-11T08:07:23Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-11T09:59:34Z",
+  "closed_at": "2026-12-11T09:56:44Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-11T09:56:44Z",
   "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40800",

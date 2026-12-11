@@ -2,8 +2,8 @@
   "number": 40327,
   "kind": "issue",
   "title": "Setup › Public forms: show where a submission goes (owner, notification) and link the recipe",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,22 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "domain:ui",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-08T05:23:16Z",
-  "updated_at": "2026-12-08T06:14:46Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T13:03:51Z",
+  "closed_at": "2026-12-11T13:02:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40327",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer direct order** · Source: maintainer — the maintainer, 2026-12-08, in the desktop session that ran the owner daily-operations walkthrough, on the seven held design items and their analysis, verbatim: 「其他同意」 (F14 and F21 held back for re-assessment).\nDedupe: `public form submission owner notify` 7 hits — none open; #39527 (ruling C, 2026-12-04: assignment rules ship no built-in reminder, configure a flow) and #39580 / PR #39603 / #39666 (the recipe in the guide and the automation skill) are the rulings this card stays inside.\n\nGrading: `area:ux` · Feature · p3 · evidence: measured.\n\n## Problem\nWalkthrough: owner daily operations on a project made by `npm create objectstack` (blank template) from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite, no mail transport configured.\nA public contact form submitted anonymously creates a contact with an empty `owner_id` and notifies nobody. This is the design (visitor writes, an assignment rule routes, a flow notifies), but nothing in Setup › 对外表单 tells the owner that submissions currently land with nobody, and the project README does not show how to route them.\n\n## Asked\n- Each row of Setup › 对外表单 shows what happens after submit: 「提交后：无负责人 · 无提醒」 when no assignment rule or notifying flow targets the form's object, otherwise where it goes; with a 「如何设置」 link to the recipe.\n- The blank template's README gains a short section: route form submissions to an owner and notify them (assignment rule + flow), linking the guide.\n- mockup owed for the row state.\n\n## Not done\nNo \"default owner / notify on submit\" fields on the form itself (would reopen #39527 ruling C).\n\n## Business reason\nA website form is a small company's first automatic lead channel; a lead that lands silently is a lost sale nobody notices. Reader: Setup public-forms UI (`ui/`) plus `create-objectstack` README."

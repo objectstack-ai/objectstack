@@ -1,7 +1,7 @@
 {
   "number": 39520,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack@os-tesla — ⏳ vacant · os-tesla clocked out 2026-12-06",
+  "title": "[PM seat] repo:objectstack@os-tesla — 🟢 os-tesla · 由 os-tesla 账户的项目负责 · area:package · area:workflow · area:fleet (zones ot-package, ot-workflow, ot-fleet)",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -19,12 +19,12 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T06:38:23Z",
-  "updated_at": "2026-12-06T10:42:34Z",
+  "updated_at": "2026-12-11T14:03:45Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 49,
+  "comments": 53,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39520",
-  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-tesla`** (the whole-repo lane). Only what another account must read lives here; posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — ⏳ vacant\n\n- **Last PM:** `os-tesla` · session `session_01L9qibxjHbaJSwcu6suJxbB` · seated 2026-12-04T06:3xZ · clocked out 2026-12-06T10:4xZ on the maintainer's word 2026-12-06T06:32:06Z 「你可以下班了」. Clock-out brief: comment 7456042775.\n- **Ledger:** in flight none; stay-behind none; queue snapshot: #39851 unclaimed in `pm:queue` (routed to `repo:objectstack@os-elon-musk`); this seat's decision card #39864 in the inbox.\n- **Patrol:** deleted. **Mailbox:** PR #39521 closed.\n- This account re-seats by reading this post first (`seat-post-protocol.md` 交接收尾清单 7).\n\n## Leases\n\n- none (all zones closed out; the earlier zone list is in this post's edit history).\n\n## Hot-file serial queue\n\n- none.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n\n"
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-tesla`** (the whole-repo lane), 由 os-tesla 账户的项目负责. Only what another account must read lives here; posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n- Intake: `area:package` · `area:workflow` · `area:fleet`, picked by value to real users (scope records on this post).\n\n## Current PM — 🟢 os-tesla\n\n- **PM:** `os-tesla` · session `session_01L9qiby95aScmsHkapui6q1` · seated 2026-12-11T13:45Z on the maintainer's summon (seating comment 7622429403).\n- **Patrol:** `trig_01UKE4D6iSvVT5eDJJYV9Bxu` · `47 * * * *` (hourly is the platform minimum; in-flight wakes come from PR events and zone-thread messages). **Mailbox:** PR #40880.\n- Seat session tier: default judgement tier, effort medium.\n\n## Leases\n\nZones are card-scoped: no path root is leased; each claim carries `Area:` and `Scope-record:`, names its files (`File surface:`) and passes `check-handover.mjs --inflight` and `overlap-check.mjs`. A path inside another seat's live lease waits for that seat's answer.\n\n| Zone | Intake | Paths | Thread session | L1 |\n|---|---|---|---|---|\n| `ot-package` | `area:package` (scope record 7622591458) | per claim | `session_01L9qibycqvSgXCpiDz3j5M4` | `L1-a` |\n| `ot-workflow` | `area:workflow` (scope record 7622602871) | per claim | `session_01L9qibyQu5dNnLBbpivJpnL` | `L1-b` |\n| `ot-fleet` | `area:fleet` (scope record 7622614613) | per claim | `session_01L9qibwYWBmooYvRWocVyrY` | `L1-a` |\n\n- L1 threads: `L1-a` (`session_01L9qic1422TajUXYNz89L2U`) reviews ot-package and ot-fleet; `L1-b` (`session_01L9qibyxi257YVLsGzNEcte`) reviews ot-workflow. Each zone runs up to 10 units (maintainer's word, comment pending in the seat ledger). Lease table written 2026-12-11T14:03Z.\n\n## Hot-file serial queue\n\n- none.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
 }

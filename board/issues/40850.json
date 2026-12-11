@@ -1,0 +1,36 @@
+{
+  "number": 40850,
+  "kind": "pull_request",
+  "title": "fix(console): a phone list offers its toolbar actions (Invite User at 390 px)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T10:52:49Z",
+  "updated_at": "2026-12-11T12:24:40Z",
+  "closed_at": "2026-12-11T12:24:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T12:24:38Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40850",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgFY1EgbbR9Z8ehccAHKrXgA)_\nFixes #40728\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在手机上打开用户、成员、邀请列表，右上角直接有「邀请用户」按钮；其它列表动作收在同一个 ⋯ 菜单里。以前手机上完全找不到。\n- 替在手机上管理组织的管理员解决邀请同事找不到入口的问题，也让其它对象的列表动作在手机上可用。\n- 出错时最多是手机顶栏动作摆放不对，电脑端不受影响，可直接撤回。\n- 无\n\n## What changes\n\n- Premise as measured (main ba75be84, re-read at 307f74f1 after #40839): at 390 px the three identity lists offer Invite User nowhere (not in the DOM, phone ⋮ More = Import + Add to favorites, no FAB); at 1280 the toolbar shows it. Cause is generic: the page bar is `hidden sm:block` and the view bar's acts are `hidden sm:flex`, and the phone top row (`usePublishPhonePageBar`) never carried `locations: ['list']` toolbar actions.\n- `objectViewHeaderChrome.tsx`: new `phoneToolbar(menuEntries)`, null when the list draws no toolbar or is the environment list. It draws the declared primary toolbar action (`declaredPrimaryToolbarAction`, the same pick as the folded desktop face; none when the page's New leads as the phone 「+」) in one inline slot as an `action:icon` (44 px, named by its label through `aria-label` and tooltip: a labelled button cut 「Invitations」 to 「Invitatio…」 at 390 px), and the rest through the toolbar's `action:bar` with no inline slots, its one ⋯ ending in the phone's own entries via `ActionBarHostMenuContext` (#40749's one-menu rule). The 44 px trigger matches the old ⋮.\n- `ObjectView.tsx`: the phone row's end calls `phoneToolbar` with `ObjectViewMoreMenuEntries` (「Select」 first, description, Import, favorites); with no toolbar it keeps `ObjectViewMoreMenu` exactly as before. The entries' props are shared by both paths.\n- Toolbar gates (capability, switched-off, `visible`/`disabled`, launch gate) and the execute path are the bar's own: nothing new decides what is offered.\n\nRead first: `ui/packages/app-shell/src/views/objectViewHeaderChrome.tsx` (`phoneToolbar`), `ui/packages/app-shell/src/views/ObjectView.tsx` (phone row `end`).\n\n## Tests\n\n- New `ui/packages/app-shell/src/views/ObjectView.phoneToolbarActions-40728.test.tsx` (5), phone viewport, real `ObjectView` + `PhonePageBarEnd`: one pin per list (`sys_user`, `sys_member`, `sys_invitation`, each with Invite User authored as platform-objects does: `variant: 'primary'`, `locations: ['list']`): Invite User inline, no ⋮ beside the ⋯, the ⋯ holds the other toolbar action and 「Select」 and not the primary; with New drawn, the primary is in the ⋯; CONTROL: no toolbar keeps the ⋮ More with 「Select」.\n- Ablation (source files stashed, test kept): 4 of 5 red, the control stays green; restored.\n- Local at 23cc9aa4: the new file 5/5; neighbours `ObjectView.phone*`, `ObjectView.headerFold-12705`, `ObjectView.bulkWiredHeaderDuplicate-12462`, `ObjectView.headerSelectionGate-27831`: 8 files, 60 tests passed. `check-nul-bytes`: OK.\n- NOT MEASURED locally: `@object-ui/app-shell` type-check (workspace `dist` not built in this container, every import unresolved); CI's type-check covers it.\n\n## Screenshots\n\nPhone 390 × 844 and desktop 1280 × 800, dsf 2, light, showcase (`pnpm dev`, console via Vite HMR at ce68d609), seeded admin. Files in the project folder `card-40728/`.\n\n- With a toolbar, `sys_user` at 390: before `before-sys_user-390-menu.png` (row: ⋮ only; menu: Import, Add to favorites). After `after2-sys_user-390.png` (row: Invite User icon + ⋯) and `after-sys_user-390-menu.png` (menu: Create User, Platform Administrators, Register AI Service Account, description, Import, Add to favorites; the menu is unchanged by the icon commit).\n- `sys_invitation` at 390, after: `after2-sys_invitation-390.png` (comments, Invite User icon, ⋯; title 「Invitations」 in full).\n- `sys_member` at 390, after: `after2-sys_member-390.png`, and `after2-sys_member-390-dialog.png` (tapping the icon opens the Invite User dialog; same on the other two lists).\n- New leads, `showcase_task` at 390, after: `after2-showcase_task-390.png` (the 「+」 FAB, no inline primary) and `after2-showcase_task-390-menu.png` (⋯: Reassign…, New Task (Tabbed), New Task (Wizard), then Select, description, Import, Add to favorites). Pinned also by the test's New-leads case.\n- Without a toolbar, `sys_audit_log` at 390: before `before-sys_audit_log-390-menu.png` and after `after-sys_audit_log-390-menu.png`, identical (⋮ More, Add to favorites).\n- Desktop, `sys_user` at 1280: before `sys_user-1280.png`, after `after2-sys_user-1280.png`: unchanged (Import, Invite User, Create User, ⋯ in the view bar).\n\nUI quality (dev-ui-quality ①–⑥), on the after shots:\n- ① The actions live in the phone page bar, the row's existing block. Titles keep their width: 「Invitations」, 「Members」, 「Users」, 「Tasks」 all render in full beside comments + icon + ⋯ (the labelled first cut showed 「Invitatio…」; fixed by the icon).\n- ② Each action sits on the page bar of the list it acts on; record-scoped actions stay in the menu with their disabled reason (Reassign… on tasks).\n- ③ Not affected: the list body is the existing card list.\n- ④ Not affected: no status or role text added.\n- ⑤ Desktop is unchanged (`after2-sys_user-1280.png` vs before).\n- ⑥ Consistent with the neighbour phone pages: the same 44 px icon buttons as comments and ⋯, one menu per row as on desktop since #40839, and lists without a toolbar (`sys_audit_log`) keep their unchanged row.\n\n## Acceptance notes\n\n- On the phone the primary is an icon, not a labelled button, so a title is never cut; its name is the button's `aria-label` and tooltip.\n- The ⋯ trigger is the action bar's horizontal ⋯, as on desktop since #40839; lists without a toolbar keep the vertical ⋮.\n- Every list with toolbar actions changes on a phone, not only the three identity lists: the card's cause is generic and the fix sits where it is.\n\n## Verification\n\nBoot showcase, sign in as admin, open Setup › Users at 390 px wide: the Invite User icon sits at the top right and opens the invite dialog; ⋯ holds the rest.\n\nClaim: #40728 claim re-issued as comment 7618154401 (Branch `claude/project-thread-ncfowb`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbbDiogBjJqE2nCZE5\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca94pq4szpCcKu7cEt -->\n"
+}

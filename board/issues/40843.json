@@ -1,0 +1,35 @@
+{
+  "number": 40843,
+  "kind": "pull_request",
+  "title": "fix(knowledge): a knowledge reconcile run's stored reason names each source and its status, never the provider's message",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T09:33:07Z",
+  "updated_at": "2026-12-11T11:14:28Z",
+  "closed_at": "2026-12-11T11:14:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T11:14:26Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40843",
+  "body": "security@os-justin · os-justin · session_01QSeKYp5oYNGrRTH32crMsE\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 谁会看到变化：查看 `knowledge:reconcile` 任务运行记录（`sys_job_run`）的管理员。运行失败时，记录里存的原因只写明来源和状态（或错误的类型、代码与 HTTP 状态），不再保存底层服务返回的原文；原文仍写在执行节点的日志里。\n- 为什么做：运行记录只保存结构化原因，属于知识库同步的加固。\n- 出错会怎样：只影响记录里原因的文字，运行状态和重试都不变；改动可随本次合并整体撤回。\n- 要你做什么：无。\n\n## What changes\n\nOne stored-reason rule in `@objectstack/service-knowledge`:\n\n- A reconcile run that could not finish a source is `degraded`. Its stored reason names each such source and its status (`failed`, `lease-lost`, `timed-out`), never the walk's own text. That text is still logged on the node that ran the reconcile.\n- A reconcile run that throws hands the job service the error's class, `code` and HTTP status, never the error's own text. That text is logged at `warn` on the node. Run status and retries are unchanged.\n- One sentence each in `content/docs/ai/knowledge-rag.mdx` and `content/docs/protocol/knowledge.mdx` states the rule.\n\nRead first: `packages/services/service-knowledge/src/knowledge-service-plugin.ts` (`reconcileJobOutcome`), then `knowledge-sync-state.ts` (`reconcileRunError`).\n\n## Tests\n\n- `knowledge-build.test.ts` pins both shapes: red on main, green with the fix.\n- `pnpm --filter @objectstack/service-knowledge exec vitest run --maxWorkers=2` on the rebased head: 35 files, 965 tests passed. `tsc --noEmit`: exit 0.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYp5oYNGrRTH32crMsE\n"
+}

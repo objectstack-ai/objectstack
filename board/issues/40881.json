@@ -1,0 +1,30 @@
+{
+  "number": 40881,
+  "kind": "pull_request",
+  "title": "docs(qa): name the Studio control Save as new in checklist steps",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T14:06:04Z",
+  "updated_at": "2026-12-11T14:07:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40881",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao4Ri9T3L5WxkzmE1vmu5rQ2)_\n\nFixes #40436\n\n## 维护者速读\n- 用户无感:只改内部测试清单里的措辞。\n- 控件已改名为通用的“另存为新…”(Save as new),清单步骤跟着对齐。\n- 只是文字,可直接撤回。\n- 无。\n\n## What changes\nRenames the Studio control `New similar` to `Save as new` in the platform checklist steps, clauses, titles and FOLLOW-UPS pointers (automation.json 24 lines, studio-authoring.json 9 lines, FOLLOW-UPS.md 2 lines). Ids and acceptance meaning unchanged. All steps are written in English; the Chinese label 新建类似 had zero hits, so no Chinese step needed a change.\n\n## Tests\n`pnpm check:platform-checklist` exit 0; `pnpm check:doc-authoring` exit 0; `pnpm check:nul-bytes` exit 0; `overlap-check` exit 0.\n\n## Acceptance notes\nKept on purpose (history, rewriting would falsify it): 14 `history[].change` lines in automation.json (10) and studio-authoring.json (4) that narrate what an earlier revision did; and two lowercase quotes of the ADR-0146 term 'new similar' (automation.json refs). Test ids such as auto-item-new-similar are ids and stay.\n\n🤖 Generated with [Claude Code](https://claude.ai/code)\n\nhttps://claude.ai/code/session_01L9qibwYWBmooYvRWocVyrY\n"
+}

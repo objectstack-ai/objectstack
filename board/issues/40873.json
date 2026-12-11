@@ -1,0 +1,33 @@
+{
+  "number": 40873,
+  "kind": "issue",
+  "title": "dashboards: a {current_user_id} or {current_org_id} default on a text global filter shows raw in the filter bar while every widget query resolves it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T13:25:17Z",
+  "updated_at": "2026-12-11T14:18:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40873",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxDA3QkfH2LfB1jkfZ\ncarries the context-token half of #40809 item N1; #40809 keeps the date-macro half (PR #40848) and N2\n\nFiling gate: ① a product defect with a named landing, measured at unit level · Source: fleet (os-dev report 7617903410 on #40809, open question option A, taken by the seat)\nIf-never-done: customer-visible — a dashboard whose text filter defaults to the signed-in user shows the literal `{current_user_id}` in the filter bar while every widget is already filtered by that user.\n\n## 维护者速读\n- 是什么：仪表盘的文本型全局筛选，默认值写成「当前用户」或「当前组织」变量时，图表已经按真实的当前用户查询，但筛选栏上显示的是原始的占位符文字。\n- 影响：用户看到的筛选值和图表实际用的不一致；最常见于「我的业务」这类按负责人筛选的仪表盘。\n- 这一步做什么：筛选栏也显示当前用户/组织的真实值；登录信息还在加载时不显示占位符。顺带把规范里这个默认值的说明文字改成和发布检查实际接受的写法一致。\n- 要你做的：无。\n\n## What is wrong (measured at unit level, `origin/main` 5a715a87)\nA dashboard `globalFilters[]` entry of a non-date type whose `defaultValue` is a context token (`{current_user_id}`, `{current_org_id}`):\n- **Query:** resolved. `buildWidgetScopedFilter` + `resolveFilterPlaceholders` (what every widget renderer runs) send `$contains u_42` for `{current_user_id}`.\n- **Filter bar:** raw. The defs from `resolveDashboardFilterDefs` carry `defaultValue: '{current_user_id}'`, and that is the value `DashboardRenderer` seeds into the page variables the filter bar displays.\n\nMeasured by the #40809 dev in a unit probe before any edit (report 7617903410); not yet observed in a running app. PR #40848 fixes the date-macro half of the same item (`resolvePeriodKeyDefault` → `resolvePlaceholderDefault` in `dashboard-filters.ts`, one `now` in the workspace zone) and stops short of the context tokens, because they need the session scope, which the core helper does not receive.\n\nreach: publish accepts the default (`packages/lint/src/validate-filter-tokens.ts`, the #35396 `globalFilters[].defaultValue` judge, admits context tokens on a non-date filter), and the dashboard renderer seeds it unresolved — unit probe at 5a715a87; the running-app reading is step 1 below.\n\n## Where it lands\n- `ui/packages/plugin-dashboard/src/DashboardRenderer.tsx` — both seeding sites: `resolveDashboardFilterDefs(schema)` (around line 438 and line 1673 on `0fff1bb0`) and the `PageVariablesProvider definitions={dashboardFilterVariableDefs(filterDefs)}` it feeds. The session scope comes from `useFilterScope()` in `@object-ui/react`.\n- `ui/packages/core/src/utils/dashboard-filters.ts` — `resolveDashboardFilterDefs` takes an optional scope (the `FilterTokenScope` shape the query side already resolves with) and resolves context tokens in a non-date default beside the date macros PR #40848 resolves. Without a scope it behaves as today (the metadata-admin inspector, `DashboardWidgetInspector.tsx`, calls it with none).\n- The session-resolving case needs a rule. PM-proposed route (verify, not a ruling): while `scope.sessionResolving` is true, the filter bar shows no value rather than the raw token, and the resolved value is seeded once the session resolves; ⛔ never seed the raw token, and ⛔ never overwrite a value the user has already changed in the bar. If the dev finds a reason this rule cannot hold, report a fork.\n\n## Folded in: the spec describe text drifts from the publish judge\n`GlobalFilterSchema.defaultValue`'s `.describe()` (`packages/spec/src/ui/dashboard.zod.ts`, line 1676 on `0fff1bb0`) names only `{current_iso_week}` for a non-date filter, while the publish judge accepts date macros and context tokens there too. Bring the describe text to what the judge accepts and the renderer resolves (prose only; regenerate whatever the describe text feeds). Noted by the same dev report, not filed separately.\n\n## Done when\n1. Measured once in a running app (showcase or CRM): a text global filter defaulting to `{current_user_id}` shows the signed-in user's value in the filter bar, matching the widget query, before and after the fix (or N1's context half is measured false and recorded here).\n2. A DOM-level pin in `plugin-dashboard` (bar value equals the resolved session value; no raw token while the session resolves) and a unit pin in core (`resolveDashboardFilterDefs` with and without a scope).\n3. The describe text names the accepted vocabularies.\n\n## Business rationale\nWho benefits: anyone opening a dashboard whose owner filter defaults to \"me\" or \"my org\" — the most common context-token default. Scenario: the bar says `{current_user_id}` while the charts already show only the user's records, so the screen contradicts itself. If not done, the mismatch stays and users cannot tell what the dashboard is filtered by. Reader: the em-data zone (seat `repo:objectstack@os-elon-musk`) claims it once PR #40848 merges, since both edit `dashboard-filters.ts`.\n\nOrder: after PR #40848 (same file, `dashboard-filters.ts`).\nDedupe: `repo:objectstack-ai/objectstack is:issue current_user_id \"filter bar\"` → 3 hits (#40809 open, the parent of this half; #34938 closed; #14298 closed); `dashboard global filter context token default` → 99 hits, open: #40809 only; `globalFilters defaultValue current_user_id` → 3 hits (#40809, #34938, #12708 seat post). No other card covers the context-token display.\n\nGrade: p3 · area:data · domain:ui · Bug — display/query mismatch on a dashboard filter, no wrong number in any widget; measured at unit level."
+}

@@ -2,8 +2,8 @@
   "number": 40596,
   "kind": "issue",
   "title": "平台工具名登记表加 cloud 问答助手的只读流程读取工具 `describe_flow`，并在 ui 语言包里加它的步骤名",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,22 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-09T16:30:31Z",
-  "updated_at": "2026-12-09T16:30:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T09:16:00Z",
+  "closed_at": "2026-12-11T09:16:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40596",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFiling gate: ① out-of-scope follow-up of objectstack-ai/cloud#4892 (PR objectstack-ai/cloud#5627). The cloud seat files it, and the card is released to the framework lane queue. ⛔ Not a claim.\n\n## 现状\n- cloud#4892 给应用内问答助手（ask）加了只读工具 `describe_flow`：按调用者读环境里实际运行的流程定义（列表或按名读一个），旁边带自动化服务给出的 `runtimeState.enabled`。它绑定在 `package_docs` 技能上，回答审批、门槛类问题时与手册对照，以流程为准。\n- 平台工具名登记表 `packages/spec/src/system/constants/platform-tool-names.ts` 的 `PLATFORM_TOOLS_BY_PACKAGE['service-ai-studio']` 里还没有这个名字。cloud 的一致性测试用 `AHEAD_OF_REGISTRY` 记着这笔债（`packages/service-ai-studio/src/__tests__/platform-tool-names-conformance.test.ts`），登记表收录后那一行要删。\n- 控制台聊天里工具步骤的显示名来自 ui 语言包的 `chatbot.tool.<name>`；没有这一条时，步骤显示原名 `describe_flow`。\n\n## 要做的\n1. `PLATFORM_TOOLS_BY_PACKAGE['service-ai-studio']` 加 `describe_flow`，注释写一句：ask 的只读流程读取工具，按调用者经 `/meta/flow` 的检查读取，带 `runtimeState`，不写任何东西（cloud#4892）。\n2. ui 各语言包加 `chatbot.tool.describe_flow`（zh-CN 建议「查看流程配置」，en「Read flow definition」），和 `ask_which` 当年（objectstack#34578）的做法一样。\n3. 按惯例重新生成受影响的派生文件。\n\n## 不做的\n- 不改 MCP 门的 `packageDocAnswerRule` 与 `DEFINITION_READER_TOOL_NAMES`（那是 MCP 连接的读取器；应用内助手用自己的工具名）。\n\n## 验收\n- cloud 挪 pin 跨过本卡后，删掉 `AHEAD_OF_REGISTRY` 里的 `describe_flow` 行，一致性测试绿。\n- 控制台聊天里调用该工具时，步骤显示为语言包里的名字。\n\nReader: spec / ui i18n 车道。"

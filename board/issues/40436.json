@@ -13,18 +13,20 @@
   "labels": [
     "area:fleet",
     "domain:docs",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T13:57:22Z",
-  "updated_at": "2026-12-08T14:16:44Z",
+  "updated_at": "2026-12-11T14:06:07Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40436",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYoTheR352eUkFvxkjN\n\nCategory: Task (follow-up of #40186, release comment 7505638852 and L1 ACCEPT 7519181081 on PR #40391)\nFiling gate: ③ maintainer-directed — the maintainer bob, verbatim in #40186: 「对啊，为什么不用大家通用的名字」. Copy only.\nDedupe: `platform-checklist New similar` → #40186 only.\n\n## What\nThe platform test checklist steps still name the Studio control by its old label \"New similar\" / 新建类似, which no longer exists after #40186 (now \"Save as new\" / 另存为新…), so a runner following a step cannot find the control. Counts (git grep at origin/main 2475dac2): `docs/qa/platform-checklist/areas/automation.json` 35 lines, `areas/studio-authoring.json` 13, `FOLLOW-UPS.md` 2.\n\n## Done when\nEvery checklist step that names the control uses the current label in the language the step is written in; ids and acceptance meaning unchanged.\n\n## Premise (re-check before dispatch)\n`git grep -n -i -e \"new similar\" -e \"新建类似\" -- docs/qa/platform-checklist/` still matches.\n\nRequest: triage (first-touch audit)."

@@ -2,8 +2,8 @@
   "number": 40705,
   "kind": "issue",
   "title": "fix(formula): `timestamp(record.x) > record.amount` validates clean at every site, though the run faults on every row",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T00:44:32Z",
-  "updated_at": "2026-12-11T07:01:05Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T10:00:02Z",
+  "closed_at": "2026-12-11T09:56:45Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40705",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location (a CEL source the run faults on validates clean). Grade: p2 — same defect class as the p2 card #40542: an author ships a rule that faults per row with no build-time refusal.\n\n## 维护者速读\n- 是什么：`timestamp(record.x) > record.amount` 这种「时间戳和数字比大小」的表达式，6 个位置都校验通过，运行时每一行都报错。\n- 为什么：和 #40542 同一类问题，作者发布时不会被提醒，上线后才出错。\n- 要你做什么：无。修复会是一次收紧(narrowing),带自己的 ADR-0087 条目，届时照常审批。\n\n## Defect\nSource: PR #40662 L2 N3, carried by PR #40699 (#40542) as a stated residual, L1 7605568402 F4. `timestamp(record.picked_up_at) > record.amount` validates clean at all 6 record sites and the run faults. The Timestamp typing in `packages/formula/src/validate.ts` stops at `timestamp(google.protobuf.Timestamp)`, which has no overload, before it reaches the ordering; the date-text re-ask does not find it either. The literal spelling `timestamp(record.picked_up_at) > 5` is already `invalid-cel`.\n\n## Expected\n- [ ] The field-operand spelling is refused at every site where the literal spelling is, with a code and message matching #40542's (`date-number-ordering` family) and a filter-compiled clause at sharing-rule `condition`.\n- [ ] An ADR-0087 narrowing entry (with `relevantWhen`) and a changeset `**BREAKING**` sentence with its migration.\n- [ ] Pins for each site, and a control (`timestamp(record.x) > timestamp(record.y)`) that stays clean.\n\nBlocked-by: #40699\n\nRe-check: `grep -n \"google.protobuf.Timestamp\" packages/formula/src/validate.ts`"

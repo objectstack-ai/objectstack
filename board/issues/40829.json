@@ -11,18 +11,21 @@
     "type": "Bot"
   },
   "labels": [
+    "area:ai",
     "documentation",
-    "finding"
+    "finding",
+    "pm:queue",
+    "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-11T08:17:34Z",
-  "updated_at": "2026-12-11T08:17:34Z",
+  "updated_at": "2026-12-11T09:15:19Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40829",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZG21KFNcfPQ2Es5Tc\n\nFiling gate: ① product defect with a named location (the published i18n skill omits a requirement the contract enforces, so an agent following it is refused). Grade: left for triage (`finding`).\n\n## 维护者速读\n- 是什么：翻译包里给选项列表只写 `label`/`description`、不写 `options`，`defineTranslationBundle` 会拒收（`picklists.NAME.options` 类型错误；写 `options: {}` 才通过）。i18n 技能的键表没说 `options` 必填。\n- 为什么：AI 照技能写翻译包，只翻列表名称时会被拒，要猜原因。\n- 要你做什么：无（要么技能补一句，要么契约放宽，由分诊定）。\n\n## Readings\nSource: card thread for #40755 (PR #40827, report 7614346413), measured on main e79431a3: a picklist entry `{ label, description }` with no `options` fails `defineTranslationBundle` with `invalid_type` at `picklists.NAME.options`; `options: {}` passes. `skills/objectstack-i18n/SKILL.md:93` lists `picklists.{picklist}: label, description, options.{value}` with no word that `options` is required.\n\n## Expected\n- [ ] Decide which side moves: the skill states `options` is required (an empty object when no option is translated), or the schema makes `options` optional (a contract change, Clause-② yes).\n- [ ] A pin or eval case on the chosen shape.\n\nRe-check: `grep -n \"options\" packages/spec/src/system/translation.zod.ts | head`"

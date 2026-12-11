@@ -1,0 +1,36 @@
+{
+  "number": 40853,
+  "kind": "pull_request",
+  "title": "fix(studio): phone card API-name line keeps its regular weight",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T11:19:03Z",
+  "updated_at": "2026-12-11T12:19:15Z",
+  "closed_at": "2026-12-11T12:19:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T12:19:13Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40853",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg6XWXvjNzwtMTqWDKXkAACk)_\n\nFixes #40752\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：手机上看 Studio 元数据列表时，卡片第二行的英文 API 名改回常规字重，不再比上面的中文名还粗。\n- 为什么做：上次把卡片标题改成显示名后，API 名那一行继承了标题的半粗体，主次颠倒。\n- 出错会怎样：只影响这一行的字重，看起来不对可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`ui/packages/app-shell/src/views/metadata-admin/ResourceListPage.tsx`: the two `metadata-row-api-name` spans (the Studio label-first cell and the Setup label-first cell) take `font-normal`. On a phone the host name cell is drawn inside `grid-card-title` (`font-semibold`, since #40730), and the spans set no weight of their own, so they inherited 600. The desktop table cell has no inherited weight, so it reads the same as before.\n\nNo change to `ObjectGrid.tsx` (held by another seat's claim on #40824).\n\n## Tests\n\nAt head `24983045`, from `ui/`:\n\n<details><summary>pnpm exec vitest run ResourceListPage.studio-37918 + ResourceListPage.setupLabelFirst-27356</summary>\n\n```\n Test Files  2 passed (2)\n      Tests  23 passed (23)\n```\n</details>\n\nReverse check: with the `ResourceListPage.tsx` change stashed, both new `toHaveClass('font-normal')` assertions go red (2 failed), then green again with it restored.\n\nBoth edited tests also take a module-top `import '@objectstack/metadata-core'` (second commit), as `check:test-source-alias` asks of an edited test that reaches `ToolBindingFields`' dynamic import; `node scripts/check-test-source-alias.mjs` OK locally.\n\nTypecheck not run locally (className strings only). CI at `24983045`: 39 success, 15 skipped, 0 failed.\n\n## Screenshots\n\nReal showcase app (`objectstack dev --seed-admin`, Console HMR proxied to it), Playwright Chromium, 390 px, deviceScaleFactor 2, light, en, Studio › Object list (24 rows). Files in the project's files: `card-40752/before-390.png`, `card-40752/after-390.png`.\n\n- **Before, 390 px:** `showcase_account`, `showcase_announcement` … draw at computed `font-weight: 600`, heavier than the label above.\n- **After, 390 px:** the same lines at computed `font-weight: 400`, muted monospace, under the label; the title row stays 600.\n- Desktop not shot: the table cell does not inherit a weight, so it doesn't change visually.\n- Quality lines: ①–⑥ unchanged by a weight-only change; ④ improved (the API name now reads as secondary meta).\n\n## Acceptance notes\n\n- Sibling #40742 (Record Shares phone title shows a raw recipient id) waits for #40824 to land, because its fix is in `ObjectGrid.tsx`.\n\n## Verification\n\nOpen Studio › any metadata list at 390 px: the API-name line under each card label is regular weight.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXEXQfLZ4diGVczTRT\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CXEXQfLZ4diGVczTRT -->\n"
+}

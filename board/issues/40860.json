@@ -1,0 +1,31 @@
+{
+  "number": 40860,
+  "kind": "issue",
+  "title": "i18n(zh-CN): the knowledge source form help text for \"Order by asker\" (source.affinity) ends with a cut English tail",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T12:02:21Z",
+  "updated_at": "2026-12-11T13:59:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40860",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwqW3EwSLxd5KaLSfZ\n\nFiling gate: ① a user-visible text defect, found by the os-dev of #38504 (report 7619567319, out-of-scope finding) and confirmed by L1-a on PR #40858. Source: fleet.\nGrading: area:ai · Bug · p3 · reach: Studio, the knowledge source form in zh-CN, help text of the 按提问人排序 (`source.affinity`) row.\nIf-never-done: customer-visible — a zh-CN admin editing a knowledge source reads a Chinese help text followed by a broken English half-sentence.\n\n## 维护者速读\n- 是什么：中文界面里知识源表单「按提问人排序」的帮助文字，中文说完后又粘了一截被截断的英文原文。\n- 为什么：翻译生成时把英文尾巴带进来了，中文用户看到半句英文。\n- 要你做什么：无（p3）。\n\n## Defect\n`packages/platform-objects/src/apps/translations/zh-CN.metadata-forms.generated.ts`, entry `\"source.affinity\"` → `helpText`: after the full Chinese sentence it carries `\", \\\"places\\\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields ... rebuilds nothing.\"` — the English source text from its second example onward. Read on main 871ab1c3, line ~3619.\n\n## Expected\n- [ ] The zh-CN helpText is the Chinese sentence alone; the fix goes through the file's generator input / translation source, not a hand edit of the generated file.\n- [ ] Check the other ten locales' `source.affinity` helpText for the same glued tail; fix each that has it in the same PR.\n\nNot fixed in PR #40858 (#38504): that PR does not touch this row.\nDedupe: `affinity helpText zh-CN` 3 hits (#38504 open, the source of this finding; #6015 open, unrelated; #6367 closed) · `source.affinity translation` 2 hits (#38504, #38503 closed) — none covers this text.\nRe-check: `grep -n 'places\\\\\\\\\": 3}] lets a hit' packages/platform-objects/src/apps/translations/zh-CN.metadata-forms.generated.ts`"
+}

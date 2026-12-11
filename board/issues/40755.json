@@ -2,8 +2,8 @@
   "number": 40755,
   "kind": "issue",
   "title": "skills(i18n): no eval case checks that a translation bundle carries picklists.NAME.description",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T04:43:50Z",
-  "updated_at": "2026-12-11T08:15:43Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T09:59:55Z",
+  "closed_at": "2026-12-11T09:57:08Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40755",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② missing coverage with a named location (L1 7610087603 N1 on PR #40748, #40687). Grade: p3: an eval gap with no user-visible defect today.\n\n## 维护者速读\n- 是什么：翻译技能已写明选项列表的「描述」可翻译，但评测里没有一道题检查 AI 会不会翻译它。\n- 为什么：以后技能文字改动时，漏掉这一项不会被评测发现。\n- 要你做什么：无。\n\n## Gap\nPR #40748 adds `description` to the picklist line of the key map in `skills/objectstack-i18n/SKILL.md`, matching the `picklists.NAME.description` key in `packages/spec/src/system/translation.zod.ts`, which landed in PR #40683. No case in the objectstack-i18n evals asks for a bundle that translates a picklist that has a description, so a later wording change that drops the key would pass every eval.\n\n## Done when\nAn objectstack-i18n eval case asks for a translation bundle for a picklist that has a `description`, and it grades the bundle on whether `picklists.NAME.description` is present."
