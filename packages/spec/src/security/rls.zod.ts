@@ -1047,7 +1047,21 @@ export type RLSEvaluationResult = z.input<typeof RLSEvaluationResultSchema>;
  */
 export const RLS = {
   /**
-   * Create a simple owner-based policy
+   * Create a simple owner-based policy: the caller reads, edits and deletes the
+   * rows whose `ownerField` names them, and every row an insert or an update
+   * writes must still name them.
+   *
+   * It declares `check` equal to `using`, so a caller cannot hand a row they
+   * own to another user. Without a declared `check`, the write check is every
+   * applicable policy's `using`, OR-combined, the platform's ownership floor
+   * (`created_by == current_user.id`) included, so the creator of a row could
+   * write a new owner into it (see `check`). With it, the declared checks
+   * decide, OR-combined: a sibling that declares its own `check`
+   * ({@link RLS.allowAllPolicy}, {@link RLS.tenantPolicy}) still admits what it
+   * declares.
+   *
+   * To use it as a read-only scope, drop `check` along with changing
+   * `operation`: a `check` on a `select` or `delete` policy is refused.
    */
   ownerPolicy: (object: string, ownerField: string = 'owner_id'): RowLevelSecurityPolicy => ({
     name: `${object}_owner_access`,
@@ -1055,6 +1069,7 @@ export const RLS = {
     object,
     operation: 'all',
     using: `${ownerField} == current_user.id`,
+    check: `${ownerField} == current_user.id`,
     enabled: true,
   }),
 
@@ -1091,7 +1106,11 @@ export const RLS = {
   }),
 
   /**
-   * Create a permissive policy (allow all for specific positions)
+   * Create a permissive policy (allow all for specific positions). It declares
+   * an always-true `check` beside its always-true `using`, so the positions it
+   * names keep writing every row beside a policy that declares a `check`
+   * ({@link RLS.ownerPolicy}): once any applicable policy declares one, a
+   * USING-only sibling adds nothing to the write check.
    */
   allowAllPolicy: (object: string, positions: string[]): RowLevelSecurityPolicy => ({
     name: `${object}_${positions.join('_')}_full_access`,
@@ -1099,6 +1118,7 @@ export const RLS = {
     object,
     operation: 'all',
     using: '1 == 1', // Always true
+    check: '1 == 1',
     positions,
     enabled: true,
   }),

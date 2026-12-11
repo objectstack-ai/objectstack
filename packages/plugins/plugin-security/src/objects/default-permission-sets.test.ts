@@ -732,3 +732,51 @@ describe('managed-deny targets — independent-property floor + registry union r
     expect(admin).toEqual(before);
   });
 });
+
+// A member cannot hand a row they own to another user. The census of every
+// object the two member baselines open for create or edit, each with what
+// keeps its owner column where it is. A row policy whose write check is only
+// its `using` does not do it alone: the write check is then the OR of every
+// applicable `using`, `owner_only_writes` (`created_by == current_user.id`)
+// included, so the creator of a row could write a new owner into it. Each
+// object is held by one of: a declared `check` on its own-row policy (judged
+// here), a save rule that refuses an owner change, a column whitelist that
+// leaves the owner column unwritable, a read-only owner column, the transfer
+// grant on `owner_id`, or no update at all. A new create or edit line on
+// either baseline reddens this census until its holder is named.
+describe('member baselines: no member hands a row they own to another user (census)', () => {
+  const CENSUS: Record<string, { ownerColumn: string; heldBy: 'declared-check' | 'other'; pin: string }> = {
+    sys_user: { ownerColumn: 'id', heldBy: 'other', pin: 'the row is the user; the identity write guard admits profile columns only' },
+    sys_api_key: { ownerColumn: 'user_id', heldBy: 'other', pin: 'the identity write guard admits `revoked` only (api-key-owner-revoke.dogfood.test.ts)' },
+    sys_user_preference: { ownerColumn: 'user_id', heldBy: 'other', pin: 'plugin-auth owner-fixed save rule (user-preference-owner-fixed.dogfood.test.ts)' },
+    sys_personal_view: { ownerColumn: 'user_id', heldBy: 'other', pin: 'plugin-auth owner-fixed save rule (personal-view-row-scope.dogfood.test.ts)' },
+    sys_notification_preference: { ownerColumn: 'user_id', heldBy: 'declared-check', pin: 'default-permission-sets.notification-preference.integration.test.ts' },
+    sys_approval_delegation: { ownerColumn: 'delegator_id', heldBy: 'declared-check', pin: 'approval-delegation-own-rows.dogfood.test.ts' },
+    sys_comment: { ownerColumn: 'author_id', heldBy: 'other', pin: 'the author column is read-only (comment-author-display-identity.dogfood.test.ts)' },
+    sys_comment_reaction: { ownerColumn: 'user_id', heldBy: 'other', pin: 'create only: the grant carries no edit, and the insert stamps the caller' },
+    sys_task: { ownerColumn: 'owner_id', heldBy: 'other', pin: 'an owner_id change needs the transfer grant' },
+    sys_note: { ownerColumn: 'owner_id', heldBy: 'other', pin: 'an owner_id change needs the transfer grant' },
+  };
+
+  const writable = (setName: string): string[] =>
+    Object.entries((setByName(setName)?.objects ?? {}) as Record<string, { allowCreate?: boolean; allowEdit?: boolean }>)
+      .filter(([, p]) => p.allowCreate === true || p.allowEdit === true)
+      .map(([name]) => name)
+      .sort();
+
+  for (const setName of ['member_default', 'external_default']) {
+    it(`every object ${setName} opens for create or edit is in the census`, () => {
+      const unnamed = writable(setName).filter((name) => !(name in CENSUS));
+      expect(unnamed, 'name what keeps each new object\'s owner column where it is').toEqual([]);
+    });
+
+    it(`on ${setName}, each object the census holds by a declared check carries its own-row check`, () => {
+      const policies = (setByName(setName)?.rowLevelSecurity ?? []) as Array<{ object?: string; using?: string; check?: string; positions?: string[] }>;
+      for (const name of writable(setName).filter((n) => CENSUS[n].heldBy === 'declared-check')) {
+        const own = `${CENSUS[name].ownerColumn} == current_user.id`;
+        const self = policies.find((p) => p.object === name && p.using === own && !p.positions?.length);
+        expect(self?.check, `${name}: the own-row policy declares the check its row scope implies`).toBe(own);
+      }
+    });
+  }
+});

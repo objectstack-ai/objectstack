@@ -131,6 +131,18 @@ beforeAll(async () => {
     ],
   } as never);
   await engine.syncSchemas();
+  // A bare engine runs no `ObjectQLPlugin`, whose built-in audit hook stamps
+  // `created_by` from the writing session on every insert. This is that
+  // stamp, for the one object under test, so the floor names its creator as
+  // it does on a kernel.
+  engine.registerHook(
+    'beforeInsert',
+    async (hook: any) => {
+      const data = hook?.input?.data;
+      if (hook?.session?.userId && data && typeof data === 'object' && !Array.isArray(data)) data.created_by = hook.session.userId;
+    },
+    { object: OBJ, packageId: 'qa.owner-policy-helper-write-check' },
+  );
   await engine.insert('sys_user', [ME, OTHER, BOSS].map((id) => ({ id, name: id, email: `${id}@orw.test` })), SYS);
   await engine.insert('sys_organization', [{ id: ORG, name: 'ORW', slug: 'orw' }], SYS);
 
