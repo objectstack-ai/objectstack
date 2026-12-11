@@ -50,6 +50,7 @@ export const zhHant: TranslationData = {
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: '連接 AI 助理' },
         nav_authorized_assistants: { label: '已授權的 AI 助理' },
+        nav_account_approval_delegations: { label: '外出委派' },
       },
     },
     setup: {
