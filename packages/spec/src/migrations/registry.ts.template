@@ -3742,7 +3742,13 @@ const step19: MigrationStep = {
     + 'deleted. What the move cannot decide is left in place and listed per site. A translation bundle\'s '
     + 'form tails follow: `objects.OBJECT._views.KEY.title` and `.submitBehavior` move to '
     + '`forms[\'OBJECT.KEY\']`. Stored rows move through `os migrate protocol --to 19 --apply`, which '
-    + 'switches only when nothing is left.',
+    + 'switches only when nothing is left. '
+    + 'A form\'s `sharing.password` and `sharing.allowedDomains` leave the shape (ADR-0049 '
+    + 'enforce-or-remove): a public form is served to anonymous callers, so its access is its address, '
+    + '`enabled`, `allowAnonymous` and `expiresAt`, and a form closes at its `expiresAt`. The D2 conversion '
+    + '`form-sharing-password-domains-removed` deletes both keys and keeps the rest of the sharing block; '
+    + 'a record that should sit behind a password is shared through a share link. Its D3 record is the '
+    + 'semantic entry `ui-form-sharing-password-domains-retired`.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
   // conversion there, never here.
