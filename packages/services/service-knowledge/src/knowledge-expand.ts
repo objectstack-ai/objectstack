@@ -135,7 +135,10 @@ export async function expandAnswer(
   const logger = this.options.logger;
   const targetOf = new Map(targets.map((target) => [target.source.name, target] as const));
   // The hits of declaring sources, by source, in answer order; each with what it needs to be cut again.
-  const bySource = new Map<string, { target: SearchTarget; adapter: IKnowledgeAdapter; window: number; hits: KnowledgeHit[] }>();
+  const bySource = new Map<
+    string,
+    { target: SearchTarget; adapter: IKnowledgeAdapter; adapterId: string; window: number; hits: KnowledgeHit[] }
+  >();
   for (const hit of hits) {
     const window = this.handed(hit.sourceId)?.source.expand?.window;
     if (window === undefined) continue;
@@ -156,7 +159,7 @@ export async function expandAnswer(
     if (!isRecordId(hit.sourceRecordId) || typeof hit.docHash !== 'string' || hit.docHash === '') continue;
     const entry = bySource.get(hit.sourceId);
     if (entry) entry.hits.push(hit);
-    else bySource.set(hit.sourceId, { target, adapter, window, hits: [hit] });
+    else bySource.set(hit.sourceId, { target, adapter, adapterId: target.binding.adapterId, window, hits: [hit] });
   }
   if (bySource.size === 0) return undefined;
   const engine = this.options.dataEngine;
@@ -179,7 +182,7 @@ export async function expandAnswer(
   const cuts = new Map<KnowledgeHit, { chunks: KnowledgeChunk[]; at: number; window: number }>();
   // Per adapter, how many hits were cut again and how many of those did not hold the hit's passage.
   const compared = new Map<IKnowledgeAdapter, { cut: number; missed: number; adapterId: string }>();
-  for (const [sourceId, { target, adapter, window, hits: sourceHits }] of bySource) {
+  for (const [sourceId, { target, adapter, adapterId, window, hits: sourceHits }] of bySource) {
     const source = target.source;
     const objSource = source.source;
     const schema = this.schemaFor(objSource.object);
@@ -208,7 +211,7 @@ export async function expandAnswer(
     for (const row of rows as Array<Record<string, unknown> | null | undefined>) {
       if (row && isRecordId(row.id)) byRow.set(String(row.id), row);
     }
-    const tally = compared.get(adapter) ?? { cut: 0, missed: 0, adapterId: target.binding.adapterId };
+    const tally = compared.get(adapter) ?? { cut: 0, missed: 0, adapterId };
     compared.set(adapter, tally);
     for (const hit of sourceHits) {
       const recordId = String(hit.sourceRecordId);
