@@ -112,6 +112,19 @@ const OWNER_SET_NO_READ: PermissionSet = {
   objects: { [OBJECT]: { allowRead: false, allowCreate: false, allowEdit: false, allowDelete: false } },
 } as any;
 
+/**
+ * A baseline set — what every found user holds outside any organization (the
+ * deployment's default set): reads the objects, holds no field capability.
+ */
+const BASELINE_SET: PermissionSet = {
+  name: 'pub_baseline',
+  objects: {
+    [OBJECT]: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
+    ai_conversations: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
+    ai_messages: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
+  },
+} as any;
+
 type Mount = 'plugin route' | 'dispatcher twin';
 const MOUNTS: readonly Mount[] = ['plugin route', 'dispatcher twin'];
 
@@ -124,7 +137,7 @@ function matches(row: any, where: Record<string, any> | undefined): boolean {
   });
 }
 
-async function bootSecurity(ownerSet: PermissionSet) {
+async function bootSecurity(ownerSet: PermissionSet, baseline?: PermissionSet) {
   let middleware: ((opCtx: any, next: () => Promise<void>) => Promise<void>) | undefined;
   let security: any;
   const ql: any = {
@@ -146,7 +159,10 @@ async function bootSecurity(ownerSet: PermissionSet) {
     registerService: vi.fn((name: string, svc: unknown) => { if (name === 'security') security = svc; }),
     getService: (n: string) => { if (!(n in services)) throw new Error(`service not registered: ${n}`); return services[n]; },
   };
-  const plugin = new SecurityPlugin({ defaultPermissionSets: [], fallbackPermissionSet: null });
+  const plugin = new SecurityPlugin({
+    defaultPermissionSets: baseline ? [baseline] : [],
+    fallbackPermissionSet: baseline ? baseline.name : null,
+  });
   await plugin.init(ctx);
   await plugin.start(ctx);
   if (!middleware || !security) throw new Error('SecurityPlugin registered no middleware or no security service');
@@ -212,6 +228,12 @@ interface Link {
   ownerGrantOrganization?: string;
   /** `false` seeds the owner's grant row with no membership beside it. */
   ownerMember?: boolean;
+  /** The organization the owner's membership is held in, when not the grant's. */
+  ownerMemberOrganization?: string;
+  /** `false` seeds no grant row for the owner: what they read comes from `baseline` alone. */
+  ownerGrant?: boolean;
+  /** A baseline set every found user holds, outside any organization. */
+  baseline?: PermissionSet;
   /** The organization the link carries; `null` stores a link that carries none. */
   linkOrganization?: string | null;
   /** Dispatcher twin only: how the `security` lookup answers. */
@@ -220,14 +242,17 @@ interface Link {
 
 async function harness(mount: Mount, link: Link = {}) {
   const ownerSet = link.ownerSet ?? OWNER_SET;
-  const { middleware, security } = await bootSecurity(ownerSet);
+  const { middleware, security } = await bootSecurity(ownerSet, link.baseline);
   const tables: Record<string, any[]> = {
     [OBJECT]: [{ ...ROW }],
     ai_conversations: [{ id: CONVERSATION, title: 'SYNTH-TITLE', owner_id: OWNER }],
     ai_messages: [{ id: 'm1', conversation_id: CONVERSATION, content: 'SYNTH-CONTENT', contact_phone: '13987654321', created_at: '2026-01-01T00:00:00.000Z' }],
     sys_user: [{ id: OWNER, email: 'owner@synthetic.test' }],
-    sys_member: link.ownerMember === false ? [] : [{ id: 'mem_1', user_id: OWNER, organization_id: link.ownerGrantOrganization ?? ORG, role: 'member' }],
-    sys_user_permission_set: [{ id: 'ups_1', user_id: OWNER, permission_set: ownerSet.name, organization_id: link.ownerGrantOrganization ?? ORG }],
+    sys_member: link.ownerMember === false ? [] : [{
+      id: 'mem_1', user_id: OWNER, organization_id: link.ownerMemberOrganization ?? link.ownerGrantOrganization ?? ORG, role: 'member',
+    }],
+    sys_user_permission_set: link.ownerGrant === false ? []
+      : [{ id: 'ups_1', user_id: OWNER, permission_set: ownerSet.name, organization_id: link.ownerGrantOrganization ?? ORG }],
     sys_share_link: [{
       id: 'shl_synthetic_01', token: TOKEN, object_name: link.object ?? OBJECT, record_id: link.record ?? RECORD,
       permission: 'view', audience: 'link_only', expires_at: null, email_allowlist: null, password_hash: null,
@@ -346,6 +371,45 @@ describe.each(MOUNTS)('%s: a public share link serves no more than its owner may
     expect(res.status).toBe(200);
     expect(res.body.data.record).toEqual({});
     expect(res.body.data.fields).toEqual({});
+  });
+
+  it('a link whose owner is no longer a member of its organization serves no field, whatever the baseline set reads', async () => {
+    // Control: the owner reads the object only through the baseline set, and
+    // with a membership in the link's organization is served its fields.
+    const member = await (await harness(mount, { baseline: BASELINE_SET, ownerGrant: false }))('resolve');
+    expect(member.status).toBe(200);
+    expect(member.body.data.record.name).toBe('SYNTH-NAME');
+    expect(member.body.data.record.bank).toBe('***************1234');
+    const res = await (await harness(mount, { baseline: BASELINE_SET, ownerGrant: false, ownerMember: false }))('resolve');
+    expect(res.status).toBe(200);
+    expect(res.body?.success).toBe(true);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('a link whose owner is no longer a member of its organization serves no field of the messages, whatever the baseline set reads', async () => {
+    const conversation = { object: 'ai_conversations', record: CONVERSATION, baseline: BASELINE_SET, ownerGrant: false };
+    const member = await (await harness(mount, conversation))('messages');
+    expect(member.status).toBe(200);
+    expect(member.body.data[0].content).toBe('SYNTH-CONTENT');
+    const res = await (await harness(mount, { ...conversation, ownerMember: false }))('messages');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0]).toEqual({});
+  });
+
+  it('a link whose owner is a member elsewhere, granted in the link\'s organization, serves no field, whatever the baseline set reads', async () => {
+    const res = await (await harness(mount, { baseline: BASELINE_SET, ownerMemberOrganization: OTHER_ORG }))('resolve');
+    expect(res.status).toBe(200);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('a link that carries no organization serves what its owner reads with none: the baseline set\'s fields', async () => {
+    const res = await (await harness(mount, { baseline: BASELINE_SET, ownerGrant: false, ownerMember: false, linkOrganization: null }))('resolve');
+    expect(res.status).toBe(200);
+    expect(res.body.data.record.name).toBe('SYNTH-NAME');
+    expect(res.body.data.record.bank).toBe('***************1234');
   });
 
   it('a link whose owner no longer exists still serves, in the anonymous-reader shape alone', async () => {

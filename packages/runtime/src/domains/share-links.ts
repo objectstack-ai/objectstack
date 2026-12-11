@@ -298,6 +298,9 @@ async function handleShareLinksRequestBody(
             object,
             schema: engine?.getSchema?.(object),
             security,
+            // The organization the owner is judged in: an owner the membership
+            // rule no longer places there is served no field.
+            organization: shareLinkOwnerOf(link)?.tenantId,
             owner: async () => {
                 const owner = shareLinkOwnerOf(link);
                 if (!owner || !engine) return null;

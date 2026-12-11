@@ -22,8 +22,10 @@
  *    record belongs to: an owner who holds no grant there reads no field there,
  *    whatever they hold in another organization. The owner cap applies the
  *    membership rule a session's organization is held to: the owner is judged
- *    in that organization only while a current membership backs it, and with
- *    no organization once none does, so grants held there no longer count.
+ *    in that organization only while a current membership backs it, and a
+ *    link whose owner is no longer a member of its organization serves no
+ *    field — whatever the owner may read outside any organization. A link
+ *    that carries no organization judges its owner with none.
  * 2. **Shaped for a reader who holds nothing.** The holder is served what a
  *    non-system caller with no permission set and no capability is served:
  *    every field declaring a `maskingRule` is served masked, and every field
@@ -166,6 +168,14 @@ export interface ShareLinkFieldShapeInput {
    * only when a security service can judge the owner's fields.
    */
   owner: () => Promise<SecurityContext | null>;
+  /**
+   * The organization the link belongs to ({@link shareLinkOwnerOf}'s
+   * `tenantId`), the one `owner` is asked to be judged in. A found owner whose
+   * context does not come back in it — no current membership there — is no
+   * member of the link's organization, and the link serves no field. Omitted
+   * for a link that carries no organization.
+   */
+  organization?: string;
 }
 
 /**
@@ -218,6 +228,9 @@ export async function readShareLinkFieldShape(input: ShareLinkFieldShapeInput): 
   // whose readable fields the service does not answer, may read no field.
   const owner = universe ? await input.owner() : null;
   if (owner && universe) {
+    // An owner no longer a member of the link's organization reads no field
+    // there, whatever the sets held outside any organization read.
+    if (input.organization && owner.tenantId !== input.organization) return shareLinkNoFieldShape();
     const ownerReadsObject = typeof security.canReadObject === 'function'
       ? await security.canReadObject(input.object, owner)
       : true;

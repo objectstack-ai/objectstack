@@ -337,6 +337,9 @@ export function registerShareLinkRoutes(
       object,
       schema: engine.getSchema?.(object),
       security: opts.security?.(),
+      // The organization the owner is judged in: an owner the membership rule
+      // no longer places there is served no field.
+      organization: shareLinkOwnerOf(link)?.tenantId,
       owner: async () => {
         const owner = shareLinkOwnerOf(link);
         // `null` only for an owner who cannot be found; a found owner caps the
