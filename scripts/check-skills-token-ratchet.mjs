@@ -2930,15 +2930,16 @@ export const CEILINGS = new Map([
   // the deletion is the replaced comment itself. 14441 -> 14490 bytes -> 3623 tokens,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14490 / 4)
-  // 3623 -> 3648: § Object Extension Model says a child list on another package's object
-  // builds only in one artifact (`composeStacks` under `manifest: 'preserve'`), not through
-  // `dependencies`; the `place` example above it showed that shape and named no route that
-  // builds. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
-  // 6513306068, letter B). PAID DOWN FIRST, same section: "The suffix is reserved to the
-  // pair, so", which the refusal it introduced states. 14490 -> 14591 bytes -> 3648 tokens,
-  // pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14591 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3648],
+  // 3623 -> 3655: § Object Extension Model says `os validate` / `os build` accept a child list
+  // on another package's object only in one artifact (`composeStacks` under
+  // `manifest: 'preserve'`), not through `dependencies`; the `place` example above it showed
+  // that shape and named no route that builds. The two doors are named because the sentence
+  // is about the project build: the publish doors do not judge a lookup. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
+  // DOWN FIRST, same section: "The suffix is reserved to the pair, so", which the refusal it
+  // introduced states. 14490 -> 14618 bytes -> 3655 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14618 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3655],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.
