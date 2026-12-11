@@ -9,7 +9,11 @@
  *
  * - held (no embedder, or the deployment's store not mounted): each completes
  *   without a sync, and no store is ever called for it;
- * - enabled: each runs once the reading is taken, as it would have before.
+ * - enabled: each runs once the reading is taken, as it would have before;
+ * - [#39421] stopped first (a boot that failed before the reading): a message
+ *   the queue's worker took is released, not completed — the per-message path
+ *   rejects and the batch path answers each message with the coded refusal,
+ *   so the queue retries it — and none leaves its source's backlog.
  *
  * The inline sync never holds the write up: a write the boot itself awaits
  * would otherwise wait for a reading that comes after it. A service a host
@@ -37,6 +41,8 @@ import type { Plugin, PluginContext } from '@objectstack/core';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import type { IDataEngine, IKnowledgeAdapter } from '@objectstack/spec/contracts';
 import { KnowledgeService } from '../knowledge-service.js';
+import { flushSyncBacklog } from '../knowledge-sync-backlog.js';
+import type { KnowledgeSyncStateStore } from '../knowledge-sync-state.js';
 import { KnowledgeServicePlugin } from '../knowledge-service-plugin.js';
 
 /** The lifecycle service's guard shape, as `knowledge-reap-guard.ts` builds it. */
@@ -49,7 +55,7 @@ const SOURCE: KnowledgeSource = {
   source: { kind: 'object', object: 'kb_article', content: ['body'] },
 };
 
-function setup(opts: { runtimeComposed: boolean }) {
+function setup(opts: { runtimeComposed: boolean; applyBacklog?: KnowledgeSyncStateStore['applyBacklog'] }) {
   const calls: string[] = [];
   const adapter: IKnowledgeAdapter = {
     id: 'vec',
@@ -71,6 +77,8 @@ function setup(opts: { runtimeComposed: boolean }) {
     dataEngine: engine,
     logger: { warn, debug: () => undefined, info: () => undefined },
     ...(opts.runtimeComposed ? { enabledByConfiguration: true } : {}),
+    // Only the backlog's write: what a settle of a worker's message reaches.
+    ...(opts.applyBacklog ? { syncState: { applyBacklog: opts.applyBacklog } as unknown as KnowledgeSyncStateStore } : {}),
   });
   service.registerAdapter('vec', adapter);
   service.registerSource(SOURCE);
@@ -84,7 +92,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('[#38479] a record write before the boot reads a runtime-composed service calls no store', () => {
   it('held: the inline sync, a queued message and a queued batch wait, then complete without a sync; no store is called', async () => {
-    const { service, calls, warn } = setup({ runtimeComposed: true });
+    const applyBacklog = vi.fn(async () => 0);
+    const { service, calls, warn } = setup({ runtimeComposed: true, applyBacklog });
 
     // Inline: the write is not held up.
     await expect(service.handleRecordUpsert('kb_article', { id: 'r1', body: 'Seeded article' })).resolves.toBeUndefined();
@@ -102,6 +111,9 @@ describe('[#38479] a record write before the boot reads a runtime-composed servi
     await settle();
     expect(calls).toEqual([]);
     expect(warn).not.toHaveBeenCalled();
+    // Answered, so both left the backlog: the control for the stopped case's empty spy.
+    await flushSyncBacklog(service);
+    expect(applyBacklog).toHaveBeenCalledWith('kb', expect.objectContaining({ settled: [undefined, undefined] }));
   });
 
   it('enabled: the same syncs wait for the reading, then run as ever', async () => {
@@ -121,22 +133,31 @@ describe('[#38479] a record write before the boot reads a runtime-composed servi
     expect(upserted).toEqual(['kb:r1', 'kb:r1']);
   });
 
-  it('stopped before the reading (a boot that failed first): every waiting sync completes without one, and none waits after', async () => {
-    const { service, calls } = setup({ runtimeComposed: true });
+  it('stopped before the reading (a boot that failed first): each queued message is released to the queue\'s retry, none settles, and none waits after', async () => {
+    const applyBacklog = vi.fn(async () => 0);
+    const { service, calls } = setup({ runtimeComposed: true, applyBacklog });
+    const refusal = { code: 'SERVICE_UNAVAILABLE', status: 503 };
 
     await service.handleRecordUpsert('kb_article', { id: 'r1', body: 'Seeded article' });
-    const one = service.processRecordSync(MESSAGE);
-    const batch = service.processRecordSyncBatch([{ data: MESSAGE }]);
+    const one = service.processRecordSync(MESSAGE, 1);
+    const batch = service.processRecordSyncBatch([{ data: MESSAGE, publishedAt: 1 }, { data: { ...MESSAGE, recordId: 'r2' } }]);
     await settle();
 
     service.stopBuilds();
 
-    await expect(one).resolves.toBe('not-synced');
-    await expect(batch).resolves.toEqual([{ ok: true, outcome: 'not-synced' }]);
+    // Thrown, so the per-message worker hands the queue a failed attempt.
+    await expect(one).rejects.toMatchObject(refusal);
+    // One failed answer per message, so the batch worker hands the queue a failed attempt for each.
+    const results = await batch;
+    expect(results.map((r) => r.ok)).toEqual([false, false]);
+    for (const result of results) expect(result.ok ? undefined : result.error).toMatchObject(refusal);
     // A message taken after the stop does not wait either.
-    await expect(service.processRecordSync(MESSAGE)).resolves.toBe('not-synced');
+    await expect(service.processRecordSync(MESSAGE)).rejects.toMatchObject(refusal);
     await settle();
     expect(calls).toEqual([]);
+    // Released, not answered: no message leaves its source's backlog.
+    await flushSyncBacklog(service);
+    expect(applyBacklog).not.toHaveBeenCalled();
   });
 
   it('control: a service a host mounts itself syncs at once, as it always did', async () => {
