@@ -30,18 +30,17 @@ type FormsTable = NonNullable<TranslationData['metadataForms']>;
 type Locale = 'en-US' | 'zh-CN';
 
 // The platform packs, read from the checkout's source (data-only modules whose
-// one import is type-only). The specifier is built at run time so neither the
-// type checker nor the bundler treats it as a dependency of this package.
-const PACK_DIR = new URL('../../../../../../packages/platform-objects/src/apps/translations/', import.meta.url);
-const PACK_LOCALES = ['en', 'zh-CN', 'zh-Hant', 'ja-JP', 'ko', 'es-ES', 'pt-BR', 'fr', 'de', 'ru', 'ar'] as const;
+// one import is type-only) through Vite's `import.meta.glob`, which Vitest
+// resolves at transform time.
+const PACK_MODULES = import.meta.glob<Record<string, FormsTable>>(
+  '../../../../../../packages/platform-objects/src/apps/translations/*.metadata-forms.generated.ts',
+  { eager: true },
+);
 const packs = new Map<string, FormsTable>();
-for (const code of PACK_LOCALES) {
-  const mod = (await import(/* @vite-ignore */ new URL(`${code}.metadata-forms.generated.ts`, PACK_DIR).href)) as Record<
-    string,
-    FormsTable
-  >;
+for (const [file, mod] of Object.entries(PACK_MODULES)) {
+  const code = /([^/]+)\.metadata-forms\.generated\.ts$/.exec(file)?.[1];
   const table = Object.values(mod).find((v) => v && typeof v === 'object');
-  if (!table) throw new Error(`no metadataForms table in the ${code} pack`);
+  if (!code || !table) throw new Error(`no metadataForms table in ${file}`);
   packs.set(code, table);
 }
 
@@ -155,6 +154,8 @@ describe('New AI Skill offers the edit form’s instruction rows before the firs
   });
 
   it('no locale of the platform pack carries an ADR number in a skill help text', () => {
+    // en plus the ten translated locales.
+    expect(packs.size).toBeGreaterThanOrEqual(11);
     const offenders: string[] = [];
     for (const [code, table] of packs) {
       for (const [path, field] of Object.entries(table.skill?.fields ?? {})) {
