@@ -216,3 +216,69 @@ for (const face of ['local', 'remote'] as const) {
     }
   });
 }
+
+/**
+ * The same row scope over cells stored as text BEFORE this boot, on the remote
+ * face, which rewrites no stored cell. The driver's filters read such a cell
+ * as the boolean it spells, so the answer is the same as for a canonical cell.
+ */
+describe('TursoDriver REMOTE — a negative-form row scope answers a boolean cell stored as text before this boot by the boolean it reads as', () => {
+  const STORED_TRUE = ['stored_text_true', 'stored_real_true'] as const;
+  const STORED_SERVED = ['stored_text_false'];
+  for (const using of SHAPES) {
+    it(`using: ${using}`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'bool-stored-remote-'));
+      dirs.push(dir);
+      const file = join(dir, 'db.sqlite');
+      const first = await boot('remote', file, using);
+      await first.engine.destroy();
+      const c: Client = createClient({ url: `file:${file}` });
+      try {
+        for (const [id, restricted, locked] of [
+          ['stored_text_true', 'true', 'true'],
+          ['stored_real_true', 'true', '1.0'],
+          ['stored_text_false', 'false', 'false'],
+        ]) {
+          await c.execute({
+            sql: `insert into ${OBJ} (id, title, organization_id, restricted, locked) values (?, 'stored', 'org_default', ?, ?)`,
+            args: [id, restricted, locked],
+          });
+        }
+      } finally {
+        c.close();
+      }
+
+      const { engine, rest } = await boot('remote', file, using);
+      try {
+        const found = (await engine.find(OBJ, { context: MEMBER_CTX } as never)) as Array<{ id: string }>;
+        const one: Record<string, unknown> = {};
+        const got: Record<string, number> = {};
+        for (const id of STORED_TRUE) {
+          one[id] = await engine.findOne(OBJ, { where: { id }, context: MEMBER_CTX } as never);
+          got[id] = (await rest('GET', '/api/v1/data/:object/:id', id)).status;
+        }
+        const listed = await rest('GET', '/api/v1/data/:object');
+        const deleted: Record<string, number> = {};
+        for (const id of STORED_TRUE) deleted[id] = (await rest('DELETE', '/api/v1/data/:object/:id', id)).status;
+        expect({
+          find: found.map((r) => r.id).sort(),
+          count: await engine.count(OBJ, { context: MEMBER_CTX } as never),
+          findOne: one,
+          restList: ((listed.body?.records ?? []) as Array<{ id: string }>).map((r) => r.id).sort(),
+          restGet: got,
+          restDelete: deleted,
+        }).toEqual({
+          find: STORED_SERVED,
+          count: STORED_SERVED.length,
+          findOne: Object.fromEntries(STORED_TRUE.map((id) => [id, null])),
+          restList: STORED_SERVED,
+          restGet: Object.fromEntries(STORED_TRUE.map((id) => [id, 404])),
+          restDelete: Object.fromEntries(STORED_TRUE.map((id) => [id, 404])),
+        });
+        expect(Object.keys(await rawCells(file)).sort()).toEqual([...STORED_SERVED, ...STORED_TRUE].sort());
+      } finally {
+        await engine.destroy();
+      }
+    });
+  }
+});

@@ -4982,6 +4982,9 @@ export class AuthPlugin implements Plugin {
             );
           }
           const { runAdminCreateUser } = await import('./admin-user-endpoints.js');
+          const metaReader = (() => {
+            try { return ctx.getService?.<MetaItemReaderSurface>('protocol'); } catch { return undefined; }
+          })();
           // [#4586] This route authorized the admin itself (`gateAdmin`) and
           // then drives better-auth SERVER-SIDE, so it never passes through
           // `AuthManager.handleRequest` and the request-scoped actor seam is
@@ -5003,6 +5006,28 @@ export class AuthPlugin implements Plugin {
                     | { session?: { activeOrganizationId?: string | null } }
                     | null;
                   return session?.session?.activeOrganizationId ?? null;
+                },
+                // [#39801] The answer names the granted set by its label too;
+                // the same protocol reader import-users is handed below.
+                ...(typeof metaReader?.getMetaItem === 'function'
+                  ? { getMetaItem: (ref: { type: string; name: string }) => metaReader.getMetaItem(ref) }
+                  : {}),
+                // …and in the caller's language: the label the picker showed,
+                // translated as `GET /meta/:type` translates it (#39801).
+                translateMetaItem: async (type: string, item: unknown) => {
+                  const { translateMetaList, metaRequestLocale } = await import('@objectstack/rest');
+                  const [translated] = (await translateMetaList(
+                    {
+                      resolveI18nService: async () => {
+                        try { return ctx.getService<II18nService>('i18n'); } catch { return undefined; }
+                      },
+                      resolveProtocol: async () => undefined,
+                      requestLocale: (i18n: unknown) => metaRequestLocale({ headers: c.req.raw.headers } as any, i18n),
+                    },
+                    type,
+                    [item],
+                  )) as unknown[];
+                  return translated;
                 },
               },
               c.req.raw,

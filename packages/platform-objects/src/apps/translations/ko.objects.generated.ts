@@ -113,7 +113,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "상사",
-        help: "이 사용자의 직속 상사입니다. `own_and_reports` 계층 범위가 따라가는 보고 체계를 이룹니다."
+        help: "이 사용자의 직속 상사입니다. 승인 라우팅과 상사의 부하 직원 레코드 열람은 이 보고 체계를 따릅니다."
       },
       primary_business_unit_id: {
         label: "주 사업부",
@@ -223,6 +223,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "권한 세트",
             helpText: "선택 사항입니다. 새 사용자에게 이 권한 세트를 부여해 첫 로그인 때 앱을 열 수 있게 합니다."
+          },
+          position: {
+            label: "직위",
+            helpText: "선택 사항. 이 사용자가 생성 시점부터 맡는 직위입니다. 직위를 지정한 승인 단계와 공유 규칙은 해당 직위 보유자에게만 적용됩니다."
           }
         },
         resultDialog: {
@@ -231,7 +235,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "이메일",
             "user.phoneNumber": "전화번호",
-            permissionSet: "권한 세트",
+            permissionSetLabel: "권한 세트",
+            positionLabel: "직위",
             temporaryPassword: "임시 비밀번호: 지금 복사하세요. 한 번만 표시되며 저장되지 않습니다"
           }
         }
@@ -326,14 +331,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "사용자 가장",
-        confirmText: "이 사용자로 가장 세션을 시작하시겠습니까? 정당한 지원 사례에만 사용하세요. 작업이 기록됩니다.",
-        successMessage: "지금 사용자로 가장 중"
-      },
       set_user_manager: {
         label: "상사 설정",
-        description: "이 사용자의 상사를 설정합니다. 보고 체계는 승인 라우팅과 own_and_reports 레코드 범위를 결정합니다.",
+        description: "이 사용자의 상사를 설정합니다. 보고 체계에 따라 이 사용자의 요청을 누가 승인할지 정해지고, 상사는 부하 직원의 레코드를 볼 수 있습니다.",
         successMessage: "상사 업데이트됨",
         params: {
           managerId: {
@@ -342,9 +342,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "사용자 가장",
+        confirmText: "이 사용자로 가장 세션을 시작하시겠습니까? 정당한 지원 사례에만 사용하세요. 작업이 기록됩니다.",
+        successMessage: "지금 사용자로 가장 중"
+      },
       remove_user_manager: {
         label: "상사 제거",
-        confirmText: "이 사용자의 상사를 제거하시겠습니까? 상사를 다시 지정할 때까지 이 사용자는 아무에게도 보고하지 않으며, 승인 라우팅과 own_and_reports 레코드 범위도 이 변경을 따릅니다.",
+        confirmText: "이 사용자의 상사를 제거하시겠습니까? 상사를 다시 지정할 때까지 이 사용자는 아무에게도 보고하지 않으며, 승인 라우팅과 상사가 볼 수 있는 레코드도 이 변경을 따릅니다.",
         successMessage: "상사가 제거되었습니다"
       },
       list_platform_admins: {
@@ -509,7 +514,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "취소 사유",
-        help: "세션이 취소된 이유입니다(idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, …)."
+        help: "세션이 취소된 이유입니다(idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
       },
       sso_provider_id: {
         label: "SSO 공급자",
@@ -1145,11 +1150,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "조직별"
-      },
       all_teams: {
         label: "전체"
+      },
+      by_org: {
+        label: "조직별"
       }
     },
     _actions: {
@@ -1281,7 +1286,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "조직도"
+        label: "조직도",
+        emptyState: {
+          title: "아직 사업부가 없습니다",
+          message: "사업부는 회사의 사업 부문, 부서, 사무소입니다. 최상위 사업부를 먼저 추가한 뒤 그 아래 사업부를 추가하세요. 그러면 공유 규칙으로 레코드를 한 사업부와 그 하위 사업부에 공유할 수 있습니다."
+        }
       },
       active: {
         label: "활성"
@@ -1360,7 +1369,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "이 API 키를 소유한 사용자"
       },
       active_organization_id: {
-        label: "활성 조직",
+        label: "소속 조직",
         help: "이 키가 인증하는 조직입니다. 생성 시 발급자에게서 상속되며, 요청의 활성 조직으로 설정됩니다"
       },
       scopes: {
@@ -1379,9 +1388,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "취소 사유",
-        help: "키가 취소된 이유로, 누가 키를 복원할 수 있는지를 결정합니다. 관리자 비밀번호 재설정: 플랫폼 관리자만 키를 복원할 수 있습니다. 조직 멤버십 종료: 소유자가 조직을 떠났으며 아무도 키를 복원할 수 없고, 구성원이 새 키를 만듭니다. 관리자에 의해 정지됨: 플랫폼 관리자가 본인 소유가 아닌 키를 취소했으며, 플랫폼 관리자만 키를 복원할 수 있습니다. 디렉터리에 의해 비활성화됨: 조직의 디렉터리(SCIM)가 소유자를 비활성화하거나 삭제했으며, 소유자가 다시 활성화된 후에도 아무도 키를 복원할 수 없고, 소유자가 새 키를 만듭니다. 키가 복원되면 지워집니다. 소유자가 API 키 목록에서 취소한 키는 비어 있습니다.",
+        help: "키가 취소된 이유로, 누가 키를 복원할 수 있는지를 결정합니다. 관리자 비밀번호 재설정: 플랫폼 관리자만 키를 복원할 수 있습니다. 개발 시드 폐기: 개발 모드가 아닌 서버가 소유자가 아직 개발 시드 비밀번호를 사용하고 있어 키를 폐기했으며, 플랫폼 관리자만 키를 복원할 수 있습니다. 조직 멤버십 종료: 소유자가 조직을 떠났으며 아무도 키를 복원할 수 없고, 구성원이 새 키를 만듭니다. 관리자에 의해 정지됨: 플랫폼 관리자가 본인 소유가 아닌 키를 취소했으며, 플랫폼 관리자만 키를 복원할 수 있습니다. 디렉터리에 의해 비활성화됨: 조직의 디렉터리(SCIM)가 소유자를 비활성화하거나 삭제했으며, 소유자가 다시 활성화된 후에도 아무도 키를 복원할 수 없고, 소유자가 새 키를 만듭니다. 키가 복원되면 지워집니다. 소유자가 API 키 목록에서 취소한 키는 비어 있습니다.",
         options: {
           admin_password_reset: "관리자 비밀번호 재설정",
+          dev_seed_retired: "개발 시드 폐기",
           organization_membership_ended: "조직 멤버십 종료",
           administrator_suspended: "관리자에 의해 정지됨",
           scim_deactivated: "디렉터리에 의해 비활성화됨"
@@ -4636,9 +4646,6 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "근무 캘린더",
     description: "근무 캘린더: 주간 근무 시간, 그 시간의 기준 시간대, 공휴일이 어디까지 관리되었는지를 담습니다. 근무 시간으로 계산하는 기한이 이를 참조합니다.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "코드",
         help: "수식, 승인 에스컬레이션, 패키지가 이 캘린더를 가리킬 때 쓰는 기계 코드(예: cn_standard)로, 영문 소문자, 숫자, 밑줄만 사용합니다."
@@ -4689,6 +4696,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "일요일",
         help: "캘린더 시간대 기준 그날의 근무 시간대로, HH:mm-HH:mm 형식을 쉼표로 구분합니다(예: 09:00-12:00, 13:00-18:00). 시간대는 같은 날 안에서 시작보다 늦게 끝나야 하며, 가장 늦은 종료는 24:00입니다. 쉬는 날은 비워 두세요."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

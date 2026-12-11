@@ -26,7 +26,7 @@ export function SetupAssignmentsLink({
   name,
   holderPackage,
 }: {
-  /** `position` names the Position holders page, `permission` the Permission set assignment page. */
+  /** `position` names the Position Members page, `permission` the Permission Set Grants page. */
   kind: SetupAssignmentsKind;
   /** The item the Setup page opens on. */
   name: string;

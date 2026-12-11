@@ -287,11 +287,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "제목 / 타이틀",
-        help: "이메일 제목이며, SMS는 본문이 비어 있을 때만 보냅니다. 변수: {{ title }}와 {{ body }}(알림 자체의 제목과 본문), {{ topic }}, 그리고 토픽이 보내는 그 밖의 값에는 {{ payload.<key> }}."
+        help: "이메일 제목이며, SMS는 본문이 비어 있을 때만 보냅니다. 변수: {{ topic }}, 선택한 토픽이 보내는 각 값({{ name }} 또는 {{ payload.name }}로 씀, 토픽 선택기에 나열됨), 그리고 알림으로 보내는 토픽에서만 {{ title }}와 {{ body }}(알림 자체의 제목과 본문)."
       },
       body: {
         label: "본문",
-        help: "템플릿 본문이며 `format`에 따라 해석됩니다. 변수: {{ title }}와 {{ body }}(알림 자체의 제목과 본문), {{ topic }}, 그리고 토픽이 보내는 그 밖의 값에는 {{ payload.<key> }}."
+        help: "템플릿 본문이며 `format`에 따라 해석됩니다. 변수: {{ topic }}, 선택한 토픽이 보내는 각 값({{ name }} 또는 {{ payload.name }}로 씀, 토픽 선택기에 나열됨), 그리고 알림으로 보내는 토픽에서만 {{ title }}와 {{ body }}(알림 자체의 제목과 본문)."
       },
       format: {
         label: "본문 형식",

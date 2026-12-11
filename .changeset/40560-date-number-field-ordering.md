@@ -30,6 +30,6 @@ A source already refused for date arithmetic written after the ordering (`record
 
 **Unchanged:** a date ordered against a select field (its option value may be text), an equality of a date and a number field (the run answers it), a number field ordered against a number, `daysBetween(a, b)` ordered against a number field, and a text field ordered against a number field all keep their answers. A bare name that a flow variable holds is not the field and is not judged. A stored flow with such a condition still registers: conditions are judged as advisories there.
 
-**Record scope is not changed here.** At a formula field, a fail-closed validation rule and an advisory validation rule, `record.due_date > record.amount` still validates clean, although the run faults on it, as `record.due_date > 5` does there. Record scope is tracked by #40542.
+**Record scope** is covered by the change for #40542, which ships in the same release. At a formula field, a validation rule and every other record-scoped site, `record.due_date > record.amount` and `record.due_date > 5` are refused there too, under `date-number-ordering`, `-fail-closed` and `-fail-open`.
 
 Fix: write the date side as a span in days or compare a date with a date: `daysBetween(record.due_date, today()) > record.amount`, `record.due_date < addDays(today(), record.amount)`.

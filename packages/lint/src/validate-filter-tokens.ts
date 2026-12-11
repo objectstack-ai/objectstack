@@ -274,12 +274,57 @@ function walkFilterValues(
   }
 }
 
+/** `GlobalFilterSchema.type` whose `defaultValue` the schema already judges at parse (#4614). */
+const SCHEMA_JUDGED_DEFAULT_TYPE = 'date';
+
+/**
+ * [#35396] A dashboard's `globalFilters[].defaultValue`. It is not a filter
+ * condition, so the shared walk ({@link walkAuthoredFilters}) never hands it to
+ * a visitor: `globalFilters` is not a filter key, and its entries are filter
+ * declarations. Yet a text filter's string default seeds the filter variable
+ * and reaches the widgets' query as a filter value, where a placeholder is
+ * resolved: `{current_iso_week}` becomes the current week key each time the
+ * dashboard opens (`GlobalFilterSchema.defaultValue`), and a misspelt one is
+ * refused at query time with `FILTER_TOKEN_UNKNOWN`, 400.
+ *
+ * So each string default is classified here exactly as a value inside a filter
+ * is, with the same code and hint. A `type: 'date'` default is left to the
+ * schema's own vocabulary check, so it is never reported twice. A literal
+ * with no braces, a number and a boolean are untouched.
+ */
+function judgeGlobalFilterDefaults(
+  stack: Record<string, unknown>,
+  key: string,
+  scope: RecordScope,
+  out: FilterTokenFinding[],
+): void {
+  recordsOf(stack[key]).forEach((dashboard, i) => {
+    const filters = Array.isArray(dashboard.globalFilters) ? (dashboard.globalFilters as unknown[]) : [];
+    filters.forEach((entry, j) => {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return;
+      const filter = entry as AnyRec;
+      if (filter.type === SCHEMA_JUDGED_DEFAULT_TYPE || typeof filter.defaultValue !== 'string') return;
+      const name = filter.name ?? filter.field;
+      const filterLabel = typeof name === 'string' && name.length > 0 ? name : `#${j}`;
+      walkFilterValues(
+        filter.defaultValue,
+        `${key}[${i}].globalFilters[${j}].defaultValue`,
+        `dashboard "${itemLabel(dashboard, i)}" · global filter "${filterLabel}"`,
+        scope,
+        out,
+        new Set(),
+      );
+    });
+  });
+}
+
 /**
  * Validate filter placeholders across a schema-parsed stack.
  *
- * Pure `(stack) => Finding[]`; no I/O. Covers dashboards (widget + global
- * filters), objects (list views), top-level view containers, reports,
- * datasets, and pages.
+ * Pure `(stack) => Finding[]`; no I/O. Covers dashboards (widget filters,
+ * filter-keyed subtrees beside them, and each global filter's string
+ * `defaultValue` — {@link judgeGlobalFilterDefaults}), objects (list views),
+ * top-level view containers, reports, datasets, and pages.
  */
 export function validateFilterTokens(stack: Record<string, unknown> | undefined | null): FilterTokenFinding[] {
   if (!stack || typeof stack !== 'object') return [];
@@ -303,11 +348,9 @@ export function validateFilterTokens(stack: Record<string, unknown> | undefined 
       });
       continue;
     }
-    walkAuthoredFilters(
-      stack,
-      [surface],
-      judge({ recordInContext: false, surface: surface.noun }),
-    );
+    const scope: RecordScope = { recordInContext: false, surface: surface.noun };
+    walkAuthoredFilters(stack, [surface], judge(scope));
+    if (surface.kind === 'dashboard') judgeGlobalFilterDefaults(stack, surface.key, scope, out);
   }
 
   return out;

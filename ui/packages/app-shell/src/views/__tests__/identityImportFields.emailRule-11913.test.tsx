@@ -66,7 +66,7 @@ describe('identityImportFields: the email column is checked by the identity rule
     expect(cell(0, 0)).toHaveAttribute('aria-invalid', 'false');
     expect(cell(1, 0)).toHaveAttribute('aria-invalid', 'true');
     expect(cell(2, 0)).toHaveAttribute('aria-invalid', 'true');
-    expect(cell(1, 0).closest('td')).toHaveAttribute('title', 'Invalid email');
+    expect(cell(1, 0).closest('td')).toHaveAttribute('title', 'Not a valid email address');
     expect(button).toHaveTextContent('Import 1 Row');
   });
 });

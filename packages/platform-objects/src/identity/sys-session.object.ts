@@ -252,6 +252,10 @@ export const SysSession = ObjectSchema.create({
       // `admin_password_reset` is the second authorization-event cause: an
       // administrator's forced password reset revoked the session
       // (`plugin-auth/forced-reset-revocation.ts`, `FORCED_RESET_REVOKE_REASON`).
+      // `dev_seed_retired` is the same revocation run at boot outside
+      // development mode on an account still on its development-seed password
+      // (`plugin-auth/dev-seed-credential-retirement.ts`,
+      // `DEV_SEED_RETIRED_REVOKE_REASON`): no administrator reset anything.
       // `password_reset` is its self-service counterpart: a completed password
       // reset ended the session (the reset doors in `INTERACTIVE_REVOKE_REASON`,
       // `plugin-auth/session-tombstone.ts`).
@@ -265,7 +269,8 @@ export const SysSession = ObjectSchema.create({
       // sign-in through it opened (`plugin-auth/sso-provider-lifecycle.ts`).
       description:
         'Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, '
-        + 'admin, organization_membership_ended, admin_password_reset, password_reset, sso_provider_deleted, …).',
+        + 'admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, '
+        + 'sso_provider_deleted, …).',
     }),
 
     // ── How the session was obtained ─────────────────────────────

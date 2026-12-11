@@ -11,6 +11,7 @@ import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@object-ui/components';
 import { Edit, MoreHorizontal, Trash2, X } from 'lucide-react';
@@ -27,6 +28,7 @@ import {
 } from './RowActionMenu';
 import {
   BulkActionButton,
+  CHANGE_OWNER_BULK_ACTION,
   orderSelectionMenuItems,
   useBulkActionItems,
   type OrderedBulkItem,
@@ -47,6 +49,7 @@ export type SingleRecordEntry =
   | { kind: 'def'; key: string; def: RowActionDef }
   | { kind: 'edit'; key: 'edit' }
   | { kind: 'legacy'; key: string; name: string }
+  | { kind: 'changeOwner'; key: 'changeOwner' }
   | { kind: 'delete'; key: 'delete' };
 
 /**
@@ -54,11 +57,14 @@ export type SingleRecordEntry =
  * first), the built-in Edit, the legacy names, and Delete last — the order its
  * row menu draws them.
  */
-export function singleRecordEntries(plan: RowActionMenuPlan): SingleRecordEntry[] {
+export function singleRecordEntries(plan: RowActionMenuPlan, changeOwner = false): SingleRecordEntry[] {
   return [
     ...[...plan.inline, ...plan.custom].map((def) => ({ kind: 'def' as const, key: `def:${def.name}`, def })),
     ...(plan.edit ? [{ kind: 'edit' as const, key: 'edit' as const }] : []),
     ...plan.legacy.map((name) => ({ kind: 'legacy' as const, key: `legacy:${name}`, name })),
+    // objectstack#40303 — one selected record offers the bulk face's built-in
+    // Change Owner too: a record's row menu has none of its own.
+    ...(changeOwner ? [{ kind: 'changeOwner' as const, key: 'changeOwner' as const }] : []),
     ...(plan.remove ? [{ kind: 'delete' as const, key: 'delete' as const }] : []),
   ];
 }
@@ -173,18 +179,24 @@ const MoreMenu: React.FC<{ label: string; children: React.ReactNode; onOpen?: ()
 const Divider: React.FC = () => <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" />;
 
 /** One selected record: its own actions, exactly as its row menu resolves them. */
-const SingleRecordActions: React.FC<{ menu: RowActionMenuProps; fit: number; onCount: (n: number) => void }> = ({
-  menu, fit, onCount,
+const SingleRecordActions: React.FC<{
+  menu: RowActionMenuProps;
+  fit: number;
+  onCount: (n: number) => void;
+  /** The bulk Change Owner, run on the one selected row; absent when the bar does not offer it. */
+  onChangeOwner?: () => void;
+}> = ({
+  menu, fit, onCount, onChangeOwner,
 }) => {
   const { t } = useObjectTranslation();
   const plan = useRowActionPlan(menu, 0);
-  const all = singleRecordEntries(plan);
+  const all = singleRecordEntries(plan, !!onChangeOwner);
   const { exposed, rest } = planExposedEntries(
     all,
     // Over the budget, only declared actions and Edit become buttons: a legacy
     // `rowActions` name has no declared label (the menu title-cases its id),
     // so it stays in 「更多」 with Delete.
-    (entry) => entry.kind === 'def' || entry.kind === 'edit',
+    (entry) => entry.kind === 'def' || entry.kind === 'edit' || entry.kind === 'changeOwner',
     SELECTION_EXPOSED_ACTIONS,
     fit,
   );
@@ -196,6 +208,8 @@ const SingleRecordActions: React.FC<{ menu: RowActionMenuProps; fit: number; onC
   React.useLayoutEffect(() => onCount(chosenCount), [chosenCount, onCount]);
   if (all.length === 0) return null;
   const rest_ = restPlan(plan, rest);
+  const changeOwnerLabel = t('grid.changeOwner', { defaultValue: 'Change Owner' });
+  const changeOwnerInMore = rest.some((entry) => entry.kind === 'changeOwner');
   return (
     <>
       <Divider />
@@ -217,6 +231,19 @@ const SingleRecordActions: React.FC<{ menu: RowActionMenuProps; fit: number; onC
             return <BuiltinButton key={entry.key} menu={menu} kind="edit" label={t('grid.edit', { defaultValue: 'Edit' })} />;
           case 'delete':
             return <BuiltinButton key={entry.key} menu={menu} kind="delete" label={t('grid.delete', { defaultValue: 'Delete' })} />;
+          case 'changeOwner':
+            return (
+              <Button
+                key={entry.key}
+                variant="outline"
+                size="sm"
+                className={BUTTON_CLASS}
+                onClick={onChangeOwner}
+                data-testid={`selection-action-${CHANGE_OWNER_BULK_ACTION}`}
+              >
+                {changeOwnerLabel}
+              </Button>
+            );
           default:
             return (
               <Button
@@ -232,9 +259,17 @@ const SingleRecordActions: React.FC<{ menu: RowActionMenuProps; fit: number; onC
             );
         }
       })}
-      {rest_.menuCount > 0 && (
+      {(rest_.menuCount > 0 || changeOwnerInMore) && (
         <MoreMenu label={t('common.more', { defaultValue: 'More' })} onOpen={onActionsDemand}>
-          <RowActionMenuItems plan={rest_} props={menu} />
+          {changeOwnerInMore && (
+            <DropdownMenuItem
+              onClick={onChangeOwner}
+              data-testid={`selection-menu-${CHANGE_OWNER_BULK_ACTION}`}
+            >
+              {changeOwnerLabel}
+            </DropdownMenuItem>
+          )}
+          {rest_.menuCount > 0 && <RowActionMenuItems plan={rest_} props={menu} />}
         </MoreMenu>
       )}
     </>
@@ -538,7 +573,16 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
       )}
       {/* Nothing ticked yet (`open`): no action has rows to act on. */}
       {count === 0 ? null : single ? (
-        <SingleRecordActions menu={singleRowMenu!} fit={fit} onCount={setChosen} />
+        <SingleRecordActions
+          menu={singleRowMenu!}
+          fit={fit}
+          onCount={setChosen}
+          onChangeOwner={
+            onAction && actions.includes(CHANGE_OWNER_BULK_ACTION)
+              ? () => onAction(CHANGE_OWNER_BULK_ACTION, selectedRows)
+              : undefined
+          }
+        />
       ) : (
         <BulkActions
           selectedRows={selectedRows}

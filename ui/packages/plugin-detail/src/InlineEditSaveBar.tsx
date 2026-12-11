@@ -82,8 +82,10 @@ import {
   extractFieldErrors,
   extractWriteErrorMessage,
   isExternalWriteRefusal,
+  apiMethodRefusalMessage,
   type WriteFieldError,
 } from '@object-ui/react';
+import { useObjectLabel } from '@object-ui/i18n';
 import { fieldReadOnlyByHand, getRecordDisplayName, resolveFieldAffordance } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
@@ -391,6 +393,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
   const recordCtx = useRecordContext();
   const perms = usePermissions();
   const { fieldLabel, translateOptions, fieldOptionLabel } = useSafeFieldLabel();
+  const { objectLabel } = useObjectLabel();
   const objectSchema = recordCtx?.objectName === objectName ? recordCtx?.objectSchema : undefined;
   const objectFields = (objectSchema as { fields?: Record<string, unknown> } | undefined)?.fields;
   /**
@@ -484,6 +487,28 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
         inline.setError(t('form.readOnlyExternalSource'));
         return;
       }
+      // An object whose API does not serve updates answers
+      // `405 OBJECT_API_METHOD_NOT_ALLOWED` with an English sentence for
+      // developers. The person reads the shared reader's sentence instead, in
+      // their language: the object could not be changed here and why, then any
+      // hint the app marked for them. It is about the whole object, so it marks
+      // no input. Asked before `extractWriteErrorMessage`, which shows the English.
+      const methodRefusal = objectName
+        ? apiMethodRefusalMessage(err, t, {
+          change: 'update',
+          object: objectName,
+          label: (name) => objectLabel({
+            name,
+            label: name === objectName ? ((objectSchema as { label?: string } | undefined)?.label ?? name) : name,
+          }),
+        })
+        : null;
+      if (methodRefusal) {
+        setRecordRefusal(null);
+        inline.setFieldErrors(null);
+        inline.setError(methodRefusal);
+        return;
+      }
       const attributed = attributeInlineRefusal(err, inFlightField);
       if (!attributed) {
         setRecordRefusal(null);
@@ -505,7 +530,7 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
       );
       inline.setError(error);
     },
-    [inline, labelForField, isRecordField, t],
+    [inline, labelForField, isRecordField, t, objectName, objectLabel, objectSchema],
   );
 
   /**

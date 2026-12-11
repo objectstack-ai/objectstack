@@ -36,6 +36,12 @@ describe('#39706 — sys_record_share.source_id is drawn as the rule it names', 
     expect(views.rule_grants.columns).toContain('source_id');
   });
 
+  it('#40741: the column header names the rule, not an id (the cell shows the rule)', () => {
+    // `granted_by` already owns "Granted By" (the user behind a manual grant).
+    expect(fields.source_id.label).toBe('Granted Via');
+    expect(fields.granted_by.label).toBe('Granted By');
+  });
+
   it('names the rule on a phone-width card too: source_id follows source in highlightFields', () => {
     const highlights = (SysRecordShare.highlightFields ?? []) as string[];
     expect(highlights).toContain('source_id');

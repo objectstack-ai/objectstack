@@ -105,7 +105,7 @@ export const zhCN: PlatformTranslationData = {
     },
 
     branding: {
-      title: '品牌',
+      title: '品牌外观',
       description: '控制台与登录页显示的名称、Logo 与颜色。未设置的值沿用部署自身的品牌。',
       groups: {
         identity: { title: '身份' },

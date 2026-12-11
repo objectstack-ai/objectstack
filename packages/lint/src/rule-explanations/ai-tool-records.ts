@@ -24,8 +24,9 @@ export const AI_TOOL_BINDING_TARGET_UNKNOWN_EXPLANATION: RuleExplanation = {
       'is refused at error: the tool would be offered to the assistant and fail on every call.',
     'The fix line says which spelling names the action you meant: the `objectName` to add when only an ' +
       'object-bound action bears the name, or to remove when the action is top-level. A record in an app\'s pair ' +
-      '(`<app>.custom`) may also bind what its base app declares; when the artifact does not carry the base app, ' +
-      'a base app target cannot be read and the verdict is a warning.',
+      '(`<app>.custom`) may also bind what its base app declares; when the base app is not there to read (the ' +
+      'artifact does not carry it, or, at publish, the environment has not installed it), a base app target ' +
+      'cannot be read and the verdict is a warning.',
     DOORS,
   ],
 };
@@ -106,14 +107,39 @@ export const AI_TOOL_BINDING_MCP_UNNARROWED_EXPLANATION: RuleExplanation = {
   rule: 'ai-tool-binding-mcp-unnarrowed',
   covers: 'why a record does not narrow an exposed action over MCP',
   paragraphs: [
-    'A record that fixes an input of its action (a constant, or the current user) narrows what the in-product ' +
-      'assistant can do with it. When the action also declares `ai.exposed`, the MCP action tools still list and ' +
-      'run the action itself, by its own declaration, and the record\'s fixed values do not apply there: over MCP ' +
-      'the action runs un-narrowed. An author who narrowed an action with a record reads it as narrowed for AI, ' +
-      'so this is reported as a warning.',
-    'Remove `ai.exposed` from the action to make the record its only AI route, or accept that MCP clients run ' +
-      'it un-narrowed. For a record in an app\'s pair bound to a base app action, `ai.exposed` is the base app ' +
-      'owner\'s to remove, and the warning says only that MCP is not narrowed.',
+    'A record that fixes an input of its action (a constant, or the current user), or that declares ' +
+      '`requiresConfirmation: true` on it, narrows what the in-product assistant can do with it. When the action ' +
+      'also declares `ai.exposed`, the MCP action tools still list and run the action itself, by its own ' +
+      'declaration, and neither the record\'s fixed values nor its confirmation apply there: over MCP the action ' +
+      'runs un-narrowed. An author who narrowed an action with a record reads it as narrowed for AI, so this is ' +
+      'reported as a warning, one for the fixed inputs and one for the policy key.',
+    'The policy key is not reported when the action declares its own `ai.requiresConfirmation: true`: the MCP ' +
+      'action tools ask that flag, so a call is confirmed there either way. `effect` is not judged here, because ' +
+      'the parse refuses it on an action binding.',
+    'Remove `ai.exposed` from the action to make the record its only AI route, set the action\'s own ' +
+      '`ai.requiresConfirmation: true` to have MCP confirm it too, or accept that MCP clients run it un-narrowed. ' +
+      'For a record in an app\'s pair bound to a base app action, the action is the base app owner\'s to change, ' +
+      'and the warning says only that MCP is not narrowed.',
+    DOORS,
+  ],
+};
+
+export const AI_TOOL_EFFECT_READ_FLOW_WRITES_EXPLANATION: RuleExplanation = {
+  rule: 'ai-tool-effect-read-flow-writes',
+  covers: 'why a flow that writes records is not a `read` tool',
+  paragraphs: [
+    'A tool record bound to a flow declares `effect`, because a flow states no effect of its own: the ' +
+      'tool-record door reads the record\'s key as the flow\'s. A call of a `write` tool waits for the asking ' +
+      'person\'s confirmation; a `read` call of a flow of the record\'s own package runs without asking. A flow ' +
+      'that holds an `update_record` or `create_record` node (the node types the lint walks as record writes, ' +
+      'inside `try_catch`, `loop` and `parallel` regions too) can change records, so `effect: \'read\'` on it is ' +
+      'reported as a warning.',
+    'It is a warning and not an error because the writing node may sit on a branch a tool call never takes, ' +
+      'which only the author knows. Where the call is confirmed anyway (the record also declares ' +
+      '`requiresConfirmation: true`, or a record in an app\'s pair binds its base app\'s flow, whose calls are ' +
+      'always confirmed) the warning says so: the key is then only misleading. Other nodes that change data ' +
+      '(a `delete_record` node, a subflow, an outbound request) are not read by this check.',
+    'Declare `effect: \'write\'` so every call is confirmed, or bind a flow that only reads.',
     DOORS,
   ],
 };

@@ -113,7 +113,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "المدير",
-        help: "المدير المباشر لهذا المستخدم. يكوّن سلسلة التبعية الإدارية التي يمشي عليها نطاق التسلسل الهرمي `own_and_reports`."
+        help: "المدير المباشر لهذا المستخدم. يكوّن سلسلة التبعية الإدارية التي يتبعها توجيه الموافقات ووصول المديرين إلى السجلات."
       },
       primary_business_unit_id: {
         label: "وحدة الأعمال الأساسية",
@@ -223,6 +223,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "مجموعة الأذونات",
             helpText: "اختياري. يمنح المستخدم الجديد مجموعة الأذونات هذه، حتى يتمكن من فتح تطبيقاته عند أول تسجيل دخول."
+          },
+          position: {
+            label: "المنصب",
+            helpText: "اختياري. المنصب الذي يشغله هذا المستخدم منذ البداية. خطوات الموافقة وقواعد المشاركة التي تحدد منصبًا لا تصل إلا إلى شاغليه."
           }
         },
         resultDialog: {
@@ -231,7 +235,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "البريد الإلكتروني",
             "user.phoneNumber": "رقم الهاتف",
-            permissionSet: "مجموعة الأذونات",
+            permissionSetLabel: "مجموعة الأذونات",
+            positionLabel: "المنصب",
             temporaryPassword: "كلمة المرور المؤقتة: انسخها الآن، فهي تُعرض مرة واحدة فقط ولا تُخزَّن أبدًا"
           }
         }
@@ -326,14 +331,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "انتحال صفة المستخدم",
-        confirmText: "هل تريد بدء جلسة انتحال صفة لهذا المستخدم؟ استخدمها فقط في حالات الدعم المشروعة — ستُسجَّل الإجراءات.",
-        successMessage: "أنت الآن تنتحل صفة المستخدم"
-      },
       set_user_manager: {
         label: "تعيين المدير",
-        description: "عيِّن مدير هذا المستخدم. تحدد سلسلة التبعية الإدارية توجيه الموافقات ونطاق السجلات own_and_reports.",
+        description: "عيِّن مدير هذا المستخدم. تحدد سلسلة التبعية الإدارية من يوافق على طلبات هذا المستخدم، وتتيح للمديرين رؤية سجلات من يتبعونهم.",
         successMessage: "تم تحديث المدير",
         params: {
           managerId: {
@@ -342,9 +342,14 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "انتحال صفة المستخدم",
+        confirmText: "هل تريد بدء جلسة انتحال صفة لهذا المستخدم؟ استخدمها فقط في حالات الدعم المشروعة — ستُسجَّل الإجراءات.",
+        successMessage: "أنت الآن تنتحل صفة المستخدم"
+      },
       remove_user_manager: {
         label: "إزالة المدير",
-        confirmText: "هل تريد إزالة مدير هذا المستخدم؟ لن يتبع أحدًا حتى يُعيَّن مدير من جديد، ويتبع توجيه الموافقات ونطاق السجلات own_and_reports هذا التغيير.",
+        confirmText: "هل تريد إزالة مدير هذا المستخدم؟ لن يتبع أحدًا حتى يُعيَّن مدير من جديد، ويتبع توجيه الموافقات والسجلات التي يراها مديروه هذا التغيير.",
         successMessage: "تمت إزالة المدير"
       },
       list_platform_admins: {
@@ -509,7 +514,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "سبب الإلغاء",
-        help: "سبب إلغاء الجلسة (idle_timeout، absolute_max، concurrent_cap، ip_not_allowed، user_revoked، admin، organization_membership_ended، admin_password_reset، password_reset، …)."
+        help: "سبب إلغاء الجلسة (idle_timeout، absolute_max، concurrent_cap، ip_not_allowed، user_revoked، admin، organization_membership_ended، admin_password_reset، dev_seed_retired، password_reset، …)."
       },
       sso_provider_id: {
         label: "مزوّد SSO",
@@ -1145,11 +1150,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "حسب المؤسسة"
-      },
       all_teams: {
         label: "الكل"
+      },
+      by_org: {
+        label: "حسب المؤسسة"
       }
     },
     _actions: {
@@ -1281,7 +1286,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "الهيكل التنظيمي"
+        label: "الهيكل التنظيمي",
+        emptyState: {
+          title: "لا توجد وحدات أعمال بعد",
+          message: "وحدات الأعمال هي أقسامك وإداراتك ومكاتبك. أضف الوحدة العليا أولًا، ثم الوحدات التابعة لها؛ بعد ذلك يمكن لقواعد المشاركة مشاركة السجلات مع وحدة والوحدات التابعة لها."
+        }
       },
       active: {
         label: "نشط"
@@ -1360,7 +1369,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "المستخدم الذي يملك مفتاح API هذا"
       },
       active_organization_id: {
-        label: "المؤسسة النشطة",
+        label: "المؤسسة",
         help: "المؤسسة التي يصادق هذا المفتاح للدخول إليها — تُورَث من منشئ المفتاح عند الإنشاء وتُعتمد بوصفها المؤسسة النشطة للطلب"
       },
       scopes: {
@@ -1379,9 +1388,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "سبب الإلغاء",
-        help: "سبب إبطال المفتاح، حين يحدد من يستطيع استعادته. إعادة تعيين كلمة المرور من قِبل المسؤول: لا يستطيع استعادة المفتاح إلا مسؤول المنصة. انتهاء العضوية في المؤسسة: غادر المالك المؤسسة، ولا يستطيع أحد استعادة المفتاح؛ وينشئ عضوٌ مفتاحًا جديدًا. معلّق من قِبل مسؤول: أبطل مسؤول المنصة مفتاحًا لا يملكه، ولا يستطيع استعادته إلا مسؤول المنصة. أُلغي تفعيله من قِبل الدليل: ألغى دليل المؤسسة (SCIM) تفعيل المالك أو حذفه، ولا يستطيع أحد استعادة المفتاح، حتى بعد إعادة تفعيل المالك؛ وينشئ المالك مفتاحًا جديدًا. يُمسح عند استعادة المفتاح. فارغ للمفتاح الذي أبطله مالكه من قائمة مفاتيح API.",
+        help: "سبب إبطال المفتاح، حين يحدد من يستطيع استعادته. إعادة تعيين كلمة المرور من قِبل المسؤول: لا يستطيع استعادة المفتاح إلا مسؤول المنصة. سحب بيانات التطوير الأولية: سحب خادم يعمل خارج وضع التطوير المفتاح لأن مالكه ما زال يستخدم كلمة مرور بيانات التطوير الأولية، ولا يستطيع استعادته إلا مسؤول المنصة. انتهاء العضوية في المؤسسة: غادر المالك المؤسسة، ولا يستطيع أحد استعادة المفتاح؛ وينشئ عضوٌ مفتاحًا جديدًا. معلّق من قِبل مسؤول: أبطل مسؤول المنصة مفتاحًا لا يملكه، ولا يستطيع استعادته إلا مسؤول المنصة. أُلغي تفعيله من قِبل الدليل: ألغى دليل المؤسسة (SCIM) تفعيل المالك أو حذفه، ولا يستطيع أحد استعادة المفتاح، حتى بعد إعادة تفعيل المالك؛ وينشئ المالك مفتاحًا جديدًا. يُمسح عند استعادة المفتاح. فارغ للمفتاح الذي أبطله مالكه من قائمة مفاتيح API.",
         options: {
           admin_password_reset: "إعادة تعيين كلمة المرور من قِبل المسؤول",
+          dev_seed_retired: "سحب بيانات التطوير الأولية",
           organization_membership_ended: "انتهاء العضوية في المؤسسة",
           administrator_suspended: "معلّق من قِبل مسؤول",
           scim_deactivated: "أُلغي تفعيله من قِبل الدليل"
@@ -4636,9 +4646,6 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "تقويمات العمل",
     description: "تقويمات العمل: ساعات العمل الأسبوعية، والمنطقة الزمنية التي تُحسب بها، وإلى أي تاريخ أُدخلت العطلات. تقرؤها تواريخ الاستحقاق المحسوبة بوقت العمل.",
     fields: {
-      id: {
-        label: "المعرّف"
-      },
       code: {
         label: "الرمز",
         help: "الرمز الآلي الذي تُسمّي به الصيغ وتصعيدات الموافقة والحزم هذا التقويم، مثل cn_standard: أحرف صغيرة وأرقام وشرطات سفلية."
@@ -4689,6 +4696,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "الأحد",
         help: "فترات العمل في ذلك اليوم بالمنطقة الزمنية للتقويم، بصيغة HH:mm-HH:mm مفصولة بفواصل، مثل 09:00-12:00, 13:00-18:00. تنتهي الفترة بعد بدايتها في اليوم نفسه؛ وآخر نهاية ممكنة هي 24:00. اتركها فارغة ليوم الإجازة."
+      },
+      id: {
+        label: "المعرّف"
       }
     },
     _views: {

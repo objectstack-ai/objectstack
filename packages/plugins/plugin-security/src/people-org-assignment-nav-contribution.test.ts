@@ -1,7 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // [ADR-0146 D7] The Security plugin's two Setup assignment entries: "Position
-// Holders" and "Permission Set Assignment". They sit in Access & Sharing
+// Members" and "Permission Set Grants" (named "Position Holders" and
+// "Permission Set Assignment" until #39204; the former names stay their search
+// aliases). They sit in Access & Sharing
 // (`group_access_sharing`) since #39058 (epic #39050 row 2), named directly;
 // they sat in People & Organization before.
 //
@@ -59,13 +61,15 @@ async function registeredManifest(): Promise<any> {
 const POSITION_HOLDERS = {
   id: 'nav_position_holders',
   type: 'component',
-  label: 'Position Holders',
+  label: 'Position Members',
+  keywords: ['Position Holders'],
   componentRef: 'security:position-holders',
 };
 const PERMISSION_SET_ASSIGNMENT = {
   id: 'nav_permission_set_assignment',
   type: 'component',
-  label: 'Permission Set Assignment',
+  label: 'Permission Set Grants',
+  keywords: ['Permission Set Assignment'],
   componentRef: 'security:permission-set-assignment',
 };
 

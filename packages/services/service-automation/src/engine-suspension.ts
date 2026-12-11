@@ -1490,6 +1490,7 @@ export class SuspensionModule {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof resumeInternal> = {
             resuming: this.resuming,
+            advancingRuns: this.collaborators.advancingRuns,
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
             logger: this.logger,
             resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),

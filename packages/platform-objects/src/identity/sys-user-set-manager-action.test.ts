@@ -293,3 +293,14 @@ describe('sys_user.remove_user_manager clears the link through the same endpoint
     expect(REMOVE.ai).toBeUndefined();
   });
 });
+
+// #39801 — the record header draws `sys_user`'s actions in declaration order,
+// so Set Manager is declared before Impersonate User: it is drawn among the
+// header's visible buttons rather than under the overflow menu.
+describe('#39801 — Set Manager is declared ahead of Impersonate User', () => {
+  it('comes before `impersonate_user` in the action list', () => {
+    const names = (SysUser.actions ?? []).map((a) => a.name);
+    expect(names.indexOf('set_user_manager')).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf('set_user_manager')).toBeLessThan(names.indexOf('impersonate_user'));
+  });
+});

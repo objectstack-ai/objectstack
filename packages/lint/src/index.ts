@@ -342,6 +342,12 @@ export type { FormItemFinding, FormObjectBindingOptions, StackForm } from './val
 // A form open to anonymous intake that declares a file field (ruling C on #25572).
 export { validatePublicFormFileFields, PUBLIC_FORM_FILE_FIELD } from './validate-public-form-file-fields.js';
 export type { PublicFormFileFieldFinding } from './validate-public-form-file-fields.js';
+export {
+  validateRequiredInGatedSections,
+  FORM_REQUIRED_IN_GATED_SECTION,
+  GATED_SECTION_ROOTS,
+} from './validate-required-in-gated-section.js';
+export type { RequiredInGatedSectionFinding } from './validate-required-in-gated-section.js';
 export { validateThankYouRecordFields, THANK_YOU_RECORD_FIELD } from './validate-thank-you-record-fields.js';
 export type { ThankYouRecordFieldFinding } from './validate-thank-you-record-fields.js';
 
@@ -1139,6 +1145,7 @@ export {
   AI_TOOL_BINDING_INPUT_UNSOURCED,
   AI_TOOL_BINDING_INPUT_UNKNOWN,
   AI_TOOL_BINDING_MCP_UNNARROWED,
+  AI_TOOL_EFFECT_READ_FLOW_WRITES,
 } from './validate-ai-tool-records.js';
 export type {
   AiToolRecordFinding,
