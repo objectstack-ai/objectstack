@@ -24,7 +24,7 @@
  *    holds in each of its 11 locales, rendered by the composed messaging
  *    service's registry in each of them;
  *  - [#39642] the declared variables are what the package really sends: each
- *    topic driven through `ApprovalService.notify()` (the package's one
+ *    topic driven through `ApprovalNotifier.notify()` (the package's one
  *    `messaging.emit`), and each declared variable rendered by the messaging
  *    package's own `interpolate` against the payload that reached the
  *    messaging service, in both `{{ name }}` and `{{ payload.name }}` forms;
@@ -217,7 +217,7 @@ describe('the registered topics are the topics the plugin sends', () => {
       if (file.endsWith('approval-notification-topics.ts')) continue;
       for (const m of readFileSync(file, 'utf8').matchAll(/'(approval\.[a-z_]+)'/g)) sent.add(m[1]);
     }
-    // CONTROL: the scan reads the senders (the decision notices are in approval-service.ts).
+    // CONTROL: the scan reads the senders (the decision notices are in approval-service/approval-notifier.ts).
     expect(sent.has('approval.approved')).toBe(true);
     expect(APPROVAL_NOTIFICATION_TOPICS.map((d) => d.topic)).toEqual([...sent].sort());
   });
@@ -294,7 +294,7 @@ describe('[#39642] the approval topics read in the package\'s own 11-language ca
 });
 
 describe('[#39642] each declared variable renders against the payload notify() really sends', () => {
-  /** One topic sent through the real `ApprovalService.notify()`, as the messaging service receives it. */
+  /** One topic sent through the real `ApprovalNotifier.notify()`, as the messaging service receives it. */
   async function sent(topic: string): Promise<Record<string, unknown>> {
     const emitted: Array<{ topic: string; payload: Record<string, unknown> }> = [];
     const engine: any = {
@@ -307,7 +307,7 @@ describe('[#39642] each declared variable renders against the payload notify() r
       messaging: { emit: async (input: any) => { emitted.push(input); } } as any,
     });
     // Every call site names its request as the source and the record it is about.
-    const notified = await (svc as any).notify({
+    const notified = await (svc as any).notifier.notify({
       topic,
       audience: ['u_sub'],
       organizationId: ORG,
