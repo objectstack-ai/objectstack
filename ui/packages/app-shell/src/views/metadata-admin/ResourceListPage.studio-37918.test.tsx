@@ -273,6 +273,9 @@ describe('decision 7 — the table (objectstack#37918)', () => {
     const api = within(cell).getByTestId('metadata-row-api-name');
     expect(api).toHaveTextContent('crm_account');
     expect(api.className).toMatch(/\bfont-mono\b/);
+    // objectstack#40752 — its own regular weight: on a phone the cell is the
+    // card title, whose semibold the line must not inherit.
+    expect(api).toHaveClass('font-normal');
   });
 
   it('numbers are right-aligned; the object list has no plural label column', async () => {

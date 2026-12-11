@@ -130,6 +130,8 @@ describe('a metadata list under Setup leads with labels (objectstack#27356 row 5
     const link = await screen.findByRole('link', { name: 'Sales Director' });
     const row = screen.getByTestId('metadata-row-sales_director');
     expect(within(row).getByTestId('metadata-row-api-name').textContent).toBe('sales_director');
+    // objectstack#40752 — regular weight, never the phone card title's semibold.
+    expect(within(row).getByTestId('metadata-row-api-name')).toHaveClass('font-normal');
     expect(link).not.toHaveClass('font-mono');
     expect(headers()[0]).toBe('Label');
     expect(headers().filter((h) => h === 'Label')).toHaveLength(1);
