@@ -273,6 +273,9 @@ is not object-level `ownership` (`'user' | 'business_unit' | 'org' | 'none'`).
 `place: [{ field: 'tax_id', group: 'basic', after: 'industry' }, { list: 'acme_contract', after: 'crm_opportunity' }]`
 puts the extension's own fields, groups (`{ group: { key, label }, after }`) and child lists
 after (or `before`) a named item, where the target declares `fieldGroups` / `relatedLists`.
+⛔ A child list on another package's object (`acme_contract` looking up `crm_account`) builds
+only when both packages are one artifact: `composeStacks([crmStack, acmeStack], { manifest: 'preserve' })`.
+Built alone it is refused `object-reference-unknown`; manifest `dependencies` does not resolve it.
 
 **A `fieldPatches` patch** (`SKILL.md` trap 3) carries display keys only:
 `label`, `description`, `inlineHelpText`,

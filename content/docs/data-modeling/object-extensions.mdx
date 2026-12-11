@@ -126,6 +126,16 @@ objectExtensions: [{
   or before one of the target's tabs, with that tab's own title and columns (each column a
   field of the child, checked by `os validate` as a `relatedLists` entry's columns are).
 
+**A child list on another package's object builds only inside one artifact.** The child
+object's lookup names an object your package does not define (`acme_contract` pointing at
+`crm_account` above), and `os validate` and `os build` resolve that name only when the two
+packages are composed into the same artifact:
+`composeStacks([crmStack, acmeStack], { manifest: 'preserve' })`, as in
+[a multi-package project](/docs/getting-started/examples#a-project-is-a-multi-package-artifact).
+A package built on its own is refused with `object-reference-unknown`, and declaring the
+owner in the manifest's `dependencies` does not change that. The fields an extension adds
+are not judged this way, so an extension that brings no child object builds either way.
+
 Write `after` or `before`, not both; neither means the end. An anchor may be an item
 another placement brings, in whatever order the two are written or installed. An anchor
 nobody has puts the item at the end of its group, of the groups, or of the tabs (before the
