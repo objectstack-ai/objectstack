@@ -164,7 +164,6 @@ export const fr: TranslationData = {
         group_overview: { label: 'Aperçu' },
         nav_app_builder: { label: 'Créateur d’applications' },
         nav_metadata_directory: { label: 'Tous les types de métadonnées' },
-        nav_packages: { label: 'Packages' },
         group_data_model: { label: 'Modèle de données' },
         nav_objects: { label: 'Objets' },
         group_ux: { label: 'Expérience utilisateur' },

@@ -8,8 +8,8 @@
  * lands on the app's first navigation entry, so the row goes with the page.
  * The entries the sidebar already draws for Studio are unchanged: the Overview
  * group's children sit at the top level, the metadata directory entry is
- * hidden, and the packages entry links package management with the active
- * package scope.
+ * hidden, and no package-management link is drawn (Studio ships no Packages
+ * item since objectstack#40310).
  *
  * Harness: the provider / chrome mocks of
  * `UnifiedSidebar.recentPackage-11863.test.tsx`, with the Studio app active and
@@ -61,7 +61,6 @@ const STUDIO = {
       children: [
         { id: 'nav_app_builder', type: 'component', label: 'App Builder', componentRef: 'studio:builder' },
         { id: 'nav_metadata_directory', type: 'component', label: 'All Metadata Types', componentRef: 'metadata:directory' },
-        { id: 'nav_packages', type: 'component', label: 'Packages', componentRef: 'developer:packages' },
       ],
     },
     {
@@ -115,8 +114,6 @@ vi.mock('../../context/NavigationContext', () => ({
 }));
 vi.mock('../ContextSelectors', () => ({
   useAppContextSelectors: () => ({ contextValues: { active_package: 'com.acme.crm' }, element: null }),
-  contextSelectorQueryKey: (id: string) => (id === 'active_package' ? 'package' : id),
-  STUDIO_PACKAGE_SELECTOR_ID: 'active_package',
 }));
 vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
@@ -124,6 +121,9 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
 
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
+// The sidebar's reach loads this lazily (`preview/capabilityLint.ts`); paid
+// here, at collection, not inside a clocked case.
+import '@objectstack/lint';
 
 function renderStudioSidebarAt(url: string) {
   return render(
@@ -156,13 +156,11 @@ describe('UnifiedSidebar — the Studio app has no Home entry (objectui#12113)',
     expect(hrefs()[0]).toBe('/apps/studio/component/studio/builder');
   });
 
-  it('control: package management keeps the active package scope, and the directory entry stays hidden', () => {
+  it('control: the directory entry stays hidden, and no package-management link is drawn (objectstack#40310)', () => {
     renderStudioSidebarAt('/apps/studio/component/studio/builder');
 
-    expect(screen.getByRole('link', { name: /Package management/ })).toHaveAttribute(
-      'href',
-      '/apps/studio/component/developer/packages?package=com.acme.crm',
-    );
     expect(screen.queryByRole('link', { name: /All Metadata Types/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Package management/ })).not.toBeInTheDocument();
+    expect(hrefs().filter((href) => href.includes('/component/developer/packages'))).toEqual([]);
   });
 });
