@@ -126,9 +126,9 @@ objectExtensions: [{
   or before one of the target's tabs, with that tab's own title and columns (each column a
   field of the child, checked by `os validate` as a `relatedLists` entry's columns are).
 
-**A child list on another package's object builds only inside one artifact.** The child
+**A child list on another app package's object builds only inside one artifact.** The child
 object's lookup names an object your package does not define (`acme_contract` pointing at
-`crm_account` above), and `os validate` and `os build` resolve that name only when the two
+`crm_account` above; a platform object such as `sys_user` resolves in any build), and `os validate` and `os build` resolve that name only when the two
 packages are composed into the same artifact:
 `composeStacks([crmStack, acmeStack], { manifest: 'preserve' })`, as in
 [a multi-package project](/docs/getting-started/examples#a-project-is-a-multi-package-artifact).

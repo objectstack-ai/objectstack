@@ -273,7 +273,7 @@ is not object-level `ownership` (`'user' | 'business_unit' | 'org' | 'none'`).
 `place: [{ field: 'tax_id', group: 'basic', after: 'industry' }, { list: 'acme_contract', after: 'crm_opportunity' }]`
 puts the extension's own fields, groups (`{ group: { key, label }, after }`) and child lists
 after (or `before`) a named item, where the target declares `fieldGroups` / `relatedLists`.
-`os validate` / `os build` accept a child list on another package's object only in one
+`os validate` / `os build` accept a child list on another app package's object only in one
 artifact (`composeStacks`, `manifest: 'preserve'`), not through `dependencies`.
 
 **A `fieldPatches` patch** (`SKILL.md` trap 3) carries display keys only:

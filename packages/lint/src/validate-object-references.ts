@@ -239,8 +239,9 @@ function artifactProvidedObjectNames(stack: AnyRec): string[] {
  *   the context collections already hold.
  * @param options.wholeCollection [#35143] `true` when `stack.objects` is the
  *   whole collection a runtime host serves (a gated write that names no
- *   package), as the list-view member reads it (#24668). It decides only the
- *   flow-node site's severity: with neither it nor a closure — the CLI — a
+ *   package), as the list-view member reads it (#24668). It decides the
+ *   relationship site's fix line (the one-artifact route is named on a build
+ *   only) and the flow-node site's severity: with neither it nor a closure — the CLI — a
  *   flow node bound to a name this stack does not define is advised, not
  *   refused, because a dependency package may define it and a build cannot
  *   see that package (`flow-trigger-unknown-object`'s split, #24669).
