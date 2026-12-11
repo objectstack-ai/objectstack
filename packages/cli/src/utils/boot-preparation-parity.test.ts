@@ -67,6 +67,10 @@ import {
 } from '@objectstack/core';
 import { createStandaloneStack } from '@objectstack/runtime';
 import { stampSearchPinyinEnabled } from '@objectstack/types';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case
+// (the source under test reaches each through a dynamic import in a function body).
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 // The one code/prose separator, typed by the hand-written `.d.mts` beside it.
 import { maskComments, maskCommentsAndLiterals } from '../../../../scripts/js-comment-mask.mjs';
 import { isAppPluginLike } from './graft-runtime-hooks.js';
