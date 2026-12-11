@@ -207,11 +207,9 @@ describe('parity: the preparation verdict IS the renderer verdict (objectui#4191
 });
 
 /**
- * An address opens an action, never runs it. A page address is something
- * anyone can send a signed-in user, so landing on one is not the user asking
- * for the action: an address may open the action's own dialog, or put a
- * question the user must accept, and nothing runs before that answer — for
- * every action kind.
+ * An address opens an action, never runs it: an address may open the action's
+ * own dialog, or put a question the user must accept, and nothing runs before
+ * that answer — for every action kind.
  *
  * Driven through the list header's REAL toolbar hook
  * (`useObjectViewHeaderToolbar`) and the real `action:bar`, so the pin covers

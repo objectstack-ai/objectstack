@@ -21,10 +21,8 @@
  *
  * ## An address opens an action, never runs it
  *
- * An address is something anyone can send a signed-in user, so arriving on one
- * is not the user asking for the action. What the address may do is OPEN the
- * action: its own param dialog, its own surface (`modal` / `form`), or a
- * question the user must accept. An action that would open none of those — a
+ * What an address may do is OPEN the action: its own param dialog, its own
+ * surface (`modal` / `form`), or a question the user must accept. An action that would open none of those — a
  * `script`, `api`, `flow` or `url` action with no params and no declared
  * `confirmText` — is asked first ({@link armFromAddress}), and nothing runs
  * before the user says yes. Every consumer of the param arms through that one
