@@ -1,0 +1,47 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import type { SemanticMigration } from '../../types.js';
+
+// [ADR-0144 "At build", ADR-0158 U7 R1] A declared aggregate over a value whose
+// currency or unit is per record is judged where it is declared: the dataset
+// compile (`400 DATASET_INVALID`) and the authoring rules (`os validate`,
+// `os build`, `os lint`, the `dataset` save door) refuse a raw measure no
+// declared dimension can group, and a derived sum across units. A narrowing of
+// what compiles and saves, not of any key: `DatasetSchema` is unchanged, so no
+// tombstone and no conversion. Sibling of `dataset-dimension-virtual-field-refused`.
+export const entry: SemanticMigration = {
+  id: 'dataset-record-mode-measure-ungrouped-refused',
+  surface:
+    'datasets[].measures[]: a `sum` / `avg` / `min` / `max` over a bare field of the dataset\'s object '
+    + 'declared `currencyConfig: { currencyMode: \'record\', currencyField }` when the dataset declares no '
+    + 'dimension whose `field` is that `currencyField` (and always when `currencyField` is a path to the '
+    + 'parent\'s code), or declared `unitConfig: { unitMode: \'record\', unitField }` when it declares no '
+    + 'dimension over that `unitField`; and a `derived` `sum` / `difference` combining such a quantity with a '
+    + 'measure in another unit field, a `fixed` unit or no unit. Rule ids `measure-record-mode-ungrouped-refused` '
+    + 'and `measure-derived-unit-mixed-refused`',
+  replacement:
+    'For a total per currency or per unit: add a dimension over the code or unit field to the dataset '
+    + '(`{ name: \'currency\', field: \'currency_code\', type: \'string\' }`) and select it with the measure. '
+    + 'For one total in the home currency: point the measure at the amount\'s home field '
+    + '(`currencyConfig.homeAmount.field`, declaring `homeAmount` first if it has none); this is the only fix '
+    + 'for an amount whose currency follows its parent. For a derived sum across units: derive it from measures '
+    + 'over the same unit field, or drop the other operand. There is no automatic rewrite: which of the two a '
+    + 'dashboard means is the author\'s call',
+  reason:
+    'A record-mode amount or quantity is a bare number whose currency or unit lives in another field, one per '
+    + 'record, so a total that does not group by that field adds 100 USD to 100 EUR (or 10 KGM to 10 LBR) and '
+    + 'answers 200. Every query of such a measure was already refused (`400 INVALID_FIELD`), but the dataset '
+    + 'saved and compiled clean, so the author learned it only when a chart failed in front of someone else. '
+    + 'ADR-0144 and ADR-0158 rule the refusal at build. ⚠️ The refusal is the WHOLE dataset: after upgrade a '
+    + 'dataset carrying such a measure no longer compiles, so its other measures stop being served with it, and '
+    + 'it drops out of the dataset catalogue, until the measure is fixed',
+  acceptanceCriteria:
+    '`os validate` reports no `measure-record-mode-ungrouped-refused` and no `measure-derived-unit-mixed-refused`, '
+    + 'and every dataset compiles. A dataset on an object whose `amount` is record-currency over `currency_code`, '
+    + 'with the measure `{ name: \'total\', aggregate: \'sum\', field: \'amount\' }` and only a `region` dimension, fails '
+    + '`os validate` at `datasets[0].measures[0].field` and its save answers 422; `queryDataset` answers '
+    + '`400 DATASET_INVALID` naming the measure, `currency_code` and the home field. With a dimension over '
+    + '`currency_code` added, or the measure pointed at the home field, all three pass. A `count`, a `fixed`-unit '
+    + 'or plain number, and a measure over a dotted path are unchanged',
+  relevantWhen: { kind: 'stack-declares', keys: ['datasets'] },
+};
