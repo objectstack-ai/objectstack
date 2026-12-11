@@ -50,9 +50,11 @@ from it, carries the whole before and after. A marker after the link, such as
   `os migrate protocol --to 19` previews what moves and whether the database
   can switch, and `--apply --yes` moves them and records the switch. Until it
   is recorded, `os serve` (and so `os dev` and `os start`) refuses to start
-  on a database an earlier release created, with
-  `FORM_TYPE_SWITCH_REQUIRED`, naming the command; a database the server
-  creates from empty is recorded at its first start. Step 5 of
+  on a database an earlier release created, naming the command; from the
+  first release after 19.0.0, the refusal starts with
+  `FORM_TYPE_SWITCH_REQUIRED` and comes before the boot writes anything
+  ([#40785](https://github.com/objectstack-ai/objectstack/pull/40785)). A database the server creates from empty is recorded at its first
+  start. Step 5 of
   [Coming from 18.x](#coming-from-18x) places it;
   [Check stored forms before the next major](/docs/deployment/stored-forms-upgrade)
   says what it writes and how to clear a row that holds it.
@@ -1533,8 +1535,10 @@ says "from `next.4`", it describes `19.0.0-next.4`, and the step says what
 5. **Switch each deployment's database to protocol 19 before its first 19
    boot.** From `next.4`, a 19 `os serve` (and so `os dev` and `os start`)
    refuses to start on a database an earlier release created until the
-   switch is recorded, with `FORM_TYPE_SWITCH_REQUIRED`, and its refusal
-   names the command. Run it with the 19 CLI against each deployment's
+   switch is recorded, and its refusal names the command. From the first
+   release after 19.0.0, the refusal starts with `FORM_TYPE_SWITCH_REQUIRED`
+   and comes before the boot writes anything to the database
+   ([#40785](https://github.com/objectstack-ai/objectstack/pull/40785)). Run it with the 19 CLI against each deployment's
    database, before you start the 19 runtime on it:
 
    ```bash
@@ -1613,7 +1617,12 @@ reached a working 19 by the steps as written. On those walks, a 19 boot on a
 database not yet switched exits before listening and names the command, but
 its output does not carry the code `FORM_TYPE_SWITCH_REQUIRED`, and it creates
 tables before it refuses
-([#39813](https://github.com/objectstack-ai/objectstack/issues/39813)).
+([#39813](https://github.com/objectstack-ai/objectstack/issues/39813)). Since
+[#40785](https://github.com/objectstack-ai/objectstack/pull/40785), in the first release after 19.0.0, the refusal prints the code and
+comes before the boot writes anything. A stack that declares a datasource
+other than `default`, or registers a second driver (for example with
+`OS_TELEMETRY_DB` set), still refuses only after the schema sync has created
+its tables.
 </Callout>
 
 ## How a breaking change lands on this line
