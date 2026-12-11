@@ -117,6 +117,11 @@ import { SCIM_DEACTIVATION_BAN_REASON } from './user-ban-write.js';
 import { MANAGED_EXTENSION_EDITABLE_FIELDS } from './managed-extension-fields.js';
 import { registerApiKeyRestoreGuard } from './api-key-restore-guard.js';
 import { registerServiceAccountRowGuard } from './service-account-identity.js';
+import {
+  runOneTimeServiceAccountTimedBanHeal,
+  SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID,
+} from './service-account-timed-ban-heal.js';
+import { SysMigration } from '@objectstack/platform-objects/system';
 import { FORCED_RESET_REVOKE_REASON } from './forced-reset-revocation.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
 import { SCIM_DEACTIVATION_REVOKE_REASON } from './scim-deactivation-key-revocation.js';
@@ -125,7 +130,13 @@ import {
   SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON,
   SERVICE_ACCOUNT_OWNER_LEFT_REASON,
 } from './service-account-owner-leaves.js';
-import { runResumeServiceAccount, runSetServiceAccountOwner, type ServiceAccountLifecycleDeps } from './service-account-lifecycle.js';
+import {
+  runResumeServiceAccount,
+  runSetServiceAccountOwner,
+  runSuspendServiceAccount,
+  SERVICE_ACCOUNT_SUSPENDED_REASON,
+  type ServiceAccountLifecycleDeps,
+} from './service-account-lifecycle.js';
 import { runRegisterServiceAccount } from './service-account-doors.js';
 import { runSetUserManager } from './admin-set-user-manager.js';
 import { runAdminSetUserPassword } from './admin-user-endpoints.js';
@@ -318,7 +329,7 @@ async function bootEngine(): Promise<BootedSqliteEngine> {
   for (const object of AUTH_OBJECTS) {
     engine.registry.registerObject(object as never, '@objectstack/plugin-auth');
   }
-  for (const object of [sysPermissionSet, sysUserPermissionSet, sysAuditLog]) {
+  for (const object of [sysPermissionSet, sysUserPermissionSet, sysAuditLog, SysMigration]) {
     engine.registry.registerObject(object as never, '@objectstack/plugin-auth');
   }
   await engine.syncSchemas();
@@ -1685,7 +1696,7 @@ describe('an AI service account runs only while its accountable owner\'s account
 });
 
 describe('an AI service account\'s stop is lifted only through resume, whichever writer reaches its row', () => {
-  it('(k) the administrator\'s ban of a suspended account takes no expiry and keeps its stop: the key stays refused after the expiry it asked for', async () => {
+  it('(k) the administrator\'s ban of a suspended account takes no expiry, and takes over the stop its owner\'s ban wrote: the key stays refused after the expiry it asked for', async () => {
     const h = await boot();
     const gus = await member(h, 'gus');
     const raw = await agentAccount(h, gus.userId, 'usr_agent_gus');
@@ -1701,12 +1712,22 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
     });
     expect(await accountBan(h, 'usr_agent_gus')).toEqual(BAN_SUSPENDED);
     expect(await accountBanExpiry(h, 'usr_agent_gus')).toBeNull();
+    expect(await auditRowsFor(h, 'usr_agent_gus'), 'a refused ban writes no audit row').toBe(audited);
 
-    // A ban without an expiry on a stop in force: answered as it stands, its reason kept.
+    // A ban without an expiry on a stop its own family wrote: the administrator's reason replaces it, as on any
+    // user, so only a platform administrator resumes it; the ban is audited.
     const again = await adminBanVerdict(h, { userId: 'usr_agent_gus', banReason: 'Rewritten' });
-    expect(again).toMatchObject({ status: 200, data: { banned: true, banReason: SERVICE_ACCOUNT_OWNER_BANNED_REASON, alreadySuspended: true } });
-    expect(await accountBan(h, 'usr_agent_gus')).toEqual(BAN_SUSPENDED);
-    expect(await auditRowsFor(h, 'usr_agent_gus'), 'a refused or unchanged ban writes no audit row').toBe(audited);
+    expect(again).toMatchObject({ status: 200, data: { banned: true, banReason: 'Rewritten' } });
+    expect(again.data?.alreadySuspended).toBeUndefined();
+    expect(await accountBan(h, 'usr_agent_gus')).toEqual({ banned: true, ban_reason: 'Rewritten' });
+    expect(await accountBanExpiry(h, 'usr_agent_gus')).toBeNull();
+    expect(await auditRowsFor(h, 'usr_agent_gus')).toBe(audited + 1);
+
+    // A stop that is a platform administrator's already keeps its reason: answered as it stands, nothing written.
+    const third = await adminBanVerdict(h, { userId: 'usr_agent_gus', banReason: 'Third' });
+    expect(third).toMatchObject({ status: 200, data: { banned: true, banReason: 'Rewritten', alreadySuspended: true } });
+    expect(await accountBan(h, 'usr_agent_gus')).toEqual({ banned: true, ban_reason: 'Rewritten' });
+    expect(await auditRowsFor(h, 'usr_agent_gus'), 'an unchanged ban writes no audit row').toBe(audited + 1);
 
     vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
     vi.setSystemTime(Date.now() + 5_000);
@@ -1764,7 +1785,198 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
     vi.setSystemTime(Date.now() + 5_000);
     expect([await keyDoor(h, rawLapsed), await keyDoor(h, rawTimed)]).toEqual(['refused:owner_banned', 'refused:owner_banned']);
   }, 60_000);
+
+  it('(k) a platform administrator\'s ban of an account its owner suspended takes the stop over: the organization administrator\'s resume is refused, the key with it', async () => {
+    const h = await boot();
+    const kim = await member(h, 'kim');
+    const lee = await orgAdministrator(h, 'lee');
+    const raw = await agentAccount(h, kim.userId, 'usr_agent_kim');
+    expect(await lifecycleAs(h, 'suspend', kim.userId, 'usr_agent_kim')).toEqual({ status: 200 });
+    expect(await accountBan(h, 'usr_agent_kim')).toEqual({ banned: true, ban_reason: SERVICE_ACCOUNT_SUSPENDED_REASON });
+
+    const ban = await adminBanVerdict(h, { userId: 'usr_agent_kim', banReason: 'Abuse' });
+    expect(ban).toMatchObject({ status: 200, data: { banned: true, banReason: 'Abuse' } });
+    expect(ban.data?.alreadySuspended).toBeUndefined();
+    expect(await accountBan(h, 'usr_agent_kim')).toEqual({ banned: true, ban_reason: 'Abuse' });
+
+    // The stop is a platform administrator's now: the organization administrator lifts nothing, and the key stays refused.
+    expect(await lifecycleAs(h, 'resume', lee.userId, 'usr_agent_kim')).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+    expect(await accountBan(h, 'usr_agent_kim')).toEqual({ banned: true, ban_reason: 'Abuse' });
+    expect(await keyDoor(h, raw)).toBe('refused:owner_banned');
+
+    // The control: a platform administrator's resume, with the owner active, lifts it.
+    expect(await platformResume(h, 'usr_agent_kim')).toEqual({ status: 200 });
+    expect(await keyDoor(h, raw)).toBe('admitted');
+  }, 60_000);
+
+  it('(k) the administrator\'s ban clears an expiry from an account\'s own timed ban: a lapsed one is banned for good, one in force lasts and is audited', async () => {
+    const h = await boot();
+    const max = await member(h, 'max');
+    const rawLapsed = await agentAccount(h, max.userId, 'usr_agent_max_lapsed', AGENT_ORG, {
+      banReason: 'Cooling off',
+      banExpires: new Date(Date.now() - 60_000),
+    });
+    const rawTimed = await agentAccount(h, max.userId, 'usr_agent_max_timed', AGENT_ORG, {
+      banReason: 'Cooling off',
+      banExpires: new Date(Date.now() + 2_000),
+    });
+    expect(await keyDoor(h, rawLapsed), 'a lapsed ban admits the key').toBe('admitted');
+
+    // The lapsed ban: banned again, with no expiry left behind.
+    expect(await adminBanVerdict(h, { userId: 'usr_agent_max_lapsed', banReason: 'Abuse' })).toMatchObject({
+      status: 200,
+      data: { banned: true, banReason: 'Abuse' },
+    });
+    expect(await accountBan(h, 'usr_agent_max_lapsed')).toEqual({ banned: true, ban_reason: 'Abuse' });
+    expect(await accountBanExpiry(h, 'usr_agent_max_lapsed')).toBeNull();
+    expect(await keyDoor(h, rawLapsed)).toBe('refused:owner_banned');
+
+    // The ban in force, a platform administrator's: its reason kept, its expiry cleared, and that write audited.
+    const audited = await auditRowsFor(h, 'usr_agent_max_timed');
+    expect(await adminBanVerdict(h, { userId: 'usr_agent_max_timed', banReason: 'Abuse' })).toMatchObject({
+      status: 200,
+      data: { banned: true, banReason: 'Cooling off', alreadySuspended: true },
+    });
+    expect(await accountBan(h, 'usr_agent_max_timed')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBanExpiry(h, 'usr_agent_max_timed')).toBeNull();
+    expect(await auditRowsFor(h, 'usr_agent_max_timed')).toBe(audited + 1);
+
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    vi.setSystemTime(Date.now() + 5_000);
+    expect(await keyDoor(h, rawTimed)).toBe('refused:owner_banned');
+  }, 60_000);
+
+  it('(k) a multi-row write of the ban columns is judged on each row it matches: the lift is refused and no row changes', async () => {
+    const h = await boot();
+    const oli = await member(h, 'oli');
+    const rawA = await agentAccount(h, oli.userId, 'usr_agent_oli_a');
+    await agentAccount(h, oli.userId, 'usr_agent_oli_b');
+    await adminBan(h, oli.userId, 'Policy violation');
+
+    const refused = await h.engine
+      .update(
+        'sys_user',
+        { banned: false, ban_reason: null, ban_expires: null },
+        { where: { accountable_user_id: oli.userId }, multi: true, ...SYSTEM } as never,
+      )
+      .then(() => undefined, (e: { code?: string; status?: number }) => ({ code: e?.code, status: e?.status }));
+    expect(refused).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+    expect([await accountBan(h, 'usr_agent_oli_a'), await accountBan(h, 'usr_agent_oli_b')]).toEqual([BAN_SUSPENDED, BAN_SUSPENDED]);
+    expect(await keyDoor(h, rawA)).toBe('refused:owner_banned');
+  }, 60_000);
 });
+
+describe('an AI service account stored with a timed ban is re-judged once per deployment, at boot', () => {
+  /** Disable `userId` the way a row from before the stop guard was: a direct write, no door suspending anything. */
+  const disableDirectly = (h: Harness, userId: string, reason: string) =>
+    h.engine.update('sys_user', { id: userId, banned: true, ban_reason: reason, ban_expires: null }, SYSTEM);
+  const ledgerRow = (h: Harness) =>
+    h.engine.findOne('sys_migration', { where: { id: SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID }, fields: ['id', 'details'] }, SYSTEM) as Promise<
+      Record<string, unknown> | null
+    >;
+  const quietLogger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() });
+
+  it('(k) a ban in force lasts; a lapsed one is suspended when its owner is disabled and left when the owner is active; the pass is recorded and runs once', async () => {
+    const h = await boot();
+    const ana = await member(h, 'ana_heal');
+    const ben = await member(h, 'ben_heal');
+    const cy = await member(h, 'cy_heal');
+    const past = new Date(Date.now() - 60_000);
+    const soon = new Date(Date.now() + 2_000);
+    const rawTimed = await agentAccount(h, ana.userId, 'usr_agent_heal_a_timed', AGENT_ORG, { banReason: 'Cooling off', banExpires: soon });
+    const rawActive = await agentAccount(h, ana.userId, 'usr_agent_heal_b_active', AGENT_ORG, { banReason: 'Cooling off', banExpires: past });
+    const rawBanned = await agentAccount(h, ben.userId, 'usr_agent_heal_c_banned', AGENT_ORG, { banReason: 'Cooling off', banExpires: past });
+    const rawGone = await agentAccount(h, cy.userId, 'usr_agent_heal_d_deactivated', AGENT_ORG, { banReason: 'Cooling off', banExpires: past });
+    await disableDirectly(h, ben.userId, 'Policy violation');
+    await disableDirectly(h, cy.userId, SCIM_DEACTIVATION_BAN_REASON);
+    expect([await keyDoor(h, rawBanned), await keyDoor(h, rawGone)], 'a lapsed ban admits the key').toEqual(['admitted', 'admitted']);
+
+    const logger = quietLogger();
+    // Two rows a page: the walk crosses page boundaries.
+    const first = await runOneTimeServiceAccountTimedBanHeal(h.engine, logger, { pageSize: 2 });
+    expect(first.status).toBe('ran');
+    expect(first.summary).toMatchObject({
+      scanned: 4,
+      madeLasting: ['usr_agent_heal_a_timed'],
+      suspended: ['usr_agent_heal_c_banned', 'usr_agent_heal_d_deactivated'],
+      leftLapsed: ['usr_agent_heal_b_active'],
+      failed: [],
+    });
+    expect(await accountBan(h, 'usr_agent_heal_a_timed')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBanExpiry(h, 'usr_agent_heal_a_timed')).toBeNull();
+    expect(await accountBan(h, 'usr_agent_heal_c_banned')).toEqual(BAN_SUSPENDED);
+    expect(await accountBan(h, 'usr_agent_heal_d_deactivated')).toEqual(DIRECTORY_SUSPENDED);
+    expect([await accountBanExpiry(h, 'usr_agent_heal_c_banned'), await accountBanExpiry(h, 'usr_agent_heal_d_deactivated')]).toEqual([null, null]);
+    // The active owner's account is not resumed by the pass: its row is as it was, and it runs.
+    expect(await accountBan(h, 'usr_agent_heal_b_active')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBanExpiry(h, 'usr_agent_heal_b_active')).not.toBeNull();
+    expect(await keyDoor(h, rawActive)).toBe('admitted');
+    expect(logger.info.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('1 AI service account(s) stored with a timed ban'))).toHaveLength(1);
+    expect(await ledgerRow(h)).toMatchObject({ id: SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID });
+
+    // Recorded: a later boot reads the record and changes nothing, even on a row the pass would have healed.
+    await agentAccount(h, ana.userId, 'usr_agent_heal_e_later', AGENT_ORG, { banReason: 'Cooling off', banExpires: soon });
+    expect((await runOneTimeServiceAccountTimedBanHeal(h.engine, logger)).status).toBe('already-run');
+    expect(await accountBanExpiry(h, 'usr_agent_heal_e_later')).not.toBeNull();
+
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    vi.setSystemTime(Date.now() + 5_000);
+    expect([await keyDoor(h, rawTimed), await keyDoor(h, rawBanned), await keyDoor(h, rawGone)]).toEqual([
+      'refused:owner_banned',
+      'refused:owner_banned',
+      'refused:owner_banned',
+    ]);
+  }, 60_000);
+
+  it('(k) a pass with a failed write records nothing and logs it at error; the next boot runs it again and finishes', async () => {
+    const h = await boot();
+    const dee = await member(h, 'dee_heal');
+    await agentAccount(h, dee.userId, 'usr_agent_heal_e', AGENT_ORG, { banReason: 'Cooling off', banExpires: new Date(Date.now() + 60_000) });
+    const failing = new Proxy(h.engine, {
+      get(target, prop, receiver) {
+        if (prop === 'update') {
+          return async () => {
+            throw new Error('the store is read-only');
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const logger = quietLogger();
+    const failed = await runOneTimeServiceAccountTimedBanHeal(failing, logger);
+    expect(failed.status).toBe('incomplete');
+    expect(logger.error.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('timed-ban re-judgement did not finish'))).toHaveLength(1);
+    expect(await ledgerRow(h)).toBeNull();
+    expect(await accountBanExpiry(h, 'usr_agent_heal_e')).not.toBeNull();
+
+    const again = await runOneTimeServiceAccountTimedBanHeal(h.engine, quietLogger());
+    expect(again.status).toBe('ran');
+    expect(await accountBanExpiry(h, 'usr_agent_heal_e')).toBeNull();
+    expect(await ledgerRow(h)).toMatchObject({ id: SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID });
+  }, 60_000);
+});
+
+/** A person who administers {@link AGENT_ORG}. */
+async function orgAdministrator(h: Harness, localPart: string): Promise<Provisioned> {
+  const person = await provision(h, localPart);
+  await h.engine.insert('sys_member', { id: `mem_${person.userId}_${AGENT_ORG}`, user_id: person.userId, organization_id: AGENT_ORG, role: 'admin' }, SYSTEM);
+  return person;
+}
+
+/** `POST /service-account/suspend` or `/resume` by `callerId`, who is not a platform administrator. */
+async function lifecycleAs(
+  h: Harness,
+  door: 'suspend' | 'resume',
+  callerId: string,
+  accountId: string,
+): Promise<{ status: number; code?: string }> {
+  const deps: ServiceAccountLifecycleDeps = { getDataEngine: () => h.engine as never, runAtomically: (work) => work() };
+  const run = door === 'suspend' ? runSuspendServiceAccount : runResumeServiceAccount;
+  const res = await run(deps, { id: callerId, isPlatformAdmin: false, activeOrganizationId: AGENT_ORG } as never, doorRequest(door, { userId: accountId }));
+  const error = (res.body as { error?: { code?: string } }).error;
+  return { status: res.status, ...(error?.code ? { code: error.code } : {}) };
+}
 
 /** `POST /admin/ban-user` by a platform administrator; the verdict and the answer's data, whatever they are. */
 async function adminBanVerdict(

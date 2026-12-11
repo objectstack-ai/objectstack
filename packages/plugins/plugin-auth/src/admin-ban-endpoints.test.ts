@@ -304,31 +304,53 @@ describe('ADR-0151 D6 an AI service account\'s own row at the ban doors', () => 
     expect(engine.inserts).toEqual([]);
   });
 
-  it('a ban of a stop in force keeps its reason, writes nothing and audits nothing', async () => {
+  it('a ban of a stop its own family wrote takes the administrator\'s reason, with no expiry, and is audited', async () => {
     const { ctx, rec } = fakeContext({});
     const engine = fakeEngine(agentRow(SUSPENDED));
     const res = await runAdminBanUser(depsFor(ctx, engine), ADMIN, post({ userId: AGENT, banReason: 'Rewritten' }));
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ banned: true, banReason: SUSPENDED.ban_reason, alreadySuspended: true });
+    expect(res.body.data).toMatchObject({ banned: true, banReason: 'Rewritten' });
+    expect(res.body.data).not.toHaveProperty('alreadySuspended');
+    expect(rec.updates).toHaveLength(1);
+    expect(rec.updates[0].data).toMatchObject({ banned: true, banReason: 'Rewritten', banExpires: null });
+    expect(engine.inserts.map((i) => i.object)).toEqual(['sys_audit_log']);
+  });
+
+  it('a ban of a stop that is already a platform administrator\'s keeps its reason, writes nothing and audits nothing', async () => {
+    const { ctx, rec } = fakeContext({});
+    const engine = fakeEngine(agentRow({ ...SUSPENDED, ban_reason: 'Abuse' }));
+    const res = await runAdminBanUser(depsFor(ctx, engine), ADMIN, post({ userId: AGENT, banReason: 'Rewritten' }));
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ banned: true, banReason: 'Abuse', alreadySuspended: true });
     expect(rec.updates).toEqual([]);
     expect(engine.inserts).toEqual([]);
   });
 
-  it('a stop in force carrying an expiry from before loses only the expiry', async () => {
+  it('a platform administrator\'s stop in force carrying an expiry from before loses only the expiry, and that write is audited', async () => {
     const { ctx, rec } = fakeContext({});
-    const engine = fakeEngine(agentRow({ ...SUSPENDED, ban_expires: new Date(Date.now() + 60_000).toISOString() }));
+    const engine = fakeEngine(agentRow({ ...SUSPENDED, ban_reason: 'Cooling off', ban_expires: new Date(Date.now() + 60_000).toISOString() }));
     const res = await runAdminBanUser(depsFor(ctx, engine), ADMIN, post({ userId: AGENT }));
     expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ banReason: 'Cooling off', alreadySuspended: true });
     expect(rec.updates.map((u) => Object.keys(u.data).sort())).toEqual([['banExpires', 'updatedAt']]);
     expect(rec.updates[0].data.banExpires).toBeNull();
+    expect(engine.inserts.map((i) => i.object)).toEqual(['sys_audit_log']);
+  });
+
+  it('a ban of an account whose own timed ban has lapsed clears the expiry it left behind', async () => {
+    const { ctx, rec } = fakeContext({});
+    const lapsed = agentRow({ banned: true, ban_reason: 'Cooling off', ban_expires: new Date(Date.now() - 60_000).toISOString() });
+    const res = await runAdminBanUser(depsFor(ctx, fakeEngine(lapsed)), ADMIN, post({ userId: AGENT, banReason: 'Abuse' }));
+    expect(res.status).toBe(200);
+    expect(rec.updates).toHaveLength(1);
+    expect(rec.updates[0].data).toMatchObject({ banned: true, banReason: 'Abuse', banExpires: null });
   });
 
   it('CONTROL: a running account is banned with no expiry, as suspend stops it', async () => {
     const { ctx, rec } = fakeContext({});
     const res = await runAdminBanUser(depsFor(ctx, fakeEngine(agentRow())), ADMIN, post({ userId: AGENT, banReason: 'Abuse' }));
     expect(res.status).toBe(200);
-    expect(rec.updates[0].data).toMatchObject({ banned: true, banReason: 'Abuse' });
-    expect(rec.updates[0].data).not.toHaveProperty('banExpires');
+    expect(rec.updates[0].data).toMatchObject({ banned: true, banReason: 'Abuse', banExpires: null });
   });
 
   it('an unban of the row is refused (409 RESOURCE_CONFLICT), and nothing is written or audited', async () => {

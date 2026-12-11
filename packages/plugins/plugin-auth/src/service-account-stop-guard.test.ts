@@ -9,7 +9,11 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { judgeServiceAccountStopWrite, runAsServiceAccountResume } from './service-account-stop-guard.js';
+import {
+  judgeServiceAccountStopWrite,
+  runAsPlatformAdministratorBan,
+  runAsServiceAccountResume,
+} from './service-account-stop-guard.js';
 
 const ID = 'usr_agent';
 const SUSPENDED = { id: ID, principal_kind: 'agent', banned: true, ban_reason: 'Accountable owner banned by an administrator', ban_expires: null };
@@ -61,5 +65,43 @@ describe('ADR-0151 D6 judgeServiceAccountStopWrite', () => {
       expect(verdict(lift, { ...SUSPENDED, id: 'usr_other_agent' })).toEqual(REFUSED);
     });
     expect(verdict(lift, SUSPENDED)).toEqual(REFUSED);
+  });
+
+  it('spends the resume admission on the first write of a ban column on that account: a second write in the scope is refused', async () => {
+    const lift = { banned: false, ban_reason: null, ban_expires: null };
+    await runAsServiceAccountResume(ID, async () => {
+      expect(verdict({ name: 'Renamed' }, SUSPENDED), 'a write naming no ban column spends nothing').toBe('admitted');
+      expect(verdict(lift, SUSPENDED)).toBe('admitted');
+      expect(verdict(lift, SUSPENDED)).toEqual(REFUSED);
+    });
+  });
+
+  it('admits no write the resume scope scheduled to land after its work returned', async () => {
+    const lift = { banned: false, ban_reason: null, ban_expires: null };
+    let deferred: Promise<ReturnType<typeof verdict>> | undefined;
+    await runAsServiceAccountResume(ID, async () => {
+      deferred = new Promise((resolve) => setTimeout(() => resolve(verdict(lift, SUSPENDED)), 0));
+    });
+    expect(await deferred).toEqual(REFUSED);
+  });
+
+  it('a platform administrator\'s ban admits relabelling a stop in force to the reason it named, once, and nothing else', async () => {
+    await runAsPlatformAdministratorBan(ID, 'Abuse', async () => {
+      expect(verdict({ banned: true, banReason: 'Abuse', banExpires: null }, SUSPENDED)).toBe('admitted');
+      expect(verdict({ banned: true, banReason: 'Abuse', banExpires: null }, SUSPENDED), 'spent').toEqual(REFUSED);
+    });
+    await runAsPlatformAdministratorBan(ID, 'Abuse', async () => {
+      expect(verdict({ banned: true, banReason: 'Something else' }, SUSPENDED)).toEqual(REFUSED);
+    });
+    await runAsPlatformAdministratorBan(ID, 'Abuse', async () => {
+      expect(verdict({ banned: false, banReason: null, banExpires: null }, SUSPENDED)).toEqual(REFUSED);
+    });
+    await runAsPlatformAdministratorBan(ID, 'Abuse', async () => {
+      expect(verdict({ banned: true, banReason: 'Abuse', banExpires: new Date(Date.now() + 60_000) }, SUSPENDED)).toEqual(REFUSED);
+    });
+    await runAsPlatformAdministratorBan(ID, 'Abuse', async () => {
+      expect(verdict({ banned: true, banReason: 'Abuse' }, { ...SUSPENDED, id: 'usr_other_agent' })).toEqual(REFUSED);
+    });
+    expect(verdict({ banned: true, banReason: 'Abuse' }, SUSPENDED), 'outside the scope').toEqual(REFUSED);
   });
 });
