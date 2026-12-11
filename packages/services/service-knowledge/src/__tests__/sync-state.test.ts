@@ -689,3 +689,89 @@ describe('a build start onto the row a source already has: one update, nothing l
     expect(await n.stateRows()).toHaveLength(1);
   });
 });
+
+describe('[#38489] the backlog: each source\'s record syncs published and not yet settled', () => {
+  /** Every source's `index_status` entry, by id. */
+  async function entries(n: Node): Promise<Map<string, KnowledgeIndexStatusEntry>> {
+    const answer = await knowledgeIndexStatusActionHandler(n.service)({ namespace: 'knowledge', actionId: 'x', values: {}, payload: {}, ctx: {} } as never);
+    expect(answer.ok, answer.message).toBe(true);
+    return new Map((answer.details as { sources: KnowledgeIndexStatusEntry[] }).sources.map((s) => [s.id, s]));
+  }
+  /** A second source over the same object that is not synced on record change: no message is published for it. */
+  const QUIET = source({ name: 'quiet', label: 'quiet', refresh: { onRecordChange: false } } as Partial<KnowledgeSource>);
+  const waitBacklog = (n: Node, count: number | undefined) =>
+    vi.waitFor(async () => expect((await n.status()).backlog?.count).toBe(count), { timeout: 5000, interval: 20 });
+
+  it('N syncs published for one source read N while they wait and nothing once the worker drained them; another source never shows one', async () => {
+    const n = await bootNode({ file: freshFile(), store: makeStore(), knowledge: { sources: [source(), QUIET] } });
+    await n.queue.stop();
+    for (let i = 0; i < 5; i++) await n.insert({ title: `Policy ${i}`, body: `Body ${i}`, status: 'published' });
+    await waitBacklog(n, 5);
+    let all = await entries(n);
+    expect(all.get('kb')?.backlog).toEqual({ count: 5 });
+    expect(all.get('quiet')).toBeDefined();
+    expect(all.get('quiet')).not.toHaveProperty('backlog');
+
+    n.queue.start();
+    await n.drained(5);
+    await waitBacklog(n, undefined);
+    all = await entries(n);
+    expect(all.get('kb')).not.toHaveProperty('backlog');
+    expect(all.get('quiet')).not.toHaveProperty('backlog');
+    // Zero is stored empty: Setup shows nothing for a source with no backlog.
+    expect((await n.stateRows()).map((r) => r.sync_backlog ?? null)).toEqual([null, null]);
+  });
+
+  it('a reconcile that completes and purges restarts it at zero without reading a queued message; the messages it covers never count against later ones', async () => {
+    const n = await bootNode({ file: freshFile(), store: makeStore() });
+    await n.queue.stop();
+    const old: Row[] = [];
+    for (let i = 0; i < 4; i++) old.push(await n.insert({ title: `Policy ${i}`, body: `Body ${i}`, status: 'published' }));
+    await waitBacklog(n, 4);
+
+    const report = await n.service.reconcileSources();
+    expect(report.sources[0]?.record?.status).toBe('done');
+    expect(typeof report.sources[0]?.record?.result?.purged).toBe('number');
+    const after = await n.status();
+    expect(after).not.toHaveProperty('backlog');
+    // Not one queued message was read: all four still wait on the queue.
+    expect((await n.queueRows()).map((r) => r.status)).toEqual(['pending', 'pending', 'pending', 'pending']);
+    const since = (await n.service.syncStateOf('kb')).backlog.since;
+    expect(since).toBeDefined();
+
+    // A save after the reconcile counts.
+    await n.insert({ title: 'Later', body: 'After the reconcile', status: 'published' });
+    await waitBacklog(n, 1);
+    expect((await n.status()).backlog?.since).toBe(since);
+
+    // The worker answers the four old messages as covered (published well
+    // before the reconcile began): they leave nothing, and the later save
+    // still counts.
+    const results = await n.service.processRecordSyncBatch(old.map((row) => ({
+      data: { source: 'kb', object: 'kb_article', recordId: String(row.id), reason: 'event' },
+      publishedAt: Date.now() - 120_000,
+    })));
+    expect(results).toEqual(old.map(() => ({ ok: true, outcome: 'covered' })));
+    await n.service.flushSyncBacklog();
+    expect((await n.status()).backlog?.count).toBe(1);
+
+    // The real worker drains all five: the four old ones (published before the
+    // restart) count nothing, the later one counts off.
+    n.queue.start();
+    await n.drained(5);
+    await waitBacklog(n, undefined);
+  });
+
+  it('a dead letter leaves the backlog and joins the failed syncs', async () => {
+    const store = makeStore();
+    const n = await bootNode({ file: freshFile(), store });
+    store.state.failUpserts = true;
+    await n.queue.stop();
+    await n.insert({ title: 'Salary bands', body: 'Band four', status: 'published' });
+    await waitBacklog(n, 1);
+    n.queue.start();
+    await n.drained();
+    await waitBacklog(n, undefined);
+    expect((await n.status()).failures?.count).toBe(1);
+  });
+});
