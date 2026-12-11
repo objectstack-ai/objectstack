@@ -31,7 +31,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // The auth chain loads this lazily inside a handler; paid here, during collection,
 // so no clocked case pays its first load (check:test-source-alias).
 import '@objectstack/core/egress';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysPlatformSetting, SysSetting } from '@objectstack/platform-objects/system';
 import { SettingsService, builtinSettingsManifests } from '@objectstack/service-settings';
@@ -122,7 +122,9 @@ function settingsEngineOver(
       const { where, data, context } = opts as {
         where: Record<string, unknown>; data: Record<string, unknown>; context?: Record<string, unknown>;
       };
-      return eng.update(object, data, { where, multi: true, ...(context ? { context } : {}) });
+      const options = { where, multi: true, ...(context ? { context } : {}) };
+      assertEngineUpdateDispatch(data, options);
+      return eng.update(object, data, options);
     },
   };
 }
