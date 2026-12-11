@@ -57,7 +57,13 @@ import {
 } from '@objectstack/core';
 import { ENVIRONMENT_ADDRESS_SEGMENT, readNamespacePositionSegment } from '@objectstack/spec/kernel';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { disabledHoldersOnlyRefusal, holdsOnlyThroughStoredRow, withEveryEnabledHolderNamed } from './protocol-enabled-holders.js';
+import {
+    disabledHoldersOnlyRefusal,
+    ENVIRONMENT_READ_REFUSAL,
+    holdsOnlyThroughStoredRow,
+    withEveryEnabledHolderNamed,
+    type EnvironmentReadOutcome,
+} from './protocol-enabled-holders.js';
 import { withEnvironmentRowAdmission } from './protocol-environment-row-beside-shippers.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { bundleMemberDiscriminator } from './protocol-bundle-members.js';
@@ -983,7 +989,10 @@ export function resolveMetaItemAddress(
  * [#33385] A name only disabled packages hold is refused with a mark the
  * doors read ({@link DISABLED_HOLDERS_ONLY_REFUSAL}); [#38753] that refusal
  * names no package: the doors judge the read naming no package by its
- * enabled holders alone.
+ * enabled holders alone. [#36090] A name no package holds in the registry is
+ * refused with the same mark ({@link storedRowHolderSignal}): the doors admit
+ * `_env` unless the read naming no package serves a row stamped to an
+ * installed, enabled package, before a restart as after it.
  * Types outside the covered set keep the bare read, as `?package=` does for
  * them.
  *
@@ -1020,7 +1029,10 @@ export function admitEnvironmentQualifier(
         : registry.packageScopedHoldersOf(request.type, request.name, null, { includeDisabledPackages: true }) ?? [];
     if (holders.length === 0) {
         refuseUnjudgeableByNameRead(host, request, { kind: 'environment' });
-        return;
+        // [#36090, ruling 7303972758] No holder in the registry: the doors ask
+        // the read naming no package, and `_env` is refused when that read
+        // serves a row stamped to an installed, enabled package.
+        throw storedRowHolderSignal(host, request);
     }
     // [#33385, #32183 row 17] …but marked ({@link DISABLED_HOLDERS_ONLY_REFUSAL}),
     // once the read it would admit is judgeable: each door then asks the read
@@ -1058,6 +1070,67 @@ export function admitEnvironmentQualifier(
         throw withEveryEnabledHolderNamed(host, request, refusal, DISABLED_HOLDERS_ONLY_REFUSAL);
     }
     throw refusal;
+}
+
+/**
+ * [#36090, ADR-0150 D5, ruling 7303972758] The marked refusal
+ * {@link admitEnvironmentQualifier} throws for a name no package holds in the
+ * registry. The registry does not read a stored row until a restart hydrates
+ * it, so before one, a row stamped to an installed package that ships nothing
+ * of the name has no holder here, and `_env` served that package's row (200);
+ * after a restart the same read was refused (409). The `_env` doors read the
+ * mark ({@link DISABLED_HOLDERS_ONLY_REFUSAL}) as "ask the read naming no
+ * package": its 404 is `_env`'s, and when it serves an item the judgment
+ * under {@link ENVIRONMENT_READ_REFUSAL} answers:
+ *
+ *  - the item is stamped to an installed, enabled package (the envelope's
+ *    `packageId`, or the `_packageId` a draft read stamps on the item): `_env`
+ *    is refused `not-held-by-qualifier` naming that package, the answer it
+ *    gives after a restart;
+ *  - otherwise (a package-less row, or a row stamped to a package that is
+ *    not installed), or when that read fails: `_env` is admitted and answers
+ *    what the read naming no package answers, as before.
+ *
+ * The refusal itself names no package and is never a door's answer.
+ * FROM (`main` 5a715a87, measured on a booted engine): before a restart the
+ * stamped row was served at `_env`, 200; after it, 409.
+ */
+function storedRowHolderSignal(
+    host: Pick<ProtocolHost, 'engine'>,
+    request: { type: string; name: string },
+): PackageScopedNameRefusedError {
+    const signal = new PackageScopedNameRefusedError({
+        status: 'refused',
+        reason: 'not-held-by-qualifier',
+        type: request.type as PackageScopedResolvableType,
+        name: request.name,
+        callerPackageId: null,
+        candidates: [],
+        message: `The ${request.type} "${request.name}" is held by no package in the registry: the environment's address `
+            + 'answers as the read naming no package does, unless that read serves an installed package\'s row.',
+    });
+    const judge = (outcome: EnvironmentReadOutcome): PackageScopedNameRefusedError | undefined => {
+        if (outcome.error !== undefined) return undefined;
+        const served = outcome.answer as { item?: { _packageId?: unknown } | null; packageId?: unknown } | null | undefined;
+        const stamped = served?.item == null ? undefined : served.packageId ?? served.item._packageId;
+        if (typeof stamped !== 'string' || stamped === '') return undefined;
+        const registry = host.engine?.registry as { isPackageDisabled?(id: string): boolean } | undefined;
+        if (installedManifestsOfEngine(host.engine)(stamped) === undefined || registry?.isPackageDisabled?.(stamped) === true) {
+            return undefined;
+        }
+        const base = {
+            status: 'refused' as const,
+            reason: 'not-held-by-qualifier' as const,
+            type: request.type as PackageScopedResolvableType,
+            name: request.name,
+            callerPackageId: null,
+            candidates: [{ kind: 'package' as const, packageId: stamped }],
+        };
+        return new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
+    };
+    Object.defineProperty(signal, DISABLED_HOLDERS_ONLY_REFUSAL, { value: true });
+    Object.defineProperty(signal, ENVIRONMENT_READ_REFUSAL, { value: judge });
+    return signal;
 }
 
 /**
