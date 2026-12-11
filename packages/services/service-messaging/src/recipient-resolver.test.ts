@@ -16,6 +16,7 @@ function fakeData(opts: {
     users?: Record<string, string>; // email → id
     members?: Record<string, string[]>; // role → user ids
     teams?: Record<string, string[]>; // team id → user ids
+    teamOrganizations?: Record<string, string>; // team id → its organization
     records?: Record<string, Record<string, any>>; // `${object}:${id}` → row
     throwOn?: string; // object name to throw for
 } = {}) {
@@ -29,6 +30,10 @@ function fakeData(opts: {
                 if (object === 'sys_member') {
                     const role = query?.where?.role;
                     return (opts.members?.[role] ?? []).map((id) => ({ user_id: id }));
+                }
+                if (object === 'sys_team') {
+                    const { id, organization_id } = query?.where ?? {};
+                    return opts.teamOrganizations?.[id] === organization_id ? [{ id }] : [];
                 }
                 if (object === 'sys_team_member') {
                     const team = query?.where?.team_id;
@@ -132,6 +137,7 @@ describe('RecipientResolver', () => {
         const data = fakeData({
             members: { admin: ['a', 'shared'] },
             teams: { sales: ['shared', 's1'] },
+            teamOrganizations: { sales: 'org_1' },
         });
         const out = await resolver(data).resolve(['role:admin', 'team:sales', 'direct'], { organizationId: 'org_1' });
         expect(out).toEqual(['a', 'shared', 's1', 'direct']);
@@ -143,9 +149,9 @@ describe('RecipientResolver', () => {
     });
 
     it('is best-effort: a failed membership query resolves to 0, not a throw', async () => {
-        const data = fakeData({ throwOn: 'sys_member', teams: { ops: ['u_keep'] } });
+        const data = fakeData({ throwOn: 'sys_team_member', members: { admin: ['u_keep'] }, teamOrganizations: { ops: 'org_1' } });
         expect(await resolver(data).resolve(['role:admin', 'team:ops'], { organizationId: 'org_1' })).toEqual(['u_keep']);
-        expect(data.calls.filter((c) => c.object === 'sys_member')).toHaveLength(1);
+        expect(data.calls.filter((c) => c.object === 'sys_team_member')).toHaveLength(1);
     });
 
     it('skips a malformed owner_of string', async () => {
@@ -164,7 +170,7 @@ function membershipTable(rows: Array<Record<string, unknown>>, opts: { throwAtOf
     const calls: Array<{ object: string; query: any; options: any }> = [];
     const answer = (object: string, query: any) => {
         if (opts.throwAtOffset !== undefined && (query?.offset ?? 0) === opts.throwAtOffset) throw new Error('locked');
-        const table = object === 'sys_member' || object === 'sys_team_member' || object === 'sys_user'
+        const table = object === 'sys_member' || object === 'sys_team' || object === 'sys_team_member' || object === 'sys_user'
             ? rows.filter((r) => r.object === object)
             : [];
         // Equality, or `$in` over a list, on plain fields only: a combinator or any other
@@ -405,5 +411,150 @@ describe('an in-app message reaches members of its own organization only: a dire
         const r = new RecipientResolver({ getData: () => table.engine, logger: silentLogger() });
         expect(await r.resolve(['u_outside', 'u_inside'])).toEqual(['u_outside', 'u_inside']);
         expect(table.calls).toEqual([]);
+    });
+});
+
+describe('every recipient an emit resolves is a member of its organization, whatever spec produced it', () => {
+    const DIRECTORY = [
+        { object: 'sys_member', id: 'm1', organization_id: 'org_a', user_id: 'u_inside' },
+        { object: 'sys_member', id: 'm2', organization_id: 'org_b', user_id: 'u_outside' },
+        { object: 'sys_user', id: 'u_inside' },
+        { object: 'sys_user', id: 'u_outside' },
+        { object: 'sys_team', id: 'team_a', organization_id: 'org_a' },
+        { object: 'sys_team', id: 'team_b', organization_id: 'org_b' },
+        { object: 'sys_team_member', id: 'tm1', team_id: 'team_a', user_id: 'u_inside' },
+        { object: 'sys_team_member', id: 'tm2', team_id: 'team_a', user_id: 'u_outside' },
+        { object: 'sys_team_member', id: 'tm3', team_id: 'team_b', user_id: 'u_outside' },
+    ];
+
+    /**
+     * {@link membershipTable} plus records an `owner_of:` audience reads, by
+     * `object:id`, and the schemas a walled engine registers: `ticket` carries
+     * the organization column, `bulletin` none of its own.
+     */
+    function directoryWithRecords(records: Record<string, Record<string, unknown>>) {
+        const table = membershipTable(DIRECTORY);
+        const reads: Array<{ object: string; query: any; options: any }> = [];
+        const schemas: Record<string, unknown> = {
+            ticket: { name: 'ticket', fields: { organization_id: { type: 'text' }, owner_id: { type: 'text' } } },
+            bulletin: { name: 'bulletin', fields: { owner_id: { type: 'text' } } },
+        };
+        return {
+            calls: table.calls,
+            reads,
+            engine: {
+                ...table.engine,
+                getSchema: (object: string) => schemas[object],
+                async findOne(object: string, query: any, options: any) {
+                    reads.push({ object, query, options });
+                    const row = records[`${object}:${query?.where?.id}`];
+                    if (!row) return null;
+                    return Object.fromEntries((query?.fields ?? Object.keys(row)).map((f: string) => [f, row[f]]));
+                },
+            } as any,
+        };
+    }
+
+    it('team: a team of the emitting organization reaches those of its members who are members of the organization', async () => {
+        const table = membershipTable(DIRECTORY);
+        const r = new RecipientResolver({ getData: () => table.engine, logger: silentLogger() });
+        expect(await r.resolve(['team:team_a'], { organizationId: 'org_a' })).toEqual(['u_inside']);
+    });
+
+    it('team: a team of another organization reaches nobody, exactly as a team that does not exist', async () => {
+        const table = membershipTable(DIRECTORY);
+        const log = recordingLogger();
+        const r = new RecipientResolver({ getData: () => table.engine, logger: log.logger });
+        expect(await r.resolve(['team:team_b'], { organizationId: 'org_a' })).toEqual([]);
+        expect(await r.resolve(['team:no_such_team'], { organizationId: 'org_a' })).toEqual([]);
+        expect(log.warns).toEqual([]);
+        // Neither reads a membership row: the team read answers first, in the emitting organization.
+        expect(table.calls.filter((c) => c.object === 'sys_team_member')).toEqual([]);
+        expect(table.calls.filter((c) => c.object === 'sys_team').map((c) => c.query.where)).toEqual([
+            { id: 'team_b', organization_id: 'org_a' },
+            { id: 'no_such_team', organization_id: 'org_a' },
+        ]);
+    });
+
+    it('owner_of: a record of the emitting organization reaches its owner when a member', async () => {
+        const data = directoryWithRecords({ 'ticket:t_a': { id: 't_a', organization_id: 'org_a', owner_id: 'u_inside' } });
+        const r = new RecipientResolver({ getData: () => data.engine, logger: silentLogger() });
+        expect(await r.resolve(['owner_of:ticket:t_a'], { organizationId: 'org_a' })).toEqual(['u_inside']);
+        expect(await r.resolve([{ ownerOf: { object: 'ticket', id: 't_a' } }], { organizationId: 'org_a' })).toEqual(['u_inside']);
+    });
+
+    it('owner_of: a record of another organization reaches nobody, exactly as a record that does not exist', async () => {
+        // Its owner is a member of BOTH organizations: only the record decides.
+        const table = membershipTable([...DIRECTORY, { object: 'sys_member', id: 'm3', organization_id: 'org_a', user_id: 'u_outside' }]);
+        const records: Record<string, Record<string, unknown>> = { 'ticket:t_b': { id: 't_b', organization_id: 'org_b', owner_id: 'u_outside' } };
+        const engine = { ...directoryWithRecords(records).engine, find: table.engine.find };
+        const log = recordingLogger();
+        const r = new RecipientResolver({ getData: () => engine, logger: log.logger });
+        expect(await r.resolve(['owner_of:ticket:t_b'], { organizationId: 'org_a' })).toEqual([]);
+        expect(await r.resolve([{ ownerOf: { object: 'ticket', id: 't_b' } }], { organizationId: 'org_a' })).toEqual([]);
+        expect(await r.resolve(['owner_of:ticket:t_missing'], { organizationId: 'org_a' })).toEqual([]);
+        expect(log.warns).toEqual([]);
+        // The same record, from its own organization, reaches its owner.
+        expect(await r.resolve(['owner_of:ticket:t_b'], { organizationId: 'org_b' })).toEqual(['u_outside']);
+    });
+
+    it('owner_of: the read is made in the emitting organization, projected to the id, the owner fields and the organization column', async () => {
+        const data = directoryWithRecords({ 'ticket:t_a': { id: 't_a', organization_id: 'org_a', owner_id: 'u_inside', secret: 'x' } });
+        const r = new RecipientResolver({ getData: () => data.engine, logger: silentLogger() });
+        await r.resolve(['owner_of:ticket:t_a'], { organizationId: 'org_a' });
+        expect(data.reads[0].options.context).toEqual({ isSystem: true, tenantId: 'org_a' });
+        expect(data.reads[0].query.fields).toEqual(['id', 'owner_id', 'assigned_to', 'assignee_id', 'owner', 'assignee', 'organization_id']);
+    });
+
+    it('owner_of: an owner outside the emitting organization is not reached, on an object with no organization of its own', async () => {
+        const data = directoryWithRecords({
+            'bulletin:b1': { id: 'b1', owner_id: 'u_outside' },
+            'bulletin:b2': { id: 'b2', owner_id: 'u_inside' },
+        });
+        const r = new RecipientResolver({ getData: () => data.engine, logger: silentLogger() });
+        expect(await r.resolve(['owner_of:bulletin:b1'], { organizationId: 'org_a' })).toEqual([]);
+        expect(await r.resolve(['owner_of:bulletin:b2'], { organizationId: 'org_a' })).toEqual(['u_inside']);
+    });
+
+    it('one audience mixing every spec reaches the members of the emitting organization alone', async () => {
+        const data = directoryWithRecords({ 'bulletin:b1': { id: 'b1', owner_id: 'u_outside' } });
+        const r = new RecipientResolver({ getData: () => data.engine, logger: silentLogger() });
+        expect(await r.resolve(
+            ['team:team_a', 'owner_of:bulletin:b1', 'u_outside', 'org:members'],
+            { organizationId: 'org_a' },
+        )).toEqual(['u_inside']);
+    });
+
+    it('a user read that fails after the membership read reaches none of the unconfirmed, said at warn, and never throws', async () => {
+        const table = membershipTable(DIRECTORY);
+        const engine = {
+            ...table.engine,
+            async find(object: string, query: any, options: any) {
+                if (object === 'sys_user') throw new Error('locked');
+                return table.engine.find(object, query, options);
+            },
+        };
+        const log = recordingLogger();
+        const r = new RecipientResolver({ getData: () => engine, logger: log.logger });
+        expect(await r.resolve(['u_outside', 'u_inside', 'u_unknown'], { organizationId: 'org_a' })).toEqual(['u_inside']);
+        expect(log.warns.filter((line) => line.includes("2 recipient(s) are members of organization 'org_a' could not be read"))).toHaveLength(1);
+    });
+
+    it('an audience past one read\'s chunk is asked about in chunks of 100, every member reached and every outsider left out', async () => {
+        const insiders = Array.from({ length: 130 }, (_, i) => `u_in_${String(i).padStart(3, '0')}`);
+        const outsiders = Array.from({ length: 120 }, (_, i) => `u_out_${String(i).padStart(3, '0')}`);
+        const table = membershipTable([
+            ...insiders.map((id, i) => ({ object: 'sys_member', id: `mi${i}`, organization_id: 'org_a', user_id: id })),
+            ...outsiders.map((id, i) => ({ object: 'sys_member', id: `mo${i}`, organization_id: 'org_b', user_id: id })),
+            ...[...insiders, ...outsiders].map((id) => ({ object: 'sys_user', id })),
+        ]);
+        const r = new RecipientResolver({ getData: () => table.engine, logger: silentLogger() });
+        const audience = insiders.flatMap((id, i) => (i < outsiders.length ? [id, outsiders[i]] : [id]));
+        expect(await r.resolve(audience, { organizationId: 'org_a' })).toEqual(insiders);
+        const memberReads = table.calls.filter((c) => c.object === 'sys_member');
+        const userReads = table.calls.filter((c) => c.object === 'sys_user');
+        expect(memberReads.map((c) => c.query.where.user_id.$in.length)).toEqual([100, 100, 50]);
+        expect(memberReads.map((c) => c.query.limit)).toEqual([100, 100, 50]);
+        expect(userReads.map((c) => c.query.where.id.$in.length)).toEqual([100, 20]);
     });
 });

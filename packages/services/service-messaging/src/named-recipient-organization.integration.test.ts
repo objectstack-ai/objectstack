@@ -2,8 +2,10 @@
 
 /**
  * An in-app message reaches members of its own organization only (ADR-0131,
- * the organization wall): a recipient an emit names directly — a user id, a
- * `user:` id or an email address — is resolved in the emitting organization.
+ * the organization wall): every recipient an emit resolves — named directly
+ * (a user id, a `user:` id or an email address), or through a `team:` team or
+ * an `owner_of:` record — is a member of the emitting organization, and a
+ * team or a record of another organization answers as a missing one.
  *
  * Over a real `ObjectQL` on `SqlDriver` (better-sqlite3) holding two
  * organizations and a real `MessagingService` with the inbox channel:
@@ -11,6 +13,8 @@
  *  - a named user who is a member of the emitting organization gets the
  *    message, on the inline fan-out and through the outbox;
  *  - a named user who is not a member of it gets nothing, in each spelling;
+ *  - a team, or a record, of another organization reaches nobody, and a team
+ *    member or a record owner outside the organization is not reached;
  *  - an address no user holds is kept as it was named, so a channel that
  *    addresses it (email) still can — it names no one's inbox.
  */
@@ -18,7 +22,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { SysMember, SysNotification } from '@objectstack/platform-objects';
+import { SysMember, SysNotification, SysTeam, SysTeamMember } from '@objectstack/platform-objects';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { MessagingService } from './messaging-service.js';
 import { createInboxChannel, INBOX_OBJECT } from './inbox-channel.js';
@@ -34,6 +38,8 @@ const SYS_USER = {
     name: 'sys_user', label: 'User', managedBy: 'better-auth',
     fields: { name: { type: 'text', label: 'Name' }, email: { type: 'text', label: 'Email' } },
 };
+// A business object: the registration gives it the organization column.
+const TICKET = { name: 'ticket', label: 'Ticket', fields: { name: { type: 'text', label: 'Name' }, owner_id: { type: 'text', label: 'Owner' } } };
 
 const silentLogger: any = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
 silentLogger.child = () => silentLogger;
@@ -50,7 +56,7 @@ async function boot(organizations: readonly string[] = ['org_a', 'org_b']): Prom
     const ql = new ObjectQL();
     ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
     await ql.init();
-    for (const def of [SYS_ORGANIZATION, SYS_USER, SysMember, SysNotification, InboxMessage, NotificationReceipt, NotificationDelivery, NotificationPreference]) {
+    for (const def of [SYS_ORGANIZATION, SYS_USER, SysMember, SysTeam, SysTeamMember, TICKET, SysNotification, InboxMessage, NotificationReceipt, NotificationDelivery, NotificationPreference]) {
         ql.registry.registerObject(def as any, '@objectstack/service-messaging');
     }
     await ql.syncSchemas();
@@ -102,8 +108,13 @@ describe('an in-app message reaches members of its own organization only', () =>
         const ql = await boot();
         const result = await inline(ql).emit({ ...MESSAGE, audience: ['u_outside@example.test'] });
 
+        // The address goes on exactly as an address no user holds does: the
+        // one row keyed by it, and none keyed by the user who holds it.
         expect(result.deliveries.map((d) => d.recipient)).toEqual(['u_outside@example.test']);
-        expect(await inboxOwners(ql)).not.toContain('u_outside');
+        expect(await inboxOwners(ql)).toEqual(['u_outside@example.test']);
+        const held = await inline(ql).emit({ ...MESSAGE, audience: ['nobody@example.test'] });
+        expect(held.deliveries.map((d) => d.recipient)).toEqual(['nobody@example.test']);
+        expect(await inboxOwners(ql)).toEqual(['nobody@example.test', 'u_outside@example.test']);
     });
 
     it('a named member is reached by email as by id', async () => {
@@ -160,5 +171,57 @@ describe('an in-app message reaches members of its own organization only', () =>
 
         expect(result.deliveries.map((d) => d.recipient)).toEqual(['nobody@example.test']);
         expect((await inboxOwners(ql)).filter((id) => id.startsWith('u_'))).toEqual([]);
+    });
+
+    it('team: a team of the emitting organization reaches its members of that organization alone', async () => {
+        const ql = await boot();
+        await ql.insert('sys_team', { id: 'team_a', name: 'A', organization_id: 'org_a' }, SYSTEM);
+        for (const user_id of ['u_inside', 'u_outside']) {
+            await ql.insert('sys_team_member', { team_id: 'team_a', user_id }, SYSTEM);
+        }
+        const result = await inline(ql).emit({ ...MESSAGE, audience: ['team:team_a'] });
+
+        expect(result.deliveries.map((d) => d.recipient)).toEqual(['u_inside']);
+        expect(await inboxOwners(ql)).toEqual(['u_inside']);
+    });
+
+    it('team: a team of another organization reaches nobody, exactly as a team that does not exist', async () => {
+        const ql = await boot();
+        await ql.insert('sys_team', { id: 'team_b', name: 'B', organization_id: 'org_b' }, SYSTEM);
+        await ql.insert('sys_team_member', { team_id: 'team_b', user_id: 'u_outside' }, SYSTEM);
+        // A member of both organizations: only the team decides.
+        await ql.insert('sys_member', { id: 'm3', user_id: 'u_outside', organization_id: 'org_a', role: 'member' }, SYSTEM);
+
+        for (const audience of [['team:team_b'], ['team:no_such_team']]) {
+            const result = await inline(ql).emit({ ...MESSAGE, audience });
+            expect(result.deliveries).toEqual([]);
+        }
+        expect(await inboxOwners(ql)).toEqual([]);
+    });
+
+    it('owner_of: a record of another organization reaches nobody, exactly as a record that does not exist', async () => {
+        const ql = await boot();
+        await ql.insert('ticket', { id: 't_b', name: 'B', owner_id: 'u_outside', organization_id: 'org_b' }, { context: { isSystem: true, tenantId: 'org_b' } as ExecutionContext });
+        // A member of both organizations: only the record decides.
+        await ql.insert('sys_member', { id: 'm3', user_id: 'u_outside', organization_id: 'org_a', role: 'member' }, SYSTEM);
+
+        for (const audience of [['owner_of:ticket:t_b'], [{ ownerOf: { object: 'ticket', id: 't_b' } }], ['owner_of:ticket:t_missing']]) {
+            const result = await inline(ql).emit({ ...MESSAGE, audience });
+            expect(result.deliveries).toEqual([]);
+        }
+        expect(await inboxOwners(ql)).toEqual([]);
+
+        // From its own organization the same record reaches its owner.
+        const own = await inline(ql).emit({ ...MESSAGE, organizationId: 'org_b', audience: ['owner_of:ticket:t_b'] });
+        expect(own.deliveries.map((d) => d.recipient)).toEqual(['u_outside']);
+    });
+
+    it('owner_of: a record of the emitting organization whose owner is outside it reaches nobody', async () => {
+        const ql = await boot();
+        await ql.insert('ticket', { id: 't_a', name: 'A', owner_id: 'u_outside', organization_id: 'org_a' }, { context: { isSystem: true, tenantId: 'org_a' } as ExecutionContext });
+        const result = await inline(ql).emit({ ...MESSAGE, audience: ['owner_of:ticket:t_a'] });
+
+        expect(result.deliveries).toEqual([]);
+        expect(await inboxOwners(ql)).toEqual([]);
     });
 });

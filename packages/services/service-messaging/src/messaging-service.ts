@@ -9,7 +9,7 @@ import type {
     MessagingChannelContext,
     Notification,
 } from './channel.js';
-import { RecipientResolver, isNamedRecipientAudience, isRoleAudience } from './recipient-resolver.js';
+import { RecipientResolver, isOrganizationAudience } from './recipient-resolver.js';
 import { PreferenceResolver, type EffectivePreferences, type PreferenceTarget } from './preference-resolver.js';
 import type { INotificationOutbox } from './outbox.js';
 import type {
@@ -1465,11 +1465,13 @@ export class MessagingService {
         //    resolves in the emitting organization, the same `owned`
         //    organization every row below the event carries: the producer's,
         //    else the one stored on the event row (step 2); with neither it
-        //    names nobody. A directly named recipient (a user id, `user:` id
-        //    or email) resolves in the same organization: an in-app message
-        //    reaches members of its own organization only. Every other
-        //    selector resolves with the producer's organization alone —
-        //    `org:members` names nobody when the producer names none.
+        //    names nobody. Every other spec but the `org:` namespace resolves
+        //    in the same organization — a `team:` team and an `owner_of:`
+        //    record are read in it — and every recipient the audience resolves
+        //    to, whatever spec produced it, is a member of it: an in-app
+        //    message reaches members of its own organization only.
+        //    `org:members` resolves with the producer's organization alone —
+        //    it names nobody when the producer names none.
         const recipients = await this.resolveAudience(input.audience, input.organizationId, owned.organizationId);
         if (recipients.length === 0) {
             this.ctx.logger.warn(`[messaging] emit: topic '${input.topic}' resolved to 0 recipients`);
@@ -1565,14 +1567,17 @@ export class MessagingService {
     }
 
     /**
-     * Expand an audience: `role:` specs and directly named recipients with
+     * Expand an audience: every spec but the `org:` namespace with
      * `emittingOrganization` (the organization that owns the notification,
-     * step 3 of {@link emit}) — an in-app message reaches members of its own
-     * organization only — every other spec with `producerOrganization`. When
-     * the two agree — the producer named its organization, or the event row
-     * stored none — this is the single resolver call it always was. Otherwise
-     * each spec is resolved with its own organization, in audience order, and
-     * the ids de-duplicated as the resolver does.
+     * step 3 of {@link emit}), the `org:` namespace with
+     * `producerOrganization`. When the two agree — the producer named its
+     * organization, or the event row stored none — this is the single
+     * resolver call it always was.
+     *
+     * They differ only when the producer named none and the event row stored
+     * one, so `org:members` names nobody there (warned once per `org:` spec,
+     * each resolved alone) and the rest is ONE resolver call: one membership
+     * filter for the whole list, in audience order.
      */
     private async resolveAudience(
         audience: Audience,
@@ -1584,16 +1589,16 @@ export class MessagingService {
         }
         const specs = Array.isArray(audience) ? audience : [audience as AudienceSpec];
         const out: string[] = [];
-        for (const spec of specs) {
-            const organizationId = isRoleAudience(spec) || isNamedRecipientAudience(spec)
-                ? emittingOrganization
-                : producerOrganization;
+        for (const spec of specs.filter((s) => isOrganizationAudience(s))) {
             // A one-entry list, never the bare spec: the resolver reads a list
             // entry by entry, so an entry here is read exactly as the
-            // single-call branch above reads it (an entry that is itself a
-            // list is skipped there, and would be expanded if passed bare).
-            out.push(...await this.resolver.resolve([spec], { organizationId }));
+            // single-call branch above reads it.
+            out.push(...await this.resolver.resolve([spec], { organizationId: producerOrganization }));
         }
+        out.push(...await this.resolver.resolve(
+            specs.filter((s) => !isOrganizationAudience(s)),
+            { organizationId: emittingOrganization },
+        ));
         return [...new Set(out)];
     }
 

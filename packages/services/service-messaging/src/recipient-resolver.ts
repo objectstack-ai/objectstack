@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { IDataEngine } from '@objectstack/spec/contracts';
+import { createRecordWallOrganizationResolver, type RecordOrganizationResolver } from '@objectstack/metadata-core';
 import type { Audience, AudienceSpec } from './messaging-service.js';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 
@@ -26,6 +27,12 @@ export const USER_OBJECT = 'sys_user';
 export const MEMBER_OBJECT = 'sys_member';
 /** Team-membership object backing `team:` expansion (`sys_team_member.team_id`). */
 export const TEAM_MEMBER_OBJECT = 'sys_team_member';
+/**
+ * The team object a `team:` audience names: the team is read here, in the
+ * emitting organization, before its memberships are (`sys_team_member` carries
+ * no organization of its own).
+ */
+const TEAM_OBJECT = 'sys_team';
 
 /**
  * [#32445, ruling 6810324463 letter A] The one organization-wide audience:
@@ -96,44 +103,37 @@ export interface RecipientResolverOptions {
 export interface ResolveContext {
     /**
      * The emitting organization: the one organization `role:` and
-     * `org:members` resolve in — both resolve to nobody without it — and the
-     * one a directly named recipient must be a member of
-     * ({@link isNamedRecipientAudience}).
+     * `org:members` resolve in — both resolve to nobody without it — the one
+     * a `team:` team and an `owner_of:` record are read in, and the one every
+     * recipient the audience resolves to must be a member of, whatever spec
+     * produced it.
      */
     organizationId?: string;
 }
 
-/** How many named recipients one membership read asks about. */
-const NAMED_RECIPIENT_CHECK_CHUNK = 100;
+/** How many recipients one membership read asks about. */
+const RECIPIENT_MEMBERSHIP_CHUNK = 100;
 
 /**
- * Whether `spec` names its recipient directly — a user id, a `user:` id or an
- * email address — rather than through a selector (`role:`, `org:`, `team:`,
- * `owner_of:`, `{ ownerOf }`). Read exactly as {@link RecipientResolver}
- * reads it, so a caller that hands such a spec the emitting organization
- * cannot disagree with the resolver about which spec is one.
+ * Whether `spec` is in the `org:` namespace ({@link ORGANIZATION_MEMBERS_AUDIENCE}
+ * and the values it refuses), read exactly as {@link RecipientResolver} reads
+ * it (trimmed, then the prefix). The one spelling of that test, so a caller
+ * that resolves the namespace apart cannot disagree with the resolver.
  */
-export function isNamedRecipientAudience(spec: AudienceSpec): boolean {
-    if (typeof spec !== 'string') return false;
-    const value = spec.trim();
-    if (!value) return false;
-    return !(
-        value.startsWith(ROLE_AUDIENCE_PREFIX)
-        || value.startsWith('team:')
-        || value.startsWith(ORGANIZATION_AUDIENCE_PREFIX)
-        || value.startsWith('owner_of:')
-    );
+export function isOrganizationAudience(spec: AudienceSpec): boolean {
+    return typeof spec === 'string' && spec.trim().startsWith(ORGANIZATION_AUDIENCE_PREFIX);
 }
 
 /**
- * One resolved recipient. `named` marks an id a spec named directly (see
- * {@link isNamedRecipientAudience}); `address` is the email it was named by,
- * kept so a user outside the emitting organization falls back to the address
- * exactly as an email no user holds does.
+ * One resolved recipient. `member` marks an id a membership read of the
+ * emitting organization already returned (`role:`, `org:members`), so the
+ * organization filter need not ask about it again; `address` is the email it
+ * was named by, kept so a user outside the emitting organization falls back
+ * to the address exactly as an email no user holds does.
  */
 interface ResolvedRecipient {
     readonly id: string;
-    readonly named?: boolean;
+    readonly member?: boolean;
     readonly address?: string;
 }
 
@@ -154,16 +154,19 @@ interface ResolvedRecipient {
  *   - `'<email>'`             → `sys_user` lookup by email → id (verbatim on miss; the same)
  *   - `'role:<name>'`         → `sys_member` where `role = name` in the emitting organization (nobody without one)
  *   - `'org:members'`         → every `sys_member` of the emitting organization
- *   - `'team:<id>'`           → `sys_team_member` where `team_id = id`
- *   - `'owner_of:<obj>:<id>'` → the owner field of that record
+ *   - `'team:<id>'`           → `sys_team_member` where `team_id = id`, for a team of the emitting organization
+ *   - `'owner_of:<obj>:<id>'` → the owner field of that record, read in the emitting organization
  *   - `{ ownerOf: { object, id } }` → same, structured form
  *
- * A recipient named directly (a user id, `user:` id or email) is resolved in
- * the emitting organization ({@link ResolveContext.organizationId}): a user of
- * the install who is not a member of it is not a recipient — an id names
- * nobody (warned, 0 recipients), an email is kept verbatim as one no user
- * holds. An address no user holds passes as before. With no emitting
- * organization, or no data engine, named recipients pass as before.
+ * Every recipient an emit resolves is a member of its organization
+ * ({@link ResolveContext.organizationId}), whatever spec produced it: the
+ * resolved ids pass one membership filter ({@link RecipientResolver.outsiders})
+ * before they are returned. A user of the install who is not a member is not a
+ * recipient — an id names nobody (warned, 0 recipients), an email is kept
+ * verbatim as one no user holds. A recipient that is no user (an address no
+ * user holds, a phone number) passes as before. A team, or a record, outside
+ * the emitting organization answers as a missing one does. With no emitting
+ * organization, or no data engine, every spec resolves as before.
  *
  * Every lookup is best-effort: a failed query resolves to no recipients for
  * that spec (logged) rather than throwing — emit() must never fail because a
@@ -176,6 +179,7 @@ export class RecipientResolver {
     private readonly teamMemberObject: string;
     private readonly ownerFields: string[];
     private readonly membershipPageSize: number;
+    private wall: { readonly data: IDataEngine; readonly resolver: RecordOrganizationResolver } | undefined;
 
     constructor(private readonly opts: RecipientResolverOptions) {
         this.userObject = opts.userObject ?? USER_OBJECT;
@@ -199,14 +203,15 @@ export class RecipientResolver {
                 if (entry.id) resolved.push(entry);
             }
         }
-        const outsiders = await this.namedOutsiders(
-            [...new Set(resolved.filter((r) => r.named).map((r) => r.id))],
+        const confirmed = new Set(resolved.filter((r) => r.member).map((r) => r.id));
+        const outsiders = await this.outsiders(
+            [...new Set(resolved.map((r) => r.id).filter((id) => !confirmed.has(id)))],
             data,
             ctx,
         );
         const out: string[] = [];
         for (const entry of resolved) {
-            if (!entry.named || !outsiders.has(entry.id)) out.push(entry.id);
+            if (!outsiders.has(entry.id)) out.push(entry.id);
             else if (entry.address) out.push(entry.address);
         }
         // De-dup while preserving order.
@@ -221,7 +226,7 @@ export class RecipientResolver {
         if (typeof spec !== 'string') {
             // Structured `{ ownerOf: { object, id } }`.
             if (spec && typeof spec === 'object' && 'ownerOf' in spec) {
-                return ids(await this.resolveOwnerOf(spec.ownerOf.object, spec.ownerOf.id, data));
+                return ids(await this.resolveOwnerOf(spec.ownerOf.object, spec.ownerOf.id, data, ctx));
             }
             this.opts.logger.warn(`[recipients] unrecognized audience spec ${JSON.stringify(spec)}; skipped`);
             return [];
@@ -232,12 +237,12 @@ export class RecipientResolver {
 
         if (value.startsWith('user:')) {
             const id = value.slice(5);
-            return id ? [{ id, named: true }] : [];
+            return id ? [{ id }] : [];
         }
-        if (isRoleAudience(value)) return ids(await this.resolveRole(value.slice(ROLE_AUDIENCE_PREFIX.length), data, ctx));
-        if (value.startsWith('team:')) return ids(await this.resolveTeam(value.slice(5), data));
+        if (isRoleAudience(value)) return members(await this.resolveRole(value.slice(ROLE_AUDIENCE_PREFIX.length), data, ctx));
+        if (value.startsWith('team:')) return ids(await this.resolveTeam(value.slice(5), data, ctx));
         if (value.startsWith(ORGANIZATION_AUDIENCE_PREFIX)) {
-            if (value === ORGANIZATION_MEMBERS_AUDIENCE) return ids(await this.resolveOrganizationMembers(data, ctx));
+            if (value === ORGANIZATION_MEMBERS_AUDIENCE) return members(await this.resolveOrganizationMembers(data, ctx));
             this.opts.logger.warn(
                 `[recipients] unrecognized organization audience '${value}': the one organization-wide audience is `
                 + `'${ORGANIZATION_MEMBERS_AUDIENCE}', every member of the emitting organization; 0 recipients`,
@@ -249,59 +254,61 @@ export class RecipientResolver {
             // split only on the first two segments.
             const rest = value.slice('owner_of:'.length);
             const sep = rest.indexOf(':');
-            if (sep > 0) return ids(await this.resolveOwnerOf(rest.slice(0, sep), rest.slice(sep + 1), data));
+            if (sep > 0) return ids(await this.resolveOwnerOf(rest.slice(0, sep), rest.slice(sep + 1), data, ctx));
             this.opts.logger.warn(`[recipients] malformed owner_of spec '${value}'; skipped`);
             return [];
         }
         if (looksLikeEmail(value)) {
             const id = await this.resolveEmail(value, data);
-            return [{ id, named: true, address: value }];
+            return [{ id, address: value }];
         }
         // Bare user id.
-        return [{ id: value, named: true }];
+        return [{ id: value }];
     }
 
     /**
-     * The directly named recipients that are users of the install and NOT
-     * members of the emitting organization: an in-app message reaches members
-     * of its own organization only (ADR-0131, the organization wall).
+     * The resolved recipients that are users of the install and NOT members
+     * of the emitting organization: every recipient an emit resolves is a
+     * member of its organization (ADR-0131, the organization wall), whatever
+     * spec produced it.
      *
      * Two reads under the explicit system opt-in (see FAN_OUT_SYSTEM_CONTEXT),
-     * each projected to one id column and filtered to the ids asked about:
-     * which of them are `sys_member`s of the emitting organization, then which
-     * of the rest are `sys_user` ids — a recipient that is no user (an address
-     * kept verbatim, a phone number) names no inbox and passes as before.
+     * each projected to one id column, filtered to the ids asked about and
+     * chunked ({@link RECIPIENT_MEMBERSHIP_CHUNK} ids a read): which of them
+     * are `sys_member`s of the emitting organization, then which of the rest
+     * are `sys_user` ids — a recipient that is no user (an address kept
+     * verbatim, a phone number) names no inbox and passes as before.
      *
      * No emitting organization, or no data engine: nothing to check against,
      * the empty set. A failed read answers every id it has not yet shown to be
      * a member — the posture every other lookup here has (0 recipients for
      * that spec, logged), so a directory hiccup never widens who is reached.
      */
-    private async namedOutsiders(
-        named: readonly string[],
+    private async outsiders(
+        candidates: readonly string[],
         data: IDataEngine | undefined,
         ctx: ResolveContext,
     ): Promise<ReadonlySet<string>> {
         const organizationId = ctx.organizationId;
-        if (!organizationId || !data || named.length === 0) return new Set();
+        if (!organizationId || !data || candidates.length === 0) return new Set();
         // The ids no read has yet shown to be members: what a failed read answers.
-        let unconfirmed: readonly string[] = named;
+        let unconfirmed: readonly string[] = candidates;
         try {
-            const members = new Set<string>();
-            for (let start = 0; start < named.length; start += NAMED_RECIPIENT_CHECK_CHUNK) {
-                const chunk = named.slice(start, start + NAMED_RECIPIENT_CHECK_CHUNK);
+            const confirmed = new Set<string>();
+            for (let start = 0; start < candidates.length; start += RECIPIENT_MEMBERSHIP_CHUNK) {
+                const chunk = candidates.slice(start, start + RECIPIENT_MEMBERSHIP_CHUNK);
                 const rows = await data.find(
                     this.memberObject,
                     { where: { organization_id: organizationId, user_id: { $in: chunk } }, fields: ['user_id'], limit: chunk.length },
                     { context: FAN_OUT_SYSTEM_CONTEXT },
                 );
-                for (const id of userIds(rows)) members.add(id);
+                for (const id of userIds(rows)) confirmed.add(id);
             }
-            const rest = named.filter((id) => !members.has(id));
+            const rest = candidates.filter((id) => !confirmed.has(id));
             unconfirmed = rest;
             const outsiders = new Set<string>();
-            for (let start = 0; start < rest.length; start += NAMED_RECIPIENT_CHECK_CHUNK) {
-                const chunk = rest.slice(start, start + NAMED_RECIPIENT_CHECK_CHUNK);
+            for (let start = 0; start < rest.length; start += RECIPIENT_MEMBERSHIP_CHUNK) {
+                const chunk = rest.slice(start, start + RECIPIENT_MEMBERSHIP_CHUNK);
                 const rows = await data.find(
                     this.userObject,
                     { where: { id: { $in: chunk } }, fields: ['id'], limit: chunk.length },
@@ -314,7 +321,7 @@ export class RecipientResolver {
             }
             if (outsiders.size > 0) {
                 this.opts.logger.warn(
-                    `[recipients] ${outsiders.size} named recipient(s) are not members of the emitting organization `
+                    `[recipients] ${outsiders.size} recipient(s) are not members of the emitting organization `
                     + `'${organizationId}' (${[...outsiders].map((id) => `'${id}'`).join(', ')}); an in-app message reaches `
                     + 'members of its own organization only: 0 recipients for each',
                 );
@@ -322,7 +329,7 @@ export class RecipientResolver {
             return outsiders;
         } catch (err) {
             this.opts.logger.warn(
-                `[recipients] whether ${unconfirmed.length} named recipient(s) are members of organization `
+                `[recipients] whether ${unconfirmed.length} recipient(s) are members of organization `
                 + `'${organizationId}' could not be read (${msg(err)}); 0 recipients for each`,
             );
             return new Set(unconfirmed);
@@ -357,10 +364,29 @@ export class RecipientResolver {
         }
     }
 
-    /** `team:` → `sys_team_member` rows for that team. */
-    private async resolveTeam(teamId: string, data: IDataEngine | undefined): Promise<string[]> {
+    /**
+     * `team:` → `sys_team_member` rows for that team, when the team is one of
+     * the emitting organization.
+     *
+     * With an emitting organization the team itself is read first, by id AND
+     * organization (projected to `id`, under the explicit system opt-in): a
+     * team of another organization answers exactly as a team that does not
+     * exist — 0 recipients, no word about which. `sys_team_member` carries no
+     * organization of its own, so the team row is the read's tenant boundary.
+     * With no emitting organization the memberships are read as before.
+     */
+    private async resolveTeam(teamId: string, data: IDataEngine | undefined, ctx: ResolveContext): Promise<string[]> {
         if (!teamId || !data) return [];
         try {
+            const organizationId = ctx.organizationId;
+            if (organizationId) {
+                const team = await data.find(
+                    TEAM_OBJECT,
+                    { where: { id: teamId, organization_id: organizationId }, fields: ['id'], limit: 1 },
+                    { context: FAN_OUT_SYSTEM_CONTEXT },
+                );
+                if (!Array.isArray(team) || team.length === 0) return [];
+            }
             return await this.memberUserIds(data, this.teamMemberObject, { team_id: teamId });
         } catch (err) {
             this.opts.logger.warn(`[recipients] team '${teamId}' lookup failed (${msg(err)}); 0 recipients`);
@@ -457,16 +483,33 @@ export class RecipientResolver {
      *
      * ⛔ Never widen the projection, and never return anything but the id: the
      * record is read on the platform's authority, not the emitter's.
+     *
+     * With an emitting organization the record is read in it: the read carries
+     * it as the tenant (`tenantId`, so a walled engine scopes the read), and
+     * the record's own organization — its wall column, by the one rule
+     * `createRecordWallOrganizationResolver` reads — must be that one. A record
+     * of another organization answers exactly as a record that does not exist:
+     * 0 recipients, no word about which. An object with no organization of its
+     * own is read as before. The owner then passes the membership filter
+     * every recipient does.
      */
-    private async resolveOwnerOf(object: string, id: string, data: IDataEngine | undefined): Promise<string[]> {
+    private async resolveOwnerOf(
+        object: string,
+        id: string,
+        data: IDataEngine | undefined,
+        ctx: ResolveContext,
+    ): Promise<string[]> {
         if (!object || !id || !data) return [];
         try {
+            const organizationId = ctx.organizationId;
+            const wall = organizationId ? this.wallFor(data).organizationFieldFor(object) : null;
             const rec = await data.findOne(
                 object,
-                { where: { id }, fields: ['id', ...this.ownerFields] },
-                { context: FAN_OUT_SYSTEM_CONTEXT },
+                { where: { id }, fields: ['id', ...this.ownerFields, ...(wall ? [wall] : [])] },
+                { context: organizationId ? { ...FAN_OUT_SYSTEM_CONTEXT, tenantId: organizationId } : FAN_OUT_SYSTEM_CONTEXT },
             );
             if (!rec) return [];
+            if (wall && rec[wall] !== organizationId) return [];
             for (const f of this.ownerFields) {
                 const v = rec[f];
                 if (typeof v === 'string' && v.length > 0) return [v];
@@ -476,6 +519,12 @@ export class RecipientResolver {
             this.opts.logger.warn(`[recipients] owner_of '${object}:${id}' lookup failed (${msg(err)}); 0 recipients`);
             return [];
         }
+    }
+
+    /** The wall-column reader for `data`, built once per engine. */
+    private wallFor(data: IDataEngine): RecordOrganizationResolver {
+        if (this.wall?.data !== data) this.wall = { data, resolver: createRecordWallOrganizationResolver(data) };
+        return this.wall.resolver;
     }
 
     /**
@@ -504,9 +553,14 @@ export class RecipientResolver {
     }
 }
 
-/** Recipients a selector expanded to — never directly named. */
+/** Recipients a selector expanded to, each still to pass the organization filter. */
 function ids(list: readonly string[]): ResolvedRecipient[] {
     return list.map((id) => ({ id }));
+}
+
+/** Recipients a membership read of the emitting organization returned: members already. */
+function members(list: readonly string[]): ResolvedRecipient[] {
+    return list.map((id) => ({ id, member: true }));
 }
 
 /** Pull distinct non-empty `user_id`s from a row set. */
