@@ -50,6 +50,7 @@ const es = {
     remove: 'Quitar {{label}}',
     selectFirst: 'Seleccione primero {{fields}}',
     selectRecord: 'Seleccionar registro',
+    multipleSelection: '(selección múltiple)',
     recordCount: '{{count}} registros',
     recordCount_one: '{{count}} registro',
     recordCount_many: '{{count}} de registros',
@@ -3734,6 +3735,13 @@ const es = {
     unauthorized: "No está autorizado para realizar esta acción.",
     forbidden: "Acceso denegado.",
     unknown: "Ha ocurrido un error inesperado.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Aquí no se pueden crear registros nuevos de {{object}}: la aplicación no permite crear registros de {{object}}. Pida ayuda a su administrador si lo necesita.",
+      update: "Aquí no se pueden modificar registros de {{object}}: la aplicación no permite editar registros de {{object}}. Pida ayuda a su administrador si lo necesita.",
+      delete: "Aquí no se pueden eliminar registros de {{object}}: la aplicación no permite eliminar registros de {{object}}. Pida ayuda a su administrador si lo necesita.",
+    },
   },
   refusalDetails: {
     more: "Más",
@@ -4350,6 +4358,7 @@ const es = {
     description: "Ingrese la información requerida para continuar.",
     selectPlaceholder: "Seleccionar {{label}}",
     requiredError: "{{label}} es obligatorio",
+    placementIncomplete: "Elija también {{label}}: una ubicación necesita una unidad de negocio y al menos un puesto, o ninguno de los dos.",
     unresolvedParam: 'No se puede mostrar este parámetro: el campo en el que se basa no está en los metadatos del objeto, por lo que no se puede construir el control necesario. Pide a un administrador que corrija la definición de la acción.',
     carryOverHint: 'Se conserva sin cambios (solo lectura)',
     preflight: {
@@ -4930,6 +4939,10 @@ const es = {
   shareRecipientAccess: {
     cannotOpen: 'No puede abrir {{object}}',
     remedy: 'Este usuario no puede abrir ningún registro de {{object}}: ninguno de sus conjuntos de permisos concede lectura sobre {{object}}, así que compartir registros con él no tiene efecto. Asígnele un conjunto de permisos que conceda lectura sobre {{object}}.',
+  },
+  sharingRuleRef: {
+    deleted: 'Regla eliminada',
+    deletedHint: 'Ya no hay ninguna regla de uso compartido para este valor: la regla se eliminó. Valor guardado: {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Configuración de la empresa → Idioma y región.",
@@ -6310,7 +6323,7 @@ const es = {
     clientReplace: "Reemplazar el cliente guardado",
   },
   setupAssignments: {
-    positionsTitle: "Titulares de puestos",
+    positionsTitle: "Miembros de posiciones",
     positionsSubtitle: "Elija un puesto para ver quién lo ocupa y añadir o quitar titulares. Lo que concede un puesto se define en el propio puesto.",
     positionsList: "Puestos",
     positionsFilter: "Filtrar puestos",
@@ -6318,7 +6331,7 @@ const es = {
     positionsEmptyBody: "Aún no hay ningún puesto definido en este entorno.",
     positionsPick: "Elija un puesto para ver sus titulares.",
     positionsLoadFailed: "No se pudieron leer los puestos.",
-    setsTitle: "Asignación de conjuntos de permisos",
+    setsTitle: "Concesiones de conjuntos de permisos",
     setsSubtitle: "Elija un conjunto de permisos para ver quién lo tiene, directamente o a través de un puesto, y asignar o desasignar usuarios. Lo que concede un conjunto se define en el propio conjunto.",
     setsList: "Conjuntos de permisos",
     setsFilter: "Filtrar conjuntos de permisos",

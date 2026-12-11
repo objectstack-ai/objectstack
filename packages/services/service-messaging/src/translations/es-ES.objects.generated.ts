@@ -287,11 +287,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Subject / Title",
-        help: "El asunto del correo electrónico; un SMS lo envía solo cuando el cuerpo está vacío. Variables: {{ title }} y {{ body }} (el título y el texto de la propia notificación), {{ topic }} y {{ payload.<key> }} para cualquier otro valor que envíe su tema."
+        help: "El asunto del correo electrónico; un SMS lo envía solo cuando el cuerpo está vacío. Variables: {{ topic }}, cada valor que envía el tema elegido como {{ name }} o {{ payload.name }} (el selector de temas los enumera) y, en los temas enviados como notificaciones, {{ title }} y {{ body }} (el título y el texto de la propia notificación)."
       },
       body: {
         label: "Body",
-        help: "Cuerpo de la plantilla, interpretado según `format`. Variables: {{ title }} y {{ body }} (el título y el texto de la propia notificación), {{ topic }} y {{ payload.<key> }} para cualquier otro valor que envíe su tema."
+        help: "Cuerpo de la plantilla, interpretado según `format`. Variables: {{ topic }}, cada valor que envía el tema elegido como {{ name }} o {{ payload.name }} (el selector de temas los enumera) y, en los temas enviados como notificaciones, {{ title }} y {{ body }} (el título y el texto de la propia notificación)."
       },
       format: {
         label: "Body Format",
@@ -356,6 +356,18 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       label: {
         label: "Label",
         help: "Diagnostic label / event type — surfaced on X-Objectstack-Event"
+      },
+      event: {
+        label: "Evento",
+        help: "Qué cambio de registro envió esta entrega. La columna Label, a su lado, muestra el mismo evento tal como lo recibe el sistema receptor. Vacío para una llamada de un flujo.",
+        options: {
+          "data.record.created": "Registro creado",
+          "data.record.updated": "Registro actualizado",
+          "data.record.deleted": "Registro eliminado",
+          "data.record.restored": "Registro restaurado",
+          "data.records.updated": "Registros actualizados en bloque",
+          "data.records.deleted": "Registros eliminados en bloque"
+        }
       },
       url: {
         label: "Target URL",

@@ -41,8 +41,8 @@ const datasetCell = (value: unknown): React.ReactNode =>
   );
 
 /**
- * The action list's Object Name and the dataset list's Object column name the
- * object by its label (`./objectNameCell.tsx`), loaded on first draw for the
+ * The action list's Object Name and the dataset and sharing-rule lists' Object
+ * column name the object by its label (`./objectNameCell.tsx`), loaded on first draw for the
  * reason the dataset cell above is.
  */
 const ObjectValueCell = React.lazy(() =>
@@ -571,6 +571,9 @@ export function registerBuiltinAnchors(): void {
     // objectstack#36860 — name / label / object / shared with / access level
     // are the spec's columns; the declaring package is served beside each row.
     listCells: {
+      // objectstack#40579 — the protected object by its label, as the action
+      // and dataset lists name theirs.
+      object: { render: objectCell },
       sharedWith: {
         render: (value) => {
           const v = value as { type?: unknown; value?: unknown } | null | undefined;

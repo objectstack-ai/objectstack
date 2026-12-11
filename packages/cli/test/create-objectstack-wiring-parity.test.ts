@@ -63,8 +63,12 @@ const initConfig = TEMPLATES.app.configContent('my-app', 'my_app');
 const linesMatching = (text: string, re: RegExp): string[] =>
   text.split('\n').filter((line) => re.test(line)).sort();
 
-/** `import * as <key> from './src/<dir>';` — one per wired barrel. */
-const BARREL_IMPORT = /^import \* as \w+ from '\.\/src\/[\w-]+';$/;
+/**
+ * `import * as <key> from './src/<dir>/index.js';` — one per wired barrel. The
+ * barrel's `index.js`, not the directory: the spelling that resolves under
+ * NodeNext as well as the scaffold's own `bundler` (#40698).
+ */
+const BARREL_IMPORT = /^import \* as \w+ from '\.\/src\/[\w-]+\/index\.js';$/;
 /** `  <key>: exportsOf(<key>),` — one per wired barrel, inside `defineStack`. */
 const STACK_KEY = /^\s+\w+: exportsOf\(\w+\),$/;
 /** The helper both configs read their barrels through. */
@@ -94,8 +98,18 @@ describe('[#20333] the roster this file reads is the real one', () => {
 });
 
 describe('[#20333] the blank config wires what `os init` wires, in its lines', () => {
-  it('imports every wired barrel, and nothing else under ./src', () => {
-    expect(linesMatching(blankConfig, BARREL_IMPORT)).toEqual(linesMatching(initConfig, BARREL_IMPORT));
+  it('imports every wired barrel, and nothing else under ./src but its own three', () => {
+    // [#40698] The blank also reads three barrels no generator writes into:
+    // its sample rows, knowledge sources and translations. They were always
+    // spelled `/index.js`, which the extensionless pattern this file used to
+    // match never saw; now that the wired barrels share that spelling, they
+    // are named here, so any OTHER import under ./src still reddens this case.
+    const own = ['data', 'knowledge', 'translations'];
+    const wiredDirs = SCAFFOLD_WIRED_BARRELS.map((b) => b.dir);
+    for (const dir of own) expect(wiredDirs, `src/${dir} became a generator directory`).not.toContain(`src/${dir}`);
+    const ownLines = own.map((dir) => `import * as ${dir} from './src/${dir}/index.js';`);
+    expect(linesMatching(blankConfig, BARREL_IMPORT))
+      .toEqual([...linesMatching(initConfig, BARREL_IMPORT), ...ownLines].sort());
   });
 
   it('reads the barrels through the same `exportsOf` helper', () => {
@@ -175,7 +189,7 @@ describe('[#20333] the blank template ships every wired barrel', () => {
     };
     // [#40334] The Blank ships its app and no view: the Starter's views come
     // from the example package, laid over the Blank at scaffold time.
-    expect(appendedTo('src/apps/index.ts')).toEqual(["export { default as main } from './main.app';"]);
+    expect(appendedTo('src/apps/index.ts')).toEqual(["export { default as main } from './main.app.js';"]);
     expect(appendedTo('src/views/index.ts')).toEqual([]);
   });
 });

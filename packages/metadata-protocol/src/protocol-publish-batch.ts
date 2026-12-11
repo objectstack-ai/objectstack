@@ -224,10 +224,10 @@ export async function collectBatchPendingDeclarations(
         objects: [], permissions: [], books: [], datasets: [], flows: [], objectExtensions: [], apps: [], actions: [],
     };
     let any = false;
-    // [#32666] A flow draft is read only to subtract it from the live flows an
-    // OBJECT write of this batch carries (`objectWriteFlowSubjects`); nothing
-    // else reads `pending.flows`. A batch with no object draft has no such
-    // write, so it pays no flow-draft read and is folded exactly as before.
+    // [#32666] A flow draft is read to subtract it from the live flows an
+    // OBJECT write of this batch carries (`objectWriteFlowSubjects`), and for
+    // a TOOL write of the batch (below). A batch with neither an object nor a
+    // tool draft pays no flow-draft read and is folded exactly as before.
     const batchHasObjectDraft = drafts.some((d) => canonicalMetaType(d.type) === 'object');
     // [#38649] An app draft is read only to join the served apps a TRANSLATION
     // write of this batch is judged against; nothing else reads `pending.apps`.
@@ -236,7 +236,8 @@ export async function collectBatchPendingDeclarations(
     // [ADR-0109 M2 publish half] Action and flow drafts are read for a TOOL
     // write of this batch too: a record binding an action or flow the same
     // batch publishes is judged against it (`toolRecordReach`). A batch with no
-    // tool draft pays no action-draft read, and reads flow drafts only as before.
+    // tool draft pays no action-draft read, and reads flow drafts only for an
+    // object draft.
     const batchHasToolDraft = drafts.some((d) => canonicalMetaType(d.type) === 'tool');
     for (const d of drafts) {
         // The canonical fold, same boundary the promote applies: a stored

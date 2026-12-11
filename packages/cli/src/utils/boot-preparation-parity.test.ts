@@ -67,6 +67,10 @@ import {
 } from '@objectstack/core';
 import { createStandaloneStack } from '@objectstack/runtime';
 import { stampSearchPinyinEnabled } from '@objectstack/types';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case
+// (the source under test reaches each through a dynamic import in a function body).
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 // The one code/prose separator, typed by the hand-written `.d.mts` beside it.
 import { maskComments, maskCommentsAndLiterals } from '../../../../scripts/js-comment-mask.mjs';
 import { isAppPluginLike } from './graft-runtime-hooks.js';
@@ -152,6 +156,10 @@ const CLOSURE = [
 
 /** Functions `serve.ts` calls from a {@link CLOSURE} module that the one-shot boot answers another way, and why. */
 const SERVE_ONLY: Record<string, string> = {
+  legacyTelemetrySiblingPath:
+    'names the legacy telemetry file serve merges into its primary before the kernel boots, so that serve can hold '
+    + 'the merge back on a database the protocol-19 guard will refuse (a refused boot writes nothing); the one-shot '
+    + 'boot never merges that file, and keys the sibling it provisions through provisionTelemetryDatasource',
   shouldAutoRegisterObjectQL:
     'adds ObjectQLPlugin when a config declares objects and composes no engine; the one-shot boot\'s data '
     + 'stack is createStandaloneStack, which always composes it',

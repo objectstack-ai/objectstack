@@ -7,4 +7,4 @@
 // so an app exported here is part of it, and an app file this index does not
 // export is never loaded.
 export {};
-export { default as main } from './main.app';
+export { default as main } from './main.app.js';

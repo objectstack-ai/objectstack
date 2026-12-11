@@ -436,6 +436,18 @@ in for. Datasets without the marker load exactly as before.
   wiring. Declare no `i18n` block and no locale is sent at all — which is the
   unrestricted setting, not a filter.
 
+  **A host can choose the boot seed's locale.** Set `OS_SEED_LOCALE` (for
+  example `OS_SEED_LOCALE=zh-CN os dev`) and the boot seed, plus the dev seeder
+  for objects added while `os dev` runs, load for that locale instead of
+  `i18n.defaultLocale`. The app's default interface language does not change,
+  and nothing else reads it: installs and new organizations keep the order
+  below. Set it before the first start, because a later switch only adds the
+  other market's rows beside the first. When your datasets declare locales and
+  none of them lists the tag (a fallback set that does not list it does not
+  count), the boot seed writes nothing and says why, so a mistyped tag cannot
+  quietly seed the wrong market. When no dataset declares a locale, the
+  variable changes nothing and the boot logs one warning saying so.
+
   **Installs and new organizations load for the organization's language.** A
   marketplace install, a sample-data reseed, the restart heal of an installed
   package, and the replay that seeds each new organization pick the locale for

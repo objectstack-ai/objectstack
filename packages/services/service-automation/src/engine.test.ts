@@ -4479,7 +4479,7 @@ describe('#38905 item 7 — each engine owns its enablement and activation ledge
         const rekey = vi.spyOn(enablement, 'rekeyFlow');
 
         // The slot module's move, as a second package's slot makes it.
-        (engine as unknown as { moveFlowRecords(m: Array<{ from: string; to: string }>): void })
+        slotsOf(engine)
             .moveFlowRecords([{ from: 'iso_digest', to: 'com.acme.alpha/iso_digest' }]);
 
         expect(rekey).toHaveBeenCalledWith('iso_digest', 'com.acme.alpha/iso_digest');
@@ -4595,7 +4595,7 @@ describe('#38905 item 8 — each engine owns its flow catalogue', () => {
     it('a withdrawal drops the catalogue\'s records and removes the slot through the slot module', async () => {
         const engine = new AutomationEngine(createTestLogger());
         engine.registerFlow('iso_cat', plain('iso_cat'));
-        const withdrawSlot = vi.spyOn(engine as unknown as { withdrawSlot(key: string): void }, 'withdrawSlot');
+        const withdrawSlot = vi.spyOn(slotsOf(engine), 'withdrawSlot');
 
         engine.withdrawFlow('iso_cat');
 
@@ -4612,7 +4612,7 @@ describe('#38905 item 8 — each engine owns its flow catalogue', () => {
         const rekey = vi.spyOn(catalog, 'rekeyFlow');
 
         // The slot module's move, as a second package's slot makes it.
-        (engine as unknown as { moveFlowRecords(m: Array<{ from: string; to: string }>): void })
+        slotsOf(engine)
             .moveFlowRecords([{ from: 'iso_cat', to: 'com.acme.alpha/iso_cat' }]);
 
         expect(rekey).toHaveBeenCalledWith('iso_cat', 'com.acme.alpha/iso_cat');
@@ -4634,5 +4634,93 @@ describe('#38905 item 8 — each engine owns its flow catalogue', () => {
         expect(stamp).toHaveBeenCalledWith(recovered, 'sum_pinned');
         expect(engine.getFlowBodyChecksum(recovered)).toBe('sum_pinned');
         expect(new AutomationEngine(createTestLogger()).getFlowBodyChecksum(recovered)).toBeUndefined();
+    });
+});
+
+// [#38905 item 9] The `(package, name)` slot table and the records beside it
+// (the shared-slot declines said, where each moved key went, the name
+// resolvers and the boot's holder seal) are the slot module's: built per
+// engine, so two engines never share one. The engine holds no slot state of
+// its own, and no host its members are read through.
+type SlotsView = {
+    moveFlowRecords(moved: Array<{ from: string; to: string }>): void;
+    withdrawSlot(key: string): void;
+    flowKeyNow(key: string): string;
+    warnSharedSlotOnce(key: string): boolean;
+    forgetSharedSlot(key: string): void;
+    readFlowNameResolver(): unknown;
+};
+/** The engine's flow slot module, read for the records no public door lists. */
+function slotsOf(engine: AutomationEngine): SlotsView {
+    return (engine as unknown as { slots: SlotsView }).slots;
+}
+
+describe('#38905 item 9 — each engine owns its flow slots', () => {
+    const plain = (name: string) => ({
+        name,
+        label: name,
+        version: 1,
+        type: 'autolaunched' as const,
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start' },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+    });
+
+    it('two engines never share a slot table', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerFlow('iso_slot', plain('iso_slot'));
+
+        expect(a.getFlowSlots('iso_slot')).toEqual([{ packageId: null, name: 'iso_slot' }]);
+        expect(a.flowSlotKey(null, 'iso_slot')).toBe('iso_slot');
+        expect(b.getFlowSlots('iso_slot'), 'the second engine registered nothing').toEqual([]);
+        expect(b.flowSlotKey(null, 'iso_slot')).toBeUndefined();
+    });
+
+    it('where a moved key went is the moving engine\'s alone', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerFlow('iso_slot', plain('iso_slot'));
+        b.registerFlow('iso_slot', plain('iso_slot'));
+
+        slotsOf(a).moveFlowRecords([{ from: 'iso_slot', to: 'com.acme.alpha/iso_slot' }]);
+
+        expect(slotsOf(a).flowKeyNow('iso_slot')).toBe('com.acme.alpha/iso_slot');
+        expect(slotsOf(b).flowKeyNow('iso_slot'), 'the second engine moved nothing').toBe('iso_slot');
+    });
+
+    it('a shared-slot decline is said once per engine, and said again once forgotten', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+
+        expect(slotsOf(a).warnSharedSlotOnce('com.acme.alpha/iso_slot')).toBe(true);
+        expect(slotsOf(a).warnSharedSlotOnce('com.acme.alpha/iso_slot')).toBe(false);
+        expect(slotsOf(b).warnSharedSlotOnce('com.acme.alpha/iso_slot'), 'the second engine said nothing').toBe(true);
+        slotsOf(a).forgetSharedSlot('com.acme.alpha/iso_slot');
+        expect(slotsOf(a).warnSharedSlotOnce('com.acme.alpha/iso_slot')).toBe(true);
+    });
+
+    it('a name resolver attached to one engine is not read by another', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const resolver = () => undefined;
+
+        a.setFlowNameResolver(resolver as never);
+
+        expect(slotsOf(a).readFlowNameResolver()).toBe(resolver);
+        expect(slotsOf(b).readFlowNameResolver()).toBeUndefined();
+    });
+
+    it('a withdrawal removes the slot through the slot module', () => {
+        const engine = new AutomationEngine(createTestLogger());
+        engine.registerFlow('iso_slot', plain('iso_slot'));
+        const withdrawSlot = vi.spyOn(slotsOf(engine), 'withdrawSlot');
+
+        engine.withdrawFlow('iso_slot');
+
+        expect(withdrawSlot).toHaveBeenCalledWith('iso_slot');
+        expect(engine.getFlowSlots('iso_slot')).toEqual([]);
     });
 });

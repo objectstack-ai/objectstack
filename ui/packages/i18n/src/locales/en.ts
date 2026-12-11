@@ -60,6 +60,8 @@ const en = {
     remove: 'Remove {{label}}',
     selectFirst: 'Select {{fields}} first',
     selectRecord: 'Select record',
+    // objectstack#39801 — the picker title's screen-reader suffix when several records may be chosen.
+    multipleSelection: '(multiple selection)',
     recordCount: '{{count}} records',
     recordCount_one: '{{count}} record',
     recordCount_other: '{{count}} records',
@@ -2819,7 +2821,7 @@ const en = {
       title: 'App Studio',
       // What a principal without `studio.access` reads at the Studio URL they
       // opened (objectui#12035), in place of the silent redirect home.
-      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Assignment.',
+      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Grants.',
     },
     saveAdvisoryTitle: 'Saved — the authoring check raised {{count}} advisory finding(s)',
     saveAdvisoryTitle_one: 'Saved — the authoring check raised {{count}} advisory finding',
@@ -4388,6 +4390,13 @@ const en = {
     unauthorized: 'You are not authorized to perform this action.',
     forbidden: 'Access denied.',
     unknown: 'An unexpected error occurred.',
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: 'New {{object}} records cannot be created here: the app does not allow creating {{object}} records. Ask your administrator if you need it.',
+      update: '{{object}} records cannot be changed here: the app does not allow editing {{object}} records. Ask your administrator if you need it.',
+      delete: '{{object}} records cannot be deleted here: the app does not allow deleting {{object}} records. Ask your administrator if you need it.',
+    },
   },
   // A refused write's message (objectui#13332): its first sentence is shown,
   // and the whole server text sits behind the More / Less toggle with a copy
@@ -4467,6 +4476,8 @@ const en = {
     inbox: 'Inbox',
     inboxAriaLabel: 'Open inbox',
     area: 'Area',
+    // objectstack#40310 retired Studio's Package management item; this key stays
+    // published, unread, until a separate change retires it.
     packageManagement: 'Package management',
     searchNavigation: 'Search navigation…',
     recent: 'Recent',
@@ -5266,6 +5277,7 @@ const en = {
     description: 'Please provide the required information to continue.',
     selectPlaceholder: 'Select {{label}}',
     requiredError: '{{label}} is required',
+    placementIncomplete: 'Pick {{label}} too: a placement needs a business unit and at least one position, or neither.',
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
@@ -5767,6 +5779,12 @@ const en = {
   shareRecipientAccess: {
     cannotOpen: 'Cannot open {{object}}',
     remedy: 'This user cannot open any {{object}} record: none of their permission sets grants read on {{object}}, so sharing records with them has no effect. Assign them a permission set that grants read on {{object}}.',
+  },
+  // The sharing-rule face's words for a grant whose rule no list holds any more
+  // (objectstack#39706). `{{value}}` is the grant's stored rule id or name.
+  sharingRuleRef: {
+    deleted: 'Deleted rule',
+    deletedHint: 'No sharing rule holds this value any more: the rule was deleted. Stored value: {{value}}',
   },
   // `cloud:workspace-timezone-notice` — the Cloud welcome page's line naming the
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`
@@ -7054,10 +7072,10 @@ const en = {
     clientKeep: 'Keep the stored client',
     clientReplace: 'Replace the stored client',
   },
-  // Setup → People & organization: Position holders and Permission set
-  // assignment (ADR-0146 D7).
+  // Setup → People & organization: Position Members and Permission Set
+  // Grants (ADR-0146 D7; renamed with their Setup entries, #39204 / #40782).
   setupAssignments: {
-    positionsTitle: 'Position holders',
+    positionsTitle: 'Position Members',
     positionsSubtitle: 'Pick a position to see who holds it, and add or remove holders. What a position grants is defined on the position itself.',
     positionsList: 'Positions',
     positionsFilter: 'Filter positions',
@@ -7065,7 +7083,7 @@ const en = {
     positionsEmptyBody: 'No position is defined in this environment yet.',
     positionsPick: 'Pick a position to see its holders.',
     positionsLoadFailed: 'Could not read the positions.',
-    setsTitle: 'Permission set assignment',
+    setsTitle: 'Permission Set Grants',
     setsSubtitle: 'Pick a permission set to see who holds it, directly or through a position, and assign or unassign users. What a set grants is defined on the set itself.',
     setsList: 'Permission sets',
     setsFilter: 'Filter permission sets',

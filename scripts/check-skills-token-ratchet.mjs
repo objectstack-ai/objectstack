@@ -1163,7 +1163,16 @@ export const CEILINGS = new Map([
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
   //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 27) / 4) == ceil(8972 / 4)
-  ['skills/objectstack-formula/SKILL.md', 2243], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088)
+  // 2243 -> 2252: trap 5 names a date ordered against a number beside date arithmetic, the
+  // refusal `validateExpression` now makes for a formula field, a rule and a flow condition
+  // (`date-number-ordering` and its arms). One sentence changed, no bullet added; the file sat
+  // one byte under its ceiling, 8991 bytes (8971 priced, the 20-byte release-stamp line
+  // unpriced) -> 9027 (9007 priced). Nothing in a router this size restates that sentence, so
+  // there is no deletion to show: the row moves by the measured 9 tokens, pinned AT the
+  // measurement, under the note of record 7216253348 (a PR's own legitimate change, at most 10
+  // tokens over).
+  //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9007 / 4)
+  ['skills/objectstack-formula/SKILL.md', 2252], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088), then +9 (was 2243)
   // 6333 -> 6315: the top-level group list gains `packages` (`name` / `description` by
   // `manifest.id`, the `os lint` warning `i18n/missing-package` and what clears it), and the
   // `_relatedLists` row's remedy names both routes under a `.custom` arrangement (the owner's
@@ -1200,7 +1209,15 @@ export const CEILINGS = new Map([
   // 2250 -> 2248: the write tag is the platform table's (`zh-Hans`, `ja`; `zh-CN` a read
   // alias, ruling F of #29349), paid by trims in the same file; the shrink is banked.
   //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(8989 / 4)
-  ['skills/objectstack-i18n/SKILL.md', 2248],
+  // 2248 -> 2251: the key map's `picklists.{picklist}` line names `description` beside `label`
+  // and `options.{value}`, the slot the contract declares (`translation.zod.ts`, the picklist
+  // translation's `description`). One line changed, no bullet added; the file sat AT its
+  // ceiling, 9009 bytes (8989 priced, the 20-byte release-stamp line unpriced) -> 9022 (9002
+  // priced). Nothing in a router this size restates that line, so there is no deletion to
+  // show: the row moves by the measured 3 tokens, pinned AT the measurement, under the note
+  // of record 7216253348 (a PR's own legitimate change, at most 10 tokens over).
+  //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 20) / 4) == ceil(9002 / 4)
+  ['skills/objectstack-i18n/SKILL.md', 2251],
   // 12705 -> 12984 (2026-08-31 app-repo-principles raise, see the block above).
   // The largest of the five and the frame the other four are read under: what an
   // app IS (metadata under the platform's spec, authored from these skills,

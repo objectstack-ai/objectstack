@@ -32,7 +32,13 @@ import { omitSideCopyFromCopy } from './side-copy-columns.js';
 // `nameField` — the same argument the SECRET_MASK import above makes.
 // [#22738] `canServeApiOperation` is the spec's one exposure decision (ADR-0049),
 // asked of a referenced object before its title is read into a summary.
-import { canServeApiOperation, resolveFieldHistory, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
+import {
+  canServeApiOperation,
+  fieldValuePlainText,
+  resolveFieldHistory,
+  referenceTargetOf,
+  resolveDisplayField,
+} from '@objectstack/spec/data';
 // [#22510] The acting user's object, named by the registry constant rather
 // than a literal — `sys_activity.actor_name` is resolved from its title.
 import { SystemObjectName } from '@objectstack/spec/system';
@@ -116,6 +122,7 @@ import {
 import {
   ACTIVITY_SUMMARY_MESSAGE_KEY,
   composeStoredSummary,
+  hasPlainTextReading,
   englishBooleanWord,
   milestoneTokenNames,
   milestoneTokenRe,
@@ -1445,7 +1452,19 @@ function renderMilestoneSummary(
     }
     const reference = referenceTargetForSummary(field);
     const titlesFor = reference ? lookupTitles?.get(reference) : undefined;
-    const shown = displayFieldValue(field, v, titlesFor);
+    let shown = displayFieldValue(field, v, titlesFor);
+    // [#40138] A rich token interpolates the words a reader sees, never its
+    // markup (`activity-summary-message.ts` reads a field change's sides the
+    // same way, at composition); one that reads as nothing interpolates
+    // nothing, as an empty value does above. objectui draws a milestone from
+    // this sentence and never re-reads a token, so it is read here, once.
+    if (hasPlainTextReading(field.type)) {
+      shown = fieldValuePlainText(shown, field.type);
+      if (shown.trim() === '') {
+        interpolated.delete(key);
+        return '';
+      }
+    }
     const value = summaryValueOf(field, v, titlesFor);
     tokens[key] = value.option !== undefined ? { text: shown, option: value.option } : { text: shown };
     return shown;

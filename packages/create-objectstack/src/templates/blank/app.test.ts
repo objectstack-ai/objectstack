@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
-import config from './objectstack.config';
-import * as apps from './src/apps';
+import config from './objectstack.config.js';
+import * as apps from './src/apps/index.js';
 
 // Boots THIS app (its objects, its plugins, the services it requires) on the
 // real ObjectStack engine, in this process, with an in-memory database and no

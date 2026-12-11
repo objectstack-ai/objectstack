@@ -80,6 +80,7 @@ import type { RunModule } from './engine-run.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { EnablementModule } from './engine-enablement.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /** The flow catalogue of one `AutomationEngine`. */
 export class FlowCatalogModule {
@@ -166,16 +167,16 @@ export class FlowCatalogModule {
      */
     constructor(
         private readonly collaborators: EngineCollaborators,
-        private readonly readFlowSlots: () => AutomationEngine['flowSlots'],
-        private readonly bareFlowKey: AutomationEngine['bareFlowKey'],
-        private readonly servedBareFlowKey: AutomationEngine['servedBareFlowKey'],
-        private readonly loneSharedFlowKey: AutomationEngine['loneSharedFlowKey'],
-        private readonly flowSlotName: AutomationEngine['flowSlotName'],
-        private readonly placeFlowSlot: AutomationEngine['placeFlowSlot'],
-        private readonly withdrawSlot: AutomationEngine['withdrawSlot'],
+        private readonly readFlowSlots: () => ReturnType<FlowSlotsModule['readFlowSlots']>,
+        private readonly bareFlowKey: FlowSlotsModule['bareFlowKey'],
+        private readonly servedBareFlowKey: FlowSlotsModule['servedBareFlowKey'],
+        private readonly loneSharedFlowKey: FlowSlotsModule['loneSharedFlowKey'],
+        private readonly flowSlotName: FlowSlotsModule['flowSlotName'],
+        private readonly placeFlowSlot: FlowSlotsModule['placeFlowSlot'],
+        private readonly withdrawSlot: FlowSlotsModule['withdrawSlot'],
         private readonly forgetSharedSlot: (key: string) => void,
-        private readonly isPackagedFlow: AutomationEngine['isPackagedFlow'],
-        private readonly refuseUnpackagedDefaultActive: AutomationEngine['refuseUnpackagedDefaultActive'],
+        private readonly isPackagedFlow: FlowSlotsModule['isPackagedFlow'],
+        private readonly refuseUnpackagedDefaultActive: FlowSlotsModule['refuseUnpackagedDefaultActive'],
         private readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'],
         private readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'],
         private readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'],
@@ -206,7 +207,7 @@ export class FlowCatalogModule {
     // The fields the bodies read that this module does not own, each read
     // through its thunk or holder at the moment the body reads it.
     private get logger(): Logger { return this.collaborators.logger; }
-    private get flowSlots(): AutomationEngine['flowSlots'] { return this.readFlowSlots(); }
+    private get flowSlots(): ReturnType<FlowSlotsModule['readFlowSlots']> { return this.readFlowSlots(); }
     private get nodeExecutors(): ReturnType<ExtensionsModule['readNodeExecutors']> { return this.readNodeExecutors(); }
     private get nodeTypeVocabularySealed(): boolean { return this.isNodeTypeVocabularySealed(); }
     private get objectSchemaResolver(): EngineCollaborators['objectSchemaResolver'] { return this.collaborators.objectSchemaResolver; }
