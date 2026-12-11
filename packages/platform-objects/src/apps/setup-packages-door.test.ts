@@ -1,8 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// Setup carries the package list's ADMINISTRATION face; Studio keeps the full
-// list (objectstack#36834, amending ruling 甲 of #25098, which had kept every
-// door to the list in Studio).
+// Setup carries the package list's ADMINISTRATION face (objectstack#36834,
+// amending ruling 甲 of #25098, which had kept every door to the list in
+// Studio). Studio ships no door to the list at all (objectstack#40310): the
+// development face its Overview → Packages entry opened is retired
+// (objectstack#37401), and App Builder in the same group opens the package's
+// 概览 Overview.
 //
 // The console's `developer:packages` component is the one list of what is
 // installed, and it has two faces:
@@ -11,7 +14,9 @@
 //     query string), it is the administration face: every package of every
 //     source with a Source filter, enable / disable, delete, and New Package,
 //     which lands in Studio — and none of the authoring actions;
-//   - opened with no `face`, it is the development surface with every action.
+//   - opened with no `face`, it was the development surface, retired by
+//     objectstack#37401: that address now redirects (Setup → Packages for a
+//     holder of the Setup pair, else Studio).
 //
 // So Setup ships exactly one entry to the list, `nav_packages` (Installed Apps)
 // in `group_apps_ai`, and it names the administration face. It is UNFILTERED (no `source`): the
@@ -31,8 +36,8 @@
 // This file is the platform-objects half: what THIS package ships for each app.
 // Every direction is pinned, because each regression is silent at runtime — a
 // Setup entry that loses `face` simply renders the development surface, a
-// second Setup entry simply renders, and the declared Studio app's entry is
-// what a host that does load that app serves.
+// second Setup entry simply renders, and a Studio entry to the retired face
+// would simply bounce its user out of Studio on a host that loads that app.
 import { describe, it, expect } from 'vitest';
 
 import { SETUP_APP } from './setup.app.js';
@@ -73,7 +78,7 @@ const setupItems = (): NavItem[] => [
   ...SETUP_NAV_CONTRIBUTIONS.flatMap((c) => walk(c.items as unknown[])),
 ];
 
-describe('Setup opens the package list on its administration face; Studio keeps the full list (#36834)', () => {
+describe('Setup opens the package list on its administration face (#36834); Studio has no door to it (#40310)', () => {
   it('the predicates tell the development surface from the administration face', () => {
     // Controls on the predicates themselves, so the readings below cannot pass
     // because a predicate matches nothing.
@@ -123,16 +128,16 @@ describe('Setup opens the package list on its administration face; Studio keeps 
     expect(entry?.requiredPermissions).toEqual(publicForms?.requiredPermissions);
   });
 
-  // The declared `@objectstack/studio` app, for a host that loads it. Not the
-  // door a default boot serves: that one is the console Studio landing's
-  // (see the file header).
-  it('the declared Studio app still ships the development-surface entry, under Overview', () => {
+  // The declared `@objectstack/studio` app, for a host that loads it
+  // (objectstack#40310): no entry to the list, whatever its face.
+  it('the declared Studio app ships no entry to the package list', () => {
     const overview = walk(STUDIO_APP.navigation as unknown[]).find((i) => i.id === 'group_overview');
     expect(overview, 'Studio lost its group_overview').toBeDefined();
+    // Control: the group still opens with App Builder, the door to the package's 概览 Overview.
+    expect(overview!.children?.[0]?.id).toBe('nav_app_builder');
 
-    const doors = walk(overview!.children).filter(isPackagesDoor);
-    expect(doors).toHaveLength(1);
-    expect(doors[0]).toMatchObject({ id: 'nav_packages', type: 'component', componentRef: PACKAGES_REF });
-    expect(isDevelopmentDoor(doors[0]!)).toBe(true);
+    const items = walk(STUDIO_APP.navigation as unknown[]);
+    expect(items.filter(isPackagesDoor)).toEqual([]);
+    expect(items.map((i) => i.id)).not.toContain('nav_packages');
   });
 });

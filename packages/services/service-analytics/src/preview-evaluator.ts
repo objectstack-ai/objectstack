@@ -62,7 +62,6 @@ import type { DurationMeasureSpec } from './strategies/types.js';
 // And the comparand-TYPE face, through the same gate again.
 import { invalidFilterError, normalizeWhereComparands } from './strategies/filter-normalizer.js';
 import { comparisonColumnClass, refusePreviewJsonColumnComparisons } from './json-column-comparison-refusal.js';
-import { isJsonStoredShape } from './contains-membership-sql.js';
 // [#36677] A `{ $field }` comparand: resolved against the row's own column
 // under the six scalar operators, and refused where the live faces refuse it.
 import { isFieldReference } from './comparand-shape.js';
@@ -111,25 +110,34 @@ function compare(a: unknown, b: unknown): number {
 
 /**
  * One field operator's predicate, over one row's value. `shape` is the host's
- * declared value shape of the column the value was read from, when the caller
- * can name it; only the `$contains` pair reads it.
+ * declared value shape of the column the value was read from, and `stored` the
+ * storing driver's JSON-column class for it ([#36862]), when the caller can
+ * name them; only the `$contains` pair reads them.
  */
-type PreviewPredicate = (value: unknown, expected: unknown, shape?: ValueShapeFieldDef) => boolean;
+type PreviewPredicate = (
+  value: unknown,
+  expected: unknown,
+  shape?: ValueShapeFieldDef,
+  stored?: JsonColumnFieldClass,
+) => boolean;
 
 /**
  * [#36189] The un-negated test `$contains` asks of one drafted row's value —
  * `$notContains` is its exact complement — answered as every live face of the
  * dataset door answers the same filter.
  *
- * - **A column declared multi-valued or JSON-stored ({@link isJsonStoredShape},
- *   the population the native `where` compile and the JSON-column refusal
- *   read) → MEMBERSHIP**: some element of the drafted array IS a member the
+ * - **A JSON column ({@link comparisonColumnClass}: declared multi-valued or
+ *   JSON-stored, or [#36862] a single-value media column the storing driver
+ *   keeps as JSON — the population the native `where` compile and the
+ *   JSON-column refusal read) → MEMBERSHIP**: some element of the drafted array IS a member the
  *   comparand names. The members are `@objectstack/core`'s
  *   `jsonMembershipCandidates`, the comparand half every SQL face binds, and an
  *   element is compared by its JSON text, the text the SQLite construct
  *   compares (`json_quote` of the element), so `'1'` names the string `'1'` or
  *   the number `1` here as there. A value that is not an array has no member,
- *   as on every face (their constructs are array-only).
+ *   as on every face (their constructs are array-only): a drafted single-value
+ *   media row holds the bare id, which the live faces store as one JSON string
+ *   and find no member in, so `$contains` matches it on no face.
  * - **Anything else → the case-EXACT literal substring**, of a stored STRING
  *   only: the `$contains` family is case-sensitive by ruling (#4706 Q2 = A,
  *   `FILTER_TEXT_CASES` in `@objectstack/spec`), and a stored value that is not
@@ -144,8 +152,13 @@ type PreviewPredicate = (value: unknown, expected: unknown, shape?: ValueShapeFi
  * reading, as the native compile does: without one a list cannot be told
  * from text.
  */
-function previewContains(value: unknown, expected: unknown, shape: ValueShapeFieldDef | undefined): boolean {
-  if (isJsonStoredShape(shape)) {
+function previewContains(
+  value: unknown,
+  expected: unknown,
+  shape: ValueShapeFieldDef | undefined,
+  stored: JsonColumnFieldClass | undefined,
+): boolean {
+  if (comparisonColumnClass(shape, stored) !== undefined) {
     if (!Array.isArray(value)) return false;
     const members = jsonMembershipCandidates(expected);
     return value.some((element) => members.includes(JSON.stringify(element)));
@@ -239,8 +252,8 @@ const PREVIEW_FIELD_OPERATORS = new Map<string, PreviewPredicate>([
   // `preview-contains-membership-36189.test.ts`; a row with no value reaches it
   // inside the NULL escape the shared lowering puts around it, and is answered
   // there by `$null`.
-  ['$contains', (value, expected, shape) => previewContains(value, expected, shape)],
-  ['$notContains', (value, expected, shape) => !previewContains(value, expected, shape)],
+  ['$contains', (value, expected, shape, stored) => previewContains(value, expected, shape, stored)],
+  ['$notContains', (value, expected, shape, stored) => !previewContains(value, expected, shape, stored)],
 ]);
 
 /**
@@ -380,31 +393,41 @@ function assertPreviewCanEvaluate(where: Record<string, unknown> | undefined, pa
   }
 }
 
-function matchOp(value: unknown, op: string, expected: unknown, field: string, shape?: ValueShapeFieldDef): boolean {
+function matchOp(
+  value: unknown,
+  op: string,
+  expected: unknown,
+  field: string,
+  shape?: ValueShapeFieldDef,
+  stored?: JsonColumnFieldClass,
+): boolean {
   const evaluate = PREVIEW_FIELD_OPERATORS.get(op);
   if (!evaluate) throw previewUnevaluableOperatorError(op, field);
-  return evaluate(value, expected, shape);
+  return evaluate(value, expected, shape, stored);
 }
 
 /**
  * Does `row` pass `where`? `shapeOf` names the declared value shape of the
  * column a filter key reads ([#36189] the `$contains` pair asks membership on
- * a multi-valued or JSON-stored one); a caller that passes none, or a key it
- * cannot name, is matched type-blind.
+ * a multi-valued or JSON-stored one); `storedClassOf` names the storing
+ * driver's JSON-column class of that column ([#36862] the pair asks membership
+ * on a single-value media column kept as JSON too); a caller that passes
+ * neither, or a key it cannot name, is matched type-blind.
  */
 export function matchesWhere(
   row: Row,
   where: Record<string, unknown> | undefined,
   shapeOf?: (field: string) => ValueShapeFieldDef | undefined,
+  storedClassOf?: (field: string) => JsonColumnFieldClass | undefined,
 ): boolean {
   if (!where) return true;
   for (const [key, cond] of Object.entries(where)) {
     if (key === '$and') {
-      if (!(cond as Row[]).every((c) => matchesWhere(row, c as Row, shapeOf))) return false;
+      if (!(cond as Row[]).every((c) => matchesWhere(row, c as Row, shapeOf, storedClassOf))) return false;
     } else if (key === '$or') {
-      if (!(cond as Row[]).some((c) => matchesWhere(row, c as Row, shapeOf))) return false;
+      if (!(cond as Row[]).some((c) => matchesWhere(row, c as Row, shapeOf, storedClassOf))) return false;
     } else if (key === '$not') {
-      if (matchesWhere(row, cond as Row, shapeOf)) return false;
+      if (matchesWhere(row, cond as Row, shapeOf, storedClassOf)) return false;
     } else if (isEmptyFieldConstraint(cond)) {
       // [#19835] Zero entries would leave the loop below unrun and fall through
       // to a MATCH. Refused here too, so a direct caller of this matcher gets
@@ -412,6 +435,7 @@ export function matchesWhere(
       throw previewEmptyFieldConstraintError(key, key);
     } else if (cond !== null && typeof cond === 'object' && !Array.isArray(cond)) {
       const shape = shapeOf?.(key);
+      const stored = storedClassOf?.(key);
       for (const [op, expected] of Object.entries(cond as Row)) {
         // [#36677] A `{ $field }` comparand compares the row's two columns.
         // It used to reach {@link matchOp} as a literal and be compared as the
@@ -421,7 +445,7 @@ export function matchesWhere(
           if (!byReference(row[key], row[(expected as { $field: string }).$field], compare)) return false;
           continue;
         }
-        if (!matchOp(row[key], op, expected, key, shape)) return false;
+        if (!matchOp(row[key], op, expected, key, shape, stored)) return false;
       }
     } else if (!(row[key] === cond || String(row[key]) === String(cond))) {
       return false; // implicit equality
@@ -955,6 +979,12 @@ export function lowerPreviewRowFilters(
   const whereShape = declaredShape
     ? (member: string) => declaredShape(whereColumns?.[member] ?? member)
     : undefined;
+  // [#36862] …and the storing driver's class of that column, so the pair asks
+  // membership on a single-value media column the driver keeps as JSON, as
+  // the data door and the native compile ask it there.
+  const whereStoredClass = storedJsonClass
+    ? (member: string) => storedJsonClass(whereColumns?.[member] ?? member)
+    : undefined;
   // The time window below names columns, so it reads the declarations as written.
   const windowLowering = declaredPreviewLowering(declaredType);
   const kindOf = previewTemporalKind(declaredType);
@@ -988,7 +1018,7 @@ export function lowerPreviewRowFilters(
   }
   return {
     matches: (r) =>
-      matchesWhere(previewStorageRow(whereRow(r), whereKindOf), where, whereShape)
+      matchesWhere(previewStorageRow(whereRow(r), whereKindOf), where, whereShape, whereStoredClass)
       && windows.every((window) => matchesWhere(previewStorageRow(r, kindOf), window)),
   };
 }

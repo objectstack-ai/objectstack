@@ -258,13 +258,13 @@ read at each runtime's own consult point; an empty ledger changes nothing anywhe
 > With no row the flow follows the declaration of the package's own body for the version installed now, so an upgrade
 > that changes it moves only installations nobody switched. The default is the package's: a declared `.custom` override
 > (ADR-0146 D2) armed in the base's place does not change it in either direction, whatever it declares, and is switched
-> by the same row (`packages/services/service-automation/src/engine.ts#packagedFlowDefault`).
+> by the same row (`packages/services/service-automation/src/engine-flow-slots.ts#packagedFlowDefault`).
 > The default is read at the consult point and never written as a row at install, so a row keeps meaning a recorded choice
 > (`packages/services/service-automation/src/flow-activation-projection.ts#FlowActivationProjection`). "An empty ledger
 > changes nothing anywhere" holds for every item that declares no default, and the ledger's shape does not move (§9's line
 > on `packages/spec` is about the ledger itself; this key is on the flow). Only a flow a package ships has the switch, so
 > the engine refuses the key on a flow authored in the environment, whose switch is its `status`
-> (`packages/services/service-automation/src/engine.ts#refuseUnpackagedDefaultActive`); a clone drops it
+> (`packages/services/service-automation/src/engine-flow-slots.ts#refuseUnpackagedDefaultActive`); a clone drops it
 > (`packages/runtime/src/flow-clone.ts#FLOW_CLONE_DROPPED_KEYS`), and an unmanaged install copies `false` as
 > `status: 'obsolete'` (`packages/metadata-protocol/src/package-unmanaged-install.ts#copyUnmanagedFlowSwitch`).
 
