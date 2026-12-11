@@ -137,7 +137,7 @@ describe('book-gated-catch-all-include at the authoring doors', () => {
 
 describe('book-public-catch-all-include — a public book claims its pages by name', () => {
   it('refuses the catch-all on a public book, in every all-star spelling, at the group that carries it', () => {
-    for (const include of ['*', '**', ' * ']) {
+    for (const include of ['*', '**', '***']) {
       const findings = validateBookAudienceClaims({ books: [book('public', include)] });
       expect(findings.map((f) => f.rule), include).toEqual([BOOK_PUBLIC_CATCH_ALL_INCLUDE]);
       expect(findings[0]).toMatchObject({
@@ -157,7 +157,7 @@ describe('book-public-catch-all-include — a public book claims its pages by na
   });
 
   it('refuses a pattern on a public book exactly when it refuses it on a gated one', () => {
-    for (const include of ['*', '**', '***', 'crm_*', '*_guide', '.*', '*.*', '(*)', '[*]']) {
+    for (const include of ['*', '**', '***', 'crm_*', '*_guide', '.*', '*.*', '(*)', '[*]', ' * ', '* *']) {
       const onGated = rulesOf({ books: [book({ permissionSet: 'crm_admin' }, include)] }).length > 0;
       const onPublic = rulesOf({ books: [book('public', include)] }).length > 0;
       expect([include, onPublic], include).toEqual([include, onGated]);

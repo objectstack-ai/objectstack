@@ -73,7 +73,7 @@ const result = BookSchema.parse(data);
 | **translations** | `never` | optional | [REMOVED] Inline `translations` on a book (and on a book group) was removed in @objectstack/spec 17.0.0 (ADR-0049) — no resolver ever read it, so a localized book shipped its authoring-locale strings to every reader. Delete the key and move each locale's strings into the translation bundle: `books.<book>.label` / `.description` and `books.<book>.groups.<group_key>.label` (`os i18n extract` seeds them). The book list, the book tree and the docs sidebar resolve those per reader locale. A doc's own title and body still localize through `doc.translations`. This edit left `os migrate meta` with the protocol-16.x conversions: apply it by hand, or run the tool on a release that still carries the conversion — https://objectstack.ai/docs/protocol-upgrade. |
 | **order** | `number` | optional | Order of THIS group within the book |
 | **include** | `string \| { tag: string }` | optional | Rule that derives membership (glob or tag) |
-| **package** | `string` | optional | Scope the rule to a package id (default: the book package; cross-package via ADR-0048) |
+| **package** | `string` | optional | Scope the rule to a package id (default: the book package; cross-package via ADR-0048). In a 'public' book a rule reaches only the docs owned as the book is owned, whatever this names; pin another package's doc by its exact name in `pages` (ADR-0046 §6.7) |
 | **pages** | `(string \| { doc?: string; href?: string; label?: string; badge?: string; … })[]` | optional | OPTIONAL explicit override — hand-pin a curated order; wins over `include` |
 
 ### Nested Shape: `Book.overrides`
@@ -141,7 +141,7 @@ Readers holding this capability through any permission set, e.g. `{ systemPermis
 | **translations** | `never` | optional | [REMOVED] Inline `translations` on a book (and on a book group) was removed in @objectstack/spec 17.0.0 (ADR-0049) — no resolver ever read it, so a localized book shipped its authoring-locale strings to every reader. Delete the key and move each locale's strings into the translation bundle: `books.<book>.label` / `.description` and `books.<book>.groups.<group_key>.label` (`os i18n extract` seeds them). The book list, the book tree and the docs sidebar resolve those per reader locale. A doc's own title and body still localize through `doc.translations`. This edit left `os migrate meta` with the protocol-16.x conversions: apply it by hand, or run the tool on a release that still carries the conversion — https://objectstack.ai/docs/protocol-upgrade. |
 | **order** | `number` | optional | Order of THIS group within the book |
 | **include** | `string \| { tag: string }` | optional | Rule that derives membership (glob or tag) |
-| **package** | `string` | optional | Scope the rule to a package id (default: the book package; cross-package via ADR-0048) |
+| **package** | `string` | optional | Scope the rule to a package id (default: the book package; cross-package via ADR-0048). In a 'public' book a rule reaches only the docs owned as the book is owned, whatever this names; pin another package's doc by its exact name in `pages` (ADR-0046 §6.7) |
 | **pages** | `(string \| { doc?: string; href?: string; label?: string; badge?: string; … })[]` | optional | OPTIONAL explicit override — hand-pin a curated order; wins over `include` |
 
 ### Nested Shape: `BookGroup.pages[number]`

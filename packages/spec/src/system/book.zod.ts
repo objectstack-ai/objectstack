@@ -104,7 +104,11 @@ export const BookGroupSchema = lazySchema(() =>
     package: z
       .string()
       .optional()
-      .describe('Scope the rule to a package id (default: the book package; cross-package via ADR-0048)'),
+      .describe(
+        'Scope the rule to a package id (default: the book package; cross-package via ADR-0048). '
+          + "In a 'public' book a rule reaches only the docs owned as the book is owned, whatever this names; "
+          + "pin another package's doc by its exact name in `pages` (ADR-0046 §6.7)",
+      ),
     // `xReference: 'doc'` declares the binding the property NAME misstates:
     // every string here names a DOC (or is a `'---'` / `'...'` literal), never
     // a `page` item. The reference index (`reference-sites.ts`) derives its
@@ -436,8 +440,8 @@ function namesStampedBy(docs: readonly ResolverDoc[], packages: readonly string[
  *    no package at all, every unclaimed doc is an orphan, as before.
  *    Explicit placement is NOT scoped by `package`: a doc of another
  *    package whose `group` names one of an `'org'` or gated book's groups
- *    still joins that group (a placement there narrows who reads the doc,
- *    never widens it).
+ *    still joins that group (such a placement never makes a doc readable
+ *    without sign-in).
  *  - A `'public'` book reaches only the docs it owns, or names (ADR-0046
  *    §6.7): its rules — a name pattern, a tag, a `...` rest — and a doc's
  *    own `group` placement reach only a doc owned as the book is owned (its
@@ -508,9 +512,10 @@ export interface BookPlacement {
    * placement names but that are not owned as the book is owned, so the book
    * does not claim them (ADR-0046 §6.7); empty for every other book. Such a
    * doc keeps the audience the other books that claim it give it, `'org'`
-   * when none does. The read doors tell the book's author through it.
+   * when none does. The tree read tells the book's author through it. Listed
+   * on first read, so a caller that never asks pays nothing for it.
    */
-  unreached: readonly UnreachedBookDoc[];
+  readonly unreached: readonly UnreachedBookDoc[];
 }
 
 /**
@@ -682,9 +687,13 @@ export function resolveBookPlacement(
   // The docs a public book's rule or a doc's own placement names but does not
   // reach, each once, under the first group that names it: what the book's
   // author is told instead of a page silently missing. A name the book
-  // places anyway (pinned, or its own doc of the name) is not listed.
-  const unreached: UnreachedBookDoc[] = [];
-  if (reachesOwnedOnly) {
+  // places anyway (pinned, or its own doc of the name) is not listed. Read
+  // lazily, once: only the tree read asks for it, and nothing above changes
+  // after the placement is returned.
+  let unreached: readonly UnreachedBookDoc[] | undefined;
+  const listUnreached = (): readonly UnreachedBookDoc[] => {
+    const found: UnreachedBookDoc[] = [];
+    if (!reachesOwnedOnly) return found;
     const listed = new Set<ResolverDoc>();
     for (const group of groupsSorted) {
       if (group.pages && !group.pages.includes('...')) continue;
@@ -694,16 +703,19 @@ export function resolveBookPlacement(
         const by = matchedBy(d, group, scope);
         if (!by) continue;
         listed.add(d);
-        unreached.push({ doc: d, group: group.key, by });
+        found.push({ doc: d, group: group.key, by });
       }
     }
-  }
+    return found;
+  };
 
   return {
     tree: { name: book.name, label: book.label, groups: resolvedGroups },
     docOf: (entry) => placed.get(entry),
     pages,
-    unreached,
+    get unreached() {
+      return (unreached ??= listUnreached());
+    },
   };
 }
 

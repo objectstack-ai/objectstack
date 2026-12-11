@@ -12,23 +12,30 @@ import { logWarn } from './log.js';
  * keeps the audience the other books give it (`'org'` when none claims it), so
  * it is read signed in and is absent from the public book. The resolver lists
  * each such doc (`BookPlacement.unreached`); this says so once, naming the
- * book, the doc, the group and how it named the doc, with the fix, so the
- * book's author can tell a page that is missing on purpose from one that is
- * missing by accident.
+ * environment, the book, the doc, the group and how it named the doc, with the
+ * fix, so the book's author can tell a page that is missing on purpose from
+ * one that is missing by accident.
  *
- * Once per `book|package|doc|group|by` per process: the tree is read on every
- * navigation, and an unthrottled line would bury the first one.
+ * Once per `environment|book|package|doc|group|by` per process: the tree is
+ * read on every navigation, and an unthrottled line would bury the first one.
+ * The environment is in the key, so every environment a process serves is told
+ * of its own book.
  */
 const told = new Set<string>();
 
-export function warnUnreachedBookDocs(bookName: string, unreached: readonly UnreachedBookDoc[]): void {
+export function warnUnreachedBookDocs(
+    environmentId: string | undefined,
+    bookName: string,
+    unreached: readonly UnreachedBookDoc[],
+): void {
     for (const { doc, group, by } of unreached) {
         const owner = doc.packageId ? `package '${doc.packageId}'` : 'no package';
-        const key = JSON.stringify([bookName, doc.packageId ?? null, doc.name, group, by]);
+        const key = JSON.stringify([environmentId ?? null, bookName, doc.packageId ?? null, doc.name, group, by]);
         if (told.has(key)) continue;
         told.add(key);
+        const where = environmentId ? `environment '${environmentId}'` : 'no named environment';
         logWarn(
-            `[REST] doc '${doc.name}' (${owner}) is not in public book '${bookName}': `
+            `[REST] ${where}: doc '${doc.name}' (${owner}) is not in public book '${bookName}': `
                 + (by === 'include'
                     ? `group '${group}' names it by its rule`
                     : `its own \`group\` names the book's group '${group}'`)
