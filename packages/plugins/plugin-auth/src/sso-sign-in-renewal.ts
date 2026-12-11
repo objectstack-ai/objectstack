@@ -97,7 +97,7 @@ export interface SsoSignInRenewalLogger {
   info?: (message: string, meta?: Record<string, unknown>) => void;
   /** The fallback when the host's sink carries no `error`: a failed step is never silent. */
   warn: (message: string, meta?: Record<string, unknown>) => void;
-  error?: (message: string, meta?: Record<string, unknown>) => void;
+  error?: (message: string) => void;
 }
 
 /** What the step answers at boot. */
