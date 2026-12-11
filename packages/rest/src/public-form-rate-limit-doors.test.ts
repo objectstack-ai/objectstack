@@ -22,7 +22,6 @@
 //     holds the counters (its `cache` service), each environment on its own.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { serviceNotRegisteredError } from '@objectstack/core';
 import { RestServer } from './rest-server';
 import { PUBLIC_FORM_CACHE_KEY_PREFIX, PUBLIC_FORM_RATE_LIMIT } from './public-form-rate-limit';
 
@@ -196,6 +195,11 @@ describe('anonymous form doors — per-form, per-address limit', () => {
     expectRefusedOverLimit(await s.submit('alpha', proxy, { subject: 'x' }, { 'x-forwarded-for': '198.51.100.7' }));
     expect((await s.submit('alpha', proxy, { subject: 'x' }, { 'x-forwarded-for': '198.51.100.8' })).statusCode).toBe(201);
   });
+});
+
+/** Reproduces the registry's own "never registered" rejection. */
+const serviceNotRegisteredError = (name: string): Error => Object.assign(new Error(`Service '${name}' not found`), {
+  __objectstackServiceNotRegistered: true, code: 'SERVICE_NOT_REGISTERED', serviceName: name,
 });
 
 /** The form doors' routes on a server, by mount. */
