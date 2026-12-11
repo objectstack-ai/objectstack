@@ -235,7 +235,7 @@ export const KEYBOARD_SHORTCUTS_PARAM = 'shortcuts';
 export const RECORD_TRAIL_PARAM = 'from';
 
 /**
- * Auto-run deep link on an object list (`?runAction=<actionName>`) — the wire
+ * Deep link that opens an action on an object list (`?runAction=<actionName>`) — the wire
  * encoding of the spec-declared `ObjectNavItemSchema.runAction` nav slot.
  *
  * Re-exported, not restated: `@object-ui/layout`'s `resolveHref` is the only

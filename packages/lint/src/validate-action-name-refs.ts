@@ -34,7 +34,7 @@
  *     therefore the one that resolves against an OBJECT rather than the whole
  *     stack, and the one that checks placement — see the scope note.
  *   - app navigation — `{ type: 'action', actionDef: { actionName } }`
- *   - app navigation deep-link auto-run — `{ type: 'object', runAction }`
+ *   - app navigation deep-link open — `{ type: 'object', runAction }`
  *     (#4848 — the declared form of the `?runAction=<name>` URL contract)
  *
  * The HotCRM audit shipped a view `bulkActions: ['mass_update', 'mass_delete',
@@ -557,18 +557,18 @@ export function validateActionNameRefs(stack: AnyRec): ActionNameRefFinding[] {
             'Navigation action item',
           );
         }
-        // `object` nav deep-link auto-run (#4848): `runAction` is the declared
+        // `object` nav deep-link open (#4848): `runAction` is the declared
         // form of the `?runAction=<name>` URL contract — an action name bound
         // by reference, dead in the same way as every other surface here when
-        // it resolves to nothing (the entry navigates, the auto-run silently
-        // never fires).
+        // it resolves to nothing (the entry navigates, the action silently
+        // never opens). An address opens an action, never runs it.
         const runAction = strName(nav.runAction);
         if (nav.type === 'object' && runAction) {
           check(
             runAction,
             `app "${appName}" · nav "${strName(nav.id) ?? `#${ni}`}"`,
             `${navPath}.runAction`,
-            'Navigation deep-link auto-run',
+            'Navigation deep-link open',
           );
         }
         if (Array.isArray(nav.children)) walkNav(nav.children, `${navPath}.children`);
