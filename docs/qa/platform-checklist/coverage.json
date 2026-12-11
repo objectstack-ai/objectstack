@@ -24,7 +24,13 @@
         "ai.agent-tool-skill-metadata-roundtrip",
         "ai.open-edition-honest-degradation",
         "ai.console-ai-surface-gating",
-        "platform-core.bare-name-one-holder-refusal"
+        "platform-core.bare-name-one-holder-refusal",
+        "ai.agent-chain-bounds",
+        "ai.agent-background-run-quota-fail-closed",
+        "ai.agent-background-run-free-plan-refused",
+        "access-security.agent-background-run-account-ceiling",
+        "access-security.agent-background-run-account-suspended",
+        "access-security.agent-background-run-no-field-leak"
       ]
     },
     "ai_context": {

@@ -1887,6 +1887,246 @@
           "ref": "#37874"
         }
       ]
+    },
+    {
+      "id": "ai.agent-chain-bounds",
+      "title": "One agent’s write may start another agent, inside three bounds: an agent never starts itself again, a chain of agent runs stops at a cap, and runs of one agent on one record are rate-limited. Each refusal is recorded with its reason, and a signed-in person’s own decision in a paused flow ends the chain",
+      "since": null,
+      "status": "planned",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "an administrator of a paid organization who sets two agents to run when a record of one object is saved",
+        "a member whose save starts the first agent",
+        "an approver who decides a paused flow step that sits between two agents"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a host that registers the agent-run dispatcher and runs background agent runs (objectstack-ai/cloud#5698). The open edition registers none, so no agent trigger is bound there and these clauses cannot run on an open-edition boot",
+          "two such agents, A and B, on the same object: a customer agent with a write-back field (objectstack#40902) authored in a customer package (objectstack#40903), carrying a record trigger (objectstack#40914). Each is bound to its own AI service account that may read the record and write its own field (the agent bound to an AI service account, with the background switch on, through the route objectstack#40917 declares; the account registered as identity-auth.ai-service-account-register-and-key does)",
+          "the chain carrier objectstack#40915 lands (the draft agent-trigger record’s D6 proposes the envelope key agentChain and its hook face)",
+          "the agent’s run list with each skipped run’s reason (objectstack#40905, objectstack#40917)",
+          "a record-change flow on the object that A’s write starts and that updates a field A’s trigger reads, and a flow with an approval step a signed-in member decides"
+        ],
+        "knownGaps": [
+          "the bounds’ values are proposals in the draft agent-trigger record of PR #40949 (its points 16–22): a clause that names a cap, a rate or a window follows the value the MERGED record adopts. Read it from the record before the run; ⛔ do not reuse a draft figure",
+          "whether the chain count restarts at a person’s decision, and where a refusal is shown, are proposals of the same draft (its points 19 and 20); the clauses that read them follow the merged record"
+        ]
+      },
+      "acceptance": [
+        {
+          "clause": "a relay runs: A’s write that matches B’s trigger starts B with no person between them, and B’s run belongs to the chain A’s run started",
+          "oracle": "api",
+          "verify": "after one save, read both agents’ run lists: one run each, and B’s run names A’s run as its chain root",
+          "evidence": "both run rows"
+        },
+        {
+          "clause": "an agent never starts itself again: a write descending from A’s run that matches A’s trigger, directly or through the record-change flow, starts no run of A and is recorded as a refusal with the same-agent reason",
+          "oracle": "api",
+          "verify": "after one save on the agent → flow → record → same agent path, read A’s run list: one run and one refusal naming the same-agent bound, and no second model call in the run row",
+          "evidence": "the run list rows"
+        },
+        {
+          "clause": "two agents that start each other (A ↔ B) stop when the chain reaches the cap the merged agent-trigger record sets, and the run that would go past it is recorded as refused with the chain-cap reason and the chain’s root",
+          "oracle": "api",
+          "verify": "from one save, count the runs in the chain against the record’s cap, then read the one refusal row: its reason is the cap and it names the root run",
+          "evidence": "the chain’s run rows and the refusal row"
+        },
+        {
+          "clause": "runs of one agent on one record past the rate the merged agent-trigger record sets, inside its window, are refused with the rate reason; the same agent on another record, or on the same record once the window has moved on, runs again",
+          "oracle": "api",
+          "verify": "make separate saves of one record that each satisfy A’s trigger, past the rate, inside the window; count runs and refusals; then save a second record and read that it runs",
+          "evidence": "the run list rows with their times"
+        },
+        {
+          "clause": "a signed-in person’s own decision on a paused flow step ends the chain: an agent the approved write starts begins a new chain, and may be the agent whose work was approved",
+          "oracle": "api",
+          "verify": "the member approves the paused step; read the run that the approved write starts: it is its own chain root, not a continuation of the chain before the decision",
+          "evidence": "the decision’s audit row and the new run row"
+        },
+        {
+          "clause": "an automatic or timed-out decision, and a decision an AI service account or an OAuth client makes, do not end the chain: the run they lead to continues it and the bounds still apply",
+          "oracle": "api",
+          "verify": "let the same step resolve by its timeout (or by an SLA auto-decision); read the run the continued flow starts: it carries the earlier chain root",
+          "evidence": "the run row"
+        },
+        {
+          "clause": "a refusal never fails the save that caused it, and it is shown where the merged record says (the draft proposes the agent’s run list with the reason and the chain root, and the agent’s background status with the latest refusal and its time)",
+          "oracle": "api",
+          "verify": "the triggering save answers 2xx and the record holds its values; read the run list and the background status after a refusal",
+          "evidence": "the save response, the run row and the status read"
+        }
+      ],
+      "negative": [
+        "an edit that changes only an agent’s write-back field starts no run and records no refusal, whoever made it (the draft agent-trigger record, D2 line 5): a person who corrects the agent’s answer is not answered back",
+        "a write carrying skipTriggers or skipAutomations starts no agent, as it starts no flow",
+        "a cause that leaves the envelope (a queued job, a scheduled flow reading what an agent wrote) starts a new chain: bounds 1 and 2 do not refuse it, and the per-record rate still counts it"
+      ],
+      "source": [
+        "#40913 ruling record 7636852166, 2026-12-11 (「允许，加接力上限和限速」): an agent’s write may start another agent; no self-start, a cap on the chain’s length, a per-record rate; a refused run is recorded with its reason. It replaces the card’s out-of-scope entry 「agent 触发 agent」",
+        "#40913 ruling record 7636830308, 2026-12-11 (「人审批后可以触发」): a signed-in person’s decision in a paused flow drops the marker; an automatic or timed-out approval does not count",
+        "the draft agent-trigger record of card #40913 (PR #40949, branch claude/issue-40913-wip; not on main at the base sha, and its ADR number is settled when it rebases, so it is not cited by number) D2 line 5 and D6: the carrier, the three bounds, who judges them, the refusal and a person’s decision",
+        "packages/triggers/trigger-record-change/src/record-change-trigger.ts#RecordChangeTrigger (the hook registration the agent trigger reuses)",
+        "packages/spec/src/kernel/execution-context.zod.ts#skipTriggers (its docblock records the seeded flow that started itself on 2026-07-06)",
+        "packages/services/service-automation/src/run-resume.ts#resolveDecisionSegmentContext (a decision that names a decider, against a continuation that names none)",
+        "card #40919 scope item 1 (循环)",
+        "prior art, ideas only: Twenty skips an event whose last writer is the same agent and bounds the rest with a workspace rate, as the draft agent-trigger record’s Prior art section records"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-11",
+          "change": "initial — planned. The loop item of card #40919 (slice 2 of cloud#5023), written to the two maintainer rulings on #40913 and to the draft agent-trigger record (PR #40949) D6, at base d6060186. Planned: none of slice 2 is on main at the base sha (objectstack#40914–#40917 and objectstack-ai/cloud#5698 open). Steps arrive with the implementation, in the edit that promotes this item after a checklist-test run in which it passes (that run is card #40919’s second half, held for objectstack-ai/cloud#5698 and objectstack#40907)",
+          "ref": "#40919"
+        }
+      ]
+    },
+    {
+      "id": "ai.agent-background-run-quota-fail-closed",
+      "title": "A background agent run whose host cannot establish that the budget allows it is refused: when the background budget, or a store the check needs, cannot be read, the run is skipped with its reason, no model call is made, the save is unaffected, and no person’s conversation quota is charged in its place",
+      "since": null,
+      "status": "planned",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "an administrator of a paid organization whose agent runs when a record is saved",
+        "a member whose save triggers it"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a host that registers the agent-run dispatcher and runs background agent runs (objectstack-ai/cloud#5698). The open edition registers none, so no agent trigger is bound there and these clauses cannot run on an open-edition boot",
+          "a customer agent with a write-back field (objectstack#40902) authored in a customer package (objectstack#40903), carrying a record trigger (objectstack#40914); the agent bound to an AI service account, with the background switch on, through the route objectstack#40917 declares; the account registered as identity-auth.ai-service-account-register-and-key does",
+          "the agent’s run list with each skipped run’s reason (objectstack#40905, objectstack#40917)",
+          "a way to make the host’s background-budget read fail for one organization, and a way to exhaust that budget (a fault switch or a scratch organization the cloud host provides)"
+        ],
+        "knownGaps": [
+          "no fault switch for the budget read is known at the base sha: it is the cloud host’s (objectstack-ai/cloud#5698). A run without one records the read-failure clause blocked(fixture), never pass",
+          "the budget, its spelling and its skip reasons are the commercial half (cloud#5023); the clauses name the behaviour, not the spelling"
+        ]
+      },
+      "acceptance": [
+        {
+          "clause": "with the budget read failing, a save that matches the trigger starts no model call; the run is recorded as skipped with a reason naming the budget check",
+          "oracle": "api",
+          "verify": "after the save, read the run list: one skipped row with its reason, no tokens or model call on it",
+          "evidence": "the run row"
+        },
+        {
+          "clause": "the save that triggered the refused run succeeds: 2xx, and the record holds its values",
+          "oracle": "api",
+          "verify": "read the save response and the record",
+          "evidence": "the save response and the record read"
+        },
+        {
+          "clause": "the refused run charges no member’s conversation quota and runs under no other identity or budget",
+          "oracle": "api",
+          "verify": "read the saving member’s conversation usage before and after the save: unchanged",
+          "evidence": "both usage reads"
+        },
+        {
+          "clause": "once the budget reads again, the next matching save runs; the save made during the failure is not replayed",
+          "oracle": "api",
+          "verify": "clear the fault, make one new save; read the run list: one new run, and nothing started for the earlier save",
+          "evidence": "the run list rows with their times"
+        }
+      ],
+      "negative": [
+        "an exhausted background budget refuses the same way, with its own reason: the control that tells a refusal from a run that never fired"
+      ],
+      "source": [
+        "the draft agent-trigger record of card #40913 (PR #40949, branch claude/issue-40913-wip; not on main at the base sha, and its ADR number is settled when it rebases, so it is not cited by number) D3: a host that cannot establish a yes, because a store or a quota cannot be read, refuses — it fails closed; the hand-over is at most once and not replayed",
+        "the draft agent-trigger record of card #40913 (PR #40949, branch claude/issue-40913-wip; not on main at the base sha, and its ADR number is settled when it rebases, so it is not cited by number) Provenance: the budget a background run spends is kept apart from people’s conversation quota, and is the commercial half (cloud#5023)",
+        "packages/core/src/security/authz-store-unavailable.ts#AuthzStoreUnavailableError (the open-code precedent: a store that cannot be read is a refusal, not a pass)",
+        "docs/adr/0032-unified-expression-layer.md §1c (a check that cannot be evaluated is a fault, never a pass)",
+        "card #40919 scope item 4 (额度出错即拒); its business line 「不挤掉人的对话额度」"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-11",
+          "change": "initial — planned. The quota item of card #40919 (slice 2 of cloud#5023), written to the draft agent-trigger record (PR #40949) D3 at base d6060186. Planned: none of slice 2 is on main at the base sha (objectstack#40914–#40917 and objectstack-ai/cloud#5698 open). Steps arrive with the implementation, in the edit that promotes this item after a checklist-test run in which it passes (that run is card #40919’s second half, held for objectstack-ai/cloud#5698 and objectstack#40907)",
+          "ref": "#40919"
+        }
+      ]
+    },
+    {
+      "id": "ai.agent-background-run-free-plan-refused",
+      "title": "On the free plan a background agent run is visible but cannot be switched on: the trigger can be authored and read, switching the background run on is refused with the plan as the reason, the background status names the plan, a matching save starts no run, and after an upgrade only saves made from then on start runs",
+      "since": null,
+      "status": "planned",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "an administrator of a free-plan organization",
+        "an administrator of a paid organization, as the control"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a host that registers the agent-run dispatcher and runs background agent runs (objectstack-ai/cloud#5698). The open edition registers none, so no agent trigger is bound there and these clauses cannot run on an open-edition boot",
+          "two organizations on the cloud host, one on the free plan and one on a paid plan, each with the same agent: a customer agent with a write-back field (objectstack#40902) authored in a customer package (objectstack#40903), carrying a record trigger (objectstack#40914)",
+          "the background route and status of objectstack#40917 (bound account, switch, the reason a run does not happen)",
+          "the agent’s run list with each skipped run’s reason (objectstack#40905, objectstack#40917)"
+        ],
+        "knownGaps": [
+          "the plan gate is commercial: open code enforces none of it and only makes it enforceable (the draft agent-trigger record, Provenance). The spelling of the refusal and of the plan reason is objectstack#40917’s and the host’s; the clauses name the behaviour"
+        ]
+      },
+      "acceptance": [
+        {
+          "clause": "on the free plan the agent and its trigger save and read back like any metadata: the capability is visible",
+          "oracle": "api",
+          "verify": "save the agent with its trigger and read it back in the free-plan organization",
+          "evidence": "the save response and the read"
+        },
+        {
+          "clause": "switching the background run on in the free-plan organization is refused, naming the plan; the switch stays off",
+          "oracle": "api",
+          "verify": "write the switch on through objectstack#40917’s route, then read the background status",
+          "evidence": "the refusal body and the status read"
+        },
+        {
+          "clause": "the agent’s page shows why the agent does not run, naming the plan",
+          "oracle": "screenshot",
+          "verify": "open the agent’s detail page as the free-plan administrator",
+          "evidence": "a screenshot of the background panel"
+        },
+        {
+          "clause": "a matching save in the free-plan organization starts no run and no model call, and the save succeeds",
+          "oracle": "api",
+          "verify": "save a matching record; read the save response and the run list",
+          "evidence": "the save response and the run list"
+        },
+        {
+          "clause": "after the organization moves to a paid plan and the switch is turned on, a new matching save runs; saves made on the free plan are not replayed",
+          "oracle": "api",
+          "verify": "upgrade, switch on, make one save; read the run list: one run, for the new save only",
+          "evidence": "the run list rows with their times"
+        }
+      ],
+      "negative": [
+        "the paid-plan control: the same switch turns on and the same save starts a run. Without it, a refusal cannot be told from a switch that is broken for everyone"
+      ],
+      "source": [
+        "the maintainer’s decision 「只给付费套餐」 (cloud#5023 c7624592833, as card #40919 quotes it); the card’s business line 「免费版看得到但开不了」",
+        "the draft agent-trigger record of card #40913 (PR #40949, branch claude/issue-40913-wip; not on main at the base sha, and its ADR number is settled when it rebases, so it is not cited by number) Provenance (the plan gate is commercial; open code makes it enforceable) and D3 (the host’s own commercial checks at the start of a run; saves made while the switch was off are not replayed)",
+        "objectstack#40917 scope 2: the reasons a run does not happen include the free plan",
+        "packages/spec/src/contracts/cloud-binding-service.ts#ICloudBindingService (the precedent: open code declares a slot another host implements, and an absent service reads as not bound)",
+        "card #40919 scope item 6 (免费版拒绝)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-11",
+          "change": "initial — planned. The plan item of card #40919 (slice 2 of cloud#5023), written to the draft agent-trigger record (PR #40949) at base d6060186. Planned: none of slice 2 is on main at the base sha (objectstack#40914–#40917 and objectstack-ai/cloud#5698 open). Steps arrive with the implementation, in the edit that promotes this item after a checklist-test run in which it passes (that run is card #40919’s second half, held for objectstack-ai/cloud#5698 and objectstack#40907)",
+          "ref": "#40919"
+        }
+      ]
     }
   ]
 }
