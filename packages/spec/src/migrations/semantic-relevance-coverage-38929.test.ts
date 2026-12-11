@@ -477,6 +477,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     ],
   },
   { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired'] },
+  { site: 'datasets[]', stack: { datasets: [{ name: 'ds' }] }, entries: ['dataset-record-mode-measure-ungrouped-refused'] },
   {
     site: 'skills[]',
     stack: { skills: [{ name: 's', label: 'S', tools: [] }] },
