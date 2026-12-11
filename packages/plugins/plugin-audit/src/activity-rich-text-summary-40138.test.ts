@@ -10,10 +10,17 @@
  * line draws, chosen by the field's DECLARED type: a `textarea` holding
  * markup-shaped text keeps it.
  *
- * Both stored faces are pinned: `sys_activity.summary` (what an API reader, a
- * notice or an AI answer reads) and the stored `summary_message` code (what a
- * reader's language re-composes from). Rows are written by the real audit
- * writer and stored by a real SQLite driver.
+ * The reading happens at COMPOSITION (`activity-summary-message.ts`), never
+ * into the stored `summary_message` code: objectui's change line reads the
+ * code's side through the same reading when it draws the change, and the
+ * reading is not stable applied twice (contract review 7613838670, M1). So the
+ * pins are: `sys_activity.summary` holds the words; the code's side keeps the
+ * value's text as written; and that side read ONCE, as objectui draws it,
+ * equals the words the summary holds, including values that write ABOUT markup
+ * (escaped angle brackets, a tag spelled as text, escaped markdown), which a
+ * second reading would eat. A milestone token is read at write time (objectui
+ * never re-reads one) and one that reads as nothing interpolates nothing.
+ * Rows are written by the real audit writer and stored by a real SQLite driver.
  *
  * Rows written before #40138 are not rewritten; nothing here touches them.
  *
@@ -28,6 +35,8 @@ import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import { AuditPlugin } from './audit-plugin.js';
 import { singlePostureTenancy } from './__tests__/single-posture-tenancy.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
+import { fieldValuePlainText } from '@objectstack/spec/data';
+
 import { readActivitySummaryMessage } from './activity-summary-message.js';
 
 const HARNESS_PACKAGE = 'com.objectstack.audit.test.rich-text-summary';
@@ -43,7 +52,15 @@ const task = {
     body: { name: 'body', label: 'Body', type: 'markdown' as const },
     /** CONTROL: a plain long-text type keeps markup-shaped text as written. */
     memo: { name: 'memo', label: 'Memo', type: 'textarea' as const },
+    stage: {
+      name: 'stage', label: 'Stage', type: 'select' as const, fieldHistory: false,
+      options: [{ value: 'open', label: 'Open' }, { value: 'noted', label: 'Noted' }, { value: 'blank', label: 'Blank' }],
+    },
   },
+  activityMilestones: [
+    { field: 'stage', value: 'noted', summary: 'Noted: {notes}' },
+    { field: 'stage', value: 'blank', summary: 'Blank:{notes}' },
+  ],
 };
 
 const SYS = { context: { isSystem: true } };
@@ -93,7 +110,7 @@ describe('a rich text, html or markdown change is stored as plain text (#40138)'
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
 
-    const created = (await engine.insert(TASK, { name: 'Call back' }, SYS)) as Row;
+    const created = (await engine.insert(TASK, { name: 'Call back', stage: 'open' }, SYS)) as Row;
     recordId = String(created.id);
   }, 120_000);
 
@@ -103,16 +120,19 @@ describe('a rich text, html or markdown change is stored as plain text (#40138)'
     }
   }, 30_000);
 
-  it('a richtext side as the toolbar editor stores it reads as its words, in the summary and the code', async () => {
+  /** A change side as objectui draws it: the code's text through the reading ONCE (`fieldChangeText.ts`). */
+  const drawn = (side: { text: string }, type: string) => fieldValuePlainText(side.text, type);
+
+  it('a richtext side reads as its words in the summary; the code keeps the value as written', async () => {
     const row = await updateOne({ notes: RICH });
     expect(row.summary).toBe('Notes: ∅ → 回电要点：报价\n• 确认交期');
     const change = row.changes.find((c) => c.field === 'notes');
     expect(change.from.text).toBe('∅');
-    expect(change.to.text).toBe('回电要点：报价\n• 确认交期');
-    expect(row.summary).not.toMatch(/<\/?[a-z]/i);
+    expect(change.to.text).toBe(RICH);
+    expect(drawn(change.to, 'richtext')).toBe('回电要点：报价\n• 确认交期');
   });
 
-  it('a richtext value that reads as nothing is the empty marker, not its markup', async () => {
+  it('a richtext value that reads as nothing is the empty marker in the summary', async () => {
     const row = await updateOne({ notes: '<p></p>' });
     expect(row.summary).toBe('Notes: 回电要点：报价\n• 确认交期 → ∅');
   });
@@ -125,6 +145,32 @@ describe('a rich text, html or markdown change is stored as plain text (#40138)'
   it('a markdown side drops its syntax, one line per block', async () => {
     const row = await updateOne({ body: '# 欢迎\n\n这是**加粗**文字。\n\n- 第一项\n- 第二项' });
     expect(row.summary).toBe('Body: ∅ → 欢迎\n这是加粗文字。\n• 第一项\n• 第二项');
+  });
+
+  // [M1] Values that write ABOUT markup: read once they keep their characters;
+  // read twice they lose them. The summary and the drawn change both read once.
+  it.each([
+    ['notes', 'richtext', '<p>if a &lt; b then List&lt;T&gt; holds</p>', 'if a < b then List<T> holds'],
+    ['page', 'html', '<p>x &lt;script&gt;alert(1)&lt;/script&gt; y</p>', 'x <script>alert(1)</script> y'],
+    ['page', 'html', '<p>write &lt;br&gt; for a break &amp;amp; more</p>', 'write <br> for a break &amp; more'],
+    ['body', 'markdown', 'use \\*stars\\* and \\_under\\_ literally', 'use *stars* and _under_ literally'],
+    ['body', 'markdown', 'a `**code**` span', 'a **code** span'],
+    ['body', 'markdown', 'see \\[x\\](y)', 'see [x](y)'],
+  ])('a %s (%s) side that writes about markup keeps its characters, stored and drawn', async (field, type, value, words) => {
+    const row = await updateOne({ [field]: value });
+    const change = row.changes.find((c) => c.field === field);
+    expect(change.to.text).toBe(value);
+    expect(drawn(change.to, type)).toBe(words);
+    expect(row.summary.endsWith(`→ ${words}`)).toBe(true);
+  });
+
+  it('a milestone token of a rich field interpolates its words; one that reads as nothing interpolates nothing', async () => {
+    await updateOne({ notes: RICH });
+    const noted = await updateOne({ stage: 'noted' });
+    expect(noted.summary).toBe('Noted: 回电要点：报价\n• 确认交期');
+    await updateOne({ notes: '<p></p>', stage: 'open' });
+    const blank = await updateOne({ stage: 'blank' });
+    expect(blank.summary).toBe('Blank:');
   });
 
   it('CONTROL: a textarea holding markup-shaped text keeps it as written', async () => {

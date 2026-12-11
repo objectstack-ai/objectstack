@@ -35,7 +35,6 @@ import { omitSideCopyFromCopy } from './side-copy-columns.js';
 import {
   canServeApiOperation,
   fieldValuePlainText,
-  PLAIN_TEXT_READING_OF_TYPE,
   resolveFieldHistory,
   referenceTargetOf,
   resolveDisplayField,
@@ -123,6 +122,7 @@ import {
 import {
   ACTIVITY_SUMMARY_MESSAGE_KEY,
   composeStoredSummary,
+  hasPlainTextReading,
   englishBooleanWord,
   milestoneTokenNames,
   milestoneTokenRe,
@@ -1011,16 +1011,6 @@ function summaryValueOf(field: any, value: any, titlesFor?: Map<string, string>)
   if (typeof value === 'boolean' && typeof field?.type === 'string' && BOOLEAN_FIELD_TYPES.has(field.type)) {
     return { text: englishBooleanWord(value), boolean: value };
   }
-  // [#40138] A `richtext` / `html` / `markdown` side is stored as the words a
-  // reader sees, never its markup: the same reading objectui's change line
-  // draws (`fieldValuePlainText`, `@objectstack/spec/data`), chosen by the
-  // DECLARED type, never by sniffing the value. One that reads as nothing
-  // (`<p></p>`, a toolbar's empty paragraph) is the writer's empty marker.
-  // Rows written before this keep their stored text; nothing rewrites them.
-  if (typeof field?.type === 'string' && PLAIN_TEXT_READING_OF_TYPE[field.type] !== undefined) {
-    const words = fieldValuePlainText(String(value), field.type);
-    return { text: words.trim() === '' ? '∅' : words };
-  }
   return { text: String(value) };
 }
 
@@ -1462,7 +1452,19 @@ function renderMilestoneSummary(
     }
     const reference = referenceTargetForSummary(field);
     const titlesFor = reference ? lookupTitles?.get(reference) : undefined;
-    const shown = displayFieldValue(field, v, titlesFor);
+    let shown = displayFieldValue(field, v, titlesFor);
+    // [#40138] A rich token interpolates the words a reader sees, never its
+    // markup (`activity-summary-message.ts` reads a field change's sides the
+    // same way, at composition); one that reads as nothing interpolates
+    // nothing, as an empty value does above. objectui draws a milestone from
+    // this sentence and never re-reads a token, so it is read here, once.
+    if (hasPlainTextReading(field.type)) {
+      shown = fieldValuePlainText(shown, field.type);
+      if (shown.trim() === '') {
+        interpolated.delete(key);
+        return '';
+      }
+    }
     const value = summaryValueOf(field, v, titlesFor);
     tokens[key] = value.option !== undefined ? { text: shown, option: value.option } : { text: shown };
     return shown;
