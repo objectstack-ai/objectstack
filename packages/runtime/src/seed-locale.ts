@@ -46,8 +46,11 @@ import { readOrganizationLocaleSetting } from '@objectstack/core';
  * data pays no extra read and meets no new failure.
  */
 
-/** Which rung answered. */
-export type SeedLocaleSource = 'organization-setting' | 'user' | 'app-default';
+/**
+ * Which rung answered. `host-override` is the boot seed's own rung
+ * ({@link resolveBootSeedLocale}), never one of the three above.
+ */
+export type SeedLocaleSource = 'organization-setting' | 'user' | 'app-default' | 'host-override';
 
 /** A resolved seed locale and where it came from (for the caller's log line). */
 export interface ResolvedSeedLocale {
@@ -160,10 +163,106 @@ export async function resolveSeedLocaleForLoad(
 export function describeSeedLocale(resolved: ResolvedSeedLocale | undefined): string {
     if (!resolved) return 'none (every dataset loads)';
     const from =
-        resolved.source === 'organization-setting'
+        resolved.source === 'host-override'
+            ? `the host's ${SEED_LOCALE_ENV}`
+            : resolved.source === 'organization-setting'
             ? "the organization's Localization setting"
             : resolved.source === 'user'
               ? "the user's language"
               : "the app's i18n.defaultLocale";
     return `${resolved.locale} (${from})`;
+}
+
+/**
+ * [#39021] The host's boot-seed locale: the environment variable a host sets
+ * to choose which `Seed.locale` datasets the FIRST boot on an empty database
+ * loads, without touching the app's `i18n.defaultLocale` (and so without
+ * changing anyone's default interface language).
+ *
+ * Read by the boot seed and the dev hot-reload seeder only. Install, reseed and
+ * the per-organization replay keep their three rungs above: there an
+ * organization or a person has a language of their own to honour, and the
+ * boot has neither.
+ *
+ * ⛔ Not `OS_LOCALIZATION_LOCALE`: that one overrides the organization's
+ * Localization setting, which is the interface language every user sees.
+ */
+export const SEED_LOCALE_ENV = 'OS_SEED_LOCALE';
+
+/** The host's boot-seed locale, or `undefined` when unset or blank. */
+export function hostSeedLocaleOverride(env: Record<string, string | undefined> = process.env): string | undefined {
+    return localeText(env[SEED_LOCALE_ENV]);
+}
+
+/**
+ * The locale the boot seed filters on: the host's {@link SEED_LOCALE_ENV}
+ * first, then the app's declared `i18n.defaultLocale`. Neither ⇒ `undefined`,
+ * the loader's UNRESTRICTED spelling, exactly as before this rung existed.
+ */
+export function resolveBootSeedLocale(
+    appDefaultLocale: string | undefined,
+    env: Record<string, string | undefined> = process.env,
+): ResolvedSeedLocale | undefined {
+    const override = hostSeedLocaleOverride(env);
+    if (override) return { locale: override, source: 'host-override' };
+    const appDefault = localeText(appDefaultLocale);
+    return appDefault ? { locale: appDefault, source: 'app-default' } : undefined;
+}
+
+/** What the boot seed does with a host override, given the datasets about to load. */
+export type BootSeedLocaleCheck =
+    /** No override, or a dataset names the override's tag: load as usual. */
+    | { kind: 'load' }
+    /** No dataset declares a locale, so the override changes nothing: say so once, then load. */
+    | { kind: 'inert'; message: string }
+    /** Datasets declare locales and none names the override's tag: write nothing. */
+    | { kind: 'refuse'; message: string };
+
+/**
+ * [#39021] Judge a host override against the datasets before the boot seed
+ * writes anything.
+ *
+ * A boot seed lands on an empty database once, and a later switch of language
+ * only adds the other market's rows beside it, so a mistyped tag must not
+ * quietly seed every locale-scoped dataset away. When the app declares
+ * locale-scoped datasets and none of them NAMES the tag, the seed is refused
+ * and the reason lists the tags that are declared. A `fallback: true` set that
+ * does not list the tag does not count: it would load, but the host asked for
+ * a market the app never authored. Tags compare case-insensitively and
+ * otherwise exactly, as the loader compares them (`zh` is not `zh-CN`).
+ *
+ * Only the host override is judged. The app's own `i18n.defaultLocale` keeps
+ * the loader's long-standing posture.
+ */
+export function checkBootSeedLocale(
+    resolved: ResolvedSeedLocale | undefined,
+    seeds: readonly unknown[] | undefined,
+): BootSeedLocaleCheck {
+    if (!resolved || resolved.source !== 'host-override') return { kind: 'load' };
+    const declared = new Map<string, string>();
+    for (const seed of Array.isArray(seeds) ? seeds : []) {
+        const tags = (seed as { locale?: unknown } | null)?.locale;
+        if (!Array.isArray(tags)) continue;
+        for (const tag of tags) {
+            const text = localeText(tag);
+            if (text && !declared.has(text.toLowerCase())) declared.set(text.toLowerCase(), text);
+        }
+    }
+    const tag = resolved.locale;
+    if (declared.size === 0) {
+        return {
+            kind: 'inert',
+            message:
+                `${SEED_LOCALE_ENV}=${tag} changes nothing: no seed dataset declares a locale, so every dataset loads.`,
+        };
+    }
+    if (declared.has(tag.toLowerCase())) return { kind: 'load' };
+    return {
+        kind: 'refuse',
+        message:
+            `Boot seed refused: ${SEED_LOCALE_ENV}=${tag} is named by no seed dataset ` +
+            `(declared locales: ${[...declared.values()].join(', ')}). Nothing was written. ` +
+            `Set ${SEED_LOCALE_ENV} to one of the declared locales, or unset it to seed for the app's i18n.defaultLocale, ` +
+            'then start again.',
+    };
 }
