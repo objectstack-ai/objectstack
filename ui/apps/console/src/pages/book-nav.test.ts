@@ -401,3 +401,79 @@ describe('resolveBookTree — a book whose groups carry different package scopes
     expect(bothResolvers(book, [own, entry])).toEqual({ port: expected, spec: expected });
   });
 });
+
+// The port reads a doc-name pattern as the framework resolver does: `*` is the
+// only wildcard and every other character is literal, so a spelling the server
+// accepts never fails to compile here.
+describe('a doc-name pattern matches only what its `*` wildcards spell', () => {
+  const corpus: ResolverDoc[] = [
+    { name: 'crm', label: 'bare', packageId: 'com.qa.alpha' },
+    { name: 'crmx', label: 'no underscore', packageId: 'com.qa.alpha' },
+    { name: 'crm_?a', label: 'literal mark', packageId: 'com.qa.alpha' },
+    { name: '?intro', label: 'leading mark', packageId: 'com.qa.alpha' },
+  ];
+  const book = (include: string): Book => ({
+    name: 'patterns',
+    packageId: 'com.qa.alpha',
+    groups: [{ key: 'g', label: 'G', include }],
+  });
+  const members = (groups: { key: string; entries: { doc?: string }[] }[]) =>
+    groups.filter((g) => g.key === 'g').flatMap((g) => g.entries.map((e) => e.doc));
+
+  it.each([
+    ['crm_?*', ['crm_?a']],
+    ['?*', ['?intro']],
+    ['crm*', ['crm', 'crm_?a', 'crmx']],
+  ])('%s', (include, expected) => {
+    const b = book(include);
+    const port = members(resolveBookTree(b, corpus).groups);
+    const spec = members(specResolveBookTree(b as SpecBook, corpus, b.packageId).groups);
+    expect([...port].sort()).toEqual(expected);
+    expect(port).toEqual(spec);
+  });
+});
+
+// The port reads a public book's reach as the framework resolver does: its
+// rules, its `...` rest and a doc's own `group` placement reach only the docs
+// owned as the book is owned; any other doc only where a group pins its name.
+describe('a public book reaches only the docs it owns, or names', () => {
+  const corpus: ResolverDoc[] = [
+    { name: 'alpha_intro', label: 'alpha intro', packageId: 'com.qa.alpha' },
+    { name: 'beta_secret', label: 'beta secret', packageId: 'com.qa.beta' },
+    { name: 'beta_placed', label: 'beta placed', packageId: 'com.qa.beta', group: 'start' },
+    { name: 'beta_pinned', label: 'beta pinned', packageId: 'com.qa.beta' },
+    { name: 'env_note', label: 'environment note' },
+  ];
+  const authored = (groups: { key: string; entries: { doc?: string }[] }[]) =>
+    Object.fromEntries(
+      groups.filter((g) => g.key !== 'uncategorized').map((g) => [g.key, g.entries.map((e) => e.doc).sort()]),
+    );
+  const bothResolvers = (book: Book, docs: ResolverDoc[] = corpus) => {
+    const port = authored(resolveBookTree(book, docs).groups);
+    const spec = authored(specResolveBookTree(book as SpecBook, docs, book.packageId).groups);
+    expect(port).toEqual(spec);
+    return port;
+  };
+  const groups: Book['groups'] = [
+    { key: 'start', label: 'Start', include: '*' },
+    { key: 'more', label: 'More', pages: ['beta_pinned', '...'], include: '*' },
+  ];
+
+  it('a package\'s public book reaches its own package\'s docs and the names it pins', () => {
+    const book: Book = { name: 'alpha_book', audience: 'public', packageId: 'com.qa.alpha', groups };
+    expect(bothResolvers(book)).toEqual({ start: ['alpha_intro'], more: ['beta_pinned'] });
+  });
+
+  it('a package-less public book reaches the package-less docs and the names it pins', () => {
+    const book: Book = { name: 'site_book', audience: 'public', groups };
+    expect(bothResolvers(book)).toEqual({ start: ['env_note'], more: ['beta_pinned'] });
+  });
+
+  it('an org book still takes another package\'s doc that places itself in its group', () => {
+    // Stamped docs only: the port reads an unstamped doc's package off its name
+    // prefix, which is not the rule under test here.
+    const stamped = corpus.filter((d) => d.packageId);
+    const book: Book = { name: 'alpha_book', audience: 'org', packageId: 'com.qa.alpha', groups };
+    expect(bothResolvers(book, stamped)).toEqual({ start: ['alpha_intro', 'beta_placed'], more: ['beta_pinned'] });
+  });
+});
