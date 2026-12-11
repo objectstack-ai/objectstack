@@ -1,6 +1,6 @@
 # Pagination Rules
 
-Fragments and ❌/✅ pairs are left out of `check:skill-examples`; the ❌ half is wrong on purpose.
+The REST block is a wire-shape fragment, so `check:skill-examples` skips it.
 
 ## Strategies Overview
 
@@ -41,10 +41,12 @@ const page3: QueryInput = {
 
 `top` is an alias for `limit` (for OData-style APIs):
 
+<!-- os:check -->
 ```typescript
+import type { QueryInput } from '@objectstack/spec/data';
 // These are equivalent
-{ limit: 20 }
-{ top: 20 }
+const byLimit: QueryInput = { object: 'post', limit: 20 };
+const byTop: QueryInput = { object: 'post', top: 20 };
 ```
 
 ## Keyset Pagination (Manual)
@@ -74,23 +76,8 @@ const next: QueryInput = {
 
 **⚠️ CRITICAL:** The keyset `where` field MUST match the `orderBy` field, and
 the comparison direction must match the sort order (`$lt` for `desc`, `$gt`
-for `asc`).
-
-```typescript
-// ❌ Wrong: keyset filter doesn't match orderBy
-{
-  where: { name: { $gt: 'John' } },  // name is not the sort key!
-  orderBy: [{ field: 'created_at', order: 'desc' }],
-  limit: 20
-}
-
-// ✅ Correct: keyset filter matches the orderBy field and direction
-{
-  where: { created_at: { $lt: '2025-01-15T10:30:00Z' } },
-  orderBy: [{ field: 'created_at', order: 'desc' }],
-  limit: 20
-}
-```
+for `asc`). ❌ `where: { name: { $gt: 'John' } }` under an `orderBy` on
+`created_at` is wrong: `name` is not the sort key.
 
 Prefer a unique (or near-unique) sort key such as `created_at` or `id`;
 duplicate key values can skip or repeat rows at page boundaries.
@@ -98,23 +85,8 @@ duplicate key values can skip or repeat rows at page boundaries.
 ## Sorting with Pagination
 
 **⚠️ CRITICAL:** Always combine `orderBy` with pagination for stable results.
-
-```typescript
-// ❌ Wrong: no orderBy — results are non-deterministic
-{
-  object: 'user',
-  limit: 20,
-  offset: 0
-}
-
-// ✅ Correct: explicit ordering guarantees stable pages
-{
-  object: 'user',
-  orderBy: [{ field: 'created_at', order: 'desc' }],
-  limit: 20,
-  offset: 0
-}
-```
+❌ `{ object: 'user', limit: 20, offset: 0 }` has no `orderBy`: its results are
+non-deterministic. Explicit ordering guarantees stable pages.
 
 ### Multi-field Sorting
 
@@ -162,40 +134,14 @@ When building paginated REST endpoints:
 
 ### ❌ Wrong: Large offset values
 
-```typescript
-// ❌ Performance degrades with large offsets (DB must scan & discard rows)
-{
-  object: 'post',
-  limit: 20,
-  offset: 100000  // Very slow on large tables
-}
-
-// ✅ Use manual keyset pagination for deep pagination
-{
-  object: 'post',
-  where: { created_at: { $lt: '2024-06-01T00:00:00Z' } },
-  orderBy: [{ field: 'created_at', order: 'desc' }],
-  limit: 20
-}
-```
+`offset: 100000` is very slow on large tables: performance degrades with large
+offsets (the DB must scan & discard rows). Use manual keyset pagination (above)
+for deep pagination.
 
 ### ❌ Wrong: Forgetting limit (unbounded queries)
 
-```typescript
-// ❌ No limit — returns ALL records
-{
-  object: 'user',
-  where: { status: 'active' }
-}
-
-// ✅ Always set a limit for list queries
-{
-  object: 'user',
-  where: { status: 'active' },
-  limit: 100,
-  orderBy: [{ field: 'name', order: 'asc' }]
-}
-```
+`{ object: 'user', where: { status: 'active' } }` has no `limit` — it returns ALL
+records. Always set a `limit` for list queries, with an `orderBy`.
 
 ## DISTINCT Queries
 

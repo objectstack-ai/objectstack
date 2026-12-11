@@ -2220,7 +2220,7 @@ export const CEILINGS = new Map([
   ['skills/objectstack-platform/rules/service-registry.md', 1808], // -523 to the measurement (was 2331)
 
   // objectstack-query
-  ['skills/objectstack-query/rules/aggregation.md', 2346], // -11 to the measurement (was 2357)
+  ['skills/objectstack-query/rules/aggregation.md', 2182], // -11 to the measurement (was 2357), then -164 (was 2346)
   // 2149 -> 2482: the now-anchored comparand `{ $now: true, addDays }` — the
   // shape, the one example (overdue by each record's own grace days, the
   // offset column holding negative days), where it is accepted (the six scalar
@@ -2259,7 +2259,7 @@ export const CEILINGS = new Map([
   // 10382 -> 10361 bytes (-21); the ceiling follows the file down to the measurement.
   //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10361 / 4)
   ['skills/objectstack-query/rules/filters.md', 2591],
-  ['skills/objectstack-query/rules/pagination.md', 1289], // -93 to the measurement (was 1382)
+  ['skills/objectstack-query/rules/pagination.md', 1138], // -93 to the measurement (was 1382), then -151 (was 1289)
 
   // objectstack-ui `rules/` — the five files the #14296 item 1 split created.
   // Each row is an INITIAL measurement AT its landed count, so every one starts
