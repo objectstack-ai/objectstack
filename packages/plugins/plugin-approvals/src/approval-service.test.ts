@@ -2309,8 +2309,8 @@ describe('ApprovalService (node era)', () => {
     // A `runAs:'user'` consumer keeps carried arrays verbatim, so empty ones
     // would leave it on the member baseline instead of the person's own grants.
     svc.attachAutomation({ async resume() { /* noop */ } });
-    const req = await svc.openNodeRequest(openInput(['u9']), CTX);
-    const { approve } = await svc.issueActionTokens(req.id, 'u9');
+    const { id: reqId } = (await svc.openNodeRequest(openInput(['u9']), CTX)) as { id: string };
+    const { approve } = await svc.issueActionTokens(reqId, 'u9');
     const decide = vi.spyOn(svc, 'decide');
     expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
     expect(decide).toHaveBeenCalledTimes(1);
