@@ -161,7 +161,7 @@ export const KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN_EXPLANATION: RuleExplanation =
 
 export const KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING_EXPLANATION: RuleExplanation = {
   rule: 'knowledge-source-follow-brings-nothing',
-  covers: 'why each `expand.follow` member must be a lookup whose target the record tools serve',
+  covers: 'why each followed field must be a lookup to a served object',
   paragraphs: [
     'A source\'s `expand.follow` lists fields whose record a hit brings with it, one hop: for each member, the ' +
       'hit carries the object, id and title of the record that field points at, read as the person asking under ' +
