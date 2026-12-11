@@ -36,7 +36,7 @@ const tFor = (language: string) => {
     warnMissingKeys: false,
     resources: { 'zh-CN': builtInLocales['zh-Hans'] as Record<string, unknown> },
   });
-  return (key: string, options?: Record<string, unknown>) => i18n.t(key, options as never) as string;
+  return (key: string, options?: Record<string, unknown>) => String(i18n.t(key, options as never));
 };
 
 const LABELS: Record<string, string> = { expense: '报销单' };
