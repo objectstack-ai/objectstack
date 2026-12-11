@@ -74,6 +74,7 @@ import { CreatePackageDialog } from './PackagesPage';
 import { useMetadataClient } from './useMetadata';
 import { t, useMetadataLocale } from './i18n';
 import { newAppStep } from '../studio-design/newAppDoor';
+import { draftPublishDoor } from '../__tests__/draftPublishDoor-37440';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress';
 import { StudioDesignSurface } from '../studio-design/StudioDesignSurface';
 import { StudioPillarRedirect } from '../studio-design/StudioPillarRedirect';
@@ -554,5 +555,82 @@ describe('newAppStep: the app write is a create (objectstack#40125)', () => {
       throw other;
     });
     await expect(newAppStep(client as never, 'en-US').create('com.acme.visits', 'visits', 'Visits')).rejects.toBe(other);
+  });
+});
+
+/**
+ * objectstack#36963 — the step's publish is a create's (`publishCreated`,
+ * `If-None-Match: *`) beside the objectstack#37440 draft pin: another writer
+ * publishing the same name between the draft write and the publish refuses
+ * the create, never replaced by the skeleton; the create's own draft is taken
+ * back and the refusal says the name is taken. Over the stateful double of the
+ * `/meta` doors, whose publish judges both pins as the real door does.
+ */
+describe('newAppStep: the publish is a create, If-None-Match: * (objectstack#36963)', () => {
+  const PKG = 'com.acme.visits';
+  function doorClient() {
+    const door = draftPublishDoor();
+    const rows = (body: unknown) => (body ? [body as Record<string, unknown>] : []);
+    const client = {
+      ...door.client,
+      list: vi.fn(async (_type: string, scope: { packageId?: string } = {}) => rows(door.liveOf('app', 'visits', scope.packageId))),
+      listDrafts: vi.fn(async (scope: { packageId?: string } = {}) => rows(door.draftOf('app', 'visits', scope.packageId))),
+    };
+    return { door, client };
+  }
+  const publishOf = (door: ReturnType<typeof draftPublishDoor>) => door.calls.find(([c]) => c === 'publish')?.[3];
+
+  it('PIN: an app another writer publishes in the window refuses the create; theirs stays live, the draft is taken back, the name is said taken', async () => {
+    const { door, client } = doorClient();
+    const publish = client.publish;
+    client.publish = async (type, name, options) => {
+      door.seedLive('app', 'visits', PKG, { name: 'visits', label: 'Field Visits' });
+      return publish(type, name, options);
+    };
+    const refused = await newAppStep(client as never, 'en-US').create(PKG, 'visits', 'Visits').then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(refused?.message).toBe(
+      'This package already has an item of type Application with the identifier “visits”: Field Visits. Open it, or choose another identifier.',
+    );
+    expect(door.liveOf('app', 'visits', PKG)).toEqual({ name: 'visits', label: 'Field Visits' });
+    expect(door.draftOf('app', 'visits', PKG)).toBeUndefined();
+    const draftVersion = (publishOf(door) as { draftVersion?: string }).draftVersion;
+    expect(draftVersion).toMatch(/^draft-/);
+    expect(publishOf(door)).toEqual({ packageId: PKG, draftVersion, ifNoneMatch: '*' });
+    expect(door.calls.find(([c]) => c === 'reset')?.[3]).toEqual({ state: 'draft', packageId: PKG, ifMatch: draftVersion });
+  });
+
+  it("the objectstack#37440 draft pin still holds: another writer's draft write in the window refuses the create and their draft is kept", async () => {
+    const { door, client } = doorClient();
+    const publish = client.publish;
+    client.publish = async (type, name, options) => {
+      door.interleave('app', 'visits', PKG, { name: 'visits', label: 'Their Visits' });
+      return publish(type, name, options);
+    };
+    const refused = await newAppStep(client as never, 'en-US').create(PKG, 'visits', 'Visits').then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(refused?.message).toBe(
+      'This package already has an item of type Application with the identifier “visits”: Their Visits. Open it, or choose another identifier.',
+    );
+    expect(door.liveOf('app', 'visits', PKG)).toBeUndefined();
+    expect(door.draftOf('app', 'visits', PKG)).toEqual({ name: 'visits', label: 'Their Visits' });
+  });
+
+  it('CONTROL: with no write in the window, the create goes live under both pins', async () => {
+    const { door, client } = doorClient();
+    await newAppStep(client as never, 'en-US').create(PKG, 'visits', 'Visits');
+    expect(door.liveOf('app', 'visits', PKG)).toMatchObject({ name: 'visits', label: 'Visits' });
+    expect(publishOf(door)).toEqual({ packageId: PKG, draftVersion: expect.stringMatching(/^draft-/), ifNoneMatch: '*' });
+  });
+
+  it('CONTROL: a publish refused for another reason is thrown as it came', async () => {
+    const { client } = doorClient();
+    const other = Object.assign(new Error('a rule refused it (36963 control)'), { status: 422, code: 'VALIDATION_FAILED' });
+    client.publish = async () => Promise.reject(other);
+    await expect(newAppStep(client as never, 'en-US').create(PKG, 'visits', 'Visits')).rejects.toBe(other);
   });
 });
