@@ -527,22 +527,25 @@ function recordCurrencyPathViaError(
   const where = `Object '${object}' field '${field}' currencyConfig.currencyField`;
   const masters = Object.keys(fields).filter((k) => k !== field
     && (fields[k] as { type?: unknown } | null)?.type === 'master_detail');
-  const remedy = `A currencyField path starts at a master_detail field of '${object}', whose parent holds the code — `
-    + (masters.length > 0
-      ? `candidates: ${masters.map((m) => `'${m}.${code}'`).join(', ')}.`
-      : `'${object}' has none as it is served; a child follows a parent only through a master_detail field. To read `
-        + `a code '${object}' holds, name that field in one segment — ${siblingCodeFieldCandidates(fields)}.`);
-  const consequence = 'so the amount follows no parent and every write of it would be refused.';
+  // The remedy is said before the alternatives: the REST error envelope cuts
+  // a message at 500 characters, and the candidates are what an author acts on.
+  const remedy = masters.length > 0
+    ? `Start the path at a master_detail field of '${object}', whose parent holds the code — candidates: `
+      + `${masters.map((m) => `'${m}.${code}'`).join(', ')}.`
+    : `'${object}' has no master_detail field as it is served, and a child follows a parent only through one: name `
+      + `a code field of '${object}' in one segment instead — ${siblingCodeFieldCandidates(fields)}.`;
+  const refused = 'so every write of the amount would be refused.';
   if (viaDef === null || typeof viaDef !== 'object') {
     return `${where}: '${pointer}' starts at '${via}', which names no other field of '${object}' as it is served `
-      + `(its own fields and every enabled extension's), ${consequence} ${remedy}`;
+      + `(its own fields and every enabled extension's), ${refused} ${remedy}`;
   }
-  return `${where}: '${pointer}' starts at '${via}', a '${String(viaType)}' field of '${object}', ${consequence} `
-    + (viaType === 'lookup'
-      ? 'Only a master_detail carries a child to its parent\'s currency: a lookup may be blank, and the amount would '
-        + `then have no currency. Make '${via}' a master_detail field, or give '${object}' its own code field. `
-      : '')
-    + remedy;
+  if (viaType === 'lookup') {
+    return `${where}: '${pointer}' starts at '${via}', a 'lookup' field of '${object}'. Only a master_detail carries `
+      + `a child to its parent's currency (a lookup may be blank), ${refused} ${remedy} Or make '${via}' a `
+      + `master_detail field, or give '${object}' its own code field.`;
+  }
+  return `${where}: '${pointer}' starts at '${via}', a '${String(viaType)}' field of '${object}', which carries no `
+    + `child to a parent's currency, ${refused} ${remedy}`;
 }
 
 /** A `summary` field declaring `currencyConfig.currencyMode: 'record'`. */

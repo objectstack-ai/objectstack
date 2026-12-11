@@ -968,7 +968,8 @@ describe('an object_extension\'s two-segment currencyField whose segment 1 is no
         expect(err).toMatchObject({ status: 422, code: 'INVALID_METADATA', name: 'RecordCurrencyFollowRefusedError', objectName: 'via_line', fieldName: 'fee' });
         expect(err.message).toContain("Object 'via_line' field 'fee' currencyConfig.currencyField: 'ref_invoice.currency_code'");
         expect(err.message).toContain("a 'lookup' field of 'via_line'");
-        expect(err.message).toContain("candidates: 'invoice.currency_code'");
+        // The REST error envelope cuts a message at 500 characters: the candidates come before the cut.
+        expect(err.message.slice(0, 500)).toContain("candidates: 'invoice.currency_code'");
         expect(registered(h, 'via_line')?.fields?.fee).toBeUndefined();
         expect(activeRow(h, 'object_extension', 'via_line', P)).toBeUndefined();
     });
@@ -993,7 +994,7 @@ describe('an object_extension\'s two-segment currencyField whose segment 1 is no
         const orphan = await bootWithLine(line(false));
         const none = await caught(() => saveExtension(orphan, { fee: fee('ref_invoice.currency_code') }));
         expect(none).toMatchObject({ status: 422, code: 'INVALID_METADATA', fieldName: 'fee' });
-        expect(none.message).toContain("'via_line' has none as it is served");
+        expect(none.message).toContain("'via_line' has no master_detail field as it is served");
     });
 
     it('CONTROL: a pointer starting at the owner\'s master_detail, or at one the same body adds, is saved and served', async () => {
