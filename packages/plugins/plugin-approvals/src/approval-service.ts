@@ -418,6 +418,19 @@ export function requestVisibilitySourceOf(service: ApprovalService): RequestVisi
   return source;
 }
 
+/**
+ * [#39155] The timeline line an SLA auto-decision that was not applied leaves
+ * after its `escalate` marker: the configured action, the reason the decision
+ * was refused (the failure's own sentence, its machine code prefix dropped),
+ * and what the sweep did instead, worded as the `reassign` fallback's.
+ */
+function autoDecisionNotAppliedText(action: string, failure: unknown): string {
+  const raw = String((failure as { message?: unknown } | null)?.message ?? failure ?? '').trim();
+  const reason = raw.replace(/^[A-Z][A-Z_]*:\s*/, '') || 'the decision failed before it was recorded.';
+  const sentence = /[.!?。！？]$/.test(reason) ? reason : `${reason}.`;
+  return `SLA escalation ${action} — not applied: ${sentence} The pending approvers were kept and notified.`;
+}
+
 export class ApprovalService implements IApprovalService, ObjectSchemaReadDelegate {
   private readonly engine: ApprovalEngine;
   private readonly clock: ApprovalClock;
@@ -4074,9 +4087,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Enforced for EVERY approve path, with no elevation bypass: a one-click
     // email action link cannot fill a form, and an `auto_approve` SLA
     // escalation has nobody to ask — both must fail rather than resume the run
-    // with the key missing. The escalation sweep already isolates a throwing
-    // request (it catches per-request), so that decision simply stays pending
-    // and visibly overdue instead of advancing into a broken node.
+    // with the key missing. The escalation sweep's auto-decision then takes
+    // the `notify` action instead (#39155): the request stays pending, its
+    // approvers and submitter are told the SLA lapsed, and the timeline says
+    // the automatic decision was not applied, instead of advancing into a
+    // broken node.
     if (input.decision === 'approve') {
       const missing = declaredDefs
         .filter(d => d.required === true && isBlankDecisionOutput(input.outputs?.[d.key]))
@@ -7207,6 +7222,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }, input);
   }
 
+  /**
+   * [#39155] Is the request the sweep's auto-decision just failed on still
+   * `pending`, re-read as the system? A read that fails answers with the
+   * decision's own failure, so the sweep logs that and no fallback runs on a
+   * request whose state is unknown.
+   */
+  private async stillPending(requestId: string, failure: unknown): Promise<boolean> {
+    let rows: unknown;
+    try {
+      rows = await this.engine.find('sys_approval_request', {
+        where: { id: requestId }, fields: ['id', 'status'], limit: 1, context: SYSTEM_CTX,
+      });
+    } catch {
+      throw failure;
+    }
+    return Array.isArray(rows) && (rows[0] as { status?: unknown } | undefined)?.status === 'pending';
+  }
+
   /** Execute the configured escalation action for one overdue request. */
   private async escalateRequest(raw: any, esc: any): Promise<void> {
     const action: string = esc.action ?? 'notify';
@@ -7294,18 +7327,47 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           title: 'approvalEscalatedTitle', body: 'approvalEscalatedBody', params: subject,
         }),
       });
-    } else if (action === 'auto_approve' || action === 'auto_reject') {
+    }
+    const autoDecision = action === 'auto_approve' || action === 'auto_reject';
+    // [#39155, ruling 7447189384] The auto-decision the sweep could not apply.
+    let notApplied = false;
+    if (taken !== 'reassign' && autoDecision) {
       // [#24753] The submitter hears this outcome from the submitter notice
       // below (`notifySubmitter`), which names the action taken — not a second
       // time from the decision's `approval.approved` / `approval.rejected`.
-      await this.decideAndResume(raw.id, {
-        decision: action === 'auto_approve' ? 'approve' : 'reject',
-        actorId: SLA_ACTOR_ID,
-        comment: 'SLA escalation',
-      }, SYSTEM_CTX, 'escalation');
-    } else {
+      try {
+        await this.decideAndResume(raw.id, {
+          decision: action === 'auto_approve' ? 'approve' : 'reject',
+          actorId: SLA_ACTOR_ID,
+          comment: 'SLA escalation',
+        }, SYSTEM_CTX, 'escalation');
+      } catch (err: any) {
+        // [#39155, ruling 7447189384] An auto-decision refused before it was
+        // recorded (the owning service's admission, a required decision
+        // output, a refused output type, a run that can no longer resume)
+        // leaves the request pending, and the single-shot marker above means
+        // no later sweep asks again. So the sweep takes the `notify` action
+        // instead, as for a reassign with no one to hand to: the pending
+        // approvers and the submitter are told the SLA lapsed, and the
+        // timeline says the automatic decision was not applied and why. The
+        // marker stays first and unchanged (ADR-0042 §1), and the action log
+        // is append-only, so the reason is a system line after it. Only a
+        // request that is STILL pending falls back: a decision recorded before
+        // its resume failed is decided, and throws as it always did.
+        if (!(await this.stillPending(raw.id, err))) throw err;
+        notApplied = true;
+        await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+          id: uid('aact'), request_id: raw.id, organization_id: raw.organization_id ?? null,
+          step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'comment',
+          actor_id: null,
+          comment: autoDecisionNotAppliedText(action, err),
+          created_at: this.clock.now().toISOString(),
+        }), { context: SYSTEM_CTX });
+      }
+    }
+    if (taken !== 'reassign' && (!autoDecision || notApplied)) {
       // 'notify' (and a reassign with no one to hand to: no target, or one
-      // that resolves to no one)
+      // that resolves to no one; and an auto-decision that was not applied)
       await this.notifier.notify({
         topic: 'approval.sla_breached',
         organizationId: raw.organization_id,
@@ -7327,7 +7389,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         about,
         text: (subject) => approvalNotificationText({
           title: 'approvalSlaBreachedSubmitterTitle', body: 'approvalSlaBreachedSubmitterBody',
-          params: { ...subject, action: taken },
+          params: { ...subject, action: notApplied ? 'notify' : taken },
         }),
       });
     }
