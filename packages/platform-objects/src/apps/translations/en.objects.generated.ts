@@ -4865,6 +4865,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Last Error",
         help: "The platform's sentence for the newest failure: the record, the attempts and the kind of error. Never a field value of a record, and never the provider's own text."
       },
+      sync_backlog: {
+        label: "Syncs Waiting",
+        help: "Record syncs published and not yet done: how far search is behind for this source while they drain. Empty when none wait. A reconcile of the source that completes restarts it at zero."
+      },
+      sync_backlog_since: {
+        label: "Waiting Counted Since",
+        help: "When the waiting count last restarted at zero, at the end of a reconcile of the source. Syncs published before it are not counted. Empty until a reconcile restarted it."
+      },
       created_at: {
         label: "Created At"
       },

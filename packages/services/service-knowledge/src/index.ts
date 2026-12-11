@@ -74,8 +74,11 @@ export { KNOWLEDGE_SYNC_STATE_OBJECT, ObjectStoreKnowledgeSyncState } from './kn
 export type {
   KnowledgeStoredBuild,
   KnowledgeStoredBuildStatus,
+  KnowledgeSyncBacklog,
+  KnowledgeSyncBacklogDelta,
   KnowledgeSyncFailures,
   KnowledgeSyncState,
+  KnowledgeSyncStateReading,
   KnowledgeSyncStateStore,
 } from './knowledge-sync-state.js';
 export type { KnowledgeRecordSyncQueueView } from './knowledge-service.js';

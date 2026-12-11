@@ -33,6 +33,12 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   on the record-sync queue, not yet repaired. One per dead letter, never one
  *   per attempt. A reconcile of the source that completes clears those that
  *   failed before its walk began (and removes their dead letters).
+ * - **Sync backlog** (`sync_backlog`, `sync_backlog_since`): record syncs
+ *   published and not yet settled, empty at zero, so an administrator sees
+ *   how far the source's search is behind while it drains. Each node writes
+ *   its publishes and settles within a quarter second. A reconcile of the
+ *   source that completes and purges restarts it at zero from its end,
+ *   without reading the queued messages.
  *
  * ⛔ No row holds record content. `build_message` and `last_error` are the
  * platform's own sentences: an embedding provider's or a store's text, which
@@ -252,6 +258,26 @@ export const SysKnowledgeSyncState = ObjectSchema.create({
       description:
         "The platform's sentence for the newest failure: the record, the attempts and the kind of error. Never a " +
         "field value of a record, and never the provider's own text.",
+    }),
+
+    sync_backlog: Field.number({
+      label: 'Syncs Waiting',
+      required: false,
+      readonly: true,
+      scale: 0,
+      group: 'Sync Backlog',
+      description:
+        'Record syncs published and not yet done: how far search is behind for this source while they drain. ' +
+        'Empty when none wait. A reconcile of the source that completes restarts it at zero.',
+    }),
+    sync_backlog_since: Field.datetime({
+      label: 'Waiting Counted Since',
+      required: false,
+      readonly: true,
+      group: 'Sync Backlog',
+      description:
+        'When the waiting count last restarted at zero, at the end of a reconcile of the source. Syncs published ' +
+        'before it are not counted. Empty until a reconcile restarted it.',
     }),
 
     created_at: Field.datetime({ label: 'Created At', readonly: true, group: 'System' }),

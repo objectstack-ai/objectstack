@@ -269,6 +269,8 @@ describe('os knowledge status', () => {
                 count: 2, firstFailedAt: '2026-11-26T04:00:00.000Z', lastFailedAt: '2026-11-26T04:30:00.000Z',
                 lastError: "The sync of record 'r9' failed its last attempt (5 of 5): Error, status 503.",
               },
+              // Its record syncs published and not yet synced: present only while there are any.
+              backlog: { count: 40, since: '2026-11-26T03:00:00.000Z' },
             },
             { id: 'notes', label: 'Notes', adapter: 'memory', index: { state: 'current', due: false }, build: null, failures: null, syncStateError: 'connection reset' },
           ],
@@ -287,6 +289,9 @@ describe('os knowledge status', () => {
     expect(text).toContain('failed syncs: none');
     expect(text).toContain('failed syncs: 2 not yet repaired (first 2026-11-26T04:00:00.000Z, last 2026-11-26T04:30:00.000Z)');
     expect(text).toContain("The sync of record 'r9' failed its last attempt");
+    expect(text).toContain('syncs waiting: 40 published, not yet synced (counted since 2026-11-26T03:00:00.000Z)');
+    // A source with no backlog prints no such line.
+    expect(text.match(/syncs waiting:/g)).toHaveLength(1);
     expect(text).toContain('sync state: not read — connection reset');
     expect(text).toContain("the index state above is the answering node's own");
     expect(text).toContain('record syncs waiting on queue knowledge-record-sync: 7');
