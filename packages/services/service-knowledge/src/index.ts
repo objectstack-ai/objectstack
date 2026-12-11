@@ -78,6 +78,7 @@ export type {
   KnowledgeSyncBacklogDelta,
   KnowledgeSyncFailures,
   KnowledgeSyncState,
+  KnowledgeSyncStateReading,
   KnowledgeSyncStateStore,
 } from './knowledge-sync-state.js';
 export type { KnowledgeRecordSyncQueueView } from './knowledge-service.js';

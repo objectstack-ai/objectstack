@@ -6,7 +6,9 @@
  * `knowledge-sync-state.ts`), so `index_status`, `os knowledge status` and
  * Setup show how far a source's search is behind while its worker drains.
  *
- * One {@link KnowledgeSyncBacklogCounter} per service. This node's side of
+ * One {@link KnowledgeSyncBacklogCounter} per service, kept beside it, not on
+ * it ({@link syncBacklogOf}: `KnowledgeService` is a facade that does not
+ * grow). This node's side of
  * the count, in memory until it is written:
  *
  * - a publish counts once the queue took the message
@@ -38,6 +40,8 @@
 
 import type { KnowledgeSyncBacklogDelta, KnowledgeSyncStateStore } from './knowledge-sync-state.js';
 import { readRecordSyncMessage } from './knowledge-record-sync-queue.js';
+import { knowledgeServiceHost, type KnowledgeServiceHost } from './knowledge-service-host.js';
+import type { KnowledgeService } from './knowledge-service.js';
 
 /** The least time between two backlog writes of one node: the most its count lags behind it. */
 export const SYNC_BACKLOG_FLUSH_MS = 250;
@@ -167,4 +171,31 @@ export class KnowledgeSyncBacklogCounter {
     this.writing = writing;
     return writing;
   }
+}
+
+/** Each service's counter, by the one host its facets are handed as `this` (`knowledge-service-host.ts`). */
+const counters = new WeakMap<object, KnowledgeSyncBacklogCounter>();
+
+/** The backlog counter of the service whose host is `host`: made on first use, kept for the service's life. */
+export function syncBacklogOf(
+  host: Pick<KnowledgeServiceHost, 'options' | 'syncStateWriteFailed'>,
+): KnowledgeSyncBacklogCounter {
+  let counter = counters.get(host);
+  if (counter === undefined) {
+    counter = new KnowledgeSyncBacklogCounter(
+      () => host.options.syncState,
+      (what, err) => host.syncStateWriteFailed(what, err),
+    );
+    counters.set(host, counter);
+  }
+  return counter;
+}
+
+/**
+ * Write every backlog count `service` holds on this node now (otherwise
+ * written within {@link SYNC_BACKLOG_FLUSH_MS}): the plugin's teardown, once
+ * its worker is unsubscribed. Never rejects.
+ */
+export function flushSyncBacklog(service: KnowledgeService): Promise<void> {
+  return syncBacklogOf(knowledgeServiceHost.of(service)).flush();
 }

@@ -131,6 +131,14 @@ export interface KnowledgeSyncBacklogDelta {
   settled: ReadonlyArray<number | undefined>;
 }
 
+/** One source's sync state as `KnowledgeService.syncStateOf` answers it. */
+export interface KnowledgeSyncStateReading {
+  build: KnowledgeStoredBuild | null;
+  failures: KnowledgeSyncFailures;
+  /** [#38489] Its record syncs published and not yet settled; `{ count: 0 }` where none are counted. */
+  backlog: KnowledgeSyncBacklog;
+}
+
 /** A source as its record names it. */
 export interface KnowledgeSyncStateIdentity {
   /** The source's index key: the row's id. */

@@ -36,13 +36,10 @@ import type {
   KnowledgeReconcileRequest,
 } from './knowledge-build.js';
 import type {
-  KnowledgeStoredBuild,
   KnowledgeStoredBuildCounts,
-  KnowledgeSyncBacklog,
-  KnowledgeSyncFailures,
   KnowledgeSyncStateIdentity,
+  KnowledgeSyncStateReading,
 } from './knowledge-sync-state.js';
-import { KnowledgeSyncBacklogCounter } from './knowledge-sync-backlog.js';
 import type {
   KnowledgeRecordSyncBatchItem,
   KnowledgeRecordSyncBatchResult,
@@ -169,14 +166,6 @@ export class KnowledgeService implements IKnowledgeService {
   private readonly syncStateRecorded = new Set<string>();
   /** Set once a sync-state write failed: said once, at `error` ({@link syncStateWriteFailed}). */
   private syncStateWriteReported = false;
-  /**
-   * [#38489] This node's side of each source's record-sync backlog, written
-   * to its sync-state row (`knowledge-sync-backlog.ts`).
-   */
-  private readonly syncBacklog = new KnowledgeSyncBacklogCounter(
-    () => this.options.syncState,
-    (what, err) => this.syncStateWriteFailed(what, err),
-  );
   /**
    * The record-sync queue's dead letters and pending count, while syncs run
    * through it ({@link useRecordSyncQueue}); `undefined` while they run inline.
@@ -796,15 +785,12 @@ export class KnowledgeService implements IKnowledgeService {
   }
 
   /**
-   * One source's sync state: its last build, its failed syncs and [#38489]
-   * its backlog (the record syncs published and not yet settled), from the
-   * durable record when one is wired, the same on every node. With none,
-   * the last build this node ran, no failures and no backlog. Throws when
-   * the record cannot be read, and for an unknown source.
+   * One source's sync state: its last build, its failed syncs and its backlog
+   * ([#38489]), from the durable record when one is wired, the same on every
+   * node. With none, the last build this node ran, no failures and no backlog.
+   * Throws when the record cannot be read, and for an unknown source.
    */
-  syncStateOf(
-    sourceId: string,
-  ): Promise<{ build: KnowledgeStoredBuild | null; failures: KnowledgeSyncFailures; backlog: KnowledgeSyncBacklog }> {
+  syncStateOf(sourceId: string): Promise<KnowledgeSyncStateReading> {
     return KnowledgeRecordSyncFacet.syncStateOf.call(knowledgeServiceHost.of(this), sourceId);
   }
 
@@ -835,26 +821,11 @@ export class KnowledgeService implements IKnowledgeService {
    * error's own text). The first failure of a source that had none asks for a
    * reconcile of it, through the request a predicate write makes, so an
    * outage heals without waiting for the daily run; later ones ask nothing.
-   * A message whose source is gone counts nothing. [#38489] The dead letter
-   * is settled: it leaves its source's backlog (`publishedAt`, when the queue
-   * says it was published, as {@link processRecordSync} takes it). Never
-   * rejects.
+   * A message whose source is gone counts nothing. The dead letter leaves its
+   * source's backlog [#38489] (`publishedAt`: as the queue says). Never rejects.
    */
-  recordSyncFailure(
-    data: unknown,
-    err: unknown,
-    attempts: { attempt: number; maxAttempts: number },
-    publishedAt?: number,
-  ): Promise<void> {
-    return KnowledgeRecordSyncFacet.recordSyncFailure.call(knowledgeServiceHost.of(this), data, err, attempts, publishedAt);
-  }
-
-  /**
-   * [#38489] Write every record-sync backlog count this node holds now
-   * (otherwise written within `SYNC_BACKLOG_FLUSH_MS`). Never rejects.
-   */
-  flushSyncBacklog(): Promise<void> {
-    return this.syncBacklog.flush();
+  recordSyncFailure(data: unknown, err: unknown, attempts: { attempt: number; maxAttempts: number; publishedAt?: number }): Promise<void> {
+    return KnowledgeRecordSyncFacet.recordSyncFailure.call(knowledgeServiceHost.of(this), data, err, attempts);
   }
 
   private requestSourceReconcile(entry: KnowledgeSourceEntry): void {
@@ -1773,7 +1744,6 @@ export class KnowledgeService implements IKnowledgeService {
       syncRow: (...a) => service.syncRow(...a),
       syncRows: (...a) => service.syncRows(...a),
       syncStateIdentity: (...a) => service.syncStateIdentity(...a),
-      get syncBacklog() { return service.syncBacklog; },
       get syncStateRecorded() { return service.syncStateRecorded; },
       syncStateWriteFailed: (...a) => service.syncStateWriteFailed(...a),
       get syncStateWriteReported() { return service.syncStateWriteReported; },

@@ -60,6 +60,7 @@ import {
 import type { KnowledgeService } from '../knowledge-service.js';
 import { KNOWLEDGE_RECORD_SYNC_QUEUE } from '../knowledge-record-sync-queue.js';
 import { KNOWLEDGE_SYNC_STATE_OBJECT, ObjectStoreKnowledgeSyncState } from '../knowledge-sync-state.js';
+import { flushSyncBacklog } from '../knowledge-sync-backlog.js';
 import { buildLockKey, type KnowledgeBuildLock, type KnowledgeBuildLockHandle } from '../knowledge-build.js';
 import {
   knowledgeIndexStatusActionHandler,
@@ -752,7 +753,7 @@ describe('[#38489] the backlog: each source\'s record syncs published and not ye
       publishedAt: Date.now() - 120_000,
     })));
     expect(results).toEqual(old.map(() => ({ ok: true, outcome: 'covered' })));
-    await n.service.flushSyncBacklog();
+    await flushSyncBacklog(n.service);
     expect((await n.status()).backlog?.count).toBe(1);
 
     // The real worker drains all five: the four old ones (published before the

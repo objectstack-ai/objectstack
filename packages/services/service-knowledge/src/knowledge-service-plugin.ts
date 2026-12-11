@@ -47,6 +47,7 @@ import {
 } from './knowledge-record-sync-queue.js';
 import { KnowledgeSourceLoader } from './knowledge-source-loader.js';
 import { syncAttemptError } from './knowledge-sync-state.js';
+import { flushSyncBacklog } from './knowledge-sync-backlog.js';
 import { SEARCH_TERM_HOOK_PACKAGE, bindSearchTermHooks } from './knowledge-search-terms.js';
 import { registerTermPreviewAction } from './knowledge-term-preview.js';
 import { registerStopWordAddAction } from './knowledge-stop-word-add.js';
@@ -1009,12 +1010,11 @@ export class KnowledgeServicePlugin implements Plugin {
         );
         return queued;
       }
-      await service.recordSyncFailure(
-        message.data,
-        err,
-        { attempt: message.attempts, maxAttempts: retry.maxAttempts },
-        message.timestamp,
-      );
+      await service.recordSyncFailure(message.data, err, {
+        attempt: message.attempts,
+        maxAttempts: retry.maxAttempts,
+        publishedAt: message.timestamp,
+      });
       const report =
         `KnowledgeServicePlugin: the sync of record '${named?.recordId ?? '?'}' of source '${named?.source ?? '?'}' ` +
         `failed its last attempt (${message.attempts} of ${retry.maxAttempts}: ${raw}) ` +
@@ -1518,7 +1518,7 @@ export class KnowledgeServicePlugin implements Plugin {
         // best-effort
       }
       // [#38489] The worker is gone: write the backlog counts this node still holds.
-      await this.service?.flushSyncBacklog();
+      if (this.service) await flushSyncBacklog(this.service);
     }
     if (!this.subscriptionId) return;
     try {
