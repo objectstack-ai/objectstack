@@ -349,105 +349,112 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
   const iconPosition = props.iconPosition ?? 'left';
   const icon = props.icon ? <LazyIcon name={props.icon} className="h-4 w-4" /> : null;
 
-  const { execute } = useAction();
+  const { execute: runAction } = useAction();
   const localizeActionTexts = useActionTextLocalizer();
   const [running, setRunning] = React.useState(false);
   const declaredAction = props.action;
 
-  // The ONE object a run hands to `execute`, built from the declared action:
-  // the click path runs it, and the page address (objectstack#40228) judges
-  // and runs this same object, so what is judged is what runs.
-  const buildExecutePayload = React.useCallback((): ActionDef | undefined => {
-    if (!declaredAction) return undefined;
-    // The inline action's copy (`label`, `confirmText`, `successMessage`,
-    // `errorMessage`) is an `I18nLabel` in the spec, so it is resolved in the
-    // user's locale by the same localizer every other action surface uses,
-    // before it reaches the runner and the param dialog, which have no
-    // language (objectui#12757). A page carries no host object, so only the
-    // action's own name keys the bundle.
-    const action = localizeActionTexts(undefined, declaredAction);
-    // Mirror action:button's param routing: an array of {name,type,…} defs is
-    // forwarded for in-dialog collection. A plain object is passed as values
-    // only for `type: 'api'` (the objectstack#5777 payload window); on any
-    // other type it is not forwarded (objectui#10462, ruling A on #10289).
-    //
-    // Annotated `ActionDef`, not bare: a spread SOURCE's own keys are not
-    // excess-property checked THROUGH the spread (objectui#4281 probe Q —
-    // `const p = cond ? { actionParams } : { zzBogus }` is absorbed whole by
-    // the literal that spreads it). The payload below being checked therefore
-    // does not cover these two branches; this annotation is what does.
-    const paramsPayload: ActionDef = Array.isArray(action.params)
-      ? { actionParams: action.params }
-      : { params: readActionEntryParamValues(action, action.actionType || action.type, 'element:button') };
-    // ── Why there is no `as any` here (objectui#4321) ────────────────────
-    //
-    // This literal used to close with `as any`. An assertion asks only for
-    // comparability, so it switched the excess-property (freshness) check OFF
-    // for every key below — `ActionDef` being closed (objectui#4046) bought
-    // this surface nothing, and a typo added to this list would have compiled,
-    // published, and reached a runner that silently does nothing
-    // (objectstack#2169's shape). Measured on TypeScript 6.0.3: dropping the
-    // cast type-checks clean as-is — every key written here is declared on
-    // `ActionDef` — and an invented key is now a TS2353.
-    //
-    // The direct `execute(…)` argument is contextually typed by
-    // `execute(action: ActionDef)`, which is what runs the check; no hoist to
-    // a named binding is needed because this payload spreads nothing typed
-    // `any` (`...paramsPayload` resolves to object literals and keeps the
-    // check ON). Same shape as `action:group` / `action:menu`, the two
-    // surfaces objectui#4281 measured as already correct.
-    return {
-      type: action.actionType || action.type,
-      name: action.name,
-      label: action.label,
-      description: action.description,
-      target: action.target,
-      openIn: (action as any).openIn,
-      endpoint: action.endpoint,
-      method: action.method,
-      navigate: action.navigate,
-      to: action.to,
-      opensInNewTab: action.opensInNewTab,
-      // The static request body of a `type: 'api'` action. `params` is the
-      // parameter DEFINITION array and carries no payload (objectstack#5777
-      // ruling, direction A), so without this forward an inline action's
-      // payload has no way through: it validates, publishes, and is dropped
-      // exactly here, one hop before the runner (objectstack#6837). With it,
-      // this list matches spec's `InlineActionSchema` pick list field for
-      // field — that pick list is the contract this whitelist mirrors.
-      bodyExtra: action.bodyExtra,
-      confirmText: action.confirmText,
-      successMessage: action.successMessage,
-      errorMessage: action.errorMessage,
-      refreshAfter: action.refreshAfter,
-      // The post-success hop (objectstack#40210), on spec's pick list too:
-      // the runner performs it after the call answers, so a create can land
-      // on what it created (`${result.id}`).
-      onSuccess: action.onSuccess,
-      ...paramsPayload,
-    };
-  }, [declaredAction, localizeActionTexts]);
+  // The ONE forward site: builds the object a run hands to the runner from
+  // the declared action and passes it to `execute`. The click path passes the
+  // runner; the page address (objectstack#40228) takes the same object to
+  // judge, then runs it, so what is judged is what runs.
+  const forwardDeclaredAction = React.useCallback(
+    <T,>(execute: (action: ActionDef) => T): T | undefined => {
+      if (!declaredAction) return undefined;
+      // The inline action's copy (`label`, `confirmText`, `successMessage`,
+      // `errorMessage`) is an `I18nLabel` in the spec, so it is resolved in the
+      // user's locale by the same localizer every other action surface uses,
+      // before it reaches the runner and the param dialog, which have no
+      // language (objectui#12757). A page carries no host object, so only the
+      // action's own name keys the bundle.
+      const action = localizeActionTexts(undefined, declaredAction);
+      // Mirror action:button's param routing: an array of {name,type,…} defs is
+      // forwarded for in-dialog collection. A plain object is passed as values
+      // only for `type: 'api'` (the objectstack#5777 payload window); on any
+      // other type it is not forwarded (objectui#10462, ruling A on #10289).
+      //
+      // Annotated `ActionDef`, not bare: a spread SOURCE's own keys are not
+      // excess-property checked THROUGH the spread (objectui#4281 probe Q —
+      // `const p = cond ? { actionParams } : { zzBogus }` is absorbed whole by
+      // the literal that spreads it). The payload below being checked therefore
+      // does not cover these two branches; this annotation is what does.
+      const paramsPayload: ActionDef = Array.isArray(action.params)
+        ? { actionParams: action.params }
+        : { params: readActionEntryParamValues(action, action.actionType || action.type, 'element:button') };
+      // ── Why there is no `as any` here (objectui#4321) ────────────────────
+      //
+      // This literal used to close with `as any`. An assertion asks only for
+      // comparability, so it switched the excess-property (freshness) check OFF
+      // for every key below — `ActionDef` being closed (objectui#4046) bought
+      // this surface nothing, and a typo added to this list would have compiled,
+      // published, and reached a runner that silently does nothing
+      // (objectstack#2169's shape). Measured on TypeScript 6.0.3: dropping the
+      // cast type-checks clean as-is — every key written here is declared on
+      // `ActionDef` — and an invented key is now a TS2353.
+      //
+      // The direct `execute(…)` argument is contextually typed by
+      // `(action: ActionDef) => T`, which is what runs the check; no hoist to
+      // a named binding is needed because this payload spreads nothing typed
+      // `any` (`...paramsPayload` resolves to object literals and keeps the
+      // check ON). Same shape as `action:group` / `action:menu`, the two
+      // surfaces objectui#4281 measured as already correct.
+      return execute({
+        type: action.actionType || action.type,
+        name: action.name,
+        label: action.label,
+        description: action.description,
+        target: action.target,
+        openIn: (action as any).openIn,
+        endpoint: action.endpoint,
+        method: action.method,
+        navigate: action.navigate,
+        to: action.to,
+        opensInNewTab: action.opensInNewTab,
+        // The static request body of a `type: 'api'` action. `params` is the
+        // parameter DEFINITION array and carries no payload (objectstack#5777
+        // ruling, direction A), so without this forward an inline action's
+        // payload has no way through: it validates, publishes, and is dropped
+        // exactly here, one hop before the runner (objectstack#6837). With it,
+        // this list matches spec's `InlineActionSchema` pick list field for
+        // field — that pick list is the contract this whitelist mirrors.
+        bodyExtra: action.bodyExtra,
+        confirmText: action.confirmText,
+        successMessage: action.successMessage,
+        errorMessage: action.errorMessage,
+        refreshAfter: action.refreshAfter,
+        // The post-success hop (objectstack#40210), on spec's pick list too:
+        // the runner performs it after the call answers, so a create can land
+        // on what it created (`${result.id}`).
+        onSuccess: action.onSuccess,
+        ...paramsPayload,
+      });
+    },
+    [declaredAction, localizeActionTexts],
+  );
 
   const runPayload = React.useCallback(
     async (payload: ActionDef | undefined) => {
       if (!payload || running) return;
       setRunning(true);
       try {
-        await execute(payload);
+        await runAction(payload);
       } finally {
         setRunning(false);
       }
     },
-    [execute, running],
+    [runAction, running],
   );
 
-  const handleClick = React.useCallback(() => runPayload(buildExecutePayload()), [runPayload, buildExecutePayload]);
+  const handleClick = React.useCallback(() => forwardDeclaredAction(runPayload), [forwardDeclaredAction, runPayload]);
 
   // A page address naming this button's action opens its param dialog or its
   // confirmation once; it never runs an action that would not ask first
   // (objectstack#40228, `page-action-address.ts`). The gate judges the exact
-  // payload the run hands to `execute`.
-  const addressPayload = React.useMemo(() => buildExecutePayload(), [buildExecutePayload]);
+  // payload the forward site hands to the runner.
+  const addressPayload = React.useMemo(
+    () => forwardDeclaredAction((action) => action),
+    [forwardDeclaredAction],
+  );
   // A shallow copy of the judged object: the runner writes the collected
   // values back onto the action it ran, and the judged object must keep
   // answering for a later request on the same page.
