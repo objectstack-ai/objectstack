@@ -1788,3 +1788,108 @@ describe('list_metadata_items type package: each row names the package by its ma
       .toEqual({ name: 'crm_opportunity_all', label: 'All opportunities', packageId: 'com.example.crm', draft: false });
   });
 });
+
+// ---------------------------------------------------------------------------
+// An object_extension row names the extension by its target
+// ---------------------------------------------------------------------------
+
+describe('list_metadata_items type object_extension: each row is named by its target and says what it extends', () => {
+  let home: string;
+  let priorHome: string | undefined;
+  let cleanup: Array<() => void | Promise<void>> = [];
+  afterEach(async () => {
+    for (const c of cleanup.reverse()) await c();
+    cleanup = [];
+  });
+
+  const BASE = 'com.acme.crm';
+  const PAIR = 'com.acme.crm.custom';
+  const TYPE = 'object_extension';
+
+  /**
+   * The real metadata protocol over an in-memory SQLite store: a code package
+   * owning two objects, and its writable `.custom` pair. The pair extends
+   * `crm_account` with a published extension and `crm_opportunity` with a
+   * draft that was never published. An extension body carries `extend` and no
+   * `name`; its row is stored under its target.
+   */
+  async function realProtocol() {
+    priorHome = process.env.OS_HOME;
+    home = mkdtempSync(join(tmpdir(), 'os-extension-rows-'));
+    process.env.OS_HOME = home;
+    cleanup.push(() => {
+      if (priorHome === undefined) delete process.env.OS_HOME;
+      else process.env.OS_HOME = priorHome;
+      rmSync(home, { recursive: true, force: true });
+    });
+    const engine = new ObjectQL();
+    cleanup.push(async () => { try { await engine.destroy(); } catch { /* noop */ } });
+    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as any, true);
+    await engine.init();
+    for (const o of [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject] as any[]) {
+      engine.registry.registerObject(o, 'objectstack-test');
+    }
+    (engine.registry as unknown as { logLevel: string }).logLevel = 'silent';
+    engine.registerApp({
+      id: BASE, name: 'crm', version: '3.4.1', type: 'app', namespace: 'crm',
+      objects: [
+        { name: 'crm_account', label: 'Account', fields: { name: { name: 'name', label: 'Name', type: 'text' } } },
+        { name: 'crm_opportunity', label: 'Opportunity', fields: { name: { name: 'name', label: 'Name', type: 'text' } } },
+      ],
+    } as any);
+    await engine.syncSchemas();
+    const protocol = new ObjectStackProtocolImplementation(engine as any, () => new Map()) as any;
+    await protocol.installPackage({
+      manifest: { id: PAIR, name: 'crm-custom', version: '0.1.0', type: 'app', namespace: 'crm_custom', dependencies: { [BASE]: '^3' } },
+    });
+    await protocol.saveMetaItem({ type: TYPE, name: 'crm_account', item: { extend: 'crm_account', fields: { region__c: { type: 'text', label: 'Region' } } }, mode: 'draft', packageId: PAIR });
+    await protocol.publishMetaItem({ type: TYPE, name: 'crm_account', packageId: PAIR });
+    await protocol.saveMetaItem({ type: TYPE, name: 'crm_opportunity', item: { extend: 'crm_opportunity', fields: { stage_note__c: { type: 'text', label: 'Stage note' } } }, mode: 'draft', packageId: PAIR });
+    return protocol as OpenAuthoringProtocol;
+  }
+
+  /** The two doors that share the tool: the MCP door through the real `/mcp` domain, and the in-process entry. */
+  async function doors(protocol: OpenAuthoringProtocol) {
+    const { authoring: mcpDoor } = await authorThroughDomain({ protocol });
+    const inProcess = await createInProcessAuthoringRegistry(inProcessHost({ protocol }).kernel, { executionContext: SESSION_EC });
+    expect(inProcess.admitted).toBe(true);
+    return [
+      ['the MCP door', (tool: string, input: unknown) => call(mcpDoor, tool, input)],
+      ['the in-process authoring door', (tool: string, input: unknown) => inProcessCall(inProcess, tool, input)],
+    ] as const;
+  }
+
+  it('lists the published extension and the draft by their targets, each with extend, on both doors', async () => {
+    const protocol = await realProtocol();
+    for (const [door, run] of await doors(protocol)) {
+      const listed = await run('list_metadata_items', { type: TYPE });
+      expect(listed.isError, door).toBe(false);
+      const rows = [...listed.body.items].sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)));
+      expect(rows, door).toEqual([
+        { name: 'crm_account', label: null, packageId: PAIR, draft: false, extend: 'crm_account' },
+        { name: 'crm_opportunity', label: null, packageId: PAIR, draft: true, extend: 'crm_opportunity' },
+      ]);
+      const active = await run('list_metadata_items', { type: TYPE, state: 'active' });
+      expect(active.body.items.map((row: any) => [row.name, row.extend, row.draft]), door).toEqual([['crm_account', 'crm_account', false]]);
+      const drafts = await run('list_metadata_items', { type: TYPE, state: 'draft' });
+      expect(drafts.body.items.map((row: any) => [row.name, row.extend, row.draft]), door).toEqual([['crm_opportunity', 'crm_opportunity', true]]);
+    }
+  });
+
+  it('round-trips: each listed name reads its extension back with get_metadata_item, published and draft, on both doors', async () => {
+    const protocol = await realProtocol();
+    for (const [door, run] of await doors(protocol)) {
+      for (const state of ['active', 'draft'] as const) {
+        const [row] = (await run('list_metadata_items', { type: TYPE, state })).body.items;
+        expect(row, `${door} ${state}`).toBeDefined();
+        const read = await run('get_metadata_item', { type: TYPE, name: row.name });
+        expect(read.isError, `${door} ${state}`).toBe(false);
+        expect(read.body.item.extend, `${door} ${state}`).toBe(row.extend);
+        expect(read.body.item.extend, `${door} ${state}`).toBe(row.name);
+        const pinned = await run('get_metadata_item', { type: TYPE, name: row.name, state });
+        expect(pinned.isError, `${door} ${state}`).toBe(false);
+        expect(pinned.body.item.extend, `${door} ${state}`).toBe(row.name);
+      }
+    }
+  });
+});
