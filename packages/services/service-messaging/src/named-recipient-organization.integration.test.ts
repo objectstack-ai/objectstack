@@ -45,8 +45,8 @@ afterEach(async () => {
     engine = undefined;
 });
 
-/** Two organizations: `u_inside` is a member of org_a, `u_outside` of org_b only. */
-async function boot(): Promise<ObjectQL> {
+/** `u_inside` is a member of org_a; `u_outside` of org_b only, when org_b exists. */
+async function boot(organizations: readonly string[] = ['org_a', 'org_b']): Promise<ObjectQL> {
     const ql = new ObjectQL();
     ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
     await ql.init();
@@ -55,12 +55,14 @@ async function boot(): Promise<ObjectQL> {
     }
     await ql.syncSchemas();
     ql.setTenancyPostureProvider(() => 'single');
-    for (const id of ['org_a', 'org_b']) await ql.insert('sys_organization', { id, name: id }, SYSTEM);
+    for (const id of organizations) await ql.insert('sys_organization', { id, name: id }, SYSTEM);
     for (const id of ['u_inside', 'u_outside']) {
         await ql.insert('sys_user', { id, name: id, email: `${id}@example.test` }, SYSTEM);
     }
     await ql.insert('sys_member', { id: 'm1', user_id: 'u_inside', organization_id: 'org_a', role: 'member' }, SYSTEM);
-    await ql.insert('sys_member', { id: 'm2', user_id: 'u_outside', organization_id: 'org_b', role: 'member' }, SYSTEM);
+    if (organizations.includes('org_b')) {
+        await ql.insert('sys_member', { id: 'm2', user_id: 'u_outside', organization_id: 'org_b', role: 'member' }, SYSTEM);
+    }
     engine = ql;
     return ql;
 }
@@ -87,20 +89,55 @@ describe('an in-app message reaches members of its own organization only', () =>
         expect(await inboxOwners(ql)).toEqual(['u_inside']);
     });
 
-    it('a named user outside the emitting organization gets nothing, by id, by user: id and by email', async () => {
+    it('a named user outside the emitting organization gets nothing, by id and by user: id', async () => {
         const ql = await boot();
-        for (const audience of [['u_outside'], ['user:u_outside'], ['u_outside@example.test']]) {
+        for (const audience of [['u_outside'], ['user:u_outside']]) {
             const result = await inline(ql).emit({ ...MESSAGE, audience });
-            expect(result.delivered).toBe(0);
+            expect(result.deliveries).toEqual([]);
         }
         expect(await inboxOwners(ql)).toEqual([]);
     });
 
+    it('a named user outside the emitting organization gets nothing by email: the address is kept as one no user holds', async () => {
+        const ql = await boot();
+        const result = await inline(ql).emit({ ...MESSAGE, audience: ['u_outside@example.test'] });
+
+        expect(result.deliveries.map((d) => d.recipient)).toEqual(['u_outside@example.test']);
+        expect(await inboxOwners(ql)).not.toContain('u_outside');
+    });
+
+    it('a named member is reached by email as by id', async () => {
+        const ql = await boot();
+        const result = await inline(ql).emit({ ...MESSAGE, audience: ['u_inside@example.test'] });
+
+        expect(result.deliveries.map((d) => d.recipient)).toEqual(['u_inside']);
+        expect(await inboxOwners(ql)).toEqual(['u_inside']);
+    });
+
     it('one audience naming both reaches the member alone', async () => {
         const ql = await boot();
-        const result = await inline(ql).emit({ ...MESSAGE, audience: ['u_outside', 'u_inside', 'u_outside@example.test'] });
+        const result = await inline(ql).emit({ ...MESSAGE, audience: ['u_outside', 'u_inside', 'user:u_outside'] });
 
-        expect(result.delivered).toBe(1);
+        expect(result.deliveries.map((d) => d.recipient)).toEqual(['u_inside']);
+        expect(await inboxOwners(ql)).toEqual(['u_inside']);
+    });
+
+    it('the same audience from the other organization reaches that organization\'s member alone', async () => {
+        const ql = await boot();
+        const result = await inline(ql).emit({ ...MESSAGE, organizationId: 'org_b', audience: ['u_outside', 'u_inside'] });
+
+        expect(result.deliveries.map((d) => d.recipient)).toEqual(['u_outside']);
+        expect(await inboxOwners(ql)).toEqual(['u_outside']);
+    });
+
+    it('an emit naming no organization resolves named recipients in the organization that owns it', async () => {
+        // `single` with one organization: the engine stamps the sole one on
+        // the event row (ADR-0131 D9), and the named recipients resolve there.
+        const ql = await boot(['org_a']);
+        const { organizationId: _none, ...unowned } = MESSAGE;
+        const result = await inline(ql).emit({ ...unowned, audience: ['u_outside', 'u_inside'] });
+
+        expect(result.deliveries.map((d) => d.recipient)).toEqual(['u_inside']);
         expect(await inboxOwners(ql)).toEqual(['u_inside']);
     });
 

@@ -143,8 +143,8 @@ describe('RecipientResolver', () => {
     });
 
     it('is best-effort: a failed membership query resolves to 0, not a throw', async () => {
-        const data = fakeData({ throwOn: 'sys_member' });
-        expect(await resolver(data).resolve(['role:admin', 'u_keep'], { organizationId: 'org_1' })).toEqual(['u_keep']);
+        const data = fakeData({ throwOn: 'sys_member', teams: { ops: ['u_keep'] } });
+        expect(await resolver(data).resolve(['role:admin', 'team:ops'], { organizationId: 'org_1' })).toEqual(['u_keep']);
         expect(data.calls.filter((c) => c.object === 'sys_member')).toHaveLength(1);
     });
 
@@ -164,11 +164,13 @@ function membershipTable(rows: Array<Record<string, unknown>>, opts: { throwAtOf
     const calls: Array<{ object: string; query: any; options: any }> = [];
     const answer = (object: string, query: any) => {
         if (opts.throwAtOffset !== undefined && (query?.offset ?? 0) === opts.throwAtOffset) throw new Error('locked');
-        const table = object === 'sys_member' || object === 'sys_team_member'
+        const table = object === 'sys_member' || object === 'sys_team_member' || object === 'sys_user'
             ? rows.filter((r) => r.object === object)
             : [];
-        // Equality on plain fields only: a combinator or operator is refused, never read as a field name.
+        // Equality, or `$in` over a list, on plain fields only: a combinator or any other
+        // operator is refused, never read as a field name.
         let out = table.filter((r) => Object.entries(query?.where ?? {}).every(([k, v]) => {
+            if (!k.startsWith('$') && isInList(v)) return v.$in.includes(r[k]);
             if (k.startsWith('$') || (typeof v === 'object' && v !== null)) {
                 throw new Error(`this double matches equality on plain fields only: ${JSON.stringify(query.where)}`);
             }
@@ -196,6 +198,10 @@ function membershipTable(rows: Array<Record<string, unknown>>, opts: { throwAtOf
             },
         } as any,
     };
+}
+
+function isInList(v: unknown): v is { $in: unknown[] } {
+    return typeof v === 'object' && v !== null && Object.keys(v).length === 1 && Array.isArray((v as { $in?: unknown }).$in);
 }
 
 function recordingLogger() {
@@ -351,5 +357,53 @@ describe('role: names the holders of that role in the emitting organization, and
         const r = new RecipientResolver({ getData: () => table.engine, logger: silentLogger() });
         expect(await r.resolve(['role:member', 'user:u_direct', 'team:none'])).toEqual(['u_direct']);
         expect(table.calls.map((c) => c.object)).toEqual(['sys_team_member']);
+    });
+});
+
+describe('an in-app message reaches members of its own organization only: a directly named recipient', () => {
+    const DIRECTORY = [
+        { object: 'sys_member', id: 'm1', organization_id: 'org_a', user_id: 'u_inside' },
+        { object: 'sys_member', id: 'm2', organization_id: 'org_b', user_id: 'u_outside' },
+        { object: 'sys_user', id: 'u_inside' },
+        { object: 'sys_user', id: 'u_outside' },
+    ];
+
+    it('is reached when a member of the emitting organization, and dropped — said at warn — when a user outside it', async () => {
+        const table = membershipTable(DIRECTORY);
+        const log = recordingLogger();
+        const r = new RecipientResolver({ getData: () => table.engine, logger: log.logger });
+        expect(await r.resolve(['u_outside', 'u_inside', 'user:u_outside'], { organizationId: 'org_a' })).toEqual(['u_inside']);
+        expect(log.warns.filter((line) => line.includes("'u_outside'"))).toHaveLength(1);
+    });
+
+    it('an address no user holds is kept as named', async () => {
+        const table = membershipTable(DIRECTORY);
+        const r = new RecipientResolver({ getData: () => table.engine, logger: silentLogger() });
+        expect(await r.resolve(['+15550100', 'u_inside'], { organizationId: 'org_a' })).toEqual(['+15550100', 'u_inside']);
+    });
+
+    it('the membership read is filtered to the emitting organization and the ids named, under the system opt-in', async () => {
+        const table = membershipTable(DIRECTORY);
+        const r = new RecipientResolver({ getData: () => table.engine, logger: silentLogger() });
+        await r.resolve(['u_outside', 'u_inside'], { organizationId: 'org_a' });
+        const memberRead = table.calls.find((c) => c.object === 'sys_member')!;
+        expect(memberRead.query.where).toEqual({ organization_id: 'org_a', user_id: { $in: ['u_outside', 'u_inside'] } });
+        expect(memberRead.query.fields).toEqual(['user_id']);
+        expect(memberRead.options?.context?.isSystem).toBe(true);
+    });
+
+    it('a failed membership read reaches none of them, said at warn, and never throws', async () => {
+        const data = fakeData({ throwOn: 'sys_member' });
+        const log = recordingLogger();
+        const r = new RecipientResolver({ getData: () => data.engine, logger: log.logger });
+        expect(await r.resolve(['u_inside', 'user:u_outside'], { organizationId: 'org_a' })).toEqual([]);
+        expect(log.warns.some((line) => line.includes("organization 'org_a' could not be read"))).toBe(true);
+    });
+
+    it('with no emitting organization there is no organization to check against: named recipients pass, and nothing is read', async () => {
+        const table = membershipTable(DIRECTORY);
+        const r = new RecipientResolver({ getData: () => table.engine, logger: silentLogger() });
+        expect(await r.resolve(['u_outside', 'u_inside'])).toEqual(['u_outside', 'u_inside']);
+        expect(table.calls).toEqual([]);
     });
 });
