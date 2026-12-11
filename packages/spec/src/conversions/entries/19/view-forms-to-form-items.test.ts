@@ -415,6 +415,93 @@ describe(ID, () => {
       expect(move(nameless).todos).toEqual([]);
     });
 
+    describe('which `_sections` tails of a deleted record form are listed', () => {
+      /** The deleted form is the container's default form on `fmv_sec`; `extra` adds the rest of the stack. */
+      const listedSections = (deletedForm: Record<string, unknown>, extra: Record<string, unknown> = {}, names = ['main']) => {
+        const { views: extraViews, ...rest } = extra as { views?: unknown[] };
+        const stack = {
+          objects: [{ name: 'fmv_sec' }],
+          ...rest,
+          views: [{ object: 'fmv_sec', list: { type: 'grid', columns: ['name'] }, form: { type: 'simple', ...deletedForm } }, ...(extraViews ?? [])],
+          translations: [{ 'zh-CN': { objects: { fmv_sec: { _sections: Object.fromEntries(names.map((n) => [n, { label: n }])) } } } }],
+        };
+        const moved = move(stack);
+        return {
+          moved,
+          listed: moved.todos.map((t) => t.path).filter((p) => p.includes('._sections.')),
+        };
+      };
+      const MAIN = [{ name: 'main', fields: [{ field: 'name' }] }];
+
+      it('lists a section the deleted form names', () => {
+        expect(listedSections({ sections: MAIN }).listed).toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
+      it('lists a section the deleted form names through the legacy `groups` alias', () => {
+        expect(listedSections({ groups: MAIN }).listed).toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
+      it('reads the deleted form\'s `sections` over its `groups`, as the parse fold does', () => {
+        const { listed } = listedSections(
+          { sections: MAIN, groups: [{ name: 'shadowed', fields: [{ field: 'name' }] }] }, {}, ['main', 'shadowed'],
+        );
+        expect(listed).toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
+      it('does not list a section a moved form names through `groups`', () => {
+        const { moved, listed } = listedSections({ sections: MAIN }, {
+          actions: [{ name: 'fmv_sec_open', type: 'form', target: 'fmv_sec.intake' }],
+          views: [{ object: 'fmv_sec', formViews: { intake: { type: 'simple', groups: MAIN } } }],
+        });
+        expect(formsOf(moved.stack).map((f) => f.name)).toEqual(['fmv_sec.intake']);
+        expect(formsOf(moved.stack)[0]!.groups).toEqual(MAIN);
+        expect(listed).toEqual([]);
+      });
+
+      it('does not list a section a `forms[]` item present before the move names, through `sections` or `groups`', () => {
+        expect(listedSections({ sections: MAIN }, { forms: [{ name: 'fmv_sec.edit', object: 'fmv_sec', sections: MAIN }] }).listed).toEqual([]);
+        expect(listedSections({ sections: MAIN }, { forms: [{ name: 'fmv_sec.edit', object: 'fmv_sec', groups: MAIN }] }).listed).toEqual([]);
+      });
+
+      it('does not list a section a view form left standing in `views[]` names, through `sections` or `groups`', () => {
+        for (const bucket of ['sections', 'groups']) {
+          // Left in place: it carries a key a `form` item does not carry.
+          const standing = { object: 'fmv_sec', formViews: { odd: { type: 'simple', fmv_unknown: true, [bucket]: MAIN } } };
+          const { moved, listed } = listedSections({ sections: MAIN }, { views: [standing] });
+          expect(moved.todos.some((t) => t.reason.includes("The form 'fmv_sec.odd' carries `fmv_unknown`"))).toBe(true);
+          expect(listed).toEqual([]);
+        }
+      });
+
+      it('does not list a section a page names', () => {
+        const page = { name: 'fmv_sec_record', type: 'record', object: 'fmv_sec', regions: [{ components: [{ type: 'record:details', properties: { sections: [{ name: 'main' }] } }] }] };
+        expect(listedSections({ sections: MAIN }, { pages: [page] }).listed).toEqual([]);
+      });
+
+      it('does not list a section that is a field group key of an `objectExtensions` entry extending the object', () => {
+        const extension = (extend: string) => ({ objectExtensions: [{ extend, fieldGroups: [{ key: 'main', fields: ['name'] }] }] });
+        expect(listedSections({ sections: MAIN }, extension('fmv_sec')).listed).toEqual([]);
+        // Control: an extension of another object holds no tail of this one.
+        expect(listedSections({ sections: MAIN }, extension('fmv_other')).listed)
+          .toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
+      it('lists no tail for a section named like an `Object.prototype` member the bundle does not carry', () => {
+        expect(listedSections({ sections: [{ name: 'constructor', fields: [{ field: 'name' }] }] }).listed).toEqual([]);
+      });
+
+      it('lists the tails of a `viewKind: \'form\'` record item it deleted', () => {
+        const stack = {
+          objects: [{ name: 'fmv_sec' }],
+          views: [{ name: 'fmv_sec.main', object: 'fmv_sec', viewKind: 'form', isDefault: true, config: { type: 'simple', groups: MAIN } }],
+          translations: [{ 'zh-CN': { objects: { fmv_sec: { _sections: { main: { label: '主要' } } } } } }],
+        };
+        const moved = move(stack);
+        expect(moved.edits).toEqual(['views[0] → (removed)']);
+        expect(moved.todos.map((t) => t.path)).toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+    });
+
     it('the migrated stack is accepted at the protocol-19 door', () => {
       const result = applyMetaMigrations(structuredClone(v18), 18, 19);
       expect(() => normalizeStackInput(result.stack)).not.toThrow();
