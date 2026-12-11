@@ -26,6 +26,7 @@ import { subflowNoticeTrap, transitiveSubflowCallers } from './subflow-notice-gu
 import { regionSuspendingCall, subflowCalls } from './subflow-region-guard.js';
 import { branchSuspendingCall } from './subflow-branch-guard.js';
 import { subflowRetriedCallout } from './subflow-retry-guard.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
@@ -46,7 +47,7 @@ import { subflowRetriedCallout } from './subflow-retry-guard.js';
 export interface SubflowGuardsHost {
     readonly flowLedgerDisabled: EnablementModule['flowLedgerDisabled'];
     readonly flows: AutomationEngine['flows'];
-    readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
+    readonly isPackagedFlow: FlowSlotsModule['isPackagedFlow'];
     readonly subflowTargets: EnablementModule['subflowTargets'];
     readonly readSuspendedRuns: SuspensionModule['readSuspendedRuns'];
     readonly isFlowEnabled: EnablementModule['isFlowEnabled'];

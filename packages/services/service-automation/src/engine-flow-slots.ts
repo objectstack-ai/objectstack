@@ -1,42 +1,25 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#38667] Flow slots and holders: the `(package, name)` slot keys, arming holders, packaged flow ownership and defaults, and the name and connector-instance resolution: the bodies of
- * `flowArmHolder`, `loaderOwnerOf`, `placeFlowSlot`, `moveFlowRecords`,
- * `flowKeyNow`, `sharedFlowNameRefusal`, `resolveFlowKey`, `bareFlowKey`,
- * `servedBareFlowKey`, `isDisabledHolderSlot`, `isDisabledSoleHolder`,
- * `flowSlotPackage`, `flowSlotName`, `flowSlotKeysOf`, `loneSharedFlowKey`,
- * `settleFlowName`, `isSharedFlowKey`, `executeSlot`, `setPackagedFlowSource`,
- * `setPackagedFlowDefaultSource`, `packagedFlowOwner`, `inboundHookSlot`,
- * `disabledHolderHookRefused`, `packagedFlowSlotOwner`, `isPackagedFlow`,
- * `refuseUnpackagedDefaultActive`, `isShippedFlowName`, `packagedFlowDefault`,
- * `refreshPackagedFlowDefaults`, `flowNameRefusal`, `connectorNameRefusal`,
- * `resolveConnectorInstanceFor`, `codeRegisteredInstance`, `flowCallerPackage`,
- * `armedFlowPackage`, `flowHolder`, `durableFlowHolder`, `flowHolderPackage`,
- * `flowDispatchHolder`
- * moved out of `engine.ts` whole.
+ * [#38905 item 9] Flow slots and holders: the `(package, name)` slot table
+ * and the records beside it — the shared-slot declines said, where each
+ * moved key went, the loader's readers and their defaults, the flow and
+ * connector name resolvers and the boot's holder seal — owned by
+ * {@link FlowSlotsModule}, one per engine, with every member that reads them:
+ * the slot keys, arming holders, packaged flow ownership and defaults, and
+ * the name and connector-instance resolution.
  *
- * A MOVE, not a redesign. {@link FlowSlotsFacet} is a stateless facet of
- * `AutomationEngine`: each static method of it is the body of the
- * `AutomationEngine` method of the same name exactly as it stood, not
- * re-indented, not formatted, not edited, with a `this` parameter added when
- * the body reads the engine. The method stays on the class as a one-call stub
- * with its signature, so the published declaration, an instance spy and a
- * subclass override are what they were. A public method keeps its docblock on
- * the class, the contract; a private method's docblock moved here with its
- * body. The state stays on `AutomationEngine`.
+ * It was the stateless facet `FlowSlotsFacet` (#38667), whose bodies read the
+ * engine through a host its static block built; the state now lives here, so
+ * each body reads its own fields and calls its own members. What it reads of
+ * another module — the trigger registries and connector instances
+ * (`ExtensionsModule`), the enablement gate and its package-less binds
+ * (`EnablementModule`), the run log (`RunModule`), the parked runs
+ * (`SuspensionModule`) and the flow catalogue (`FlowCatalogModule`) — is
+ * handed to its constructor as a getter thunk (a field) or a forwarding
+ * arrow (a method), read at call time.
  *
- * The bodies reach the engine through {@link FlowSlotsHost}: exactly the
- * `AutomationEngine` members they read, private ones included. Every stub
- * hands its body, by a `.call`, the same host: `flowSlotsHost` in
- * `engine-facet-hosts.ts`, built once per engine by the class's static block.
- * Methods go as closures that call them on the engine at call time, so a spy
- * or a subclass override is still the one reached; fields go as getters, read
- * when the body reads them, and a field a body assigns also goes with a setter
- * that assigns it on the engine.
- *
- * The module imports `engine.ts` for types only, so the two modules form no
- * evaluation cycle. `index.ts` re-exports nothing from this module.
+ * `index.ts` re-exports nothing from this module.
  */
 
 import type { FlowParsed } from '@objectstack/spec/automation';
@@ -45,93 +28,185 @@ import type { RegistrationCheckRefusal } from './flow-registration-checks.js';
 import type { PackageScopedRefusal, PackageScopedResolution } from '@objectstack/objectql';
 import { packageScopedRefusalMessage, PackageScopedNameRefusedError } from '@objectstack/core';
 import { ENVIRONMENT_ADDRESS_SEGMENT } from '@objectstack/spec/kernel';
-import { isSlotKeySpelling, unfiledFlowKey, type FlowKeyMove } from './flow-slots.js';
+import { FlowSlotTable, isSlotKeySpelling, unfiledFlowKey, type FlowKeyMove, type FlowSlot } from './flow-slots.js';
 import type {
     FlowContender,
     PackagedFlowSource,
     PackagedFlowDefaultSource,
     ConnectorInstanceResolution,
+    ConnectorNameResolver,
+    FlowNameResolver,
 } from './engine-registration.js';
-import type { AutomationEngine } from './engine.js';
+import type { Logger } from '@objectstack/spec/contracts';
+import type { EngineCollaborators } from './engine-collaborators.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
 import type { EnablementModule } from './engine-enablement.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 
-/**
- * The `AutomationEngine` members the bodies of {@link FlowSlotsFacet} read — every one
- * of them, and no other. Each is typed off the class that owns it (an indexed
- * access), so a change to a member's signature is a change here too: an engine
- * member is typed off `AutomationEngine`, and a member the extension
- * registries own (#38905 item 3) off `ExtensionsModule`, arming and disarming
- * as its methods and the connector instances as what its read accessor
- * answers, and a member the run module owns (#38905 item 4) off `RunModule`,
- * the run log's rekey included, and a member the enablement module owns
- * (#38905 item 7) off `EnablementModule`: the enablement gate, the re-judging
- * of subflow callers, the package-less bind and its refusal, and the rekey of
- * its records. `readonly` members are the getters; the others are fields a
- * body assigns.
- */
-export interface FlowSlotsHost {
-    readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
-    readonly armedFlowPackage: AutomationEngine['armedFlowPackage'];
-    readonly bindPackagelessActivation: EnablementModule['bindPackagelessActivation'];
-    readonly codeRegisteredInstance: AutomationEngine['codeRegisteredInstance'];
-    readonly connectorNameResolver: AutomationEngine['connectorNameResolver'];
-    readonly connectors: ReturnType<ExtensionsModule['readConnectors']>;
-    readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'];
-    readonly disabledHolderHookRefused: AutomationEngine['disabledHolderHookRefused'];
-    readonly durableFlowHolder: AutomationEngine['durableFlowHolder'];
-    readonly executeKey: RunModule['executeKey'];
-    readonly flowArmHolder: AutomationEngine['flowArmHolder'];
-    readonly flowArms: ReturnType<FlowCatalogModule['readFlowArms']>;
-    readonly flowCallerPackage: AutomationEngine['flowCallerPackage'];
-    readonly flowHolder: AutomationEngine['flowHolder'];
-    readonly flowHoldersSealed: AutomationEngine['flowHoldersSealed'];
-    readonly flowKeyNow: AutomationEngine['flowKeyNow'];
-    readonly flowKeyOfRun: AutomationEngine['flowKeyOfRun'];
-    readonly flowNameRefusal: AutomationEngine['flowNameRefusal'];
-    readonly flowNameResolver: AutomationEngine['flowNameResolver'];
-    readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
-    readonly flowSlots: AutomationEngine['flowSlots'];
-    readonly flows: AutomationEngine['flows'];
-    readonly isDisabledHolderSlot: AutomationEngine['isDisabledHolderSlot'];
-    readonly isDisabledSoleHolder: AutomationEngine['isDisabledSoleHolder'];
-    readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
-    readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
-    readonly isShippedFlowName: AutomationEngine['isShippedFlowName'];
-    readonly loaderOwnerOf: AutomationEngine['loaderOwnerOf'];
-    readonly logger: AutomationEngine['logger'];
-    readonly moveFlowRecords: AutomationEngine['moveFlowRecords'];
-    readonly movedFlowKeys: AutomationEngine['movedFlowKeys'];
-    packagedFlowDefaultSource: AutomationEngine['packagedFlowDefaultSource'];
-    packagedFlowDefaults: AutomationEngine['packagedFlowDefaults'];
-    readonly packagedFlowOwner: AutomationEngine['packagedFlowOwner'];
-    readonly packagedFlowSlotOwner: AutomationEngine['packagedFlowSlotOwner'];
-    packagedFlowSource: AutomationEngine['packagedFlowSource'];
-    readonly refusePackagelessBind: EnablementModule['refusePackagelessBind'];
-    readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'];
-    readonly rekeyCatalog: FlowCatalogModule['rekeyFlow'];
-    readonly rekeyEnablement: EnablementModule['rekeyFlow'];
-    readonly rekeyFlow: RunModule['rekeyFlow'];
-    readonly rekeySuspensions: SuspensionModule['rekeyFlow'];
-    readonly resolveConnectorInstanceFor: AutomationEngine['resolveConnectorInstanceFor'];
-    readonly resolveFlowKey: AutomationEngine['resolveFlowKey'];
-    readonly settleFlowName: AutomationEngine['settleFlowName'];
-    readonly sharedFlowNameRefusal: AutomationEngine['sharedFlowNameRefusal'];
-    readonly sharedSlotTriggerWarned: AutomationEngine['sharedSlotTriggerWarned'];
-}
+export class FlowSlotsModule {
+    /**
+     * [ADR-0150 D4, #31696] Which `(package, name)` slot each key of
+     * {@link flows} files, and the key each slot is filed under — see
+     * ./flow-slots.ts. Two packages' same-named flows are two slots, both
+     * armed; a bare name two slots hold is refused at every bare entry point,
+     * naming both, and never picks one.
+     */
+    // [#32183, R4-G] `heldByMany` reads every holder, a disabled package's
+    // included: a disable keeps that package's slot armed, so it never folds
+    // a shared name back to one bare entry (`main`'s answer). [#33893;
+    // amendment 7] `coHeldByDisabled`: so is the key of a holder whose
+    // co-holders are disabled, which the boot pull files alone and a disabled
+    // co-holder's withdrawal leaves alone; it keeps its qualified key until the
+    // registry no longer holds the name twice ({@link placeFlowSlot} folds it).
+    private readonly flowSlots = new FlowSlotTable(
+        (name) => this.durableFlowHolder(name)?.status === 'refused',
+        (name) => this.durableFlowHolder(name)?.status === 'refused' && this.flowHolder(name)?.status !== 'refused',
+    );
+    /** [#31696] Slot keys whose trigger decline (`ExtensionsModule#activateFlowTrigger`) has been said. */
+    private readonly sharedSlotTriggerWarned = new Set<string>();
+    /**
+     * [#31696] Where each key a slot change moved off went, for a run still
+     * in flight under its start key ({@link flowKeyNow}). A key moved onto
+     * drops its own entry, so the chain never loops.
+     */
+    private readonly movedFlowKeys = new Map<string, string>();
+    /**
+     * [#20761] The reader over the loader's set — see
+     * {@link setPackagedFlowSource}. `undefined` until a host attaches one, and
+     * with none attached NO flow is packaged: an engine no loader feeds holds
+     * no flow a managed package loaded.
+     */
+    private packagedFlowSource?: PackagedFlowSource;
+    /** [#34655] The reader over the loader's bodies' defaults — see {@link setPackagedFlowDefaultSource}. */
+    private packagedFlowDefaultSource?: PackagedFlowDefaultSource;
+    /**
+     * [#34655, L2 N9] What {@link packagedFlowDefaultSource} answered for an
+     * armed body, so {@link EnablementModule.isFlowEnabled} never reads the loader's set:
+     * keyed by the body {@link registerFlow} armed, which is a new object on
+     * every registration, so a registration asks again. A re-sync does not
+     * always re-register (L2 S4: the `metadata:reloaded` re-sync keeps a body
+     * the metadata-mutation sync armed from the same stored row, and keeps
+     * the body it had when a re-registration throws), and the answer depends
+     * on the loader's set, not on the body. So the map is replaced whenever
+     * either reader is attached and at every re-sync
+     * ({@link refreshPackagedFlowDefaults}), which also re-judges the flows
+     * whose answer moved.
+     */
+    private packagedFlowDefaults = new WeakMap<FlowParsed, { readonly value: boolean | undefined }>();
+    /**
+     * [ADR-0150 D3] The reader that answers which item a bare flow name means
+     * for a caller — see {@link setFlowNameResolver}. `undefined` until a host
+     * attaches one; with none, the engine's own flow map is the only holder it
+     * knows, as before.
+     */
+    private flowNameResolver?: FlowNameResolver;
+    /**
+     * [ADR-0150 D3] The reader that answers which declared connector instance a
+     * bare name means for a caller — see {@link setConnectorNameResolver}.
+     */
+    private connectorNameResolver?: ConnectorNameResolver;
+    /**
+     * [#31696, ADR-0150 D4, epic red line 1] Have this boot's flow holders
+     * converged ({@link sealFlowHolders})? Before, packages arrive in boot
+     * order (code packages at the pull, installed ones at `kernel:ready`), so
+     * a second holder never binds a package-less disable row to the first:
+     * the row reads as one first read under two holders.
+     */
+    private flowHoldersSealed = false;
 
-/** The bodies of the "Flow slots and holders" members of `AutomationEngine`: a stateless facet, called by the class's stubs. */
-export class FlowSlotsFacet {
+    /**
+     * Built once, by the `AutomationEngine` constructor. Every argument after
+     * the collaborators holder is another module's, handed over as a getter
+     * thunk (a field) or a forwarding arrow (a method), read at call time:
+     * the flow catalogue's held flows and arms and its rekey; the connector
+     * instances and the trigger arming gate (`ExtensionsModule`); the
+     * enablement gate, its package-less binds, the subflow callers' re-judge
+     * and its rekey (`EnablementModule`); the run log's keyed execute and
+     * rekey (`RunModule`); and the parked runs' rekey (`SuspensionModule`).
+     */
+    constructor(
+        private readonly collaborators: EngineCollaborators,
+        private readonly readFlows: () => ReturnType<FlowCatalogModule['readFlows']>,
+        private readonly readFlowArms: () => ReturnType<FlowCatalogModule['readFlowArms']>,
+        private readonly readConnectors: () => ReturnType<ExtensionsModule['readConnectors']>,
+        private readonly rekeyCatalog: FlowCatalogModule['rekeyFlow'],
+        private readonly flowKeyOfRun: FlowCatalogModule['flowKeyOfRun'],
+        private readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'],
+        private readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'],
+        private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
+        private readonly bindPackagelessActivation: EnablementModule['bindPackagelessActivation'],
+        private readonly refusePackagelessBind: EnablementModule['refusePackagelessBind'],
+        private readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'],
+        private readonly rekeyEnablement: EnablementModule['rekeyFlow'],
+        private readonly executeKey: RunModule['executeKey'],
+        private readonly rekeyFlow: RunModule['rekeyFlow'],
+        private readonly rekeySuspensions: SuspensionModule['rekeyFlow'],
+    ) {}
+
+    private get logger(): Logger { return this.collaborators.logger; }
+    private get flows(): ReturnType<FlowCatalogModule['readFlows']> { return this.readFlows(); }
+    private get flowArms(): ReturnType<FlowCatalogModule['readFlowArms']> { return this.readFlowArms(); }
+    private get connectors(): ReturnType<ExtensionsModule['readConnectors']> { return this.readConnectors(); }
+
+    /** The slot table, for the modules that read it (each through a getter thunk). */
+    readFlowSlots(): FlowSlotTable {
+        return this.flowSlots;
+    }
+
+    /** The flow name resolver the host attached, or `undefined` — see {@link setFlowNameResolver}. */
+    readFlowNameResolver(): FlowNameResolver | undefined {
+        return this.flowNameResolver;
+    }
+
+    /**
+     * [#31696] Record that the shared-slot trigger decline for `key` is said:
+     * `true` the first time (the arming gate says it then), `false` after.
+     */
+    warnSharedSlotOnce(key: string): boolean {
+        if (this.sharedSlotTriggerWarned.has(key)) return false;
+        this.sharedSlotTriggerWarned.add(key);
+        return true;
+    }
+
+    /** [#31696] Forget the shared-slot decline said for `key`, so a later share says it again. */
+    forgetSharedSlot(key: string): void {
+        this.sharedSlotTriggerWarned.delete(key);
+    }
+
+    /** The body of `AutomationEngine#sealFlowHolders`; the method's docblock there is its contract. */
+    sealFlowHolders(): void {
+        this.flowHoldersSealed = true;
+    }
+
+    /** The body of `AutomationEngine#getFlowSlots`; the method's docblock there is its contract. */
+    getFlowSlots(name: string): FlowSlot[] {
+        return this.flowSlots.slotsOf(name);
+    }
+
+    /** The body of `AutomationEngine#flowSlotKey`; the method's docblock there is its contract. */
+    flowSlotKey(packageId: string | null, name: string): string | undefined {
+        return this.flowSlots.keyOf(name, packageId);
+    }
+
+    /** The body of `AutomationEngine#setFlowNameResolver`; the method's docblock there is its contract. */
+    setFlowNameResolver(resolver: FlowNameResolver | undefined): void {
+        this.flowNameResolver = resolver;
+    }
+
+    /** The body of `AutomationEngine#setConnectorNameResolver`; the method's docblock there is its contract. */
+    setConnectorNameResolver(resolver: ConnectorNameResolver | undefined): void {
+        this.connectorNameResolver = resolver;
+    }
+
     /**
      * [ADR-0150 D4, #31696] The package whose item a registration is — the
      * slot it is held in — or `undefined` for a body no package holds (an
      * environment-authored row, a write door's body), which lands in the
      * name's one slot ({@link placeFlowSlot}).
      */
-    static flowArmHolder(this: Pick<FlowSlotsHost, 'flowSlots' | 'loaderOwnerOf'>, name: string, arm: FlowContender): string | undefined {
+    flowArmHolder(name: string, arm: FlowContender): string | undefined {
         if (arm.holder) return arm.holder;
         if (arm.source === 'package') return arm.packageId || undefined;
         if (arm.source === 'override') {
@@ -144,7 +219,7 @@ export class FlowSlotsFacet {
     }
 
     /** The loader's set's one owner of the bare name, asked by name alone. */
-    static loaderOwnerOf(this: Pick<FlowSlotsHost, 'packagedFlowSource'>, name: string): string | undefined {
+    loaderOwnerOf(name: string): string | undefined {
         const owner = this.packagedFlowSource?.(name);
         return typeof owner === 'string' && owner !== '' ? owner : undefined;
     }
@@ -159,7 +234,7 @@ export class FlowSlotsFacet {
      * picks whose customization it is), or where the resolver refuses the
      * bare name for a caller with no package (E1).
      */
-    static placeFlowSlot(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'bindPackagelessActivation' | 'flowArmHolder' | 'flowHoldersSealed' | 'flowKeyNow' | 'flowNameRefusal' | 'flowSlots' | 'flows' | 'moveFlowRecords' | 'refusePackagelessBind' | 'settleFlowName' | 'sharedFlowNameRefusal' | 'sharedSlotTriggerWarned'>, name: string, arm: FlowContender): string {
+    placeFlowSlot(name: string, arm: FlowContender): string {
         // E1 (#31677 Q1), unchanged for every arm that names no slot: a name
         // the resolver refuses for a caller with no package is refused, never
         // armed by package id or by arrival. Only precedence's per-package
@@ -210,7 +285,7 @@ export class FlowSlotsFacet {
      * under the old key first and armed under the new one after, through the
      * one arming gate.
      */
-    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flows' | 'movedFlowKeys' | 'rekeyCatalog' | 'rekeyEnablement' | 'rekeyFlow' | 'rekeySuspensions' | 'sharedSlotTriggerWarned'>, moved: readonly FlowKeyMove[]): void {
+    moveFlowRecords(moved: readonly FlowKeyMove[]): void {
         if (moved.length === 0) return;
         for (const { from } of moved) {
             this.deactivateFlowTrigger(from);
@@ -250,7 +325,7 @@ export class FlowSlotsFacet {
      * moved ({@link moveFlowRecords}). The flow catalogue calls it once it has
      * dropped the flow's own records.
      */
-    static withdrawSlot(this: Pick<FlowSlotsHost, 'flowSlots' | 'moveFlowRecords'>, key: string): void {
+    withdrawSlot(key: string): void {
         this.moveFlowRecords(this.flowSlots.remove(key));
     }
 
@@ -258,7 +333,7 @@ export class FlowSlotsFacet {
      * [#31696] The key a run started under `key` is filed under now: `key`
      * while a slot holds it, else where the slot changes moved it.
      */
-    static flowKeyNow(this: Pick<FlowSlotsHost, 'flows' | 'movedFlowKeys'>, key: string): string {
+    flowKeyNow(key: string): string {
         for (let next = this.movedFlowKeys.get(key); next !== undefined && !this.flows.has(key); next = this.movedFlowKeys.get(key)) key = next;
         return key;
     }
@@ -268,7 +343,7 @@ export class FlowSlotsFacet {
      * from a caller of package `callerPackageId` that reaches neither: every
      * holder named, nothing picked — the package-scoped rule's own sentence.
      */
-    static sharedFlowNameRefusal(this: Pick<FlowSlotsHost, 'durableFlowHolder' | 'flowSlots'>, name: string, callerPackageId: string | null): PackageScopedRefusal {
+    sharedFlowNameRefusal(name: string, callerPackageId: string | null): PackageScopedRefusal {
         // [M1] Every holder the registry names, a holder whose body was refused included.
         // [#32183, R4-G] A disabled holder too: its slot stays armed, so the
         // refusal names it, as on `main`.
@@ -307,8 +382,7 @@ export class FlowSlotsFacet {
      * verdicts ({@link EnablementModule.flowCallKey}), which a reversible disable re-judges
      * nowhere.
      */
-    static resolveFlowKey(
-        this: Pick<FlowSlotsHost, 'flowNameRefusal' | 'flowNameResolver' | 'flowSlots' | 'isDisabledSoleHolder' | 'settleFlowName' | 'sharedFlowNameRefusal'>,
+    resolveFlowKey(
         name: string,
         callerPackageId: string | null,
         options?: { readonly durable?: boolean },
@@ -348,7 +422,7 @@ export class FlowSlotsFacet {
      * The removal and history entries read it: a shared name stays refused
      * there over every holder, served or not.
      */
-    static bareFlowKey(this: Pick<FlowSlotsHost, 'flowSlots' | 'settleFlowName' | 'sharedFlowNameRefusal'>, name: string): string | undefined {
+    bareFlowKey(name: string): string | undefined {
         if (isSlotKeySpelling(name)) return undefined;
         this.settleFlowName(name);
         if (!this.flowSlots.isShared(name)) return name;
@@ -367,7 +441,7 @@ export class FlowSlotsFacet {
      * entries answer as for a flow this engine does not hold, which is the
      * namespaced address's answer.
      */
-    static servedBareFlowKey(this: Pick<FlowSlotsHost, 'flowSlots' | 'isDisabledSoleHolder' | 'resolveFlowKey' | 'settleFlowName'>, name: string): string | undefined {
+    servedBareFlowKey(name: string): string | undefined {
         if (isSlotKeySpelling(name)) return undefined;
         this.settleFlowName(name);
         if (!this.flowSlots.isShared(name)) return this.isDisabledSoleHolder(name) ? undefined : name;
@@ -387,7 +461,7 @@ export class FlowSlotsFacet {
      * does not hold at all, which this question does not judge. No resolver
      * attached: nothing is disabled here.
      */
-    static isDisabledHolderSlot(this: Pick<FlowSlotsHost, 'flowNameResolver'>, name: string, packageId: string): boolean {
+    isDisabledHolderSlot(name: string, packageId: string): boolean {
         const resolver = this.flowNameResolver;
         if (resolver === undefined) return false;
         const held = resolver(name, packageId);
@@ -404,23 +478,23 @@ export class FlowSlotsFacet {
      * ask it; the durable reads (slot and run keys, {@link flowDispatchHolder},
      * credentials, history) stay judged over every holder (amendment 7).
      */
-    static isDisabledSoleHolder(this: Pick<FlowSlotsHost, 'flowSlotPackage' | 'isDisabledHolderSlot'>, name: string): boolean {
+    isDisabledSoleHolder(name: string): boolean {
         const packageId = this.flowSlotPackage(name);
         return packageId !== undefined && this.isDisabledHolderSlot(name, packageId);
     }
 
     /** [#31696] The package of the slot `key` files, or `undefined` (a package-less slot, or none). */
-    static flowSlotPackage(this: Pick<FlowSlotsHost, 'flowSlots'>, key: string): string | undefined {
+    flowSlotPackage(key: string): string | undefined {
         return this.flowSlots.slot(key)?.packageId ?? undefined;
     }
 
     /** [#31696] The flow name a slot key files: the key itself for a key no slot files. */
-    static flowSlotName(this: Pick<FlowSlotsHost, 'flowSlots'>, key: string): string {
+    flowSlotName(key: string): string {
         return this.flowSlots.slot(key)?.name ?? key;
     }
 
     /** [#31696] Every key a slot of the bare `name` is filed under; the name itself when none is. */
-    static flowSlotKeysOf(this: Pick<FlowSlotsHost, 'flowSlots'>, name: string): string[] {
+    flowSlotKeysOf(name: string): string[] {
         const keys = this.flowSlots.keysOf(name);
         return keys.length > 0 ? keys : [name];
     }
@@ -432,7 +506,7 @@ export class FlowSlotsFacet {
      * disabled is no M1: the slot is the name's one served holder, keeps its
      * qualified key (amendment 7) and is armed, and no body was refused.
      */
-    static loneSharedFlowKey(this: Pick<FlowSlotsHost, 'flowHolder' | 'flowSlots'>, name: string): string | undefined {
+    loneSharedFlowKey(name: string): string | undefined {
         const keys = this.flowSlots.keysOf(name);
         return keys.length === 1 && this.flowSlots.isShared(name) && this.flowHolder(name)?.status === 'refused' ? keys[0] : undefined;
     }
@@ -443,20 +517,20 @@ export class FlowSlotsFacet {
      * twice ({@link FlowSlotTable.settle}), moving its records and trigger.
      * True when it moved.
      */
-    static settleFlowName(this: Pick<FlowSlotsHost, 'flowSlots' | 'moveFlowRecords'>, name: string): boolean {
+    settleFlowName(name: string): boolean {
         const moved = this.flowSlots.settle(name);
         this.moveFlowRecords(moved);
         return moved.length > 0;
     }
 
     /** [#31696] Is `key` the key of a slot whose name another slot holds too? */
-    static isSharedFlowKey(this: Pick<FlowSlotsHost, 'flowSlots'>, key: string): boolean {
+    isSharedFlowKey(key: string): boolean {
         const slot = this.flowSlots.slot(key);
         return slot !== undefined && this.flowSlots.isShared(slot.name);
     }
 
     /** The body of `AutomationEngine#executeSlot`; the method's docblock there is its contract. */
-    static async executeSlot(this: Pick<FlowSlotsHost, 'executeKey' | 'flowSlots'>, packageId: string | null, name: string, context?: AutomationContext): Promise<AutomationResult> {
+    async executeSlot(packageId: string | null, name: string, context?: AutomationContext): Promise<AutomationResult> {
         const key = this.flowSlots.keyOf(name, packageId);
         if (key === undefined) {
             return {
@@ -470,19 +544,19 @@ export class FlowSlotsFacet {
     }
 
     /** The body of `AutomationEngine#setPackagedFlowSource`; the method's docblock there is its contract. */
-    static setPackagedFlowSource(this: Pick<FlowSlotsHost, 'packagedFlowDefaults' | 'packagedFlowSource'>, source: PackagedFlowSource | undefined): void {
+    setPackagedFlowSource(source: PackagedFlowSource | undefined): void {
         this.packagedFlowSource = source;
         this.packagedFlowDefaults = new WeakMap();
     }
 
     /** The body of `AutomationEngine#setPackagedFlowDefaultSource`; the method's docblock there is its contract. */
-    static setPackagedFlowDefaultSource(this: Pick<FlowSlotsHost, 'packagedFlowDefaultSource' | 'packagedFlowDefaults'>, source: PackagedFlowDefaultSource | undefined): void {
+    setPackagedFlowDefaultSource(source: PackagedFlowDefaultSource | undefined): void {
         this.packagedFlowDefaultSource = source;
         this.packagedFlowDefaults = new WeakMap();
     }
 
     /** The body of `AutomationEngine#packagedFlowOwner`; the method's docblock there is its contract. */
-    static packagedFlowOwner(this: Pick<FlowSlotsHost, 'flowSlots' | 'packagedFlowSource'>, name: string): string | undefined {
+    packagedFlowOwner(name: string): string | undefined {
         // [ADR-0150 D4, #31696] `name` may be a slot key. A slot of a name two
         // slots hold asks the loader's set for its own package's flow; a bare
         // name two slots hold has no one owner, and answers none.
@@ -497,8 +571,7 @@ export class FlowSlotsFacet {
     }
 
     /** The body of `AutomationEngine#inboundHookSlot`; the method's docblock there is its contract. */
-    static inboundHookSlot(
-        this: Pick<FlowSlotsHost, 'disabledHolderHookRefused' | 'flowSlotPackage' | 'flowSlots' | 'isDisabledHolderSlot' | 'packagedFlowOwner' | 'settleFlowName' | 'sharedFlowNameRefusal'>,
+    inboundHookSlot(
         flowName: string,
         address?: { readonly qualifier: string; readonly namespaceOwners: readonly string[] },
     ):
@@ -536,7 +609,7 @@ export class FlowSlotsFacet {
      * its cause logged here at `info` (the sender is told, with the door's one
      * refusal, so nothing that claims to be persisted is lost).
      */
-    static disabledHolderHookRefused(this: Pick<FlowSlotsHost, 'logger'>, name: string, packageId: string, key: string): { readonly status: 'unadmitted' } {
+    disabledHolderHookRefused(name: string, packageId: string, key: string): { readonly status: 'unadmitted' } {
         this.logger.info(
             `Inbound hook post for flow '${name}' of package '${packageId}', which is disabled — refused with the `
                 + 'one answer every unverified post gets: nothing was enqueued, and no other package\'s flow of the '
@@ -548,12 +621,12 @@ export class FlowSlotsFacet {
     }
 
     /** The body of `AutomationEngine#packagedFlowSlotOwner`; the method's docblock there is its contract. */
-    static packagedFlowSlotOwner(this: Pick<FlowSlotsHost, 'packagedFlowSource'>, name: string, packageId: string): string | undefined {
+    packagedFlowSlotOwner(name: string, packageId: string): string | undefined {
         return this.packagedFlowSource?.(name, packageId) === packageId ? packageId : undefined;
     }
 
     /** [#20761] Is `name` a packaged flow — {@link packagedFlowOwner}, as a verdict. */
-    static isPackagedFlow(this: Pick<FlowSlotsHost, 'packagedFlowOwner'>, name: string): boolean {
+    isPackagedFlow(name: string): boolean {
         return this.packagedFlowOwner(name) !== undefined;
     }
 
@@ -581,7 +654,7 @@ export class FlowSlotsFacet {
      * without registering, so it stores such a row; the engine then refuses
      * to arm it, and the stored pass names it.
      */
-    static refuseUnpackagedDefaultActive(this: Pick<FlowSlotsHost, 'isShippedFlowName'>, flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
+    refuseUnpackagedDefaultActive(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
         if (flow.defaultActive === undefined || this.isShippedFlowName(flowName, flow)) return undefined;
         const why =
             `'${flowName}' declares defaultActive, which is the default of the switch an administrator turns a ` +
@@ -606,7 +679,7 @@ export class FlowSlotsFacet {
      * itself as (`_packageId`). The stamp is only which package to ASK; a
      * stamp naming a package that ships no such flow answers no.
      */
-    static isShippedFlowName(this: Pick<FlowSlotsHost, 'flowSlots' | 'isPackagedFlow' | 'packagedFlowSlotOwner'>, name: string, flow: FlowParsed): boolean {
+    isShippedFlowName(name: string, flow: FlowParsed): boolean {
         if (this.isPackagedFlow(name)) return true;
         const bare = this.flowSlots.slot(name)?.name ?? name;
         const stamped = (flow as { _packageId?: unknown })._packageId;
@@ -633,7 +706,7 @@ export class FlowSlotsFacet {
      * and asked again after each change to the loader's set
      * ({@link refreshPackagedFlowDefaults}).
      */
-    static packagedFlowDefault(this: Pick<FlowSlotsHost, 'flowArms' | 'flowSlots' | 'flows' | 'packagedFlowDefaultSource' | 'packagedFlowDefaults' | 'packagedFlowOwner'>, key: string): boolean | undefined {
+    packagedFlowDefault(key: string): boolean | undefined {
         const armed = this.flows.get(key);
         if (!armed) return undefined;
         if (this.flowArms.get(armed)?.source === 'package') return armed.defaultActive;
@@ -648,7 +721,7 @@ export class FlowSlotsFacet {
     }
 
     /** The body of `AutomationEngine#refreshPackagedFlowDefaults`; the method's docblock there is its contract. */
-    static refreshPackagedFlowDefaults(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flowArms' | 'flows' | 'isFlowEnabled' | 'packagedFlowDefaults' | 'rejudgeSubflowCallers'>): string[] {
+    refreshPackagedFlowDefaults(): string[] {
         const before = new Map<string, boolean>();
         for (const [key, armed] of this.flows) {
             if (this.flowArms.get(armed)?.source !== 'package') before.set(key, this.isFlowEnabled(key));
@@ -672,19 +745,19 @@ export class FlowSlotsFacet {
      * when the name resolves, names nothing in the registry, or no resolver is
      * attached. Read-only; records nothing.
      */
-    static flowNameRefusal(this: Pick<FlowSlotsHost, 'flowNameResolver'>, name: string, callerPackageId: string | null): PackageScopedRefusal | undefined {
+    flowNameRefusal(name: string, callerPackageId: string | null): PackageScopedRefusal | undefined {
         const resolution = this.flowNameResolver?.(name, callerPackageId);
         return resolution?.status === 'refused' ? resolution : undefined;
     }
 
     /** The body of `AutomationEngine#connectorNameRefusal`; the method's docblock there is its contract. */
-    static connectorNameRefusal(this: Pick<FlowSlotsHost, 'flowCallerPackage' | 'resolveConnectorInstanceFor'>, connectorId: string, context: AutomationContext | undefined): PackageScopedRefusal | undefined {
+    connectorNameRefusal(connectorId: string, context: AutomationContext | undefined): PackageScopedRefusal | undefined {
         const resolved = this.resolveConnectorInstanceFor(connectorId, this.flowCallerPackage(context));
         return resolved.status === 'refused' ? resolved.refusal : undefined;
     }
 
     /** The body of `AutomationEngine#resolveConnectorInstanceFor`; the method's docblock there is its contract. */
-    static resolveConnectorInstanceFor(this: Pick<FlowSlotsHost, 'codeRegisteredInstance' | 'connectorNameResolver' | 'connectors'>, connectorId: string, callerPackageId: string | null): ConnectorInstanceResolution {
+    resolveConnectorInstanceFor(connectorId: string, callerPackageId: string | null): ConnectorInstanceResolution {
         const resolver = this.connectorNameResolver;
         const meant = resolver?.(connectorId, callerPackageId);
         if (meant?.status === 'refused') return { status: 'refused', refusal: meant };
@@ -705,12 +778,12 @@ export class FlowSlotsFacet {
      * (package `null`, origin `plugin`), or `none`: what a name answers when
      * the holder it resolves to has no instance of its own.
      */
-    static codeRegisteredInstance(this: Pick<FlowSlotsHost, 'connectors'>, connectorId: string): ConnectorInstanceResolution {
+    codeRegisteredInstance(connectorId: string): ConnectorInstanceResolution {
         return this.connectors.get(connectorId, null)?.origin === 'plugin' ? { status: 'instance', packageId: null } : { status: 'none' };
     }
 
     /** The body of `AutomationEngine#flowCallerPackage`; the method's docblock there is its contract. */
-    static flowCallerPackage(this: Pick<FlowSlotsHost, 'armedFlowPackage' | 'flowKeyOfRun'>, context: AutomationContext | undefined): string | null {
+    flowCallerPackage(context: AutomationContext | undefined): string | null {
         // [#31696] The slot key the run stamped, where its flow's name is one
         // two slots hold; else the name, which is then its key.
         const caller = this.flowKeyOfRun(context);
@@ -719,30 +792,30 @@ export class FlowSlotsFacet {
     }
 
     /** The body of `AutomationEngine#armedFlowPackage`; the method's docblock there is its contract. */
-    static armedFlowPackage(this: Pick<FlowSlotsHost, 'flowArms' | 'flows' | 'packagedFlowOwner'>, name: string): string | undefined {
+    armedFlowPackage(name: string): string | undefined {
         const armed = this.flows.get(name);
         if (!armed || this.flowArms.get(armed)?.source !== 'package') return undefined;
         return this.packagedFlowOwner(name);
     }
 
     /** The body of `AutomationEngine#flowHolder`; the method's docblock there is its contract. */
-    static flowHolder(this: Pick<FlowSlotsHost, 'flowNameResolver'>, name: string): PackageScopedResolution | undefined {
+    flowHolder(name: string): PackageScopedResolution | undefined {
         return this.flowNameResolver?.(name, null);
     }
 
     /** The body of `AutomationEngine#durableFlowHolder`; the method's docblock there is its contract. */
-    static durableFlowHolder(this: Pick<FlowSlotsHost, 'flowNameResolver'>, name: string): PackageScopedResolution | undefined {
+    durableFlowHolder(name: string): PackageScopedResolution | undefined {
         return this.flowNameResolver?.(name, null, { includeDisabledPackages: true });
     }
 
     /** The body of `AutomationEngine#flowHolderPackage`; the method's docblock there is its contract. */
-    static flowHolderPackage(this: Pick<FlowSlotsHost, 'flowHolder'>, name: string): string | null {
+    flowHolderPackage(name: string): string | null {
         const answer = this.flowHolder(name);
         return answer?.status === 'resolved' && answer.holder.kind === 'package' ? answer.holder.packageId : null;
     }
 
     /** The body of `AutomationEngine#flowDispatchHolder`; the method's docblock there is its contract. */
-    static flowDispatchHolder(this: Pick<FlowSlotsHost, 'armedFlowPackage' | 'durableFlowHolder' | 'flowSlots'>, name: string): { packageId: string | null; claimBare: boolean; name?: string } {
+    flowDispatchHolder(name: string): { packageId: string | null; claimBare: boolean; name?: string } {
         if (isSlotKeySpelling(name)) {
             const slot = this.flowSlots.slot(name);
             if (slot) return { packageId: slot.packageId, claimBare: false, name: slot.name };

@@ -79,6 +79,8 @@ import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
 import { stampRunFlowChecksum } from './run-flow-checksum.js';
 import { copyForScopeDescent, copyHeldValue, isSkippedScopeKey, scopeContainer } from './scope-key-segments.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The value the flow CEL scope binds as `current_user` for a run (#19939 —
@@ -207,7 +209,7 @@ function decisionTakesEveryBranch(node: FlowNodeParsed): boolean {
  * is the field, including where an async body reads it after an `await`.
  */
 export interface DagTraversalHost {
-    readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
+    readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'];
     readonly renderRefusalMessage: FlowCatalogModule['renderRefusalMessage'];
     readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
     readonly executeWithTimeout: RunModule['executeWithTimeout'];
@@ -215,7 +217,7 @@ export interface DagTraversalHost {
     readonly executeNode: ExtensionsModule['executeNode'];
     readonly refuseUndeclaredSuspension: SuspensionModule['refuseUndeclaredSuspension'];
     readonly traverseNext: RunModule['traverseNext'];
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
     readonly valueEnvelopeRefusals: FlowEvaluation['valueEnvelopeRefusals'];
     readonly celScope: FlowEvaluation['celScope'];

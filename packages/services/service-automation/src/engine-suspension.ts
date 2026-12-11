@@ -120,6 +120,7 @@ import type { EngineCollaborators } from './engine-collaborators.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { RunModule } from './engine-run.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 
 /**
@@ -262,7 +263,7 @@ export class SuspensionModule {
         store: SuspendedRunStore | undefined,
         private readonly collaborators: EngineCollaborators,
         private readonly readFlows: () => AutomationEngine['flows'],
-        private readonly readFlowSlots: () => AutomationEngine['flowSlots'],
+        private readonly readFlowSlots: () => ReturnType<FlowSlotsModule['readFlowSlots']>,
         private readonly stampChecksum: FlowCatalogModule['stampChecksum'],
         private readonly readFlowVersionHistory: FlowCatalogModule['readFlowVersionHistory'],
         private readonly readFlowHistorySource: FlowCatalogModule['readFlowHistorySource'],
@@ -271,7 +272,7 @@ export class SuspensionModule {
         private readonly cancelRun: AutomationEngine['cancelRun'],
         private readonly canonicalizeFlow: FlowCatalogModule['canonicalizeFlow'],
         private readonly flowChecksumOf: FlowCatalogModule['flowChecksumOf'],
-        private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
+        private readonly flowKeyNow: FlowSlotsModule['flowKeyNow'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
         private readonly resolveDecisionSegmentContext: FlowEvaluation['resolveDecisionSegmentContext'],
         private readonly renderFlowTerminalMessage: FlowEvaluation['renderFlowTerminalMessage'],
@@ -291,7 +292,7 @@ export class SuspensionModule {
     // the moment the body reads it, as the bodies read them on the engine.
     private get logger(): Logger { return this.collaborators.logger; }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
-    private get flowSlots(): AutomationEngine['flowSlots'] { return this.readFlowSlots(); }
+    private get flowSlots(): ReturnType<FlowSlotsModule['readFlowSlots']> { return this.readFlowSlots(); }
     private get flowVersionHistory(): ReturnType<FlowCatalogModule['readFlowVersionHistory']> { return this.readFlowVersionHistory(); }
     private get flowHistorySource(): ReturnType<FlowCatalogModule['readFlowHistorySource']> { return this.readFlowHistorySource(); }
 
