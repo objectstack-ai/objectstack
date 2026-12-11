@@ -994,6 +994,8 @@ import { fileSurfaceValue, surfaceTokens, surfaceWidth, workspacePackageGlobs } 
 // is judged against the tier ladder `dispatch-gates.mjs` derives — the
 // ceiling's spellings live there, beside the constant, and are never restated.
 import { CONTRACT_REVIEW_TIER, CONTRACT_REVIEW_TIER_NAME, TIER_DEFAULT, TIER_FLOOR, EFFORT_ABOVE_TABLE, EFFORT_BY_SIZE, ceilingTierSpellings, claimTierWriteRefusal, containerModelRefusal } from './dispatch-gates.mjs';
+// A PASS record's finding lines, read by the queue guard's own reader in a sibling module (#38900).
+import { recordVerdictLineRefusals, VERDICT_LINE_KEY, VERDICT_LINE_SPELLING } from './post-stamped.verdict-lines.mjs';
 // The record's `Local-runs:` line is read by the file that owns the record's
 // every other line — judged when present, an absent line not re-judged.
 // The mailbox doorbell is read by the same file: a knock's `To:` seat and its key come from `readMailboxLine`.
@@ -2306,6 +2308,7 @@ export function claimStrokeRefusalText(refusal, { number = 'N', file = null } = 
 export const RECORD_KEY_SPELLINGS = Object.freeze({
   'Head-sha': '`Head-sha: ` then the reviewed head as 7 to 40 hex in a code span of its OWN, at the START of a line (up to three spaces of indent) BELOW an unquoted `## Contract review` heading itself indented at most three spaces — not blockquoted, not bulleted, not inside a fence, not indented as code (four spaces or a tab), not before the heading, not under a quoted or code-indented heading; the first such line is the head the record names, and a record written before the line existed may omit it',
   'Local-runs': '`Local-runs: none` at the START of a line, or `Local-runs: probe — REASON` naming the ONE local run the read-only rule was broken for and why; a record written before the line existed may omit it',
+  [VERDICT_LINE_KEY]: VERDICT_LINE_SPELLING,
 });
 
 /** PRESENCE only, case-blind, TWO limbs — either says "the author wrote the key":
@@ -2361,6 +2364,8 @@ export function recordKeyedLineRefusals(body) {
   const runs = readLocalRuns(text);
   if (!localRunsStand(runs))
     rows.push({ key: 'Local-runs', line: runs.line, why: '`readLocalRuns` reads the line and cannot grade its value — `none` and `probe — REASON` are the closed set, and a probe with no reason names no deviation.' });
+  // The finding lines of a PASS record, by the queue guard's own reader (sibling module; header there).
+  rows.push(...recordVerdictLineRefusals(text));
   return rows;
 }
 
@@ -4609,6 +4614,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the shared rule: this tool and H56 cannot come to disagree': 6,
   'the keyed lines: a claim\'s exact-value fields, judged by the readers that own them': 57,
   'the record line: a `## Contract review` record\'s `Head-sha:` and `Local-runs:` lines, judged when present — an absent line is not re-judged': 18,
+  'the finding lines: a PASS record\'s must-fix/should-fix lines, read by the queue guard\'s own reader before the write': 11,
   'the vacant body: a VACANT seat post\'s ledger holds pointers, never obligations': 27,
   'the decision facets: a decision analysis carries its marker, and a delta, a record or a quotation is not one': 22,
   'the relay transport: the same act as one op, the comment found on the board, the exit register kept apart': 13,
@@ -4621,7 +4627,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes': 21,
   'the round\'s writes: a triage round record carries the write ledger\'s `Writes:` line, and every run under PM_WRITE_LEDGER appends its own line': 7,
 });
-const SELF_TEST_BATTERY_FLOOR = 31;
+const SELF_TEST_BATTERY_FLOOR = 32;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 let selfTestReachedVerdict = false;
@@ -5918,6 +5924,26 @@ export function selfTest() {
     t('the `Head-sha` refusal prints the spelling that reads, names the owner, and quotes the offending line', (() => { const rows = recordKeyedLineRefusals(SHA_WITH([`> Head-sha: \`${SHA_HEAD}\``])); const text = recordLineRefusalText(rows); return text.includes(RECORD_KEY_SPELLINGS['Head-sha']) && text.includes('contractReviewHeadSha') && rows[0].line.includes('> Head-sha'); })());
     t('⛔ NOT a record: a claim or a report carrying a quoted `Head-sha:` line is untouched — the reader runs on the record\'s heading only', rkeys(`Claim: x\n> Head-sha: \`${SHA_HEAD}\``) === '' && rkeys(`os-dev-report\n\n> Head-sha: \`${SHA_HEAD}\``) === '');
     t('structural: the CLI runs this on `--comment` only, and BOTH readers are imported from the files that own them, ⛔ never restated', /const record = options\.mode === 'comment' \? recordKeyedLineRefusals\(rendered\.body\) : \[\];/u.test(stampSource) && /import \{[^}]*\breadLocalRuns\b[^}]*\} from '\.\/record-recognisers\.mjs';/u.test(stampSource) && /import \{[^}]*\bcontractReviewHeadSha\b[^}]*\} from '\.\/check-half-states\.mjs';/u.test(stampSource) && new RegExp('function\\s+(readLocalRuns|localRunsStand|contractReviewHeadSha)\\b').test(stampSource) === false);
+  }
+
+  // ── the finding lines ────────────────────────────────────────────────────
+  battery('the finding lines: a PASS record\'s must-fix/should-fix lines, read by the queue guard\'s own reader before the write');
+  {
+    const REC = (verdict, ...lines) => ['## Contract review', '', `Served-tier: \`${CONTRACT_REVIEW_TIER_NAME}\``, 'Head-sha: `0123456789abcdef0123456789abcdef01234567`', 'Local-runs: none', '', ...lines, '', `**VERDICT: ${verdict}**`].join('\n');
+    const fkeys = (body) => recordKeyedLineRefusals(body).filter((r) => r.key === VERDICT_LINE_KEY).length;
+    // The three phrasings the governed-merge audit met, each refused at the write.
+    t('⛔ `must-fix 0 · should-fix 0` is refused: the reader cannot attribute it', fkeys(REC('PASS', 'must-fix 0 · should-fix 0')) === 1);
+    t('⛔ `F1 (must-fix on SHA): fixed.` is refused: the reader reads F1 OPEN from its own graded line', fkeys(REC('PASS', 'F1 (must-fix on SHA): fixed.')) === 1);
+    t('⛔ `S1 closed.` beside the graded `S1 (should-fix) — …` line is refused: the graded line keeps S1 open', fkeys(REC('PASS', 'S1 (should-fix) — the read-back skips the label.', 'S1 closed.')) === 1);
+    t('⛔ even the template `S1: closed` is refused when the same record restates the graded line', fkeys(REC('PASS', 'S1 (should-fix) — the read-back skips the label.', '- **S1: closed.**')) === 1);
+    // The template, accepted unchanged.
+    t('⭐ the clean round `No must-fix, no should-fix.` passes', fkeys(REC('PASS', 'No must-fix, no should-fix.')) === 0);
+    t('⭐ a delta record closing by id alone, `S1: closed` and `F1 (must-fix): closed`, passes', fkeys(REC('PASS', 'S1: closed', 'F1 (must-fix): closed')) === 0);
+    t('⭐ a PASS that names an OPEN should-fix (it earns a delta review) is a legitimate record and passes', fkeys(REC('PASS', 'S1 (should-fix) — the read-back skips the label.')) === 0);
+    t('⭐ a graded line whose prose merely uses a closing word, not after the paren, passes', fkeys(REC('PASS', 'S1 (should-fix) — only one path is fixed; the other is not.')) === 0);
+    t('⛔ NOT judged: a FAIL record, whatever its lines', fkeys(REC('FAIL', 'must-fix 0 · should-fix 0')) === 0);
+    t('the refusal prints the template spelling and names the reader', (() => { const text = recordLineRefusalText(recordKeyedLineRefusals(REC('PASS', 'must-fix 0 · should-fix 0'))); return text.includes(VERDICT_LINE_SPELLING) && text.includes('contractReviewRecordReading') && text.includes('Nothing was written'); })());
+    t('structural: the reader is IMPORTED from the file that owns it, ⛔ never restated', (() => { const own = readFileSync(new URL('./post-stamped.verdict-lines.mjs', import.meta.url), 'utf8'); return /^import \{ contractReviewRecordReading \} from '\.\/record-recognisers\.mjs';$/mu.test(own) && !/function\s+contractReviewRecordReading\b/u.test(own); })());
   }
 
   // ── the vacant seat body (#23396, ruling 6162084315 letter A) ──────────────
