@@ -35,7 +35,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { LiteKernel, type Plugin, type PluginContext } from '@objectstack/core';
+import { LiteKernel, ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import { createHonoApp } from '@objectstack/hono';
@@ -79,7 +79,7 @@ const memberAuth: Plugin = {
 };
 
 interface Hosted {
-  host: LiteKernel;
+  host: ObjectKernel;
   tenant: LiteKernel;
   send: (path: string, init: RequestInit) => Promise<Response>;
   prints: Array<{ request: PrintRecordRequest; userId: unknown }>;
@@ -124,10 +124,12 @@ async function bootHosted(): Promise<Hosted> {
   const recordId = String(((await ql.insert(OBJECT, { title: 'Q-1' })) as { id: unknown }).id);
 
   // The host kernel: the transport and the resolver, no data and no print service of its own.
+  // An `ObjectKernel`, as a hosting distribution runs: the dispatcher reads the
+  // transport slot through its async accessor, which a `LiteKernel` lacks.
   let rawApp: { request: (url: string, init?: RequestInit) => Promise<Response> } | undefined;
-  const host = new LiteKernel({ logger: { level: 'silent' } } as never);
-  host.use(memberAuth);
-  host.use({
+  const host = new ObjectKernel({ logger: { level: 'silent' }, skipSystemValidation: true } as never);
+  await host.use(memberAuth);
+  await host.use({
     name: 'com.test.c39179-host-transport',
     version: '0.0.0',
     init: (c: PluginContext) => {
@@ -170,7 +172,7 @@ describe('[#39179] a declared print action on a hosted environment kernel answer
     hosted = await bootHosted();
   }, BOOT_TIMEOUT);
   afterAll(async () => {
-    const stop = (k?: LiteKernel) => Promise.race([k?.shutdown(), new Promise<void>((resolve) => setTimeout(resolve, 10_000))]);
+    const stop = (k?: { shutdown(): Promise<void> }) => Promise.race([k?.shutdown(), new Promise<void>((resolve) => setTimeout(resolve, 10_000))]);
     await stop(hosted?.host);
     await stop(hosted?.tenant);
     for (const k of PRINT_ENV_KEYS) {
