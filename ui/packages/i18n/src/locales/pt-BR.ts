@@ -3729,6 +3729,13 @@ const pt = {
     unauthorized: "Você não tem permissão para realizar esta ação.",
     forbidden: "Acesso negado.",
     unknown: "Ocorreu um erro inesperado.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Não é possível criar novos registros de {{object}} aqui: o aplicativo não permite criar registros de {{object}}. Peça ao seu administrador se precisar.",
+      update: "Não é possível alterar registros de {{object}} aqui: o aplicativo não permite editar registros de {{object}}. Peça ao seu administrador se precisar.",
+      delete: "Não é possível excluir registros de {{object}} aqui: o aplicativo não permite excluir registros de {{object}}. Peça ao seu administrador se precisar.",
+    },
   },
   refusalDetails: {
     more: "Mais",

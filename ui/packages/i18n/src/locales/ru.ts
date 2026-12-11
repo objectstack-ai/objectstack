@@ -3819,6 +3819,13 @@ const ru = {
     unauthorized: "У вас нет прав для выполнения этого действия.",
     forbidden: "Доступ запрещён.",
     unknown: "Произошла непредвиденная ошибка.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Здесь нельзя создать новые записи «{{object}}»: приложение не разрешает создавать записи «{{object}}». Обратитесь к администратору, если это нужно.",
+      update: "Здесь нельзя изменить записи «{{object}}»: приложение не разрешает редактировать записи «{{object}}». Обратитесь к администратору, если это нужно.",
+      delete: "Здесь нельзя удалить записи «{{object}}»: приложение не разрешает удалять записи «{{object}}». Обратитесь к администратору, если это нужно.",
+    },
   },
   refusalDetails: {
     more: "Ещё",

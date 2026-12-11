@@ -3656,6 +3656,13 @@ const ja = {
     unauthorized: "この操作を実行する権限がありません。",
     forbidden: "アクセスが拒否されました。",
     unknown: "予期しないエラーが発生しました。",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "ここでは新しい{{object}}レコードを作成できません：アプリが{{object}}レコードの作成を許可していません。必要な場合は管理者に問い合わせてください。",
+      update: "ここでは{{object}}レコードを変更できません：アプリが{{object}}レコードの編集を許可していません。必要な場合は管理者に問い合わせてください。",
+      delete: "ここでは{{object}}レコードを削除できません：アプリが{{object}}レコードの削除を許可していません。必要な場合は管理者に問い合わせてください。",
+    },
   },
   refusalDetails: {
     more: "詳細",

@@ -3734,6 +3734,13 @@ const es = {
     unauthorized: "No está autorizado para realizar esta acción.",
     forbidden: "Acceso denegado.",
     unknown: "Ha ocurrido un error inesperado.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Aquí no se pueden crear registros nuevos de {{object}}: la aplicación no permite crear registros de {{object}}. Pida ayuda a su administrador si lo necesita.",
+      update: "Aquí no se pueden modificar registros de {{object}}: la aplicación no permite editar registros de {{object}}. Pida ayuda a su administrador si lo necesita.",
+      delete: "Aquí no se pueden eliminar registros de {{object}}: la aplicación no permite eliminar registros de {{object}}. Pida ayuda a su administrador si lo necesita.",
+    },
   },
   refusalDetails: {
     more: "Más",

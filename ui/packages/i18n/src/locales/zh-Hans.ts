@@ -3791,6 +3791,13 @@ const zh = {
     unauthorized: '您没有权限执行此操作。',
     forbidden: '访问被拒绝。',
     unknown: '发生未知错误。',
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: '这里不能新建{{object}}记录：应用不允许新建{{object}}记录。如确需新建，请联系管理员。',
+      update: '这里不能修改{{object}}记录：应用不允许修改{{object}}记录。如确需修改，请联系管理员。',
+      delete: '这里不能删除{{object}}记录：应用不允许删除{{object}}记录。如确需删除，请联系管理员。',
+    },
   },
   refusalDetails: {
     more: '更多',
