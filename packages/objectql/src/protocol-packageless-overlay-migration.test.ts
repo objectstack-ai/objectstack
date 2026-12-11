@@ -41,8 +41,10 @@
 import './__fixtures__/lint-root-preload.testkit.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ServiceObject } from '@objectstack/spec/data';
+import { anonymousFormIntakeSlug } from '@objectstack/spec/ui';
 import {
     ObjectStackProtocolImplementation,
+    censusFormsServedBeforeTheSwitchOf,
     isServedOverrideRowOf,
     resetEnvWritableMetadataTypes,
 } from '@objectstack/metadata-protocol';
@@ -760,7 +762,7 @@ describe('[#29392] the census and the move reach a row bound to the read-only ba
         expect(rows(VIEW).slice().sort()).toEqual([[BASE, 'active'], [PAIR, 'active']]);
     });
 
-    it('a package-less row and a row bound to the base of one item: the package-less row moves, the bound row is kept (never merged over it), and the next run lists it `shadowed`', async () => {
+    it('a package-less row and a row bound to the base of one item: the bound row (the one served) moves, the package-less row is kept (never merged over it), and the next run lists it `shadowed`', async () => {
         const { engine, protocol, rows, rowOf } = await boot();
         await storeRow(engine, VIEW, 'showcase_task', UNBOUND_COLUMNS);
         await storeRow(engine, VIEW, 'showcase_task', EDITED_COLUMNS, BASE);
@@ -773,15 +775,15 @@ describe('[#29392] the census and the move reach a row bound to the read-only ba
 
         const result = await migrate(protocol);
         expect(result.outcomes.map((o: any) => [o.id === bound.id ? 'bound' : 'package-less', o.outcome])).toEqual([
-            ['package-less', 'moved'], ['bound', 'failed'],
+            ['bound', 'moved'], ['package-less', 'failed'],
         ]);
-        expect(result.outcomes[1].error).toContain(`'${PAIR}' now holds this item`);
+        expect(result.outcomes[1].error).toContain(`bound to '${BASE}' is served ahead of this package-less row`);
         expect(result.bases).toEqual([{ base: BASE, pair: PAIR, pairCreated: true, moved: 1, declarationsCompleted: 0, failed: 1, shadowed: 0 }]);
-        // Nothing overwritten: the pair holds the package-less row's content, the bound row is untouched.
-        expect(rows(VIEW).slice().sort()).toEqual([[BASE, 'active'], [PAIR, 'active']]);
-        expect(columnsOf(JSON.parse(String(rowOf(VIEW, PAIR)!.metadata)))).toEqual(UNBOUND_COLUMNS);
-        expect(columnsOf(JSON.parse(String(rowOf(VIEW, BASE)!.metadata)))).toEqual(EDITED_COLUMNS);
-        expect(listedRows(await census(protocol))).toEqual([`${VIEW}@active shadowed ${BASE} → ${PAIR} bound`]);
+        // Nothing overwritten: the pair holds the bound row's content, the package-less row is untouched.
+        expect(rows(VIEW).slice().sort()).toEqual([[null, 'active'], [PAIR, 'active']]);
+        expect(columnsOf(JSON.parse(String(rowOf(VIEW, PAIR)!.metadata)))).toEqual(EDITED_COLUMNS);
+        expect(columnsOf(JSON.parse(String(rowOf(VIEW, null)!.metadata)))).toEqual(UNBOUND_COLUMNS);
+        expect(listedRows(await census(protocol))).toEqual([`${VIEW}@active shadowed ${BASE} → ${PAIR}`]);
     });
 
     it('CONTROL: a package-less row still moves as before, beside a row bound to a writable package (not listed) and a row bound to a read-only package that does not ship the name (not listed)', async () => {
@@ -951,5 +953,123 @@ describe('[#30261] a view container cannot carry the declaration: the preview sa
         const after = await census(protocol);
         expect(after.rows).toEqual([]);
         expect(columnsOf(await read(protocol))).toEqual(UNBOUND_COLUMNS);
+    });
+});
+
+/**
+ * [ADR-0146 D11, ADR-0159 D7-d] Two overlay rows of one item, one bound to the
+ * read-only base and one package-less, both have the base's pair as their
+ * destination. The read serves one of them today, by the served-row order
+ * (`servedOverlayRowCandidates`: the pair's override, then the row bound to
+ * the base, then the package-less row). The ceremony keeps THAT body: what
+ * every read of the item serves is the same after `--apply` as before,
+ * whichever row was stored first, and whatever becomes of the row served.
+ */
+describe('collapsing two overlay rows of one item keeps the body the item serves today', () => {
+    const orders = [['the bound row stored first', 'bound'], ['the package-less row stored first', 'package-less']] as const;
+    const storeBoth = async (engine: ObjectQL, first: 'bound' | 'package-less', bound: () => Promise<unknown>, packageless: () => Promise<unknown>) => {
+        if (first === 'bound') { await bound(); await packageless(); } else { await packageless(); await bound(); }
+    };
+    const idsOf = (c: any, name: string) => ({
+        bound: (c.rows as any[]).find((r) => r.name === name && r.boundToBase)?.id,
+        packageless: (c.rows as any[]).find((r) => r.name === name && !r.boundToBase)?.id,
+    });
+
+    it.each(orders)('%s: the served body stays the one served, at every read, and the other row is kept beside the pair', async (_label, first) => {
+        const { engine, protocol, rows, rowOf } = await boot();
+        await storeBoth(engine, first,
+            () => storeRow(engine, VIEW, 'showcase_task', EDITED_COLUMNS, BASE),
+            () => storeRow(engine, VIEW, 'showcase_task', UNBOUND_COLUMNS));
+        const before = await fiveReads(protocol);
+        // The read serves the row bound to the base today.
+        expect(before).toEqual([EDITED_COLUMNS, EDITED_COLUMNS, EDITED_COLUMNS, EDITED_COLUMNS, EDITED_COLUMNS]);
+        const ids = idsOf(await census(protocol), VIEW);
+
+        const result = await migrate(protocol);
+        expect(await fiveReads(protocol)).toEqual(before);
+        expect(result.outcomes.map((o: any) => [o.id === ids.bound ? 'bound' : 'package-less', o.outcome])).toEqual([
+            ['bound', 'moved'], ['package-less', 'failed'],
+        ]);
+        expect(result.bases).toEqual([{ base: BASE, pair: PAIR, pairCreated: true, moved: 1, declarationsCompleted: 0, failed: 1, shadowed: 0 }]);
+        // Nothing overwritten: the pair holds the served body, the package-less row is untouched.
+        expect(rows(VIEW).slice().sort()).toEqual([[null, 'active'], [PAIR, 'active']]);
+        expect(columnsOf(JSON.parse(String(rowOf(VIEW, PAIR)!.metadata)))).toEqual(EDITED_COLUMNS);
+        expect(JSON.parse(String(rowOf(VIEW, PAIR)!.metadata)).overrides).toEqual({ package: BASE, basedOn: '1.2.0' });
+        expect(columnsOf(JSON.parse(String(rowOf(VIEW, null)!.metadata)))).toEqual(UNBOUND_COLUMNS);
+        expect(dispositions(await census(protocol))).toEqual([`${VIEW}@active shadowed`]);
+        // A second run changes nothing served.
+        await migrate(protocol);
+        expect(await fiveReads(protocol)).toEqual(before);
+    });
+
+    it.each(orders)('%s, the bound row one the ceremony leaves in place: the package-less row is kept too, and the served body is unchanged', async (_label, first) => {
+        const { engine, protocol, rows } = await boot();
+        await storeBoth(engine, first,
+            () => storeRow(engine, VIEW, 'showcase_task', EDITED_COLUMNS, BASE, 'active', { overrides: { package: OTHER } }),
+            () => storeRow(engine, VIEW, 'showcase_task', UNBOUND_COLUMNS));
+        const before = await fiveReads(protocol);
+        expect(before).toEqual([EDITED_COLUMNS, EDITED_COLUMNS, EDITED_COLUMNS, EDITED_COLUMNS, EDITED_COLUMNS]);
+        expect(dispositions(await census(protocol)).slice().sort()).toEqual([`${VIEW}@active foreign_declaration`, `${VIEW}@active movable`]);
+
+        const result = await migrate(protocol);
+        expect(await fiveReads(protocol)).toEqual(before);
+        expect(result.outcomes.map((o: any) => o.outcome)).toEqual(['failed']);
+        expect(rows(VIEW).slice().sort((a, b) => `${a[0]}`.localeCompare(`${b[0]}`))).toEqual([[BASE, 'active'], [null, 'active']]);
+    });
+
+    describe('a public form: the address stays as open or as closed as the read serves it today', () => {
+        const FORM_BASE = 'com.example.intake';
+        const FORM_OBJECT = 'intake_lead';
+        const FORM = `${FORM_OBJECT}.contact`;
+        const FORM_SLUG = 'intake-contact';
+        const formBody = (enabled: boolean, label: string) => ({
+            type: 'simple', label, sections: [{ fields: ['title'] }], data: { provider: 'object', object: FORM_OBJECT },
+            sharing: { publicLink: `/forms/${FORM_SLUG}`, enabled, allowAnonymous: true },
+        });
+        const storeForm = (engine: ObjectQL, enabled: boolean, label: string, packageId: string | null) =>
+            engine.insert('sys_metadata', {
+                type: 'view', name: FORM, organization_id: null, package_id: packageId, state: 'active', version: 1,
+                metadata: JSON.stringify({ name: FORM, object: FORM_OBJECT, viewKind: 'form', label, config: formBody(enabled, label) }),
+            }, { context: { isSystem: true } });
+        /**
+         * What the form read serves at the name, in the effective list and in
+         * each package's layer: the package it is served under, its label, and
+         * the public link it keeps open to anonymous intake (`no`: closed).
+         */
+        const served = async (protocol: ObjectStackProtocolImplementation) => {
+            const line = (layer: string) => (item: any) =>
+                `${layer} ${item?._packageId} ${item?.label} open:${anonymousFormIntakeSlug(item?.sharing) ?? 'no'}`;
+            const effective = ((await censusFormsServedBeforeTheSwitchOf(protocol)) as any[]).filter((i) => i?.name === FORM);
+            const perPackage = (((await protocol.getMetaItemsPerPackage({ type: 'form' } as any)) as any).items as any[])
+                .filter((i) => i?.name === FORM);
+            return [...effective.map(line('effective')), ...perPackage.map(line('layer'))].sort();
+        };
+
+        it.each([
+            ...orders.map(([label, first]) => [`the served row withdraws the form, the other keeps it open, ${label}`, false, true, first] as const),
+            ...orders.map(([label, first]) => [`the served row keeps the form open, the other withdraws it, ${label}`, true, false, first] as const),
+        ])('%s: every read serves the same form, open or closed, after --apply', async (_label, boundOpen, packagelessOpen, first) => {
+            const { engine, protocol, stores } = await boot();
+            // A read-only code package that ships `FORM`, open to anonymous intake.
+            engine.registerApp({
+                id: FORM_BASE, name: 'intake', version: '4.0.0', namespace: 'intake',
+                objects: [objectOf(FORM_OBJECT, ['title'])],
+                views: [{ object: FORM_OBJECT, formViews: { contact: formBody(true, 'Shipped') } }],
+            } as any);
+            await storeBoth(engine, first,
+                () => storeForm(engine, boundOpen, 'Bound', FORM_BASE),
+                () => storeForm(engine, packagelessOpen, 'Package-less', null));
+            const before = await served(protocol);
+            // The read serves the row bound to the base today, at every read.
+            expect(before.length).toBeGreaterThan(0);
+            expect(before.every((l) => l.endsWith(` Bound open:${boundOpen ? FORM_SLUG : 'no'}`)), before.join(' | ')).toBe(true);
+            const storedBefore = JSON.stringify([...stores.get('sys_metadata')!.values()].filter((r) => r.name === FORM));
+
+            await migrate(protocol);
+            expect(await served(protocol)).toEqual(before);
+            // The save door refuses an old-shape form into the pair, so the bound row is
+            // not moved, and the package-less row is kept behind it: both stay as stored.
+            expect(JSON.stringify([...stores.get('sys_metadata')!.values()].filter((r) => r.name === FORM))).toBe(storedBefore);
+        });
     });
 });
