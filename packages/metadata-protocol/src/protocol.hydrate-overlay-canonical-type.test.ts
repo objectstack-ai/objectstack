@@ -111,6 +111,8 @@
 //      `canonicalMetaUrlType('objects')` returned `'objects'` from `dist/`
 //      under the ablation and `'object'` again after the restore.)
 
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
