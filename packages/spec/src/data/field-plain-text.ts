@@ -149,12 +149,13 @@ function chainEndReader(text: string, terminal: string, pairs: Readonly<Record<s
 }
 
 const QUOTE_PAIRS: Readonly<Record<string, string>> = { '"': '"', "'": "'" };
-const TAG_NAME = /[a-zA-Z][a-zA-Z0-9:-]*/y;
-
 /** The length of the tag name at `at` (`<NAME` or `</NAME`), or 0 when none starts there. */
 function tagNameLengthAt(text: string, at: number): number {
-  TAG_NAME.lastIndex = at;
-  const name = TAG_NAME.exec(text);
+  // A sticky expression carries `lastIndex`, so it is built per call, never held
+  // at module scope where every caller would write the same shared state.
+  const tagName = /[a-zA-Z][a-zA-Z0-9:-]*/y;
+  tagName.lastIndex = at;
+  const name = tagName.exec(text);
   return name ? name[0].length : 0;
 }
 
@@ -487,15 +488,15 @@ function bracketFinder(text: string, opener: '![' | '[', form: 'inline' | 'refer
   };
 }
 
-const AUTOLINK_SCHEME = /(?:https?|mailto|ftp):/iy;
-
 /** `<scheme:…>` reads as its address. */
 function autolinkFinder(text: string): (from: number) => InlineMatch {
+  // Sticky, so one per finder (one text), never shared at module scope.
+  const autolinkScheme = /(?:https?|mailto|ftp):/iy;
   const nextStop = nextIndexTable(text, (ch) => ch === '>' || /\s/.test(ch));
   return (from) => {
     for (let at = text.indexOf('<', from); at >= 0; at = text.indexOf('<', at + 1)) {
-      AUTOLINK_SCHEME.lastIndex = at + 1;
-      const scheme = AUTOLINK_SCHEME.exec(text);
+      autolinkScheme.lastIndex = at + 1;
+      const scheme = autolinkScheme.exec(text);
       if (!scheme) continue;
       const runAt = at + 1 + scheme[0].length;
       const stop = lookUp(nextStop, runAt);
