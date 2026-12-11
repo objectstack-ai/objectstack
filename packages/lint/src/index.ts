@@ -39,6 +39,7 @@ export {
   // [#35143] A dashboard with no widgets: an error on the CLI, a warning at
   // the runtime door, where Studio creates a dashboard empty.
   DASHBOARD_WITHOUT_WIDGETS,
+  DASHBOARD_COMPARE_DATE_KEY_UNDECLARED,
   // [#14275] The `include` clause on a DASHBOARD-level filter's effective
   // field, now that it is resolved on the object graph rather than skipped
   // whenever it was dotted.
