@@ -136,6 +136,7 @@ export interface RunResumeHost {
     readonly releaseSuspension: ExtensionsModule['releaseSuspension'];
     readonly subflowParentStrands: SuspensionModule['subflowParentStrands'];
     readonly resuming: SuspensionModule['resuming'];
+    readonly advancingRuns: EngineCollaborators['advancingRuns'];
     readonly flows: AutomationEngine['flows'];
     readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'];
     readonly creditChildRun: RunModule['creditChildRun'];
@@ -1481,7 +1482,7 @@ export function takeSubflowParentStrand(this: Pick<RunResumeHost, 'subflowParent
 
 /** The body of {@link AutomationEngine.resumeInternal}, moved unedited; that method's docblock is its contract. */
 export async function resumeInternal(
-    this: Pick<RunResumeHost, 'resuming' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'claimAdvance' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches'>,
+    this: Pick<RunResumeHost, 'resuming' | 'advancingRuns' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'claimAdvance' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches'>,
     runId: string,
     // Never `undefined` past the public door: `resume` normalises an
     // absent caller signal to `{}` (commit 7307191db), and the engine's own
@@ -2104,6 +2105,13 @@ export async function resumeInternal(
                     `suspension gone answers RUN_NOT_FOUND: ${claim.message}`,
             };
         }
+        // [#38708] From here to the run's next ring entry (it parks again or
+        // ends) or the return of this resume, `getRun` answers `running`: the
+        // claim has taken the pause row, and no later row exists yet, so the
+        // stored rows alone would read the run as paused with its pause gone,
+        // or as no row. The approvals reconciler reads `running` as "cannot
+        // tell" at any age. In this process only (`advancingRuns`).
+        this.advancingRuns.set(runId, run);
         await this.forgetSuspendedRun(run, 'resumed', claim.kind === 'claimed');
         // [#32284] The pause ENDS here: this resume won the claim and consumed
         // it. Everything since the run's start that was not execution was
@@ -2580,5 +2588,6 @@ export async function resumeInternal(
         }
     } finally {
         this.resuming.delete(runId);
+        this.advancingRuns.delete(runId);
     }
 }
