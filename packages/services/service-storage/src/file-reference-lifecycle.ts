@@ -63,7 +63,7 @@ export type { FileReferenceReadAuthorizer } from './referenceable-file.js';
  * the write's caller: {@link FileReferenceReadAuthorizer}, which the storage
  * plugin binds to the door's verdict rather than restating it here. System
  * writes and context-less programmatic calls carry no caller to ask, and
- * reference files as before.
+ * reference files as before, except a file attached to records (below).
  *
  * [#26043] A write naming a file its caller may not read is refused at the
  * field, before the driver runs and before any file is copied: one
@@ -830,9 +830,8 @@ async function applyCopyOnClaim(
       // for the same reason.
       if (!found) continue;
       const held = recordId !== null && isSameSlot(found, object, recordId, field);
-      // A file attached to records is read through their attachments; a field
-      // that took it would hand it a record's rule instead. Refused for every
-      // writer with the words above, unless this slot already holds it.
+      // A field takes no file attached to records, unless this slot already
+      // holds it: refused for every writer, with the words above.
       if (!held && isAttachedFile(found)) {
         fieldRefused = true;
         break;
@@ -954,8 +953,7 @@ async function claimFile(
   // [#26043] Copy-on-claim refused such a write before it ran; a claim that
   // finds one now still takes nothing.
   if (!row || row === 'refused') return;
-  // A file attached to records keeps its attachments' rule: never claimed by
-  // a field ({@link applyCopyOnClaim} refuses the write that names one).
+  // A claim never takes a file attached to records for a field.
   if (isAttachedFile(row) && !isSameSlot(row, object, recordId, field)) {
     logger.warn(
       `[storage] file reference: ${fileId} is attached to records — not claiming it for ${object}/${recordId}.${field}`,

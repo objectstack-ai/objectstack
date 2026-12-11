@@ -99,6 +99,8 @@ const F_FREE_SECOND = 'f_freesecond_kk';
 const F_ATTACHED_OPEN = 'f_attachedopen_ll';
 /** An attachments-scope file `contract/c_held.doc` already holds. */
 const F_ATTACHED_HELD = 'f_attachedheld_mm';
+/** No owner: a file attached to `c_open` that turns attachments-scope once a write has been admitted. */
+const F_TURNS_ATTACHED = 'f_turnsattached_nn';
 /** [#26043] Token-shaped, and names no `sys_file` row at all. */
 const F_NOWHERE = 'f_nowhere_jj';
 /** [#25694] The guest principal an `authRequired: false` endpoint's write executes as (ADR-0138 D9). */
@@ -144,6 +146,7 @@ const FILES = [
   fileRow(F_FREE_SECOND),
   fileRow(F_ATTACHED_OPEN, { scope: 'attachments' }),
   fileRow(F_ATTACHED_HELD, { ...owned('contract', 'c_held', 'doc'), scope: 'attachments' }),
+  fileRow(F_TURNS_ATTACHED),
 ];
 
 function makeCtx() {
@@ -277,6 +280,10 @@ describe('#25692 — a record write claims or copies only a file the download do
     await engine.insert('sys_attachment', {
       id: 'att_open', file_id: F_ATTACHED_OPEN, parent_object: 'contract', parent_id: 'c_open',
       file_name: `${F_ATTACHED_OPEN}.pdf`, mime_type: 'application/pdf', size: 2048,
+    } as any, { context: SYS });
+    await engine.insert('sys_attachment', {
+      id: 'att_turns', file_id: F_TURNS_ATTACHED, parent_object: 'contract', parent_id: 'c_open',
+      file_name: `${F_TURNS_ATTACHED}.pdf`, mime_type: 'application/pdf', size: 2048,
     } as any, { context: SYS });
     await engine.insert('contract', { id: 'c_held', title: 'Held', doc: F_ATTACHED_HELD } as any, { context: SYS });
     await engine.insert('vault', { id: 'v_closed', doc: F_CLOSED, annex: F_UPLOADED } as any, { context: SYS });
@@ -464,6 +471,21 @@ describe('#25692 — a record write claims or copies only a file the download do
       await expectFieldRefused(F_ATTACHED_OPEN, { ...SYS, userId: WRITER });
 
       expect((await fileById(F_ATTACHED_OPEN))?.ref_id ?? null).toBeNull();
+    });
+
+    it('the claim itself does not take a file that is attached to records when the claim runs', async () => {
+      // Runs ahead of the claim (lower priority first): the file turns
+      // attachments-scope after the write was admitted, before it is claimed.
+      engine.registerHook('afterInsert', async (ctx: any) => {
+        if (ctx?.result?.doc !== F_TURNS_ATTACHED) return;
+        await engine.update('sys_file', { id: F_TURNS_ATTACHED, scope: 'attachments' } as any, { context: SYS });
+      }, { object: 'contract', priority: 50 });
+
+      const { held, outcome } = await writeAs(F_TURNS_ATTACHED, WRITER_CTX);
+
+      expect(held).toBe(F_TURNS_ATTACHED);
+      expect(outcome).toBe('kept');
+      expect((await fileById(F_TURNS_ATTACHED))?.ref_id ?? null).toBeNull();
     });
 
     it('CONTROL — a record that already holds such a file keeps it on a save that writes it again', async () => {

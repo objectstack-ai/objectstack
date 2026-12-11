@@ -93,10 +93,8 @@ export async function findReferenceableFile(
 }
 
 /**
- * Is this a file attached to records — one of the `attachments` scope, read
- * through its `sys_attachment` rows' parents? Such a file is never taken by a
- * record's file field: a field owner's rule outranks the attachments' rule at
- * the download door, so taking it would move who may read it.
+ * Is this a file attached to records (the `attachments` scope)? A record's
+ * file field never takes one.
  */
 export function isAttachedFile(row: Record<string, unknown>): boolean {
   return row.scope === 'attachments';
