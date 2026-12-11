@@ -483,6 +483,31 @@ describe('a guest-origin run is never admitted by the system mark', () => {
         expect(gatedUserChildStarts()).toBe(1);
     });
 
+    it("after a human decision, a run a guest's write began is still refused an elevated child", async () => {
+        const { engine, elevatedStarts } = engineWith();
+
+        const result = await engine.execute(
+            ELEVATED_CHILD_PARENT.name,
+            { beganForGuest: true, userId: HOLDER, triggerUserId: null } as any,
+        );
+
+        expect(result.success).toBe(false);
+        expect(elevatedStarts()).toBe(0);
+        expect(result.innerRefusal).toEqual({
+            code: ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL.code,
+            message: ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL.message,
+        });
+    });
+
+    it('control: the same decider, in a run no guest began, starts the elevated child', async () => {
+        const { engine, elevatedStarts } = engineWith();
+
+        const result = await engine.execute(ELEVATED_CHILD_PARENT.name, { userId: HOLDER, triggerUserId: null } as any);
+
+        expect(result, JSON.stringify(result)).toMatchObject({ success: true });
+        expect(elevatedStarts()).toBe(1);
+    });
+
     it('a run carrying the system mark that is not guest-origin starts the gated child', async () => {
         const { engine, gatedUserChildStarts } = engineWith();
 

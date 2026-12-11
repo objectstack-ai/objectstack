@@ -409,8 +409,9 @@ export function runBeganForGuest(context: AutomationContext | undefined): boolea
  * recorded ({@link runDecidedSegmentCaller}), so it is the run up to a human
  * decision. The one reading of that fact: the data context a
  * `runAs: 'system'` run's operations are judged in names the guest
- * ({@link resolveRunDataContext}), and a `subflow` or `map` step judges the
- * run as a guest-origin run (`child-flow-start-admission.ts`).
+ * ({@link resolveRunDataContext}). A `subflow` or `map` step reads the wider
+ * fact, {@link runBeganForGuest}, in every segment
+ * (`child-flow-start-admission.ts`).
  */
 export function runIsForGuest(context: AutomationContext | undefined): boolean {
   if (!runBeganForGuest(context)) return false;
