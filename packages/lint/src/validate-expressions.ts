@@ -611,6 +611,9 @@ const FLOW_ENGINE_BOUND_NAMES: ReadonlySet<string> = new Set(['record', 'previou
  * the trigger record's field, read once per flow and handed to every flow
  * condition site's type verdict (see `check()`'s `flowBare`).
  */
+/** [#39598 N1] The date verdicts graded apart on an inert node condition (see `gradeInertDateVerdicts`). */
+const INERT_DATE_VERDICT_RE = /^date-(?:arithmetic|number-ordering|text-arithmetic|text-call)(?:-|$)/;
+
 interface FlowBareNames {
   /** The names the run binds over the flattening: never typed as the field. */
   readonly variables: readonly string[];
@@ -1664,8 +1667,10 @@ function isFlattenedNearMissFor(diagnostic: string, roots: readonly string[]): b
  * declares none, it stays the advisory warning. An advisory rule is graded
  * `error` too: the twin refuses it, and a rule that can never be evaluated
  * never gives its advisory — the message says so instead of a refused write.
- * The date verdicts (`date-arithmetic`, `date-text-arithmetic`) are an error
- * at every site; in a flow condition the same outcome picks their sentence:
+ * The date verdicts (`date-arithmetic`, `date-number-ordering`,
+ * `date-text-arithmetic`, `date-text-call`) are an error at every site but an
+ * inert node condition, where they take the warning above (#39598, the walk's
+ * `gradeInertDateVerdicts`); in a flow condition the same outcome picks their sentence:
  * `-run-fails` under `run-fails`, `-run-may-fail` anywhere else (#30016); on
  * a `fail-closed` site it is `-fail-closed`, the refused write (#30250).
  */
@@ -3596,6 +3601,37 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      * @returns whether the slot was refused, so the caller can skip the
      *   value-reading passes that would otherwise re-report it as an empty one.
      */
+    /**
+     * [#39598 N1] A non-start node's `config.condition` is inert
+     * (`flow-inert-node-condition`): no executor reads it, so nothing runs it
+     * and nothing fails on it. The date verdicts (`date-arithmetic*`,
+     * `date-number-ordering*`, `date-text-arithmetic*`, `date-text-call*`)
+     * are errors at every flow site that declares no outcome, so on that key
+     * `due_date > 5` failed the build over a predicate nothing evaluates. They
+     * take the grade the `type-mismatch` verdict takes there (the ledger's
+     * "the same warning" row): a warning, for the whole family at once. Asked
+     * of the validator by code under the hint `check` hands it, then matched
+     * to the findings `check` pushed from `from` on by their message.
+     */
+    const gradeInertDateVerdicts = (from: number, raw: unknown): void => {
+      if (!objectName || validatorRunByCaller || issues.length === from) return;
+      const multiValueFields = multiValueFieldIndex.get(objectName);
+      const res = validateExpression('predicate', raw as string | { dialect?: string; source?: string }, {
+        objectName,
+        fields: withAttachedBlocks(fieldIndex.get(objectName), undefined),
+        fieldTypes: fieldTypeIndex.get(objectName),
+        scope: 'flattened',
+        ...(multiValueFields ? { multiValueFields } : {}),
+        flowVariables: flowBare.variables,
+        ...(flowBare.unproven ? { bareNamesUnproven: true } : {}),
+        ...(flowBare.timeRelativeSweep ? { timeRelativeSweep: true } : {}),
+      });
+      const dateVerdicts = new Set(res.errors.filter((e) => INERT_DATE_VERDICT_RE.test(e.code)).map((e) => e.message));
+      for (let i = from; i < issues.length; i++) {
+        const issue = issues[i];
+        if (issue.severity === 'error' && dateVerdicts.has(issue.message)) issues[i] = { ...issue, severity: 'warning' };
+      }
+    };
     const checkStructuralCondition = (where: string, raw: unknown): { refused: boolean } => {
       if (raw == null) return { refused: false };
       const shapeRefusal = structuralConditionRefusal(raw);
@@ -3656,6 +3692,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
             nodeCondWhere, cfg.condition, objectName, undefined, undefined, undefined, undefined, undefined,
             isTriggerGate ? flowFaultOutcome : undefined, flowBare,
           );
+          if (!isTriggerGate) gradeInertDateVerdicts(from, cfg.condition);
           warnShadowedFieldReads(nodeCondWhere, cfg.condition);
           refuseUnboundRoots(nodeCondWhere, cfg.condition, from, 'predicate');
           // [#29026] The start node's is the trigger gate; on any other node
