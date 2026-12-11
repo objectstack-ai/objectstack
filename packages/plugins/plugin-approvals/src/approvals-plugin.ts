@@ -173,6 +173,20 @@ export class ApprovalsServicePlugin implements Plugin {
     this.options = options;
   }
 
+  /**
+   * Register the `publicBaseUrl` option with the deployment's public-origin
+   * resolver, once. `init()` calls it; `start()` calls it again for a
+   * composition that started this plugin without its `init()` (a harness that
+   * builds the service alone), so a configured option is never dropped in
+   * silence — there it is subject to the resolver's own rule for a
+   * registration that arrives after a read.
+   */
+  private registerPublicBaseUrl(ctx: PluginContext): void {
+    if (this.publicOrigins || this.options.disableService || !this.options.publicBaseUrl?.trim()) return;
+    this.publicOrigins = publicOriginService(ctx);
+    this.publicBaseUrlOptionProblem = registerPublicBaseUrlOption(this.publicOrigins, this.options.publicBaseUrl);
+  }
+
   async init(ctx: PluginContext): Promise<void> {
     // [ADR-0043, URL clause as amended 2026-12-11] This plugin's
     // `publicBaseUrl` option is ONE registrant of the deployment's public
@@ -182,10 +196,7 @@ export class ApprovalsServicePlugin implements Plugin {
     // `start()` on) and the messaging service's Slack DM alike. Another
     // registrant naming a different origin is refused by the resolver, and
     // the refusal fails this boot rather than leaving two addresses in use.
-    if (!this.options.disableService && this.options.publicBaseUrl?.trim()) {
-      this.publicOrigins = publicOriginService(ctx);
-      this.publicBaseUrlOptionProblem = registerPublicBaseUrlOption(this.publicOrigins, this.options.publicBaseUrl);
-    }
+    this.registerPublicBaseUrl(ctx);
     ctx.getService<{ register(m: any): void }>('manifest').register({
       id: 'com.objectstack.service.approvals',
       name: 'Approvals Service',
@@ -297,6 +308,7 @@ export class ApprovalsServicePlugin implements Plugin {
     // never a guessed one. Read here, in `start()`, once every `init()` has
     // run; the resolver refuses a registration that would change an answer it
     // has handed out, so what is read now stays the deployment's origin.
+    this.registerPublicBaseUrl(ctx);
     const publicBase = (this.publicOrigins ?? publicOriginService(ctx)).resolve();
     const publicBaseUrl = publicBase.origin ?? '';
     if (this.publicBaseUrlOptionProblem) {

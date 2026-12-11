@@ -98,9 +98,10 @@ afterEach(async () => {
 
 /**
  * `origin.publicBaseUrl` is the plugin's option, as a host passes it; `origin.env` is the address the
- * environment names (`OS_BASE_URL`; `null`: none at all), {@link ORIGIN} when not said.
+ * environment names (`OS_BASE_URL`; `null`: none at all), {@link ORIGIN} when not said. `origin.startOnly`
+ * starts the plugin without its `init()`, as a harness that builds the service alone does.
  */
-async function boot(setup: Setup, origin: { publicBaseUrl?: string; env?: string | null } = {}) {
+async function boot(setup: Setup, origin: { publicBaseUrl?: string; env?: string | null; startOnly?: boolean } = {}) {
   vi.stubEnv('OS_AUTH_URL', undefined);
   vi.stubEnv('BETTER_AUTH_URL', undefined);
   vi.stubEnv('OS_BASE_URL', origin.env === null ? undefined : origin.env ?? ORIGIN);
@@ -151,7 +152,7 @@ async function boot(setup: Setup, origin: { publicBaseUrl?: string; env?: string
   // The kernel's order: every plugin's `init()` before any `start()`. The plugin registers its
   // `publicBaseUrl` option as the deployment's public origin in `init()`.
   const approvalsPlugin = new ApprovalsServicePlugin(origin.publicBaseUrl === undefined ? {} : { publicBaseUrl: origin.publicBaseUrl });
-  await approvalsPlugin.init(ctx);
+  if (!origin.startOnly) await approvalsPlugin.init(ctx);
   await engine.syncSchemas();
   await installDefaultOrganization(engine);
   for (const fn of readyHooks.splice(0)) await fn();
@@ -273,6 +274,13 @@ describe('the approval e-mail and the Slack DM link the request under one origin
 
   it('the option in another spelling: one normalised origin in both', async () => {
     const t = await boot('confirmed', { publicBaseUrl: ' HTTPS://Approvals.Example.test:443/ ', env: null });
+    const got = await links(t);
+    expect(got.mail).toBe(`${OPTION_ORIGIN}${t.page}`);
+    expect(got.dm).toBe(got.mail);
+  });
+
+  it('a composition that starts the plugin without its init(): the option is registered at start, not dropped', async () => {
+    const t = await boot('confirmed', { publicBaseUrl: OPTION_ORIGIN, env: null, startOnly: true });
     const got = await links(t);
     expect(got.mail).toBe(`${OPTION_ORIGIN}${t.page}`);
     expect(got.dm).toBe(got.mail);
