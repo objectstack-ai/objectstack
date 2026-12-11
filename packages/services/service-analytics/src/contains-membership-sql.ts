@@ -36,6 +36,23 @@
  * binds — the posture `$empty` on a multi-value field already takes there
  * (`empty-operator-sql.ts`).
  *
+ * ## A single-value media column the storing driver keeps as JSON
+ *
+ * [#36862] Inside the ADR-0104 dual-encoding window `driver-sql` stores a
+ * single-value `image` / `file` field as a JSON column holding one JSON string
+ * (`"file_1"`), which no declaration names as JSON-stored. The data door and
+ * this package's ObjectQL face ask `driver-sql`'s membership there, and a JSON
+ * string has no member, so `$contains` matches no row and `$notContains` every
+ * row. This compiler used to ask the declaration only, and so ran the text
+ * match over the stored JSON text instead: `'file'` counted both rows, and
+ * `'"file_1"'` (quotes included) counted one, three answers to one filter
+ * across the faces. It now asks the storing driver's class too, through the
+ * #36190 hook (`comparisonColumnClass` in `json-column-comparison-refusal.ts`,
+ * the one decision of which JSON column a comparison meets), so the
+ * `'single-value-media'` class gets the same membership the data door answers.
+ * Once the media columns have moved, the driver answers no class, the column
+ * holds the bare id and every face keeps the substring test.
+ *
  * ## What a host that names no declaration gets
  *
  * The text-match family, as before: without the declaration a JSON column
@@ -47,7 +64,9 @@
 import { isMultiValueField, STRUCTURED_JSON_TYPES, type ValueShapeFieldDef } from '@objectstack/spec/data';
 import type { StrategyContext } from '@objectstack/spec/contracts';
 import { jsonMembershipPredicate } from '@objectstack/core';
-import { declaredValueShapeResolver } from './empty-operator-sql.js';
+// A two-way import: that module calls this one's `isJsonStoredShape` only
+// inside its functions, so neither side reads the other while it evaluates.
+import { whereComparisonColumnClass } from './json-column-comparison-refusal.js';
 import { invalidFilterError } from './strategies/filter-normalizer.js';
 import { noJsonFunctionReason, sqlDialectFor, type AnalyticsSqlDialect, type TextMatchBind } from './text-match-sql.js';
 
@@ -103,9 +122,11 @@ export function containsMembershipSql(req: ContainsMembershipRequest): string | 
 }
 
 /**
- * The analytics `where` door's `contains` / `notContains` leaf on a declared
- * JSON-stored field, as SQL, or `null` when the field is not JSON-stored (or
- * the host cannot name it) and the leaf keeps the text-match family.
+ * The analytics `where` door's `contains` / `notContains` leaf on a JSON
+ * column, as SQL, or `null` when the column is not one (or the host cannot
+ * name it) and the leaf keeps the text-match family. A JSON column is a field
+ * DECLARED JSON-stored, or [#36862] one the storing driver keeps as JSON for a
+ * single-value media field: the classes `whereComparisonColumnClass` names.
  *
  * Refused in the `where` door's envelope (`INVALID_FILTER` / 400, message
  * kept: the caller wrote the filter) when the dialect has no JSON construct
@@ -122,7 +143,7 @@ export function whereContainsMembershipSql(req: {
   bind: TextMatchBind;
 }): string | null {
   const { ctx, target } = req;
-  if (!isJsonStoredShape(declaredValueShapeResolver(ctx, target.object)?.(target.field))) return null;
+  if (whereComparisonColumnClass(ctx, target) === undefined) return null;
   const dialect = sqlDialectFor(ctx, target.object);
   const sql = containsMembershipSql({
     dialect,
