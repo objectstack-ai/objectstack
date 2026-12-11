@@ -53,6 +53,14 @@
  * Once the media columns have moved, the driver answers no class, the column
  * holds the bare id and every face keeps the substring test.
  *
+ * That answer does not depend on the dialect: one JSON string never has a
+ * member. So on a dialect with no membership construct (`'unknown'`, `mssql`)
+ * this class compiles to the constant the construct would always give there,
+ * `$contains` false and `$notContains` true, rather than meeting the refusal
+ * below, which stays for the declared JSON-stored population, whose members
+ * are real. Before, those dialects answered this class `200` with the text
+ * match; a refusal would have narrowed what the native face accepts.
+ *
  * ## What a host that names no declaration gets
  *
  * The text-match family, as before: without the declaration a JSON column
@@ -67,7 +75,7 @@ import { jsonMembershipPredicate } from '@objectstack/core';
 // A two-way import: that module calls this one's `isJsonStoredShape` only
 // inside its functions, so neither side reads the other while it evaluates.
 import { whereComparisonColumnClass } from './json-column-comparison-refusal.js';
-import { invalidFilterError } from './strategies/filter-normalizer.js';
+import { invalidFilterError, SQL_CONST_FALSE, SQL_CONST_TRUE } from './strategies/filter-normalizer.js';
 import { noJsonFunctionReason, sqlDialectFor, type AnalyticsSqlDialect, type TextMatchBind } from './text-match-sql.js';
 
 /**
@@ -131,7 +139,8 @@ export function containsMembershipSql(req: ContainsMembershipRequest): string | 
  * Refused in the `where` door's envelope (`INVALID_FILTER` / 400, message
  * kept: the caller wrote the filter) when the dialect has no JSON construct
  * here (`'unknown'`, `'mssql'`), before
- * anything binds.
+ * anything binds — except on the `'single-value-media'` class, which has no
+ * member on any dialect and compiles to its constant there (header).
  */
 export function whereContainsMembershipSql(req: {
   ctx: StrategyContext;
@@ -143,7 +152,8 @@ export function whereContainsMembershipSql(req: {
   bind: TextMatchBind;
 }): string | null {
   const { ctx, target } = req;
-  if (whereComparisonColumnClass(ctx, target) === undefined) return null;
+  const columnClass = whereComparisonColumnClass(ctx, target);
+  if (columnClass === undefined) return null;
   const dialect = sqlDialectFor(ctx, target.object);
   const sql = containsMembershipSql({
     dialect,
@@ -153,6 +163,8 @@ export function whereContainsMembershipSql(req: {
     bind: req.bind,
   });
   if (sql === null) {
+    // [#36862] Binds nothing either, so `params` stays aligned.
+    if (columnClass === 'single-value-media') return req.negate ? SQL_CONST_TRUE : SQL_CONST_FALSE;
     const operator = req.negate ? '$notContains' : '$contains';
     throw invalidFilterError(
       `[analytics] Operator "${operator}" on field "${target.field}" of "${target.object}" targets a multi-valued ` +

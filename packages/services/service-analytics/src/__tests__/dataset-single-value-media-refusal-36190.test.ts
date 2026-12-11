@@ -47,6 +47,9 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { jsonColumnOperatorRefusalText } from '@objectstack/core';
 import { DatasetSchema, type Dataset } from '@objectstack/spec/ui';
+import type { AnalyticsQuery, StrategyContext } from '@objectstack/spec/contracts';
+import type { Cube } from '@objectstack/spec/data';
+import { NativeSQLStrategy } from '../strategies/native-sql-strategy.js';
 import { AnalyticsService } from '../analytics-service.js';
 import { AnalyticsServicePlugin } from '../plugin.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
@@ -374,6 +377,55 @@ describe('[#36862] $contains on a single-value media column answers one way on t
       expect(await countsOn(engine, services, { label: { $contains: 'a' } })).toEqual(everyDoor(1));
       expect(await countsOn(engine, services, { label: { $notContains: 'a' } })).toEqual(everyDoor(3));
     });
+  });
+
+  describe('a dialect with no membership construct: the class still compiles to its constant, never a refusal', () => {
+    // On `'unknown'` and `mssql` the native compile has no membership
+    // construct. The declared JSON-stored population is declined there (its
+    // members are real, so the engine answers), but a single JSON string has no member on ANY
+    // dialect, so this class keeps being answered, now with the constant the
+    // construct would give: before, these dialects answered it `200` with the
+    // text match, and a refusal would have narrowed the native face.
+    const CUBE = {
+      name: OBJECT,
+      title: 'Items',
+      sql: OBJECT,
+      measures: { cnt: { label: 'Count', type: 'count', sql: '*' } },
+      dimensions: { label: { label: 'Label', type: 'string', sql: 'label' } },
+      public: true,
+    } as unknown as Cube;
+    const query = (where: unknown): AnalyticsQuery => ({ cube: OBJECT, measures: ['cnt'], where }) as AnalyticsQuery;
+    const ctxFor = (dialect?: string): StrategyContext =>
+      ({
+        getCube: (name: string) => (name === OBJECT ? CUBE : undefined),
+        declaredValueShape: (object: string, field: string) =>
+          object !== OBJECT ? undefined : field === 'pic' ? { type: 'image' } : field === 'tags' ? { type: 'tags' } : { type: 'text' },
+        jsonColumnFieldClass: (object: string, field: string) =>
+          object === OBJECT && field === 'pic' ? 'single-value-media' : undefined,
+        ...(dialect ? { sqlDialect: () => dialect } : {}),
+        queryCapabilities: () => ({ nativeSql: true, objectqlAggregate: false, inMemory: false }),
+        executeRawSql: async () => [],
+      }) as unknown as StrategyContext;
+
+    for (const dialect of [undefined, 'mssql'] as const) {
+      const label = dialect ?? "'unknown'";
+      it(`${label}: $contains compiles to false and $notContains to true, binding nothing`, async () => {
+        const strategy = new NativeSQLStrategy();
+        for (const [op, constant] of [['$contains', '1 = 0'], ['$notContains', '1 = 1']] as const) {
+          const q = query({ pic: { [op]: 'file_1' } });
+          expect(strategy.canHandle(q, ctxFor(dialect)), op).toBe(true);
+          const { sql, params } = await strategy.generateSql(q, ctxFor(dialect));
+          expect(sql, op).toContain(constant);
+          expect(params ?? [], op).toEqual([]);
+        }
+      });
+
+      it(`${label}: CONTROL a declared JSON-stored field is still declined there, so the engine answers it`, () => {
+        // Its members are real and this compiler has no construct for them
+        // here (#36168's decline); the media class above is not declined.
+        expect(new NativeSQLStrategy().canHandle(query({ tags: { $contains: 'a' } }), ctxFor(dialect))).toBe(false);
+      });
+    }
   });
 
   describe('CONTROL: the media columns moved: the substring test over the bare id, on every door', () => {
