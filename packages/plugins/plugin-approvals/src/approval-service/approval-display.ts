@@ -41,7 +41,13 @@ import { approvalMessageKey } from '../approval-notification-text.js';
 import { isPlatformAdminAddress } from '../approver-address.js';
 import { requestDisplayLabels, slateLabelOf } from '../display-labels.js';
 import { noApproverNoteOf, noApproverNoteText, noApproverPositions } from '../no-approver-note.js';
-import { redactSnapshot, resolveReadableSnapshotFields, type FieldVisibilitySource } from '../payload-redaction.js';
+import {
+  HELD_READING_KEYS,
+  redactHeldReadings,
+  redactSnapshot,
+  resolveReadableSnapshotFields,
+  type FieldVisibilitySource,
+} from '../payload-redaction.js';
 import { flowNameOfProcess, readerLabelsFor, type ReaderLabelI18n, type ReaderLabels } from '../reader-locale-labels.js';
 import { RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from '../record-deleted-cancel-note.js';
 import { submitterExclusionNoteOf, submitterExclusionNoteText } from '../submitter-exclusion-note.js';
@@ -170,13 +176,26 @@ export class ApprovalDisplay {
    * title of the record it points at all still ship — the value would be gone
    * and the disclosure would not. The snapshot is also where the title falls
    * back to for a deleted subject, so that fallback is narrowed here too.
+   *
+   * [ADR-0019 R3, #40399] The prior values and the readings the row holds
+   * beside the snapshot (`prior_values`, `opening_reading`,
+   * `send_back_reading`) are the same record's field values, served "as the
+   * snapshot is": narrowed here by the SAME `readable` answer, through the one
+   * narrowing the generic door applies to their column
+   * ({@link redactHeldReadings}). A row without a snapshot still has them
+   * narrowed.
    */
   redactPayloads(rows: ApprovalRequestRow[], served: ReadonlyMap<string, string[] | undefined>): void {
     for (const r of rows as any[]) {
-      if (r?.payload == null) continue;
+      if (!r || typeof r !== 'object') continue;
       const readable = served.get(String(r.object_name ?? ''));
       if (readable === undefined) continue;
-      r.payload = redactSnapshot(r.payload, readable).payload;
+      if (r.payload != null) r.payload = redactSnapshot(r.payload, readable).payload;
+      const held = redactHeldReadings(r as Record<string, unknown>, readable);
+      if (held.redactedKeys.length === 0) continue;
+      for (const key of HELD_READING_KEYS) {
+        if (key in held.value) r[key] = held.value[key];
+      }
     }
   }
 

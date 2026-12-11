@@ -63,19 +63,35 @@
  *
  * System-context reads (the approval engine's own) and context-less
  * programmatic calls are not judged, as for the redaction.
+ *
+ * ## The prior values and the readings too (ADR-0019 R3, #40399)
+ *
+ * `prior_values_json` holds the same subject record's field values beside the
+ * snapshot (the prior values, the reading as the request opened, the reading
+ * as it was sent back), and the redaction narrows it on the same rows by the
+ * same answer. A predicate over it would be the same oracle, so the guard
+ * judges a query naming EITHER column ({@link SNAPSHOT_COLUMNS}) by the one
+ * rule above, and the refusal names the column(s) the query named.
  */
 
 import { operationUserMessage, type UserMessageCaller } from '@objectstack/core';
 import { FieldReferenceSchema } from '@objectstack/spec/data';
 import { resolveReadableSnapshotFields, type FieldVisibilitySource } from './payload-redaction.js';
-import { APPROVAL_REQUEST_OBJECT, type MiddlewareEngine } from './payload-redaction-middleware.js';
+import { APPROVAL_REQUEST_OBJECT, HELD_READINGS_COLUMN, type MiddlewareEngine } from './payload-redaction-middleware.js';
 
 const SNAPSHOT_COLUMN = 'payload_json';
+/**
+ * [#21154 / ADR-0019 R3, #40399] The request columns that hold the subject
+ * record's field values and are narrowed per reader on the way out: the
+ * snapshot and the prior values with the readings. A query naming any of them
+ * is judged by the one rule.
+ */
+export const SNAPSHOT_COLUMNS: readonly string[] = Object.freeze([SNAPSHOT_COLUMN, HELD_READINGS_COLUMN]);
 const SYSTEM_CTX = { isSystem: true } as const;
 const READ_OPS = new Set(['find', 'findOne', 'count', 'aggregate']);
 const LOGICAL_KEYS = new Set(['$and', '$or', '$not']);
 
-/** The snapshot column a query names, by the role it names it in. */
+/** Whether a query names a snapshot column ({@link SNAPSHOT_COLUMNS}), by the role it names it in. */
 export interface NamedSnapshotColumn {
   aggregate: boolean;
   predicate: boolean;
@@ -110,8 +126,8 @@ function collectCondition(condition: unknown, out: Set<string>): void {
   }
 }
 
-/** Whether `ast` names the snapshot column in a row-shaping clause, by role. */
-export function namedSnapshotColumn(ast: Record<string, unknown>): NamedSnapshotColumn {
+/** The fields `ast` names in a row-shaping clause, by role (heads of dotted paths). */
+function namedFields(ast: Record<string, unknown>): { aggregate: Set<string>; predicate: Set<string> } {
   const aggregate = new Set<string>();
   const predicate = new Set<string>();
   collectCondition(ast.where, predicate);
@@ -135,7 +151,22 @@ export function namedSnapshotColumn(ast: Record<string, unknown>): NamedSnapshot
       collectCondition((agg as { filter?: unknown } | null)?.filter, predicate);
     }
   }
-  return { aggregate: aggregate.has(SNAPSHOT_COLUMN), predicate: predicate.has(SNAPSHOT_COLUMN) };
+  return { aggregate, predicate };
+}
+
+/** Whether `ast` names a snapshot column ({@link SNAPSHOT_COLUMNS}) in a row-shaping clause, by role. */
+export function namedSnapshotColumn(ast: Record<string, unknown>): NamedSnapshotColumn {
+  const { aggregate, predicate } = namedFields(ast);
+  return {
+    aggregate: SNAPSHOT_COLUMNS.some((c) => aggregate.has(c)),
+    predicate: SNAPSHOT_COLUMNS.some((c) => predicate.has(c)),
+  };
+}
+
+/** The snapshot columns `ast` names in a row-shaping clause, in {@link SNAPSHOT_COLUMNS} order. */
+export function namedSnapshotColumns(ast: Record<string, unknown>): string[] {
+  const { aggregate, predicate } = namedFields(ast);
+  return SNAPSHOT_COLUMNS.filter((c) => aggregate.has(c) || predicate.has(c));
 }
 
 /**
@@ -250,22 +281,27 @@ export type SnapshotQueryRefusal = Error & {
 };
 
 const REMEDY =
-  ' The snapshot carries field values of the record under approval, so a query may filter, sort, search, ' +
+  ' The snapshot and the prior values carry field values of the record under approval, so a query may filter, sort, search, ' +
   'group or aggregate by it only for a caller served every field of the objects it can reach: one subject ' +
   'object named by equality on object_name, or every object when it names none.';
 
-/** The refusal, in the engine's words for the role the column is named in. */
+/**
+ * The refusal, in the engine's words for the role the column is named in.
+ * `columns` are the snapshot columns the query named
+ * ({@link namedSnapshotColumns}); the snapshot column when none is given.
+ */
 export function snapshotQueryRefusal(
   operation: string,
   named: NamedSnapshotColumn,
   caller?: UserMessageCaller | null,
+  columns: readonly string[] = [SNAPSHOT_COLUMN],
 ): SnapshotQueryRefusal {
   const object = APPROVAL_REQUEST_OBJECT;
-  const fields = [SNAPSHOT_COLUMN];
+  const fields = columns.length > 0 ? [...columns] : [SNAPSHOT_COLUMN];
   const message = operation === 'aggregate' && named.aggregate
-    ? `[Security] Field read denied: not permitted to aggregate [${SNAPSHOT_COLUMN}] on '${object}'.${REMEDY}`
+    ? `[Security] Field read denied: not permitted to aggregate [${fields.join(', ')}] on '${object}'.${REMEDY}`
     : `[Security] Access denied: query on '${object}' references field(s) not readable by the caller: ` +
-      `${SNAPSHOT_COLUMN}. Filtering, sorting, grouping, or aggregating by a hidden field ` +
+      `${fields.join(', ')}. Filtering, sorting, grouping, or aggregating by a hidden field ` +
       `would leak its values (filter oracle) — remove these predicates or grant field read access.${REMEDY}`;
   const err = new Error(message) as SnapshotQueryRefusal;
   err.name = 'PermissionDeniedError';
@@ -311,7 +347,7 @@ export function bindSnapshotPredicateGuard(
       });
       refuse = true;
     }
-    if (refuse) throw snapshotQueryRefusal(opCtx.operation, named, opCtx.context);
+    if (refuse) throw snapshotQueryRefusal(opCtx.operation, named, opCtx.context, namedSnapshotColumns(ast));
     return next();
   }, { object: APPROVAL_REQUEST_OBJECT });
 }
