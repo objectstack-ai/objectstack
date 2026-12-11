@@ -2256,10 +2256,10 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * One run's log entry: a terminal in-memory entry, else its terminal
-     * history row unless the store holds a live pause, else a non-terminal
-     * in-memory entry, else its suspension row; `null` where none answers. A store that fails
-     * is logged and read as `null` too, unless `options.strict` is set
+     * One run's log entry: `running` while this process resumes it, else a terminal in-memory
+     * entry, else its terminal history row unless the store holds a live pause, else a
+     * non-terminal in-memory entry, else its suspension row; `null` where none answers. A store
+     * that fails is logged and read as `null` too, unless `options.strict` is set
      * ([ADR-0162 Execution item 8]): then the store's failure is thrown, so a
      * caller that decides on a missing run can tell a run with no row from a
      * store that did not answer.

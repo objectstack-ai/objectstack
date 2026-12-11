@@ -2052,8 +2052,9 @@ records when the run started, not when it parked.
 
 While a process resumes a parked run, `getRun` in that process reports it
 `running`, from the moment the resume takes the run's pause until the run parks
-again or ends. Its pause row is gone by then, so another process reading the
-same run still sees what the stored rows say: no pause, and no newer row yet.
+again or ends. The mark is held in this process only, so another process
+reading the same run sees what the stored rows say by then: no pause, and no
+newer row yet.
 
 ### Run summaries
 
