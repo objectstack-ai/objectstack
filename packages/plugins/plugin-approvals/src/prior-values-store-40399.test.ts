@@ -18,7 +18,12 @@ import { AutomationEngine, installBuiltinNodes } from '@objectstack/service-auto
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
-import { grownPriorValues, heldFieldKindOf, priorValuesOf } from './approval-service/held-readings-store.js';
+import {
+  grownPriorValues,
+  heldFieldKindOf,
+  heldReadingsAtOpening,
+  priorValuesOf,
+} from './approval-service/held-readings-store.js';
 import {
   assertEngineDeleteDispatch,
   assertEngineUpdateDispatch,
@@ -317,5 +322,90 @@ describe('#40399 a request stores its prior values and readings through the flow
     const started = await automation.execute('expense_parent', { object: OBJECT, record: SAVED, previous: BEFORE, userId: 'submitter' });
     expect(started.status).toBe('paused');
     expect(held(await pending()).prior_values).toEqual({ amount: 500 });
+  });
+});
+
+/**
+ * [R8 ▲9] Steps that run together each open their own requests of one
+ * approval. The opening of a step's next round carries the set from that
+ * step's own earlier request, where a revision's growth is written, not from
+ * whichever request of the approval was created last.
+ */
+describe('#40399 the opening carries the set of its own step', () => {
+  const ROOT = 'run_root';
+  /** A request of the approval as the store holds it. */
+  const request = (id: string, node: string, at: string, prior: unknown, extra: Record<string, unknown> = {}) => ({
+    id, object_name: OBJECT, record_id: 'x1', root_run_id: ROOT, flow_run_id: ROOT, flow_node_id: node,
+    status: 'returned', created_at: at,
+    prior_values_json: JSON.stringify({ prior_values: prior, opening_reading: {}, ...extra }),
+  });
+
+  /** Two steps on branches that run together: A was sent back and grew its set; B opened after A. */
+  function parallelSteps() {
+    const fake = makeFakeEngine();
+    fake.tables.set(OBJECT, [{ ...SAVED }]);
+    fake.tables.set('sys_approval_request', [
+      request('req_a1', 'step_a', '2026-12-11T00:00:01Z', { amount: 500, category: 'travel' }),
+      { ...request('req_b1', 'step_b', '2026-12-11T00:00:02Z', { amount: 500 }), status: 'pending' },
+    ]);
+    return fake;
+  }
+
+  const open = (fake: ReturnType<typeof makeFakeEngine>, nodeId: string, extra: Record<string, unknown> = {}) =>
+    heldReadingsAtOpening(fake as any, {
+      object: OBJECT, recordId: 'x1', runId: ROOT, rootRunId: ROOT, nodeId,
+      record: SAVED, previous: BEFORE, statusField: 'approval_state', ...extra,
+    }, noopLogger).then((raw) => (raw == null ? undefined : JSON.parse(raw)));
+
+  it("the next round of a step sent back carries that step's grown set, not a later sibling's", async () => {
+    const out = await open(parallelSteps(), 'step_a');
+    expect(out.prior_values).toEqual({ amount: 500, category: 'travel' });
+  });
+
+  it('the next round of the sibling carries its own set', async () => {
+    const out = await open(parallelSteps(), 'step_b');
+    expect(out.prior_values).toEqual({ amount: 500 });
+  });
+
+  it("a step with no earlier request of its own carries every earlier request's set, the earliest-held value kept", async () => {
+    const fake = parallelSteps();
+    fake.tables.get('sys_approval_request')!.push(
+      request('req_b2', 'step_b', '2026-12-11T00:00:03Z', { amount: 999, note: 'n0' }),
+    );
+    const out = await open(fake, 'step_c');
+    expect(out.prior_values).toEqual({ amount: 500, category: 'travel', note: 'n0' });
+  });
+
+  it('an earlier request that records no set leaves the carried set not recorded', async () => {
+    const fake = parallelSteps();
+    fake.tables.get('sys_approval_request')!.push({
+      ...request('req_old', 'step_c', '2026-12-11T00:00:00Z', null), prior_values_json: null,
+    });
+    const out = await open(fake, 'step_c');
+    expect(out).not.toHaveProperty('prior_values');
+    expect(out.opening_reading).toEqual({ name: 'Trip', amount: 900, category: 'travel', note: 'n1' });
+  });
+
+  it('the set is still written when the record cannot be read for the opening reading', async () => {
+    const fake = makeFakeEngine();
+    fake.tables.set(OBJECT, [{ ...SAVED }]);
+    const find = fake.find.bind(fake);
+    fake.find = async (object: string, opts: any = {}) => {
+      if (object === OBJECT) throw new Error('record read failed');
+      return find(object, opts);
+    };
+    const out = await open(fake, 'step_a');
+    expect(out).toEqual({ prior_values: { amount: 500 } });
+  });
+
+  it('a record the opening already read is the opening reading; it is not read again', async () => {
+    const fake = makeFakeEngine();
+    fake.tables.set(OBJECT, [{ ...SAVED }]);
+    const reads: string[] = [];
+    const find = fake.find.bind(fake);
+    fake.find = async (object: string, opts: any = {}) => { reads.push(object); return find(object, opts); };
+    const out = await open(fake, 'step_a', { stored: { ...SAVED, note: 'as read' } });
+    expect(out.opening_reading.note).toBe('as read');
+    expect(reads).not.toContain(OBJECT);
   });
 });

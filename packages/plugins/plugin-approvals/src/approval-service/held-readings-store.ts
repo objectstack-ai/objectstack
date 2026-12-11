@@ -185,17 +185,55 @@ async function readStored(engine: ApprovalEngine, object: string, recordId: stri
   return Array.isArray(rows) ? rows[0] : rows;
 }
 
+/** How many earlier requests of one approval on one record the carry reads. */
+const CARRY_SCAN_LIMIT = 500;
+
+/**
+ * [R3 / R8 ▲9] The set an opening carries from the approval's earlier requests
+ * on the same record (`earlier`, oldest first), or `undefined` when there are
+ * none and the set comes from the triggering save.
+ *
+ * The carrier is the latest earlier request of the SAME step (`nodeId`): a
+ * revision's growth is written on the request that was sent back, and the
+ * next round of that step is the request opening now. Steps that run together
+ * each open their own requests, so the latest request of the approval can be
+ * another step's, without that growth. A step with no earlier request of its
+ * own (the approval's next step) carries every earlier request's set, a field
+ * held on more than one keeping the earliest-held value. An earlier request
+ * that records no set (opened before requests recorded them) leaves this one's
+ * "not recorded" too (`{ carried: undefined }`).
+ */
+export function carriedPriorValues(
+  earlier: readonly unknown[],
+  nodeId?: string | null,
+): { carried: Record<string, unknown> | null | undefined } | undefined {
+  const rows = earlier.filter(isPlainObject);
+  if (rows.length === 0) return undefined;
+  const sameStep = nodeId ? rows.filter((r) => r.flow_node_id === nodeId) : [];
+  const carriers = sameStep.length > 0 ? [sameStep[sameStep.length - 1]] : rows;
+  let merged: Record<string, unknown> | null | undefined = null;
+  for (const row of carriers) {
+    const held = storedHeldReadings(row);
+    if (!held || !('prior_values' in held)) return { carried: undefined };
+    const set = held.prior_values;
+    if (!isPlainObject(set)) continue;
+    merged = isPlainObject(merged) ? merged : {};
+    for (const [f, v] of Object.entries(set)) if (!(f in merged)) merged[f] = v;
+  }
+  return { carried: merged };
+}
+
 /**
  * [R3] The column a request opening writes: the approval's held set, carried
- * from the approval's latest earlier request on the same record when there is
- * one, else taken from the triggering save; and the reading of the record as
- * this request opens.
+ * from the approval's earlier requests on the same record when there are any
+ * ({@link carriedPriorValues}), else taken from the triggering save; and the
+ * reading of the record as this request opens.
  *
  * The approval is the run tree its root run names (`rootRunId`), else the
- * run (`runId`): the steps and the rounds of one approval share it. An earlier
- * request of it that records no set (opened before requests recorded them)
- * leaves this one's set "not recorded" too: an approval in flight is not judged
- * again.
+ * run (`runId`): the steps and the rounds of one approval share it. `stored`
+ * is the record as the opening already read it as the system (`null`: it
+ * could not be read); absent, it is read here. The set and the reading are
+ * written each as far as it could be: a failure on one leaves the other.
  */
 export async function heldReadingsAtOpening(
   engine: ApprovalEngine,
@@ -204,40 +242,47 @@ export async function heldReadingsAtOpening(
     recordId: string;
     runId: string;
     rootRunId?: string | null;
+    nodeId?: string | null;
     record?: unknown;
     previous?: unknown;
+    stored?: unknown;
     statusField?: string | null;
   },
   logger?: Logger,
 ): Promise<string | null> {
+  const held: HeldReadings = {};
+  let fields: string[] | undefined;
   try {
-    const fields = heldFieldKindOf(engine, input.object, input.statusField);
-    const held: HeldReadings = {};
+    fields = heldFieldKindOf(engine, input.object, input.statusField);
     const scope = input.rootRunId ? { root_run_id: input.rootRunId } : { flow_run_id: input.runId };
     const earlier = await engine.find('sys_approval_request', {
       where: { object_name: input.object, record_id: input.recordId, ...scope },
-      orderBy: [{ field: 'created_at', order: 'desc' }],
-      limit: 1,
+      orderBy: [{ field: 'created_at', order: 'asc' }],
+      limit: CARRY_SCAN_LIMIT,
       context: SYSTEM_CTX,
     });
-    const latest = Array.isArray(earlier) ? earlier[0] : undefined;
-    if (latest) {
-      const carried = storedHeldReadings(latest);
-      if (carried && 'prior_values' in carried) held.prior_values = carried.prior_values ?? null;
-    } else {
+    const carry = carriedPriorValues(Array.isArray(earlier) ? earlier : [], input.nodeId);
+    if (!carry) {
       held.prior_values = priorValuesOf(input.record, input.previous, fields, input.statusField);
+    } else if (carry.carried !== undefined) {
+      held.prior_values = carry.carried;
     }
-    const stored = await readStored(engine, input.object, input.recordId);
+  } catch (err: any) {
+    logger?.warn?.('[approvals] the request opened without its prior values: they could not be read', {
+      object: input.object, recordId: input.recordId, error: err?.message ?? String(err),
+    });
+  }
+  try {
+    const stored = 'stored' in input ? input.stored : await readStored(engine, input.object, input.recordId);
     if (isPlainObject(stored)) {
       held.opening_reading = readingOf(stored, fields ?? fieldsOfRows([stored], input.statusField));
     }
-    return Object.keys(held).length > 0 ? JSON.stringify(held) : null;
   } catch (err: any) {
-    logger?.warn?.('[approvals] the request opened without its prior values and opening reading: they could not be read', {
+    logger?.warn?.('[approvals] the request opened without its opening reading: the record could not be read', {
       object: input.object, recordId: input.recordId, error: err?.message ?? String(err),
     });
-    return null;
   }
+  return Object.keys(held).length > 0 ? JSON.stringify(held) : null;
 }
 
 /**

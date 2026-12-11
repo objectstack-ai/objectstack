@@ -2940,14 +2940,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * Read under system identity: approver routing is a platform concern and the
    * record is the flow's own subject, so the submitter's RLS/FLS must not narrow
-   * it. Degrades to `fallback` (the snapshot) when the record can't be re-read —
-   * hard-deleted between submit and node entry, or an object whose backend can't
-   * serve a point read — warning rather than throwing so a transient miss can't
-   * wedge an approval. That "warn but proceed" stance matches the
-   * no-concrete-approver guard (#3424) and the "record is gone" enrichment path
-   * that already falls back to the payload snapshot.
+   * it. Answers `undefined` when the record can't be re-read — hard-deleted
+   * between submit and node entry, or an object whose backend can't serve a
+   * point read — warning rather than throwing so a transient miss can't wedge
+   * an approval; the caller then resolves against the snapshot. That "warn but
+   * proceed" stance matches the no-concrete-approver guard (#3424) and the
+   * "record is gone" enrichment path that already falls back to the payload
+   * snapshot. [#40399] The opening's reading of the record
+   * (`heldReadingsAtOpening`) is this same read, not a second one.
    */
-  private async loadLiveRecord(object: string, recordId: string, fallback?: any): Promise<any> {
+  private async readLiveRecord(object: string, recordId: string): Promise<any> {
     try {
       const rows = await this.engine.find(object, {
         where: { id: recordId }, limit: 1, context: SYSTEM_CTX,
@@ -2967,7 +2969,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         + 'normally resolved from.',
       );
     }
-    return fallback ?? {};
+    return undefined;
   }
 
   // ── ADR-0019: Approval-as-flow-node ──────────────────────────
@@ -3158,7 +3160,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // #3447: resolve approvers against the record's LIVE state at node entry, not
     // the trigger snapshot carried in `input.record`. This is the whole fix — an
     // earlier step may have written the field this node routes on.
-    const liveRecord = await this.loadLiveRecord(input.object, input.recordId, input.record);
+    const storedRecord = await this.readLiveRecord(input.object, input.recordId);
+    const liveRecord = storedRecord ?? input.record ?? {};
     // Live state first, trigger snapshot second — the same precedence the
     // approver expansion just below applies to the record itself (#3447).
     const subjectOrg = this.recordOrgResolver.organizationOf(input.object, liveRecord, input.record);
@@ -3532,7 +3535,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // this request opens, beside the snapshot (`held-readings-store.ts`).
       prior_values_json: await heldReadingsAtOpening(this.engine, {
         object: input.object, recordId: input.recordId, runId: input.runId, rootRunId: input.rootRun?.runId ?? null,
-        record: input.record, previous: input.previous, statusField: input.config.approvalStatusField ?? null,
+        nodeId: input.nodeId, record: input.record, previous: input.previous, stored: storedRecord ?? null,
+        statusField: input.config.approvalStatusField ?? null,
       }, this.logger),
       flow_run_id: input.runId,
       flow_node_id: input.nodeId,

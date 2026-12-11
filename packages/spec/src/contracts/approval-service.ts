@@ -212,10 +212,11 @@ export interface ApprovalRequestRow {
    *    not started by an update of this record: a create, a manual submit, an
    *    action, an API call or a schedule started it;
    *  - absent: not recorded. The request was opened before requests recorded
-   *    them.
+   *    them, or they could not be read as it opened.
    *
    * Served under the reader's field-level redaction, exactly as
-   * {@link ApprovalRequestRow.payload} is.
+   * {@link ApprovalRequestRow.payload} is: as served, `{}` is also a set
+   * every field of which is withheld from this reader.
    */
   prior_values?: Record<string, unknown> | null;
   /**
