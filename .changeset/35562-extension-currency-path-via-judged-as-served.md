@@ -1,5 +1,6 @@
 ---
 '@objectstack/objectql': minor
+'@objectstack/spec': minor
 ---
 
 fix(objectql)!: an extension's two-segment `currencyField` whose first segment is no master_detail is refused at the save
