@@ -17,6 +17,7 @@ import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 import type { EmitInput, EmitResult } from './messaging-service.js';
 import type { NotificationTopicDescriptor } from './notification-topic-registry.js';
 import { ORGANIZATION_MEMBERS_AUDIENCE } from './recipient-resolver.js';
+import { enMessages } from './translations/messages.js';
 
 /**
  * The in-app message door: `POST /api/v1/messaging/in-app-messages`, the
@@ -141,10 +142,11 @@ export const IN_APP_MESSAGE_TOPIC = 'org.announcement';
  */
 export const IN_APP_MESSAGE_TOPIC_DESCRIPTOR: NotificationTopicDescriptor = {
     topic: IN_APP_MESSAGE_TOPIC,
-    label: { fallback: 'Message from an administrator' },
-    description: {
-        fallback: 'An administrator sent an in-app message from Setup to chosen people or to everyone in the organization.',
-    },
+    // Keyed into this package's catalog (`translations/messages.ts`), so a
+    // reader is served the name in their language; the English entry is the
+    // fallback, so the two cannot drift (#40309).
+    label: { key: 'messages.orgAnnouncementTopicLabel', fallback: enMessages.orgAnnouncementTopicLabel },
+    description: { key: 'messages.orgAnnouncementTopicDescription', fallback: enMessages.orgAnnouncementTopicDescription },
 };
 
 /** The body keys the door reads — the whole closed set. */
