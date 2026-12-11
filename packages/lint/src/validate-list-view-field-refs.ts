@@ -1728,7 +1728,21 @@ export function validateListViewFieldRefs(
   ): void => {
     if (graph.get(object)?.names.has(written)) return;
     const head = written.split('.')[0];
-    if (!head) return;
+    if (!head) {
+      // [#38794] An empty head (`.name`) names no field to walk from, and the
+      // engine refuses it as it refuses every undeclared dotted name.
+      findings.push({
+        severity: 'error',
+        rule: LIST_VIEW_FIELD_DOTTED,
+        where,
+        path,
+        message:
+          `${subject} "${written}" starts with a dot, so it names no field of "${object}"; the engine groups by ` +
+          "the object's own fields by name, so the grid's group header query answers 400 INVALID_FIELD and no group renders",
+        hint: `Group by a stored single-valued field of "${object}", named without a leading dot`,
+      });
+      return;
+    }
     const verdict = resolveFieldPath(graph, object, head);
     if (!verdict || verdict.kind !== 'ok') return;
     // The engine's own reading of the head, for the remedy only: a

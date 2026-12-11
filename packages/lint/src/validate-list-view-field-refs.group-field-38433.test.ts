@@ -207,6 +207,15 @@ describe('[#38654] a grid list view grouped by a dotted path', () => {
     expect(findings.map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_UNKNOWN]);
   });
 
+  it('[#38794] an empty head (`.name`) is refused too: it names no field, and the engine refuses it', () => {
+    const findings = validateListViewFieldRefs(stackWith(groupedBy('.name')));
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [LIST_VIEW_FIELD_DOTTED, 'error', 'views[0].list.grouping.fields[0].field'],
+    ]);
+    expect(findings[0].message).toContain('400 INVALID_FIELD');
+    expect(findings[0].hint).toContain('Group by a stored single-valued field of "grp_task"');
+  });
+
   it('an absent `type` is a grid and is judged', () => {
     const { type: _type, ...untyped } = groupedBy('account.name');
     expect(dotted(untyped).map((f) => f.path)).toEqual(['views[0].list.grouping.fields[0].field']);

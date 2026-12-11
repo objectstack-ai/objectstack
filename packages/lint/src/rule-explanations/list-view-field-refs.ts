@@ -81,7 +81,7 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'relation, group by that relation itself, one group per related record. At any of them, denormalise ' +
       'the value onto the bound object — a stored field, written when the source changes — and name that.',
     'Not judged, because each is read client-side out of the fetched row, where a dotted path ' +
-      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]`, every ' +
+      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]` and every ' +
       'renderer binding. The grouping of every kind but a grid is not judged either, for another reason: ' +
       'no door fails that view. A kanban board\'s one grouped count read is refused and absorbed, and the ' +
       'board and the gallery read the name as a flat key of the row, walking no path, so a dotted name ' +
