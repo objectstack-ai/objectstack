@@ -57,6 +57,10 @@ export const FieldType = z.enum([
   // ADR-0100. Which types are masked on read, and the `managedBy: 'better-auth'`
   // exemption for 'password', is DECLARED in `MASKED_ON_READ_FIELD_TYPES`
   // (`./masked-field-types`) — this prose describes it, the table decides it.
+  // 'url' accepts `scheme://…`, `/…`, `data:` and `blob:`, and a bare domain,
+  // which every write stores with `https://` (`acme.example` →
+  // `https://acme.example`) by the one rule in `./url-value`
+  // (`normalizeUrlFieldValue`), shared with the Console's `UrlField`.
   'text', 'textarea', 'email', 'url', 'phone', 'password',
   // Secret — reversible, encrypted-at-rest value (DB password, API key, token).
   // UNLIKE 'password' (masked-on-read but plaintext at rest, or one-way hashed
@@ -4439,6 +4443,10 @@ export const Field = {
   time: (config: FieldInput = {}) => ({ type: 'time', ...config } as const),
   currency: (config: FieldInput = {}) => ({ type: 'currency', ...config } as const),
   percent: (config: FieldInput = {}) => ({ type: 'percent', ...config } as const),
+  /**
+   * A URL. A bare domain is accepted and stored with `https://`
+   * (`acme.example` → `https://acme.example`) — `normalizeUrlFieldValue`.
+   */
   url: (config: FieldInput = {}) => ({ type: 'url', ...config } as const),
   email: (config: FieldInput = {}) => ({ type: 'email', ...config } as const),
   phone: (config: FieldInput = {}) => ({ type: 'phone', ...config } as const),

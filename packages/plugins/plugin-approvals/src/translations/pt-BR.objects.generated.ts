@@ -367,7 +367,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "Delegação de aprovação",
     pluralLabel: "Delegações de aprovação",
-    description: "Enquanto alguém está ausente, as aprovações atribuídas a essa pessoa vão para o delegado dela.",
+    description: "Enquanto alguém está ausente, as aprovações atribuídas a essa pessoa vão para o delegado dela. Cada pessoa configura as suas em Conta → Caixa de entrada → Fora do escritório.",
     fields: {
       id: {
         label: "ID da delegação"
@@ -410,6 +410,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       active: {
         label: "Ativas",
+        emptyState: {
+          title: "Nenhuma delegação",
+          message: "Declare uma delegação de ausência para que as aprovações sigam para um substituto enquanto você estiver fora."
+        }
+      },
+      mine: {
+        label: "Minhas delegações",
         emptyState: {
           title: "Nenhuma delegação",
           message: "Declare uma delegação de ausência para que as aprovações sigam para um substituto enquanto você estiver fora."

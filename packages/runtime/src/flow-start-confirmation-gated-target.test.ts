@@ -16,8 +16,9 @@
  * start the flow as before; a flow no confirmation-gated action targets is
  * still started by the account; the action door's own gate still answers its
  * 428 to the account. The declared `type: 'flow'` endpoint, the third door that
- * starts a flow by name, admits a session only and refuses an API key before
- * its executor: pinned on a real boot in `endpoint-policy.auth-gate.pin.test.ts`.
+ * starts a flow by name, refuses an API key before its executor on the default
+ * `authRequired`, and on a public endpoint judges the account by the same rule:
+ * both pinned on a real boot in `endpoint-policy.auth-gate.pin.test.ts`.
  *
  * Driven with a scripted automation service, as the other flow start
  * admission pins are (`flow-start-required-permissions.test.ts`): `getFlow`

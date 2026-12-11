@@ -53,7 +53,8 @@ import { createKeysDomains, handleKeysRequest } from './domains/keys.js';
 import { createUiDomain, handleUiRequest } from './domains/ui.js';
 import { createShareLinksDomain, handleShareLinksRequest } from './domains/share-links.js';
 import { createPackagesDomain, handlePackagesRequest } from './domains/packages.js';
-import { createAutomationDomain, handleAutomationRequest } from './domains/automation.js';
+import { createAutomationDomain, handleAutomationRequest, servedActionDeclarations } from './domains/automation.js';
+import type { FlowStartActionDeclaration } from './flow-start-admission.js';
 import { createAuthDomain, handleAuthRequest } from './domains/auth.js';
 import { createApprovalsActDomain, APPROVALS_ACT_ROUTE } from './domains/approvals.js';
 import { createWebhooksRedeliverDomain } from './domains/webhooks.js';
@@ -913,6 +914,19 @@ export class HttpDispatcher {
      */
     get actionExecutionDeps(): ActionExecutionDeps {
         return this.domainDeps;
+    }
+
+    /**
+     * [ADR-0151 D3 rule 3] The action declarations this request's environment
+     * serves, read as the trigger routes read them for flow start admission's
+     * rule 2b (`servedActionDeclarations`, `domains/automation.ts`). The
+     * declared-endpoint step starts a flow by name outside `dispatch()`, so it
+     * asks for the same rows here: an AI service account's start of a flow
+     * that a confirmation-gated action targets is refused at a flow endpoint
+     * as at the trigger routes.
+     */
+    flowStartActionDeclarations(context: HttpProtocolContext): Promise<readonly FlowStartActionDeclaration[]> {
+        return servedActionDeclarations(this.domainDeps, context);
     }
 
     /**

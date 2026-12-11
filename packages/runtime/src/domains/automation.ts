@@ -34,7 +34,7 @@ import { flowSlotView, flowWalkReads, runSlotView } from '../flow-slot-view.js';
 // [ADR-0126 §5] The shared activation write-authority gate — one
 // implementation, one refusal envelope, per-door wording. See its header for
 // the posture rule and the measurement behind it (commit 02b41232d).
-import { refuseUngrantedActivationWrite, FLOW_ACTIVATION_SUBJECT, readEffectiveTenancyPosture, activationCaller } from './activation-gate.js';
+import { toggleEnabledTypeMessage, refuseUngrantedActivationWrite, FLOW_ACTIVATION_SUBJECT, readEffectiveTenancyPosture, activationCaller } from './activation-gate.js';
 // [ADR-0131 D3 · D12 items 7–8] The walled refusal's one predicate: under a
 // wall the environment's metadata, flow definitions included, is the platform
 // operator's. The same verdict every `/meta` and `/packages` write door asks.
@@ -3165,8 +3165,12 @@ async function resolveSlotAsActionsDoorReads(
  * without throwing is not told apart here: the metadata service's plural
  * listing reports a loader that failed and answers the other loaders' rows,
  * and those rows are what is judged.
+ *
+ * The declared-endpoint door reads the same rows, through
+ * `HttpDispatcher.flowStartActionDeclarations` (`../endpoint-executor.ts`), so
+ * a flow endpoint and the trigger routes judge an account's start alike.
  */
-async function servedActionDeclarations(
+export async function servedActionDeclarations(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
 ): Promise<Array<{ action: unknown; objectName: string }>> {
@@ -4495,7 +4499,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                     ]);
                 }
                 if (typeof (toggleBody as Record<string, unknown>).enabled !== 'boolean') {
-                    throw validationFailure('`enabled` must be a boolean (JSON true/false, not a string)', [
+                    throw validationFailure(toggleEnabledTypeMessage((toggleBody as Record<string, unknown>).enabled), [
                         { field: 'enabled', code: 'invalid_type', message: 'expected a boolean' },
                     ]);
                 }
