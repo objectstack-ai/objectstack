@@ -140,8 +140,6 @@ export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.view.fields.requiredPermissions.label": "a47b2168b71f5e68",
   "metadataForms.view.sections.gantt.label": "57ffc6ef520edfc5",
   "metadataForms.view.sections.kanban.label": "dd95c452aa71459e",
-  "objects.sys_business_unit._views.org_chart.emptyState.message": "6f16ac6478e9c15f",
-  "objects.sys_business_unit._views.org_chart.emptyState.title": "bf9582624cfc3207",
   "objects.sys_device_code.fields.status.label": "64a420165247654b",
   "objects.sys_email.fields.cc_addresses.label": "02946d952cf15623",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",

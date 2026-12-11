@@ -224,8 +224,6 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.view.sections.kanban.label": "dd95c452aa71459e",
   "metadataForms.view.sections.pagination.label": "309131fbaca258df",
   "objects.sys_attachment.fields.description.label": "779a4342c8eb6707",
-  "objects.sys_business_unit._views.org_chart.emptyState.message": "6f16ac6478e9c15f",
-  "objects.sys_business_unit._views.org_chart.emptyState.title": "bf9582624cfc3207",
   "objects.sys_business_unit.fields.active.label": "eee107cf4e466779",
   "objects.sys_business_unit.fields.code.label": "083180bdf83435b3",
   "objects.sys_business_unit.fields.kind.options.division": "fc8aef76b6a50eec",
