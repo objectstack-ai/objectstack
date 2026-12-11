@@ -185,7 +185,10 @@ async function readStored(engine: ApprovalEngine, object: string, recordId: stri
   return Array.isArray(rows) ? rows[0] : rows;
 }
 
-/** How many earlier requests of one approval on one record the carry reads. */
+/**
+ * How many earlier requests of one approval on one record the carry reads:
+ * the newest ones, when an approval has more.
+ */
 const CARRY_SCAN_LIMIT = 500;
 
 /**
@@ -193,26 +196,25 @@ const CARRY_SCAN_LIMIT = 500;
  * on the same record (`earlier`, oldest first), or `undefined` when there are
  * none and the set comes from the triggering save.
  *
- * The carrier is the latest earlier request of the SAME step (`nodeId`): a
- * revision's growth is written on the request that was sent back, and the
- * next round of that step is the request opening now. Steps that run together
- * each open their own requests, so the latest request of the approval can be
- * another step's, without that growth. A step with no earlier request of its
- * own (the approval's next step) carries every earlier request's set, a field
- * held on more than one keeping the earliest-held value. An earlier request
- * that records no set (opened before requests recorded them) leaves this one's
- * "not recorded" too (`{ carried: undefined }`).
+ * The set is the approval's, not a step's: the opening carries the sets of
+ * EVERY earlier request of the approval merged, a field held on more than one
+ * keeping the earliest-held value (a held prior value never changes). So a
+ * revision's growth, written on the request that was sent back, reaches every
+ * later opening, whichever step it is: the next round of the same step, a
+ * sibling step that runs beside it, or an earlier step a resubmit re-enters.
+ *
+ * An earlier request that records no set leaves this one's "not recorded" too
+ * (`{ carried: undefined }`). That covers a request opened before requests
+ * recorded the set and one whose set could not be read as it opened; the two
+ * are not told apart here.
  */
 export function carriedPriorValues(
   earlier: readonly unknown[],
-  nodeId?: string | null,
 ): { carried: Record<string, unknown> | null | undefined } | undefined {
   const rows = earlier.filter(isPlainObject);
   if (rows.length === 0) return undefined;
-  const sameStep = nodeId ? rows.filter((r) => r.flow_node_id === nodeId) : [];
-  const carriers = sameStep.length > 0 ? [sameStep[sameStep.length - 1]] : rows;
   let merged: Record<string, unknown> | null | undefined = null;
-  for (const row of carriers) {
+  for (const row of rows) {
     const held = storedHeldReadings(row);
     if (!held || !('prior_values' in held)) return { carried: undefined };
     const set = held.prior_values;
@@ -242,7 +244,6 @@ export async function heldReadingsAtOpening(
     recordId: string;
     runId: string;
     rootRunId?: string | null;
-    nodeId?: string | null;
     record?: unknown;
     previous?: unknown;
     stored?: unknown;
@@ -255,13 +256,15 @@ export async function heldReadingsAtOpening(
   try {
     fields = heldFieldKindOf(engine, input.object, input.statusField);
     const scope = input.rootRunId ? { root_run_id: input.rootRunId } : { flow_run_id: input.runId };
+    // Newest first, so the scan limit keeps the newest; merged oldest first.
     const earlier = await engine.find('sys_approval_request', {
       where: { object_name: input.object, record_id: input.recordId, ...scope },
-      orderBy: [{ field: 'created_at', order: 'asc' }],
+      fields: ['id', 'created_at', HELD_READINGS_COLUMN],
+      orderBy: [{ field: 'created_at', order: 'desc' }],
       limit: CARRY_SCAN_LIMIT,
       context: SYSTEM_CTX,
     });
-    const carry = carriedPriorValues(Array.isArray(earlier) ? earlier : [], input.nodeId);
+    const carry = carriedPriorValues(Array.isArray(earlier) ? [...earlier].reverse() : []);
     if (!carry) {
       held.prior_values = priorValuesOf(input.record, input.previous, fields, input.statusField);
     } else if (carry.carried !== undefined) {

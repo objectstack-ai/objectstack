@@ -51,7 +51,9 @@ import {
  * as the request opened and, once sent back, the reading as the revise window
  * opened. R3 serves them "as the snapshot is", so the same pass narrows them,
  * with the same per-object answer the snapshot on that row is narrowed by
- * ({@link redactHeldReadings}). Storage is untouched for this column as well.
+ * ({@link redactHeldReadings}). Where there is no such answer for the reader,
+ * the column is not served at all. Storage is untouched for this column as
+ * well.
  */
 
 /** The engine surface this seam needs. */
@@ -109,7 +111,11 @@ export async function redactRowsInPlace(
       cache.set(object, await resolveReadableSnapshotFields(security, object, context, logger));
     }
     const readable = cache.get(object);
-    if (readable === undefined) continue;
+    if (readable === undefined) {
+      // No answer for this reader: the prior values column is not served.
+      if (row[HELD_READINGS_COLUMN] !== undefined) delete row[HELD_READINGS_COLUMN];
+      continue;
+    }
     if (parsed.ok) {
       const { payload, redactedKeys } = redactSnapshot(parsed.value, readable);
       if (redactedKeys.length > 0) row.payload_json = JSON.stringify(payload);
@@ -150,7 +156,10 @@ function servedRows(result: unknown): Record<string, unknown>[] {
  * The prior values column is served under the reader's field-level redaction
  * on every read, whatever columns the read projects: a projection that names
  * it is read with the subject object column too (removed again from the
- * served rows), and when the redaction fails the column is not served.
+ * served rows). Prior values are withheld whenever the reader's field answer
+ * is unavailable: when the redaction fails, and when no answer can be had for
+ * the reader (no field-visibility source, or one that has no answer), the
+ * column is not served. A system read is served it whole.
  */
 export function bindSnapshotRedactionMiddleware(
   engine: MiddlewareEngine,

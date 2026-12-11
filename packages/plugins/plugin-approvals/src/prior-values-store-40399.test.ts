@@ -379,12 +379,13 @@ describe('#40399 a request stores its prior values and readings through the flow
 });
 
 /**
- * [R8 ▲9] Steps that run together each open their own requests of one
- * approval. The opening of a step's next round carries the set from that
- * step's own earlier request, where a revision's growth is written, not from
- * whichever request of the approval was created last.
+ * [R3 / R8 ▲9] The set is the approval's, not a step's. Steps that run
+ * together each open their own requests of one approval, and a revision's
+ * growth is written on the request that was sent back: every later opening
+ * carries the sets of every earlier request of the approval merged, the
+ * earliest-held value kept, whichever step it opens.
  */
-describe('#40399 the opening carries the set of its own step', () => {
+describe('#40399 the opening carries the approval\'s set', () => {
   const ROOT = 'run_root';
   /** A request of the approval as the store holds it. */
   const request = (id: string, node: string, at: string, prior: unknown, extra: Record<string, unknown> = {}) => ({
@@ -404,9 +405,9 @@ describe('#40399 the opening carries the set of its own step', () => {
     return fake;
   }
 
-  const open = (fake: ReturnType<typeof makeFakeEngine>, nodeId: string, extra: Record<string, unknown> = {}) =>
+  const open = (fake: ReturnType<typeof makeFakeEngine>, _nodeId: string, extra: Record<string, unknown> = {}) =>
     heldReadingsAtOpening(fake as any, {
-      object: OBJECT, recordId: 'x1', runId: ROOT, rootRunId: ROOT, nodeId,
+      object: OBJECT, recordId: 'x1', runId: ROOT, rootRunId: ROOT,
       record: SAVED, previous: BEFORE, statusField: 'approval_state', ...extra,
     }, noopLogger).then((raw) => (raw == null ? undefined : JSON.parse(raw)));
 
@@ -415,9 +416,18 @@ describe('#40399 the opening carries the set of its own step', () => {
     expect(out.prior_values).toEqual({ amount: 500, category: 'travel' });
   });
 
-  it('the next round of the sibling carries its own set', async () => {
+  it("the next round of the sibling carries the approval's set, the other step's growth included", async () => {
     const out = await open(parallelSteps(), 'step_b');
-    expect(out.prior_values).toEqual({ amount: 500 });
+    expect(out.prior_values).toEqual({ amount: 500, category: 'travel' });
+  });
+
+  it('a request of another approval on the same record is not carried', async () => {
+    const fake = parallelSteps();
+    fake.tables.get('sys_approval_request')!.push({
+      ...request('req_other', 'step_a', '2026-12-11T00:00:00Z', { note: 'other' }), root_run_id: 'run_other', flow_run_id: 'run_other',
+    });
+    const out = await open(fake, 'step_a');
+    expect(out.prior_values).toEqual({ amount: 500, category: 'travel' });
   });
 
   it("a step with no earlier request of its own carries every earlier request's set, the earliest-held value kept", async () => {

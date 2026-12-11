@@ -3535,7 +3535,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // this request opens, beside the snapshot (`held-readings-store.ts`).
       prior_values_json: await heldReadingsAtOpening(this.engine, {
         object: input.object, recordId: input.recordId, runId: input.runId, rootRunId: input.rootRun?.runId ?? null,
-        nodeId: input.nodeId, record: input.record, previous: input.previous, stored: storedRecord ?? null,
+        record: input.record, previous: input.previous, stored: storedRecord ?? null,
         statusField: input.config.approvalStatusField ?? null,
       }, this.logger),
       flow_run_id: input.runId,
@@ -8337,7 +8337,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // snapshot and the subject title are narrowed by ONE answer for the reader;
     // [#23618] the lookup targets' titles by the same reader's answers for them.
     const served = await this.display.servedSubjectFields(list, context);
-    this.display.redactPayloads(list, served);
+    this.display.redactPayloads(list, served, context);
     await this.display.enrichRows(list, served, context);
     const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
@@ -8626,7 +8626,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // snapshot and the subject title are narrowed by ONE answer for the reader;
     // [#23618] the lookup targets' titles by the same reader's answers for them.
     const served = await this.display.servedSubjectFields([row], context);
-    this.display.redactPayloads([row], served);
+    this.display.redactPayloads([row], served, context);
     await this.display.enrichRows([row], served, context);
     const labels = this.display.readerLabels(context);
     if (labels) localizeRequestLabels(row, labels);

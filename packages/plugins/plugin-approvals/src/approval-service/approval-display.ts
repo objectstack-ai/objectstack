@@ -183,13 +183,23 @@ export class ApprovalDisplay {
    * snapshot is": narrowed here by the SAME `readable` answer, through the one
    * narrowing the generic door applies to their column
    * ({@link redactHeldReadings}). A row without a snapshot still has them
-   * narrowed.
+   * narrowed. Prior values are withheld whenever the reader's field answer is
+   * unavailable (`undefined` in `served`): the three members are not served,
+   * unless the reader (`context`) is the system, which is served them whole,
+   * as the generic door serves a system read.
    */
-  redactPayloads(rows: ApprovalRequestRow[], served: ReadonlyMap<string, string[] | undefined>): void {
+  redactPayloads(
+    rows: ApprovalRequestRow[],
+    served: ReadonlyMap<string, string[] | undefined>,
+    context?: { isSystem?: boolean } | null,
+  ): void {
     for (const r of rows as any[]) {
       if (!r || typeof r !== 'object') continue;
       const readable = served.get(String(r.object_name ?? ''));
-      if (readable === undefined) continue;
+      if (readable === undefined) {
+        if (!context?.isSystem) for (const key of HELD_READING_KEYS) delete r[key];
+        continue;
+      }
       if (r.payload != null) r.payload = redactSnapshot(r.payload, readable).payload;
       const held = redactHeldReadings(r as Record<string, unknown>, readable);
       if (held.redactedKeys.length === 0) continue;
