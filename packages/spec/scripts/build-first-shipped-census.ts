@@ -12,9 +12,9 @@
  *
  * ## What it is for
  *
- * `os migrate meta --from N.m` replays, of step N, only what an app on `N.m`
- * could still owe: the semantic entries first shipped AFTER `N.m`
- * (`composeMigrationChain`, `chain.ts`). A semantic entry records no version of
+ * Given a from-version `N.m`, the migration chain replays, of step N, only what
+ * an app on `N.m` could still owe: the semantic entries first shipped AFTER
+ * `N.m` (`composeMigrationChain`, `chain.ts`). A semantic entry records no version of
  * its own, and none is asked of its author: the release it first shipped in is
  * a FACT about the published tarballs, read here, once per stable release.
  * `gen:migration-registry` turns the census into `SEMANTIC_FIRST_SHIPPED`, the
@@ -25,20 +25,31 @@
  * ## What the census holds
  *
  * Raw facts per stable release, from the support floor's first release
- * (`MIGRATION_SUPPORT_FLOOR`.0.0) up: the tarball's `dist.integrity`, and two
- * id sets, each delta-encoded against the release before it (the first release
- * lists its whole set as `added`), with the set's size beside it so a decoder
- * can prove it rebuilt the set:
- *
- *  - `semantic`: every `id` of every step's `semantic` list in the release's
- *    `MIGRATIONS_BY_MAJOR`;
- *  - `retired`: every id its `ALL_CONVERSIONS` marks `retiredFromLoadPath`.
+ * (`MIGRATION_SUPPORT_FLOOR`.0.0) up: the tarball's `dist.integrity`, and
+ * `semantic`, every `id` of every step's `semantic` list in the release's
+ * `MIGRATIONS_BY_MAJOR`, delta-encoded against the release before it (the
+ * first release lists its whole set as `added`), with the set's size beside it
+ * so a decoder can prove it rebuilt the set.
  *
  * Every derived value (which release first carried an id) is the reader's, so
  * a wrong derivation cannot hide inside the committed file. The census starts
  * at the floor because only a step at or above it is ever filtered by a minor:
  * an id the floor release already carried is at or before every from-version
  * the chain accepts.
+ *
+ * ## Why a census of its own
+ *
+ * The retired conversions each release carried — the other fact the chain's
+ * minor filter reads, through each conversion's `retiredAfter` — are already
+ * recorded by `scripts/build-retired-after-census.ts`, and are not recorded
+ * twice. That census holds one full id list per release over a different range
+ * (from the first release that exports `ALL_CONVERSIONS`, walking down from the
+ * newest), and its test owns the stamps. The semantic sets are larger (hundreds
+ * of ids per release) and start at the support floor, so they are delta-encoded
+ * here instead of being added to that file's per-release lists, and its shape
+ * and test stay as they are. What the two share — finding, verifying and
+ * unpacking a published release — is one module,
+ * `scripts/lib/published-spec-releases.ts`.
  *
  * ## The cross-check against the release tags
  *
@@ -51,16 +62,12 @@
  *
  * ## How a release is read
  *
- * Stable releases only (no prerelease segment): `--from` names a release an app
- * is on, and an `engines.protocol` caret floor never names a prerelease. Each
- * tarball is verified against the packument's `dist.integrity` before it is
- * read; its `dist/` is unpacked under `node_modules/.cache/` (so its bare
- * imports resolve through this package's own `node_modules`), and its
- * `dist/migrations/index.mjs` (or, before that entry existed, `dist/index.mjs`)
- * is imported to read `MIGRATIONS_BY_MAJOR`, and `dist/index.mjs` to read
- * `ALL_CONVERSIONS`. Any failure — offline, a 404, an integrity mismatch, an
- * unreadable export, a tag that disagrees — exits non-zero, loudly: ⛔ never a
- * partial census.
+ * Stable releases only, each tarball integrity-checked and unpacked by
+ * `scripts/lib/published-spec-releases.ts`; its `dist/migrations/index.mjs`
+ * (or, before that entry existed, `dist/index.mjs`) is imported to read
+ * `MIGRATIONS_BY_MAJOR`. Any failure — offline, a 404, an integrity mismatch,
+ * an unreadable export, a tag that disagrees — exits non-zero, loudly: ⛔ never
+ * a partial census.
  *
  * ## When to run it
  *
@@ -69,13 +76,20 @@
  * unreleased, which replays them for every minor (more, never less).
  */
 
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import { MIGRATION_SUPPORT_FLOOR } from '../src/migrations/registry.js';
+import {
+  NPM_REGISTRY,
+  SPEC_PACKAGE,
+  listStableReleases,
+  parseStable,
+  unpackRelease,
+  type PackumentVersion,
+} from './lib/published-spec-releases.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_DIR = resolve(HERE, '..');
@@ -83,8 +97,6 @@ const REPO_DIR = resolve(PKG_DIR, '../..');
 const FIRST_SHIPPED_CENSUS_PATH = 'src/migrations/first-shipped.census.json';
 const CENSUS_PATH = join(PKG_DIR, FIRST_SHIPPED_CENSUS_PATH);
 const CACHE_DIR = join(PKG_DIR, 'node_modules/.cache/first-shipped-census');
-const PACKAGE = '@objectstack/spec';
-const REGISTRY = 'https://registry.npmjs.org';
 const SEMANTIC_ENTRIES_AT_TAG = 'packages/spec/src/migrations/entries/semantic';
 
 /** One id set of one release, delta-encoded against the release before it. */
@@ -101,7 +113,6 @@ interface FirstShippedCensusRelease {
   version: string;
   integrity: string;
   semantic: CensusIdDelta;
-  retired: CensusIdDelta;
 }
 
 interface FirstShippedCensus {
@@ -116,22 +127,10 @@ interface FirstShippedCensus {
 const COMMENT = [
   'GENERATED by scripts/build-first-shipped-census.ts from the published @objectstack/spec tarballs.',
   'Do not edit by hand. Re-run the script after every stable publish; see its header.',
-  'Per stable release from the support floor: the tarball integrity, and the semantic ids of its',
-  'MIGRATIONS_BY_MAJOR and the retiredFromLoadPath ids of its ALL_CONVERSIONS, each delta-encoded',
-  'against the release before it. gen:migration-registry derives SEMANTIC_FIRST_SHIPPED from it.',
+  'Per stable release from the support floor: the tarball integrity and the semantic ids of its',
+  'MIGRATIONS_BY_MAJOR, delta-encoded against the release before it.',
+  'gen:migration-registry derives SEMANTIC_FIRST_SHIPPED from it.',
 ];
-
-type Triple = [number, number, number];
-
-function parseStable(v: string): Triple | null {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-}
-
-function compare(a: Triple, b: Triple): number {
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]! ? -1 : 1;
-  return 0;
-}
 
 /** Code-unit order, never locale order, so two machines cannot disagree. */
 function sortIds(ids: Iterable<string>): string[] {
@@ -145,69 +144,25 @@ function encodeDelta(prev: ReadonlySet<string> | null, next: ReadonlySet<string>
   return { count: next.size, added, removed };
 }
 
-async function fetchOk(url: string): Promise<Response> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`GET ${url} answered ${res.status} ${res.statusText}`);
-  return res;
-}
-
-interface PackumentVersion {
-  dist: { tarball: string; integrity: string };
-}
-
-interface ReleaseFacts {
-  semantic: Set<string>;
-  retired: Set<string>;
-}
-
-async function readRelease(version: string, meta: PackumentVersion): Promise<ReleaseFacts> {
-  const tgz = Buffer.from(await (await fetchOk(meta.dist.tarball)).arrayBuffer());
-  const [algo, expected] = meta.dist.integrity.split('-', 2) as [string, string];
-  const actual = createHash(algo).update(tgz).digest('base64');
-  if (actual !== expected) {
-    throw new Error(`${PACKAGE}@${version}: tarball integrity mismatch (${algo} ${actual} != ${expected})`);
-  }
-  const dir = join(CACHE_DIR, version);
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  const tgzPath = join(dir, 'package.tgz');
-  writeFileSync(tgzPath, tgz);
-  const tar = spawnSync('tar', ['xzf', tgzPath, '-C', dir, 'package/package.json', 'package/dist'], {
-    encoding: 'utf8',
-  });
-  if (tar.status !== 0) throw new Error(`${PACKAGE}@${version}: tar failed: ${tar.stderr || tar.error}`);
-  rmSync(tgzPath, { force: true });
-
-  const root = join(dir, 'package/dist/index.mjs');
-  if (!existsSync(root)) throw new Error(`${PACKAGE}@${version}: no dist/index.mjs in the tarball`);
-  const migrationsEntry = join(dir, 'package/dist/migrations/index.mjs');
-  const rootMod = (await import(pathToFileURL(root).href)) as Record<string, unknown>;
-  const migMod = existsSync(migrationsEntry)
-    ? ((await import(pathToFileURL(migrationsEntry).href)) as Record<string, unknown>)
-    : rootMod;
-
+/** Every semantic id of every step of the release's `MIGRATIONS_BY_MAJOR`. */
+async function readRelease(version: string, meta: PackumentVersion): Promise<Set<string>> {
+  const release = await unpackRelease(version, meta, CACHE_DIR);
+  const migMod = await release.importModule(
+    release.has('dist/migrations/index.mjs') ? 'dist/migrations/index.mjs' : 'dist/index.mjs',
+  );
   const byMajor = migMod.MIGRATIONS_BY_MAJOR;
   if (typeof byMajor !== 'object' || byMajor === null) {
-    throw new Error(`${PACKAGE}@${version}: exports no MIGRATIONS_BY_MAJOR`);
+    throw new Error(`${SPEC_PACKAGE}@${version}: exports no MIGRATIONS_BY_MAJOR`);
   }
   const semantic = new Set<string>();
   for (const [major, step] of Object.entries(byMajor as Record<string, { semantic?: unknown }>)) {
-    if (!Array.isArray(step.semantic)) throw new Error(`${PACKAGE}@${version}: step ${major} has no semantic list`);
+    if (!Array.isArray(step.semantic)) throw new Error(`${SPEC_PACKAGE}@${version}: step ${major} has no semantic list`);
     for (const entry of step.semantic as Array<{ id?: unknown }>) {
-      if (typeof entry.id !== 'string') throw new Error(`${PACKAGE}@${version}: a step-${major} entry has no string id`);
+      if (typeof entry.id !== 'string') throw new Error(`${SPEC_PACKAGE}@${version}: a step-${major} entry has no string id`);
       semantic.add(entry.id);
     }
   }
-
-  const all = rootMod.ALL_CONVERSIONS;
-  if (!Array.isArray(all)) throw new Error(`${PACKAGE}@${version}: ALL_CONVERSIONS is not an array`);
-  const retired = new Set<string>();
-  for (const c of all as Array<{ id?: unknown; retiredFromLoadPath?: unknown }>) {
-    if (c.retiredFromLoadPath !== true) continue;
-    if (typeof c.id !== 'string') throw new Error(`${PACKAGE}@${version}: a conversion has no string id`);
-    retired.add(c.id);
-  }
-  return { semantic, retired };
+  return semantic;
 }
 
 /**
@@ -216,7 +171,7 @@ async function readRelease(version: string, meta: PackumentVersion): Promise<Rel
  * or `null` when the tag is not in this clone or predates the entry files.
  */
 function semanticIdsAtTag(version: string): Set<string> | null {
-  const tag = `${PACKAGE}@${version}`;
+  const tag = `${SPEC_PACKAGE}@${version}`;
   const ls = spawnSync('git', ['ls-tree', '--name-only', `${tag}^{commit}`, `${SEMANTIC_ENTRIES_AT_TAG}/`], {
     cwd: REPO_DIR,
     encoding: 'utf8',
@@ -232,50 +187,36 @@ function semanticIdsAtTag(version: string): Set<string> | null {
 
 async function deriveCensus(): Promise<FirstShippedCensus> {
   const floorRelease = `${MIGRATION_SUPPORT_FLOOR}.0.0`;
-  const floor = parseStable(floorRelease)!;
-  const packument = (await (await fetchOk(`${REGISTRY}/${PACKAGE.replace('/', '%2F')}`)).json()) as {
-    versions: Record<string, PackumentVersion>;
-  };
-  const stable = Object.keys(packument.versions)
-    .map((v) => ({ v, t: parseStable(v) }))
-    .filter((x): x is { v: string; t: Triple } => x.t !== null && compare(x.t, floor) >= 0)
-    .sort((a, b) => compare(a.t, b.t))
-    .map((x) => x.v);
-  if (stable[0] !== floorRelease) {
+  const stable = await listStableReleases(parseStable(floorRelease)!);
+  if (stable[0]?.version !== floorRelease) {
     throw new Error(`the support floor's first release ${floorRelease} is not published — no census floor`);
   }
 
   const releases: FirstShippedCensusRelease[] = [];
-  let prev: ReleaseFacts | null = null;
-  for (const version of stable) {
-    const facts = await readRelease(version, packument.versions[version]!);
+  let prev: Set<string> | null = null;
+  for (const { version, meta } of stable) {
+    const semantic = await readRelease(version, meta);
     const tagIds = semanticIdsAtTag(version);
     let tagNote = 'tag: not cross-checked (tag absent here, or before per-entry files)';
     if (tagIds) {
-      const onlyTag = sortIds([...tagIds].filter((id) => !facts.semantic.has(id)));
-      const onlyTarball = sortIds([...facts.semantic].filter((id) => !tagIds.has(id)));
+      const onlyTag = sortIds([...tagIds].filter((id) => !semantic.has(id)));
+      const onlyTarball = sortIds([...semantic].filter((id) => !tagIds.has(id)));
       if (onlyTag.length || onlyTarball.length) {
         throw new Error(
-          `${PACKAGE}@${version}: the tag and the tarball disagree — only at the tag: ` +
+          `${SPEC_PACKAGE}@${version}: the tag and the tarball disagree — only at the tag: ` +
             `${JSON.stringify(onlyTag)}; only in the tarball: ${JSON.stringify(onlyTarball)}`,
         );
       }
       tagNote = `tag: agrees (${tagIds.size} ids)`;
     }
-    releases.push({
-      version,
-      integrity: packument.versions[version]!.dist.integrity,
-      semantic: encodeDelta(prev?.semantic ?? null, facts.semantic),
-      retired: encodeDelta(prev?.retired ?? null, facts.retired),
-    });
-    const r = releases.at(-1)!;
+    const delta = encodeDelta(prev, semantic);
+    releases.push({ version, integrity: meta.dist.integrity, semantic: delta });
     process.stdout.write(
-      `  ${version}: semantic ${facts.semantic.size} (+${r.semantic.added.length} −${r.semantic.removed.length}), ` +
-        `retired ${facts.retired.size} (+${r.retired.added.length} −${r.retired.removed.length}); ${tagNote}\n`,
+      `  ${version}: semantic ${semantic.size} (+${delta.added.length} −${delta.removed.length}); ${tagNote}\n`,
     );
-    prev = facts;
+    prev = semantic;
   }
-  return { $comment: COMMENT, package: PACKAGE, registry: REGISTRY, floorRelease, releases };
+  return { $comment: COMMENT, package: SPEC_PACKAGE, registry: NPM_REGISTRY, floorRelease, releases };
 }
 
 function serialize(census: FirstShippedCensus): string {

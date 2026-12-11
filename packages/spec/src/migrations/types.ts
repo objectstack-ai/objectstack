@@ -237,8 +237,9 @@ export interface MigrationHopResult {
 }
 
 /**
- * A from-version that names a minor — what `--from N.m` (or `N.m.p`) says: the
- * release the source was last migrated to, or the app is on.
+ * A from-version that names a minor, `N.m` (or `N.m.p`): the release the
+ * source was last migrated to, or the app is on. (`os migrate meta --from`
+ * takes a bare major only, until the CLI half of this change lands.)
  *
  * A bare major (`--from N`, a plain `number` to the chain) means the line's
  * latest minor: step N is not replayed at all and the chain starts at N+1. A
@@ -261,13 +262,18 @@ export interface MigrationFromVersion {
 /**
  * How much of the from-major's step a from-version replays: the semantic
  * entries and the conversions a bare `--from N` leaves out. With `{ major: N,
- * minor: 0 }` it is what a bare `--from N` may have missed — the count the
- * bare-major hint names.
+ * minor: 0 }` it is what a bare `--from N` may have missed — the count a
+ * bare-major hint can name.
  */
 export interface MinorReplayCount {
   /** Semantic entries of step N first shipped after the from-version. */
   readonly semantic: number;
-  /** Conversions of step N whose `retiredAfter` is at or above the from-version. */
+  /**
+   * Conversions of step N kept by the same rule the chain filters by: those
+   * whose `retiredAfter` is at or above the from-version, and also those with
+   * no `retiredAfter` (still live on the load path) or that this build does not
+   * know — replaying a rewrite with nothing to rewrite emits nothing.
+   */
   readonly conversions: number;
 }
 

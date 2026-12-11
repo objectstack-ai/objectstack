@@ -3612,7 +3612,8 @@ const STEP18_RATIONALE: readonly RationaleFragment[] = [
  * the 18.x line is in this step, and one landing on the 19 line is in step 19.
  * A major-keyed step cannot say which minor an entry first shipped in, so
  * neither rule alone tells an app on an early 18 what it still owes; that is
- * {@link SEMANTIC_FIRST_SHIPPED}'s job, read by the minor-aware `--from N.m`.
+ * {@link SEMANTIC_FIRST_SHIPPED}'s job, read when the chain is given a
+ * from-version that names a minor.
  *
  * Mechanical: the malformed field `scale`/`precision` delete (#8321) — a
  * non-integer or negative digit count declared nothing #7501's enforcement
@@ -3777,18 +3778,23 @@ export const MIGRATION_MAJORS: readonly number[] = Object.keys(MIGRATIONS_BY_MAJ
  *
  * `scripts/build-first-shipped-census.ts` reads every stable release from the
  * support floor's `N.0.0` up (tarball integrity checked, each release's tag
- * cross-checked) into the committed census `./first-shipped.census.json`, and
- * `gen:migration-registry` derives this map from it into the region below: the
- * first release whose `MIGRATIONS_BY_MAJOR` carried the id. An id the floor
- * release already carried maps to the floor release, which is at or before
- * every from-version the chain accepts.
+ * cross-checked where it carries per-entry files) into the committed census
+ * `./first-shipped.census.json`, and `gen:migration-registry` derives this map
+ * from it into the region below. The value is the release that STARTS the
+ * id's current run: the first of the unbroken stretch of releases, up to the
+ * newest censused one, whose `MIGRATIONS_BY_MAJOR` all carried the id. An id
+ * that left a release and came back maps to the release that re-added it,
+ * since an app on a release in the gap still owes it. An id the floor release
+ * already carried, and never left, maps to the floor release, which is at or
+ * before every from-version the chain accepts.
  *
  * Read by the minor-aware chain (`composeMigrationChain` given a
  * `MigrationFromVersion`): of the from-major's step, only the entries first
  * shipped after the from-version are replayed. An id absent from this map is
- * one no censused release carried — unreleased, or shipped after the census
- * was last refreshed — and is replayed for every minor, so a stale census shows
- * more, never less. Refresh the census after every stable publish.
+ * one the newest censused release does not carry — unreleased, shipped after
+ * the census was last refreshed, or removed and not yet back — and is replayed
+ * for every minor, so a stale census shows more, never less. Refresh the
+ * census after every stable publish.
  */
 export const SEMANTIC_FIRST_SHIPPED: Readonly<Record<string, string>> = {
   // Generated from `./first-shipped.census.json` by `gen:migration-registry`

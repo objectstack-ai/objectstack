@@ -376,13 +376,15 @@ export function renderRegistry(source: string, byKind: Record<Kind, Entry[]>): {
 // SEMANTIC_FIRST_SHIPPED — the release each semantic entry first shipped in
 // ---------------------------------------------------------------------------
 //
-// The chain's minor-aware `--from N.m` replays, of step N, only the semantic
+// Given a from-version `N.m`, the chain replays, of step N, only the semantic
 // entries first shipped after `N.m`. That fact is read off the published
 // tarballs by `scripts/build-first-shipped-census.ts` into a committed census
 // (raw facts, delta-encoded per release); this derives the id → release map from
 // it and writes it into the template's `first-shipped` region, for the ids the
-// entry directories hold. An id the census never saw is left out of the map:
-// the chain reads it as unreleased and replays it for every minor.
+// entry directories hold. "First shipped" is the start of the id's current run
+// (`deriveFirstShipped`). An id the census never saw, or one the newest
+// censused release no longer carries, is left out of the map: the chain reads
+// it as unreleased and replays it for every minor.
 
 /** The committed census `scripts/build-first-shipped-census.ts` writes. */
 export const FIRST_SHIPPED_CENSUS_PATH = 'src/migrations/first-shipped.census.json';
@@ -399,7 +401,14 @@ export interface FirstShippedCensusInput {
 }
 
 /**
- * Decode the census into id → the first release whose set carries the id.
+ * Decode the census into id → the release that STARTS the id's current run:
+ * the first release of the unbroken stretch, up to the newest censused
+ * release, whose sets all carry the id. An id no longer carried by the newest
+ * censused release is not in the map (it is unreleased again); an id that left
+ * and came back maps to the release that re-added it, never to its earlier
+ * run, because a release in the gap never carried it and an app on that
+ * release still owes it. Either way the chain replays more, never less.
+ *
  * Pure. Each release's delta is applied to the set the releases before it
  * built, and must agree with it: an id added that is already present, an id
  * removed that is absent, or a size other than the recorded `count` is an error,
@@ -423,11 +432,14 @@ export function deriveFirstShipped(census: FirstShippedCensusInput): { map: Map<
     last = t;
     for (const id of semantic.removed) {
       if (!set.delete(id)) errors.push(`${FIRST_SHIPPED_CENSUS_PATH}: ${version} removes '${id}', which no earlier release added.`);
+      // A removal ends the run: the id reads as unreleased until a release re-adds it.
+      map.delete(id);
     }
     for (const id of semantic.added) {
       if (set.has(id)) errors.push(`${FIRST_SHIPPED_CENSUS_PATH}: ${version} adds '${id}', which is already present.`);
       set.add(id);
-      if (!map.has(id)) map.set(id, version);
+      // Every add starts a run, a re-add included.
+      map.set(id, version);
     }
     if (set.size !== semantic.count) {
       errors.push(`${FIRST_SHIPPED_CENSUS_PATH}: ${version}'s deltas build ${set.size} ids, but it records ${semantic.count}.`);
@@ -581,17 +593,19 @@ function selfTest(): string[] {
   eq('deterministic', renderRegistry(doc, byKind).text, once);
   eq('fixed point', renderRegistry(once, byKind).text, once);
 
-  // The first-shipped map: the first release whose set carries an id, through a
-  // removal and a re-add; deltas that do not compose are errors, never a map.
+  // The first-shipped map: the release that starts an id's current run. `a`
+  // leaves in 18.1.0 and is back in 18.2.0, so an app on 18.1 still owes it:
+  // it maps to 18.2.0, not 18.0.0. `d` leaves in 18.2.0 and is not back, so it
+  // is not in the map (unreleased). Deltas that do not compose are errors.
   const census = {
     releases: [
-      { version: '18.0.0', semantic: { count: 2, added: ['a', 'b'], removed: [] } },
-      { version: '18.1.0', semantic: { count: 2, added: ['c'], removed: ['a'] } },
-      { version: '18.2.0', semantic: { count: 3, added: ['a'], removed: [] } },
+      { version: '18.0.0', semantic: { count: 3, added: ['a', 'b', 'd'], removed: [] } },
+      { version: '18.1.0', semantic: { count: 3, added: ['c'], removed: ['a'] } },
+      { version: '18.2.0', semantic: { count: 3, added: ['a'], removed: ['d'] } },
     ],
   };
   const derived = deriveFirstShipped(census);
-  eq('first-shipped map', [...derived.map], [['a', '18.0.0'], ['b', '18.0.0'], ['c', '18.1.0']]);
+  eq('first-shipped map', [...derived.map].sort(), [['a', '18.2.0'], ['b', '18.0.0'], ['c', '18.1.0']]);
   eq('first-shipped errors', derived.errors, []);
   const broken = deriveFirstShipped({
     releases: [
@@ -603,16 +617,16 @@ function selfTest(): string[] {
     if (!broken.errors.some((e) => e.includes(needle))) failures.push(`first-shipped census: no error naming "${needle}"`);
   }
   const fsDoc = ['x = {', FIRST_SHIPPED_OPEN, "  'stale': '1.0.0',", FIRST_SHIPPED_CLOSE, '};'].join('\n');
-  const fsOnce = renderFirstShipped(fsDoc, derived.map, ['c', 'unreleased', 'a']);
+  const fsOnce = renderFirstShipped(fsDoc, derived.map, ['c', 'unreleased', 'a', 'd']);
   eq('first-shipped render', fsOnce.text.split('\n'), [
     'x = {',
     FIRST_SHIPPED_OPEN,
-    "  'a': '18.0.0',",
+    "  'a': '18.2.0',",
     "  'c': '18.1.0',",
     FIRST_SHIPPED_CLOSE,
     '};',
   ]);
-  eq('first-shipped fixed point', renderFirstShipped(fsOnce.text, derived.map, ['c', 'unreleased', 'a']).text, fsOnce.text);
+  eq('first-shipped fixed point', renderFirstShipped(fsOnce.text, derived.map, ['c', 'unreleased', 'a', 'd']).text, fsOnce.text);
   if (!renderFirstShipped('x', derived.map, []).errors.some((e) => e.includes('first-shipped'))) {
     failures.push('first-shipped render: a template without the region must be an error');
   }

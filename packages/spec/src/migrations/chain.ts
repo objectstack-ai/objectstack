@@ -141,7 +141,7 @@ export function composeMigrationChain(
  * What a from-version replays of its major's step that a bare `--from N`
  * leaves out — every count zero when nothing is owed, the major has no step,
  * or it lies above `toMajor`. With `{ major: N, minor: 0 }` this is the count a
- * bare `--from N` may have missed: the number the bare-major hint names.
+ * bare `--from N` may have missed: the number a bare-major hint can name.
  */
 export function countMinorReplay(
   from: MigrationFromVersion,
