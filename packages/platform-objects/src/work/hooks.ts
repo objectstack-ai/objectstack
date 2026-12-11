@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { validationFailure } from '@objectstack/types';
 import { TASK_DONE_STATUS } from './sys-task.object.js';
 
 /**
@@ -110,6 +111,131 @@ export function stampNoteHeading(
   const title = has('title') ? data.title : previous?.title;
   const body = has('body') ? data.body : previous?.body;
   data.heading = nonEmptyTitle(title) ?? firstLineOf(body);
+}
+
+// ── The primary record (`object_name` + `record_id`) ─────────────────────
+
+/** The two halves of the primary-record pointer, in the order a refusal names them. */
+export const PRIMARY_RECORD_FIELDS = { object: 'object_name', record: 'record_id' } as const;
+
+const PRIMARY_RECORD_LABELS: Record<string, string> = { object_name: 'Related Object', record_id: 'Related To' };
+
+/** A pointer half as written: a non-blank string, or `null` for "none". */
+function pointerHalf(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const s = typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
+  return s.length > 0 ? s : null;
+}
+
+/** The refusal of a pair with one half: `required` at the empty half. */
+function halfPairRefusal(object: string, missing: string, present: string): Error {
+  const message =
+    `${PRIMARY_RECORD_LABELS[missing]}: ${object}.${missing} is empty while ${present} is set. ` +
+    `The record a ${object === 'sys_task' ? 'task' : 'note'} is about is named by both ${PRIMARY_RECORD_FIELDS.object} ` +
+    `and ${PRIMARY_RECORD_FIELDS.record}: set both, or clear both.`;
+  return validationFailure(message, [{ field: missing, code: 'required', message, label: PRIMARY_RECORD_LABELS[missing] }]);
+}
+
+/**
+ * The refusal of a pointer at a record the writer cannot read — or that does
+ * not exist, or in an object that does not exist: the three are one answer, so
+ * the refusal says nothing about a record the writer may not see.
+ */
+function unreadableRecordRefusal(object: string, target: string, recordId: string): Error {
+  const message =
+    `${PRIMARY_RECORD_LABELS.record_id}: '${recordId}' names no ${target} record you can read. ` +
+    `A ${object === 'sys_task' ? 'task' : 'note'} can be put only on a record its writer can open.`;
+  return validationFailure(message, [
+    {
+      field: PRIMARY_RECORD_FIELDS.record,
+      code: 'reference_not_found',
+      message,
+      label: PRIMARY_RECORD_LABELS.record_id,
+      value: recordId,
+      constraint: { target, targetField: 'id' },
+    },
+  ]);
+}
+
+/** Can the writer read `(target, id)`? A caller-scoped `findOne` through the hook api; any throw reads as "no". */
+async function writerCanRead(ctx: any, target: string, id: string): Promise<boolean> {
+  try {
+    const api = ctx?.api;
+    if (!api || typeof api.object !== 'function') return false;
+    return !!(await api.object(target).findOne({ where: { id } }));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Keep one row's primary record, before it is written. Mutates `data` (a blank
+ * half is stored as `null`) and throws the platform's `400 VALIDATION_FAILED`:
+ *
+ *  - both halves or neither — a row with one half is refused, the empty half
+ *    named (`required`). On an update the half the write leaves out is read
+ *    from the snapshot; a predicate update has none, so it writes both halves
+ *    or neither.
+ *  - only a record the writer can read (`reference_not_found` at
+ *    `record_id`), asked with the writer's own caller-scoped read, so the
+ *    target's sharing, row security and object permissions decide. Asked only
+ *    when the write CHANGES the pointer: a task whose record was deleted keeps
+ *    its pointer, and editing its title is not refused.
+ *
+ * Who may write the pair at all is who may edit the row: the object's own
+ * sharing, which the engine applies before any hook runs.
+ *
+ * A system write (engine self-writes, seeds, imports) is not asked the read
+ * question. A seed's first pass may insert the object half alone, while its
+ * id half waits on a record seeded later in the same load (the loader drops
+ * the column and back-fills it in its second pass, or reports the row): that
+ * one insert is let through.
+ */
+export async function checkPrimaryRecord(
+  object: 'sys_task' | 'sys_note',
+  event: 'beforeInsert' | 'beforeUpdate',
+  data: Record<string, unknown>,
+  previous: Record<string, unknown> | undefined,
+  ctx: any,
+): Promise<void> {
+  const { object: OBJ, record: REC } = PRIMARY_RECORD_FIELDS;
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(data, key);
+  if (event === 'beforeUpdate' && !has(OBJ) && !has(REC)) return;
+  if (has(OBJ)) data[OBJ] = pointerHalf(data[OBJ]);
+  if (has(REC)) data[REC] = pointerHalf(data[REC]);
+
+  const session = recordOf(ctx?.session);
+  const isSystem = session?.isSystem === true;
+
+  let target: string | null;
+  let recordId: string | null;
+  if (event === 'beforeUpdate' && !previous) {
+    // No snapshot: the half the write leaves out is unknown, so it is named.
+    if (!has(OBJ) || !has(REC)) {
+      const missing = has(OBJ) ? REC : OBJ;
+      const present = has(OBJ) ? OBJ : REC;
+      throw halfPairRefusal(object, missing, present);
+    }
+    target = data[OBJ] as string | null;
+    recordId = data[REC] as string | null;
+  } else {
+    target = has(OBJ) ? (data[OBJ] as string | null) : pointerHalf(previous?.[OBJ]);
+    recordId = has(REC) ? (data[REC] as string | null) : pointerHalf(previous?.[REC]);
+  }
+
+  if (target === null && recordId === null) return;
+  if (target === null) throw halfPairRefusal(object, OBJ, REC);
+  if (recordId === null) {
+    // The seed loader's first pass: the id half is deferred (the key is absent,
+    // not blank) and back-filled by its second pass.
+    const seedDeferral = event === 'beforeInsert' && isSystem && session?.skipTriggers === true && !has(REC);
+    if (seedDeferral) return;
+    throw halfPairRefusal(object, REC, OBJ);
+  }
+
+  if (isSystem || !session) return;
+  if (event === 'beforeUpdate' && previous && pointerHalf(previous[OBJ]) === target && pointerHalf(previous[REC]) === recordId) return;
+  if (!(await writerCanRead(ctx, target, recordId))) throw unreadableRecordRefusal(object, target, recordId);
 }
 
 /** The engine slice the hooks register on. */
@@ -335,8 +461,9 @@ function assignmentNoticeOf(event: 'afterInsert' | 'afterUpdate', ctx: any) {
 }
 
 /**
- * Install the `sys_task` completion stamp and the `sys_note` heading on the
- * engine, under `packageId` (so an uninstall or a re-bind removes them with
+ * Install the `sys_task` completion stamp, the `sys_note` heading and the
+ * primary-record check of both ({@link checkPrimaryRecord}) on the engine,
+ * under `packageId` (so an uninstall or a re-bind removes them with
  * the package's other hooks). With `getMessaging`, also the assignee's notice
  * ({@link TASK_ASSIGNED_NOTIFICATION_TOPIC}): an after-insert and an
  * after-update hook on `sys_task`.
@@ -359,6 +486,18 @@ export function installWorkObjectHooks(engine: WorkHookEngine, packageId: string
       },
       { object: 'sys_note', packageId },
     );
+  }
+  for (const object of ['sys_task', 'sys_note'] as const) {
+    for (const event of ['beforeInsert', 'beforeUpdate'] as const) {
+      engine.registerHook(
+        event,
+        async (ctx: any) => {
+          const previous = ctx?.previous && typeof ctx.previous === 'object' ? ctx.previous : undefined;
+          for (const row of rowsOf(ctx)) await checkPrimaryRecord(object, event, row, previous, ctx);
+        },
+        { object, packageId },
+      );
+    }
   }
   const { getMessaging, logger } = options;
   if (typeof getMessaging !== 'function') return;
