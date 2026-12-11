@@ -101,7 +101,10 @@ export default defineStack({
   knowledgeSources: Object.values(knowledge),
 
   // The languages chosen when this project was created, written out: the
-  // Console's language menu offers only the languages listed here, and
+  // app's own languages, the ones its translations cover. The Console's
+  // language menu offers every platform language, not only these: pick one
+  // not listed here and the Console's own text follows it, while this app's
+  // content shows in `defaultLocale`, and the menu marks that language `*`.
   // `defaultLocale` is the one a user who has not picked a language gets. Your
   // objects' own labels are written in English, the source language.
   // `zh-Hans` is the tag for Simplified Chinese; `zh-CN` is only read as an
