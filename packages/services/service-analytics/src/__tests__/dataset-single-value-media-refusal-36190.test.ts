@@ -34,6 +34,12 @@
  *   class, not the operator;
  * - CONTROL: the words differ from the `multi-value-or-json` class's, so a
  *   reader of either is given the repair that works on their column.
+ *
+ * [#36862] The last `describe` pins `$contains` / `$notContains`, which the
+ * refusal above leaves answered, to ONE answer across the data door and the
+ * three dataset faces on the same fixture: membership inside the window (a
+ * JSON string has no member, so no row and every row), the substring test once
+ * the columns have moved.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -290,4 +296,111 @@ describe('[#36190] CONTROL: a deployment whose media columns have moved is not r
       }
     });
   }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('[#36862] $contains on a single-value media column answers one way on the data door and every dataset face', () => {
+  // Before, inside the window, `pic {$contains: 'file'}` counted 0 on the data
+  // door and the ObjectQL face (driver-sql's membership finds no member in the
+  // JSON string "file_2"), 2 on the native face (a text match over the stored
+  // JSON text) and 2 on the draft preview (a text match over the drafted id);
+  // `'"file_1"'`, quotes included, counted 1 on the native face alone. The
+  // native compile and the preview now read the storing driver's class, as the
+  // refusal above does, and ask the data door's membership there.
+  type Door = 'data' | Face;
+  const DOORS: readonly Door[] = ['data', ...FACES];
+
+  /** The card's three comparands: the exact id, a prefix of both ids, the id as its stored JSON text. */
+  const COMPARANDS = ['file_1', 'file', '"file_1"'] as const;
+
+  const countOn = async (
+    door: Door,
+    engine: ObjectQL,
+    services: Record<'native' | 'objectql', AnalyticsService>,
+    filter: Record<string, unknown>,
+  ): Promise<number> => {
+    if (door === 'data') return ((await engine.find(OBJECT, { where: filter } as never)) as unknown[]).length;
+    const result = (await services[door === 'preview' ? 'objectql' : door].queryDataset(
+      DATASET,
+      { measures: ['cnt'], runtimeFilter: filter } as never,
+      undefined,
+      door === 'preview' ? { previewDrafts: true } : undefined,
+    )) as { rows: Array<Record<string, unknown>> };
+    return Number(result.rows[0]?.cnt ?? 0);
+  };
+
+  /** Every door's count for one filter, keyed by door, so a failure prints the whole split. */
+  const countsOn = async (
+    engine: ObjectQL,
+    services: Record<'native' | 'objectql', AnalyticsService>,
+    filter: Record<string, unknown>,
+  ): Promise<Record<Door, number>> => {
+    const out = {} as Record<Door, number>;
+    for (const door of DOORS) out[door] = await countOn(door, engine, services, filter);
+    return out;
+  };
+
+  const everyDoor = (n: number): Record<Door, number> =>
+    Object.fromEntries(DOORS.map((door) => [door, n])) as Record<Door, number>;
+
+  describe('inside the ADR-0104 window (media columns not moved): membership, which a JSON string never satisfies', () => {
+    let engine: ObjectQL;
+    let services: Record<'native' | 'objectql', AnalyticsService>;
+
+    beforeAll(async () => {
+      ({ engine, services } = await composeFaces());
+    });
+
+    afterAll(async () => {
+      try { await engine?.destroy(); } catch { /* noop */ }
+    });
+
+    it('CONTROL: the storing driver reads both media columns as the single-value media class', () => {
+      const driver = engine.getDriverForObject(OBJECT) as unknown as { jsonColumnFieldClass(t: string, f: string): unknown };
+      expect(MEDIA_FIELDS.map((f) => driver.jsonColumnFieldClass(OBJECT, f))).toEqual(['single-value-media', 'single-value-media']);
+    });
+
+    for (const field of MEDIA_FIELDS) {
+      for (const comparand of COMPARANDS) {
+        it(`${field}: $contains ${JSON.stringify(comparand)} matches no row, and $notContains every row, on every door`, async () => {
+          expect(await countsOn(engine, services, { [field]: { $contains: comparand } })).toEqual(everyDoor(0));
+          expect(await countsOn(engine, services, { [field]: { $notContains: comparand } })).toEqual(everyDoor(ROWS.length));
+        });
+      }
+    }
+
+    it('CONTROL: on a scalar text column the pair keeps the substring test on every door', async () => {
+      expect(await countsOn(engine, services, { label: { $contains: 'a' } })).toEqual(everyDoor(1));
+      expect(await countsOn(engine, services, { label: { $notContains: 'a' } })).toEqual(everyDoor(3));
+    });
+  });
+
+  describe('CONTROL: the media columns moved: the substring test over the bare id, on every door', () => {
+    // The class read is the storing driver's, never the declared type: once
+    // the column holds the bare id, every door keeps the text match it always
+    // gave, so reading `image` / `file` would have turned these answers to 0.
+    let engine: ObjectQL;
+    let services: Record<'native' | 'objectql', AnalyticsService>;
+
+    beforeAll(async () => {
+      ({ engine, services } = await composeFaces({ fileColumnsMoved: true }));
+    });
+
+    afterAll(async () => {
+      try { await engine?.destroy(); } catch { /* noop */ }
+    });
+
+    /** [comparand, `$contains` count, `$notContains` count] over `file_1`, `file_2` and two nulls. */
+    const MOVED: Array<[string, number, number]> = [['file_1', 1, 3], ['file', 2, 2], ['"file_1"', 0, 4]];
+
+    for (const field of MEDIA_FIELDS) {
+      for (const [comparand, hits, misses] of MOVED) {
+        it(`${field}: $contains ${JSON.stringify(comparand)} counts ${hits}, $notContains ${misses}, on every door`, async () => {
+          expect(await countsOn(engine, services, { [field]: { $contains: comparand } })).toEqual(everyDoor(hits));
+          expect(await countsOn(engine, services, { [field]: { $notContains: comparand } })).toEqual(everyDoor(misses));
+        });
+      }
+    }
+  });
 });
