@@ -108,7 +108,7 @@ export const FORM_REQUIRED_IN_GATED_SECTION_EXPLANATION: RuleExplanation = {
       '`summary`, `autonumber`). A field the form fills through its `defaults`, or also places in a section ' +
       'not gated on the user, is not refused. A section that takes its members from a field group ' +
       '(`group`) is not read. To clear it, pick one: move the field to a section with no predicate on the ' +
-      'user; drop the predicate (to withhold data by role, declare field-level security on a permission ' +
+      'user; drop the predicate (to withhold data from some users, declare field-level security on a permission ' +
       'set, which the server enforces); give the field a value every submission carries (a `defaultValue`, or ' +
       'an entry in the form\'s `defaults`); or remove `required` from the field. A `requiredWhen` is no fix: ' +
       'it cannot read the user, so a record it matches is still refused for a user the section hides from.',

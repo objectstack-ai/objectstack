@@ -241,7 +241,7 @@ export function validateRequiredInGatedSections(stack: AnyRec): RequiredInGatedS
             `(${rootList}): a signed-in user it is false for cannot submit this form.`,
           hint:
             `Choose one: move "${name}" to a section with no predicate on the user; drop the section's ` +
-            `visibleWhen (to withhold the data by role, declare field-level security on a permission set); ` +
+            `visibleWhen (to withhold the data from some users, declare field-level security on a permission set); ` +
             `give it a value every submission carries (a \`defaultValue\` on the field, or an entry in the ` +
             `form's \`defaults\`); or remove \`required\` from the field on object "${objectName}".`,
         });
