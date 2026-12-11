@@ -104,7 +104,37 @@ const AUTH_SEGMENT: ApiEndpoint = ApiEndpointSchema.parse({
     target: 'showcase_task',
     objectParams: { object: 'showcase_task', operation: 'find' },
 });
-const DECLARED = [READ, WRITE, OPEN, AUTH_SEGMENT];
+/**
+ * [ADR-0151 D3 rule 3] Two public flow endpoints: one starts a flow that a
+ * confirmation-gated action targets ({@link GATED_STARTER}), one a flow no
+ * gated action targets. On `authRequired: false` an API key alone is served,
+ * and the flow runs as the key's principal.
+ */
+const OPEN_GATED_FLOW: ApiEndpoint = ApiEndpointSchema.parse({
+    name: 'gate_pin_open_gated_flow',
+    path: '/api/v1/apps/showcase/inquiries/escalate',
+    method: 'POST',
+    type: 'flow',
+    target: 'showcase_inquiry_escalation',
+    authRequired: false,
+});
+const OPEN_UNGATED_FLOW: ApiEndpoint = ApiEndpointSchema.parse({
+    name: 'gate_pin_open_ungated_flow',
+    path: '/api/v1/apps/showcase/inquiries/tidy',
+    method: 'POST',
+    type: 'flow',
+    target: 'showcase_inquiry_tidy',
+    authRequired: false,
+});
+const DECLARED = [READ, WRITE, OPEN, AUTH_SEGMENT, OPEN_GATED_FLOW, OPEN_UNGATED_FLOW];
+
+/** The standalone action that makes a start of the gated endpoint's flow confirmation-gated. */
+const GATED_STARTER = {
+    name: 'escalate_inquiry',
+    type: 'flow',
+    target: 'showcase_inquiry_escalation',
+    ai: { exposed: true, requiresConfirmation: true },
+};
 
 const TASK_ROWS = [{ id: 'tsk_1', name: 'gate-pin-row-marker', status: 'open' }];
 const ADMIN_SET = {
@@ -119,6 +149,9 @@ const ADMIN_SET = {
  */
 const API_KEY = 'osk_endpoint_policy_account_posture_pin';
 const API_KEY_HASH = hashApiKey(API_KEY);
+/** [ADR-0151 D3] A key of an AI service account (`sys_user.principal_kind: 'agent'`). */
+const ACCOUNT_KEY = 'osk_endpoint_policy_service_account_pin';
+const ACCOUNT_KEY_HASH = hashApiKey(ACCOUNT_KEY);
 
 /** What the kernel-boundary stubs observed. */
 const observed = {
@@ -128,6 +161,10 @@ const observed = {
     failReads: false,
     taskReads: 0,
     flowRuns: 0,
+    /** The flows `execute` was asked to start, in order. */
+    flowsStarted: [] as string[],
+    /** How many times the standalone action listing was read. */
+    actionListReads: 0,
 };
 
 function fakeMetadataPlugin(): Plugin {
@@ -137,6 +174,12 @@ function fakeMetadataPlugin(): Plugin {
         init: async (ctx: PluginContext) => {
             ctx.registerService('metadata', {
                 list: async () => [],
+                // [ADR-0151 D3 rule 3] The environment's standalone action items.
+                loadMany: async (type: string) => {
+                    if (type !== 'action') return [];
+                    observed.actionListReads++;
+                    return [GATED_STARTER];
+                },
                 matchEndpoint: async (q: { path: string; method: string }): Promise<ApiEndpointMatch | undefined> => {
                     const hit = DECLARED.find(
                         (e) => e.path === q.path.replace(/\/$/, '') && e.method === q.method.toUpperCase(),
@@ -175,12 +218,18 @@ function servicesPlugin(): Plugin {
                 registry: { getObject: () => null, getRegisteredTypes: () => [] },
                 async find(object: string, options: any) {
                     if (object === 'sys_api_key') {
+                        if (options?.where?.key === ACCOUNT_KEY_HASH) {
+                            return [{ id: 'key_bot', key: ACCOUNT_KEY_HASH, user_id: 'u_bot', revoked: false, scopes: '[]' }];
+                        }
                         return options?.where?.key === API_KEY_HASH
                             ? [{ id: 'key_1', key: API_KEY_HASH, user_id: 'u_member', revoked: false, scopes: '[]' }]
                             : [];
                     }
                     // The key's owner exists: an API key authenticates only as an owner who exists.
-                    if (object === 'sys_user') return options?.where?.id === 'u_member' ? [{ id: 'u_member' }] : [];
+                    if (object === 'sys_user') {
+                        if (options?.where?.id === 'u_bot') return [{ id: 'u_bot', principal_kind: 'agent' }];
+                        return options?.where?.id === 'u_member' ? [{ id: 'u_member' }] : [];
+                    }
                     if (object === 'sys_user_permission_set') {
                         const uid = options?.where?.user_id;
                         return uid in POSTURES
@@ -199,8 +248,9 @@ function servicesPlugin(): Plugin {
                 },
             });
             ctx.registerService('automation', {
-                async execute() {
+                async execute(flowName: string) {
                     observed.flowRuns++;
+                    observed.flowsStarted.push(flowName);
                     return { runId: 'run_1', status: 'completed' };
                 },
             });
@@ -234,6 +284,8 @@ describe('ADR-0069 at the declared-endpoint fallback (real boot, real socket)', 
         observed.failReads = false;
         observed.taskReads = 0;
         observed.flowRuns = 0;
+        observed.flowsStarted = [];
+        observed.actionListReads = 0;
     });
 
     function request(endpoint: ApiEndpoint, user?: string, extra: Record<string, string> = {}) {
@@ -347,6 +399,44 @@ describe('ADR-0069 at the declared-endpoint fallback (real boot, real socket)', 
         expect(res.status, text).toBe(401);
         expect((JSON.parse(text) as { error?: { code?: string } }).error?.code).toBe('UNAUTHENTICATED');
         expect(observed.flowRuns, 'the endpoint ran its flow').toBe(0);
+    });
+
+    // [ADR-0151 D3 rule 3] An AI service account does not confirm an action for
+    // itself, and the confirmation an action declares travels with what it
+    // starts: a declared flow endpoint that an account's key reaches (a public
+    // one) refuses the account a flow that a confirmation-gated action
+    // targets, with the action door's own refusal, as the trigger routes do.
+    describe('[ADR-0151 D3 rule 3] a declared flow endpoint does not start, for an AI service account, a flow that a confirmation-gated action targets', () => {
+        it('the account is refused 428 ACTION_CONFIRMATION_REQUIRED naming the action, reason service_account, and the flow never runs', async () => {
+            for (const extra of [{}, { confirm: true }]) {
+                const res = await fetch(`${baseUrl}${OPEN_GATED_FLOW.path}`, {
+                    method: 'POST',
+                    headers: { 'x-api-key': ACCOUNT_KEY, 'content-type': 'application/json' },
+                    body: JSON.stringify({ params: {}, ...extra }),
+                });
+                const text = await res.text();
+                expect(res.status, text).toBe(428);
+                const body = JSON.parse(text) as { error?: { code?: string; details?: Record<string, unknown> } };
+                expect(body.error?.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+                expect(body.error?.details).toMatchObject({ actionName: GATED_STARTER.name, reason: 'service_account' });
+            }
+            expect(observed.flowRuns, 'the endpoint ran the gated flow for the account').toBe(0);
+        });
+
+        it('CONTROL: the account starts a flow no confirmation-gated action targets', async () => {
+            const res = await request(OPEN_UNGATED_FLOW, undefined, { 'x-api-key': ACCOUNT_KEY });
+            expect(res.status, await res.text()).toBe(200);
+            expect(observed.flowsStarted).toEqual([OPEN_UNGATED_FLOW.target]);
+        });
+
+        it('CONTROL: a person\'s key and a person\'s session start the gated flow, and the declarations are not read for one', async () => {
+            const byKey = await request(OPEN_GATED_FLOW, undefined, { 'x-api-key': API_KEY });
+            expect(byKey.status, await byKey.text()).toBe(200);
+            const bySession = await request(OPEN_GATED_FLOW, 'u_member');
+            expect(bySession.status, await bySession.text()).toBe(200);
+            expect(observed.flowsStarted).toEqual([OPEN_GATED_FLOW.target, OPEN_GATED_FLOW.target]);
+            expect(observed.actionListReads).toBe(0);
+        });
     });
 
     it('API KEY beside a held session: the key answers, the session is not asked', async () => {
