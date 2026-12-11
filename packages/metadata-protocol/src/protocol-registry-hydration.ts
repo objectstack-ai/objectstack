@@ -66,7 +66,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, recordPackagelessDocRow } from './protocol-leftover-doc-heal.js';
-import { forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
+import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
 
@@ -477,9 +477,14 @@ function healSoleHolderEnvelopes(registry: EnvelopeRegistry, records: Map<string
         const sitting = record.registered;
         registry.recordRestoreOnRefusal?.(`soleHolderEnvelope\u0000${key}`, () => () => {
             if (registry.getItem?.(record.type, record.name, undefined, record.member) !== sitting) registry.registerItem(record.type, sitting, 'name');
-            if (registry.getItem?.(record.type, record.name, undefined, record.member) === sitting) records.set(key, record);
+            if (registry.getItem?.(record.type, record.name, undefined, record.member) === sitting) {
+                records.set(key, record);
+                followLentEnvelope(registry, record.type, record.name, record.member, sitting);
+            }
         });
         registry.registerItem(record.type, registered, 'name');
+        // [#37500] …and the uninstall heal's record of the slot follows it.
+        followLentEnvelope(registry, record.type, record.name, record.member, registered);
         if (typeof holder === 'string' && artifact) records.set(key, { ...record, holder, registered });
         else if (holder === undefined) records.set(key, { ...record, holder: undefined, registered });
         else records.delete(key);

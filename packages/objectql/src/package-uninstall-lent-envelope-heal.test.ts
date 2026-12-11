@@ -227,6 +227,21 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       expect(p.bare(type)).toEqual(restarted);
     });
 
+    // [#38754 merged] With its install heal: B installed beside A takes the
+    // package-less row's envelope off (two holders), and A's uninstall then
+    // leaves B the one holder, whose envelope a restart lends it.
+    it(`${type}, a package-less row: B installed beside A, then A uninstalled, answers what a restart with B answers (#38754's install heal and this heal together)`, async () => {
+      const rows = [storedRow(type, 'env row', null)];
+      const p = boot(rows);
+      p.install(A, type);
+      await p.hydrate(type);
+      p.install(B, type);
+      expect(p.bare(type), 'B installed').toEqual(await restart(rows, type, [A, B]));
+      p.registry.uninstallPackage(A);
+      expect(p.bare(type)).toEqual(await restart(rows, type, [B]));
+      expect(p.bare(type)).toMatchObject({ label: 'env row', _packageId: B });
+    });
+
     it(`${type}: a list read between the uninstall and a reinstall keeps what the reinstall rebuilds (record 7635185023, N4)`, async () => {
       const rows = [storedRow(type, 'env row', null)];
       const p = boot(rows);

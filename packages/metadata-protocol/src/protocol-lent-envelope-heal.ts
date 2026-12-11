@@ -131,6 +131,22 @@ export function recordLentEnvelope(
 }
 
 /**
+ * [#38754] Another heal (the sole-holder heal at an install or enable) built
+ * the entry of a recorded slot again outside the hydrator: the record follows
+ * it, so the slot is still the record's, and names the envelope the new entry
+ * wears (`undefined` for none). No record, nothing to follow.
+ */
+export function followLentEnvelope(registry: unknown, type: string, name: string, member: string | undefined, registered: unknown): void {
+    const records = registry && typeof registry === 'object' ? lentEnvelopes.get(registry) : undefined;
+    const key = slotKey(type, name, member);
+    const row = records?.rows.get(key);
+    if (row === undefined) return;
+    const entry = registered as { _packageId?: unknown; _provenance?: unknown };
+    const lender = entry._provenance === 'package' && typeof entry._packageId === 'string' ? entry._packageId : undefined;
+    records!.rows.set(key, { ...row, lender, registered, declined: undefined });
+}
+
+/**
  * Forget every record of the stored row `type`/`name` (one `member`, or all
  * when none is named): its env-wide row was removed, and what remains is laid
  * in again from the store by the removal's own heal. A record kept for a row
@@ -157,8 +173,11 @@ export function forgetLentEnvelope(registry: unknown, canonicalType: string, nam
  */
 function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, left: string | undefined, served?: string): void {
     for (const [key, row] of [...records.rows]) {
+        // At an uninstall, too, each kept entry wearing no envelope: with a
+        // holder gone, a restart may lay it under the one holder left (two
+        // holders served, #38754's install heal took the envelope off).
         const handedBack = left !== undefined
-            ? row.lender === left
+            ? row.lender === left || row.lender === undefined
             : row.lender === undefined || (served !== undefined && row.lender !== served && boundPackageOf(row.options.packageId) === served);
         if (!handedBack) continue;
         if (typeof registry.getItem !== 'function' || !stillHolds(registry.getItem(row.type, row.name, undefined, row.member), row)) {
