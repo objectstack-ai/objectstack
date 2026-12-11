@@ -7,7 +7,7 @@ fix(objectql)!: an extension's two-segment `currencyField` whose first segment i
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
-<!-- adr-0087: already-registered record-currency-follow-extension-judged-as-served -->
+<!-- adr-0087: not-required (already-registered record-currency-follow-extension-judged-as-served) that entry covers an extension's two-segment currencyField judged against the object as served; this completes that judgement for a first segment that is no master_detail -->
 
 **BREAKING** accept-set narrowing of the record-currency follow door (ADR-0144 D2, amended). A record-mode amount that an `objectExtensions` entry or an `object_extension` item adds, whose `currencyField` is a two-segment path `FIELD.CODE` and whose first segment is not a `master_detail` field of the object as served (a field the object does not hold, the amount itself, a `lookup`, or any other type), is now refused 422 `INVALID_METADATA`. The refusal names the object, the field and the pointer, says why the first segment cannot carry a child to a parent's currency, and lists the object's `master_detail` candidates. An object body was already refused the same pointer at parse; an extension could not be judged there, because its first segment may be a field only the owner or another extension declares, and the served-object door read only a path whose first segment is a `master_detail`. Such an extension was saved 200 and served, and every later write of the amount was refused `ERR_CURRENCY_CODE_REQUIRED`.
 
