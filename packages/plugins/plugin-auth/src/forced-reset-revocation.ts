@@ -19,8 +19,10 @@
  *
  * Every way back in (keys, linked sign-ins, authorized apps) is ended before
  * any session is, with no row cap: the sessions, keys and linked sign-ins are
- * read whole a page at a time by key, and each grant store is deleted as one
- * set by the account's column and read once more to confirm it holds none.
+ * read whole a page at a time by key, and each grant store's ids of the
+ * account are taken once and deleted by id, a chunk the engine's per-row hook
+ * ceiling admits at a time, then the store is read once more to confirm it
+ * holds none.
  * The ways in are read again after the sessions until a read of them ends
  * nothing ({@link revokeSessionsAndApiKeys}).
  *
