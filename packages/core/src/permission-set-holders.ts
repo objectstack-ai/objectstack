@@ -84,14 +84,18 @@ export function permissionSetHoldersMeet(
  *  - `anchor` — the `everyone` or `guest` audience anchor names the set in its
  *    definition.
  *  - `packageless-grants` — stored grants (`sys_user_permission_set`) name the
- *    set with no package column; `rows` are their ids.
+ *    set with no package column; `rows` are the ids of a bounded handful of
+ *    them, and `more` (present only when above zero) counts the others.
  */
 export type CallerlessPermissionSetUse =
   | { readonly kind: 'default-set'; readonly packageId: string | null }
   | { readonly kind: 'anchor'; readonly anchor: string }
-  | { readonly kind: 'packageless-grants'; readonly rows: readonly string[] };
+  | { readonly kind: 'packageless-grants'; readonly rows: readonly string[]; readonly more?: number };
 
-/** Row ids printed per refusal; the count is always complete. */
+/**
+ * Row ids printed per refusal, and the most ids the binding below keeps per
+ * name; the count is always complete.
+ */
 const GRANT_ROWS_NAMED = 10;
 
 /**
@@ -108,14 +112,26 @@ export function describeCallerlessPermissionSetUses(name: string, uses: readonly
   }
   const anchors = [...new Set(uses.filter((u): u is Extract<CallerlessPermissionSetUse, { kind: 'anchor' }> => u.kind === 'anchor').map((u) => u.anchor))];
   if (anchors.length > 0) parts.push(`the ${anchors.map((a) => `\`${a}\``).join(' and ')} anchor${anchors.length === 1 ? '' : 's'} bind${anchors.length === 1 ? 's' : ''} it`);
-  const rows = uses.flatMap((u) => (u.kind === 'packageless-grants' ? [...u.rows] : []));
-  if (rows.length > 0) {
-    const shown = rows.slice(0, GRANT_ROWS_NAMED).join(', ');
-    parts.push(`${rows.length} grant${rows.length === 1 ? '' : 's'} naming no package carr${rows.length === 1 ? 'ies' : 'y'} it `
-      + `(sys_user_permission_set ${shown}${rows.length > GRANT_ROWS_NAMED ? `, and ${rows.length - GRANT_ROWS_NAMED} more` : ''})`);
+  const grants = uses.filter((u): u is Extract<CallerlessPermissionSetUse, { kind: 'packageless-grants' }> => u.kind === 'packageless-grants');
+  const rows = grants.flatMap((u) => [...u.rows]);
+  const count = rows.length + grants.reduce((sum, u) => sum + (u.more ?? 0), 0);
+  if (count > 0) {
+    const listed = rows.slice(0, GRANT_ROWS_NAMED);
+    const others = count - listed.length;
+    const named = listed.length > 0 ? `sys_user_permission_set ${listed.join(', ')}${others > 0 ? `, and ${others} more` : ''}` : 'sys_user_permission_set';
+    parts.push(`${count} grant${count === 1 ? '' : 's'} naming no package carr${count === 1 ? 'ies' : 'y'} it (${named})`);
   }
   return `The permission set "${name}" is read with no package — ${parts.join('; ')} — so it keeps one holder, `
     + 'whatever the namespaces (ADR-0150 D3).';
+}
+
+/**
+ * The stored grants naming one set with no package column: the ids of at most
+ * {@link GRANT_ROWS_NAMED} of them, and how many more there are.
+ */
+interface PackagelessGrantRows {
+  readonly ids: Set<string>;
+  unlisted: number;
 }
 
 /**
@@ -123,10 +139,11 @@ export function describeCallerlessPermissionSetUses(name: string, uses: readonly
  * permission set with no package column, by set name — bound to an engine
  * (and its registry) by the security plugin, which reads the grant store; the
  * registry's install doors and the metadata save door read it through
- * {@link packagelessGrantRowsNaming}. Keyed weakly, so a disposed engine
- * leaves nothing behind.
+ * {@link packagelessGrantRowCount} and {@link packagelessGrantRowsNaming}.
+ * Bounded per name: a handful of ids and a count, never every row. Keyed
+ * weakly, so a disposed engine leaves nothing behind.
  */
-const packagelessGrantRowsByTarget = new WeakMap<object, Map<string, Set<string>>>();
+const packagelessGrantRowsByTarget = new WeakMap<object, Map<string, PackagelessGrantRows>>();
 
 /** The engine and its registry: every object a reader may hold. */
 function grantRowTargets(engine: unknown): object[] {
@@ -138,7 +155,7 @@ function grantRowTargets(engine: unknown): object[] {
 }
 
 /** The one map {@link bindPackagelessGrantPermissionSets} bound for `engine`, shared by its registry. */
-function grantRowsOf(engine: unknown): Map<string, Set<string>> | undefined {
+function grantRowsOf(engine: unknown): Map<string, PackagelessGrantRows> | undefined {
   for (const target of grantRowTargets(engine)) {
     const bound = packagelessGrantRowsByTarget.get(target);
     if (bound) return bound;
@@ -146,18 +163,35 @@ function grantRowsOf(engine: unknown): Map<string, Set<string>> | undefined {
   return undefined;
 }
 
+/** Drop `name`'s entry once it lists no id and counts no other row. */
+function forgetWhenEmpty(rows: Map<string, PackagelessGrantRows>, name: string): void {
+  const entry = rows.get(name);
+  if (entry && entry.ids.size === 0 && entry.unlisted <= 0) rows.delete(name);
+}
+
 /**
- * Bind, whole, the stored grants naming each set with no package (`rowsByName`:
- * set name → grant row ids) to `engine` and its registry. Returns `false` when
- * `engine` is no object.
+ * Bind, whole, the stored grants naming each set with no package to `engine`
+ * and its registry: `rowsByName` maps a set name to some of its grant row ids,
+ * and `countsByName`, where it names the set, to how many such grants there
+ * are in all (never fewer than the ids). At most {@link GRANT_ROWS_NAMED} ids
+ * are kept per name; the rest are counted. Returns `false` when `engine` is no
+ * object.
  */
-export function bindPackagelessGrantPermissionSets(engine: unknown, rowsByName: ReadonlyMap<string, Iterable<string>>): boolean {
+export function bindPackagelessGrantPermissionSets(
+  engine: unknown,
+  rowsByName: ReadonlyMap<string, Iterable<string>>,
+  countsByName?: ReadonlyMap<string, number>,
+): boolean {
   const targets = grantRowTargets(engine);
   if (targets.length === 0) return false;
-  const rows = new Map<string, Set<string>>();
-  for (const [name, ids] of rowsByName) {
-    const set = new Set(ids);
-    if (name !== '' && set.size > 0) rows.set(name, set);
+  const rows = new Map<string, PackagelessGrantRows>();
+  for (const name of new Set([...rowsByName.keys(), ...(countsByName?.keys() ?? [])])) {
+    if (name === '') continue;
+    const all = new Set(rowsByName.get(name) ?? []);
+    const ids = new Set([...all].slice(0, GRANT_ROWS_NAMED));
+    const counted = countsByName?.get(name);
+    const total = Math.max(all.size, typeof counted === 'number' && Number.isFinite(counted) ? Math.floor(counted) : 0);
+    if (total > 0) rows.set(name, { ids, unlisted: total - ids.size });
   }
   for (const target of targets) packagelessGrantRowsByTarget.set(target, rows);
   return true;
@@ -166,29 +200,64 @@ export function bindPackagelessGrantPermissionSets(engine: unknown, rowsByName: 
 /**
  * Record one grant row: `name` with no package column notes it under `name`;
  * any other answer (a package column, a blank name, `undefined` for a deleted
- * row) forgets it. A no-op until {@link bindPackagelessGrantPermissionSets}
- * bound the engine.
+ * row) forgets it. `before`, when the writer knows it, is the set the row
+ * named with no package column before this write (`undefined`: none, or a new
+ * row) — what forgets a row counted but not listed. A row it cannot place
+ * stays counted until the next bind: the binding errs toward keeping a name to
+ * one holder. A no-op until {@link bindPackagelessGrantPermissionSets} bound
+ * the engine.
  */
-export function notePackagelessGrantRow(engine: unknown, rowId: string, name: string | undefined): void {
+export function notePackagelessGrantRow(
+  engine: unknown,
+  rowId: string,
+  name: string | undefined,
+  before?: { readonly name: string | undefined },
+): void {
   const rows = grantRowsOf(engine);
   if (!rows || rowId === '') return;
-  for (const [held, ids] of rows) {
-    if (held !== name && ids.delete(rowId) && ids.size === 0) rows.delete(held);
+  const now = name === '' ? undefined : name;
+  let listedUnder: string | undefined;
+  for (const [held, entry] of rows) {
+    if (entry.ids.has(rowId)) { listedUnder = held; break; }
   }
-  if (name === undefined || name === '') return;
-  let ids = rows.get(name);
-  if (!ids) rows.set(name, ids = new Set());
-  ids.add(rowId);
+  if (listedUnder !== undefined) {
+    if (listedUnder === now) return;
+    rows.get(listedUnder)!.ids.delete(rowId);
+    forgetWhenEmpty(rows, listedUnder);
+  } else if (before?.name !== undefined && before.name !== '' && rows.has(before.name)) {
+    // A row counted but not listed: the write moved it off its set, or kept it there.
+    if (before.name === now) return;
+    const entry = rows.get(before.name)!;
+    if (entry.unlisted > 0) entry.unlisted -= 1;
+    forgetWhenEmpty(rows, before.name);
+  }
+  if (now === undefined) return;
+  let entry = rows.get(now);
+  if (!entry) rows.set(now, entry = { ids: new Set(), unlisted: 0 });
+  if (entry.ids.size < GRANT_ROWS_NAMED) entry.ids.add(rowId);
+  else entry.unlisted += 1;
 }
 
 /**
- * The ids of the stored grants naming `name` with no package column, sorted,
- * as bound to `target` (an engine or its registry); `[]` when none is, or
- * nothing is bound.
+ * The ids of the stored grants naming `name` with no package column that the
+ * binding lists (at most a handful), sorted, as bound to `target` (an engine
+ * or its registry); `[]` when none is, or nothing is bound.
+ * {@link packagelessGrantRowCount} counts them all.
  */
 export function packagelessGrantRowsNaming(target: unknown, name: string): string[] {
   const rows = target && typeof target === 'object' ? packagelessGrantRowsByTarget.get(target) : undefined;
-  return [...(rows?.get(name) ?? [])].sort();
+  return [...(rows?.get(name)?.ids ?? [])].sort();
+}
+
+/**
+ * How many stored grants name `name` with no package column, as bound to
+ * `target` (an engine or its registry): the listed ids and the counted rest.
+ * `0` when none does, or nothing is bound.
+ */
+export function packagelessGrantRowCount(target: unknown, name: string): number {
+  const rows = target && typeof target === 'object' ? packagelessGrantRowsByTarget.get(target) : undefined;
+  const entry = rows?.get(name);
+  return entry ? entry.ids.size + Math.max(0, entry.unlisted) : 0;
 }
 
 /** One permission-set name resolved with no caller that two or more packages already hold. */

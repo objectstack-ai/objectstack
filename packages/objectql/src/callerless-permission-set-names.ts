@@ -36,7 +36,8 @@
  *  - **`anchor`** — the `everyone` and `guest` definitions in the registry
  *    whose `permissionSets` name it.
  *  - **`packageless-grants`** — the grant rows the security plugin bound to
- *    this registry (`packagelessGrantRowsNaming`, `@objectstack/core`).
+ *    this registry (`packagelessGrantRowCount`, `packagelessGrantRowsNaming`,
+ *    `@objectstack/core`): a count, and the ids of a handful of them.
  *
  * ## When the doors ask it
  *
@@ -48,7 +49,7 @@
  */
 
 import { AUDIENCE_ANCHOR_POSITIONS } from '@objectstack/spec/identity';
-import { packagelessGrantRowsNaming } from '@objectstack/core';
+import { packagelessGrantRowCount, packagelessGrantRowsNaming } from '@objectstack/core';
 import type { CallerlessPermissionSetUse, SecurityCatalogType } from '@objectstack/core';
 import { parseOverlaySlotKey } from './registry-top-level.js';
 
@@ -117,7 +118,10 @@ export function callerlessPermissionSetUsesOf(source: CallerlessUseSource, bound
     if (Array.isArray(position.permissionSets) && position.permissionSets.includes(name)) anchors.add(position.name);
   }
   for (const anchor of [...anchors].sort()) uses.push({ kind: 'anchor', anchor });
-  const rows = packagelessGrantRowsNaming(bound, name);
-  if (rows.length > 0) uses.push({ kind: 'packageless-grants', rows });
+  const count = packagelessGrantRowCount(bound, name);
+  if (count > 0) {
+    const rows = packagelessGrantRowsNaming(bound, name);
+    uses.push({ kind: 'packageless-grants', rows, ...(count > rows.length ? { more: count - rows.length } : {}) });
+  }
   return uses;
 }
