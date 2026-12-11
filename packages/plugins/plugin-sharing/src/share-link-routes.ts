@@ -42,7 +42,7 @@ import type { IHttpServer, IHttpRequest, IHttpResponse, RouteHandler } from '@ob
 // with, so this family's 401 is the dispatcher twin's byte for byte.
 import {
   shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
-  resolveUserSecurityContext,
+  resolveFoundUserSecurityContext,
 } from '@objectstack/core';
 // The declared envelope is written in ONE place for the whole platform (#3973).
 // [#23174] The door's catch-all fault answers through `sendServerFault`: the
@@ -339,7 +339,9 @@ export function registerShareLinkRoutes(
       security: opts.security?.(),
       owner: async () => {
         const owner = shareLinkOwnerOf(link);
-        return owner ? resolveUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId } : {}) : null;
+        // `null` only for an owner who cannot be found; a found owner caps the
+        // answer whatever they hold, read on the object included.
+        return owner ? resolveFoundUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId } : {}) : null;
       },
     });
 

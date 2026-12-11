@@ -8,7 +8,7 @@
 
 fix(share-links): a public share link serves no more than its owner may read, shaped for an anonymous reader
 
-Clause-②: no
+Clause-②: yes
 Metadata-protocol: none
 
 The record a public share link serves (`GET /share-links/TOKEN/resolve`), and the conversation messages a conversation link exposes (`GET /share-links/TOKEN/messages`), are served in one field shape on both mounts of those routes:
@@ -17,6 +17,6 @@ The record a public share link serves (`GET /share-links/TOKEN/resolve`), and th
 - shaped as for a reader who holds no permission set and no capability: a field with a `maskingRule` is served masked, and a field gated by `requiredPermissions` is not served, whatever the owner holds;
 - the link's `redactFields` still narrow it further.
 
-Which links serve does not change. A link whose owner cannot be resolved (it names none, or the owner may no longer read the object) keeps serving, in the anonymous-reader shape alone. To show a field in full on a shared page, remove its masking rule or capability gate.
+Which links serve does not change. The owner cap holds for every owner the server finds: an owner who may no longer read the object may read none of its fields, so the link still answers but serves no field of the record. A link whose owner cannot be found (it names none, or the user no longer exists) keeps serving, in the anonymous-reader shape alone. Where the verdicts the answer is shaped by cannot be read, the answer serves no field. To show a field in full on a shared page, remove its masking rule or capability gate.
 
-`@objectstack/types` adds `readShareLinkFieldShape`, `shapeSharedRecord`, `declaredShareLinkFieldShape` and `shareLinkOwnerOf`, and `buildShareLinkResolveAnswer` takes the shape as an optional fifth argument (omitted, the object's declarations alone shape the record). The masking rule's value transform (`maskFieldValue`, `MASK_CHAR`) now lives in `@objectstack/types`; `@objectstack/plugin-security` re-exports both. `@objectstack/core` adds `resolveUserSecurityContext` and `contextOfUserGrants` (moved from the security plugin's explainer, which re-exports it). `registerShareLinkRoutes` takes a `security` option, which `SharingServicePlugin` wires to the `security` service.
+`@objectstack/types` adds `readShareLinkFieldShape`, `shapeSharedRecord`, `declaredShareLinkFieldShape`, `shareLinkNoFieldShape` and `shareLinkOwnerOf`, and `buildShareLinkResolveAnswer` takes the shape as an optional fifth argument (omitted, the object's declarations alone shape the record). The masking rule's value transform (`maskFieldValue`, `MASK_CHAR`) now lives in `@objectstack/types`; `@objectstack/plugin-security` re-exports both. `@objectstack/core` adds `resolveUserSecurityContext`, `resolveFoundUserSecurityContext` (`null` for a user id no `sys_user` row carries) and `contextOfUserGrants` (moved from the security plugin's explainer, which re-exports it). `registerShareLinkRoutes` takes a `security` option, which `SharingServicePlugin` wires to the `security` service.

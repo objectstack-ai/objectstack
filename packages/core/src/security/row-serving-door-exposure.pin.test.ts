@@ -142,7 +142,8 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-door',
     reason:
       "the public share-link answer's field shape (`readShareLinkFieldShape`): it asks the admission of the link's OWNER, "
-      + "never of a caller, only to decide whether that owner's readable fields cap the answer; it only removes or masks "
+      + "never of a caller, only to decide which of that owner's fields cap the answer (none, for an owner who may not read "
+      + "the object); it only removes or masks "
       + 'fields of the row the share-link route already read, and it serves no row of its own',
   },
 };

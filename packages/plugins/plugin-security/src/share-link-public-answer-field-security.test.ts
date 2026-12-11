@@ -15,8 +15,11 @@
  *     own unmask capability never passes to the holder;
  *  3. narrowed further by the link's own `redactFields`.
  *
- * A link whose owner cannot be resolved (no `created_by`, or an owner who may
- * not read the object) still serves, in shape 2 alone. The conversation
+ * Step 1 holds for every owner who is found: an owner who may not read the
+ * object may read none of its fields, so the link serves no field of the
+ * record (it still answers). A link whose owner cannot be found (no
+ * `created_by`, or a user who no longer exists) still serves, in shape 2
+ * alone. The conversation
  * messages a link to a conversation exposes are served in the same shape, on
  * their own object.
  *
@@ -346,8 +349,17 @@ describe('a public share link answers with field-level security applied', () => 
     expect(res.body.data.record.salary).toBe('SYNTH-SALARY-01');
   });
 
-  it('a link whose owner lost read on the object still serves, in the anonymous-reader shape alone', async () => {
+  it('a link whose owner is found but lost read on the object still answers, and serves no field of the record', async () => {
     const { resolve } = await harness({ ownerSet: OWNER_SET_NO_READ });
+    const res = await resolve();
+    expect(res.status).toBe(200);
+    expect(res.body?.success).toBe(true);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('a link whose owner no longer exists still serves, in the anonymous-reader shape alone', async () => {
+    const { resolve } = await harness({ createdBy: 'u_gone' });
     const res = await resolve();
     expect(res.status).toBe(200);
     expect(res.body.data.record.name).toBe('SYNTH-NAME');

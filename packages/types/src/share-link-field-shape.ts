@@ -14,7 +14,10 @@
  * reader:
  *
  * 1. **Capped to the owner.** A field the link's owner (`created_by`) may not
- *    read, judged when the link is redeemed, is not served.
+ *    read, judged when the link is redeemed, is not served. This holds for
+ *    every owner the server finds: an owner who may not read the object may
+ *    read none of its fields, so the link then serves no field of the record
+ *    (it still answers; it is not invalidated).
  * 2. **Shaped for a reader who holds nothing.** The holder is served what a
  *    non-system caller with no permission set and no capability is served:
  *    every field declaring a `maskingRule` is served masked, and every field
@@ -24,8 +27,8 @@
  * 3. The link's `redactFields` narrow the answer further
  *    (`redactSharedRecord`); nothing here widens what they strip.
  *
- * A link whose owner cannot be resolved — no `created_by`, or an owner who may
- * not read the object — still serves, with step 2's shape alone.
+ * A link whose owner cannot be found — no `created_by`, or a user who no
+ * longer exists — still serves, with step 2's shape alone.
  *
  * ## Where the verdicts come from
  *
@@ -58,6 +61,20 @@ export type ShareLinkShapeSecurity =
 export interface ShareLinkFieldShape {
   readonly withheld: ReadonlySet<string>;
   readonly masked: Readonly<Record<string, FieldMaskingRule>>;
+  /**
+   * No field of the record is served, named or not: the owner the link is
+   * capped to may read none, or the verdicts it is shaped by could not be read.
+   */
+  readonly servesNoField?: boolean;
+}
+
+/**
+ * The shape that serves no field of the record. A door that cannot read the
+ * verdicts a share link's answer is shaped by answers in it, never in a wider
+ * one.
+ */
+export function shareLinkNoFieldShape(): ShareLinkFieldShape {
+  return { withheld: new Set<string>(), masked: {}, servesNoField: true };
 }
 
 /**
@@ -137,8 +154,10 @@ export interface ShareLinkFieldShapeInput {
   security?: ShareLinkShapeSecurity | null;
   /**
    * Resolves the link owner's context when the link is redeemed
-   * ({@link shareLinkOwnerOf} names whom); answers `null` when the link names
-   * no owner. Asked only when a security service can judge the owner's fields.
+   * ({@link shareLinkOwnerOf} names whom); answers `null` only when the owner
+   * cannot be found — the link names none, or names a user who no longer
+   * exists. An owner who is found answers a context, whatever it holds. Asked
+   * only when a security service can judge the owner's fields.
    */
   owner: () => Promise<SecurityContext | null>;
 }
@@ -189,30 +208,31 @@ export async function readShareLinkFieldShape(input: ShareLinkFieldShapeInput): 
     }
   }
 
+  // Step 1, for every owner who is found: one who may not read the object, or
+  // whose readable fields the service does not answer, may read no field.
   const owner = universe ? await input.owner() : null;
   if (owner && universe) {
     const ownerReadsObject = typeof security.canReadObject === 'function'
       ? await security.canReadObject(input.object, owner)
       : true;
-    if (ownerReadsObject) {
-      const ownerFields = await security.getReadableFields(input.object, owner);
-      if (ownerFields) {
-        const readable = new Set(ownerFields);
-        for (const name of universe) if (!readable.has(name)) shape.withheld.add(name);
-      }
-    }
+    const ownerFields = ownerReadsObject ? await security.getReadableFields(input.object, owner) : undefined;
+    if (!ownerFields) return shareLinkNoFieldShape();
+    const readable = new Set(ownerFields);
+    for (const name of universe) if (!readable.has(name)) shape.withheld.add(name);
   }
   return shape;
 }
 
 /**
  * `record` in `shape`: withheld fields removed, masked fields replaced by their
- * masked value. A top-level array is shaped row by row.
+ * masked value; no field at all in a shape that serves none. A top-level array
+ * is shaped row by row.
  */
 export function shapeSharedRecord(record: unknown, shape: ShareLinkFieldShape): unknown {
   if (Array.isArray(record)) return record.map((row) => shapeSharedRecord(row, shape));
   if (!isPlainObject(record)) return record;
   const out: Record<string, unknown> = {};
+  if (shape.servesNoField) return out;
   for (const [key, value] of Object.entries(record)) {
     if (shape.withheld.has(key)) continue;
     const rule = Object.prototype.hasOwnProperty.call(shape.masked, key) ? shape.masked[key] : undefined;

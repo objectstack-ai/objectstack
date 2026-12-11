@@ -291,6 +291,7 @@ export type {
 export {
   contextOfUserGrants,
   resolveUserSecurityContext,
+  resolveFoundUserSecurityContext,
   type ResolveUserSecurityContextOptions,
 } from './user-security-context.js';
 

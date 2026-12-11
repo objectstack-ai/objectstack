@@ -11,7 +11,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  declaredShareLinkFieldShape, readShareLinkFieldShape, shapeSharedRecord, shareLinkOwnerOf,
+  declaredShareLinkFieldShape, readShareLinkFieldShape, shapeSharedRecord, shareLinkNoFieldShape, shareLinkOwnerOf,
   type ShareLinkShapeSecurity,
 } from './share-link-field-shape.js';
 
@@ -31,10 +31,10 @@ const ROW = { id: 'd1', title: 'SYNTH', phone: '13812345678', ssn: 'SYNTH-SSN', 
 const OWNER = { userId: 'u1', permissions: ['owner_set'] };
 
 /** A service answering readable/whole fields per context: system, the holder, the owner. */
-function service(over: { owner?: string[]; ownerReadsObject?: boolean } = {}): ShareLinkShapeSecurity {
+function service(over: { owner?: string[] | null; ownerReadsObject?: boolean } = {}): ShareLinkShapeSecurity {
   return {
     getReadableFields: async (_o, ctx) =>
-      ctx?.isSystem ? ALL : !ctx?.userId ? ['id', 'title', 'phone', 'note', 'score'] : (over.owner ?? ALL),
+      ctx?.isSystem ? ALL : !ctx?.userId ? ['id', 'title', 'phone', 'note', 'score'] : over.owner === null ? undefined : (over.owner ?? ALL),
     getQueryableFields: async () => ['id', 'title', 'note', 'score'],
     canReadObject: async () => over.ownerReadsObject ?? true,
   };
@@ -65,13 +65,27 @@ describe('the share-link field shape', () => {
     expect(shapeSharedRecord(ROW, shape)).toEqual({ id: 'd1', title: 'SYNTH', phone: '138****5678' });
   });
 
-  it('applies no owner cap when the owner cannot be resolved or may not read the object', async () => {
-    const capped = service({ owner: ['id'], ownerReadsObject: false });
-    const noRead = await readShareLinkFieldShape({ object: 'deal', schema: SCHEMA, security: capped, owner: async () => OWNER });
-    const noOwner = await readShareLinkFieldShape({ object: 'deal', schema: SCHEMA, security: service({ owner: ['id'] }), owner: async () => null });
-    const holderOnly = { id: 'd1', title: 'SYNTH', phone: '138****5678', note: 'SYNTH-NOTE', score: 'SYNTH' };
-    expect(shapeSharedRecord(ROW, noRead)).toEqual(holderOnly);
-    expect(shapeSharedRecord(ROW, noOwner)).toEqual(holderOnly);
+  it('serves no field when the owner is found but may not read the object', async () => {
+    const noRead = service({ owner: ['id'], ownerReadsObject: false });
+    const shape = await readShareLinkFieldShape({ object: 'deal', schema: SCHEMA, security: noRead, owner: async () => OWNER });
+    expect(shapeSharedRecord(ROW, shape)).toEqual({});
+    expect(shapeSharedRecord({ ...ROW, undeclared: 'SYNTH-EXTRA' }, shape)).toEqual({});
+  });
+
+  it('serves no field when the owner is found but the service answers no readable fields for them', async () => {
+    const shape = await readShareLinkFieldShape({ object: 'deal', schema: SCHEMA, security: service({ owner: null }), owner: async () => OWNER });
+    expect(shapeSharedRecord(ROW, shape)).toEqual({});
+  });
+
+  it('applies no owner cap when the owner cannot be found', async () => {
+    const noOwner = await readShareLinkFieldShape({ object: 'deal', schema: SCHEMA, security: service({ owner: ['id'], ownerReadsObject: false }), owner: async () => null });
+    expect(shapeSharedRecord(ROW, noOwner)).toEqual({ id: 'd1', title: 'SYNTH', phone: '138****5678', note: 'SYNTH-NOTE', score: 'SYNTH' });
+  });
+
+  it('the no-field shape serves no field of a record, row by row', () => {
+    const shape = shareLinkNoFieldShape();
+    expect(shapeSharedRecord(ROW, shape)).toEqual({});
+    expect(shapeSharedRecord([ROW, ROW], shape)).toEqual([{}, {}]);
   });
 
   it('withholds a field served masked whose rule it cannot read', async () => {

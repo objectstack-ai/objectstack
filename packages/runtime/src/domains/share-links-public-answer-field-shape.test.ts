@@ -16,8 +16,12 @@
  *    capability: a `maskingRule` field masked, a `requiredPermissions` field
  *    withheld, whatever the owner holds;
  *  - the link's `redactFields` narrow further;
- *  - a link whose owner cannot be resolved (none named, or one who lost read
- *    on the object) still serves, in the anonymous-reader shape alone;
+ *  - the cap holds for every owner who is found: one who lost read on the
+ *    object may read no field, so the link answers with no field of the record;
+ *  - a link whose owner cannot be found (none named, or a user who no longer
+ *    exists) still serves, in the anonymous-reader shape alone;
+ *  - on the dispatcher twin, a security service lookup that fails serves no
+ *    field, while a service nothing registered leaves the declarations' shape;
  *  - the messages a conversation link exposes are served in the same shape.
  *
  * What is real here: the security plugin (its read middleware and its
@@ -198,7 +202,11 @@ class RouteRecorder {
   async listen() { /* never listens */ }
 }
 
-interface Link { createdBy?: string | null; ownerSet?: PermissionSet; redactFields?: string[]; object?: string; record?: string }
+interface Link {
+  createdBy?: string | null; ownerSet?: PermissionSet; redactFields?: string[]; object?: string; record?: string;
+  /** Dispatcher twin only: how the `security` lookup answers. */
+  securityLookup?: 'served' | 'never-registered' | 'fails';
+}
 
 async function harness(mount: Mount, link: Link = {}) {
   const ownerSet = link.ownerSet ?? OWNER_SET;
@@ -223,9 +231,15 @@ async function harness(mount: Mount, link: Link = {}) {
 
   return async (route: 'resolve' | 'messages'): Promise<{ status: number; body: any }> => {
     if (mount === 'dispatcher twin') {
+      const lookup = link.securityLookup ?? 'served';
       const deps: any = {
         resolveService: async (_c: any, name: string) =>
-          name === SHARE_LINK_SERVICE ? svc : name === 'objectql' ? engine : name === 'security' ? security : undefined,
+          name === SHARE_LINK_SERVICE ? svc : name === 'objectql' ? engine
+            : name === 'security' && lookup === 'served' ? security : undefined,
+        resolveServiceOrLoud: async (_c: any, name: string) => {
+          if (name === 'security' && lookup === 'fails') throw new Error('security factory failed');
+          return undefined;
+        },
         getRequestKernelService: async (_c: any, name: string) => (name === 'objectql' ? engine : undefined),
         success: (data: any) => ({ status: 200, body: { success: true, data } }),
         error: (message: string, httpStatus = 500, details?: any) => apiErrorResponse({ message, httpStatus, details }),
@@ -283,8 +297,15 @@ describe.each(MOUNTS)('%s: a public share link serves no more than its owner may
     expect(res.body.data.record.salary).toBe('SYNTH-SALARY-01');
   });
 
-  it('a link whose owner lost read on the object still serves, in the anonymous-reader shape alone', async () => {
+  it('a link whose owner is found but lost read on the object still answers, and serves no field of the record', async () => {
     const res = await (await harness(mount, { ownerSet: OWNER_SET_NO_READ }))('resolve');
+    expect(res.status).toBe(200);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('a link whose owner no longer exists still serves, in the anonymous-reader shape alone', async () => {
+    const res = await (await harness(mount, { createdBy: 'u_gone' }))('resolve');
     expect(res.status).toBe(200);
     expect(res.body.data.record.phone).toBe('138****5678');
     expect('ssn' in res.body.data.record).toBe(false);
@@ -297,5 +318,28 @@ describe.each(MOUNTS)('%s: a public share link serves no more than its owner may
     expect(res.body.data).toHaveLength(1);
     expect(res.body.data[0].content).toBe('SYNTH-CONTENT');
     expect(res.body.data[0].contact_phone).toBe('139****4321');
+  });
+});
+
+describe('dispatcher twin: the security service lookup', () => {
+  it('a lookup that fails serves no field of the record', async () => {
+    const res = await (await harness('dispatcher twin', { securityLookup: 'fails' }))('resolve');
+    expect(res.status).toBe(200);
+    expect(res.body.data.record).toEqual({});
+    expect(res.body.data.fields).toEqual({});
+  });
+
+  it('a lookup that fails serves no field of the messages', async () => {
+    const res = await (await harness('dispatcher twin', { object: 'ai_conversations', record: CONVERSATION, securityLookup: 'fails' }))('messages');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([{}]);
+  });
+
+  it('a service nothing registered leaves the declarations\' shape', async () => {
+    const res = await (await harness('dispatcher twin', { securityLookup: 'never-registered' }))('resolve');
+    expect(res.status).toBe(200);
+    expect(res.body.data.record.bank).toBe('***************1234');
+    expect('ssn' in res.body.data.record).toBe(false);
+    expect(res.body.data.record.salary).toBe('SYNTH-SALARY-01');
   });
 });

@@ -76,3 +76,28 @@ export async function resolveUserSecurityContext(
     isSystem: false,
   };
 }
+
+/**
+ * {@link resolveUserSecurityContext} for a user who must be FOUND: `null` when
+ * no `sys_user` row carries `userId` (or no engine can read one), the context
+ * otherwise, whatever it holds. A user who is found but holds nothing in
+ * `tenantId` (removed from the organization, or every grant gone) is a context
+ * that holds nothing, never `null`. A read that fails rejects; it is never
+ * read as a user who is not there.
+ */
+export async function resolveFoundUserSecurityContext(
+  ql: any,
+  userId: string,
+  opts: ResolveUserSecurityContextOptions = {},
+): Promise<Record<string, any> | null> {
+  if (!ql || typeof ql.find !== 'function') return null;
+  let rows: any = await ql.find('sys_user', {
+    where: { id: userId },
+    fields: ['id'],
+    limit: 1,
+    context: { isSystem: true },
+  } as any);
+  if (rows && !Array.isArray(rows) && Array.isArray(rows.value)) rows = rows.value;
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  return resolveUserSecurityContext(ql, userId, opts);
+}

@@ -50,7 +50,7 @@
 
 import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
-    resolveUserSecurityContext,
+    resolveFoundUserSecurityContext,
 } from '@objectstack/core';
 import { SHARE_LINK_SERVICE } from '@objectstack/spec/contracts';
 // [#14637 -> #14935] The standing `publicSharing.enabled` switch, read through
@@ -86,7 +86,7 @@ import { buildShareLinkResolveAnswer, type ShareLinkLabelI18n, type ShareLinkLab
 // shaped for a reader who holds nothing — from the ONE helper the
 // plugin-sharing mount reads and applies it with.
 import {
-    readShareLinkFieldShape, shapeSharedRecord, shareLinkOwnerOf,
+    readShareLinkFieldShape, shapeSharedRecord, shareLinkNoFieldShape, shareLinkOwnerOf,
     type ShareLinkFieldShape, type ShareLinkShapeSecurity,
 } from '@objectstack/types';
 
@@ -264,18 +264,19 @@ async function handleShareLinksRequestBody(
         return deps.resolveService(context, 'objectql', context.environmentId);
     };
     const asArray = (rows: any): any[] => (Array.isArray(rows) ? rows : Array.isArray(rows?.value) ? rows.value : []);
-    // The request's security service, from the same per-env kernel first; none
-    // registered is a defined state (the declarations' shape applies).
+    // The request's security service, from the same per-env kernel first. Only
+    // a name nothing registered (or no instance in this scope) is absent, a
+    // defined state in which the declarations' shape applies; that is told
+    // apart from a lookup that failed by the classified lookup, asked only on
+    // a miss. A failed lookup rejects, and the answer then serves no field.
     const getSecurity = async (): Promise<ShareLinkShapeSecurity | undefined> => {
         try {
             const s = await deps.getRequestKernelService(context, 'security');
             if (s) return s as ShareLinkShapeSecurity;
-        } catch { /* fall through to scoped resolution */ }
-        try {
-            return ((await deps.resolveService(context, 'security', context.environmentId)) ?? undefined) as ShareLinkShapeSecurity | undefined;
-        } catch {
-            return undefined;
-        }
+        } catch { /* a miss on the request kernel; classified below */ }
+        const served = await deps.resolveService(context, 'security', context.environmentId);
+        if (served != null) return served as ShareLinkShapeSecurity;
+        return ((await deps.resolveServiceOrLoud(context, 'security', context.environmentId)) ?? undefined) as ShareLinkShapeSecurity | undefined;
     };
     /**
      * The field shape a public answer on `object` is served in, for the link
@@ -284,17 +285,28 @@ async function handleShareLinksRequestBody(
      * confers no field access of its own. The plugin-sharing twin reads it
      * through the same helper.
      */
-    const fieldShapeOf = async (engine: any, object: string, link: unknown): Promise<ShareLinkFieldShape> =>
-        readShareLinkFieldShape({
+    const fieldShapeOf = async (engine: any, object: string, link: unknown): Promise<ShareLinkFieldShape> => {
+        let security: ShareLinkShapeSecurity | undefined;
+        try {
+            security = await getSecurity();
+        } catch {
+            // The verdicts the answer is shaped by could not be read: it serves
+            // no field rather than the declarations' shape alone.
+            return shareLinkNoFieldShape();
+        }
+        return readShareLinkFieldShape({
             object,
             schema: engine?.getSchema?.(object),
-            security: await getSecurity(),
+            security,
             owner: async () => {
                 const owner = shareLinkOwnerOf(link);
                 if (!owner || !engine) return null;
-                return resolveUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId } : {});
+                // `null` only for an owner who cannot be found; a found owner
+                // caps the answer whatever they hold, read on the object included.
+                return resolveFoundUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId } : {});
             },
         });
+    };
 
     try {
         // ── PUBLIC: resolve a token → record ──────────────────────────
