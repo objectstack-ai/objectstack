@@ -39,7 +39,13 @@ export const entry: SemanticMigration = {
     + 'maintainer\'s ruling, not an ADR sentence (ADR-0158 U7 R1 covers raw aggregates only), and it takes away '
     + 'an answer that was served before. ⚠️ The refusal is the WHOLE dataset: after upgrade a '
     + 'dataset carrying such a measure no longer compiles, so its other measures stop being served with it, and '
-    + 'it drops out of the dataset catalogue, until the measure is fixed',
+    + 'it drops out of the dataset catalogue, until the measure is fixed. After upgrade an object save that newly '
+    + 'leaves a stored dataset\'s total ungrouped (by making the field it totals `record`-mode, or re-pointing its '
+    + 'code or unit field) is refused 422 naming that dataset: add the grouping dimension to the dataset before the '
+    + 'object edit. A dataset that was already ungrouped does not block an unrelated object edit. The object\'s own '
+    + 'doors refuse it (an active save, its per-item publish, the draft verdict of an object outside a package); a '
+    + 'package\'s "Publish all" and the draft verdict of a package-bound object draft do not, so publish such an '
+    + 'object edit on its own or run `os validate` first',
   acceptanceCriteria:
     '`os validate` reports no `measure-record-mode-ungrouped-refused` and no `measure-derived-unit-mixed-refused`, '
     + 'and every dataset compiles. A dataset on an object whose `amount` is record-currency over `currency_code`, '

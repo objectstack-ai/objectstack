@@ -311,6 +311,10 @@ describe('the doors', () => {
       expect(ruleIds(result)).toContain(MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
       const f = result.errors.find((e) => e.rule === MEASURE_RECORD_MODE_UNGROUPED_REFUSED)!;
       expect(f.message).toContain('no dimension over "unit_code"');
+      // The object write's finding is spelled on the dataset it breaks, so the
+      // 422 names the dataset to fix, not the object being saved.
+      expect(f.where).toContain('dataset "acme_lines"');
+      expect(f.path).toBe('datasets.acme_lines.measures[0].field');
     });
 
     it('CONTROL: the same edit saves clean when the stored dataset already groups by the unit field', () => {

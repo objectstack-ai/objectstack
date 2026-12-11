@@ -1205,7 +1205,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // narrowed), so that NEW finding is this write's; a dataset that was already
   // ungrouped before the write is cancelled by the #22118 stored pass as a
   // pre-existing condition on another entry, so an unrelated object edit is
-  // not refused for it.
+  // not refused for it. ⚠️ Limit, read from the publish code: a package's
+  // "Publish all" (and the draft verdict of a package-bound object draft)
+  // folds the written object's own draft into the stored pass, so the dataset
+  // already reads as ungrouped there and the edit is not refused; the
+  // per-item doors are. The changeset, `validating-metadata.mdx` §6 and the
+  // semantic entry say so.
   {
     name: 'validateDatasetRecordModeMeasures',
     tier: 'gating',
