@@ -430,9 +430,9 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * catalog (`own_door_print`, `own_door_personal_view_delete`,
  * `own_door_attachment_mutate`, `own_door_task_note_delete`), capitalized;
  * `{{slot}}`, `{{producer}}` and `{{member}}` are the slot, package and
- * member names, never translated. The bridge reads the request's top `Accept-Language` tag, as the print door
- * does, and holds no `i18n` service either, so no `errors.own_door_*`
- * override is consulted. Every bridge names its noun key. A bridge whose noun
+ * member names, never translated. The bridge reads the request's top
+ * `Accept-Language` tag, as the print door does, and holds no `i18n` service
+ * either, so no `errors.own_door_*` override is consulted. Every bridge names its noun key. A bridge whose noun
  * is plural (`own_door_attachment_mutate`) reads the `_plural` pair, so the
  * English verb agrees.
  *

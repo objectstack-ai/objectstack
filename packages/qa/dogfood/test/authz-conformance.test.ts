@@ -1114,6 +1114,8 @@ describe('the ledger-sourced population and its baseline bite', () => {
       'dispatcher-domain:route-ledger.ts:/ui',
       // [#22755] classified by `webhook-redeliver-session`.
       'dispatcher-domain:route-ledger.ts:/webhooks/redeliver',
+      // [#40893] classified by `own-row-doors-session`.
+      'dispatcher-domain:route-ledger.ts:/work',
       // [ADR-0138 D2] classified by `anonymous-door-public-form` (class 1).
       'rest-family:rest-route-ledger.ts:forms',
       'rest-family:rest-route-ledger.ts:metadata',

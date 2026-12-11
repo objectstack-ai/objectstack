@@ -33,7 +33,9 @@ export interface ITaskNoteDoorsService {
    * faces): the caller is resolved from the request's own credentials (`401`
    * with none, `403` for a sign-in that still owes a step); a row the caller
    * cannot read answers `404 RECORD_NOT_FOUND`, a row they read and do not own
-   * `403 PERMISSION_DENIED`; a removal answers `{ id, deleted: true }`. A
+   * `403 PERMISSION_DENIED`, and an agent principal `403 PERMISSION_DENIED`
+   * even on a row it, or the person it acts for, owns; a removal answers
+   * `{ id, deleted: true }`. A
    * request whose method and path are not a door's answers
    * `404 ENDPOINT_NOT_FOUND`; the dispatcher never forwards one.
    *
