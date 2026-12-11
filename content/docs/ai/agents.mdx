@@ -144,12 +144,17 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     unban (`admin/unban-user`) refuses an AI service account's own record
     (`409 RESOURCE_CONFLICT`) and lifts nothing on it; the ban
     (`admin/ban-user`) of its record takes no expiry (`400 INVALID_REQUEST`)
-    and leaves a suspension already in force as it is; and any other write
-    that would lift a suspension, give it an expiry or change the reason of
-    one in force is refused (`403 PERMISSION_DENIED`). An account's own ban
+    and clears any it holds. The suspension's reason decides who may resume
+    it: the platform administrator's ban of a suspension the owner, an
+    organization administrator or the owner's leaving wrote replaces its
+    reason, so only a platform administrator resumes it, and a suspension
+    that is already a platform administrator's keeps its reason. Any other
+    write that would lift a suspension, give it an expiry or change the reason
+    of one in force is refused (`403 PERMISSION_DENIED`). An account's own ban
     with an expiry does not outlast its owner's suspension: when the owner is
     disabled, the expiry is removed, and a ban that has already expired counts
-    as none. A person
+    as none. An account stored with such a ban from an earlier release is
+    re-judged once, at the first boot of this one. A person
     who is still accountable for an account is not deleted: the delete is
     refused until a new owner is named. The OAuth applications and SCIM
     credentials the owner registered are ended too (see
