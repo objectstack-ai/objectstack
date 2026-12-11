@@ -13,6 +13,7 @@ import { AUTHORING_RULES, runAuthoringRules } from './authoring-rules.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import {
   BOOK_GATED_CATCH_ALL_INCLUDE,
+  BOOK_PUBLIC_CATCH_ALL_INCLUDE,
   validateBookAudienceClaims,
 } from './validate-book-audience-claims.js';
 
@@ -72,8 +73,8 @@ describe('validateBookAudienceClaims — a gated book claims its pages by name',
     expect(findings[0].message).toContain("include: '**'");
   });
 
-  it('leaves a book gated on nothing alone, whatever it claims', () => {
-    for (const audience of [undefined, 'org', 'public']) {
+  it('leaves an org book, or one with no audience, alone, whatever it claims', () => {
+    for (const audience of [undefined, 'org']) {
       expect(rulesOf({ books: [book(audience, '*')] }), String(audience)).toEqual([]);
     }
   });
@@ -131,5 +132,51 @@ describe('book-gated-catch-all-include at the authoring doors', () => {
     const named = runRuntimeAuthoringRules({ type: 'book', item: book({ systemPermission: 'setup.access' }, 'crm_admin_*') });
     expect(named.rulesRun).toContain('validateBookAudienceClaims');
     expect(named.errors.map((f) => f.rule)).not.toContain(BOOK_GATED_CATCH_ALL_INCLUDE);
+  });
+});
+
+describe('book-public-catch-all-include — a public book claims its pages by name', () => {
+  it('refuses the catch-all on a public book, in every all-star spelling, at the group that carries it', () => {
+    for (const include of ['*', '**', ' * ']) {
+      const findings = validateBookAudienceClaims({ books: [book('public', include)] });
+      expect(findings.map((f) => f.rule), include).toEqual([BOOK_PUBLIC_CATCH_ALL_INCLUDE]);
+      expect(findings[0]).toMatchObject({
+        severity: 'error',
+        where: 'book "crm_admin_guide"',
+        path: 'books[0].groups[0].include',
+      });
+      expect(findings[0].message).toContain('group "all"');
+      expect(findings[0].hint).toContain('namespace glob');
+    }
+  });
+
+  it('accepts a public book that claims by namespace glob, tag or pinned pages', () => {
+    expect(rulesOf({ books: [book('public', 'crm_guide_*')] })).toEqual([]);
+    expect(rulesOf({ books: [book('public', { tag: 'guide' })] })).toEqual([]);
+    expect(rulesOf({ books: [book('public', undefined, { pages: ['crm_guide_intro', '...'] })] })).toEqual([]);
+  });
+
+  it('refuses a pattern on a public book exactly when it refuses it on a gated one', () => {
+    for (const include of ['*', '**', '***', 'crm_*', '*_guide', '.*', '*.*', '(*)', '[*]']) {
+      const onGated = rulesOf({ books: [book({ permissionSet: 'crm_admin' }, include)] }).length > 0;
+      const onPublic = rulesOf({ books: [book('public', include)] }).length > 0;
+      expect([include, onPublic], include).toEqual([include, onGated]);
+    }
+  });
+
+  it('refuses the write of a public catch-all book at the runtime door, and passes the named claim', () => {
+    const refused = runRuntimeAuthoringRules({ type: 'book', item: book('public', '*') });
+    expect(refused.rulesRun).toContain('validateBookAudienceClaims');
+    expect(refused.errors.map((f) => f.rule)).toContain(BOOK_PUBLIC_CATCH_ALL_INCLUDE);
+
+    const named = runRuntimeAuthoringRules({ type: 'book', item: book('public', 'crm_guide_*') });
+    expect(named.errors.map((f) => f.rule)).not.toContain(BOOK_PUBLIC_CATCH_ALL_INCLUDE);
+  });
+
+  it('is refused by every authoring command', () => {
+    for (const command of ['validate', 'build', 'lint'] as const) {
+      const found = runAuthoringRules(command, { normalized: { books: [book('public', '*')] } });
+      expect(found.map((f) => f.rule), command).toContain(BOOK_PUBLIC_CATCH_ALL_INCLUDE);
+    }
   });
 });

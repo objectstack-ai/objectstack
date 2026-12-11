@@ -91,6 +91,7 @@ import { deriveViewContainerObject } from '@objectstack/metadata/view-container'
 import type { ExpandedViewItem } from '@objectstack/spec/ui';
 import { isEndpointMatchAuthority, selectServedEndpoints } from './served-endpoints.js';
 import { logError, logWarn } from './log.js';
+import { warnUnreachedBookDocs } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
@@ -843,6 +844,7 @@ export async function resolveDocsAudience(
             // *Uncategorized* catch-all, so a doc a sibling book places is not
             // this book's orphan (ADR-0046 §6.4).
             const placement = resolveBookPlacement(book, docs, book._packageId, books);
+            warnUnreachedBookDocs(book.name, placement.unreached);
             const tree = placement.tree;
             // The fast path serves the tree whole — no entry can fail an
             // audience every doc passes, and the empty-group drop below is
