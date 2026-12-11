@@ -121,6 +121,8 @@ import { SampleDataLeaveBanner } from './SampleDataLeaveBanner.js';
 import { getCloudBase, getCloudHomeUrl, getRuntimeConfig, isMarketplaceEnabled } from '../../runtime-config.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { useMetadata } from '../../providers/MetadataProvider.js';
+import { findByName, servedObjectLabel } from '../../hooks/useNavTargetLabel.js';
+import { readObjectsByName } from '../../hooks/useObjectPresence.js';
 import { appRouteSegment, filterActiveApps } from '../../utils/index.js';
 import { waitForServedApp, type ServedApp } from './waitForServedApp.js';
 import { SuggestedBindingsPanel, type SuggestedBindingsStrings } from '../../components/SuggestedBindingsPanel.js';
@@ -262,14 +264,9 @@ function MarketplacePackagePageBody() {
   // `toLocale*()` call used the MACHINE's locale (objectui#9909).
   const displayLocale = useDisplayLocale();
   const basePath = appName ? `/apps/${appName}` : '';
-  const { refresh: refreshMetadata, apps: servedApps, objects: servedObjects } = useMetadata();
+  const metadata = useMetadata();
+  const { refresh: refreshMetadata, apps: servedApps } = metadata;
   const { objectLabel } = useObjectLabel();
-  // objectstack#39802 — an object an install note names, by its label: the
-  // served object's own label, translated where a bundle carries one.
-  const objectLabelOf = (name: string): string => {
-    const served = (servedObjects as Array<{ name?: string; label?: string }> | undefined)?.find((o) => o?.name === name);
-    return objectLabel({ name, label: typeof served?.label === 'string' && served.label !== '' ? served.label : name });
-  };
   // The adapter `MetadataProvider` reads through: the deploy wait asks the
   // same `GET /meta/app` the cache would, without the cache persisting it.
   const adapter = useAdapter();
@@ -382,6 +379,18 @@ function MarketplacePackagePageBody() {
     // install over an existing one. Cleared once they are purged.
     sampleData?: { count: number | null; reinstall: boolean; outcome: SampleDataOutcome };
   } | null>(null);
+  // objectstack#39802 — an object an install note names, by its label: the
+  // served definition's own label (read in the active language), else the
+  // bundle's, its machine name only when neither is known. Read by name
+  // (objectstack#29121): only the objects the note names, never the registry.
+  const noteObjectNames = localResult?.sampleData
+    ? [...localResult.sampleData.outcome.outside, ...localResult.sampleData.outcome.noRowToUpdate].map((o) => o.object)
+    : [];
+  const noteObjects = readObjectsByName(metadata, noteObjectNames);
+  const objectLabelOf = (name: string): string => {
+    const label = servedObjectLabel({ name, label: findByName(noteObjects, name)?.label }, language, objectLabel);
+    return typeof label === 'string' && label.trim() !== '' ? label : name;
+  };
   // objectstack#30323 — the console's own confirm for a sample-data purge, in
   // place of the browser's: which install it purges. The count it draws for a
   // local purge is read when it is drawn (`localSampleCount` below), so a
