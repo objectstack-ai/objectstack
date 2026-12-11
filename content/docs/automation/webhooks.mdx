@@ -708,11 +708,12 @@ bounds what a single delivery row can carry back from any target.
 
 CRUD for `sys_webhook` (and read access to `sys_http_delivery`) comes for free
 from the generic object/REST surface — there is no bespoke webhook CRUD router.
-The plugin mounts exactly **one** custom endpoint:
+The plugin mounts exactly **two** custom endpoints:
 
 | Method | Path                        | Body              | Purpose                                          |
 |--------|-----------------------------|-------------------|--------------------------------------------------|
 | POST   | `/api/v1/webhooks/redeliver` | `{ deliveryId }`  | Re-queue a delivery that was **attempted** and failed. A row that was never attempted cannot be redelivered. |
+| POST   | `/api/v1/webhooks/test`      | `{ webhookId }`   | Send one test delivery to a stored webhook's URL and answer how its first attempt went. Setup's **Send Test** button on a webhook record calls it. |
 
 It delegates to `messaging.redeliverHttp(deliveryId)` and is guarded by the
 better-auth session **and by webhook-administration access**: the caller must be
@@ -737,8 +738,49 @@ above](#stored-get-webhooks-are-parked)); the row's `error`, which the refusal
 quotes, says which — so it carries **no HMAC signature**, and re-queuing it
 would not replay anything, it would send the payload for the first time and
 send it unsigned. Fix the cause the recorded reason names instead; subsequent
-events are delivered signed once it is fixed. There are no
-`/webhooks/:id/test`, `/rotate`, `/deliveries`, or per-delivery redeliver routes.
+events are delivered signed once it is fixed.
+
+### Test send
+
+`POST /api/v1/webhooks/test` admits the same caller as redeliver (signed in,
+webhook administration, the webhook read only in the caller's active
+organization, so another organization's webhook is `404`). It is not a
+hand-built request: it enqueues one delivery on the same outbox an event uses,
+so the egress guard (§7), the HMAC signature (§6), the webhook's custom headers,
+its timeout and the retry schedule all apply, and the attempt is recorded in
+`sys_http_delivery` like any other — `ref_id` the webhook's id, `label` and
+`event` `webhook.test` (shown as **Test send**). An inactive webhook can be
+tested: that is how an operator checks one before switching it on.
+
+The body is synthetic, never a real record, so a test cannot leak data or be
+mistaken by the receiver for a real change:
+
+```json
+{
+  "id": "<uuid>",
+  "type": "webhook.test",
+  "test": true,
+  "webhook": { "id": "<webhook id>", "name": "orders_hook" },
+  "object": "order",
+  "recordId": null,
+  "action": "test",
+  "timestamp": "2026-12-11T00:00:00.000Z"
+}
+```
+
+The request waits for the first attempt (at most the webhook's timeout plus two
+seconds, capped at 20 seconds) and answers `200` with
+`{ id, status, attempts, responseCode, error, outcome }`, where `outcome` is
+`delivered` (the receiver answered 2xx), `not_delivered` (the attempt failed —
+`error` says why, for example `EGRESS_REFUSED`; a retryable failure stays on
+the retry schedule) or `sending` (no answer yet; the row finishes on its own).
+A webhook that cannot send at all — stored with the retired `GET`, or whose
+signing secret or custom headers cannot be read back — is refused `409`
+`RESOURCE_CONFLICT` naming the fix, and nothing is enqueued; a server with no
+delivery queue answers `503` `SERVICE_UNAVAILABLE`.
+
+There are no `/webhooks/:id/test`, `/rotate`, `/deliveries`, or per-delivery
+redeliver routes.
 
 ## 9. Concurrency & rate-limiting
 
@@ -808,7 +850,7 @@ A precise table of what the runtime promises and what it does not.
 packages/plugins/plugin-webhooks/
 └── src/
     ├── webhook-outbox-plugin.ts  # plugin: registers sys_webhook + nav,
-    │                             #   starts the auto-enqueuer, mounts redeliver
+    │                             #   starts the auto-enqueuer, mounts redeliver + test
     ├── sys-webhook.object.ts     # ObjectSchema.create() — sys_webhook config
     ├── auto-enqueuer.ts          # realtime data.record.* → enqueue onto outbox
     ├── auto-enqueuer.test.ts     # tests are colocated in src/, not a separate test/ dir

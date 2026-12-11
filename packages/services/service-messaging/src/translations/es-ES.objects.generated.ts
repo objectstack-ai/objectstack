@@ -366,7 +366,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           "data.record.deleted": "Registro eliminado",
           "data.record.restored": "Registro restaurado",
           "data.records.updated": "Registros actualizados en bloque",
-          "data.records.deleted": "Registros eliminados en bloque"
+          "data.records.deleted": "Registros eliminados en bloque",
+          "webhook.test": "Envío de prueba"
         }
       },
       url: {

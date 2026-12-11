@@ -111,6 +111,17 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       all_webhooks: {
         label: "Tous"
       }
+    },
+    _actions: {
+      send_test: {
+        label: "Envoyer un test",
+        confirmText: "Envoyer maintenant une livraison de test à l'URL de ce webhook ? Elle ne contient aucun enregistrement, et le système destinataire la reçoit comme un test (événement webhook.test).",
+        outcomeMessages: {
+          delivered: "Test livré : le système destinataire a répondu {{ result.responseCode }}.",
+          not_delivered: "Test non livré : {{ result.error }} Consultez Livraisons HTTP pour chaque tentative.",
+          sending: "Test envoyé, mais le système destinataire n'a pas encore répondu. Consultez Livraisons HTTP pour le résultat."
+        }
+      }
     }
   }
 };

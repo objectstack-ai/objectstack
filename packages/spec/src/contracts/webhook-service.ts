@@ -94,4 +94,67 @@ export interface IWebhookService {
    * @returns The JSON answer for the operator
    */
   handleRedeliver?(request: Request): Promise<Response>;
+
+    /**
+     * **The webhook test-send door, served transport-neutrally.** It is
+     * `POST /api/v1/webhooks/test`, the Setup button on a webhook record that
+     * sends one test delivery to the webhook's URL, so an administrator can
+     * check the receiving system before a real record change fires (#40711,
+     * item 1 of the maintainer's ruling on #39526).
+     *
+     * What it serves:
+     *  - The caller is judged exactly as {@link handleRedeliver} judges it, by
+     *    the same rule in the same place: the request's own credentials
+     *    through the kernel's `auth` service (`401 UNAUTHENTICATED` with no
+     *    signed-in user), the authentication-policy gate (`403`), and the
+     *    entitlement to administer webhooks, asked before the body is read
+     *    (`403 PERMISSION_DENIED`; `503 SERVICE_UNAVAILABLE` when nothing can
+     *    decide it).
+     *  - It reads a JSON body `{ "webhookId": string }`. A body that is not
+     *    JSON answers `400 INVALID_REQUEST`, and a `webhookId` that is
+     *    missing, not a string or blank answers `400 MISSING_REQUIRED_FIELD`.
+     *  - It reads the stored webhook in the caller's active organization. A
+     *    webhook outside it, or none by that id, is not found:
+     *    `404 RESOURCE_NOT_FOUND`. ⛔ The tenant is never dropped and never
+     *    bypassed.
+     *  - A webhook that cannot send at all answers `409 RESOURCE_CONFLICT`
+     *    naming the cause and the fix: its signing key or header map is
+     *    stored but does not come back, either credential is still in the
+     *    retired cleartext form, or it stores the retired method `GET`. It
+     *    never sends unsigned or without its headers.
+     *  - No outbox to enqueue onto answers `503 SERVICE_UNAVAILABLE`; any
+     *    other failure answers `500 INTERNAL_ERROR`.
+     *  - Otherwise it enqueues ONE delivery on the messaging service's
+     *    outbound-HTTP outbox (ADR-0018 M3), the path every webhook delivery
+     *    takes: the egress guard, the signature and the timeout apply as
+     *    they apply to a real event. The row is `source: 'webhook'` with the
+     *    webhook as its `refId`, and its label (the `X-Objectstack-Event`
+     *    header) is `webhook.test`. The body is a test event that names
+     *    itself one (`type: 'webhook.test'`, `test: true`) and carries no
+     *    record, so a receiver that acts on record events has nothing to act
+     *    on.
+     *  - It waits a bounded time for the first attempt and answers `200` with
+     *    `{ success: true, data: { id, status, attempts, responseCode, error,
+     *    outcome } }`: the delivery row's id and state, and `outcome` one of
+     *    `delivered` (the receiver answered 2xx), `not_delivered` (the first
+     *    attempt failed; `responseCode` and `error` say how, and a retryable
+     *    failure keeps retrying on the outbox's schedule) or `sending` (no
+     *    attempt finished in time; the row in HTTP Deliveries shows the
+     *    result). Every refusal is JSON in the
+     *    `{ success: false, error: { code, message } }` envelope.
+     *
+     * Transport-neutral, with no `ExecutionContext`, for the reasons
+     * {@link handleRedeliver} gives. Its one caller is the runtime
+     * `HttpDispatcher`'s exact `POST /webhooks/test` domain, which forwards
+     * the request with its body unread; the plugin's self-hosted raw-app mount
+     * serves the same path and is not a caller.
+     *
+     * **Optional, and its absence is loud**: an empty `webhooks` slot or an
+     * absent member answers a typed `501`, ⛔ never `ROUTE_NOT_FOUND`.
+     *
+     * @param request - The forwarded `POST`: the caller's credentials are in
+     *   its headers, and the `webhookId` is in its JSON body
+     * @returns The JSON answer for the administrator
+     */
+    handleTest?(request: Request): Promise<Response>;
 }

@@ -111,6 +111,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       all_webhooks: {
         label: "Alle"
       }
+    },
+    _actions: {
+      send_test: {
+        label: "Test senden",
+        confirmText: "Jetzt eine Testzustellung an die URL dieses Webhooks senden? Sie enthält keinen Datensatz, und das empfangende System erkennt sie als Test (Ereignis webhook.test).",
+        outcomeMessages: {
+          delivered: "Test zugestellt: Das empfangende System antwortete mit {{ result.responseCode }}.",
+          not_delivered: "Test nicht zugestellt: {{ result.error }} Alle Versuche finden Sie unter HTTP-Zustellungen.",
+          sending: "Test gesendet, aber das empfangende System hat noch nicht geantwortet. Das Ergebnis finden Sie unter HTTP-Zustellungen."
+        }
+      }
     }
   }
 };
