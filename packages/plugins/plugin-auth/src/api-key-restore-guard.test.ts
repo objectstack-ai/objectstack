@@ -37,7 +37,7 @@ import { authIdentityObjects } from './manifest.js';
 import { registerIdentityWriteGuard, registerManagedUpdateWhitelist } from './identity-write-guard.js';
 import { MANAGED_EXTENSION_EDITABLE_FIELDS } from './managed-extension-fields.js';
 import { SYS_USER_PROFILE_EDIT_FIELDS } from './sys-user-writable-fields.js';
-import { FORCED_RESET_REVOKE_REASON, revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
+import { DEV_SEED_RETIRED_REVOKE_REASON, FORCED_RESET_REVOKE_REASON, revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
 import {
   ADMINISTRATOR_SUSPENDED_REVOKE_REASON,
@@ -254,6 +254,67 @@ describe('the forced reset stamps the reason, and only a platform administrator 
     expect(reset.message).toMatch(/Only a platform administrator can restore it/);
     expect(reset.message).not.toMatch(/owner/i);
     expect(plain.message).toMatch(/Its owner or a platform administrator can restore it/);
+  });
+});
+
+describe('the development-seed retirement stamps its own reason, and holds the key as a forced reset does', () => {
+  // `dev-seed-credential-retirement.ts` runs the forced reset's revocation
+  // with `reason: DEV_SEED_RETIRED_REVOKE_REASON`; the row says no
+  // administrator reset anything, and the restore stays a platform
+  // administrator's act.
+  const retire = (engine: ObjectQL) =>
+    revokeSessionsAndApiKeys(engine as any, OWNER, { reason: DEV_SEED_RETIRED_REVOKE_REASON });
+
+  it('the retirement revokes the key and stamps dev_seed_retired, never admin_password_reset', async () => {
+    expect(DEV_SEED_RETIRED_REVOKE_REASON).toBe('dev_seed_retired');
+    const engine = await rig();
+    await mint(engine, 'key_live');
+    await mint(engine, 'key_owner_revoked');
+    await engine.update('sys_api_key', { id: 'key_owner_revoked', revoked: true }, asOwner);
+
+    expect(await retire(engine)).toMatchObject({ apiKeys: 1, failed: 0 });
+
+    expect(await row(engine, 'key_live')).toEqual({ revoked: true, revoked_reason: DEV_SEED_RETIRED_REVOKE_REASON });
+    expect(await row(engine, 'key_owner_revoked')).toEqual({ revoked: true, revoked_reason: null });
+  });
+
+  it('the owner\'s restore of a retired key is refused 403 PERMISSION_DENIED, naming the development seed, the restorer and the new-key road', async () => {
+    const engine = await rig();
+    const raw = await mint(engine, 'key_retired');
+    await retire(engine);
+
+    const err = await refusalOf(engine.update('sys_api_key', { id: 'key_retired', revoked: false }, asOwner));
+
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(String(err.message)).toContain('development seed password');
+    expect(String(err.message)).not.toContain('forced password reset');
+    expect(String(err.message)).toContain('only a platform administrator can restore it');
+    expect(String(err.message)).toContain('POST /api/v1/keys');
+    expect(await row(engine, 'key_retired')).toEqual({ revoked: true, revoked_reason: DEV_SEED_RETIRED_REVOKE_REASON });
+    expect((await door(engine, raw)).code).toBe('API_KEY_REVOKED');
+  });
+
+  it('a platform administrator restores it: the write lands, the reason clears, and the key works again', async () => {
+    const engine = await rig();
+    const raw = await mint(engine, 'key_retired');
+    await retire(engine);
+
+    await engine.update('sys_api_key', { id: 'key_retired', revoked: false }, asAdmin);
+
+    expect(await row(engine, 'key_retired')).toEqual({ revoked: false, revoked_reason: null });
+    expect((await door(engine, raw)).outcome).toBe('admitted');
+  });
+
+  it('the key door names the development seed and a platform administrator as the only restorer', async () => {
+    const engine = await rig();
+    const raw = await mint(engine, 'key_retired');
+    await retire(engine);
+
+    const retired = await door(engine, raw);
+
+    expect(retired.code).toBe('API_KEY_REVOKED');
+    expect(retired.message).toMatch(/development seed password\. Only a platform administrator can restore it/);
+    expect(retired.message).not.toMatch(/owner|forced password reset/i);
   });
 });
 

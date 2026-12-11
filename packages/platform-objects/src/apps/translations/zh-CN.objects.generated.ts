@@ -509,7 +509,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤销原因",
-        help: "会话被撤销的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、password_reset 等）。"
+        help: "会话被撤销的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset 等）。"
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -1383,9 +1383,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "撤销原因",
-        help: "密钥被撤销的原因，仅在它决定谁能恢复密钥时记录。管理员强制重置密码：只有平台管理员能恢复该密钥。组织成员资格已结束：所有者已离开组织，任何人都不能恢复该密钥，由组织成员创建新的密钥。已被管理员暂停：平台管理员撤销了不属于自己的密钥，只有平台管理员能恢复该密钥。已被目录停用：组织的目录（SCIM）停用或删除了所有者，任何人都不能恢复该密钥，即使所有者被重新启用后也不能，由所有者创建新的密钥。密钥恢复后清除。所有者从 API 密钥列表撤销的密钥此项为空。",
+        help: "密钥被撤销的原因，仅在它决定谁能恢复密钥时记录。管理员强制重置密码：只有平台管理员能恢复该密钥。开发种子已退役：服务器在非开发模式下启动时，因所有者仍在使用开发种子密码而退役了该密钥，只有平台管理员能恢复该密钥。组织成员资格已结束：所有者已离开组织，任何人都不能恢复该密钥，由组织成员创建新的密钥。已被管理员暂停：平台管理员撤销了不属于自己的密钥，只有平台管理员能恢复该密钥。已被目录停用：组织的目录（SCIM）停用或删除了所有者，任何人都不能恢复该密钥，即使所有者被重新启用后也不能，由所有者创建新的密钥。密钥恢复后清除。所有者从 API 密钥列表撤销的密钥此项为空。",
         options: {
           admin_password_reset: "管理员强制重置密码",
+          dev_seed_retired: "开发种子已退役",
           organization_membership_ended: "组织成员资格已结束",
           administrator_suspended: "已被管理员暂停",
           scim_deactivated: "已被目录停用"

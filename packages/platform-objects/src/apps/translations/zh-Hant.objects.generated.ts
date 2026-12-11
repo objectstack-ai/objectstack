@@ -509,7 +509,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤銷原因",
-        help: "工作階段被撤銷的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、password_reset 等）。"
+        help: "工作階段被撤銷的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset 等）。"
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -1383,9 +1383,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "撤銷原因",
-        help: "金鑰被撤銷的原因，僅在它決定誰能恢復金鑰時記錄。管理員強制重設密碼：只有平台管理員能恢復該金鑰。組織成員資格已結束：擁有者已離開組織，任何人都不能恢復該金鑰，由組織成員建立新的金鑰。已被管理員暫停：平台管理員撤銷了不屬於自己的金鑰，只有平台管理員能恢復該金鑰。已被目錄停用：組織的目錄（SCIM）停用或刪除了擁有者，任何人都不能恢復該金鑰，即使擁有者被重新啟用後也不能，由擁有者建立新的金鑰。金鑰恢復後清除。擁有者從 API 金鑰清單撤銷的金鑰此項為空。",
+        help: "金鑰被撤銷的原因，僅在它決定誰能恢復金鑰時記錄。管理員強制重設密碼：只有平台管理員能恢復該金鑰。開發種子已退役：伺服器在非開發模式下啟動時，因擁有者仍在使用開發種子密碼而退役了該金鑰，只有平台管理員能恢復該金鑰。組織成員資格已結束：擁有者已離開組織，任何人都不能恢復該金鑰，由組織成員建立新的金鑰。已被管理員暫停：平台管理員撤銷了不屬於自己的金鑰，只有平台管理員能恢復該金鑰。已被目錄停用：組織的目錄（SCIM）停用或刪除了擁有者，任何人都不能恢復該金鑰，即使擁有者被重新啟用後也不能，由擁有者建立新的金鑰。金鑰恢復後清除。擁有者從 API 金鑰清單撤銷的金鑰此項為空。",
         options: {
           admin_password_reset: "管理員強制重設密碼",
+          dev_seed_retired: "開發種子已退役",
           organization_membership_ended: "組織成員資格已結束",
           administrator_suspended: "已被管理員暫停",
           scim_deactivated: "已被目錄停用"

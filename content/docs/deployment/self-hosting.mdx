@@ -677,7 +677,10 @@ account, its API keys, the apps authorized to it and
 its device sign-ins, its outstanding password-reset links, any sign-in account
 linked to it, the OAuth applications it registered (disabled) and the SCIM
 credentials it minted (revoked). A retired session or key answers exactly as a
-revoked one does, and the log names each account and what was retired. When
+revoked one does, and the log names each account and what was retired. The
+retired sessions and keys record the revoke reason `dev_seed_retired`
+(**Development seed retired** on the API Keys list), not an administrator
+password reset, and only a platform administrator can restore a retired key. When
 the host supplies a `secondaryStorage` that holds the sessions, the server ends
 them there too, which `os user set-password` cannot reach. An
 account whose password was set since the seed (by `os user set-password`, by

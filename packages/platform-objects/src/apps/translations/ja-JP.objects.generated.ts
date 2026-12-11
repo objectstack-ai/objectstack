@@ -509,7 +509,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "失効理由",
-        help: "セッションが失効した理由（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、password_reset など）。"
+        help: "セッションが失効した理由（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset など）。"
       },
       sso_provider_id: {
         label: "SSO プロバイダー",
@@ -1383,9 +1383,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "失効理由",
-        help: "キーが失効した理由で、誰が復元できるかを左右する場合に記録されます。管理者によるパスワードの強制リセット：キーを復元できるのはプラットフォーム管理者のみです。組織メンバーシップの終了：所有者が組織を離れたため、誰もキーを復元できません。組織のメンバーが新しいキーを作成します。管理者による一時停止：プラットフォーム管理者が自分のものではないキーを失効させたため、キーを復元できるのはプラットフォーム管理者のみです。ディレクトリによる無効化：組織のディレクトリ（SCIM）が所有者を無効化または削除したため、所有者が再有効化された後も含め、誰もキーを復元できません。所有者が新しいキーを作成します。キーを復元するとクリアされます。所有者が API キー一覧から失効させたキーでは空です。",
+        help: "キーが失効した理由で、誰が復元できるかを左右する場合に記録されます。管理者によるパスワードの強制リセット：キーを復元できるのはプラットフォーム管理者のみです。開発用シードの廃止：開発モード以外で起動したサーバーが、所有者がまだ開発用シードのパスワードを使っていたためキーを廃止しました。キーを復元できるのはプラットフォーム管理者のみです。組織メンバーシップの終了：所有者が組織を離れたため、誰もキーを復元できません。組織のメンバーが新しいキーを作成します。管理者による一時停止：プラットフォーム管理者が自分のものではないキーを失効させたため、キーを復元できるのはプラットフォーム管理者のみです。ディレクトリによる無効化：組織のディレクトリ（SCIM）が所有者を無効化または削除したため、所有者が再有効化された後も含め、誰もキーを復元できません。所有者が新しいキーを作成します。キーを復元するとクリアされます。所有者が API キー一覧から失効させたキーでは空です。",
         options: {
           admin_password_reset: "管理者によるパスワードの強制リセット",
+          dev_seed_retired: "開発用シードの廃止",
           organization_membership_ended: "組織メンバーシップの終了",
           administrator_suspended: "管理者による一時停止",
           scim_deactivated: "ディレクトリによる無効化"
