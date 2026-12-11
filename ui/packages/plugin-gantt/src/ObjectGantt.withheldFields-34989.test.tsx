@@ -127,3 +127,47 @@ describe('ObjectGantt says what its read left out (objectstack#40991)', () => {
     expect(notice()).toBeNull();
   });
 });
+
+/**
+ * objectstack#41020 — A gantt whose start date field is withheld draws no bar. The view's filter and sort name no withheld
+ * field here, so only the binding can put the name on the line.
+ */
+describe('ObjectGantt names its own withheld binding (objectstack#41020)', () => {
+  afterEach(() => cleanup());
+  const notice = () => document.querySelector('[data-testid="view-withheld-fields-notice"]');
+
+  it('package off: the notice line names the withheld binding', async () => {
+    const ds = makeDataSource(true);
+    render(<ObjectGantt schema={{ type: 'gantt', objectName: OBJECT, gantt: { startDateField: WITHHELD, endDateField: 'spent_on', titleField: 'name' } } as any} dataSource={ds} />);
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(notice()!.textContent).toContain(WITHHELD);
+  });
+
+  it('control: with the package on, the read is issued and no notice is drawn', async () => {
+    const ds = makeDataSource(false);
+    render(<ObjectGantt schema={{ type: 'gantt', objectName: OBJECT, gantt: { startDateField: WITHHELD, endDateField: 'spent_on', titleField: 'name' } } as any} dataSource={ds} />);
+    await waitFor(() => expect(ds.find).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(notice()).toBeNull();
+  });
+});
+
+describe('ObjectGantt names a withheld search field (objectstack#41020)', () => {
+  afterEach(() => cleanup());
+  const notice = () => document.querySelector('[data-testid="view-withheld-fields-notice"]');
+
+  it('package off: searchableFields naming the withheld field put it on the line, term or not', async () => {
+    const ds = makeDataSource(true);
+    render(<ObjectGantt schema={{ type: 'gantt', objectName: OBJECT, gantt: { startDateField: 'spent_on', endDateField: 'spent_on', titleField: 'name' }, searchableFields: ['name', WITHHELD] } as any} dataSource={ds} />);
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(notice()!.textContent).toContain(WITHHELD);
+  });
+
+  it('control: with the package on, no notice is drawn', async () => {
+    const ds = makeDataSource(false);
+    render(<ObjectGantt schema={{ type: 'gantt', objectName: OBJECT, gantt: { startDateField: 'spent_on', endDateField: 'spent_on', titleField: 'name' }, searchableFields: ['name', WITHHELD] } as any} dataSource={ds} />);
+    await waitFor(() => expect(ds.find).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(notice()).toBeNull();
+  });
+});

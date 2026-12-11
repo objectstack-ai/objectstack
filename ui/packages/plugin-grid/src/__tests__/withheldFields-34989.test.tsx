@@ -188,3 +188,35 @@ describe('ObjectGrid handed its rows by a host (objectstack#40991)', () => {
     expect(document.querySelector('[data-testid="view-withheld-fields-notice"]')).toBeNull();
   });
 });
+
+/**
+ * objectstack#41020 — the grid's search leaves a withheld `searchableFields`
+ * entry out of `$searchFields`; the line names it, term or not, as the list
+ * view's does.
+ */
+describe('ObjectGrid names a withheld search field (objectstack#41020)', () => {
+  afterEach(() => cleanup());
+  const notice = () => document.querySelector('[data-testid="view-withheld-fields-notice"]');
+  const renderSearchable = (ds: any) => render(
+    <ActionProvider>
+      <ObjectGrid
+        schema={{ type: 'object-grid', objectName: OBJECT, columns: [{ field: 'name', label: 'Name' }], searchableFields: ['name', WITHHELD] } as any}
+        dataSource={ds}
+      />
+    </ActionProvider>,
+  );
+
+  it('package off: the notice line names the withheld search field', async () => {
+    const ds = makeDataSource(true);
+    renderSearchable(ds);
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(notice()!.textContent).toContain(WITHHELD);
+  });
+
+  it('control: with the package on, the rows load and no notice is drawn', async () => {
+    const ds = makeDataSource(false);
+    renderSearchable(ds);
+    await waitFor(() => expect(screen.getByText('Taxi')).toBeInTheDocument());
+    expect(notice()).toBeNull();
+  });
+});

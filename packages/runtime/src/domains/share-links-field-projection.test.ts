@@ -139,6 +139,8 @@ function makeDeps(engine: any, svc: any, protocol: any): DomainHandlerDeps {
         : name === 'i18n' ? I18N
         : name === 'protocol' ? protocol
         : undefined,
+    // The classified lookup the door asks on a miss: nothing registered.
+    resolveServiceOrLoud: async () => undefined,
     getRequestKernelService: async (_c: any, name: string) => (name === 'objectql' ? engine : undefined),
     success: (data: any, meta?: any) => ({ status: 200, body: { success: true, data, ...(meta ? { meta } : {}) } }),
     error: (message: string, httpStatus = 500, details?: any) => apiErrorResponse({ message, httpStatus, details }),
