@@ -3725,7 +3725,6 @@ const ja = {
     aboutBuildUnknown: '不明なビルド（このコンソールのビルド時にバージョンが設定されていません）',
   },
   sidebar: {
-    packageManagement: "パッケージ管理",
     searchNavigation: "ナビゲーションを検索…",
     helpTooltip: "ヘルプとドキュメント",
     activityFeed: "アクティビティフィード",

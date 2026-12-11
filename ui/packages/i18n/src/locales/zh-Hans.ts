@@ -3867,7 +3867,6 @@ const zh = {
     inbox: '收件箱',
     inboxAriaLabel: '打开收件箱',
     area: '区域',
-    packageManagement: '软件包管理',
     searchNavigation: '搜索导航…',
     recent: '最近使用',
     starred: '已收藏',

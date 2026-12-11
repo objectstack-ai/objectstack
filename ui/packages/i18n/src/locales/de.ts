@@ -3723,7 +3723,6 @@ const de = {
     aboutBuildUnknown: 'Unbekannter Build (beim Erstellen dieser Konsole wurde keine Version gesetzt)',
   },
   sidebar: {
-    packageManagement: "Paketverwaltung",
     searchNavigation: "Navigation durchsuchen…",
     helpTooltip: "Hilfe und Dokumentation",
     activityFeed: "Aktivitätsfeed",

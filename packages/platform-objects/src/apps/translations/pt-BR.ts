@@ -164,7 +164,6 @@ export const ptBR: TranslationData = {
         group_overview: { label: 'Visão geral' },
         nav_app_builder: { label: 'Criador de aplicativos' },
         nav_metadata_directory: { label: 'Todos os tipos de metadados' },
-        nav_packages: { label: 'Pacotes' },
         group_data_model: { label: 'Modelo de dados' },
         nav_objects: { label: 'Objetos' },
         group_ux: { label: 'Experiência do usuário' },

@@ -3867,7 +3867,6 @@ const zhHant = {
     inbox: '收件箱',
     inboxAriaLabel: '開啟收件箱',
     area: '區域',
-    packageManagement: '軟體包管理',
     searchNavigation: '搜尋導航…',
     recent: '最近使用',
     starred: '已收藏',

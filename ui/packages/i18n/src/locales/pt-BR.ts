@@ -3800,7 +3800,6 @@ const pt = {
     aboutBuildUnknown: 'Build desconhecida (nenhuma versão foi definida ao compilar este console)',
   },
   sidebar: {
-    packageManagement: "Gerenciamento de pacotes",
     searchNavigation: "Pesquisar na navegação…",
     helpTooltip: "Ajuda e documentação",
     activityFeed: "Feed de atividades",

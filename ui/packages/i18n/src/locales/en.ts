@@ -4467,7 +4467,6 @@ const en = {
     inbox: 'Inbox',
     inboxAriaLabel: 'Open inbox',
     area: 'Area',
-    packageManagement: 'Package management',
     searchNavigation: 'Search navigation…',
     recent: 'Recent',
     starred: 'Starred',
