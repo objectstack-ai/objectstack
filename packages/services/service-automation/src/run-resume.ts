@@ -136,7 +136,7 @@ export interface RunResumeHost {
     readonly releaseSuspension: ExtensionsModule['releaseSuspension'];
     readonly subflowParentStrands: SuspensionModule['subflowParentStrands'];
     readonly resuming: SuspensionModule['resuming'];
-    readonly advancingRuns: SuspensionModule['advancingRuns'];
+    readonly advancingRuns: EngineCollaborators['advancingRuns'];
     readonly flows: AutomationEngine['flows'];
     readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'];
     readonly creditChildRun: RunModule['creditChildRun'];

@@ -72,16 +72,8 @@ export interface RunHistoryHost {
     readonly compactStepsForHistory: RunModule['compactStepsForHistory'];
     readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
     readonly recordLog: RunModule['recordLog'];
-    readonly advancingRuns: AdvancingRuns;
+    readonly advancingRuns: EngineCollaborators['advancingRuns'];
 }
-
-/**
- * [#38708] The runs one process is advancing, by run id, each with the pause
- * its resume claimed: {@link SuspensionModule.advancingRuns} owns the map, the
- * resume ({@link resumeInternal}) fills it, {@link RunModule.recordLog} and the
- * resume's return empty it, and {@link getRun} reads it.
- */
-export type AdvancingRuns = Map<string, SuspendedRun>;
 
 /**
  * [#38708] What {@link getRun} answers for a run this process is advancing:
@@ -362,7 +354,7 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
  * contract, and this one states which source answers when two disagree.
  *
  * A run this process is advancing answers `running` ahead of every source
- * below, with no store read ({@link AdvancingRuns}, #38708).
+ * below, with no store read ({@link EngineCollaborators.advancingRuns}, #38708).
  * A terminal entry in this process's ring answers alone, with no store read.
  * A NON-terminal one (`paused`) is this process's own last sight of the run,
  * and another process may have finished it since: a replica resumed it, or

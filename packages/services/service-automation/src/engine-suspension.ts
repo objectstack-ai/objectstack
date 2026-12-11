@@ -79,7 +79,7 @@ import {
     takeSubflowParentStrand,
     type GatedResumeContinuation,
 } from './run-resume.js';
-import { listSuspendedRuns, readSuspendedRuns, type AdvancingRuns } from './run-history.js';
+import { listSuspendedRuns, readSuspendedRuns } from './run-history.js';
 import { warnAdvanceClaimDegraded } from './dispatch-claims.js';
 import { parkedRunsOf } from './subflow-guards.js';
 import { ResumeGate, watchLateBranches, type PendingAncestorFailure } from './late-branch-watch.js';
@@ -220,21 +220,6 @@ export class SuspensionModule {
      */
     private consumedSuspensions = new Map<string, ConsumedSuspension>();
     /**
-     * [#38708] Runs this process is advancing: set once a resume has claimed
-     * the run's pause (`claimAdvance` answered `claimed` or `unguarded`), and
-     * taken out at the run's next ring entry (it parked again or ended,
-     * {@link RunModule.recordLog}) or when the resume returns, whichever comes
-     * first. While a run is here, {@link AutomationEngine.getRun} answers
-     * `running` for it: its pause row is gone and it has not parked again or
-     * ended, so the stored rows alone read it as paused with its pause gone,
-     * or as no row (#37767, N30 of contract review 7270552441).
-     *
-     * ⛔ Per PROCESS, like {@link SuspensionModule.resuming}: another process
-     * reading the same run still reads the stored rows. Nothing is written
-     * for it, so a process that dies mid-resume leaves no `running` behind.
-     */
-    private advancingRuns: AdvancingRuns = new Map();
-    /**
      * [#15556] The subflow PARENT strand a child's completion bubbled into,
      * keyed by the CHILD run id — i.e. exactly the run id a caller resuming
      * the child already holds. {@link SuspensionModule.bubbleToParent} writes an entry only on
@@ -314,11 +299,6 @@ export class SuspensionModule {
     /** The attached durable store, as the bodies read it: what the run and dispatch modules read through their thunks. */
     readStore(): SuspendedRunStore | undefined {
         return this.store;
-    }
-
-    /** [#38708] The runs this process is advancing: what the run module reads through its thunk ({@link SuspensionModule.advancingRuns}). */
-    readAdvancingRuns(): AdvancingRuns {
-        return this.advancingRuns;
     }
 
     /** The consumed-suspension journal: what the run module reads through its thunk when it records a terminal row. */
@@ -1510,7 +1490,7 @@ export class SuspensionModule {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof resumeInternal> = {
             resuming: this.resuming,
-            advancingRuns: this.advancingRuns,
+            advancingRuns: this.collaborators.advancingRuns,
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
             logger: this.logger,
             resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),
