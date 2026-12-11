@@ -116,7 +116,7 @@ type's keys: [Navigation](./rules/navigation.md).
 | `dashboard` | A dashboard |
 | `report` | A report |
 | `page` | A custom Page |
-| `url` | External or custom URL |
+| `url` | `http(s)://`, `mailto:` or an in-app path from one `/`; else refused |
 | `action` | Run an action instead of navigating |
 | `component` | Built-in platform component |
 | `doc` | Package docs |
@@ -142,7 +142,7 @@ never its label ([Actions](./rules/actions.md)):
 
 | `type` | Purpose |
 |:--|:--|
-| `script` | Run an inline L2 hook body (sandboxed JS) on the server: `body`, or `target` naming a registered function |
+| `script` | Run a sandboxed JS hook body on the server: `body`, or `target` naming a registered function |
 | `url` | Navigate to an internal route or external URL |
 | `modal` | Open the page named by `target`; a `body` runs only on `script` |
 | `flow` | Launch a screen/auto-launched flow by name; a multi-step operation is this, with a flow you also author |
@@ -158,7 +158,7 @@ Every type but `script` requires `target`.
 | `tabular` | Flat data table with columns and filters |
 | `summary` | Grouped data with subtotals (e.g., revenue by region) |
 | `matrix` | Cross-tab / pivot table (`rows` down × `columns` across) |
-| `joined` | Multi-block analytic surface (combines several sub-reports) |
+| `joined` | Several sub-report blocks |
 
 There is no `chart` report type — a report *visualizes* via its embedded
 `chart:` config.

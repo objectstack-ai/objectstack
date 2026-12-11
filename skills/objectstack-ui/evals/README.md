@@ -32,8 +32,9 @@ view / page / dashboard / report metadata.
   button whose body writes, the view kind the request names, an AI-exposed
   delete gated by `ai.requiresConfirmation`, not `confirmText`, a conditional
   warning a param dialog draws before submit (`notices`), a gated call given
-  the capability token its refusal names, and an identity-assignment write
-  kept out of an action body.
+  the capability token its refusal names, an identity-assignment write
+  kept out of an action body, and a navigation `url` kept to its admitted
+  set (a `tel:` entry not written).
 - `triggers.json` — trigger cases: requests that should load this skill
   (`should_trigger: true`) and near misses that should not (`false`), graded
   on whether the skill was loaded, never on the answer.

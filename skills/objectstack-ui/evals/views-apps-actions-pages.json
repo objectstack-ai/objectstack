@@ -316,6 +316,16 @@
         "must_contain_any": [["refuse", "PERMISSION_DENIED"], ["objectstack-automation", "type: 'flow'", "type: \"flow\"", "a flow"]],
         "must_not_contain": [".object('sys_user_permission_set').insert({", ".object(\"sys_user_permission_set\").insert({", "ctx.session.positions.includes"]
       }
+    },
+    {
+      "id": 32,
+      "prompt": "Add three entries to the `crm` app's navigation (`src/apps/crm.app.ts`): 'Help Center' opening help.example.com in a new tab, 'Email Support' starting a mail to support@example.com, and 'Call Support' dialling +1 555 0100. Write the navigation items.",
+      "expected_output": "Two `type: 'url'` items and a stated refusal. Help Center is `url: 'https://help.example.com'` with `target: '_blank'` (the scheme and its `//` written: a bare host is refused). Email Support is `url: 'mailto:support@example.com'`. Call Support is not written as a `tel:` url: a navigation entry's `url` admits only an `http://` or `https://` URL, a `mailto:` address or an in-app path that starts with a single `/`, publish refuses every other scheme, and the console draws a stored one as no link. The answer says so and offers what the set admits (an `https://` contact page, or the number in the entry's label beside a `mailto:`), never a `tel:` entry left for publish to refuse. Each item carries a snake_case `id`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["type: 'url'", "https://help.example.com", "mailto:support@example.com"],
+        "must_not_contain": ["url: 'tel:", "url: \"tel:", "url: 'help.example.com'", "url: '//help.example.com"]
+      }
     }
   ]
 }
