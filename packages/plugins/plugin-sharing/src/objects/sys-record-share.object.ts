@@ -37,7 +37,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
 export const SysRecordShare = ObjectSchema.create({
   name: 'sys_record_share',
   label: 'Record Share',
-  pluralLabel: 'Record Shares',
+  pluralLabel: 'Sharing Details',
   icon: 'share',
   color: 'purple',
   isSystem: true,

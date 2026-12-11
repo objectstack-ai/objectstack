@@ -17,7 +17,7 @@ import type { TranslationData } from '@objectstack/spec/system';
 export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "Record Share",
-    pluralLabel: "Record Shares",
+    pluralLabel: "Sharing Details",
     description: "Records shared beyond their owner, one row per grant.",
     fields: {
       id: {
