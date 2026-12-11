@@ -357,6 +357,18 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Rótulo",
         help: "Rótulo de diagnóstico / tipo de evento — exposto em X-Objectstack-Event"
       },
+      event: {
+        label: "Evento",
+        help: "Qual alteração de registro enviou esta entrega. A coluna Rótulo, ao lado, mostra o mesmo evento como o sistema receptor o recebe. Vazio para uma chamada de fluxo.",
+        options: {
+          "data.record.created": "Registro criado",
+          "data.record.updated": "Registro atualizado",
+          "data.record.deleted": "Registro excluído",
+          "data.record.restored": "Registro restaurado",
+          "data.records.updated": "Registros atualizados em massa",
+          "data.records.deleted": "Registros excluídos em massa"
+        }
+      },
       url: {
         label: "URL de destino",
         help: "Capturada ao enfileirar para que edições de configuração não reescrevam linhas ativas"
