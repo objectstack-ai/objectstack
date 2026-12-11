@@ -836,6 +836,48 @@ function resolveArtifactPathInput(cfg: z.output<typeof StandaloneStackConfigSche
 }
 
 /**
+ * Where the artifact path came from, in the words an operator reads: the
+ * config key, the env var, or the conventional default that nothing named.
+ * The default is the one that bites — a leftover `dist/objectstack.json` from
+ * an old `objectstack dev --compile` is picked up by every standalone-stack
+ * command (`os serve`, `os migrate plan`, …) without the operator having
+ * pointed at it, so its boot line and its refusal both have to say so.
+ * Mirrors the `??` chain of {@link resolveArtifactPathInput} exactly.
+ */
+function artifactPathSource(cfg: z.output<typeof StandaloneStackConfigSchema>): { label: string; isDefault: boolean } {
+    if (cfg.artifactPath !== undefined) return { label: '`artifactPath`', isDefault: false };
+    if (process.env.OS_ARTIFACT_PATH !== undefined) return { label: 'OS_ARTIFACT_PATH', isDefault: false };
+    return {
+        label: 'the default <cwd>/dist/objectstack.json — neither `artifactPath` nor OS_ARTIFACT_PATH named one',
+        isDefault: true,
+    };
+}
+
+/**
+ * Build the artifact's `AppPlugin`, and when it refuses the bundle, say WHICH
+ * file was refused. `AppPlugin` sees only the parsed bundle, so its refusal
+ * names the bundle's keys and nothing else — read in a host's CI, that looks
+ * like the host's own config being refused, when the real cause can be a stale
+ * local artifact the default path picked up. The original error stays as
+ * `cause`, and its `code` (when it carries one) is kept on the wrapper.
+ */
+function constructArtifactAppPlugin<T>(build: () => T, artifactPath: string, source: string): T {
+    try {
+        return build();
+    } catch (err) {
+        const original = err instanceof Error ? err.message : String(err);
+        const wrapped = new Error(
+            `[StandaloneStack] the compiled artifact at '${artifactPath}' (${source}) was refused: ${original} `
+            + `— recompile it ('os compile') or remove it if it is a leftover build output.`,
+            { cause: err },
+        );
+        const code = (err as { code?: unknown } | null)?.code;
+        if (code !== undefined) (wrapped as Error & { code?: unknown }).code = code;
+        throw wrapped;
+    }
+}
+
+/**
  * Resolve the database target WITHOUT building anything.
  *
  * Since #6469 the URL comes from the ONE shared resolution
@@ -923,6 +965,7 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
 
     const environmentId = cfg.environmentId ?? process.env.OS_ENVIRONMENT_ID ?? 'env_local';
     const artifactPath = resolveArtifactPathInput(cfg);
+    const artifactPathOrigin = artifactPathSource(cfg);
 
     // `databaseAuthToken` / `OS_DATABASE_AUTH_TOKEN` / `TURSO_AUTH_TOKEN` are
     // consumed by the `turso` kind below (#5820). They used to be declared here
@@ -1059,6 +1102,12 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
         tag: '[StandaloneStack]',
         unwrapEnvelope: true,
     });
+    if (artifactBundle && artifactPathOrigin.isDefault) {
+        // The fallback was taken AND found a file: name it once, on stderr (a
+        // `--json` command's stdout stays one parseable document). An absent
+        // default is already reported by the loader as "not compiled yet".
+        console.warn(`[StandaloneStack] booting the compiled artifact at '${artifactPath}' (${artifactPathOrigin.label})`);
+    }
 
     // Locale-gated pinyin search (#2486 / #3955): the compiled artifact carries
     // the stack's `i18n` config, and it is the ONLY config this boot ever sees —
@@ -1188,7 +1237,7 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
         new FormTypeSwitchBirthMarkerPlugin(),
     ];
     if (artifactBundle) {
-        plugins.push(new AppPlugin(artifactBundle, undefined, {
+        plugins.push(constructArtifactAppPlugin(() => new AppPlugin(artifactBundle, undefined, {
             skipSeedData: cfg.skipSeedData ?? false,
             // [#12892 step 2] The MetadataPlugin composed above reads this SAME
             // artifact through the artifact door (`artifactSource.path` is
@@ -1200,7 +1249,7 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
             // the door runs here, which is why it is set in this function and
             // nowhere else: the two lines that make it true are 20 lines apart.
             securityMetadataRegistrar: 'artifact-door',
-        }));
+        }), artifactPath, artifactPathOrigin.label));
     }
 
     // Surface artifact-declared metadata so a caller using this result
