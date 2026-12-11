@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
 import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope } from '@object-ui/react';
-import { ComponentRegistry, buildExpandFields, getRecordDisplayName, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, type SchemaLike } from '@object-ui/core';
+import { ComponentRegistry, buildExpandFields, getRecordDisplayName, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, type SchemaLike } from '@object-ui/core';
 import { cn, Card, CardContent, NavigationOverlay } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
@@ -551,7 +551,11 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                     // node's filter with its placeholders resolved
                     // (objectui#10666); a filter that carries none reaches
                     // the query structurally unchanged.
-                    $filter: authoredFilter as QueryParams['$filter'],
+                    //
+                    // objectstack#34989 — less its comparisons on a field a
+                    // disabled package withholds: the data door refuses the
+                    // name (`400 INVALID_FIELD`) and with it the gallery.
+                    $filter: withoutWithheldFilterFields(authoredFilter, readWithheldFieldNames(objectDef)) as QueryParams['$filter'],
                     ...(expand.length > 0 ? { $expand: expand } : {}),
                 });
 

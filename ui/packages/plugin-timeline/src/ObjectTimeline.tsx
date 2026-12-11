@@ -10,7 +10,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import type { DataSource, TimelineSchema, ListViewTimelineConfig, ViewNavigationConfig } from '@object-ui/types';
 import { useDataScope, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, classifyLoadError } from '@object-ui/react';
 import { NavigationOverlay, DataEmptyState, LazyIcon } from '@object-ui/components';
-import { extractRecords, buildExpandFields, convertSortToQueryParams, createFieldColorResolver, recordDisplayValueAt, toDisplayDate } from '@object-ui/core';
+import { extractRecords, buildExpandFields, convertSortToQueryParams, createFieldColorResolver, recordDisplayValueAt, toDisplayDate, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { firstDayOfWeek, useDisplayLocale } from '@object-ui/i18n';
 import { usePullToRefresh } from '@object-ui/mobile';
@@ -490,9 +490,13 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
             // reported) and then contributed nothing: the rail could be wider than
             // the view it named. `filter` arrives already AND-composed by
             // `ElementDataSourceGate`, so there is nothing to merge here.
+            // objectstack#34989 — a comparison or sort entry on a field a
+            // disabled package withholds is left out: the data door refuses the
+            // name (`400 INVALID_FIELD` / `INVALID_SORT`) and with it the rail.
+            const withheld = readWithheldFieldNames(objectDef);
             const results = await dataSource.find(schema.objectName, {
-                $filter: queryFilter,
-                $orderby: convertSortToQueryParams(schema.sort),
+                $filter: withoutWithheldFilterFields(queryFilter, withheld),
+                $orderby: convertSortToQueryParams(withoutWithheldSort(schema.sort, withheld)),
                 $top: resolveRowLimit(schema.limit, DEFAULT_TIMELINE_LIMIT),
                 // The rail draws the rows it was handed and never a record
                 // count, so it declines the total: the server then skips the
