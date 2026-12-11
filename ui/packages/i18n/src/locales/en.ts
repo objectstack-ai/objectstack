@@ -7364,6 +7364,13 @@ const en = {
     noSwitchPermission: "Switching forms on or off needs permission to change app configuration, which you don't have.",
     shippedOff: "Off (switched off by its app)",
     statusUnknown: "Unknown (couldn't read its app's version of this form)",
+    afterSubmit: "After submit: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "no assignment rule",
+    afterSubmitRules: "assigned by {{names}}",
+    afterSubmitNoFlow: "no notification flow",
+    afterSubmitFlows: "notified by {{names}}",
+    afterSubmitUnreadable: "After submit: couldn't be read",
+    afterSubmitHowTo: "How to set up",
   },
   slackSetup: {
     title: "Slack direct messages",

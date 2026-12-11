@@ -6466,6 +6466,13 @@ const zh = {
     noSwitchPermission: "开启或关闭表单需要修改应用配置的权限，你目前没有。",
     shippedOff: "关闭（应用自带关闭）",
     statusUnknown: "未知（无法读取所属应用中的此表单）",
+    afterSubmit: "提交后：{{owner}} · {{notify}}",
+    afterSubmitNoRule: "无分配规则",
+    afterSubmitRules: "分配规则 {{names}}",
+    afterSubmitNoFlow: "无提醒流程",
+    afterSubmitFlows: "提醒流程 {{names}}",
+    afterSubmitUnreadable: "提交后：无法读取",
+    afterSubmitHowTo: "如何设置",
   },
   slackSetup: {
     title: "Slack 私信",

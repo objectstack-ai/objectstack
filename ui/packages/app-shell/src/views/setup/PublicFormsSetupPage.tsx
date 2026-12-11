@@ -20,6 +20,13 @@
  * on and the form that holds its address (objectstack#37087). The holder is
  * read from the environment's forms, by `publicForms.ts`'s rule.
  *
+ * Each row also says where a submission goes (objectstack#40327): the
+ * assignment rules and notifying flows on the form's object, by name, or that
+ * there are none, with a link to the recipe that sets them up. Which ones
+ * count is `publicForms.ts`'s ({@link afterSubmitOf}). The rules and flows are
+ * read beside the forms; a failed read says the line cannot be read, never
+ * that there is nothing, and leaves the rest of the page as it is.
+ *
  * The address is the router's answer for the anonymous form route `/f/:slug`
  * (`useHref`, which prefixes the console's basename), as Studio's page builds
  * it (objectui#11769), so it follows the mount the console runs under.
@@ -54,16 +61,27 @@ import { AUTHORING_CAPABILITY } from '../../hooks/useCanAuthorMetadata.js';
 import { PUBLIC_FORMS_CAPABILITY } from './publicFormsRef.js';
 import {
   PublicFormSwitchRefusal,
+  afterSubmitOf,
   isAddressTakenRefusal,
+  readAfterSubmitSources,
   markShippedOff,
   refusedAddressHolderOf,
   publicFormRowsOf,
   switchPublicForm,
+  type AfterSubmitItem,
+  type AfterSubmitSources,
   type PublicAddressHolder,
   type PublicFormRow,
 } from './publicForms.js';
 import { addressHolderShownName } from '../studio-design/publicForm/publicFormDesign.js';
 import { fetchListedPackageManifests, type ListedPackageManifest } from '../studio-design/packages-io.js';
+
+/**
+ * The recipe that routes a submission to an owner and tells them: an assignment
+ * rule plus a flow on the record's creation (#39527 ruling C, PR #39603).
+ */
+export const AFTER_SUBMIT_RECIPE_URL =
+  'https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it';
 
 /** The anonymous form route, as the console's router declares it (`/f/:slug`). */
 const PUBLIC_FORM_ROUTE = '/f';
@@ -111,7 +129,76 @@ interface HolderRead {
   packageNames: ReadonlyMap<string, ListedPackageManifest> | null;
 }
 
-type Read = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; rows: PublicFormRow[] };
+/** What each row's 提交后 line is read from, or `null` when it could not be read. */
+type RoutingRead = AfterSubmitSources | null;
+
+type Read = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; rows: PublicFormRow[]; routing: RoutingRead };
+
+/**
+ * `items` as one list in `language` ("Web leads and Event leads", 「网站线索和活动线索」),
+ * else comma-joined. `Intl.ListFormat` is ES2021, typed here since the
+ * package's `lib` is ES2020 (as `designAffordances.tsx` in plugin-dashboard
+ * reads it). The `conjunction` type always joins with a word; the `unit` type
+ * that runs Chinese names together (`approverIdentity.ts`) is not used.
+ */
+function listOf(items: string[], language: string | undefined): string {
+  const ListFormat = (Intl as unknown as {
+    ListFormat?: new (locale?: string, options?: { style: string; type: string }) => { format(list: string[]): string };
+  }).ListFormat;
+  if (!ListFormat) return items.join(', ');
+  try {
+    return new ListFormat(language || undefined, { style: 'long', type: 'conjunction' }).format(items);
+  } catch {
+    return items.join(', ');
+  }
+}
+
+/**
+ * A row's 提交后 line: the rules and flows on its object by name, or that there
+ * are none; and, when either is missing or the read failed, the recipe's link.
+ */
+function AfterSubmitLine({ row, routing }: { row: PublicFormRow; routing: RoutingRead }) {
+  const { t, language } = useObjectTranslation();
+  if (!row.object) return null;
+  const names = (items: AfterSubmitItem[]): string => listOf(items.map((item) => item.label), language);
+  let sentence: string;
+  let complete = false;
+  if (routing === null) {
+    sentence = t('publicFormsSetup.afterSubmitUnreadable');
+  } else {
+    const { rules, flows } = afterSubmitOf(row.object, routing);
+    complete = rules.length > 0 && flows.length > 0;
+    sentence = t('publicFormsSetup.afterSubmit', {
+      owner: rules.length > 0 ? t('publicFormsSetup.afterSubmitRules', { names: names(rules) }) : t('publicFormsSetup.afterSubmitNoRule'),
+      notify: flows.length > 0 ? t('publicFormsSetup.afterSubmitFlows', { names: names(flows) }) : t('publicFormsSetup.afterSubmitNoFlow'),
+    });
+  }
+  return (
+    <p
+      // A floor on the line's width: on a phone the table scrolls sideways
+      // rather than folding the sentence a word per line.
+      className="mt-0.5 min-w-[13rem] text-xs font-normal text-muted-foreground"
+      data-testid={`public-form-after-submit-${row.name}`}
+      data-unreadable={routing === null ? 'true' : undefined}
+    >
+      {sentence}
+      {complete ? null : (
+        <>
+          {' '}
+          <a
+            href={AFTER_SUBMIT_RECIPE_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="whitespace-nowrap text-primary underline underline-offset-2"
+            data-testid={`public-form-after-submit-howto-${row.name}`}
+          >
+            {t('publicFormsSetup.afterSubmitHowTo')}
+          </a>
+        </>
+      )}
+    </p>
+  );
+}
 
 export function PublicFormsSetupPage() {
   const { t } = useObjectTranslation();
@@ -169,8 +256,18 @@ function PublicFormsSetupBody() {
             | undefined;
           return typeof found?.label === 'string' ? found.label : undefined;
         };
-        const rows = await markShippedOff(publicFormRowsOf(answer, objectLabelOf), metadataClient as any);
-        if (live) setRead({ kind: 'ready', rows });
+        // Where a submission goes is read beside the forms; its failure is the line's, never the page's.
+        const routingRead: Promise<RoutingRead> = readAfterSubmitSources(client).catch(
+          (err) => {
+            console.warn('[public forms] assignment rule / flow read failed:', formatMetadataError(err));
+            return null;
+          },
+        );
+        const [rows, routing] = await Promise.all([
+          markShippedOff(publicFormRowsOf(answer, objectLabelOf), metadataClient as any),
+          routingRead,
+        ]);
+        if (live) setRead({ kind: 'ready', rows, routing });
       } catch (err) {
         // The server's own words go to the console log; the page says it in business words.
         console.warn('[public forms] list read failed:', formatMetadataError(err));
@@ -231,7 +328,7 @@ function PublicFormsSetupBody() {
       // The row reads back as the server now serves it.
       setRead((prev) =>
         prev.kind === 'ready'
-          ? { kind: 'ready', rows: prev.rows.map((r) => (r.name === row.name ? { ...r, on } : r)) }
+          ? { ...prev, rows: prev.rows.map((r) => (r.name === row.name ? { ...r, on } : r)) }
           : prev,
       );
       setNonce((n) => n + 1);
@@ -323,7 +420,10 @@ function PublicFormsSetupBody() {
                     data-shipped-off={row.shippedOff ? 'true' : undefined}
                     data-unknown={row.unknown ? 'true' : undefined}
                   >
-                    <TableCell className="font-medium">{row.title}</TableCell>
+                    <TableCell className="font-medium">
+                      {row.title}
+                      <AfterSubmitLine row={row} routing={read.routing} />
+                    </TableCell>
                     <TableCell>{label ? <Badge variant="secondary">{label}</Badge> : null}</TableCell>
                     <TableCell>
                       <code className="break-all text-xs text-muted-foreground">{address}</code>
