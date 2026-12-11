@@ -484,7 +484,7 @@ describe('backfillOrgAdminGrants walks every row in keyset pages', () => {
     expect(stub.tables.sys_user_permission_set.map((g) => g.id)).toEqual(['g2']);
   });
 
-  it('refuses a driver that does not advance the key, rather than looping or skipping rows', async () => {
+  it('refuses a driver that hands back a row it already returned, rather than looping', async () => {
     const stub = makeStub({
       sys_permission_set: catalogFor('o1'),
       sys_member: [member(1), member(2), member(3)],
