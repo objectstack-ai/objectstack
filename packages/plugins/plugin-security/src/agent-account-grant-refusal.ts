@@ -53,9 +53,10 @@
  * disabled holder to show, and the write proceeds unjudged as before: the
  * clamp still holds. A catalog read that could not be read whole (one that
  * throws, or a list that reports it lost a loader) leaves what was read to
- * be judged, on every path that reads a disabled holder: a breach found there
- * refuses, and only where nothing read breaches is it the catalog read that
- * throws, below.
+ * be judged, on every path that reads a disabled holder: where the name could
+ * not be placed, every holder in hand, served or disabled, is judged, a breach
+ * in any definition a reader gave refuses, and only where nothing read
+ * breaches is it the catalog read that throws, below.
  *
  * For an INSERT (one dispatch per row) and an UPDATE (one dispatch per
  * matched row, with that row's stored image as `previous`). The holder is the
@@ -251,7 +252,7 @@ type MetadataOf = (() => DisabledHolderMetadata | null | undefined) | undefined;
 interface DisabledHolderSources {
   registry?: DisabledHolderRegistry;
   metadata?: DisabledHolderMetadata | null;
-  /** Set when a list read here could not read every loader: why. */
+  /** Set when a catalog read made here threw or could not read every loader: why. */
   degraded?: string;
 }
 
@@ -307,9 +308,9 @@ async function isAgentAccount(engine: AgentAccountGrantEngine, userId: string, t
  * item the registry lists with `includeDisabledPackages`, then the metadata
  * service's for a package the registry gave none, as the catalog reads them.
  * "Disabled" is the registry's `isPackageDisabled`, the predicate the catalog
- * withholds by. `[]` without a registry that answers both reads. Throws when
- * the metadata service's list throws. A list that says it lost a loader still
- * gives the items it read, and marks `sources.degraded`.
+ * withholds by. `[]` without a registry that answers both reads. A metadata
+ * list that throws, or says it lost a loader, marks `sources.degraded`; the
+ * items read are still given.
  */
 async function disabledHolderItems(
   sources: DisabledHolderSources,
@@ -354,6 +355,23 @@ async function disabledHolderItems(
 }
 
 /**
+ * [#32600] Every item of `(type, name)` the registry lists, served or
+ * disabled: where a catalog read could not place the name, each holder in hand
+ * is judged, so a breach in any definition a reader gave refuses the write.
+ */
+function registryHoldersInHand(
+  sources: DisabledHolderSources,
+  type: 'permission' | 'position',
+  name: string,
+): Array<Record<string, unknown>> {
+  const listed = typeof sources.registry?.listItems === 'function'
+    ? sources.registry.listItems(type, undefined, { includeDisabledPackages: true })
+    : [];
+  return (Array.isArray(listed) ? listed : [])
+    .filter((item): item is Record<string, unknown> => isPlainRecord(item) && item.name === name);
+}
+
+/**
  * The ceiling breaches of the set `name`, read the way the authorization
  * resolver reads the reference (`scope`: a grant's stored package column, or
  * the position that binds it — ADR-0150 D3/D8), per its catalog definition.
@@ -386,25 +404,28 @@ async function setBreaches(
   if (answer?.status === 'resolved') return agentCeilingBreaches(answer.entry.definition);
   const disabled = await disabledHolderItems(sources, 'permission', name);
   const breaches = new Set<string>();
-  if (answer === undefined || answer.status === 'not-found') {
+  const take = (definition: Readonly<Record<string, unknown>>): void => {
+    for (const breach of agentCeilingBreaches(definition)) breaches.add(breach);
+  };
+  if (answer?.status === 'not-found') {
     const named = typeof scope?.packageId === 'string' ? disabled.filter((h) => h.packageId === scope.packageId) : [];
-    for (const holder of named.length > 0 ? named : disabled) {
-      for (const breach of agentCeilingBreaches(holder.definition)) breaches.add(breach);
-    }
+    for (const holder of named.length > 0 ? named : disabled) take(holder.definition);
     return [...breaches];
   }
-  let served: SecurityCatalogEntry[] = [];
+  for (const holder of disabled) take(holder.definition);
+  if (answer === undefined) {
+    // The reference could not be read: every holder in hand, served or disabled.
+    for (const definition of registryHoldersInHand(sources, 'permission', name)) take(definition);
+    return [...breaches];
+  }
   try {
-    served = await catalog.list('permission');
+    for (const entry of await catalog.list('permission')) {
+      if (entry.name === name) take(entry.definition);
+    }
   } catch (error) {
+    // The served holders could not be listed: the registry's, served or disabled.
     noteDegraded(sources, error);
-  }
-  for (const entry of served) {
-    if (entry.name !== name) continue;
-    for (const breach of agentCeilingBreaches(entry.definition)) breaches.add(breach);
-  }
-  for (const holder of disabled) {
-    for (const breach of agentCeilingBreaches(holder.definition)) breaches.add(breach);
+    for (const definition of registryHoldersInHand(sources, 'permission', name)) take(definition);
   }
   return [...breaches];
 }
@@ -421,11 +442,13 @@ async function positionBreachingSets(
   sources: DisabledHolderSources,
 ): Promise<AgentAccountBreachingSet[]> {
   let served: SecurityCatalogEntry | undefined;
+  let unread = false;
   try {
     served = await catalog.resolve('position', name);
   } catch (error) {
-    // An unread position: the disabled holders' positions in hand are judged.
+    // An unread position: every position in hand, served or disabled, is judged.
     noteDegraded(sources, error);
+    unread = true;
   }
   const entries: SecurityCatalogEntry[] = served
     ? [served]
@@ -434,6 +457,18 @@ async function positionBreachingSets(
           type: 'position', name, definition: h.definition, source: h.source, packageId: h.packageId,
         }),
       );
+  if (unread) {
+    const inHand = new Set(entries.map((e) => e.definition));
+    for (const definition of registryHoldersInHand(sources, 'position', name)) {
+      if (inHand.has(definition)) continue;
+      const owner = typeof definition._packageId === 'string' && definition._packageId !== ''
+        ? definition._packageId
+        : undefined;
+      entries.push({
+        type: 'position', name, definition, source: 'registry', ...(owner !== undefined ? { packageId: owner } : {}),
+      });
+    }
+  }
   const out = new Map<string, Set<string>>();
   for (const entry of entries) {
     const bound = Array.isArray(entry.definition?.permissionSets) ? entry.definition.permissionSets : [];

@@ -623,6 +623,110 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
     }
   });
 
+  it('where a name two packages hold cannot be listed whole, a served holder\'s breach refuses as a disabled one\'s does', async () => {
+    const OPS = 'com.acme.ops';
+    const TWIN = 'hr_shared';
+    for (const fault of [{ lost: true }, { lost: false, throws: true }]) {
+      const loader = { lost: false };
+      const h = await boot([], loader);
+      const registry = (h.engine as any).registry;
+      registry.installPackage({ id: HR, name: HR, version: '1.0.0', type: 'app', namespace: 'hr' } as never, 'code');
+      registry.installPackage({ id: OPS, name: OPS, version: '1.0.0', type: 'app', namespace: 'ops' } as never, 'code');
+      // The disabled holder's set is within the ceiling; the served one breaches.
+      registry.registerItem('permission', { name: TWIN, label: TWIN, objects: { crm_lead: { allowRead: true } }, _packageId: HR } as any, 'name' as any, HR);
+      registry.registerItem('permission', {
+        name: TWIN, label: TWIN, objects: { crm_lead: { allowRead: true, viewAllRecords: true } }, _packageId: OPS,
+      } as any, 'name' as any, OPS);
+      const created: any = await h.engine.insert(
+        'sys_user_permission_set', { user_id: 'u_person', permission_set: TWIN, organization_id: ORG }, { context: SYS } as any,
+      );
+      registry.disablePackage(HR);
+      Object.assign(loader, fault);
+      const env = expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', created.id, 'u_bot')), 'permission_set', TWIN);
+      expect(env.fields[0].message).toContain('objects.crm_lead.viewAllRecords');
+      expect((await rows(h, 'sys_user_permission_set', { id: created.id }))[0]?.user_id).toBe('u_person');
+    }
+  });
+
+  describe('a by-name catalog read that throws leaves every holder in hand judged (the refusal bound alone)', () => {
+    const OPS = 'com.acme.ops';
+    const BREACH = { objects: { crm_lead: { allowRead: true, viewAllRecords: true } } };
+    const WITHIN = { objects: { crm_lead: { allowRead: true } } };
+
+    /** The bound handlers over a double engine whose registry lists `items` and whose catalog's by-name reads throw. */
+    function alone(items: Array<Record<string, unknown> & { __type: string }>, fail: { sets?: boolean; positions?: boolean }) {
+      const bound: Record<string, (ctx: any) => Promise<void>> = {};
+      const listed = (type: string) => items.filter((i) => i.__type === type);
+      const served = (type: string, name: string) => listed(type).find((i) => i.name === name && i._packageId !== HR);
+      const registry = {
+        listItems: (type: string, _p?: string, options?: { includeDisabledPackages?: boolean }) =>
+          listed(type).filter((i) => options?.includeDisabledPackages || i._packageId !== HR),
+        isPackageDisabled: (packageId?: string) => packageId === HR,
+      };
+      const warn = vi.fn();
+      const engine = {
+        registerHook: (event: string, handler: any) => { bound[event] = handler; },
+        find: vi.fn(async () => [{ id: 'u_bot', principal_kind: 'agent' }]),
+        getSchema: (name: string) => ({ name }),
+        registry,
+      };
+      const unreadable = () => new Error('qa catalog unreadable');
+      bindSecurityCatalogReader(engine, {
+        resolve: async (type: string, name: string) => {
+          if (type === 'position' && fail.positions) throw unreadable();
+          const item = served(type, name);
+          return item ? { type, name, definition: item, source: 'registry', packageId: item._packageId } : undefined;
+        },
+        resolveReference: async (type: string, name: string) => {
+          if (type === 'permission' && fail.sets) throw unreadable();
+          const item = served(type, name);
+          return item
+            ? { status: 'resolved', entry: { type, name, definition: item, source: 'registry', packageId: item._packageId } }
+            : { status: 'not-found' };
+        },
+        list: async (type: string) => listed(type).filter((i) => i._packageId !== HR)
+          .map((i) => ({ type, name: i.name, definition: i, source: 'registry', packageId: i._packageId })),
+      } as any);
+      expect(registerAgentAccountGrantRefusal(engine as any, { warn })).toBe(true);
+      return { insert: bound.beforeInsert!, warn };
+    }
+
+    const ctxOf = (object: string, data: Record<string, unknown>) => ({
+      object,
+      session: { userId: 'u_caller' },
+      input: { data },
+      api: { object: () => ({ find: async () => [{ id: 'u_bot' }] }) },
+    });
+    const set = (name: string, packageId: string, body: object) => ({ __type: 'permission', name, label: name, ...body, _packageId: packageId });
+    const position = (name: string, packageId: string, sets: string[]) =>
+      ({ __type: 'position', name, label: name, permissionSets: sets, _packageId: packageId });
+
+    it('a set whose reference cannot be read: a served holder\'s breach refuses, as a disabled holder\'s does', async () => {
+      const served = alone([set('ops_super', OPS, BREACH)], { sets: true });
+      expectAccountRefusal(await refusalOf(() => served.insert(ctxOf('sys_user_permission_set', {
+        user_id: 'u_bot', permission_set: 'ops_super', permission_set_package: 'com.acme.gone',
+      }))), 'permission_set', 'ops_super');
+      const disabled = alone([set(HR_SUPER, HR, BREACH)], { sets: true });
+      expectAccountRefusal(await refusalOf(() => disabled.insert(ctxOf('sys_user_permission_set', {
+        user_id: 'u_bot', permission_set: HR_SUPER, permission_set_package: HR,
+      }))), 'permission_set', HR_SUPER);
+    });
+
+    it('a position that cannot be read: a served holder\'s breach refuses, as a disabled holder\'s does', async () => {
+      const served = alone([position('ops_chief', OPS, ['ops_super']), set('ops_super', OPS, BREACH)], { positions: true });
+      expectAccountRefusal(await refusalOf(() => served.insert(ctxOf('sys_user_position', { user_id: 'u_bot', position: 'ops_chief' }))), 'position', 'ops_chief');
+      const disabled = alone([position(HR_CHIEF, HR, [HR_SUPER]), set(HR_SUPER, HR, BREACH)], { positions: true });
+      expectAccountRefusal(await refusalOf(() => disabled.insert(ctxOf('sys_user_position', { user_id: 'u_bot', position: HR_CHIEF }))), 'position', HR_CHIEF);
+    });
+
+    it('CONTROL: where nothing in hand breaches, the unread catalog is said at `warn` and the write proceeds', async () => {
+      const h = alone([set('ops_clerk', OPS, WITHIN), position('ops_desk', OPS, ['ops_clerk'])], { sets: true, positions: true });
+      await expect(h.insert(ctxOf('sys_user_permission_set', { user_id: 'u_bot', permission_set: 'ops_clerk' }))).resolves.toBeUndefined();
+      await expect(h.insert(ctxOf('sys_user_position', { user_id: 'u_bot', position: 'ops_desk' }))).resolves.toBeUndefined();
+      expect(h.warn).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('a disabled position kept in the metadata service reads its sets from its own package, as it will once enabled: a within-ceiling set moves onto the account', async () => {
     const PICK_SET = 'hr_pick';
     const PICK_POSITION = 'hr_kept_picker';
