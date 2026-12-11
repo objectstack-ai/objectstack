@@ -21,6 +21,10 @@
  *  - `other-run`: another run opened it;
  *  - `closed`: it is no longer `pending` — a decision, a recall or a cancel
  *    wrote its end before the run's, and that act owns it.
+ *
+ * [#40803] The revise window's pause has its own close,
+ * {@link closeReturnedRequestForEndedRun}: a send-back consumed the approval
+ * step's pause, so a run that ends in the window releases the revise node's.
  */
 
 /** What {@link closeRequestForEndedRun} did, or why it wrote nothing. */
@@ -37,6 +41,14 @@ export interface EndedRunCloseHost {
   abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void>;
 }
 
+/** What {@link closeReturnedRequestForEndedRun} needs beside the close: the run's newest request. */
+export interface EndedReviseWindowHost {
+  /** The newest request `runId` opened, read as the system; `undefined` when there is none. */
+  readLatestRequestOfRun(runId: string): Promise<any | undefined>;
+  /** The dead-run sweep's close (`ApprovalService.abandonForDeadRun`). */
+  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void>;
+}
+
 export async function closeRequestForEndedRun(
   host: EndedRunCloseHost,
   input: { requestId: string; runId: string; runStatus: EndedRunStatus },
@@ -45,6 +57,32 @@ export async function closeRequestForEndedRun(
   if (!raw) return 'none';
   if (String(raw.flow_run_id ?? '') !== input.runId) return 'other-run';
   if (raw.status !== 'pending') return 'closed';
+  await host.abandonForDeadRun(raw, input.runId, input.runStatus);
+  return 'closed-now';
+}
+
+/**
+ * [#40803] Close the request a send-back left `returned` when the engine
+ * fails or cancels its run while the run stands in the revise window
+ * (ADR-0044). Called by the revise node's `onSuspensionReleased`. The pause
+ * carries no request id (its correlation names the node), so the request is
+ * the run's newest: the one the send-back returned, since a resubmit consumes
+ * the pause before it opens the next round. It is closed exactly as the
+ * dead-run sweep closes a request of a dead run, and as the sweep's own
+ * revise-window arm closes it where no release is told.
+ *
+ * Nothing is written, and the answer says why, where:
+ *  - `none`: the run opened no request;
+ *  - `closed`: its newest request is no longer `returned` — a recall from the
+ *    window writes `recalled` before it cancels the run, and that act owns it.
+ */
+export async function closeReturnedRequestForEndedRun(
+  host: EndedReviseWindowHost,
+  input: { runId: string; runStatus: EndedRunStatus },
+): Promise<Exclude<EndedRunCloseAnswer, 'other-run'>> {
+  const raw = await host.readLatestRequestOfRun(input.runId);
+  if (!raw) return 'none';
+  if (raw.status !== 'returned') return 'closed';
   await host.abandonForDeadRun(raw, input.runId, input.runStatus);
   return 'closed-now';
 }

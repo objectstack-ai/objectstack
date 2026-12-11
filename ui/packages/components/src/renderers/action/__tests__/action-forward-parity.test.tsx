@@ -84,9 +84,9 @@ const FILLERS = [
  * The card's action. `params` is an ARRAY — a parameter DEFINITION list — so the
  * runner opens param collection before executing, which is the path whose dialog
  * was going untitled. `autoTrigger` runs `handleExecute`, the identical function
- * a click on the menu item calls, without opening the Radix dropdown (whose
- * pointerdown-driven portal is flaky to synthesize in happy-dom — see
- * `action-group-dropdown-visible.test.tsx`).
+ * a click on the menu item calls, in its open-only mode (see `../auto-trigger`),
+ * without opening the Radix dropdown (whose pointerdown-driven portal is flaky
+ * to synthesize in happy-dom — see `action-group-dropdown-visible.test.tsx`).
  */
 const CREATE = {
   name: 'create_environment',
@@ -120,7 +120,7 @@ function Bar({ actions }: { actions: any[] }) {
 
 const renderBar = (actions: any[]) =>
   render(
-    <ActionProvider handlers={{ api }} onParamCollection={onParamCollection}>
+    <ActionProvider handlers={{ api }} onParamCollection={onParamCollection} onConfirm={async () => true}>
       <Bar actions={actions} />
     </ActionProvider>,
   );
@@ -168,11 +168,15 @@ describe('action:menu forwards the keys that title a param dialog (#4192)', () =
   });
 
   it('carries the label through to the runner itself, not only to the dialog', async () => {
-    // No `params`, so nothing to collect and the action runs: the `api` handler
+    // No `params`, so nothing to collect; a confirmation (answered yes) is what
+    // the deep link opens, and then the action runs: the `api` handler
     // receives the ActionDef the menu composed. Asserting here as well as at the
     // dialog keeps the pin honest if param collection is ever restructured.
     const { name, type, locations, label, description } = CREATE;
-    renderBar([...FILLERS, { name, type, locations, label, description, autoTrigger: true }]);
+    renderBar([
+      ...FILLERS,
+      { name, type, locations, label, description, confirmText: 'Create it?', autoTrigger: true },
+    ]);
 
     await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
     const def = api.mock.calls[0][0] as any;

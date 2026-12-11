@@ -231,6 +231,13 @@ the detail.
    (`DELETE /api/v1/packages/:baseId`) drops its tables with every row in them;
    with `?keepData=true` every row stays, sample rows included, and no door
    tells them apart any more, so purge first if you want them gone.
+   These actions apply only to an app installed here from the marketplace.
+   An app the server starts from its own configuration (`os dev`, `os serve`
+   on a project) shows no sample-data menu, and the reseed, purge and
+   sample-data count addresses answer it `404 RESOURCE_NOT_FOUND` with a
+   sentence that says its seed loads when the server starts; start the server
+   on an empty database to load it again
+   ([A Deleted Seed Row Stays Deleted](/docs/data-modeling/seed-data#a-deleted-seed-row-stays-deleted)).
 7. **Enable and disable.** **Setup → Installed Apps** lists the apps installed
    from the marketplace, one line per app: a module package that declares
    exactly one installed app in its `manifest.dependencies` is folded under

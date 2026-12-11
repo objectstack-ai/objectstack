@@ -360,6 +360,7 @@ import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { MARKETPLACE_INSTALLED_UI_BUNDLE } from './marketplace-ui.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
+import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
     INSTALL_LOCAL_DOOR_SERVICE, TARGET_NAMESPACE_ON_MANAGED_INSTALL_MESSAGE, grantRefusalEvent, recordUnmanagedImportEvent,
     refusalCodeOf, routeContextOf,
@@ -6804,7 +6805,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!this.ledger.has(manifestId)) {
             const copy = await this.unmanagedCopySeedDatasets(ctx, manifestId);
             if (copy === null) {
-                return c.json({ success: false, error: { code: 'RESOURCE_NOT_FOUND', message: `No marketplace install for ${manifestId}.` } }, 404);
+                return c.json({ success: false, error: noSampleDataInstallError(ctx, manifestId, 'reseed') }, 404);
             }
             if ('notSeeded' in copy) {
                 return c.json({
@@ -6994,7 +6995,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!this.ledger.has(manifestId)) {
             const copy = await this.unmanagedCopySeedDatasets(ctx, manifestId);
             if (copy === null) {
-                return c.json({ success: false, error: { code: 'RESOURCE_NOT_FOUND', message: `No marketplace install for ${manifestId}.` } }, 404);
+                return c.json({ success: false, error: noSampleDataInstallError(ctx, manifestId, 'purge') }, 404);
             }
             if ('notSeeded' in copy) {
                 return c.json({
@@ -7383,7 +7384,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // read is the purge's 503, never a 0.
             const copy = await this.unmanagedCopySeedDatasets(ctx, manifestId);
             if (copy === null) {
-                return c.json({ success: false, error: { code: 'RESOURCE_NOT_FOUND', message: `No marketplace install for ${manifestId}.` } }, 404);
+                return c.json({ success: false, error: noSampleDataInstallError(ctx, manifestId, 'count') }, 404);
             }
             if ('notSeeded' in copy) return answer(0, 0);
             if ('failure' in copy) return this.unreadableCopyReceipt(c, ctx, manifestId, copy, 'count');

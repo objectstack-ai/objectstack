@@ -45,7 +45,7 @@
  */
 
 import { isPairOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { StoredOverlayRow } from './item-lock.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
@@ -119,7 +119,7 @@ export async function findServedOverlayRow(
     // own row then the package-less row (never another package's, or a
     // collision would serve package B's customization for a package A
     // read); with no package context (legacy/runtime reader), any row.
-    const other = PLURAL_TO_SINGULAR[args.type] ?? SINGULAR_TO_PLURAL[args.type];
+    const other = otherCollectionSpelling(args.type);
     const installed = installedManifestsOfEngine(this.engine);
     // [#31593] The code packages that ship the item, read once, when a
     // moved edit of it can be a candidate (`suite-moved-overlay.ts`).
