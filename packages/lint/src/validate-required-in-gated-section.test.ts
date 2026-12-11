@@ -6,6 +6,8 @@
 // whole stack (what the three CLI commands run through `authoring-rules.ts`)
 // and the runtime publish gate on a `form` write (`runRuntimeAuthoringRules`),
 // which resolves the object's fields from the `objects` context.
+// #40816 item 1: the same field behind its own member entry's `visibleWhen`
+// over the acting user is refused the same way, at both doors.
 
 import { describe, expect, it } from 'vitest';
 
@@ -182,5 +184,85 @@ describe('the runtime publish gate on a form write', () => {
   it('admits the same form once the required field is out of the gated section', () => {
     const { errors } = gate(formOf(['email']));
     expect(errors.filter((e) => e.rule === FORM_REQUIRED_IN_GATED_SECTION)).toEqual([]);
+  });
+});
+
+describe('a member entry gated on the acting user (#40816 item 1)', () => {
+  const gatedEntry = (field: string, visibleWhen: unknown = MANAGER) => ({ field, visibleWhen });
+  /** The `basics` section has no predicate; `extra` is its second member list. */
+  const entryForm = (extra: unknown[], dealFields: unknown[] = ['email'], dealWhen: unknown = null) =>
+    ({
+      name: 'lead.quick_create',
+      object: 'lead',
+      type: 'simple',
+      sections: [
+        { name: 'basics', label: 'Basics', fields: ['email', ...extra] },
+        { name: 'deal', label: 'Deal', visibleWhen: dealWhen, fields: dealFields },
+      ],
+    }) as Record<string, unknown>;
+
+  it('refuses a required field whose own entry reads current_user, at the member entry', () => {
+    const findings = rules(stackOf(entryForm([gatedEntry('budget')])));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'error',
+      rule: FORM_REQUIRED_IN_GATED_SECTION,
+      where: 'form "lead.quick_create"',
+      path: 'forms[0].sections[0].fields[1]',
+    });
+    expect(findings[0].message).toContain('"budget"');
+    expect(findings[0].message).toContain('its entry in section "Basics"');
+    expect(findings[0].hint).toContain("drop the entry's visibleWhen");
+  });
+
+  it('positive control: the same entry with no predicate, or a record predicate, draws nothing', () => {
+    expect(rules(stackOf(entryForm(['budget'])))).toEqual([]);
+    expect(rules(stackOf(entryForm([{ field: 'budget' }])))).toEqual([]);
+    expect(rules(stackOf(entryForm([gatedEntry('budget', "record.email != ''")])))).toEqual([]);
+    expect(rules(stackOf(entryForm([gatedEntry('budget', 'previous.budget > 0')])))).toEqual([]);
+  });
+
+  it.each(GATED_SECTION_ROOTS.map((r) => [r]))('fences the identity root `%s` on an entry', (root) => {
+    const source = root === 'ctx' || root === 'os' ? `${root}.user.id != ''` : `${root}.id != ''`;
+    expect(rules(stackOf(entryForm([gatedEntry('budget', source)]))).map((f) => f.rule))
+      .toEqual([FORM_REQUIRED_IN_GATED_SECTION]);
+  });
+
+  it('does not fence `app` / `page` on an entry, nor a predicate in another dialect', () => {
+    expect(rules(stackOf(entryForm([gatedEntry('budget', "app.name == 'crm'")])))).toEqual([]);
+    expect(rules(stackOf(entryForm([gatedEntry('budget', { dialect: 'template', source: MANAGER })])))).toEqual([]);
+    expect(rules(stackOf(entryForm([gatedEntry('budget', { dialect: 'cel', source: MANAGER })])))).toHaveLength(1);
+  });
+
+  it('reads only fields the save would refuse without, and skips a field the form fills', () => {
+    expect(rules(stackOf(entryForm([gatedEntry('region'), gatedEntry('stage'), gatedEntry('locked')])))).toEqual([]);
+    expect(rules(stackOf({ ...entryForm([gatedEntry('budget')]), defaults: { budget: 100 } }))).toEqual([]);
+  });
+
+  it('skips the entry when the form also places the field with no predicate on the user', () => {
+    expect(rules(stackOf(entryForm([gatedEntry('budget')], ['budget'])))).toEqual([]);
+    expect(rules(stackOf(entryForm([gatedEntry('budget'), 'budget'])))).toEqual([]);
+  });
+
+  it('an entry gated on the user does not place the field somewhere nobody loses it', () => {
+    // Before #40816 the gated `deal` section's member was cleared by the
+    // `basics` placement, whatever that entry's own predicate said.
+    const findings = rules(stackOf(entryForm([gatedEntry('budget')], ['budget'], MANAGER)));
+    expect(findings.map((f) => f.path)).toEqual(['forms[0].sections[0].fields[1]', 'forms[0].sections[1].fields[0]']);
+  });
+
+  it('names a member of a gated section once, with the section message, whatever its entry says', () => {
+    const findings = rules(stackOf(entryForm([], [gatedEntry('budget')], MANAGER)));
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toContain('section "Deal" is shown only when');
+    expect(findings[0].message).not.toContain('its entry');
+  });
+
+  it('the publish gate on a form write refuses the gated entry and admits it once the predicate is gone', () => {
+    const gate = (item: unknown) => runRuntimeAuthoringRules({ type: 'form', item, context: { objects: [lead] } });
+    const refused = gate(entryForm([gatedEntry('budget')])).errors.find((e) => e.rule === FORM_REQUIRED_IN_GATED_SECTION);
+    expect(refused?.path).toContain('sections[0].fields[1]');
+    expect(gate(entryForm([{ field: 'budget' }])).errors.filter((e) => e.rule === FORM_REQUIRED_IN_GATED_SECTION))
+      .toEqual([]);
   });
 });

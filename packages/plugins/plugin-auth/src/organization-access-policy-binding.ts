@@ -26,6 +26,7 @@
  * that is said once at `info`, and the deployment's values alone hold.
  */
 
+import { keysetWalk } from '@objectstack/types';
 import type { AuthManager } from './auth-manager.js';
 import { allowedIpRangesWritePredicate } from './allowed-ip-ranges.js';
 import { FORWARDED_CLIENT_ADDRESS_HEADERS } from './client-address-forwarding.js';
@@ -125,6 +126,9 @@ export async function migrateLegacyMfaRequiredSetting(deps: OrganizationAccessPo
   }
 }
 
+/** Rows per page of the legacy `require_mfa` walk. */
+const LEGACY_REQUIRE_MFA_PAGE_SIZE = 1000;
+
 /**
  * Every organization whose legacy `require_mfa` column is on gets
  * `access_policy.mfa_required = everyone` — the requirement it had — unless it
@@ -140,18 +144,35 @@ export async function migrateLegacyOrganizationRequireMfa(
   const out = { moved: 0, failed: 0 };
   const engine = deps.engine();
   if (!engine || typeof engine.find !== 'function' || typeof settings.set !== 'function') return out;
-  let rows: any[] = [];
+  // Every flagged organization, in keyset pages: one bounded read would leave
+  // the ones past it on the column, still held by it, with no line saying so.
+  const rows: any[] = [];
+  const walk = keysetWalk<Record<string, unknown>>(
+    (q) => engine.find('sys_organization', { ...q, fields: ['id', LEGACY_REQUIRE_MFA_FIELD], context: SYSTEM_CTX }),
+    { where: { [LEGACY_REQUIRE_MFA_FIELD]: true }, pageSize: LEGACY_REQUIRE_MFA_PAGE_SIZE },
+  );
+  let stoppedEarly = false;
+  const seen = new Set<unknown>(); // a page that did not advance is handed over twice: move each row once
   try {
-    rows = await engine.find('sys_organization', {
-      where: { [LEGACY_REQUIRE_MFA_FIELD]: true },
-      fields: ['id', LEGACY_REQUIRE_MFA_FIELD],
-      limit: 5000,
-      context: SYSTEM_CTX,
-    });
+    for await (const page of walk.pages()) {
+      for (const row of page) {
+        if (row?.id != null && seen.has(row.id)) continue;
+        seen.add(row?.id);
+        rows.push(row);
+      }
+    }
   } catch {
-    return out; // no organization table, or no such column: nothing to move
+    if (rows.length === 0) return out; // no organization table, or no such column: nothing to move
+    stoppedEarly = true; // a later page failed: move what was read
   }
-  for (const row of Array.isArray(rows) ? rows : []) {
+  if (stoppedEarly || walk.truncated) {
+    logger.warn(
+      `[auth] the legacy "Require Multi-Factor Auth" read stopped after ${rows.length} organization(s); those are `
+        + 'moved now. Any past them are not: until the next boot retries the move, their members are held only by the '
+        + 'deployment\'s multi-factor level.',
+    );
+  }
+  for (const row of rows) {
     const organizationId = row?.id;
     if (typeof organizationId !== 'string' || !organizationId) continue;
     if (!(row[LEGACY_REQUIRE_MFA_FIELD] === true || row[LEGACY_REQUIRE_MFA_FIELD] === 1)) continue;

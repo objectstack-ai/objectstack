@@ -14,12 +14,20 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * the global rung leaves the tenant-scoped table, and a tenant-less object holds
  * only values an operator must change without a restart.
  *
+ * It also holds a second kind of row that is not a rung of the cascade
+ * (#40808): a value the platform records once for the whole deployment, under
+ * a namespace that starts with `internal:` (today one row, `internal:auth` /
+ * `api_key_policy_started_at`, the API-key policy start date). No settings
+ * manifest can register that prefix, in any letter case, so the settings door
+ * and Setup neither read nor write these rows.
+ *
  * ## No organization column, governed by object permission
  *
  * `systemFields: { tenant: false }` — no writer attributes a row to an
- * organization. The only writer is `SettingsService.setMany` for a key whose
- * declared scope is `global`, under a system context and with a row that names
- * no organization. With no column there is no tenant wall, so who may read is
+ * organization. Two writers, both in `SettingsService` and under a system
+ * context with a row that names no organization: `setMany` for a key whose
+ * declared scope is `global`, and `recordOnce` for an `internal:` row, which it
+ * inserts once and never overwrites. With no column there is no tenant wall, so who may read is
  * object permission (D7): the platform-only capability below. Every manifest
  * whose keys land here already requires the same capability to read or write
  * through the settings door, so the door and the table agree.
@@ -28,7 +36,9 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *
  * `SettingsService` reads this object as the cascade's global rung and nothing
  * else does: env > global (this object) > tenant > user (`sys_setting`) >
- * manifest default. `sys_setting` no longer stores a global row, and the service
+ * manifest default. An `internal:` row is not on that path: only
+ * `recordOnce` reads it back, and a plugin may serve the value as a setting's
+ * declared default (the API-key policy start date is served that way). `sys_setting` no longer stores a global row, and the service
  * reads none from it — there is one source per rung.
  *
  * Encryption: as on `sys_setting`, a row with `encrypted = true` keeps the
@@ -38,7 +48,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * from a `sys_setting` row opens unchanged.
  *
  * managedBy: 'engine-owned' — reads are open to the capability holder for a
- * diagnostic grid; every write flows through the settings door.
+ * diagnostic grid; every write flows through `SettingsService`.
  *
  * See ADR-0007 (Settings Manifest + K/V Store + Resolver) and ADR-0131 D7.
  *

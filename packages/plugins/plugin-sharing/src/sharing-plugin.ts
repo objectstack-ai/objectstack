@@ -111,7 +111,7 @@ import { bindRecordShareCascade } from './record-share-cascade.js';
 import { createDeclaredSharingRuleSource } from './declared-sharing-rules.js';
 import { normalizeTenancyPosture, postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { inProcessSessionReadInput } from '@objectstack/types';
-import type { ShareLinkLabelProtocol } from '@objectstack/types';
+import type { ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstack/types';
 import { backfillStoredDeclarationPackagesAtBoot } from './stored-declaration-package-backfill.js';
 import { registeredObjectNames, reportInertShareGrantHolders, shareGrantRegistrationRefusal } from './share-arm-boot.js';
 
@@ -1343,6 +1343,16 @@ export class SharingServicePlugin implements Plugin {
               protocol: () => {
                 try {
                   return ctx.getService<ShareLinkLabelProtocol>('protocol');
+                } catch {
+                  return undefined;
+                }
+              },
+              // The security service the public answers are shaped through:
+              // capped to the link owner's readable fields, shaped for a
+              // reader who holds nothing. Read per request, like the two above.
+              security: () => {
+                try {
+                  return ctx.getService<ShareLinkShapeSecurity>('security');
                 } catch {
                   return undefined;
                 }
