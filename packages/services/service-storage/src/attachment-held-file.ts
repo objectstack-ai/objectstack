@@ -1,24 +1,24 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * "Does an attachment hold this file?" — asked by every door that would make a
- * record FIELD the owner of a file.
+ * "Does an attachment hold this file?" — asked before a record FIELD is made
+ * the owner of a file, by the doors that hand a file to a field.
  *
- * A file has one holder, and it keeps the holder that took it first. The
- * attachments surface (`sys_attachment` join rows) and a record field (the
- * `ref_*` ownership columns on `sys_file`) are two kinds of holder, and each
- * door that hands a file to one asks about the other:
+ * ADR-0104 D3: one file, one owning record, one access rule. A file has two
+ * kinds of holder — an attachment (`sys_attachment` join rows) and a record
+ * field (the `ref_*` ownership columns on `sys_file`) — and at the doors
+ * below a file an attachment holds keeps that holder; a field never takes it:
  *
- *  - attaching asks whether a field owns the file (`findFileHolder` in
- *    `attachment-lifecycle.ts`, at attach-on-completion), and refuses;
- *  - a field taking a file asks this predicate. The record-write path
+ *  - a record write naming the file in a file field
  *    (`file-reference-lifecycle.ts`) gives the field its own copy, as it does
  *    for a file another field owns, and its claim never takes the attached
- *    file itself; the explicit claim verb (`field-file-service.ts`) refuses
- *    with the envelope it answers for a file another field owns.
+ *    file itself;
+ *  - the claim verb, `IFieldFileService.claimFiles` (`field-file-service.ts`),
+ *    and the seed verb that claims through it, refuse with the envelope they
+ *    answer for a file another field owns.
  *
- * So a file an attachment holds keeps the attachment's read rule, and a field
- * that names it owns bytes of its own.
+ * So at those doors a file an attachment holds keeps the attachment's read
+ * rule, and a field that names it owns bytes of its own.
  *
  * Kept apart from `attachment-lifecycle.ts`, which owns the reap guard and the
  * union `findFileHolder` asks: this is the one-limb question, asked before a
