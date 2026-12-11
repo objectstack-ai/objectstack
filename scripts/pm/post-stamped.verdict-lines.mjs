@@ -19,7 +19,7 @@
  *                refuses the whole record. Write the denial `No must-fix, no should-fix.`, or name the finding at the
  *                line's lead, `S1 (should-fix) — …`.
  *   closed-open  a finding the reader reads OPEN although the record says it is closed: its own graded line carries a
- *                closing word after the paren and a colon (`F1 (must-fix on SHA): fixed.`), or another line names the same id with a closing word
+ *                closing word after the paren and a colon (`F1 (must-fix on SHA): fixed.`), or another line names the same id followed directly by a closing word
  *                (`S1 closed.`, even `S1: closed`, beside the graded `S1 (should-fix) — …` line). A graded line is
  *                OPEN whatever follows it, so a delta record names what it closes by id alone, `S1: closed`, and does
  *                not restate the graded line.
@@ -35,13 +35,15 @@ export const VERDICT_LINE_KEY = 'Finding-line';
 export const VERDICT_LINE_SPELLING =
   'a clean round as `No must-fix, no should-fix.`; an open finding at the line\'s lead as `S1 (should-fix) — …` or `F1 (must-fix) — …`; a finding a delta record closes by id alone, `S1: closed`, with its graded line NOT restated in that record';
 
-/** Words that say a finding is closed, on a line that names the finding by id. */
-const CLOSING_WORD = /\b(?:closed|fixed|resolved|addressed)\b/iu;
 /** The same words right after the graded paren and a colon (`F1 (must-fix on SHA): fixed.`): the graded line's own closure. */
 const GRADED_CLOSURE = /\)\s*[*_]*\s*:\s*[*_]*\s*(?:closed|fixed|resolved|addressed)\b/iu;
 
-/** A line that names `id` as a finding: the id at the line's lead, past list, bold and quote decoration. */
-const idLead = (id) => new RegExp(`^[\\s>*_\\-+]*(?:\\d+[.)]\\s+)?[*_]*${id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\b`, 'u');
+/**
+ * A line that CLOSES `id`: the id at the line's lead (past list, bold and quote decoration), then at most one `:`, `—`
+ * or `-`, then the closing word directly (`S1 closed.`, `S1: closed`, `- **S1: closed.**`). A closing word anywhere
+ * else on the line is not a closure: `S1 is not fixed by this PR` and `S1 will be fixed in #N` keep S1 open.
+ */
+const idCloser = (id) => new RegExp(`^[\\s>*_\\-+]*(?:\\d+[.)]\\s+)?[*_]*${id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}[*_]*\\s*(?:[:—-]\\s*)?[*_]*\\s*(?:closed|fixed|resolved|addressed)\\b`, 'iu');
 
 const cut = (line) => String(line).replace(/\s+/gu, ' ').trim().slice(0, 160);
 
@@ -63,7 +65,7 @@ export function recordVerdictLineRefusals(body) {
   for (const finding of reading?.findings?.open ?? []) {
     const own = String(finding?.line ?? '');
     const id = typeof finding?.id === 'string' && finding.id !== '' ? finding.id : null;
-    const closer = GRADED_CLOSURE.test(own) ? own : id === null ? null : lines.find((l) => l !== own && idLead(id).test(l) && CLOSING_WORD.test(l)) ?? null;
+    const closer = GRADED_CLOSURE.test(own) ? own : id === null ? null : lines.find((l) => l !== own && idCloser(id).test(l)) ?? null;
     if (closer === null) continue;
     const named = id === null ? `a ${finding.grade}` : `${id} (${finding.grade})`;
     rows.push({ key: VERDICT_LINE_KEY, line: cut(closer), why: `this record says ${named} is closed, yet the reader reads it OPEN from its graded line \`${cut(own).slice(0, 80)}\`, so the queue refuses the record at landing: a graded line is open whatever follows it.` });

@@ -4614,7 +4614,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the shared rule: this tool and H56 cannot come to disagree': 6,
   'the keyed lines: a claim\'s exact-value fields, judged by the readers that own them': 57,
   'the record line: a `## Contract review` record\'s `Head-sha:` and `Local-runs:` lines, judged when present — an absent line is not re-judged': 18,
-  'the finding lines: a PASS record\'s must-fix/should-fix lines, read by the queue guard\'s own reader before the write': 11,
+  'the finding lines: a PASS record\'s must-fix/should-fix lines, read by the queue guard\'s own reader before the write': 13,
   'the vacant body: a VACANT seat post\'s ledger holds pointers, never obligations': 27,
   'the decision facets: a decision analysis carries its marker, and a delta, a record or a quotation is not one': 22,
   'the relay transport: the same act as one op, the comment found on the board, the exit register kept apart': 13,
@@ -5940,6 +5940,8 @@ export function selfTest() {
     t('⭐ the clean round `No must-fix, no should-fix.` passes', fkeys(REC('PASS', 'No must-fix, no should-fix.')) === 0);
     t('⭐ a delta record closing by id alone, `S1: closed` and `F1 (must-fix): closed`, passes', fkeys(REC('PASS', 'S1: closed', 'F1 (must-fix): closed')) === 0);
     t('⭐ a PASS that names an OPEN should-fix (it earns a delta review) is a legitimate record and passes', fkeys(REC('PASS', 'S1 (should-fix) — the read-back skips the label.')) === 0);
+    t('⭐ a negated mention is not a closure: `S1 is not fixed by this PR; carried to #123.` keeps a legitimate open S1', fkeys(REC('PASS', 'S1 (should-fix) — the read-back skips the label.', 'S1 is not fixed by this PR; carried to #123.')) === 0);
+    t('⭐ a future mention is not a closure: `S1 will be fixed in #123` keeps a legitimate open S1', fkeys(REC('PASS', 'S1 (should-fix) — the read-back skips the label.', 'S1 will be fixed in #123')) === 0);
     t('⭐ a graded line whose prose merely uses a closing word, not after the paren, passes', fkeys(REC('PASS', 'S1 (should-fix) — only one path is fixed; the other is not.')) === 0);
     t('⛔ NOT judged: a FAIL record, whatever its lines', fkeys(REC('FAIL', 'must-fix 0 · should-fix 0')) === 0);
     t('the refusal prints the template spelling and names the reader', (() => { const text = recordLineRefusalText(recordKeyedLineRefusals(REC('PASS', 'must-fix 0 · should-fix 0'))); return text.includes(VERDICT_LINE_SPELLING) && text.includes('contractReviewRecordReading') && text.includes('Nothing was written'); })());
