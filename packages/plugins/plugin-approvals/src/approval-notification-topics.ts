@@ -23,7 +23,7 @@
  *
  * ## The variables
  *
- * Every approval notice leaves through ONE call, `ApprovalService.notify()`
+ * Every approval notice leaves through ONE call, `ApprovalNotifier.notify()`
  * (the package's only `messaging.emit`), and its payload is the closed
  * `ApprovalNotificationPayload`: `title`, `body` and `actionUrl` on every
  * notice, and `approvalUrl` beside them on the topics that also go by e-mail

@@ -465,7 +465,7 @@ describe('scaffold rendering — round-trip', () => {
     expect(objSrc).toMatch(/name: 'my_app_item'/);
     // Index re-exports the canonical identifier.
     const indexSrc = fs.readFileSync(path.join(tmpRoot, 'src', 'objects', 'index.ts'), 'utf8');
-    expect(indexSrc).toMatch(/from '\.\/my_app_item\.object'/);
+    expect(indexSrc).toMatch(/from '\.\/my_app_item\.object\.js'/);
     expect(indexSrc).toMatch(/myAppItem/);
     // Rendered config embeds the sanitized namespace.
     const cfg = fs.readFileSync(path.join(tmpRoot, 'objectstack.config.ts'), 'utf8');

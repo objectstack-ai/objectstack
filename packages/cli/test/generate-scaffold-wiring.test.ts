@@ -197,7 +197,7 @@ describe('[#20215] the `app` and `plugin` templates wire every generator barrel'
     const template = TEMPLATES[key];
     const config = template.configContent(PROJECT, NS);
     for (const b of SCAFFOLD_WIRED_BARRELS) {
-      expect(config).toContain(`import * as ${b.stackKey} from './${b.dir}';`);
+      expect(config).toContain(`import * as ${b.stackKey} from './${b.dir}/index.js';`);
       expect(config).toContain(`  ${b.stackKey}: exportsOf(${b.stackKey}),`);
       expect(Object.keys(template.srcFiles)).toContain(`${b.dir}/index.ts`);
     }
@@ -290,16 +290,19 @@ describe('[#20215] the reach reader and the lines it prints', () => {
   });
 
   it('prints the import, the key, and the WHOLE requires list when one is missing', () => {
-    expect(wiringLines({ specifier: './src/views', stackKey: 'views', missingRequires: [], declaredRequires: null }))
-      .toEqual({ importLine: "import * as views from './src/views';", stackLines: ['views: Object.values(views),'] });
-    const flows = wiringLines({ specifier: './src/flows', stackKey: 'flows', missingRequires: ['triggers'], declaredRequires: ['automation'] });
+    expect(wiringLines({ specifier: './src/views/index.js', stackKey: 'views', missingRequires: [], declaredRequires: null }))
+      .toEqual({ importLine: "import * as views from './src/views/index.js';", stackLines: ['views: Object.values(views),'] });
+    const flows = wiringLines({ specifier: './src/flows/index.js', stackKey: 'flows', missingRequires: ['triggers'], declaredRequires: ['automation'] });
     expect(flows.stackLines[1]).toMatch(/^requires: \['automation', 'triggers'\],/);
   });
 
-  it('spells the barrel import relative to the config, extensionless', () => {
-    expect(barrelSpecifier('/p/objectstack.config.ts', '/p/src/views')).toBe('./src/views');
-    expect(barrelSpecifier('/p/app/objectstack.config.mjs', '/p/lib/views')).toBe('../lib/views');
-    expect(barrelSpecifier('/p/objectstack.config.ts', '/p')).toBe('./index');
+  // [#40698] The barrel's `index.js`, the shape `os init` and the create
+  // template write: it resolves under NodeNext as well as bundler, where the
+  // directory form resolves under bundler alone.
+  it('spells the barrel import relative to the config, as its index.js', () => {
+    expect(barrelSpecifier('/p/objectstack.config.ts', '/p/src/views')).toBe('./src/views/index.js');
+    expect(barrelSpecifier('/p/app/objectstack.config.mjs', '/p/lib/views')).toBe('../lib/views/index.js');
+    expect(barrelSpecifier('/p/objectstack.config.ts', '/p')).toBe('./index.js');
   });
 
   it('reports a directory with no config, and a config that does not load', async () => {
@@ -347,7 +350,7 @@ describe('[#20215] an empty barrel never overwrites a file that is already there
 
     const written = writeTemplateSrcFiles(TEMPLATES.app.srcFiles, root, PROJECT, NS);
 
-    const templateLine = `export { default as myAppItem } from './${NS}_item.view';`;
+    const templateLine = `export { default as myAppItem } from './${NS}_item.view.js';`;
     expect(fs.readFileSync(barrel, 'utf-8')).toBe(`${kept}\n${templateLine}\n`);
     expect(written).toContain('src/views/index.ts');
     expect(written).toContain(`src/views/${NS}_item.view.ts`);

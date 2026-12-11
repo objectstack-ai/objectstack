@@ -46,7 +46,7 @@
 import { keywordTerms, missingCapabilities } from '@objectstack/core';
 import type { AdapterKeywordCounts } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { SEARCH_TERM_OBJECT } from './knowledge-search-terms.js';
+import { SEARCH_TERM_OBJECT, termKeyOf } from './knowledge-search-terms.js';
 import type { KnowledgeServiceHost } from './knowledge-service-host.js';
 import type { KnowledgeService } from './knowledge-service.js';
 import { codedRefusalOf, heldSourcesText, operatorText } from './knowledge-service-top-level.js';
@@ -101,9 +101,11 @@ export interface KnowledgeTermPreview {
   /**
    * The terms more than half of the named source's passages hold
    * ({@link holdsMostPassages}), offered as stop words of that source, in the
-   * order of `terms`. Absent: none is offered, and `note` says why (none over
-   * the bar, not counted, no source named, no segmenter, or a source searched
-   * by vectors alone, where a stop word changes no search).
+   * order of `terms`, less those the source already has an entry of (Add as
+   * Stop Word answers `exists` for them; `note` names them). Absent: none is
+   * offered, and `note` says why (none over the bar, not counted, no source
+   * named, no segmenter, or a source searched by vectors alone, where a stop
+   * word changes no search).
    */
   stopWordCandidates?: string[];
   /** Why something above is absent, in sentences; absent when nothing is. */
@@ -194,7 +196,8 @@ export async function previewTerms(
       preview.passages = counted.passages;
       preview.terms = terms.map((term, i) => ({ term, passages: counted.matches[i] }));
     }
-    const offered = offerStopWords(entry.face, cut !== undefined, keywordSearched, counted, terms, notes);
+    const entered = cut === undefined ? new Set<string>() : await this.searchTerms.scopedTermKeys(entry.face);
+    const offered = offerStopWords(entry.face, cut !== undefined, keywordSearched, counted, terms, entered, notes);
     if (offered.length > 0) preview.stopWordCandidates = offered;
   }
   if (notes.length > 0) preview.note = notes.join(' ');
@@ -205,7 +208,10 @@ export async function previewTerms(
  * The terms offered as stop words of the source `face`, with the reason none
  * is pushed onto `notes`. Offered only where a stop word would change a
  * search: the service's own cut applies the entries (no segmenter, no entry
- * applies), and the source is searched by keyword.
+ * applies), and the source is searched by keyword. A term the source already
+ * has an entry of (`entered`, stored keys: a custom word, or a disabled stop
+ * word) is left out, and the note names it: Add as Stop Word would answer
+ * `exists` for it.
  */
 function offerStopWords(
   face: string,
@@ -213,6 +219,7 @@ function offerStopWords(
   keywordSearched: boolean,
   counted: AdapterKeywordCounts | undefined,
   terms: readonly string[],
+  entered: ReadonlySet<string>,
   notes: string[],
 ): string[] {
   if (!segmenterCut || !keywordSearched || counted === undefined) {
@@ -225,14 +232,43 @@ function offerStopWords(
     ));
     return [];
   }
-  const offered = terms.filter((_, i) => holdsMostPassages(counted.matches[i] ?? 0, counted.passages));
+  const overBar = terms.filter((_, i) => holdsMostPassages(counted.matches[i] ?? 0, counted.passages));
+  const offered = overBar.filter((term) => !entered.has(termKeyOf(term)));
+  const leftOut = overBar.filter((term) => entered.has(termKeyOf(term)));
   notes.push(
-    offered.length === 0
-      ? `No term is held by more than half of the passages of '${face}', so none is offered as a stop word.`
-      : `Offered as stop words: the terms more than half of the passages of '${face}' hold. ` +
-          'Add one with Add as Stop Word; this covers only the questions previewed.',
+    offered.length > 0
+      ? offerNote(face)
+      : leftOut.length === 0
+        ? `No term is held by more than half of the passages of '${face}', so none is offered as a stop word.`
+        : `No other term is held by more than half of the passages of '${face}', so none is offered as a stop word.`,
   );
+  if (leftOut.length > 0) {
+    notes.push(
+      `Not offered, as '${face}' already has an entry of ${leftOut.length === 1 ? 'it' : 'each'}: ` +
+        `${leftOut.map((t) => `'${t}'`).join(', ')}. Edit that entry in Search Terms instead.`,
+    );
+  }
   return offered;
+}
+
+/** The note's sentence that points at the offer list of the preview's dialog. */
+function offerNote(face: string): string {
+  return (
+    `Offered as stop words: the terms more than half of the passages of '${face}' hold. ` +
+    'Add one with Add as Stop Word; this covers only the questions previewed.'
+  );
+}
+
+/**
+ * `preview` with the note's sentence about the offer list taken out: for a
+ * dialog that shows no offer list (Add as Stop Word's answer), where that
+ * sentence would point at nothing. A note left empty is dropped.
+ */
+export function withoutOfferNote<T extends KnowledgeTermPreview>(preview: T): T {
+  if (preview.note === undefined || preview.source === undefined) return preview;
+  const note = preview.note.replace(offerNote(preview.source), '').replace(/\s{2,}/g, ' ').trim();
+  const { note: _dropped, ...rest } = preview;
+  return (note === '' ? rest : { ...rest, note }) as T;
 }
 
 /**

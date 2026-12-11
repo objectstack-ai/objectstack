@@ -3654,6 +3654,13 @@ const ko = {
     unauthorized: "이 작업을 수행할 권한이 없습니다.",
     forbidden: "접근이 거부되었습니다.",
     unknown: "예기치 않은 오류가 발생했습니다.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "여기서는 새 {{object}} 레코드를 만들 수 없습니다. 앱이 {{object}} 레코드 생성을 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+      update: "여기서는 {{object}} 레코드를 변경할 수 없습니다. 앱이 {{object}} 레코드 편집을 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+      delete: "여기서는 {{object}} 레코드를 삭제할 수 없습니다. 앱이 {{object}} 레코드 삭제를 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+    },
   },
   refusalDetails: {
     more: "더보기",
