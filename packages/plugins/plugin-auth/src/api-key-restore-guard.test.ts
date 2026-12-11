@@ -45,6 +45,8 @@ import {
   registerApiKeyRestoreGuard,
 } from './api-key-restore-guard.js';
 import { AuthPlugin } from './auth-plugin.js';
+// Pays the first load of the egress module at collection, not inside a clocked test.
+import '@objectstack/core/egress';
 import {
   revokeDirectoryDeactivatedApiKeys,
   SCIM_DEACTIVATION_REVOKE_REASON,
