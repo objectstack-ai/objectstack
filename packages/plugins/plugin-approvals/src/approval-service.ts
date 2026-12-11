@@ -4707,6 +4707,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // made, the door judges the approval.
     await this.judgeApprovalAfterDoor(raw, 'the recall');
 
+    // [#40763] The approvers it was waiting on are told, and the notices that
+    // asked them to act on it leave their bell (`ApprovalNotifier.notifyRecall`).
+    await this.notifier.notifyRecall(raw, pendingSlateOf(raw), context);
+
     const fresh = await this.readBackRequest(requestId, context);
     return {
       request: fresh,
