@@ -86,8 +86,8 @@ export const esES: PlatformTranslationData = {
             'No es el nombre propio de la organización, que es el Nombre del registro de la organización.',
         },
         accent_color: {
-          label: 'Color de acento',
-          help: 'El color de tema del navegador y de la aplicación instalada. Cada aplicación conserva sus propios colores.',
+          label: 'Color del navegador y del inicio de sesión',
+          help: 'El color de la barra de pestañas del navegador y de la aplicación instalada, y el color principal de las páginas de inicio de sesión, registro y contraseña. Cada aplicación conserva sus propios colores.',
         },
         logo_url: {
           label: 'URL del logotipo',

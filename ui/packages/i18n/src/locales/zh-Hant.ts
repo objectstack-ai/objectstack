@@ -1209,6 +1209,12 @@ const zhHant = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: '可編輯',
+    },
+    readOnly: {
+      short: '只讀',
+    },
     config: {
       short: '在此配置',
       title: '管理員配置',
@@ -6473,6 +6479,13 @@ const zhHant = {
     noSwitchPermission: "開啟或關閉表單需要修改應用配置的權限，你目前沒有。",
     shippedOff: "關閉（應用自帶關閉）",
     statusUnknown: "未知（無法讀取所屬應用中的此表單）",
+    afterSubmit: "提交後：{{owner}} · {{notify}}",
+    afterSubmitNoRule: "無分配規則",
+    afterSubmitRules: "分配規則 {{names}}",
+    afterSubmitNoFlow: "無提醒流程",
+    afterSubmitFlows: "提醒流程 {{names}}",
+    afterSubmitUnreadable: "提交後：無法讀取",
+    afterSubmitHowTo: "如何設定",
   },
   slackSetup: {
     title: "Slack 私信",

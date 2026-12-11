@@ -75,7 +75,7 @@ These properties apply to **all** field types and are validated by the base `Fie
 | `maxLength` | `number` | — | Rejects values exceeding character count |
 | `minLength` | `number` | — | Rejects values below character count |
 
-**Default constraints:** Must be a valid URL with protocol prefix. The check is keyed on `type: 'url'` itself and has nothing to configure; a field-level `format` key is not read.
+**Default constraints:** Must be a URL (`scheme://…`, a `/…` path, `data:` or `blob:`); a bare domain such as `acme.example` is accepted and stored as `https://acme.example`, anything else is refused with `invalid_url` — see [Field types § url](/docs/data-modeling/field-types#url). The check is keyed on `type: 'url'` itself and has nothing to configure; a field-level `format` key is not read.
 
 ### `phone`
 
@@ -530,7 +530,7 @@ section above). See the
 | `text` | — | `maxLength`, `minLength`, `valueDomain` (`format` is a display hint, not a constraint) |
 | `textarea` | — | `maxLength`, `minLength` |
 | `email` | — | Basic `local@domain` shape (not full RFC 5322) |
-| `url` | — | Valid URL with protocol |
+| `url` | — | Valid URL; a bare domain is stored with `https://` |
 | `phone` | — | Permissive character set, not strict E.164 |
 | `password` | — | Validated like `text`; masked on read but plaintext at rest (no hashing/encryption) |
 | `secret` | — | Encrypted at rest via `sys_secret`, masked on read; **fail-closed** — writes throw with no `ICryptoProvider` |

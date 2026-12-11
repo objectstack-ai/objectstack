@@ -1211,6 +1211,12 @@ const pt = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Editável",
+    },
+    readOnly: {
+      short: "Somente leitura",
+    },
     systemWritable: {
       short: "Integrado · editável",
       title: "Definido pela plataforma, gravável pelo administrador",
@@ -6583,6 +6589,13 @@ const pt = {
     noSwitchPermission: "Ativar ou desativar formulários exige permissão para alterar a configuração do aplicativo, que você não tem.",
     shippedOff: "Desativado (pelo aplicativo)",
     statusUnknown: "Desconhecido (não foi possível ler a versão do aplicativo deste formulário)",
+    afterSubmit: "Após o envio: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "sem regra de atribuição",
+    afterSubmitRules: "atribuído por {{names}}",
+    afterSubmitNoFlow: "sem fluxo de notificação",
+    afterSubmitFlows: "notificado por {{names}}",
+    afterSubmitUnreadable: "Após o envio: não foi possível ler",
+    afterSubmitHowTo: "Como configurar",
   },
   slackSetup: {
     title: "Mensagens diretas do Slack",

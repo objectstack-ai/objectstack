@@ -1307,6 +1307,12 @@ const ar = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "قابل للتعديل",
+    },
+    readOnly: {
+      short: "للقراءة فقط",
+    },
     systemWritable: {
       short: "مضمَّن · قابل للتعديل",
       title: "تحدده المنصة وقابل للكتابة من المسؤول",
@@ -7080,6 +7086,13 @@ const ar = {
     noSwitchPermission: "يتطلب تفعيل النماذج أو تعطيلها صلاحية تغيير إعدادات التطبيق، وهي ليست لديك.",
     shippedOff: "معطّل (عطّله تطبيقه)",
     statusUnknown: "غير معروف (تعذّرت قراءة نسخة التطبيق من هذا النموذج)",
+    afterSubmit: "بعد الإرسال: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "لا توجد قاعدة تعيين",
+    afterSubmitRules: "يعيّنها {{names}}",
+    afterSubmitNoFlow: "لا يوجد مسار تنبيه",
+    afterSubmitFlows: "ينبّهها {{names}}",
+    afterSubmitUnreadable: "بعد الإرسال: تعذّرت القراءة",
+    afterSubmitHowTo: "كيفية الإعداد",
   },
   slackSetup: {
     title: "رسائل Slack المباشرة",

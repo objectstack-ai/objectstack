@@ -1492,6 +1492,14 @@ const en = {
     },
   },
   managedByBadge: {
+    // objectstack#39047: the badge names Editable or Read-only; the bucket's
+    // `short` labels below stay published, unread.
+    editable: {
+      short: 'Editable',
+    },
+    readOnly: {
+      short: 'Read-only',
+    },
     config: {
       short: 'Configured here',
       title: 'Administrator configuration',
@@ -7373,6 +7381,13 @@ const en = {
     noSwitchPermission: "Switching forms on or off needs permission to change app configuration, which you don't have.",
     shippedOff: "Off (switched off by its app)",
     statusUnknown: "Unknown (couldn't read its app's version of this form)",
+    afterSubmit: "After submit: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "no assignment rule",
+    afterSubmitRules: "assigned by {{names}}",
+    afterSubmitNoFlow: "no notification flow",
+    afterSubmitFlows: "notified by {{names}}",
+    afterSubmitUnreadable: "After submit: couldn't be read",
+    afterSubmitHowTo: "How to set up",
   },
   slackSetup: {
     title: "Slack direct messages",

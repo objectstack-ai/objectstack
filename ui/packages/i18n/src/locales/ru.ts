@@ -1246,6 +1246,12 @@ const ru = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Можно изменять",
+    },
+    readOnly: {
+      short: "Только чтение",
+    },
     systemWritable: {
       short: "Встроенный · можно изменять",
       title: "Определено платформой, доступно администратору для записи",
@@ -6760,6 +6766,13 @@ const ru = {
     noSwitchPermission: "Чтобы включать и выключать формы, нужны права на изменение конфигурации приложения, а у вас их нет.",
     shippedOff: "Выкл. (выключена приложением)",
     statusUnknown: "Неизвестно (не удалось прочитать версию этой формы в приложении)",
+    afterSubmit: "После отправки: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "нет правила назначения",
+    afterSubmitRules: "назначает {{names}}",
+    afterSubmitNoFlow: "нет процесса уведомления",
+    afterSubmitFlows: "уведомляет {{names}}",
+    afterSubmitUnreadable: "После отправки: не удалось прочитать",
+    afterSubmitHowTo: "Как настроить",
   },
   slackSetup: {
     title: "Личные сообщения в Slack",

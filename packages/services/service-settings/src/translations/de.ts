@@ -114,8 +114,8 @@ export const de: PlatformTranslationData = {
           help: 'Der Produktname in der Konsole, auf der Anmeldeseite und im Browsertitel sowie in Anmelde-E-Mails, der Authenticator-App und der MCP-Anmeldung. Leer lassen, um den bei der Einrichtung dieser Bereitstellung vergebenen Namen zu verwenden. Dies ist nicht der Name der Organisation selbst; der steht im Feld „Name“ des Organisationsdatensatzes.',
         },
         accent_color: {
-          label: 'Akzentfarbe',
-          help: 'Die Designfarbe von Browser und installierter App. Jede App behält ihre eigenen Farben.',
+          label: 'Browser- und Anmeldefarbe',
+          help: 'Die Farbe der Browser-Tableiste und der installierten App sowie die Hauptfarbe der Anmelde-, Registrierungs- und Passwortseiten. Jede App behält ihre eigenen Farben.',
         },
         logo_url: {
           label: 'Logo-URL',

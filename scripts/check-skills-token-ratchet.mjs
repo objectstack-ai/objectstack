@@ -2930,15 +2930,16 @@ export const CEILINGS = new Map([
   // the deletion is the replaced comment itself. 14441 -> 14490 bytes -> 3623 tokens,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14490 / 4)
-  // 3623 -> 3708 (2026-12-11, #39693): § Object Extension Model teaches the stored
+  // 3623 -> 3714 (2026-12-11, #39693): § Object Extension Model teaches the stored
   // `picklist_extension` item of a base's paired `.custom` package: its body, the `__c`
   // suffix every value it adds carries, and the `400 VALIDATION_ERROR` an unsuffixed value
   // is refused with. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
-  // record 6513306068, letter B); the deletion is the `protection` excerpt's "Lock level"
-  // comment, which the table under it states. 14490 -> 14829 bytes -> 3708 tokens, pinned
+  // record 6513306068, letter B); the deletion is the `protection` excerpt's comment on
+  // `lock`, which the table under it states. Measured after the merge of `main`, whose own
+  // change to this file left it at 14492 bytes: 14492 -> 14855 bytes -> 3714 tokens, pinned
   // AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14829 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3708],
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14855 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3714],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.

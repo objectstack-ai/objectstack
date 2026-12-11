@@ -1182,6 +1182,12 @@ const ja = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "編集可",
+    },
+    readOnly: {
+      short: "読み取り専用",
+    },
     systemWritable: {
       short: "組み込み · 編集可",
       title: "プラットフォーム定義・管理者が編集可能",
@@ -6426,6 +6432,13 @@ const ja = {
     noSwitchPermission: "フォームのオン/オフにはアプリ構成を変更する権限が必要ですが、お持ちではありません。",
     shippedOff: "オフ（アプリによりオフ）",
     statusUnknown: "不明（所属アプリのこのフォームを読み込めませんでした）",
+    afterSubmit: "送信後: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "割り当てルールなし",
+    afterSubmitRules: "割り当てルール {{names}}",
+    afterSubmitNoFlow: "通知フローなし",
+    afterSubmitFlows: "通知フロー {{names}}",
+    afterSubmitUnreadable: "送信後: 読み込めません",
+    afterSubmitHowTo: "設定方法",
   },
   slackSetup: {
     title: "Slack のダイレクトメッセージ",

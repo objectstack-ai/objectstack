@@ -1182,6 +1182,12 @@ const ko = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "편집 가능",
+    },
+    readOnly: {
+      short: "읽기 전용",
+    },
     systemWritable: {
       short: "기본 제공 · 편집 가능",
       title: "플랫폼 정의, 관리자 쓰기 가능",
@@ -6423,6 +6429,13 @@ const ko = {
     noSwitchPermission: "양식을 켜거나 끄려면 앱 구성을 변경할 권한이 필요하지만 권한이 없습니다.",
     shippedOff: "꺼짐(앱에서 꺼짐)",
     statusUnknown: "알 수 없음(앱의 이 양식을 읽지 못했습니다)",
+    afterSubmit: "제출 후: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "할당 규칙 없음",
+    afterSubmitRules: "할당 규칙 {{names}}",
+    afterSubmitNoFlow: "알림 플로 없음",
+    afterSubmitFlows: "알림 플로 {{names}}",
+    afterSubmitUnreadable: "제출 후: 읽을 수 없음",
+    afterSubmitHowTo: "설정 방법",
   },
   slackSetup: {
     title: "Slack 다이렉트 메시지",
