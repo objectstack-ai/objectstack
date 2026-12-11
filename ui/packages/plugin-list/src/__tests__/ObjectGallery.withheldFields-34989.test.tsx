@@ -106,3 +106,27 @@ describe('ObjectGallery says what its read left out (objectstack#40991)', () => 
     expect(notice()).toBeNull();
   });
 });
+
+/**
+ * objectstack#41020 — A gallery whose cover field is withheld draws no image. The view's filter and sort name no withheld
+ * field here, so only the binding can put the name on the line.
+ */
+describe('ObjectGallery names its own withheld binding (objectstack#41020)', () => {
+  afterEach(() => cleanup());
+  const notice = () => document.querySelector('[data-testid="view-withheld-fields-notice"]');
+
+  it('package off: the notice line names the withheld binding', async () => {
+    const ds = makeDataSource(true);
+    render(<ObjectGallery schema={{ type: 'object-gallery', objectName: OBJECT, gallery: { titleField: 'name', coverField: WITHHELD } } as any} dataSource={ds} />);
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(notice()!.textContent).toContain(WITHHELD);
+  });
+
+  it('control: with the package on, the read is issued and no notice is drawn', async () => {
+    const ds = makeDataSource(false);
+    render(<ObjectGallery schema={{ type: 'object-gallery', objectName: OBJECT, gallery: { titleField: 'name', coverField: WITHHELD } } as any} dataSource={ds} />);
+    await waitFor(() => expect(ds.find).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(notice()).toBeNull();
+  });
+});

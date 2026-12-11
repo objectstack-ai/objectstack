@@ -102,6 +102,7 @@ import {
   withoutWithheldSort,
   withheldNamesLeftOut,
   NO_WITHHELD_NAMES_LEFT_OUT,
+  viewBindingFieldRefs,
   type SchemaLike,
 } from '@object-ui/core';
 
@@ -851,9 +852,15 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
   // prunes its own request and says so itself.
   const withheldLeftOut = useMemo(
     () => (!hasExternalData && dataProvider === 'object'
-      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), { filter: queryFilter, sort: schema.sort })
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), {
+          filter: queryFilter,
+          sort: schema.sort,
+          // objectstack#41020 — and its own `calendar` block bindings (a
+          // withheld start date places no event), as the list view names them.
+          refs: viewBindingFieldRefs(calendarConfig),
+        })
       : NO_WITHHELD_NAMES_LEFT_OUT),
-    [hasExternalData, dataProvider, objectSchema, queryFilter, schema.sort],
+    [hasExternalData, dataProvider, objectSchema, queryFilter, schema.sort, calendarConfig],
   );
 
   // Fetch data based on provider
