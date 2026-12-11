@@ -1,5 +1,5 @@
 ---
-'@objectstack/verify': minor
+'@objectstack/verify': patch
 ---
 
 feat(verify): a flow refusal carries the userMessage the door served
