@@ -502,6 +502,62 @@ describe(ID, () => {
       });
     });
 
+    describe('which `forms[\'OBJECT.KEY\']` entries of a deleted record form are listed (ADR-0159 D8)', () => {
+      /** The container's default form on `fmv_frm` is the internal record form the move deletes: `fmv_frm.form`. */
+      const run = (extra: Record<string, unknown>, translations: unknown[]) => {
+        const { views: extraViews, ...rest } = extra as { views?: unknown[] };
+        const stack = {
+          objects: [{ name: 'fmv_frm' }],
+          ...rest,
+          views: [
+            { object: 'fmv_frm', list: { type: 'grid', columns: ['name'] }, form: { type: 'simple', sections: SECTIONS } },
+            ...(extraViews ?? []),
+          ],
+          translations,
+        };
+        const moved = move(stack);
+        return { moved, listed: moved.todos.filter((t) => t.path.includes('.forms[')) };
+      };
+      const ENTRY = { title: '新建', sections: { main: { label: '主要' } } };
+
+      it('lists the entry keyed by the deleted name, in a locale bundle and in a bare item, and edits neither', () => {
+        const translations = [
+          { 'zh-CN': { forms: { 'fmv_frm.form': ENTRY } } },
+          { name: 'fmv_frm_ja', locale: 'ja-JP', forms: { 'fmv_frm.form': { title: '新規' } } },
+        ];
+        const { moved, listed } = run({}, translations);
+        expect(moved.edits).toEqual(['views[0].form → (removed)']);
+        expect(listed.map((t) => t.path)).toEqual([
+          "translations[0].zh-CN.forms['fmv_frm.form']",
+          "translations[1].forms['fmv_frm.form']",
+        ]);
+        expect(JSON.parse(listed[0]!.from)).toEqual(ENTRY);
+        expect(listed[0]!.reason).toContain("'fmv_frm.form'");
+        expect(listed[0]!.reason).toContain('delete this entry');
+        // Left in place: the move never edits a translation.
+        expect(moved.stack.translations).toEqual(translations);
+      });
+
+      it('does not list the entry of a form that moved, nor an entry keyed by a name the move never touched', () => {
+        const { moved, listed } = run({
+          actions: [{ name: 'fmv_frm_open', type: 'form', target: 'fmv_frm.intake' }],
+          views: [{ object: 'fmv_frm', formViews: { intake: { type: 'simple', sections: SECTIONS } } }],
+        }, [{ 'zh-CN': { forms: { 'fmv_frm.intake': { title: '受理' }, 'fmv_other.form': { title: '其他' } } } }]);
+        expect(formsOf(moved.stack).map((f) => f.name)).toEqual(['fmv_frm.intake']);
+        expect(listed).toEqual([]);
+      });
+
+      it('does not list the entry when a `forms[]` item still holds the deleted name', () => {
+        const { moved, listed } = run(
+          { forms: [{ name: 'fmv_frm.form', object: 'fmv_frm', type: 'simple', sections: SECTIONS }] },
+          [{ 'zh-CN': { forms: { 'fmv_frm.form': ENTRY } } }],
+        );
+        // The internal record form of a taken name is still deleted.
+        expect(moved.edits).toEqual(['views[0].form → (removed)']);
+        expect(listed).toEqual([]);
+      });
+    });
+
     it('the migrated stack is accepted at the protocol-19 door', () => {
       const result = applyMetaMigrations(structuredClone(v18), 18, 19);
       expect(() => normalizeStackInput(result.stack)).not.toThrow();

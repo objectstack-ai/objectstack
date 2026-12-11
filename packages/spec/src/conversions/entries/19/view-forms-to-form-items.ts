@@ -322,20 +322,44 @@ function declaredSections(stack: Dict, object: string): Set<string> {
 }
 
 /**
- * List the `objects.OBJECT._sections.NAME` translation tails a deleted record
- * form leaves with no reader. A form section's `name` exists only for that
- * lookup, so once the form is gone, and nothing else of the object declares the
- * name, `os validate` refuses the tail. The tails are left in place (this
- * conversion never edits a translation) and listed beside the `_views` tails
- * `translation-view-form-tails-to-forms` lists for the same form. Both bundle
- * shapes are read: a locale → data entry and a bare item.
+ * The form names the moved stack still serves: its `forms[]` items and the
+ * forms its `views[]` bodies still project (D5).
  */
-function reportDeletedSectionTails(
+function formNamesHeld(stack: Dict): Set<string> {
+  const out = new Set<string>();
+  for (const f of Array.isArray(stack.forms) ? stack.forms : []) {
+    if (isDict(f) && typeof f.name === 'string') out.add(f.name);
+  }
+  for (const v of Array.isArray(stack.views) ? stack.views : []) {
+    for (const form of projectViewForms(v).forms) out.add(form.name);
+  }
+  return out;
+}
+
+/**
+ * List the translation tails a deleted record form leaves with no reader. The
+ * tails are left in place (this conversion never edits a translation) and
+ * listed beside the `_views` tails `translation-view-form-tails-to-forms` lists
+ * for the same form. Both bundle shapes are read: a locale → data entry and a
+ * bare item.
+ *
+ * - `objects.OBJECT._sections.NAME`: a form section's `name` exists only for
+ *   that lookup, so once the form is gone, and nothing else of the object
+ *   declares the name, `os validate` refuses the tail.
+ * - `forms['OBJECT.KEY']` (ADR-0159 D8): the form's own entry, keyed by the
+ *   deleted name. The translator reads it for a form of that name only, so
+ *   once no form of the stack holds the name nothing reads any of it; a name a
+ *   `forms[]` item, or a form left in `views[]`, still holds keeps its entry
+ *   out of the list.
+ */
+function reportDeletedFormTails(
   stack: Dict,
   deleted: ReadonlyArray<{ object: string; name: string; sections: readonly string[] }>,
   todo: (path: string, from: unknown, reason: string) => void,
 ): void {
   if (deleted.length === 0 || !Array.isArray(stack.translations)) return;
+  const held = formNamesHeld(stack);
+  const deadForms = [...new Set(deleted.map((d) => d.name))].filter((name) => !held.has(name));
   const owners = new Map<string, Map<string, string>>();
   for (const { object, name, sections } of deleted) {
     let byName = owners.get(object);
@@ -346,7 +370,20 @@ function reportDeletedSectionTails(
     const declared = declaredSections(stack, object);
     for (const section of declared) byName.delete(section);
   }
-  const readData = (data: Dict, path: string) => {
+  const readForms = (data: Dict, path: string) => {
+    if (!isDict(data.forms)) return;
+    for (const name of deadForms) {
+      // Own keys only, as below.
+      if (!Object.prototype.hasOwnProperty.call(data.forms, name)) continue;
+      const entry = data.forms[name];
+      if (entry === undefined) continue;
+      todo(`${path}.forms['${name}']`, entry,
+        `The internal record form '${name}' this move deleted was the only form of this stack with that name, and `
+        + `\`forms['${name}']\` is read for a form of that name alone. Left in place: if no form of another package `
+        + 'is named so, delete this entry; otherwise keep it.');
+    }
+  };
+  const readSections = (data: Dict, path: string) => {
     if (!isDict(data.objects)) return;
     for (const [object, byName] of owners) {
       const objectData = data.objects[object];
@@ -363,12 +400,16 @@ function reportDeletedSectionTails(
       }
     }
   };
+  const readData = (data: Dict, path: string) => {
+    readSections(data, path);
+    readForms(data, path);
+  };
   stack.translations.forEach((entry, i) => {
     if (!isDict(entry)) return;
     const path = `translations[${i}]`;
     readData(entry, path);
     for (const [locale, data] of Object.entries(entry)) {
-      if (isDict(data) && isDict(data.objects)) readData(data, `${path}.${locale}`);
+      if (isDict(data) && (isDict(data.objects) || isDict(data.forms))) readData(data, `${path}.${locale}`);
     }
   });
 }
@@ -498,7 +539,7 @@ function moveForms(stack: Dict, emit: (detail: ConversionApplication) => void, c
   const next: Dict = { ...stack, forms: [...existing, ...moved.map((m) => m.item)] };
   if (nextViews.length > 0) next.views = nextViews;
   else delete next.views;
-  reportDeletedSectionTails(next, deleted, todo);
+  reportDeletedFormTails(next, deleted, todo);
   return next;
 }
 
