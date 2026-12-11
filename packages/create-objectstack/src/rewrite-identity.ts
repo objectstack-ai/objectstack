@@ -212,6 +212,35 @@ function tsFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * The `*.ts` files a rewrite reads: `only` — paths relative to `dir`, the
+ * files the scaffold itself wrote there — when given, else every one under
+ * `dir`. A scaffold into the current directory admits files the template does
+ * not write, so the identity move names its own files: a person's own source
+ * under `src/` is neither rewritten nor read by the stale checks, whatever
+ * literals it carries.
+ */
+function filesToRead(dir: string, only?: Iterable<string>): string[] {
+  if (only === undefined) return tsFiles(dir);
+  return [...only]
+    .filter((rel) => rel.endsWith('.ts'))
+    .map((rel) => path.join(dir, rel))
+    .filter((file) => fs.existsSync(file));
+}
+
+/**
+ * The paths in `files` (project-relative, as a template copy reports them)
+ * that lie under the project-relative directory `dir`, relative to it — the
+ * `only` list a rewrite over `<project>/<dir>` takes.
+ */
+export function filesUnder(files: Iterable<string>, dir: string): string[] {
+  const prefix = `${dir.split(path.sep).join('/').replace(/\/+$/, '')}/`;
+  return [...files]
+    .map((rel) => rel.split(path.sep).join('/'))
+    .filter((rel) => rel.startsWith(prefix))
+    .map((rel) => rel.slice(prefix.length));
+}
+
 // Every quoted literal that IS a name under `ns`: `'<ns>_x'`, `"<ns>_x"` or
 // `` `<ns>_x` ``, wherever it stands. Not only `name: '<ns>_x'`: the template's
 // objects are also REFERENCED by name — a lookup's target, a related list, a
@@ -238,15 +267,16 @@ const namespacedKeyRe = (ns: string, flags: string) =>
  * the names the template declares (`name: '<from>_x'`) and every place it
  * references one of them — and every unquoted `<from>_x:` key, the way a
  * translation bundle names them. Returns the number of literals and keys
- * rewritten.
+ * rewritten. `only` limits it to those files (see {@link filesUnder}).
  */
 export function rewriteObjectNamePrefix(
   dir: string,
   from: string,
   to: string,
+  only?: Iterable<string>,
 ): number {
   let rewritten = 0;
-  for (const file of tsFiles(dir)) {
+  for (const file of filesToRead(dir, only)) {
     const before = fs.readFileSync(file, 'utf8');
     const after = before
       .replace(namespacedLiteralRe(from, 'g'), (_m, q: string, rest: string) => {
@@ -281,13 +311,14 @@ export function findStaleNamespacePrefixes(
   dir: string,
   oldNs: string,
   newNs: string,
+  only?: Iterable<string>,
 ): { file: string; line: number; text: string }[] {
   const shapes = [
     { oldRe: namespacedLiteralRe(oldNs, 'g'), newRe: namespacedLiteralRe(newNs, '') },
     { oldRe: namespacedKeyRe(oldNs, 'g'), newRe: namespacedKeyRe(newNs, '') },
   ];
   const stale: { file: string; line: number; text: string }[] = [];
-  for (const file of tsFiles(dir)) {
+  for (const file of filesToRead(dir, only)) {
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     for (let i = 0; i < lines.length; i++) {
       const isStale = shapes.some(({ oldRe, newRe }) =>
@@ -365,9 +396,10 @@ export function rewritePackageIdentity(
   dir: string,
   from: { id: string; name?: string },
   to: { id: string; name: string },
+  only?: Iterable<string>,
 ): number {
   let rewritten = 0;
-  for (const file of tsFiles(dir)) {
+  for (const file of filesToRead(dir, only)) {
     let text = fs.readFileSync(file, 'utf8');
     const before = text;
     if (from.name !== undefined && from.name !== to.name) {
@@ -398,13 +430,14 @@ export function findStalePackageIdentity(
   dir: string,
   from: { id: string; name?: string },
   to: { id: string; name: string },
+  only?: Iterable<string>,
 ): { file: string; line: number; text: string }[] {
   const checks: RegExp[] = [];
   if (from.id !== to.id) checks.push(packageIdKeyRe(from.id, 'g'));
   if (from.name !== undefined && from.name !== to.name) checks.push(packageEntryRe(to.id, from.name, 'g'));
   const stale: { file: string; line: number; text: string }[] = [];
   if (checks.length === 0) return stale;
-  for (const file of tsFiles(dir)) {
+  for (const file of filesToRead(dir, only)) {
     const text = fs.readFileSync(file, 'utf8');
     const lines = text.split('\n');
     // Matched over the whole file, since an entry may span lines; reported on

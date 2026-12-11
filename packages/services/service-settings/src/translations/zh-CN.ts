@@ -36,20 +36,20 @@ export const zhCN: PlatformTranslationData = {
             smtp: 'SMTP',
             resend: 'Resend',
             postmark: 'Postmark',
-            log: '不发送(仅记录日志,不真正投递)',
+            log: '不发送（仅记录日志，不真正投递）',
           },
         },
-        smtp_host: { label: '主机', help: '示例:smtp.example.com' },
+        smtp_host: { label: '主机', help: '示例：smtp.example.com' },
         smtp_port: { label: '端口' },
         smtp_secure: { label: '启用 TLS' },
         smtp_user: { label: '用户名' },
         smtp_password: { label: '密码' },
         api_key: { label: 'API 密钥' },
-        from_email: { label: '发件地址', help: '示例:no-reply@example.com' },
-        from_name: { label: '发件人名称', help: '留空则使用产品名称(品牌设置),未设置时使用本部署配置的名称。' },
+        from_email: { label: '发件地址', help: '示例：no-reply@example.com' },
+        from_name: { label: '发件人名称', help: '留空则使用产品名称（品牌设置），未设置时使用本部署配置的名称。' },
         queue_delivery: {
           label: '持久化队列投递',
-          help: '把每封邮件交给任务队列而不是内联发送:投递失败由 worker 按退避重试,进程重启也不会丢失。'
+          help: '把每封邮件交给任务队列而不是内联发送：投递失败由 worker 按退避重试，进程重启也不会丢失。'
             + '需要挂载具备持久化适配器的队列能力。「发送测试邮件」始终走内联发送。',
         },
         sender_avatar_outside_recipients: {

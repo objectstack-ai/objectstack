@@ -8498,4 +8498,38 @@ describe('ApprovalDisplay — the service\'s one display module', () => {
     svc.attachTenancyPosture(() => 'strict');
     expect((display as any).tenancyPosture()).toBe('strict');
   });
+
+  describe('the display composites: titles, subjects, lookup targets and the free-text arm', () => {
+    const MOVED_COMPOSITES = [
+      'resolveLookupFields', 'admittedTargetObjects', 'titlesAsServed', 'resolveSubjectDisplays', 'subjectNamesFor',
+      'freeTextMayMatchSnapshot',
+    ];
+
+    it('the service carries none of the composites; each is the module\'s', () => {
+      const { svc } = build();
+      for (const name of MOVED_COMPOSITES) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+      }
+    });
+
+    it('reads the object-read-admission slot when it asks: an admission attached after construction is the one read', async () => {
+      const { svc, display } = build();
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['account', 'contact']);
+      svc.attachObjectReadAdmission(() => ({ async canReadObject(object: string) { return object === 'account'; } }) as any);
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['account']);
+      svc.attachObjectReadAdmission(() => ({ async canReadObject(object: string) { return object === 'contact'; } }) as any);
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['contact']);
+    });
+
+    it('the list door names its subjects through the one instance', async () => {
+      const { engine, svc, display } = build();
+      engine._tables['opportunity'] = [{ id: 'opp1', amount: 100 }];
+      await svc.openNodeRequest(openInput(['u9']), CTX);
+      const subjects = vi.spyOn(display, 'resolveSubjectDisplays');
+      const listed = await svc.listRequests({}, SYS);
+      expect(listed.length).toBeGreaterThan(0);
+      expect(subjects).toHaveBeenCalledTimes(1);
+    });
+  });
 });

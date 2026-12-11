@@ -259,6 +259,6 @@ describe('[#16541] CONTROL — an ordinary name is untouched by this change', ()
     const barrel = readFileSync(join(controlDir, 'src', 'objects', 'index.ts'), 'utf8');
     expect(parseErrors(barrel)).toEqual([]);
     // #32153: the object is exported by name, the starter's barrel shape.
-    expect(barrel).toBe("export { orderLine } from './order_line.object';\n");
+    expect(barrel).toBe("export { orderLine } from './order_line.object.js';\n");
   });
 });
