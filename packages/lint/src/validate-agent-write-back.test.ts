@@ -94,4 +94,32 @@ describe('validateAgentWriteBack (cloud#5023 slice 1)', () => {
     expect(findings[0]).toMatchObject({ rule: AGENT_WRITE_BACK_OBJECT_UNKNOWN, severity: 'error' });
     expect(findings[0]!.hint).toMatch(/Declare a dependency/);
   });
+
+  it('accepts a text field a package adds to a sibling package\'s object, in the per-package pass', () => {
+    // The shape the CLI's per-package pass hands the rule: package B's body as
+    // the stack, the artifact's packages beside it. B ships the agent and an
+    // extension adding `ai_summary` to package A's `support_ticket`.
+    const bodyA = { id: 'com.acme.helpdesk', objects: [{ name: 'support_ticket', fields: { subject: { type: 'text' } } }] };
+    const bodyB = {
+      id: 'com.acme.triage',
+      objectExtensions: [{ extend: 'support_ticket', fields: { ai_summary: { type: 'markdown' } } }],
+      agents: [agent({ object: 'support_ticket', field: 'ai_summary' })],
+    };
+    const stack = { ...bodyB, manifest: bodyB, packages: [{ manifest: bodyA }, { manifest: bodyB }] };
+    expect(validateAgentWriteBack(stack)).toEqual([]);
+    // Control: a field nobody adds is still refused on the same object.
+    const missing = { ...stack, agents: [agent({ object: 'support_ticket', field: 'ai_note' })] };
+    expect(validateAgentWriteBack(missing).map((f) => f.rule)).toEqual([AGENT_WRITE_BACK_FIELD_UNKNOWN]);
+  });
+
+  it('words an absent system object under a closure without the dependency remedy', () => {
+    const findings = validateAgentWriteBack(
+      { objects, agents: [agent({ object: 'sys_nothing', field: 'note' })] },
+      { packageScope: { packageId: 'com.acme.triage', dependencies: [] } },
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ rule: AGENT_WRITE_BACK_OBJECT_UNKNOWN, severity: 'error' });
+    expect(findings[0]!.message).toMatch(/system object the host does not serve/);
+    expect(findings[0]!.hint).not.toMatch(/Declare a dependency/);
+  });
 });

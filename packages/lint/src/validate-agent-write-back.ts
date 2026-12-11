@@ -23,7 +23,15 @@
  *   manifest declares a dependency the build cannot see hears a `warning`:
  *   the publish door judges the same target against the closure, which holds
  *   that package's objects. These are the `validateKnowledgeSource` ladder,
- *   kept to the arms an agent target needs.
+ *   kept to the arms an agent target needs; one arm is deliberately dropped:
+ *   a platform-prefixed name no known package registers is an `error` here,
+ *   not that rule's warning, because an answer written to an object nobody
+ *   provides is lost either way, and the hint names the remedy. Under a
+ *   closure an absent system object is worded apart: the closure keeps every
+ *   system object the host serves, so no dependency brings one in.
+ *
+ *   Objects are judged with every extension of the artifact folded in,
+ *   including one a package adds to a sibling package's object.
  * - `agent-write-back-field-unknown` (`error`): `writeBack.field` is no field
  *   the object declares (its own stack's extensions folded in,
  *   `objectsAsServed`). A system column the platform injects is no target
@@ -41,6 +49,7 @@ import { isPlatformProvidedObjectName } from '@objectstack/spec/system';
 import { collectionEntries } from './collection-entries.js';
 import { closureDependencyRemedy, objectsAsServed, packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { injectedColumnsFor } from './system-fields.js';
+import { isSystemObject } from './validate-security-posture.js';
 
 export type AgentWriteBackSeverity = 'error' | 'warning';
 
@@ -116,12 +125,28 @@ export function validateAgentWriteBack(
   const whole = !closure && options.wholeCollection === true;
   const atDoor = !!closure || whole;
 
-  const objects = new Map<string, AnyRec>();
-  for (const o of objectsAsServed(stack).objects) if (str(o.name)) objects.set(str(o.name), o);
+  // The stack's own objects, then what a package of its artifact ships, each
+  // with every extension of the artifact folded in: a text field one package
+  // adds to a sibling's object (`objectExtensions`) is a target the registry
+  // serves, and the per-package pass of `os build` sees that object only
+  // through `packages[]`.
+  const own = recordsOf(stack.objects);
+  const ownNames = new Set(own.map((o) => str(o.name)));
+  const shipped: AnyRec[] = [];
   for (const entry of packagesOf(stack)) {
     const body = entry.manifest;
     if (!isRec(body)) continue;
-    for (const o of recordsOf(body.objects)) if (str(o.name) && !objects.has(str(o.name))) objects.set(str(o.name), o);
+    for (const o of recordsOf(body.objects)) {
+      const name = str(o.name);
+      if (name && !ownNames.has(name)) {
+        ownNames.add(name);
+        shipped.push(o);
+      }
+    }
+  }
+  const objects = new Map<string, AnyRec>();
+  for (const o of objectsAsServed({ ...stack, objects: [...own, ...shipped] }).objects) {
+    if (str(o.name)) objects.set(str(o.name), o);
   }
   // An empty whole collection means the host supplied no universe (a failed
   // registry read): no object verdict is drawn from it.
@@ -146,7 +171,22 @@ export function validateAgentWriteBack(
       // host's objects are in hand, and its absence is final.
       if (!atDoor && isPlatformProvidedObjectName(objectName)) continue;
       const lost = "so a run's answer has no record to be written to.";
-      if (closure) {
+      if (closure && isSystemObject({ name: objectName })) {
+        // The closure keeps every system object the host serves, so no
+        // dependency brings an absent one in.
+        out.push({
+          severity: 'error',
+          rule: AGENT_WRITE_BACK_OBJECT_UNKNOWN,
+          where,
+          path: objectPath,
+          message:
+            `\`writeBack.object\` names '${objectName}', a system object the host does not serve. The closure of ` +
+            `package "${closure.packageId}" holds every system object the host serves, so no dependency brings it ` +
+            `in, ${lost}` +
+            suggestName(objectName, objects.keys()),
+          hint: 'Name a system object the host serves (check the spelling), or another object inside that closure',
+        });
+      } else if (closure) {
         out.push({
           severity: 'error',
           rule: AGENT_WRITE_BACK_OBJECT_UNKNOWN,
