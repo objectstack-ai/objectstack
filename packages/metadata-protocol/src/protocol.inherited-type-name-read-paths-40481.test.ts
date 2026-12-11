@@ -26,8 +26,8 @@
  * inherited name, from a raw index outside this slice (the overlay lock layer,
  * `protocol-stored-row-bindings.ts`); the card carries that site.
  *
- * Harness: the real protocol over a read-only fake engine whose `find` /
- * `findOne` run the real engine's comparand verdict on `where` first, so a
+ * Harness: the real protocol over a read-only fake engine whose `find`
+ * runs the real engine's comparand verdict on `where` first, so a
  * filter the real store refuses is refused here too. It has no write verb.
  * The `constructor` and `toString` rows go red with the fix reverted. The
  * `__proto__` rows stay green there: its raw index answers `Object.prototype`,
@@ -35,6 +35,10 @@
  * cannot tell it apart; the real engine over SQLite answered 503 for it at
  * each entry point above before the fix.
  */
+// `@objectstack/lint` is reached through a dynamic `import()` on the read
+// paths; paid here, at collection, so no case's `testTimeout` window pays that
+// first load (`scripts/check-test-source-alias.mjs`, "The source reach").
+import '@objectstack/lint';
 import { describe, expect, it } from 'vitest';
 import { normalizeFilterComparandTypes } from '@objectstack/spec/data';
 import { ObjectStackProtocolImplementation } from './protocol.js';
@@ -51,10 +55,6 @@ function makeProtocol() {
             // The real engine's verdict on a filter comparand, run before any row is read.
             normalizeFilterComparandTypes(opts?.where ?? {}, `find('${objectName}')`);
             return [];
-        },
-        async findOne(objectName: string, opts?: { where?: Record<string, unknown> }) {
-            normalizeFilterComparandTypes(opts?.where ?? {}, `findOne('${objectName}')`);
-            return null;
         },
         async count() { return 0; },
         async getObjectSchema() { return undefined; },
