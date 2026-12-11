@@ -151,6 +151,7 @@
     "KnowledgeDocument (type)",
     "KnowledgeDocumentSchema (const)",
     "KnowledgeExpand (type)",
+    "KnowledgeExpandParsed (type)",
     "KnowledgeExpandSchema (const)",
     "KnowledgeHit (type)",
     "KnowledgeHitSchema (const)",

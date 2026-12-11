@@ -149,6 +149,7 @@
     "KnowledgeDocument": "src/ai/knowledge-document.zod.ts#KnowledgeDocument (type)",
     "KnowledgeDocumentSchema": "src/ai/knowledge-document.zod.ts#KnowledgeDocumentSchema (const)",
     "KnowledgeExpand": "src/ai/knowledge-source.zod.ts#KnowledgeExpand (type)",
+    "KnowledgeExpandParsed": "src/ai/knowledge-source.zod.ts#KnowledgeExpandParsed (type)",
     "KnowledgeExpandSchema": "src/ai/knowledge-source.zod.ts#KnowledgeExpandSchema (const)",
     "KnowledgeHit": "src/ai/knowledge-document.zod.ts#KnowledgeHit (type)",
     "KnowledgeHitSchema": "src/ai/knowledge-document.zod.ts#KnowledgeHitSchema (const)",
