@@ -46,7 +46,7 @@ import {
   type KnowledgeRecordSyncRetry,
 } from './knowledge-record-sync-queue.js';
 import { KnowledgeSourceLoader } from './knowledge-source-loader.js';
-import { syncAttemptError } from './knowledge-sync-state.js';
+import { reconcileRunError, syncAttemptError } from './knowledge-sync-state.js';
 import { SEARCH_TERM_HOOK_PACKAGE, bindSearchTermHooks } from './knowledge-search-terms.js';
 import { registerTermPreviewAction } from './knowledge-term-preview.js';
 import { registerStopWordAddAction } from './knowledge-stop-word-add.js';
@@ -1168,7 +1168,19 @@ export class KnowledgeServicePlugin implements Plugin {
       await jobs.schedule(
         RECONCILE_JOB,
         { type: 'cron', expression: cron, timezone },
-        async (): Promise<JobRunOutcome> => reconcileJobOutcome(await service.reconcileSources()),
+        async (): Promise<JobRunOutcome> => {
+          try {
+            return reconcileJobOutcome(await service.reconcileSources());
+          } catch (err) {
+            // The job service stores a thrown run's error in its run history:
+            // it is handed the platform's sentence (the error's class, code
+            // and status), and the error's own text is said in this node's log.
+            ctx.logger.warn?.(
+              `KnowledgeServicePlugin: the reconcile job run stopped (${err instanceof Error ? err.message : String(err)}).`,
+            );
+            throw reconcileRunError(err);
+          }
+        },
       );
     } catch (err) {
       ctx.logger.warn?.(
@@ -1536,18 +1548,29 @@ export class KnowledgeServicePlugin implements Plugin {
   }
 }
 
+/** Where a reconcile run's stored reason sends its reader for each source's own reason. */
+const RECONCILE_REASON_IN_LOG =
+  "Each reason, which may quote the embedding provider or the store, is in the server log of the node that ran " +
+  'the reconcile; it is not kept here.';
+
 /**
  * The run outcome of one reconcile job run: `degraded`, naming each source
  * whose walk failed, lost its lease or timed out, when one did; `completed`
  * otherwise (a source another node held, or one the reconcile does not walk,
  * is not a failure). Never a throw: a retry would walk every source again.
+ *
+ * ⛔ The reason (the job run's stored error) is the platform's sentence: each
+ * source's id and status, never a walk's own message, which may quote the
+ * embedding provider or the store and is said in this node's log.
  */
 export function reconcileJobOutcome(report: KnowledgeReconcileReport): JobRunOutcome {
   if (report.unfinished.length === 0) return { outcome: 'completed' };
-  const named = report.unfinished.map((u) => `${u.sourceId} (${u.status}${u.message === undefined ? '' : `: ${u.message}`})`);
+  const named = report.unfinished.map((u) => `${u.sourceId} (${u.status})`);
   return {
     outcome: 'degraded',
-    reason: `${report.unfinished.length} of ${report.sources.length} source(s) not reconciled: ${named.join('; ')}`,
+    reason:
+      `${report.unfinished.length} of ${report.sources.length} source(s) not reconciled: ${named.join('; ')}. ` +
+      RECONCILE_REASON_IN_LOG,
   };
 }
 
