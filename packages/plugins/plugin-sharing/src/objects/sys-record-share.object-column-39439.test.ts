@@ -46,7 +46,8 @@ describe('sys_record_share — an Object column drawn by the object-ref face (#3
 
   it('all_shares shows object_name right after record_id', () => {
     expect(columnsOf('all_shares')).toEqual([
-      'record_id', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'source', 'created_at',
+      // `source_id` after `source` names the rule behind a rule grant (#39706).
+      'record_id', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'source', 'source_id', 'created_at',
     ]);
   });
 
