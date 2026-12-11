@@ -8,6 +8,7 @@ describe('readActivationBody — non-boolean `enabled`', () => {
         [0, 'a number'],
         ['no', 'a string'],
         [null, 'null'],
+        [{}, 'an object'],
     ])('%j is refused 400 invalid_type naming boolean and the received type', (value, received) => {
         const out = readActivationBody(deps, { enabled: value }) as any;
         const res = out.refusal.response;

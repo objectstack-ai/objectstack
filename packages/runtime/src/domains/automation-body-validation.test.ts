@@ -171,6 +171,7 @@ describe('POST /automation/:name/toggle refuses a body without `enabled`', () =>
         ['a string', { enabled: 'no' }, 'a string'],
         ['null', { enabled: null }, 'null'],
         ['an array', { enabled: [true] }, 'an array'],
+        ['an object', { enabled: {} }, 'an object'],
     ])('a non-boolean `enabled` (%s) is refused 400 VALIDATION_FAILED naming boolean and the received type', async (_label, body, received) => {
         const { details, spies, thrown } = await refusalOf(body);
         expect(details?.code).toBe('VALIDATION_FAILED');

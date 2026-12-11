@@ -235,7 +235,11 @@ export const ASSIGNMENT_RULE_ACTIVATION_SUBJECT: ActivationSubject = {
  * number, a string, an array, `null`) — the refusal itself is unchanged.
  */
 export function toggleEnabledTypeMessage(received: unknown): string {
-    const kind = received === null ? 'null' : Array.isArray(received) ? 'an array' : `a ${typeof received}`;
+    const kind =
+        received === null ? 'null'
+        : Array.isArray(received) ? 'an array'
+        : typeof received === 'object' ? 'an object'
+        : `a ${typeof received}`;
     return `\`enabled\` must be a boolean (JSON true or false), not ${kind}`;
 }
 
