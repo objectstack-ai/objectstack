@@ -16,12 +16,23 @@
  * mounts itself has no such window and syncs at once, as it always did.
  *
  * The second half pins the reap guard on an enabled runtime-composed service:
- * it is registered at the reading, before the earliest sweep a host can run
- * at `kernel:bootstrapped`, so that sweep de-indexes before it deletes.
+ * it is registered at the reading. Two sweeps bound that from both sides. The
+ * earliest sweep a host could run is one in its own `kernel:bootstrapped`
+ * handler, registered after the knowledge plugin's; no host runs one there
+ * today. The sweep that does run first on every host is the lifecycle
+ * service's own timer: the ObjectQL plugin arms it in its `start()`, and it
+ * fires once `initialDelayMs` (60 s by default) has passed. Both de-index
+ * before they delete.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { LiteKernel } from '@objectstack/core';
+import {
+  DEFAULT_LIFECYCLE_INITIAL_DELAY_MS,
+  LifecycleService,
+  assertEngineDeleteDispatch,
+  type LifecycleObjectLike,
+} from '@objectstack/objectql';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import type { IDataEngine, IKnowledgeAdapter } from '@objectstack/spec/contracts';
@@ -136,7 +147,10 @@ describe('[#38479] a record write before the boot reads a runtime-composed servi
   });
 });
 
-/** The earliest sweep a host can run: in its own `kernel:bootstrapped` handler, registered after the knowledge plugin's. */
+/**
+ * The earliest sweep a host could run: in its own `kernel:bootstrapped` handler, registered after the knowledge
+ * plugin's. No host runs one there today; the sweep that runs first is the lifecycle timer's, pinned below.
+ */
 class BootSweepPlugin implements Plugin {
   name = 'test.boot-sweep';
   version = '1.0.0';
@@ -200,6 +214,110 @@ describe('[#38479] the reap guard of an enabled runtime-composed service is regi
     expect(kernel.getService<KnowledgeService>('knowledge').heldReading()).toBeUndefined();
     expect(order).toEqual(['guard kb_article', 'sweep (guards: 1)']);
     expect(deletedDocs).toEqual(['kb:k1']);
+    await kernel.shutdown();
+  });
+});
+
+/** `kb_article` rows expire 30 days after `deleted_at`; the seeded one is long past it. */
+const LIFECYCLE_OBJECTS: LifecycleObjectLike[] = [
+  { name: 'kb_article', lifecycle: { class: 'transient', ttl: { field: 'deleted_at', expireAfter: '30d' } } },
+];
+
+/**
+ * The engine the lifecycle sweep reads and deletes through. Its `delete` opens
+ * with the engine's own dispatch predicate, so it accepts no call the engine
+ * refuses. It keeps no sweep watermark, so the first scheduled sweep runs at
+ * the initial delay, as on a store this boot did not create.
+ */
+function lifecycleEngine(order: string[]) {
+  let rows: Array<Record<string, unknown>> = [{ id: 'k1', deleted_at: '2020-01-01T00:00:00Z' }];
+  return {
+    registry: { getAllObjects: () => LIFECYCLE_OBJECTS },
+    async find(object: string) {
+      return object === 'kb_article' ? [...rows] : [];
+    },
+    async delete(object: string, options: unknown) {
+      const dispatch = assertEngineDeleteDispatch(options as Parameters<typeof assertEngineDeleteDispatch>[0]);
+      if (dispatch.kind !== 'by-id') throw new Error(`the guarded reap deletes by id, got ${dispatch.kind}`);
+      order.push(`delete ${object} ${String(dispatch.id)}`);
+      rows = rows.filter((row) => String(row.id) !== String(dispatch.id));
+      return true;
+    },
+    getDriverForObject: () => undefined,
+    datasource(name: string) {
+      throw new Error(`[ObjectQL] Datasource '${name}' not found`);
+    },
+  };
+}
+
+describe('[#38479] the reap guard of an enabled runtime-composed service is registered before the lifecycle timer\'s first reap', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('the first scheduled sweep, at the default initial delay, de-indexes before it deletes', async () => {
+    // Only the timers the lifecycle schedule arms: `Date` stays real, so the
+    // reap's cutoff is computed from the real clock.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const order: string[] = [];
+    const engine = lifecycleEngine(order);
+    // Constructed as the ObjectQL plugin constructs it: no `initialDelayMs`, so the default.
+    const lifecycle = new LifecycleService({
+      getEngine: () => engine as never,
+      logger: { info: () => undefined, warn: () => undefined, debug: () => undefined },
+    });
+    const registerReapGuard = lifecycle.registerReapGuard.bind(lifecycle);
+    vi.spyOn(lifecycle, 'registerReapGuard').mockImplementation((object, guard) => {
+      order.push(`guard ${object}`);
+      registerReapGuard(object, guard);
+    });
+    const adapter: IKnowledgeAdapter = {
+      id: 'vec',
+      upsert: async () => undefined,
+      delete: async (ids: string[]) => { order.push(`de-index ${ids.join(', ')}`); },
+      search: async () => [],
+    };
+    const kernel = new LiteKernel();
+    kernel.use({
+      name: 'test.objectql-lifecycle-and-embedder',
+      version: '1.0.0',
+      async init(ctx: PluginContext) {
+        ctx.registerService('lifecycle', lifecycle);
+        ctx.registerService('embedder', { id: 'own', dimensions: 2, embed: async (t: string[]) => t.map(() => [1, 0]) });
+      },
+      // As the ObjectQL plugin does: the schedule is armed once the engine is live, in start().
+      async start() {
+        lifecycle.start();
+      },
+    } as Plugin);
+    kernel.use(new KnowledgeServicePlugin({
+      sources: [{ ...SOURCE, adapter: undefined }],
+      deploymentAdapter: 'vec',
+      runtimeComposed: { declared: false },
+      buildAtBoot: false,
+      reconcile: false,
+    }));
+    kernel.use({
+      name: 'test.deployment-store',
+      version: '1.0.0',
+      dependencies: ['com.objectstack.service.knowledge'],
+      async init() {},
+      async start(ctx: PluginContext) {
+        ctx.getService<KnowledgeService>('knowledge').registerAdapter('vec', adapter);
+      },
+    } satisfies Plugin);
+    await kernel.bootstrap();
+
+    expect(kernel.getService<KnowledgeService>('knowledge').heldReading()).toBeUndefined();
+    // The boot is over and nothing has reaped yet: the schedule's first sweep is still ahead.
+    expect(order).toEqual(['guard kb_article']);
+    await vi.advanceTimersByTimeAsync(DEFAULT_LIFECYCLE_INITIAL_DELAY_MS - 1);
+    expect(order).toEqual(['guard kb_article']);
+
+    // The initial delay runs out: the timer's first sweep reaps the expired row.
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(order).toContain('delete kb_article k1'));
+    expect(order).toEqual(['guard kb_article', 'de-index kb:k1', 'delete kb_article k1']);
     await kernel.shutdown();
   });
 });
