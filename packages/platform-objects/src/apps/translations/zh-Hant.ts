@@ -162,7 +162,6 @@ export const zhHant: TranslationData = {
         group_overview: { label: '總覽' },
         nav_app_builder: { label: '應用程式建構器' },
         nav_metadata_directory: { label: '全部中繼資料類型' },
-        nav_packages: { label: '套件' },
         group_data_model: { label: '資料模型' },
         nav_objects: { label: '物件' },
         group_ux: { label: '使用者體驗' },

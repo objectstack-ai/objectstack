@@ -149,7 +149,6 @@ export const esES: TranslationData = {
         group_overview: { label: 'Resumen' },
         nav_app_builder: { label: 'Generador de aplicaciones' },
         nav_metadata_directory: { label: 'Todos los tipos de metadatos' },
-        nav_packages: { label: 'Paquetes' },
         group_data_model: { label: 'Modelo de datos' },
         nav_objects: { label: 'Objetos' },
         group_ux: { label: 'Experiencia de usuario' },

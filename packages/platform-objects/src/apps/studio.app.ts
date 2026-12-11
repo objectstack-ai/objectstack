@@ -121,13 +121,9 @@ export const STUDIO_APP: App = {
           componentRef: 'metadata:directory',
           icon: 'layers',
         },
-        {
-          id: 'nav_packages',
-          type: 'component',
-          label: 'Packages',
-          componentRef: 'developer:packages',
-          icon: 'package',
-        },
+        // No Packages item (objectstack#40310): the development face it
+        // opened is retired (objectstack#37401); App Builder above opens the
+        // package's 概览 Overview, and Setup → Packages holds the list.
       ],
     },
     {
