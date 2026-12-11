@@ -1523,8 +1523,11 @@ export class ProtocolRegistryHydrationFacet {
      * {@link hydrateExpandedViewItems} for an expansion,
      * {@link hydrateOverlayIntoRegistry} for a view row bound to a package,
      * and the delete's heal ({@link restoreArtifactRegistryView}) for a
-     * package's view it would re-register. ⛔ Only views ask it: see the
-     * hydrator's header for why every other type does not.
+     * package's view it would re-register. ⛔ Only views ask it among the
+     * registrations: see the hydrator's header for why every other type does
+     * not. [#37500] The uninstall heal ({@link recordLentEnvelope}) asks it
+     * too, for a view and for a dashboard, report or email-template row bound
+     * to the package that left, which the hydrator then declines (#29600).
      */
     static anotherPackageShips(host: Pick<ProtocolHost, 'shippedArtifactsOf'>, type: string, name: string, own: unknown, shipping?: ShippingPackages): boolean {
         return host.shippedArtifactsOf(type, name, shipping)

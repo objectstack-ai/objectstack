@@ -72,6 +72,13 @@ export interface LentEnvelopeRow {
     readonly lender: string | undefined;
     /** The entry as registered: the heal touches the slot only while it still holds this object. */
     readonly registered: unknown;
+    /**
+     * Set when the heal left the name to another package's artifact (R1 of
+     * L1-a 7635151645): `registered` is then that artifact as the bare read
+     * answers it, and `lender` its package, so that package's uninstall hands
+     * the row back again (L1-a 7636542743, R2).
+     */
+    readonly declined?: true;
 }
 
 interface Records {
@@ -138,7 +145,7 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
             ? row.lender === left
             : row.lender === undefined || (served !== undefined && row.lender !== served && boundPackageOf(row.options.packageId) === served);
         if (!handedBack) continue;
-        if (typeof registry.getItem !== 'function' || registry.getItem(row.type, row.name, undefined, row.member) !== row.registered) {
+        if (typeof registry.getItem !== 'function' || !stillHolds(registry.getItem(row.type, row.name, undefined, row.member), row)) {
             records.rows.delete(key);
             continue;
         }
@@ -150,9 +157,9 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         // registered first as the hydrator states it with no envelope, its own
         // binding and lock included; the hydrator then composes it for the
         // holders served now.
-        // [#22057] ⛔ Not a view row bound to a package under a name another
-        // package ships: the hydrator does not register one there, and the
-        // reads answer it from its row.
+        // Two arms decide `declined` below. [#22057] A view row bound to a
+        // package under a name another package ships: the hydrator does not
+        // register one there, and the reads answer it from its row.
         const bound = row.canonicalType === 'view' ? boundPackageOf(row.options.packageId) : undefined;
         // [#29600] …nor a dashboard, report or email-template row bound to the
         // gone package under a name another package ships: with its own
@@ -190,7 +197,25 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         // kept here for the install or enable that serves a holder again.
         const rebuilt = registry.getItem(row.type, row.name, undefined, row.member);
         if (!records.rows.has(key) && rebuilt !== undefined) {
-            records.rows.set(key, { ...row, lender: undefined, registered: rebuilt });
+            const artifactOf = declined ? (rebuilt as { _packageId?: unknown })._packageId : undefined;
+            records.rows.set(key, typeof artifactOf === 'string'
+                ? { ...row, lender: artifactOf, registered: rebuilt, declined: true }
+                : { ...row, lender: undefined, registered: rebuilt, declined: undefined });
         }
     }
+}
+
+/**
+ * The slot is still the record's: it answers the entry the record registered,
+ * or, for a row the heal left to another package's artifact, a package's
+ * artifact or nothing (that package's uninstall takes its artifact before the
+ * notice, and an install may lay another). An entry written there since (a
+ * save's write-through, tenant-authored) is not the record's.
+ */
+function stillHolds(current: unknown, row: LentEnvelopeRow): boolean {
+    if (current === row.registered) return true;
+    if (row.declined !== true) return false;
+    if (current === undefined) return true;
+    const entry = current as { _packageId?: unknown; _provenance?: unknown };
+    return typeof entry._packageId === 'string' && entry._provenance === 'package';
 }

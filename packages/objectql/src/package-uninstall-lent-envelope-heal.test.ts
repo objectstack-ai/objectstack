@@ -163,6 +163,34 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         .toEqual(await restart(rows, type, [B, A]));
     });
 
+    // [L1-a 7636542743, R2] …and when B leaves too, the row is handed back
+    // again: a restart with neither serves it, bound to A. ⛔ Not a view:
+    // with B shipping the name the hydrator never lays that row (#22057), on
+    // `main` as here, so no uninstall has a record of it; the next read that
+    // hydrates views lays it.
+    if (type === 'dashboard' || type === 'report') it(`${type}, a row bound to A under a name B also ships: A then B uninstalled, the bare name serves what a restart with neither serves (L1-a R2)`, async () => {
+      const rows = [storedRow(type, 'bound row', A)];
+      const p = boot(rows);
+      p.install(A, type);
+      p.install(B, type);
+      await p.hydrate(type);
+      p.registry.uninstallPackage(A);
+      await p.hydrate(type);
+      p.registry.uninstallPackage(B);
+      const restarted = await restart(rows, type, []);
+      expect(p.bare(type)).toEqual(restarted);
+      expect(restarted).toMatchObject({ label: 'bound row', _packageId: A, _provenance: 'org' });
+      // …and the by-name door answers the row, as a restart's does (no 404).
+      const door = async (protocol: { getMetaItem(req: unknown): Promise<unknown> }) => {
+        const served = await protocol.getMetaItem({ type, name: 'welcome' }) as { item?: Row } & Row;
+        return { label: (served.item ?? served).label, _packageId: (served.item ?? served)._packageId };
+      };
+      const fresh = boot(rows);
+      await fresh.hydrate(type);
+      expect(await door(p.protocol as never)).toEqual(await door(fresh.protocol as never));
+      expect(await door(p.protocol as never)).toEqual({ label: 'bound row', _packageId: A });
+    });
+
     it(`${type}: a list read between the uninstall and a reinstall keeps what the reinstall rebuilds (record 7635185023, N4)`, async () => {
       const rows = [storedRow(type, 'env row', null)];
       const p = boot(rows);
