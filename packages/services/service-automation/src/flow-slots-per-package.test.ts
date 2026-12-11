@@ -174,7 +174,7 @@ beforeEach(() => {
         },
     };
     engine = newEngine();
-    engineLogger = (engine as unknown as { logger: ReturnType<typeof silentLogger> }).logger;
+    engineLogger = (engine as unknown as { collaborators: { logger: ReturnType<typeof silentLogger> } }).collaborators.logger;
     install(P1);
     install(P2);
 });
@@ -1225,7 +1225,7 @@ describe('[#33748] a trigger binding does not dispatch a slot whose package is d
 
     it('[#38905 item 3b] the skipped dispatch is said once per ENGINE: a second engine over the same registry says it for its own binding', async () => {
         const other = newEngine();
-        const otherLogger = (other as unknown as { logger: ReturnType<typeof silentLogger> }).logger;
+        const otherLogger = (other as unknown as { collaborators: { logger: ReturnType<typeof silentLogger> } }).collaborators.logger;
         const otherArmed = new Map<string, (c: unknown) => Promise<void>>();
         other.registerTrigger({
             type: 'record_change',

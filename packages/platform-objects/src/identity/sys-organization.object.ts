@@ -4,6 +4,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { INVITATION_ROLE_OPTIONS } from '@objectstack/spec/identity';
 import { INVITE_USER_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES } from './invite-outcome-messages.js';
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
+import { INVITE_PLACEMENT_AI_CLAUSE, INVITE_PLACEMENT_PARAMS } from './invite-placement-params.js';
 
 /**
  * sys_organization — System Organization Object
@@ -224,12 +225,15 @@ export const SysOrganization = ObjectSchema.create({
         // what this caller may grant ([ADR-0105 D8] `INVITATION_ROLE_OPTIONS`).
         { field: 'email', objectOverride: 'sys_invitation', required: true },
         { field: 'role', objectOverride: 'sys_invitation', required: true, options: [...INVITATION_ROLE_OPTIONS], helpText: MEMBERSHIP_ROLE_PARAM_HELP },
+        // [ADR-0105 D8] Optional placement: unit + positions, both or neither,
+        // narrowed by the console to what this caller may delegate (#39629).
+        ...INVITE_PLACEMENT_PARAMS,
       ],
       // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
       ai: {
         exposed: true,
         description:
-          'Invite a person by email address to join this organization (the record) with a role (params: email, role). They join when they accept the invitation. The role options are only the roles the caller may grant.',
+          'Invite a person by email address to join this organization (the record) with a role (params: email, role). They join when they accept the invitation. The role options are only the roles the caller may grant.' + ' ' + INVITE_PLACEMENT_AI_CLAUSE,
       },
     },
     {

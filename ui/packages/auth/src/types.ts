@@ -573,6 +573,14 @@ export interface AuthClient {
   /** Fetch the public auth configuration from the server (providers, features) */
   getConfig: () => Promise<AuthPublicConfig>;
   /**
+   * Drop the cached public auth configuration and fetch it again
+   * (objectstack#39255). `getConfig()` caches the answer for the signed-in
+   * stretch; call this after a change that can move what the server serves,
+   * such as a saved settings namespace. Optional: a client without it keeps
+   * the cached answer.
+   */
+  refreshConfig?: () => Promise<AuthPublicConfig>;
+  /**
    * [framework ADR-0090 D12 / ADR-0105 D8] What the CALLER may delegate —
    * `GET /api/v1/security/my-delegable-scope`. Used to narrow the
    * scoped-invitation placement pickers to the units and positions the issuer

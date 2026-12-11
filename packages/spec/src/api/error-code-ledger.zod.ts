@@ -662,6 +662,7 @@ export const ERROR_CODE_LEDGER = {
     'ENV_ACCESS_DENIED',
     'INVALID_EMAIL',
     'INVALID_PHONE',
+    'INVITATION_ALREADY_ACCEPTED', // [#33681] 409 on GET /organization/get-invitation: the signed-in caller is the invitation's own recipient, it is accepted, and the caller is still a member of its organization; the body adds organizationId, organizationName and organizationSlug so a client offers the way in (`invitation-already-accepted.ts`). Every other caller and state keeps better-auth's own answer
     'INVITE_EMAIL_FAILED',
     // [#24082] The invitation role cap's three refusals (`invitation-role-cap.ts`),
     // each thrown 403 from `beforeCreateInvitation` with its code (#23945).

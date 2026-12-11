@@ -43,7 +43,7 @@
     "defaultActive": {
       "status": "live",
       "verifiedAt": "2026-11-17",
-      "evidence": "packages/services/service-automation/src/flow-activation-projection.ts#FlowActivationProjection (`has` falls back to the `shipsOff` reader when no activation-ledger row decides; the engine wires that reader to the armed body's `defaultActive === false`); packages/services/service-automation/src/engine.ts#isFlowEnabled (every trigger and execute path asks this one predicate); packages/services/service-automation/src/engine.ts#refuseUnpackagedDefaultActive (refused on a flow no package ships)",
+      "evidence": "packages/services/service-automation/src/flow-activation-projection.ts#FlowActivationProjection (`has` falls back to the `shipsOff` reader when no activation-ledger row decides; the engine wires that reader to the armed body's `defaultActive === false`); packages/services/service-automation/src/engine.ts#isFlowEnabled (every trigger and execute path asks this one predicate); packages/services/service-automation/src/engine-flow-slots.ts#refuseUnpackagedDefaultActive (refused on a flow no package ships)",
       "note": "#34655 (ADR-0126 §4 amendment note): the default of the packaged-flow switch. A ledger row (an administrator's toggle) wins over it in either state; with no row the flow follows the armed body's declaration. A clone drops it (packages/runtime/src/flow-clone.ts FLOW_CLONE_DROPPED_KEYS) and an unmanaged install copies `false` as `status: 'obsolete'` (packages/metadata-protocol/src/package-unmanaged-install.ts copyUnmanagedFlowSwitch)."
     },
     "runAs": {

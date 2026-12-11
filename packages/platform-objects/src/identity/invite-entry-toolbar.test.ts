@@ -180,16 +180,19 @@ describe('invite_user — the mirrors agree (#11544)', () => {
     );
   });
 
-  it.each(ALL_MIRRORS)('%s asks for the same two inputs, email and role', (_name, object) => {
+  it.each(ALL_MIRRORS)('%s asks for the same inputs: email, role, then the optional placement pair', (_name, object) => {
     const keys = (action(object, 'invite_user').params ?? []).map((p) => p.name ?? p.field);
-    expect(keys).toEqual(['email', 'role']);
+    // #39629: business unit + positions follow email and role on every mirror.
+    expect(keys).toEqual(['email', 'role', 'businessUnitId', 'positions']);
   });
 
-  it.each(ALL_MIRRORS)('%s requires both of them', (_name, object) => {
+  it.each(ALL_MIRRORS)('%s requires email and role, and only them', (_name, object) => {
     // The endpoint has no default for either; an optional param here is a
     // dialog that submits an incomplete body and answers with a server error.
+    // The placement pair stays optional: an invitation without it is ordinary.
     for (const p of action(object, 'invite_user').params ?? []) {
-      expect(p.required, `${String(p.field ?? p.name)} is required`).toBe(true);
+      const key = String(p.field ?? p.name);
+      expect(p.required, `${key} required`).toBe(key === 'email' || key === 'role');
     }
   });
 });

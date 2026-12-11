@@ -300,6 +300,9 @@ const OBJECT_LITERAL_CENSUS: ReadonlyArray<readonly [type: string, text: string,
   // A queue member's queue: the recipient face's queue kind, fixed — `{}`
   // names no queue, so it draws the text cell's face too.
   ['queue-ref', '[Object]', false],
+  // objectstack#39706: a sharing grant's rule. `{}` names no rule and no row
+  // carries `source: 'rule'` here, so it draws the text cell's face too.
+  ['sharing-rule-ref', '[Object]', false],
   // objectstack#31217: the sharing-rule object picker's key, the same default
   // text face as `object-ref`.
   ['shareable-object-ref', '[Object]', false],
@@ -376,6 +379,7 @@ const POPULATED_CENSUS: ReadonlyArray<readonly [type: string, value: unknown]> =
   ['shareable-object-ref', 'crm_account'],
   ['recipient-picker', 'sales_manager'],
   ['queue-ref', 'weixiu_zu'],
+  ['sharing-rule-ref', 'srule_eu_accounts'],
   ['position-ref', 'sales_manager'],
   ['permission-ref', 'admin_full_access'],
   ['filter-condition', '{"priority":"urgent"}'],

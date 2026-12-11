@@ -10,25 +10,44 @@
 // labels (`objectLabelOf`, `resolveFieldLabels`), the reader-locale labels
 // (`readerLabels`), a position's declared label for a note
 // (`notePositionLabels`) and the context a notification's recipient reads
-// with (`recipientContext`). `ApprovalService` builds exactly one
-// `ApprovalDisplay` and asks it at every one of those reads. A module of the
+// with (`recipientContext`); and the composites over them: a subject's title
+// and object label on an inbox row (`resolveSubjectDisplays`,
+// `titlesAsServed`) and per notification recipient (`subjectNamesFor`), the
+// lookup fields a payload names (`resolveLookupFields`), which of their
+// targets the reader is admitted to (`admittedTargetObjects`), and whether a
+// free-text search may match inside a snapshot (`freeTextMayMatchSnapshot`);
+// and the reads built on all of those: an inbox row's display fields
+// (`enrichRows`, with the lookup targets' exposure decision
+// `servesPayloadDisplayTarget`) and an action row's texts in the reader's
+// language (`localizeActionRows`, behind the service's public method).
+// `ApprovalService` builds exactly one `ApprovalDisplay` and asks it at every
+// one of those reads. A module of the
 // service: it imports nothing from `../approval-service.ts`, declares no
 // execution context and writes no record. Every system read here is made with
 // the one system context the host hands it (`systemContext`), so the
-// service's declaration stays the only one. The field-visibility source and
-// the tenancy posture are the service's late-bound slots, asked on every read
+// service's declaration stays the only one. The field-visibility source, the
+// object-level read admission and the tenancy posture are the service's
+// late-bound slots, asked on every read
 // through the getters the host hands in, never kept from construction.
 
-import { resolveUserAuthzGrants, vetOrganizationClaim } from '@objectstack/core';
-import type { ApprovalRequestRow } from '@objectstack/spec/contracts';
+import { resolveReadableParentIds, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import type { ApprovalRequestRow, SecurityContext } from '@objectstack/spec/contracts';
+import { canServeApiOperation, referenceTargetOf } from '@objectstack/spec/data';
+import type { EnableLike } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { TenancyPosture } from '@objectstack/spec/security';
+import { adminRescueNoteOf, adminRescueNoteText, adminRescuePositions } from '../admin-rescue-note.js';
+import { approvalMessageKey } from '../approval-notification-text.js';
 import { isPlatformAdminAddress } from '../approver-address.js';
 import { requestDisplayLabels, slateLabelOf } from '../display-labels.js';
+import { noApproverNoteOf, noApproverNoteText, noApproverPositions } from '../no-approver-note.js';
 import { redactSnapshot, resolveReadableSnapshotFields, type FieldVisibilitySource } from '../payload-redaction.js';
-import { readerLabelsFor, type ReaderLabelI18n, type ReaderLabels } from '../reader-locale-labels.js';
+import { flowNameOfProcess, readerLabelsFor, type ReaderLabelI18n, type ReaderLabels } from '../reader-locale-labels.js';
+import { RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from '../record-deleted-cancel-note.js';
+import { submitterExclusionNoteOf, submitterExclusionNoteText } from '../submitter-exclusion-note.js';
 import { enMessages } from '../translations/messages.js';
-import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
+import type { ApprovalEngine, ApprovalServiceOptions, ObjectReadAdmission, ObjectReadAdmissionSource } from './options.js';
+import { parseJson } from './parse-json.js';
 
 /** What `ApprovalService` hands its one {@link ApprovalDisplay}. */
 export interface ApprovalDisplayDeps {
@@ -48,6 +67,12 @@ export interface ApprovalDisplayDeps {
   readonly fieldVisibility: () => FieldVisibilitySource | undefined;
   /** The host's tenancy-posture slot, asked on every call (`attachTenancyPosture`). */
   readonly tenancyPosture: () => string | undefined;
+  /**
+   * [#23637] The host's object-level read-admission slot, asked on every read:
+   * the host attaches it after construction (`attachObjectReadAdmission`), so
+   * the module never keeps the source it saw when it was built.
+   */
+  readonly objectReadAdmission: () => ObjectReadAdmissionSource | undefined;
   /** [#24863] The deployment `i18n` service for the reader-locale labels: the constructor option. */
   readonly i18nServiceSource?: () => ReaderLabelI18n | undefined;
   /** [#35418] A position's declared label: the constructor option. */
@@ -60,6 +85,7 @@ export class ApprovalDisplay {
   private readonly systemContext: ExecutionContext;
   private readonly fieldVisibilitySlot: () => FieldVisibilitySource | undefined;
   private readonly tenancyPosture: () => string | undefined;
+  private readonly objectReadAdmissionSlot: () => ObjectReadAdmissionSource | undefined;
   private readonly i18nServiceSource?: () => ReaderLabelI18n | undefined;
   private readonly positionLabelSource?: (positionName: string) => Promise<string | undefined>;
 
@@ -69,6 +95,7 @@ export class ApprovalDisplay {
     this.systemContext = deps.systemContext;
     this.fieldVisibilitySlot = deps.fieldVisibility;
     this.tenancyPosture = deps.tenancyPosture;
+    this.objectReadAdmissionSlot = deps.objectReadAdmission;
     this.i18nServiceSource = deps.i18nServiceSource;
     this.positionLabelSource = deps.positionLabelSource;
   }
@@ -78,6 +105,11 @@ export class ApprovalDisplay {
     return this.fieldVisibilitySlot();
   }
 
+  /** The object-level read admission the host's slot holds now; `undefined` while none is attached. */
+  private get objectReadAdmission(): ObjectReadAdmissionSource | undefined {
+    return this.objectReadAdmissionSlot();
+  }
+
   /**
    * [#10749 / #23594] The subject fields the READING caller may be served, per
    * subject object of `rows` — {@link servedFields} for the
@@ -85,7 +117,7 @@ export class ApprovalDisplay {
    *
    * It is the ONE answer both serve-time narrowings of a row read: the payload
    * snapshot ({@link redactPayloads}) and the subject's title
-   * (`ApprovalService.resolveSubjectDisplays`). One ask per object covers
+   * ({@link resolveSubjectDisplays}). One ask per object covers
    * a whole page of same-object requests, and the two can never disagree about
    * what a reader may see. `undefined` for an object is that seam's deliberate
    * pass-through, and it passes the title through exactly as it passes the
@@ -107,7 +139,7 @@ export class ApprovalDisplay {
    * `served` holds the answers this read has already asked; an object in it is
    * not asked again. So one read asks once per object, whether that object is a
    * request's subject or the target of a lookup in a snapshot
-   * (`ApprovalService.enrichRows`), and a target that is also a subject
+   * ({@link enrichRows}), and a target that is also a subject
    * object is narrowed by the same answer as the subject.
    */
   async servedFields(
@@ -129,7 +161,7 @@ export class ApprovalDisplay {
    * caller may see on that row's subject object — `served`, from
    * {@link servedSubjectFields}.
    *
-   * Runs BEFORE `ApprovalService.enrichRows`, and that ordering is
+   * Runs BEFORE {@link enrichRows}, and that ordering is
    * load-bearing rather than incidental: `enrichRows` derives `payload_display`
    * (lookup foreign keys inside the snapshot resolved to referenced record
    * titles) and `payload_labels` (a label per snapshot key) by WALKING THE
@@ -344,8 +376,8 @@ export class ApprovalDisplay {
    * The title of `rec` as served to a reader whose served fields are
    * `readable` (`undefined`: the seam's pass-through): picked from the record
    * after `redactSnapshot` keeps only those fields. Shared by
-   * `ApprovalService.titlesAsServed` and a notification's per-recipient name
-   * (`ApprovalService.subjectNamesFor`).
+   * {@link titlesAsServed} and a notification's per-recipient name
+   * ({@link subjectNamesFor}).
    */
   static titleAsServed(rec: any, displayField: string | undefined, readable: string[] | undefined): string | undefined {
     const asServed = readable === undefined ? rec : redactSnapshot(rec, readable).payload;
@@ -354,7 +386,7 @@ export class ApprovalDisplay {
 
   /**
    * An object's schema label, or `undefined` — the one spelling of "the
-   * object's label" the inbox row (`ApprovalService.resolveSubjectDisplays`)
+   * object's label" the inbox row ({@link resolveSubjectDisplays})
    * and every notification body (`notify()`) share. A schema that cannot be read has no label (the label is optional).
    */
   objectLabelOf(object: string): string | undefined {
@@ -454,5 +486,596 @@ export class ApprovalDisplay {
       if (label) out.set(name, label);
     }
     return out;
+  }
+
+  /**
+   * Reference-typed fields (key + TARGET OBJECT) of an object's schema.
+   *
+   * The target is read through `referenceTargetOf` — the spec's single arbiter
+   * of "what does this field point at" — and NOT through the materialized
+   * `reference` carrier. For `user` the two differ, and the contract is
+   * explicit about which one answers: `IMPLICIT_REFERENCE_TARGETS`
+   * (`@objectstack/spec/data`) declares the target of a `user` field "a
+   * CONSTANT OF THE TYPE, so `reference` on a `user` field materializes that
+   * constant; it does not supply it. Metadata authored without it
+   * (hand-written JSON, an AI author, a Studio form) is fully specified, not
+   * under-specified." Gating on the carrier therefore dropped the spelling the
+   * contract calls COMPLETE: a `{ type: 'user' }` field with no `reference`
+   * was left out of inbox display enrichment with no refusal and no
+   * diagnostic, so the reviewer read a raw user id where every other reference
+   * field showed a name (Framework#4443 / cloud#983 is the same defect at the
+   * expand gate, fixed there by the same arbiter).
+   *
+   * The type gate stays the three types this enrichment has always carried.
+   * `tree` is a reference type too but is deliberately not added here: it takes
+   * an author-chosen target, so admitting it would widen what the inbox
+   * resolves rather than repair what it silently dropped.
+   *
+   * `referenceTargetOf` reads the carrier through `referenceCarrierOf`, so the
+   * unreadable-carrier behaviour below is unchanged. That carrier is read
+   * through the ONE arbiter instead of a truthiness gate: `String()` on an
+   * object-valued `reference` produced the literal target name
+   * `'[object Object]'`, and the sole consumer below hands the target straight
+   * to `engine.find(<object name>)` — so an unreadable carrier became a query
+   * for an object that can never exist, swallowed by that consumer's own
+   * `catch`. Absence is the contract's answer (`FieldSchema.reference` is an
+   * optional STRING) and is what this yields.
+   *
+   * The throw is caught PER FIELD, which is the deliberate difference between
+   * this reader and the cascade seams in `@objectstack/objectql` that let the
+   * arbiter propagate: those assert something positive about the schema on a
+   * write path, while this is a best-effort display enrichment whose outer
+   * `catch` returns `[]` — letting the throw reach it would drop EVERY
+   * reference field of the object over one unreadable carrier. The entry is
+   * dropped rather than pushed with the target absent because the consumer
+   * uses it as the object name argument and has nothing to do with an entry
+   * that carries none. The warning names THIS reader, because the message the
+   * arbiter throws names itself.
+   */
+  resolveLookupFields(object: string): Array<{ key: string; reference: string }> {
+    try {
+      const schema: any = (this.engine as any).getSchema?.(object);
+      const fields = schema?.fields ?? {};
+      const out: Array<{ key: string; reference: string }> = [];
+      for (const [key, f] of Object.entries<any>(fields)) {
+        if (f?.type !== 'lookup' && f?.type !== 'master_detail' && f?.type !== 'user') continue;
+        let reference: string | undefined;
+        try {
+          reference = referenceTargetOf(f);
+        } catch (err: any) {
+          this.logger?.warn?.(
+            `[approvals] ApprovalService.resolveLookupFields: reference field "${object}.${key}" `
+            + `left out of inbox display enrichment: ${err?.message ?? err}`,
+          );
+          continue;
+        }
+        if (reference) out.push({ key, reference });
+      }
+      return out;
+    } catch { return []; }
+  }
+
+  /**
+   * [#23637] The lookup-target objects of `objects` the reader may read at all,
+   * by the security service's object-level read admission, asked once per
+   * object before any of them is read as the reader
+   * ({@link enrichRows}).
+   *
+   * A refused object is not read as the reader: its keys get no display value,
+   * exactly as its refused caller-scoped read would answer, and it logs no
+   * denial for a read the reader never asked for. ⛔ It is asked with the
+   * reader's own envelope (minus the operation-private keys, as
+   * `resolveReadableParentIds` sends it): no second derivation of authority,
+   * and no muting of the middleware's log.
+   *
+   * It only ever NARROWS what is read: an admitted object is still read as the
+   * reader, and that read still decides sharing, row-level rules and every gate
+   * after the object-level arms. Fails CLOSED: an admission that throws (said
+   * at `warn`, a fault rather than a denial), or answers anything but `true`,
+   * refuses that object. With no security service composed, or one without the
+   * optional `canReadObject`, every object is left to the caller-scoped read,
+   * which still decides, so the absence can never widen the answer.
+   */
+  async admittedTargetObjects(objects: readonly string[], context: ExecutionContext): Promise<string[]> {
+    let admission: ObjectReadAdmission | null | undefined;
+    try {
+      admission = this.objectReadAdmission?.();
+    } catch {
+      admission = undefined;
+    }
+    const canReadObject = admission?.canReadObject;
+    if (typeof canReadObject !== 'function') return [...objects];
+    const envelope = withoutOperationPrivateKeys((context ?? {}) as Record<string, unknown>);
+    const admitted: string[] = [];
+    for (const object of objects) {
+      try {
+        // `=== true`: an answer that is not a plain yes refuses (fail closed).
+        if ((await canReadObject.call(admission, object, { ...envelope } as SecurityContext)) === true) {
+          admitted.push(object);
+        }
+      } catch (err: any) {
+        this.logger?.warn?.(
+          `[approvals] ApprovalService.enrichRows: the object-level read admission for "${object}" failed, `
+          + `so its titles are not resolved and the stored ids stand (fail-closed): ${err?.message ?? err}`,
+        );
+      }
+    }
+    return admitted;
+  }
+
+  /**
+   * The subject records' titles and their objects' labels, keyed
+   * `"<object> <id>"` and by object name: the LIVE half of how the approvals
+   * list names a request's record ({@link enrichRows} sets
+   * `record_title` and `object_label` from it, then falls back to the reader's
+   * redacted payload snapshot for a title this read did not find).
+   *
+   * Batched: one read per object. Best-effort — an unregistered object or a
+   * failed read leaves its entries unset.
+   *
+   * [#23594] Narrowed by the READER, with the answer that narrows the payload
+   * snapshot (`served`, `ApprovalDisplay.servedSubjectFields`). The record
+   * is read under the system context — the approver routinely has no read on
+   * the subject object at all (#7497 ruling C: record access stays with object
+   * permissions, sharing and row-level rules) — so the read itself narrows
+   * nothing. The title is therefore picked from the record AS SERVED to this
+   * reader: `redactSnapshot` keeps exactly the fields the snapshot keeps, the
+   * snapshot fallback already picks from the redacted snapshot, and a display
+   * field the reader may not read, or is served masked, gives no title — the
+   * shape the redaction gives that field in the payload. A field the reader
+   * may be served still names the record. This narrows only; nothing here
+   * grants a reader anything.
+   *
+   * [#26181] A notification body names the record by the same rule, asked as
+   * each recipient ({@link subjectNamesFor}).
+   */
+  async resolveSubjectDisplays(
+    byObject: ReadonlyMap<string, ReadonlySet<string>>,
+    served: ReadonlyMap<string, string[] | undefined>,
+  ): Promise<{ titles: Map<string, string>; objectLabels: Map<string, string> }> {
+    const titles = new Map<string, string>();
+    const objectLabels = new Map<string, string>();
+    for (const [object, idSet] of byObject) {
+      const label = this.objectLabelOf(object);
+      if (label) objectLabels.set(object, label);
+      try {
+        await this.titlesAsServed(object, idSet, served.get(object), titles);
+      } catch { /* object may be unregistered — the caller's fallback applies */ }
+    }
+    return { titles, objectLabels };
+  }
+
+  /**
+   * [#23594 / #23618] Title the `ids` of `object` into `into` (keyed
+   * `"<object> <id>"`), each picked from the record AS SERVED to the reader:
+   * `readable` is the reader's served fields for `object`
+   * (`ApprovalDisplay.servedFields`), and `redactSnapshot` keeps exactly
+   * the fields the payload snapshot keeps, so a display field the reader may
+   * not read, or is served masked, gives no title, while a field the reader may
+   * be served still names the record. `undefined` is the seam's pass-through.
+   *
+   * The ONE spelling of how an approval read titles a record, shared by the
+   * subject's `record_title` ({@link resolveSubjectDisplays})
+   * and the lookup targets' `payload_display` ({@link enrichRows}).
+   * The records are read under the system context, so the read narrows nothing
+   * (#7497 ruling C: record access stays with object permissions, sharing and
+   * row-level rules); only what is served from it is narrowed. Which `ids` are
+   * read is the caller's: the subject's are every request's record, the
+   * targets' only those the reader may read ([#23637], {@link enrichRows}).
+   * Throws what the read throws; each caller keeps its own best-effort catch.
+   */
+  async titlesAsServed(
+    object: string,
+    ids: Iterable<string>,
+    readable: string[] | undefined,
+    into: Map<string, string>,
+  ): Promise<void> {
+    const list = Array.from(ids);
+    const displayField = this.resolveDisplayField(object);
+    const recs = await this.engine.find(object, {
+      where: { id: { $in: list } }, limit: list.length, context: this.systemContext,
+    });
+    for (const rec of (recs ?? []) as any[]) {
+      const title = ApprovalDisplay.titleAsServed(rec, displayField, readable);
+      if (rec?.id && title) into.set(`${object} ${rec.id}`, title);
+    }
+  }
+
+  /**
+   * [#26181 ruling A′] The name each of `recipients` reads for the record
+   * `about` names in a notification body, the `{{record}}` beside the object's
+   * label: its display title (ADR-0079 `nameField`,
+   * `ApprovalDisplay.resolveDisplayField`) as THAT recipient may read it, else the
+   * record id. Each notification is delivered to one named recipient — the
+   * bell row and the e-mail alike — so, unlike the token-bearing action-link
+   * pages (`action-link-pages.ts`), it has a reader to narrow for.
+   *
+   * The inbox's own rule, asked as the recipient rather than the reading
+   * caller ({@link resolveSubjectDisplays}): the record is read under the
+   * system context (#7497 ruling C), and the title is picked from it AS SERVED
+   * to the recipient (`ApprovalDisplay.titleAsServed` over their `ApprovalDisplay.servedFields`
+   * answer), so a title field the recipient may not read, or is served
+   * masked, gives the id. So does a record with no title, one that cannot be
+   * read, and a recipient whose envelope cannot be resolved (at `warn`): every
+   * failure falls back to the id, never to a title.
+   *
+   * Cost: one record read per notice, and one envelope resolution
+   * (`ApprovalDisplay.recipientContext`) plus one field-visibility ask per recipient —
+   * only when a field-visibility source is composed and the record has a title
+   * at all. A notice reaches one recipient at most call sites, and a slate at
+   * the others; the envelope is the one the administrators' slate already
+   * resolves per member (`ApproverHolders.organizationAdministrators`).
+   */
+  async subjectNamesFor(
+    about: { readonly object: string; readonly recordId: string },
+    recipients: readonly string[],
+    organizationId: string | undefined,
+  ): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    const displayField = this.resolveDisplayField(about.object);
+    let record: any;
+    try {
+      const rows = await this.engine.find(about.object, {
+        where: { id: about.recordId }, limit: 1, context: this.systemContext,
+      });
+      record = Array.isArray(rows) ? rows[0] : undefined;
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] the record a notification names could not be read — it is named by its id', {
+        object: about.object, error: err?.message ?? String(err),
+      });
+      return names;
+    }
+    if (!record || !ApprovalDisplay.titleAsServed(record, displayField, undefined)) return names;
+    // No field-visibility source: the seam's pass-through (`servedFields`
+    // answers `undefined` for every caller), so every recipient reads the title
+    // the inbox serves them, and no envelope needs resolving to say so.
+    const authority = this.fieldVisibility;
+    const narrows = !!authority && typeof authority.getReadableFields === 'function';
+    for (const recipient of recipients) {
+      try {
+        const context = narrows ? await this.recipientContext(recipient, organizationId) : undefined;
+        if (narrows && !context) continue;
+        const readable = context ? (await this.servedFields([about.object], context)).get(about.object) : undefined;
+        const title = ApprovalDisplay.titleAsServed(record, displayField, readable);
+        if (title) names.set(recipient, title);
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] what a notification recipient may read could not be resolved — the record is named by its id', {
+          object: about.object, recipient, error: err?.message ?? String(err),
+        });
+      }
+    }
+    return names;
+  }
+
+  /**
+   * [#11040] May the free-text pushdown carry an arm on the SNAPSHOT column,
+   * for THIS caller over THIS query's scope?
+   *
+   * `payload_json` is the one searched column whose contents the serve path
+   * masks per reader (`redactPayloads`, #10749). A predicate over it is
+   * evaluated by the driver against the column AT REST — unmasked, before
+   * anything is served — so for a caller whose view of the snapshot is masked,
+   * row membership answers questions about contents that caller may not read.
+   * The other four arms are columns of `sys_approval_request` itself, which
+   * every caller who can see the row reads whole; they are untouched. The
+   * served-text arms (`servedTextArms`) are decided per object by the same
+   * seam, so a record's title is searched only where it is served.
+   *
+   * ## The invariant this method exists to hold
+   *
+   * "This caller's view is masked" is read from **the same authority and the
+   * same per-caller call as the serve path** — `resolveReadableSnapshotFields`,
+   * asked as the CALLER (never the system context). A second, independently derived
+   * notion of "redacted" — comparing the readable set against the object's
+   * schema, say — would be a fresh source of drift, and drift between the
+   * serve rule and the filter rule IS the defect this closes, reconstituted one
+   * layer down. So the only "not masked" answer accepted here is the one serve
+   * itself acts on: `undefined`, the seam's documented do-not-narrow branch.
+   * When the seam holds a concrete list the mask is IN FORCE, whether or not it
+   * happens to remove a key from any particular row — a row-dependent question
+   * no predicate can answer before rows exist.
+   *
+   * ## The two predicate-time cases
+   *
+   * Redaction is decided per ROW (each row names its own subject object, hence
+   * its own readable set), but a filter is built before any row exists:
+   *
+   *  - **authority absent** — `resolveReadableSnapshotFields` answers
+   *    `undefined` for EVERY object, so serve hands over every snapshot whole.
+   *    Keeping the arm leaks nothing serve does not already hand over, and this
+   *    is the shape every deployment that has not wired the security plugin
+   *    gets: search is byte-for-byte unchanged. Checked first, and that order
+   *    is load-bearing — see the object-scope note below.
+   *  - **authority wired** — the readable set is per object, so the arm is
+   *    admissible only for a scope of exactly one KNOWN object. With
+   *    `filter.object` present that object is known at predicate time and the
+   *    seam is asked about it directly. Absent, the query spans every object
+   *    and there is nothing sound to ask, so the arm is dropped.
+   *
+   * Dropping an arm is strictly NARROWING: it never refuses a query and never
+   * widens what comes back, so the fail-closed direction is cheap here and is
+   * taken rather than reaching for a per-object predicate machine to avoid it.
+   * Refusing the query outright would be the louder behaviour change, and is
+   * deliberately not what this does.
+   */
+  async freeTextMayMatchSnapshot(
+    objectInScope: string | undefined,
+    context: ExecutionContext,
+  ): Promise<boolean> {
+    // Authority absent ⇒ serve narrows NOTHING, for every object. Must be
+    // tested before the object-scope test below: `resolveReadableSnapshotFields`
+    // also answers `undefined` for a BLANK object name, and reading that as
+    // "not masked" would hand the unfiltered query an arm on exactly the
+    // grounds that make it unanswerable.
+    const authority = this.fieldVisibility;
+    if (!authority || typeof authority.getReadableFields !== 'function') return true;
+    // Authority wired: the scope must be one known object, or nothing is sound.
+    const object = String(objectInScope ?? '').trim();
+    if (!object) return false;
+    // ⛔ Asked as the CALLER — the same question, of the same seam, that
+    // `redactPayloads` asks for this object on the way out.
+    const readable = await resolveReadableSnapshotFields(
+      authority, object, context, this.logger,
+    );
+    return readable === undefined;
+  }
+
+  /**
+   * [#22738] May `payload_display` carry a title read from `target`, the object
+   * a snapshot's lookup points at? Asked of the spec's one exposure decision
+   * (ADR-0049) for `get`, the read `GET /data/{target}/{id}` performs and the
+   * operation the data door's `$expand` and the dataset door's labels ask of
+   * the same target. It takes no caller: the read runs under a system context.
+   * [#23618] What is SERVED from that read is the reader's: the title is picked
+   * from the target as served to the reader (`ApprovalDisplay.titlesAsServed`).
+   * [#23637] And only for a target record the reader may read, asked as the
+   * reader after this gate ({@link enrichRows}).
+   *
+   * A refused target is not read, so its key gets no display value and the
+   * snapshot's stored id stands, the answer a deleted target already gets. A
+   * declaration that cannot be read withholds too (fail-closed, at `warn`).
+   */
+  private servesPayloadDisplayTarget(target: string): boolean {
+    let enable: EnableLike | null | undefined;
+    try {
+      enable = (this.engine as any).getSchema?.(target)?.enable;
+    } catch (err: any) {
+      this.logger?.warn?.(
+        `[approvals] ApprovalService.enrichRows: the API exposure declaration of "${target}" could not be read, `
+        + `so its titles are not resolved and the stored ids stand (fail-closed): ${err?.message ?? err}`,
+      );
+      return false;
+    }
+    return canServeApiOperation(enable, 'get');
+  }
+
+  /**
+   * Attach inbox display fields to rows so clients never render a raw
+   * identifier: `record_title`, `submitter_name`, `object_label`,
+   * `pending_approver_names` (user-id approvers, and the platform
+   * administrators' slot by its label), `payload_display`
+   * (lookup foreign keys in the snapshot → referenced record titles), and
+   * `payload_labels` (snapshot field keys → the target object's field labels).
+   * Batched: one query per distinct object (target + referenced) plus one
+   * `sys_user` lookup. Best-effort — a deleted record falls back to the
+   * payload snapshot, and any failure leaves the field unset rather than
+   * failing the list. [#22738] A referenced object whose declared exposure
+   * does not serve `get` is not read ({@link servesPayloadDisplayTarget}).
+   * [#23594] `record_title` is narrowed by the reader's `served` fields, the
+   * answer the payload was redacted by (`ApprovalDisplay.resolveSubjectDisplays`).
+   * [#23618] So is every `payload_display` title, by the reader's served fields
+   * on the TARGET object: the lookup keys come from the already-redacted
+   * snapshot, and the record a readable key points at is titled from the target
+   * as served to `context`'s caller (`ApprovalDisplay.titlesAsServed`). A target display
+   * field the reader may not be served gives that key no display value, so the
+   * snapshot's stored id stands — the answer a deleted or exposure-refused
+   * target gets. The targets' answers are asked through
+   * `ApprovalDisplay.servedFields` into `served`, once per object per read, so a target
+   * that is also a subject object reuses the subject's answer.
+   * [#23637] And only a target RECORD the reader may read is titled at all:
+   * the readable ids come from `resolveReadableParentIds` (`@objectstack/core`),
+   * the one caller-scoped "which of these records may this caller read" answer
+   * the parent-derived read gates ask, so the target object's object-level
+   * read, sharing and row-level rules decide, as they do for the data door's
+   * `$expand`. One ask per target object per read, of the objects the
+   * security service's object-level read admission admits
+   * (`ApprovalDisplay.admittedTargetObjects`), so an object the reader may
+   * not read at all is not read as the reader. An unreadable target gets
+   * no display value and its stored id stands, as a deleted one does. The
+   * SUBJECT is not asked: its title and snapshot are served whatever the
+   * reader's access to the subject record (#7497 ruling C, #10749).
+   */
+  async enrichRows(
+    rows: ApprovalRequestRow[],
+    served: Map<string, string[] | undefined>,
+    context: ExecutionContext,
+  ): Promise<void> {
+    if (!rows.length) return;
+
+    // Record titles + object labels, batched per object.
+    const byObject = new Map<string, Set<string>>();
+    for (const r of rows) {
+      if (!r.object_name || !r.record_id) continue;
+      let set = byObject.get(r.object_name);
+      if (!set) { set = new Set(); byObject.set(r.object_name, set); }
+      set.add(r.record_id);
+    }
+    const { titles, objectLabels } = await this.resolveSubjectDisplays(byObject, served);
+
+    // Lookup foreign keys inside payload snapshots → referenced record titles.
+    const lookupFieldsByObject = new Map<string, Array<{ key: string; reference: string }>>();
+    // Field key → label per object, for the snapshot summary's field names.
+    const fieldLabelsByObject = new Map<string, Record<string, string>>();
+    for (const object of byObject.keys()) {
+      const lookups = this.resolveLookupFields(object);
+      if (lookups.length) lookupFieldsByObject.set(object, lookups);
+      const labels = this.resolveFieldLabels(object);
+      if (Object.keys(labels).length) fieldLabelsByObject.set(object, labels);
+    }
+    const refIds = new Map<string, Set<string>>();
+    for (const r of rows) {
+      const lookups = lookupFieldsByObject.get(r.object_name);
+      const payload: any = r.payload;
+      if (!lookups || !payload || typeof payload !== 'object') continue;
+      for (const { key, reference } of lookups) {
+        const v = payload[key];
+        if (v == null || typeof v === 'object' || !String(v).trim()) continue;
+        let set = refIds.get(reference);
+        if (!set) { set = new Set(); refIds.set(reference, set); }
+        set.add(String(v));
+      }
+    }
+    const refTitles = new Map<string, string>();
+    const exposed = Array.from(refIds.keys()).filter((object) => this.servesPayloadDisplayTarget(object));
+    // [#23637] Only the target RECORDS the reader may read are titled: the
+    // platform's one caller-scoped row-access answer, one ask per target object
+    // per read, of the objects the reader may read at all. An object the reader
+    // may not read, a row its sharing or row-level rules hide, and a deleted
+    // record all come back absent, so that key gets no display value and the
+    // snapshot's stored id stands.
+    const admitted = await this.admittedTargetObjects(exposed, context);
+    const readableIds = await resolveReadableParentIds(
+      this.engine,
+      context,
+      new Map(admitted.map((object) => [object, refIds.get(object)!])),
+    );
+    const targets = admitted.filter((object) => (readableIds.get(object)?.size ?? 0) > 0);
+    await this.servedFields(targets, context, served);
+    for (const object of targets) {
+      try {
+        await this.titlesAsServed(object, readableIds.get(object)!, served.get(object), refTitles);
+      } catch { /* referenced object unreadable — leave unresolved */ }
+    }
+
+    // Display names for submitters AND user-id approvers in one lookup.
+    // `position:<p>` (and other `type:value` literals) are already readable.
+    const userIdentifiers: Array<string | null | undefined> = [];
+    for (const r of rows) {
+      userIdentifiers.push(r.submitter_id);
+      for (const a of r.pending_approvers ?? []) {
+        if (a && !a.includes(':')) userIdentifiers.push(a);
+      }
+    }
+    const names = await this.resolveUserNames(userIdentifiers);
+    // The platform administrators' slot, labelled in the reader's language.
+    const platformSlotLabel = this.readerLabels(context)
+      ?.sentence(approvalMessageKey('approvalPlatformAdminSlotLabel'), {}) ?? enMessages.approvalPlatformAdminSlotLabel;
+
+    for (const r of rows as any[]) {
+      const title = titles.get(`${r.object_name} ${r.record_id}`)
+        ?? ApprovalDisplay.pickTitle(r.payload, undefined);
+      if (title) r.record_title = title;
+      const name = r.submitter_id ? names.get(String(r.submitter_id)) : undefined;
+      if (name) r.submitter_name = name;
+      const label = objectLabels.get(r.object_name);
+      if (label) r.object_label = label;
+
+      const approverNames: Record<string, string> = {};
+      for (const a of r.pending_approvers ?? []) {
+        const n = names.get(String(a));
+        if (n) approverNames[a] = n;
+        else if (isPlatformAdminAddress(String(a))) approverNames[a] = platformSlotLabel;
+      }
+      if (Object.keys(approverNames).length) r.pending_approver_names = approverNames;
+
+      const lookups = lookupFieldsByObject.get(r.object_name);
+      if (lookups && r.payload && typeof r.payload === 'object') {
+        const display: Record<string, string> = {};
+        for (const { key, reference } of lookups) {
+          const v = (r.payload as any)[key];
+          if (v == null) continue;
+          const t = refTitles.get(`${reference} ${String(v)}`);
+          if (t) display[key] = t;
+        }
+        if (Object.keys(display).length) r.payload_display = display;
+      }
+
+      // Field labels for the snapshot keys the summary renders (only keys
+      // actually present in the payload — a deleted field's label is noise).
+      const fieldLabels = fieldLabelsByObject.get(r.object_name);
+      if (fieldLabels && r.payload && typeof r.payload === 'object') {
+        const labels: Record<string, string> = {};
+        for (const key of Object.keys(r.payload as Record<string, unknown>)) {
+          const l = fieldLabels[key];
+          if (l) labels[key] = l;
+        }
+        if (Object.keys(labels).length) r.payload_labels = labels;
+      }
+    }
+  }
+
+  /**
+   * The body of `ApprovalService.localizeActionRows`, the service's public
+   * face for the action-row render, which documents it: the reader-language
+   * `step_label` and the platform's notes, in place, a read and never a write.
+   * The parent requests are read with the host's system context for their
+   * label facts alone.
+   */
+  async localizeActionRows(rows: Array<Record<string, unknown>>, context: ExecutionContext): Promise<void> {
+    const isSystemRow = (row: Record<string, unknown>): boolean => row.actor_id == null || row.actor_id === '';
+    const wantsStep = (row: Record<string, unknown>): boolean =>
+      'step_label' in row && typeof row.step_name === 'string' && row.step_name !== '';
+    const wantsNote = (row: Record<string, unknown>): boolean =>
+      isSystemRow(row) && (row.action === 'comment' || row.action === 'cancel') && typeof row.id === 'string';
+    const targets = rows.filter((row) => row && typeof row === 'object'
+      && typeof row.request_id === 'string' && row.request_id !== '' && (wantsStep(row) || wantsNote(row)));
+    if (targets.length === 0) return;
+    const labels = this.readerLabels(context);
+    if (!labels) return;
+
+    const requestIds = [...new Set(targets.map((row) => String(row.request_id)))];
+    const found = await this.engine.find('sys_approval_request', {
+      where: { id: requestIds.length === 1 ? requestIds[0] : { $in: requestIds } },
+      fields: ['id', 'process_name', 'node_config_json', 'cancel_reason', 'object_name', 'record_id'],
+      limit: requestIds.length,
+      context: this.systemContext,
+    });
+    const requests = new Map<string, any>();
+    for (const r of Array.isArray(found) ? found : []) if (r?.id != null) requests.set(String(r.id), r);
+
+    /** Each request's notes, keyed by the action row each one explains. */
+    const notes = new Map<string, (positionLabel: (name: string) => string | undefined) => string | undefined>();
+    const positions = new Set<string>();
+    for (const r of requests.values()) {
+      const snapshot = parseJson<unknown>(r.node_config_json, undefined);
+      const rescue = adminRescueNoteOf(snapshot);
+      if (rescue) {
+        for (const name of adminRescuePositions(rescue)) positions.add(name);
+        notes.set(rescue.action_id, (label) => adminRescueNoteText(rescue, labels.sentence, label));
+      }
+      const exclusion = submitterExclusionNoteOf(snapshot);
+      if (exclusion) notes.set(exclusion.action_id, () => submitterExclusionNoteText(exclusion, labels.sentence));
+      const noApprover = noApproverNoteOf(snapshot);
+      if (noApprover) {
+        for (const name of noApproverPositions(noApprover)) positions.add(name);
+        notes.set(noApprover.action_id, (label) => noApproverNoteText(noApprover, labels.sentence, label));
+      }
+    }
+    const positionLabels = positions.size > 0 ? await this.notePositionLabels([...positions], labels) : new Map<string, string>();
+    const positionLabel = (name: string): string | undefined => positionLabels.get(name);
+
+    for (const row of targets) {
+      const request = requests.get(String(row.request_id));
+      if (!request) continue;
+      if (wantsStep(row)) {
+        const flow = flowNameOfProcess(request.process_name);
+        const stepLabel = flow ? labels.stepLabel(flow, String(row.step_name)) : undefined;
+        if (stepLabel) row.step_label = stepLabel;
+      }
+      if (!wantsNote(row)) continue;
+      let text: string | undefined;
+      if (row.action === 'comment') {
+        text = notes.get(String(row.id))?.(positionLabel);
+      } else if (request.cancel_reason === RECORD_DELETED_CANCEL_REASON
+        && typeof request.object_name === 'string' && request.object_name
+        && request.record_id != null && request.record_id !== '') {
+        const object = String(request.object_name);
+        text = recordDeletedCancelNoteText(
+          { object: labels.objectLabel(object) ?? object, record: String(request.record_id) },
+          labels.sentence,
+        );
+      }
+      if (text) row.comment = text;
+    }
   }
 }

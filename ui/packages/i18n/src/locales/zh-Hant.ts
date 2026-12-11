@@ -62,6 +62,7 @@ const zhHant = {
     remove: '移除 {{label}}',
     selectFirst: '請先選擇{{fields}}',
     selectRecord: '選擇記錄',
+    multipleSelection: '（可多選）',
     recordCount: '{{count}} 條記錄',
     recordCount_one: '{{count}} 條記錄',
     recordCount_other: '{{count}} 條記錄',
@@ -217,7 +218,7 @@ const zhHant = {
     discardMessage: '您有未儲存的更改。如果現在關閉此表單，您的編輯將會丟失。',
     // objectui#4024 — the create/edit dialog's `sr-only` accessible
     // description, used when the form declares no `description` of its own.
-    dialogDescriptionFallback: '填寫表單欄位,然後提交或取消。',
+    dialogDescriptionFallback: '填寫表單欄位，然後提交或取消。',
     sectionNav: '表單分組',
     sectionNavErrors: '待修正欄位：{{number}}',
     deniedDescription: '您沒有此欄位的編輯權限。',
@@ -3791,6 +3792,13 @@ const zhHant = {
     unauthorized: '您沒有權限執行此操作。',
     forbidden: '訪問被拒絕。',
     unknown: '發生未知錯誤。',
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: '這裡不能新建{{object}}記錄：應用不允許新建{{object}}記錄。如確需新建，請聯絡管理員。',
+      update: '這裡不能修改{{object}}記錄：應用不允許修改{{object}}記錄。如確需修改，請聯絡管理員。',
+      delete: '這裡不能刪除{{object}}記錄：應用不允許刪除{{object}}記錄。如確需刪除，請聯絡管理員。',
+    },
   },
   refusalDetails: {
     more: '更多',
@@ -4610,6 +4618,7 @@ const zhHant = {
     description: '請填寫以下資訊以繼續操作。',
     selectPlaceholder: '請選擇 {{label}}',
     requiredError: '{{label}} 為必填項',
+    placementIncomplete: '還需選擇{{label}}：安置需要同時選業務單元和至少一個職位，或者都不選。',
     lookupPlaceholder: '{{label}} 的記錄 ID',
     lookupHelpText: '該引數未配置引用物件，無法使用記錄選擇器。請直接填寫記錄 ID，或聯絡管理員修正該動作引數。',
     unresolvedParam: '無法顯示該引數：它所依據的欄位不在物件中繼資料中，因此無法構建它所需的控制項。請聯絡管理員修正該動作定義。',
@@ -5086,6 +5095,10 @@ const zhHant = {
   shareRecipientAccess: {
     cannotOpen: '無法開啟{{object}}',
     remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給他的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
+  },
+  sharingRuleRef: {
+    deleted: '已刪除的規則',
+    deletedHint: '已沒有共享規則對應此值：該規則已被刪除。儲存值：{{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「系統設定 → 公司設定 → 語言與區域」中修改。',
@@ -5834,8 +5847,8 @@ const zhHant = {
       not_in: '不屬於',
       starts_with: '以…開頭',
       ends_with: '以…結尾',
-      is_null: '為 null',
-      is_not_null: '不為 null',
+      is_null: '無值',
+      is_not_null: '有值',
       exists: '已設定',
       notExists: '未設定',
     },

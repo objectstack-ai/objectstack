@@ -69,7 +69,7 @@ import type {
 import type { RefusalI18nService, FlowTextSlotTranslation } from './engine-signals.js';
 import type { SuspendedRun } from './engine-resume.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
-import type { AutomationEngine } from './engine.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /** Flow evaluation for one `AutomationEngine`, over its collaborators holder. */
 export class FlowEvaluation {
@@ -80,8 +80,8 @@ export class FlowEvaluation {
      */
     constructor(
         private readonly collaborators: EngineCollaborators,
-        private readonly flowCallerPackage: AutomationEngine['flowCallerPackage'],
-        private readonly flowSlotName: AutomationEngine['flowSlotName'],
+        private readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'],
+        private readonly flowSlotName: FlowSlotsModule['flowSlotName'],
     ) {}
 
     /** The engine's logger, off the holder. */

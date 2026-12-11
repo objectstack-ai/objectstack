@@ -113,7 +113,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Gerente",
-        help: "Gerente directo de este usuario. Forma la cadena de reporte que recorre el ámbito jerárquico `own_and_reports`."
+        help: "Gerente directo de este usuario. Forma la cadena de reporte que siguen el enrutamiento de aprobaciones y el acceso de los gerentes a los registros."
       },
       primary_business_unit_id: {
         label: "Unidad de negocio principal",
@@ -177,6 +177,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -223,7 +231,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "Correo electrónico",
             "user.phoneNumber": "Número de teléfono",
-            permissionSet: "Conjunto de permisos",
+            permissionSetLabel: "Conjunto de permisos",
             temporaryPassword: "Contraseña temporal: cópiela ahora, se muestra una sola vez y no se almacena"
           }
         }
@@ -325,7 +333,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       set_user_manager: {
         label: "Establecer gerente",
-        description: "Establece el gerente de este usuario. La cadena de reporte determina el enrutamiento de aprobaciones y el alcance de registros own_and_reports.",
+        description: "Establece el gerente de este usuario. La cadena de reporte decide quién aprueba las solicitudes de este usuario y permite a los gerentes ver los registros de las personas que les reportan.",
         successMessage: "Gerente actualizado",
         params: {
           managerId: {
@@ -336,7 +344,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_user_manager: {
         label: "Quitar gerente",
-        confirmText: "¿Quitar el gerente de este usuario? No reportará a nadie hasta que se vuelva a asignar un gerente; el enrutamiento de aprobaciones y el ámbito de registros own_and_reports siguen el cambio.",
+        confirmText: "¿Quitar el gerente de este usuario? No reportará a nadie hasta que se vuelva a asignar un gerente; el enrutamiento de aprobaciones y los registros que pueden ver sus gerentes siguen el cambio.",
         successMessage: "Gerente quitado"
       },
       list_platform_admins: {
@@ -751,6 +759,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -863,6 +879,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
               member: "Miembro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidad de negocio",
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+          },
+          positions: {
+            label: "Puestos",
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },

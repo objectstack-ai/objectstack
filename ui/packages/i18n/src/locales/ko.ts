@@ -50,6 +50,7 @@ const ko = {
     remove: '{{label}} 제거',
     selectFirst: '먼저 {{fields}}을(를) 선택하세요',
     selectRecord: '레코드 선택',
+    multipleSelection: '(다중 선택)',
     recordCount: '레코드 {{count}}개',
     recordCount_one: '레코드 {{count}}개',
     recordCount_other: '레코드 {{count}}개',
@@ -3654,6 +3655,13 @@ const ko = {
     unauthorized: "이 작업을 수행할 권한이 없습니다.",
     forbidden: "접근이 거부되었습니다.",
     unknown: "예기치 않은 오류가 발생했습니다.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "여기서는 새 {{object}} 레코드를 만들 수 없습니다. 앱이 {{object}} 레코드 생성을 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+      update: "여기서는 {{object}} 레코드를 변경할 수 없습니다. 앱이 {{object}} 레코드 편집을 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+      delete: "여기서는 {{object}} 레코드를 삭제할 수 없습니다. 앱이 {{object}} 레코드 삭제를 허용하지 않습니다. 필요하면 관리자에게 문의하세요.",
+    },
   },
   refusalDetails: {
     more: "더보기",
@@ -4258,6 +4266,7 @@ const ko = {
     description: "계속하려면 필요한 정보를 입력하세요.",
     selectPlaceholder: "{{label}} 선택",
     requiredError: "{{label}}은(는) 필수입니다",
+    placementIncomplete: "{{label}}도 선택하세요. 배치에는 사업부와 하나 이상의 직위가 모두 필요하며, 둘 다 비워 둘 수도 있습니다.",
     unresolvedParam: '이 매개변수는 표시할 수 없습니다. 기반이 되는 필드가 개체 메타데이터에 없어 필요한 컨트롤을 만들 수 없습니다. 관리자에게 작업 정의를 수정하도록 요청하세요.',
     carryOverHint: '그대로 전달됨(읽기 전용)',
     preflight: {
@@ -4827,6 +4836,10 @@ const ko = {
   shareRecipientAccess: {
     cannotOpen: '{{object}}을(를) 열 수 없음',
     remedy: '이 사용자는 {{object}} 레코드를 열 수 없습니다. 어떤 권한 세트도 {{object}} 읽기를 허용하지 않으므로 레코드를 공유해도 효과가 없습니다. {{object}} 읽기를 허용하는 권한 세트를 할당하세요.',
+  },
+  sharingRuleRef: {
+    deleted: '삭제된 규칙',
+    deletedHint: '이 값에 해당하는 공유 규칙이 더 이상 없습니다. 규칙이 삭제되었습니다. 저장된 값: {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. '설정 → 회사 설정 → 언어 및 지역'에서 변경할 수 있습니다.",

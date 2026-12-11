@@ -287,11 +287,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Objet / Titre",
-        help: "L’objet de l’e-mail ; un SMS ne l’envoie que si le corps est vide. Variables : {{ title }} et {{ body }} (le titre et le texte de la notification elle-même), {{ topic }} et {{ payload.<key> }} pour toute autre valeur que son sujet envoie."
+        help: "L’objet de l’e-mail ; un SMS ne l’envoie que si le corps est vide. Variables : {{ topic }}, chaque valeur que le sujet choisi envoie, sous la forme {{ name }} ou {{ payload.name }} (le sélecteur de sujet les liste), et, pour les sujets envoyés comme notifications, {{ title }} et {{ body }} (le titre et le texte de la notification elle-même)."
       },
       body: {
         label: "Contenu",
-        help: "Corps du modèle, interprété selon `format`. Variables : {{ title }} et {{ body }} (le titre et le texte de la notification elle-même), {{ topic }} et {{ payload.<key> }} pour toute autre valeur que son sujet envoie."
+        help: "Corps du modèle, interprété selon `format`. Variables : {{ topic }}, chaque valeur que le sujet choisi envoie, sous la forme {{ name }} ou {{ payload.name }} (le sélecteur de sujet les liste), et, pour les sujets envoyés comme notifications, {{ title }} et {{ body }} (le titre et le texte de la notification elle-même)."
       },
       format: {
         label: "Format du corps",
@@ -356,6 +356,18 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       label: {
         label: "Libellé",
         help: "Libellé de diagnostic / type d’événement — exposé dans X-Objectstack-Event"
+      },
+      event: {
+        label: "Événement",
+        help: "Le changement d’enregistrement qui a envoyé cette livraison. La colonne Libellé, à côté, montre le même événement tel que le système destinataire le reçoit. Vide pour un appel de flux.",
+        options: {
+          "data.record.created": "Enregistrement créé",
+          "data.record.updated": "Enregistrement modifié",
+          "data.record.deleted": "Enregistrement supprimé",
+          "data.record.restored": "Enregistrement restauré",
+          "data.records.updated": "Enregistrements modifiés en masse",
+          "data.records.deleted": "Enregistrements supprimés en masse"
+        }
       },
       url: {
         label: "URL cible",

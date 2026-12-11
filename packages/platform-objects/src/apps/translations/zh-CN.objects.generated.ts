@@ -113,7 +113,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "经理",
-        help: "该用户的直属上级。构成 `own_and_reports` 层级范围所遍历的汇报链。"
+        help: "该用户的直属上级。审批路由和经理查看下属记录都沿这条汇报链进行。"
       },
       primary_business_unit_id: {
         label: "主属业务单元",
@@ -177,6 +177,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },
@@ -223,7 +231,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "邮箱",
             "user.phoneNumber": "手机号",
-            permissionSet: "权限集",
+            permissionSetLabel: "权限集",
             temporaryPassword: "临时密码：请立即复制，它只显示一次，不会被保存"
           }
         }
@@ -325,18 +333,18 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       set_user_manager: {
         label: "设置经理",
-        description: "设置该用户的经理。汇报链决定审批路由与 own_and_reports 记录范围。",
+        description: "设置该用户的经理。汇报链决定由谁审批该用户的申请，并让经理能查看下属的记录。",
         successMessage: "已更新经理",
         params: {
           managerId: {
             label: "经理",
-            helpText: "该用户的直接汇报对象。服务端会拒绝不在同一组织的经理、把用户指派给自己,以及会形成环路或超出汇报链深度上限的关系。"
+            helpText: "该用户的直接汇报对象。服务端会拒绝不在同一组织的经理、把用户指派给自己，以及会形成环路或超出汇报链深度上限的关系。"
           }
         }
       },
       remove_user_manager: {
         label: "移除经理",
-        confirmText: "要移除该用户的经理吗?在重新设置经理之前,该用户不向任何人汇报;审批路由与 own_and_reports 记录范围会随之变化。",
+        confirmText: "要移除该用户的经理吗？在重新设置经理之前，该用户不向任何人汇报；审批路由和经理能查看的记录会随之变化。",
         successMessage: "已移除经理"
       },
       list_platform_admins: {
@@ -751,6 +759,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },
@@ -863,6 +879,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },

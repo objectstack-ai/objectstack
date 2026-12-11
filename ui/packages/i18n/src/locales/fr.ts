@@ -50,6 +50,7 @@ const fr = {
     remove: 'Supprimer {{label}}',
     selectFirst: 'Sélectionnez d’abord {{fields}}',
     selectRecord: 'Sélectionner un enregistrement',
+    multipleSelection: '(sélection multiple)',
     recordCount: '{{count}} enregistrements',
     recordCount_one: '{{count}} enregistrement',
     recordCount_many: "{{count}} d'enregistrements",
@@ -3730,6 +3731,13 @@ const fr = {
     unauthorized: "Vous n'êtes pas autorisé à effectuer cette action.",
     forbidden: "Accès refusé.",
     unknown: "Une erreur inattendue s'est produite.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Impossible de créer ici de nouveaux enregistrements {{object}} : l'application n'autorise pas la création d'enregistrements {{object}}. Demandez à votre administrateur si vous en avez besoin.",
+      update: "Impossible de modifier ici les enregistrements {{object}} : l'application n'autorise pas la modification des enregistrements {{object}}. Demandez à votre administrateur si vous en avez besoin.",
+      delete: "Impossible de supprimer ici les enregistrements {{object}} : l'application n'autorise pas la suppression des enregistrements {{object}}. Demandez à votre administrateur si vous en avez besoin.",
+    },
   },
   refusalDetails: {
     more: "Plus",
@@ -4346,6 +4354,7 @@ const fr = {
     description: "Veuillez saisir les informations requises pour continuer.",
     selectPlaceholder: "Sélectionner {{label}}",
     requiredError: "{{label}} est obligatoire",
+    placementIncomplete: "Choisissez aussi {{label}} : un placement exige une unité commerciale et au moins un poste, ou aucun des deux.",
     unresolvedParam: 'Ce paramètre ne peut pas être affiché : le champ dont il dépend est absent des métadonnées de l’objet, le contrôle nécessaire ne peut donc pas être construit. Demandez à un administrateur de corriger la définition de l’action.',
     carryOverHint: 'Repris tel quel (lecture seule)',
     preflight: {
@@ -4926,6 +4935,10 @@ const fr = {
   shareRecipientAccess: {
     cannotOpen: 'Ne peut pas ouvrir {{object}}',
     remedy: 'Cet utilisateur ne peut ouvrir aucun enregistrement {{object}} : aucun de ses ensembles d’autorisations n’accorde la lecture sur {{object}}, donc partager des enregistrements avec lui n’a aucun effet. Attribuez-lui un ensemble d’autorisations qui accorde la lecture sur {{object}}.',
+  },
+  sharingRuleRef: {
+    deleted: 'Règle supprimée',
+    deletedHint: 'Aucune règle de partage ne correspond plus à cette valeur : la règle a été supprimée. Valeur enregistrée : {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Configuration → Paramètres de l’entreprise → Langue et région.",

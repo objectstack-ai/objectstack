@@ -20,6 +20,9 @@ import { ApproverHolders } from './approval-service/approver-holders.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
+import { ApprovalNotifier } from './approval-service/approval-notifier.js';
+import { approvalNotice } from './approval-service/notice.js';
+import { approvalNotificationText } from './approval-notification-text.js';
 import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
 import { filterApproversWhoCanRead } from './approver-org-scope.js';
@@ -8497,5 +8500,121 @@ describe('ApprovalDisplay — the service\'s one display module', () => {
     expect((display as any).tenancyPosture()).toBeUndefined();
     svc.attachTenancyPosture(() => 'strict');
     expect((display as any).tenancyPosture()).toBe('strict');
+  });
+
+  describe('the display composites: titles, subjects, lookup targets and the free-text arm', () => {
+    const MOVED_COMPOSITES = [
+      'resolveLookupFields', 'admittedTargetObjects', 'titlesAsServed', 'resolveSubjectDisplays', 'subjectNamesFor',
+      'freeTextMayMatchSnapshot',
+    ];
+
+    it('the service carries none of the composites; each is the module\'s', () => {
+      const { svc } = build();
+      for (const name of MOVED_COMPOSITES) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+      }
+    });
+
+    it('reads the object-read-admission slot when it asks: an admission attached after construction is the one read', async () => {
+      const { svc, display } = build();
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['account', 'contact']);
+      svc.attachObjectReadAdmission(() => ({ async canReadObject(object: string) { return object === 'account'; } }) as any);
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['account']);
+      svc.attachObjectReadAdmission(() => ({ async canReadObject(object: string) { return object === 'contact'; } }) as any);
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['contact']);
+    });
+
+    it('the list door names its subjects through the one instance', async () => {
+      const { engine, svc, display } = build();
+      engine._tables['opportunity'] = [{ id: 'opp1', amount: 100 }];
+      await svc.openNodeRequest(openInput(['u9']), CTX);
+      const subjects = vi.spyOn(display, 'resolveSubjectDisplays');
+      const listed = await svc.listRequests({}, SYS);
+      expect(listed.length).toBeGreaterThan(0);
+      expect(subjects).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the inbox row display, its lookup-target exposure decision and the action-row render (#38665 step 5c)', () => {
+    it('the service carries neither enrichRows nor its exposure decision, and keeps localizeActionRows as its public face', () => {
+      const { svc } = build();
+      for (const name of ['enrichRows', 'servesPayloadDisplayTarget']) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+      }
+      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, 'localizeActionRows')).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, 'localizeActionRows')).toBe(true);
+    });
+
+    it('the public localizeActionRows renders through the one instance, with the caller\'s rows and context', async () => {
+      const { svc, display } = build();
+      const rows = [{ request_id: 'r1', action: 'comment', id: 'a1', actor_id: null }];
+      const render = vi.spyOn(display, 'localizeActionRows').mockResolvedValue(undefined);
+      await svc.localizeActionRows(rows, CTX);
+      expect(render).toHaveBeenCalledTimes(1);
+      expect(render.mock.calls[0][0]).toBe(rows);
+      expect(render.mock.calls[0][1]).toBe(CTX);
+    });
+
+    it('the list door and the by-id read decorate their rows through the one instance', async () => {
+      const { engine, svc, display } = build();
+      engine._tables['opportunity'] = [{ id: 'opp1', amount: 100 }];
+      await svc.openNodeRequest(openInput(['u9']), CTX);
+      const enrich = vi.spyOn(display, 'enrichRows');
+      const listed = await svc.listRequests({}, SYS);
+      expect(listed.length).toBeGreaterThan(0);
+      expect(enrich).toHaveBeenCalledTimes(1);
+      expect(enrich.mock.calls[0][0]).toBe(listed);
+      await svc.getRequest(listed[0].id, SYS);
+      expect(enrich).toHaveBeenCalledTimes(2);
+    });
+  });
+});
+
+describe('ApprovalNotifier — the service\'s one notifier (#38665 step 5d)', () => {
+  const MOVED_NOTIFIER = ['notify', 'notifyDecisionOutcome', 'approvalsInboxLink'];
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    const svc = new ApprovalService({ engine: engine as any, ...extra });
+    return { engine, svc, notifier: (svc as any).notifier as ApprovalNotifier };
+  };
+
+  it('the service holds exactly one instance over its one display module, and carries none of the moved members', () => {
+    const { svc, notifier } = build();
+    expect(notifier).toBeInstanceOf(ApprovalNotifier);
+    expect(build().notifier).not.toBe(notifier);
+    expect((notifier as any).display).toBe((svc as any).display);
+    expect((notifier as any).systemContext).toBe((svc as any).display.systemContext);
+    for (const name of MOVED_NOTIFIER) {
+      expect((svc as any)[name], name).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(ApprovalNotifier.prototype, name), name).toBe(true);
+    }
+    for (const name of ['attachMessaging', 'actionLinkUrl']) {
+      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, name), name).toBe(true);
+    }
+  });
+
+  it('reads the messaging slot when it sends: a surface attached after construction is the one sent through', async () => {
+    const { svc, notifier } = build();
+    const send = () => notifier.notify({
+      topic: 'approval.comment', audience: ['u_sub'], organizationId: null,
+      ...approvalNotice(approvalNotificationText({ title: 'approvalReturnedTitle', literalBody: 'x' })),
+    } as any);
+    await expect(send()).resolves.toBe(0);
+    const first: unknown[] = [];
+    svc.attachMessaging({ emit: async (e: unknown) => { first.push(e); } } as any);
+    await expect(send()).resolves.toBe(1);
+    const second: unknown[] = [];
+    svc.attachMessaging({ emit: async (e: unknown) => { second.push(e); } } as any);
+    await expect(send()).resolves.toBe(1);
+    expect([first.length, second.length]).toEqual([1, 1]);
+  });
+
+  it('opening a request tells its approvers through the one instance', async () => {
+    const { svc, notifier } = build({ messaging: { emit: async () => {} } });
+    const sent = vi.spyOn(notifier, 'notify');
+    await svc.openNodeRequest(openInput(['u9']), CTX);
+    expect(sent.mock.calls.some(([input]) => (input as any).topic === 'approval.requested')).toBe(true);
   });
 });

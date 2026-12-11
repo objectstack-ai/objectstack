@@ -78,7 +78,7 @@ export function approvalNotice(text: ApprovalNotificationText): {
  *  - a notice about a record — the record (`about`) and the sentence built
  *    around the name each recipient reads for it (`text`). The name is the
  *    recipient's to read (ruling A′): the record's title as they may read it,
- *    else its id (`ApprovalService.subjectNamesFor`), so the sentence is
+ *    else its id (`ApprovalDisplay.subjectNamesFor`), so the sentence is
  *    built once per name, never once for everyone.
  */
 export type ApprovalNoticeInput =

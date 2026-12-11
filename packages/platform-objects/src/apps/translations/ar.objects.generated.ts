@@ -113,7 +113,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "المدير",
-        help: "المدير المباشر لهذا المستخدم. يكوّن سلسلة التبعية الإدارية التي يمشي عليها نطاق التسلسل الهرمي `own_and_reports`."
+        help: "المدير المباشر لهذا المستخدم. يكوّن سلسلة التبعية الإدارية التي يتبعها توجيه الموافقات ووصول المديرين إلى السجلات."
       },
       primary_business_unit_id: {
         label: "وحدة الأعمال الأساسية",
@@ -177,6 +177,14 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
               member: "العضو",
               external: "خارجي"
             }
+          },
+          businessUnitId: {
+            label: "وحدة العمل",
+            helpText: "اختياري. وحدة العمل التي ينضم إليها الشخص عند قبول الدعوة. اخترها مع منصب واحد على الأقل. تُعرض فقط الوحدات التي يمكنك تعيين أشخاص فيها."
+          },
+          positions: {
+            label: "المناصب",
+            helpText: "اختياري. المناصب التي يشغلها الشخص عند قبول الدعوة. اخترها مع وحدة عمل. تُعرض فقط المناصب التي يمكنك إسنادها."
           }
         }
       },
@@ -223,7 +231,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "البريد الإلكتروني",
             "user.phoneNumber": "رقم الهاتف",
-            permissionSet: "مجموعة الأذونات",
+            permissionSetLabel: "مجموعة الأذونات",
             temporaryPassword: "كلمة المرور المؤقتة: انسخها الآن، فهي تُعرض مرة واحدة فقط ولا تُخزَّن أبدًا"
           }
         }
@@ -325,7 +333,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       set_user_manager: {
         label: "تعيين المدير",
-        description: "عيِّن مدير هذا المستخدم. تحدد سلسلة التبعية الإدارية توجيه الموافقات ونطاق السجلات own_and_reports.",
+        description: "عيِّن مدير هذا المستخدم. تحدد سلسلة التبعية الإدارية من يوافق على طلبات هذا المستخدم، وتتيح للمديرين رؤية سجلات من يتبعونهم.",
         successMessage: "تم تحديث المدير",
         params: {
           managerId: {
@@ -336,7 +344,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_user_manager: {
         label: "إزالة المدير",
-        confirmText: "هل تريد إزالة مدير هذا المستخدم؟ لن يتبع أحدًا حتى يُعيَّن مدير من جديد، ويتبع توجيه الموافقات ونطاق السجلات own_and_reports هذا التغيير.",
+        confirmText: "هل تريد إزالة مدير هذا المستخدم؟ لن يتبع أحدًا حتى يُعيَّن مدير من جديد، ويتبع توجيه الموافقات والسجلات التي يراها مديروه هذا التغيير.",
         successMessage: "تمت إزالة المدير"
       },
       list_platform_admins: {
@@ -751,6 +759,14 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
               member: "العضو",
               external: "خارجي"
             }
+          },
+          businessUnitId: {
+            label: "وحدة العمل",
+            helpText: "اختياري. وحدة العمل التي ينضم إليها الشخص عند قبول الدعوة. اخترها مع منصب واحد على الأقل. تُعرض فقط الوحدات التي يمكنك تعيين أشخاص فيها."
+          },
+          positions: {
+            label: "المناصب",
+            helpText: "اختياري. المناصب التي يشغلها الشخص عند قبول الدعوة. اخترها مع وحدة عمل. تُعرض فقط المناصب التي يمكنك إسنادها."
           }
         }
       },
@@ -863,6 +879,14 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
               member: "العضو",
               external: "خارجي"
             }
+          },
+          businessUnitId: {
+            label: "وحدة العمل",
+            helpText: "اختياري. وحدة العمل التي ينضم إليها الشخص عند قبول الدعوة. اخترها مع منصب واحد على الأقل. تُعرض فقط الوحدات التي يمكنك تعيين أشخاص فيها."
+          },
+          positions: {
+            label: "المناصب",
+            helpText: "اختياري. المناصب التي يشغلها الشخص عند قبول الدعوة. اخترها مع وحدة عمل. تُعرض فقط المناصب التي يمكنك إسنادها."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
               member: "العضو",
               external: "خارجي"
             }
+          },
+          businessUnitId: {
+            label: "وحدة العمل",
+            helpText: "اختياري. وحدة العمل التي ينضم إليها الشخص عند قبول الدعوة. اخترها مع منصب واحد على الأقل. تُعرض فقط الوحدات التي يمكنك تعيين أشخاص فيها."
+          },
+          positions: {
+            label: "المناصب",
+            helpText: "اختياري. المناصب التي يشغلها الشخص عند قبول الدعوة. اخترها مع وحدة عمل. تُعرض فقط المناصب التي يمكنك إسنادها."
           }
         }
       },

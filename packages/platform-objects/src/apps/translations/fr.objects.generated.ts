@@ -113,7 +113,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Responsable hiérarchique",
-        help: "Le responsable direct de cet utilisateur. Forme la chaîne hiérarchique que parcourt la portée hiérarchique `own_and_reports`."
+        help: "Le responsable direct de cet utilisateur. Forme la chaîne hiérarchique que suivent l’acheminement des approbations et l’accès des responsables aux enregistrements."
       },
       primary_business_unit_id: {
         label: "Unité commerciale principale",
@@ -177,6 +177,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
               member: "Membre",
               external: "Externe"
             }
+          },
+          businessUnitId: {
+            label: "Unité commerciale",
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+          },
+          positions: {
+            label: "Postes",
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -223,7 +231,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "E-mail",
             "user.phoneNumber": "Numéro de téléphone",
-            permissionSet: "Ensemble d’autorisations",
+            permissionSetLabel: "Ensemble d’autorisations",
             temporaryPassword: "Mot de passe temporaire : copiez-le maintenant, il n’est affiché qu’une seule fois et n’est jamais stocké"
           }
         }
@@ -325,7 +333,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       set_user_manager: {
         label: "Définir le responsable",
-        description: "Définit le responsable de cet utilisateur. La chaîne hiérarchique détermine l’acheminement des approbations et la portée d’enregistrements own_and_reports.",
+        description: "Définit le responsable de cet utilisateur. La chaîne hiérarchique détermine qui approuve les demandes de cet utilisateur et permet aux responsables de voir les enregistrements de leurs collaborateurs.",
         successMessage: "Responsable mis à jour",
         params: {
           managerId: {
@@ -336,7 +344,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_user_manager: {
         label: "Retirer le responsable",
-        confirmText: "Retirer le responsable de cet utilisateur ? Il ne rendra compte à personne tant qu’un responsable n’est pas de nouveau défini ; le routage des approbations et la portée d’enregistrements own_and_reports suivent ce changement.",
+        confirmText: "Retirer le responsable de cet utilisateur ? Il ne rendra compte à personne tant qu’un responsable n’est pas de nouveau défini ; le routage des approbations et les enregistrements que ses responsables peuvent voir suivent ce changement.",
         successMessage: "Responsable retiré"
       },
       list_platform_admins: {
@@ -751,6 +759,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
               member: "Membre",
               external: "Externe"
             }
+          },
+          businessUnitId: {
+            label: "Unité commerciale",
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+          },
+          positions: {
+            label: "Postes",
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -863,6 +879,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
               member: "Membre",
               external: "Externe"
             }
+          },
+          businessUnitId: {
+            label: "Unité commerciale",
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+          },
+          positions: {
+            label: "Postes",
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
               member: "Membre",
               external: "Externe"
             }
+          },
+          businessUnitId: {
+            label: "Unité commerciale",
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+          },
+          positions: {
+            label: "Postes",
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
