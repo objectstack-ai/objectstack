@@ -1303,7 +1303,7 @@ describe('[#40942] a skill\'s instructions reach only a caller who may author me
             const namespaced = setupSkill('member');
             await driveSkillQualified(namespaced.rest, 'crm');
             expect(namespaced.protocol.resolveMetaItemAddress).toHaveBeenCalled();
-            expect(namespaced.protocol.getMetaItem).toHaveBeenCalledWith(expect.objectContaining({ package: 'crm' }));
+            expect(namespaced.protocol.getMetaItem).toHaveBeenCalledWith(expect.objectContaining({ packageId: 'crm' }));
             expect(namespaced.protocol.getMetaItemCached).not.toHaveBeenCalled();
             const environment = setupSkill('member');
             await driveSkillQualified(environment.rest, '_env');
