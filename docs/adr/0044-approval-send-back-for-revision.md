@@ -172,6 +172,18 @@ them, under explicit constraints:
   clock from its own `created_at`. Deliberate: the clock measures *this
   approver's* latency, not the submitter's rework time.
 
+**Note (2026-12-11, #40399) — the record's values at these transitions.**
+The matrix above settles the request's status and the lock. What the
+record's own fields hold afterwards is settled by the
+[amendment to ADR-0019-approval-as-flow-node](./0019-approval-as-flow-node.md#amendment-2026-12-11-40399--the-approval-node-restores-the-pre-submission-values-when-a-request-is-rejected-or-recalled),
+in force from the merge of the PR that carries it and built after it. A
+send-back restores nothing: the submitter revises what was submitted. A
+recall inside the revise window, and a reject of any round, including
+the automatic reject past `maxRevisions`, put the record back to its
+values from before the submission. The fields a revision changed join
+what is put back. Nothing in D1–D6 changes: the statuses, the edges, the
+lock and `cancelRun` are as written here.
+
 ## Why not the alternatives
 
 - **Reuse `recalled` for sent-back** — collapses two different actors and
