@@ -478,3 +478,74 @@ export function affinityTargetRefusalText(
           '(`nearest` orders by business unit only)'
         : "write `caller: 'user'` for a field that points at 'sys_user'"}`;
 }
+
+/**
+ * The field types a `source.expand.follow` member may name: a link to one
+ * record of another object (never `user`, which names a person). One
+ * vocabulary for the save door and the reader (`knowledge-expand.ts`).
+ */
+export const FOLLOWED_FIELD_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);
+
+/**
+ * [`source.expand.follow`, ADR-0161, the dated note of 2026-11-29 under K1,
+ * "Refused when it is written"] The save-time refusal of a follow member the
+ * hop could bring nothing through (ADR-0078): a field of `object` that is not
+ * a `lookup` or `master_detail` field, one whose target `referenceTargetOf`
+ * cannot read, or one whose target the record tools serve to no caller — an
+ * object the API does not serve for `get`, or a system object without
+ * `enable.aiReadable` (`isAiReadExposed`), the object gates the reader asks
+ * of every caller. Judged on the definitions alone: `schema` is the indexed
+ * object's, `readSchema` answers the target's (`undefined` when it is not in
+ * hand, or its package is disabled, a state and not a mistake: the target
+ * gates are then not judged). Answers `undefined` when the member is sound,
+ * or when the object does not declare the field (the "does not exist" arm
+ * judges that). The sentence ends without its full stop, so the door can add
+ * its own remedy. Throws what `readSchema` throws.
+ */
+export function followMemberRefusalText(
+  object: string,
+  schema: unknown,
+  field: string,
+  index: number,
+  readSchema: (object: string) => unknown,
+): string | undefined {
+  const def = declaredFields(schema)?.find(([name]) => name === field)?.[1];
+  if (def === undefined) return undefined;
+  const type = (def as { type?: unknown } | null)?.type;
+  const named = `\`source.expand.follow[${index}]\` names '${field}'`;
+  const drop = `remove '${field}' from \`expand.follow\``;
+  if (typeof type !== 'string' || !FOLLOWED_FIELD_TYPES.has(type)) {
+    return `${named}, ${typeof type === 'string' ? `a \`${type}\` field` : 'a field'} of object '${object}': a hop ` +
+      'brings the record a lookup or master_detail field points at, so the member would bring nothing' +
+      (type === 'user' ? ' (a `user` field names a person, and is not followed)' : '') +
+      `. Name a lookup or master_detail field of '${object}', also listed in \`metadataFields\`, or ${drop}`;
+  }
+  let target: string | undefined;
+  try {
+    target = referenceTargetOf(def);
+  } catch {
+    target = undefined;
+  }
+  if (target === undefined || target === '') {
+    return `${named}, a \`${type}\` field of object '${object}' whose target object cannot be read (it declares no ` +
+      '`reference`), so the record it holds is not known and the member would bring nothing. ' +
+      `Declare the field's \`reference\`, or ${drop}`;
+  }
+  const targetSchema = readSchema(target);
+  if (targetSchema === undefined || targetSchema === null) return undefined;
+  const enable = (targetSchema as { enable?: unknown }).enable as EnableLike | null | undefined;
+  if (!canServeApiOperation(enable, 'get')) {
+    return `${named}, a field that points at '${target}', which the API does not serve for \`get\` ` +
+      '(`enable.apiEnabled` is false, or its `enable.apiMethods` list does not grant `get`), so the record tools ' +
+      `serve its records to no caller and the member would bring nothing. Serve '${target}' for \`get\`, or ${drop}`;
+  }
+  const declaredName = (targetSchema as { name?: unknown }).name;
+  const isSystemObject = isSystemObjectName(target) || (typeof declaredName === 'string' && isSystemObjectName(declaredName));
+  if (isSystemObject && !isAiReadExposed(targetSchema)) {
+    return `${named}, a field that points at '${target}', a system object that does not opt into AI reads ` +
+      '(`enable.aiReadable: true`), so the record tools serve its records to no caller and the member would bring ' +
+      `nothing. Follow a lookup to a business object, or to a system object whose definition declares ` +
+      `\`enable.aiReadable: true\`; or ${drop}`;
+  }
+  return undefined;
+}

@@ -122,3 +122,51 @@ describe('ObjectKanban paging its lanes on a lane field a disabled package withh
     expect(everyRead(ds)).toContain(WITHHELD);
   });
 });
+
+/**
+ * objectstack#40991 — the same drop, said on screen. The list view draws a
+ * notice line when its request leaves a withheld name out; a standalone view
+ * left its filter comparison and sort entry out silently and showed more
+ * records than its author's filter selects. It now draws the list view's line
+ * (`role="status"`, the `list.withheldFieldsLeftOut` words) naming the field.
+ */
+describe('ObjectKanban says what its read left out (objectstack#40991)', () => {
+  afterEach(() => cleanup());
+  const notice = () => document.querySelector('[data-testid="view-withheld-fields-notice"]');
+
+  it('package off: the notice line names the withheld field', async () => {
+    const ds = makeDataSource(true);
+    renderBoard(ds);
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(notice()!.getAttribute('role')).toBe('status');
+    expect(notice()!.textContent).toContain(WITHHELD);
+    expect(notice()!.textContent).toContain('the package that adds it is disabled');
+  });
+
+  it('control: with the package on, the read names the field and no notice is drawn', async () => {
+    const ds = makeDataSource(false);
+    renderBoard(ds);
+    await waitFor(() => expect(JSON.stringify(ds.find.mock.calls)).toContain(WITHHELD));
+    expect(notice()).toBeNull();
+  });
+});
+
+describe('ObjectKanban handed its cards by a host (objectstack#40991)', () => {
+  afterEach(() => cleanup());
+
+  it('draws no notice of its own: the host prunes its request and says so itself', async () => {
+    const ds = makeDataSource(true);
+    render(
+      <SchemaRendererProvider dataSource={ds}>
+        <ObjectKanban
+          schema={{ type: 'object-kanban', objectName: OBJECT, groupBy: 'status', columns: [{ id: 'open', title: 'Open' }], filter: AUTHORED_FILTER, sort: AUTHORED_SORT } as any}
+          dataSource={ds}
+          data={[{ id: 'e1', name: 'Taxi', amount: 12, status: 'open' }]}
+        />
+      </SchemaRendererProvider>,
+    );
+    await waitFor(() => expect(ds.getObjectSchema).toHaveBeenCalled());
+    await waitFor(() => expect(document.body.textContent).toContain('Taxi'));
+    expect(document.querySelector('[data-testid="view-withheld-fields-notice"]')).toBeNull();
+  });
+});
