@@ -16,6 +16,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { authIdentityObjects } from './manifest.js';
 import { revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
+import { endOAuthGrants, storedOAuthGrants } from './password-reset-ends-added-access.js';
 import { setOperatorPassword } from './operator-password-reset.js';
 // Vendor module paid at module load, never inside a clocked case.
 import 'better-auth/crypto';
@@ -321,28 +322,172 @@ describe('a forced reset settles only on a read of the ways in that ends nothing
     expect(outcome).toMatchObject({ apiKeys: 1, signInAccounts: 1, failed: 1, complete: false });
   }, 30_000);
 
-  it('a grant store that answers rows on every read is read a bounded number of times', async () => {
+  it('a link the revocation deleted that a later read still answers is a failure, counted once', async () => {
     const engine = await rig();
+    await link(engine, 'lnk_kept');
+    const remove = engine.delete.bind(engine);
+    // A delete hook keeps the account's link: the delete answers, the row stays.
+    const keeping = Object.create(engine, {
+      delete: {
+        value: async (name: string, options?: any) => (name === 'sys_account' ? true : remove(name, options)),
+      },
+    });
+
+    const outcome = await revokeSessionsAndApiKeys(keeping as never, RESET);
+
+    expect(await links(engine)).toEqual(['lnk_kept']);
+    expect(outcome).toMatchObject({ signInAccounts: 1, failed: 1, complete: false });
+  }, 30_000);
+
+  it('a session the revocation ended that a later read answers live is a failure, counted once', async () => {
+    const engine = await rig();
+    await session(engine, 'ses_restored', { user_id: RESET });
     let added = 0;
-    const racing = onEveryRead(engine, 'sys_device_code', (query) => query?.where?.user_id === RESET, async () => {
-      if (added === 1_000) return;
-      added += 1;
-      await engine.insert(
-        'sys_device_code',
-        {
-          id: `dc_${added}`,
-          device_code: `device_${added}`,
-          user_code: `user_${added}`,
-          user_id: RESET,
-          status: 'approved',
-          expires_at: new Date(Date.now() + 600_000),
-        },
-        SYS,
-      );
+    const restoring = onUpdate(engine, 'sys_session', async (doc) => {
+      await engine.update('sys_session', { id: doc.id, revoked_at: null, expires_at: new Date(Date.now() + 3_600_000) }, SYS);
+    });
+    // A key added while the sessions are first read: the ways in end it, so the sessions are read again.
+    const racing = onEveryRead(restoring, 'sys_session', ownSessionRead, async () => {
+      if (added === 0) await apiKey(engine, `key_${++added}`);
     });
 
     const outcome = await revokeSessionsAndApiKeys(racing as never, RESET);
 
-    expect({ added: added < 1_000, outcome }).toMatchObject({ added: true, outcome: { failed: 1, complete: false } });
+    expect({ added, sessions: await liveSessions(engine), keys: await liveKeys(engine) })
+      .toEqual({ added: 1, sessions: ['ses_restored'], keys: [] });
+    expect(outcome).toMatchObject({ sessions: 1, apiKeys: 1, failed: 1, complete: false });
+  }, 30_000);
+});
+
+async function deviceCodes(engine: ObjectQL, from: number, count: number): Promise<void> {
+  const expiresAt = new Date(Date.now() + 600_000);
+  const rows = Array.from({ length: count }, (_, i) => ({
+    id: `dc_${from + i}`,
+    device_code: `device_${from + i}`,
+    user_code: `user_${from + i}`,
+    user_id: RESET,
+    status: 'approved',
+    expires_at: expiresAt,
+  }));
+  for (let i = 0; i < rows.length; i += 5_000) {
+    const outcomes = await engine.insertMany('sys_device_code', rows.slice(i, i + 5_000), SYS as never);
+    expect(outcomes.filter((o) => !o.ok)).toEqual([]);
+  }
+}
+
+async function heldDeviceCodes(engine: ObjectQL): Promise<number> {
+  return engine.count('sys_device_code', { where: { user_id: RESET } } as never, SYS as never);
+}
+
+describe("no grant store's size decides a reset's outcome, and no failed store stops the next", () => {
+  // The old read bound: 100 reads of 500 rows, a pass. One row past one pass's worth.
+  const PAST_ONE_PASS = 100 * 500 + 1;
+  // A forced reset reads the ways in up to three times: one row past two bounded passes' worth, so
+  // the third pass still ends a row and, under a read bound, the revocation never settles.
+  const PAST_THE_FORCED_PASSES = 2 * 100 * 500 + 1;
+
+  it('the grant arm every reset shares ends a store that holds more rows than one bounded pass reached, whole', async () => {
+    const engine = await rig();
+    await deviceCodes(engine, 0, PAST_ONE_PASS);
+
+    const ended = await endOAuthGrants(storedOAuthGrants(engine as never), RESET);
+
+    expect({ held: await heldDeviceCodes(engine), ended }).toEqual({
+      held: 0,
+      ended: { authorizedApps: 0, oauthTokens: 0, deviceCodes: PAST_ONE_PASS },
+    });
+  }, 120_000);
+
+  it('a forced reset ends a grant store that holds more rows than its bounded passes reached, whole, and reports complete', async () => {
+    const engine = await rig();
+    await deviceCodes(engine, 0, PAST_THE_FORCED_PASSES);
+    expect(await heldDeviceCodes(engine)).toBe(PAST_THE_FORCED_PASSES);
+
+    const outcome = await revokeSessionsAndApiKeys(engine as never, RESET);
+
+    expect(await heldDeviceCodes(engine)).toBe(0);
+    expect(outcome).toMatchObject({ failed: 0, complete: true });
+  }, 240_000);
+
+  it('a grant store that keeps growing while the reset ends it reports incomplete, and the reset returns', async () => {
+    const engine = await rig();
+    let added = 0;
+    // An adder that never stops: a row lands ahead of every read of the account's device sign-ins.
+    const racing = onEveryRead(engine, 'sys_device_code', (query) => query?.where?.user_id === RESET, async () => {
+      added += 1;
+      await deviceCodes(engine, added, 1);
+    });
+
+    const outcome = await revokeSessionsAndApiKeys(racing as never, RESET);
+
+    expect({ added: added <= 3, held: await heldDeviceCodes(engine) }).toEqual({ added: true, held: 1 });
+    expect(outcome).toMatchObject({ failed: 1, complete: false });
   }, 60_000);
+
+  it('a grant store that fails does not stop the stores after it', async () => {
+    const engine = await rig();
+    // A refresh token the refusing store holds, and device sign-ins in the store after it.
+    await engine.insert(
+      'sys_oauth_refresh_token',
+      { id: 'rt_held', token: 'refresh-held', client_id: 'assistant', user_id: RESET, scopes: JSON.stringify(['openid']), expires_at: new Date(Date.now() + 600_000) },
+      SYS,
+    );
+    await deviceCodes(engine, 0, 3);
+    const remove = engine.delete.bind(engine);
+    const refusing = Object.create(engine, {
+      delete: {
+        value: async (name: string, options?: any) => {
+          if (name === 'sys_oauth_refresh_token') throw new Error('the refresh token store refused the delete');
+          return remove(name, options);
+        },
+      },
+    });
+
+    const outcome = await revokeSessionsAndApiKeys(refusing as never, RESET);
+
+    expect({ refreshTokens: (await engine.find('sys_oauth_refresh_token', { where: { user_id: RESET }, ...SYS })).length, deviceCodes: await heldDeviceCodes(engine) })
+      .toEqual({ refreshTokens: 1, deviceCodes: 0 });
+    expect(outcome).toMatchObject({ failed: 1, complete: false });
+  }, 30_000);
+});
+
+/** A grant store with no set-wise delete: rows by offset, deleted one at a time; `beforeRead` runs ahead of every read. */
+function rowByRowStore(count: number, beforeRead: (rows: Array<{ id: string; userId: string }>) => void = () => {}) {
+  const rows = Array.from({ length: count }, (_, i) => ({ id: `dc_${String(i).padStart(6, '0')}`, userId: RESET }));
+  let reads = 0;
+  const store = {
+    async findMany({ where, limit, offset }: { where: Array<{ field: string; value: unknown }>; limit?: number; offset?: number }) {
+      reads += 1;
+      beforeRead(rows);
+      const mine = rows.filter((row) => row.userId === where[0]?.value);
+      return mine.slice(offset ?? 0, (offset ?? 0) + (limit ?? mine.length));
+    },
+    async delete({ where }: { where: Array<{ field: string; value: unknown }> }) {
+      const at = rows.findIndex((row) => row.id === where[0]?.value);
+      if (at >= 0) rows.splice(at, 1);
+    },
+  };
+  const onlyDevices = { store, mounted: (plugin: string) => plugin === 'device-authorization' };
+  return { grants: onlyDevices, rows, reads: () => reads };
+}
+
+describe('a grant store with no set-wise delete is ended whole, by what it held when the arm began', () => {
+  it('a store holding more rows than one bounded pass reached ends whole', async () => {
+    const held = rowByRowStore(100 * 500 + 1);
+
+    const ended = await endOAuthGrants(held.grants, RESET);
+
+    expect({ left: held.rows.length, deviceCodes: ended.deviceCodes }).toEqual({ left: 0, deviceCodes: 100 * 500 + 1 });
+  });
+
+  it('a store that keeps growing fails without hanging', async () => {
+    let added = 0;
+    const growing = rowByRowStore(3, (rows) => {
+      added += 1;
+      rows.push({ id: `dc_added_${String(added).padStart(6, '0')}`, userId: RESET });
+    });
+
+    await expect(endOAuthGrants(growing.grants, RESET)).rejects.toThrow(/still read after they were deleted/);
+    expect(growing.reads()).toBeLessThan(5);
+  });
 });

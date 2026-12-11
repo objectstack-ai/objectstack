@@ -18,9 +18,11 @@
  * ## What this module does
  *
  * Every way back in (keys, linked sign-ins, authorized apps) is ended before
- * any session is, every set is read whole a page at a time with no row cap,
- * and the ways in are read again after the sessions until a read of them
- * ends nothing ({@link revokeSessionsAndApiKeys}).
+ * any session is, with no row cap: the sessions, keys and linked sign-ins are
+ * read whole a page at a time by key, and each grant store is deleted as one
+ * set by the account's column and read once more to confirm it holds none.
+ * The ways in are read again after the sessions until a read of them ends
+ * nothing ({@link revokeSessionsAndApiKeys}).
  *
  * - Every live `sys_session` row that acts for the user is revoked through the
  *   existing mechanism (ADR-0069 D4, the shape `enforceSessionControls` and
