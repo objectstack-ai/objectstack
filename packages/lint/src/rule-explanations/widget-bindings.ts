@@ -48,6 +48,30 @@ export const WIDGET_LEGACY_ANALYTICS_SHAPE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const DASHBOARD_COMPARE_DATE_KEY_UNDECLARED_EXPLANATION: RuleExplanation = {
+  rule: 'dashboard-compare-date-key-undeclared',
+  covers: 'which date key a compare widget sends to its dataset',
+  paragraphs: [
+    'A widget with `compareTo` moves every closed date window of its filter into the query\'s ' +
+      '`timeDimensions`, each under the filtered field\'s name, whatever `compareTo.dimension` says. ' +
+      'Two windows get there: the dashboard date range (`dateRange.field`, `created_at` by default, or ' +
+      'the widget\'s `filterBindings.dateRange` re-target), judged whatever `defaultRange` says because ' +
+      'the reader can pick a window at any time, and each `{ $gte, $lte }` date window in the widget\'s ' +
+      'own `filter`. The dataset query answers only declared dimensions, so a window on a key the dataset ' +
+      'does not declare is refused when the dashboard renders. This rule refuses it at save and publish.',
+    'The dashboard names its date range against the object, not the dataset, so the field passing ' +
+      '`dashboard-filter-field-unknown` does not make it a dimension. The remedy is to declare a date ' +
+      'dimension named after the key (`{ name: KEY, field: KEY, type: \'date\' }`). Pointing ' +
+      '`compareTo.dimension` at another declared dimension is not one: the window is still sent on the ' +
+      'undeclared key.',
+    'A key that cannot be a dimension name (a related record\'s `account.founded_at`) is sent under the ' +
+      'one `type: \'date\'` dimension declared over it, under any snake_case name. It is refused when the ' +
+      'dataset declares none, two or more, or the declared name is another window\'s. Not judged: a widget ' +
+      'without `compareTo`, a chart of a family that ignores it (pie, donut, funnel, pyramid, scatter, ' +
+      'bubble, unless it has no `dimensions` and draws as a number), and `globalFilters` entries.',
+  ],
+};
+
 export const DASHBOARD_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
   rule: 'dashboard-filter-field-unknown',
   covers: 'how a dashboard filter reaches every widget',

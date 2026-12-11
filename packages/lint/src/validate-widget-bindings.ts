@@ -5,6 +5,7 @@ import { isIncoherentAggregate } from '@objectstack/spec/data';
 import { ChartTypeSchema } from '@objectstack/spec/ui';
 
 import { walkFilterFieldKeys } from './filter-walk.js';
+import { judgeCompareWindowKeys, DASHBOARD_COMPARE_DATE_KEY_UNDECLARED } from './validate-widget-bindings.compare-window.js';
 import {
   describeFieldPathVerdict,
   indexObjectGraph,
@@ -479,6 +480,7 @@ export const WIDGET_FILTER_FIELD_UNKNOWN = 'widget-filter-field-unknown';
 /** [#14148] A widget filter key whose relationship prefix is not in `include`. */
 export const WIDGET_FILTER_FIELD_NOT_INCLUDED = 'widget-filter-field-not-included';
 /** [#14148] `options.sortBy` names nothing this widget selects. */
+export { DASHBOARD_COMPARE_DATE_KEY_UNDECLARED };
 export const WIDGET_SORTBY_UNSELECTED = 'widget-sortby-unselected';
 
 /**
@@ -735,6 +737,33 @@ function effectiveFilterField(
     if (!id || !def.targetWidgets.includes(id)) return undefined;
   }
   return { field: def.field, explicit: false };
+}
+
+/**
+ * [#34308] The dashboard date range `widget` is bound to, as the compare
+ * window judgement reads it: the effective field and where it was written.
+ * Only the built-in `dateRange` counts; a `globalFilters` entry that takes
+ * the name is not the date range (`dashboardFilterDefs`, later wins).
+ */
+function compareDateRange(
+  dash: AnyRec,
+  dashIndex: number,
+  widget: AnyRec,
+  widgetPath: string,
+  defs: readonly DashFilterDef[],
+): { field: string; path: string } | undefined {
+  if (!dash.dateRange || typeof dash.dateRange !== 'object') return undefined;
+  const def = defs.find((d) => d.name === DATE_RANGE_FILTER_NAME);
+  const claimed = recordsOf(dash.globalFilters).some((f) =>
+    (typeof f.name === 'string' && f.name ? f.name : f.field) === DATE_RANGE_FILTER_NAME);
+  if (!def || claimed) return undefined;
+  const eff = effectiveFilterField(widget, def);
+  if (!eff) return undefined;
+  const authored = typeof (dash.dateRange as AnyRec).field === 'string';
+  const path = eff.explicit
+    ? `${widgetPath}.filterBindings.${DATE_RANGE_FILTER_NAME}`
+    : `dashboards[${dashIndex}].dateRange${authored ? '.field' : ''}`;
+  return { field: eff.field, path };
 }
 
 /**
@@ -1370,6 +1399,13 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
       // A named-but-unresolvable dataset was already reported above; either way
       // there is nothing left to check names against.
       if (!dataset) continue;
+
+      // ── (a0b) a compare widget's date windows land on declared dimensions (#34308) ──
+      // The judgement lives in `validate-widget-bindings.compare-window.ts`;
+      // this site only hands it the date range this widget is bound to.
+      for (const v of judgeCompareWindowKeys(w, path, dataset, dsName, compareDateRange(dash, i, w, path, dashFilterDefs))) {
+        push({ severity: 'error', rule: DASHBOARD_COMPARE_DATE_KEY_UNDECLARED, ...v });
+      }
 
       // ── (a1) dashboard filter fields exist on the widget's object (#3365) ──
       // Each dashboard-level filter is ANDed into this widget's analytics query
