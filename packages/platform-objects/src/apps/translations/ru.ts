@@ -164,7 +164,6 @@ export const ru: TranslationData = {
         group_overview: { label: 'Обзор' },
         nav_app_builder: { label: 'Конструктор приложений' },
         nav_metadata_directory: { label: 'Все типы метаданных' },
-        nav_packages: { label: 'Пакеты' },
         group_data_model: { label: 'Модель данных' },
         nav_objects: { label: 'Объекты' },
         group_ux: { label: 'Пользовательский интерфейс' },

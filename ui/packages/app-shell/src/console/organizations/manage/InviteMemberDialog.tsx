@@ -31,6 +31,7 @@ import { toast } from 'sonner';
 import { resolveConsoleUrl } from '../resolveHomeUrl.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import { resolveOrgErrorMessage } from '../orgErrorMessage.js';
+import { canPlaceFrom } from '../../../views/delegablePlacement.js';
 
 interface InviteMemberDialogProps {
   organizationId: string;
@@ -101,10 +102,8 @@ export function InviteMemberDialog({
     };
   }, [open, describeDelegableScope]);
 
-  const canPlace =
-    !!delegable &&
-    delegable.placeableBusinessUnitIds.length > 0 &&
-    delegable.assignablePositions.length > 0;
+  // One reading with Setup's Invite User dialog (`delegablePlacement.ts`).
+  const canPlace = canPlaceFrom(delegable);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {

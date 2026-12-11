@@ -1327,7 +1327,10 @@ the line; an edit or a rollback to other content does not, and neither does a
 run that recorded no checksum: one that finished before runs kept it, whose body
 could not be hashed, that was parked before runs kept it and whose pause pinned
 none, that resumed on another body because the one it started on could no
-longer be found, or that failed after a resume and can still be restored.
+longer be found, or that failed after a resume and whose record keeps the pause
+that resume consumed. That covers a run that failed after its own resume, an
+ancestor whose pause a stranded descendant's failure consumed, and a run whose
+pause was too large to keep and is recorded only as a notice that it was dropped.
 `false` means not known to have stopped, including a run that cannot be read. So on a
 flow that starts a child run, a decided request's line names the later steps of
 its own run but never says the approval ended. `outcome` is left out when nothing past

@@ -89,6 +89,56 @@ describe('ai-tool-binding-target-unknown', () => {
     expect(finding.hint).toContain('remove `binding.objectName`');
   });
 
+  describe('an action declared under the object-less owner key resolves as the door resolves it', () => {
+    // The tool-record door's `forwardAction`: a binding with no `objectName`
+    // names any row whose owner key is object-less (`isObjectLessActionKey`:
+    // absent, 'global' or '*'); a binding with one names the row of exactly
+    // that key, and a standalone action declaring none is keyed 'global'.
+    const ping = (objectName?: string): AnyRec => ({
+      name: 'ping_all', label: 'Ping', type: 'script', target: 'ping_handler', ...(objectName ? { objectName } : {}),
+    });
+    const bind = (objectName?: string) => tool({ type: 'action', ...(objectName ? { objectName } : {}), name: 'ping_all' });
+    const withPing = (action: AnyRec, binding: AnyRec) => stackWith([binding], { actions: [action] });
+
+    it.each(['global', '*'])('a binding with no objectName resolves a top-level action declared with objectName \'%s\'', (key) => {
+      expect(rulesOf(withPing(ping(key), bind()))).toEqual([]);
+    });
+
+    it('a binding with objectName \'global\' resolves a top-level action declaring no objectName (keyed \'global\')', () => {
+      expect(rulesOf(withPing(ping(), bind('global')))).toEqual([]);
+      expect(rulesOf(withPing(ping('global'), bind('global')))).toEqual([]);
+    });
+
+    it('the resolved object-less action is judged downstream: it takes no record key, either spelling', () => {
+      for (const key of ['global', '*']) {
+        const record = tool({ type: 'action', name: 'ping_all', input: { recordId: 'r1' } });
+        expect(rulesOf(withPing(ping(key), record))).toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.recordId`]);
+      }
+    });
+
+    it('the publish door gives the same verdict on the host\'s read of the package, both spellings', () => {
+      for (const key of ['global', '*']) {
+        const door = { packageId: 'com.acme.support', packages: [{ id: 'com.acme.support', manifest: { type: 'app' }, actions: [ping(key)], flows: [], objects: [] }] };
+        expect(validateAiToolRecords({ tools: [bind()] }, door)).toEqual([]);
+        const [miss] = validateAiToolRecords({ tools: [tool({ type: 'action', name: 'ping_any' })] }, door);
+        expect(`${miss.severity}:${miss.rule}`).toBe(`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}`);
+      }
+    });
+
+    it('control: a name no action bears is still refused, and an exact key the door does not match is too', () => {
+      const [unknown] = validateAiToolRecords(withPing(ping('global'), tool({ type: 'action', name: 'ping_any' })));
+      expect(`${unknown.severity}:${unknown.rule}:${unknown.path}`).toBe(`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`);
+      expect(unknown.message).toContain('Did you mean "ping_all"?');
+      // The door matches a named key exactly: 'global' never names a '*' row.
+      const [star] = validateAiToolRecords(withPing(ping('*'), bind('global')));
+      expect(`${star.severity}:${star.rule}`).toBe(`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}`);
+      expect(star.hint).toContain('remove `binding.objectName`');
+      // An object's name is not an object-less key: the object-bound action stays unresolved without it (A8).
+      expect(rulesOf(stackWith([bind()], { actions: [ping('support_case')] })))
+        .toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
+    });
+  });
+
   it('skips a platform-stamped record and a record with no binding (both are the parse\'s)', () => {
     expect(rulesOf(stackWith([
       tool({ type: 'action', name: 'nothing' }, { _provenance: 'platform' }),

@@ -3656,6 +3656,13 @@ const ja = {
     unauthorized: "この操作を実行する権限がありません。",
     forbidden: "アクセスが拒否されました。",
     unknown: "予期しないエラーが発生しました。",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "ここでは新しい{{object}}レコードを作成できません：アプリが{{object}}レコードの作成を許可していません。必要な場合は管理者に問い合わせてください。",
+      update: "ここでは{{object}}レコードを変更できません：アプリが{{object}}レコードの編集を許可していません。必要な場合は管理者に問い合わせてください。",
+      delete: "ここでは{{object}}レコードを削除できません：アプリが{{object}}レコードの削除を許可していません。必要な場合は管理者に問い合わせてください。",
+    },
   },
   refusalDetails: {
     more: "詳細",
@@ -4261,6 +4268,7 @@ const ja = {
     description: "続行するために必要な情報を入力してください。",
     selectPlaceholder: "{{label}} を選択",
     requiredError: "{{label}} は必須です",
+    placementIncomplete: "{{label}}も選択してください。配置には事業部門と1つ以上の役職の両方が必要です（どちらも選ばない場合は不要）。",
     unresolvedParam: 'このパラメーターは表示できません。参照元のフィールドがオブジェクトのメタデータに存在しないため、必要なコントロールを生成できません。管理者にアクション定義の修正を依頼してください。',
     carryOverHint: 'そのまま引き継ぎ（読み取り専用）',
     preflight: {
@@ -4830,6 +4838,10 @@ const ja = {
   shareRecipientAccess: {
     cannotOpen: '{{object}}を開けません',
     remedy: 'このユーザーは{{object}}のレコードを開けません。どの権限セットも{{object}}の参照を許可していないため、レコードを共有しても効果がありません。{{object}}の参照を許可する権限セットを割り当ててください。',
+  },
+  sharingRuleRef: {
+    deleted: '削除されたルール',
+    deletedHint: 'この値に対応する共有ルールはもうありません。ルールは削除されました。保存値：{{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「セットアップ → 会社設定 → 言語と地域」で変更できます。",

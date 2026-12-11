@@ -252,9 +252,12 @@ describe('[#35863] flowHostsChildRuns — a flow whose run may file requests und
  * `routeOutcome` reads "later" from this request's DECISION (`completed_at`),
  * not its opening: a request of the same run opened while this one was still
  * pending is a sibling (one node fanning out to two approval steps over
- * unconditional edges opens two side by side), not where the approval went
- * after this one. The served path over the real engine is the fan-out pin in
- * `flow-route.integration.test.ts`.
+ * unconditional edges would open two side by side), not where the approval
+ * went after this one. A served run no longer reaches that shape: the parse
+ * refuses the fan-out at save, publish and registration, pinned by the
+ * `[#38838] a fan-out to two approval steps is refused at publish` describe in
+ * `flow-route.integration.test.ts`. These cases keep the guard honest for the
+ * bodies the parse does not see.
  */
 describe('routeOutcome measures "later" from the decision, not the opening', () => {
   const decided = { id: 'a@1', status: 'approved', created_at: at(1), completed_at: at(5) };
@@ -273,5 +276,18 @@ describe('routeOutcome measures "later" from the decision, not the opening', () 
     const { completed_at: _dropped, ...opened } = decided;
     expect(routeOutcome(opened, [row('b', 'pending', at(2))], false, label))
       .toEqual({ step: { id: 'b', label: 'B' }, status: 'pending', ended: false });
+  });
+
+  it('[#38839] a request opened in the same millisecond as the decision is later, not dropped', () => {
+    expect(routeOutcome(decided, [row('c', 'pending', at(5))], false, label))
+      .toEqual({ step: { id: 'c', label: 'C' }, status: 'pending', ended: false });
+    // Decided there too, once the run has ended: the approval ended at that step, not at this one.
+    expect(routeOutcome(decided, [row('c', 'rejected', at(5))], true, label))
+      .toEqual({ step: { id: 'c', label: 'C' }, status: 'rejected', ended: true });
+  });
+
+  it('[#38839] read from its opening, a tie stays a sibling: a row with no decision time keeps the strict reading', () => {
+    const { completed_at: _dropped, ...opened } = decided;
+    expect(routeOutcome(opened, [row('b', 'pending', at(1))], false, label)).toBeUndefined();
   });
 });

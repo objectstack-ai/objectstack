@@ -70,6 +70,7 @@ const CONTRIBUTOR: Record<string, string> = {
   nav_settings_ai: PLATFORM_NAV,
   nav_settings_knowledge: 'packages/services/service-knowledge/src/knowledge-settings-contribution.ts',
   nav_search_terms: 'packages/services/service-segmenter/src/segmenter-service-plugin.ts',
+  nav_knowledge_sync_states: 'packages/services/service-knowledge/src/knowledge-service-plugin.ts',
   nav_permission_set_assignment: 'packages/plugins/plugin-security/src/security-plugin.ts',
 };
 
@@ -192,6 +193,7 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   // The service plugin is read at that remedy only: a comment there splits a
   // path this table does not carry across two lines.
   { file: 'packages/plugins/knowledge-pgvector/src/pgvector-adapter.ts', entries: ['nav_settings_ai'] },
+  { file: 'packages/plugins/knowledge-turso/src/turso-adapter.ts', entries: ['nav_settings_ai'] },
   {
     file: 'packages/services/service-knowledge/src/knowledge-service-plugin.ts',
     entries: ['nav_settings_ai'],
@@ -200,6 +202,10 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   { file: 'packages/spec/src/contracts/embedder.ts', entries: ['nav_settings_ai'] },
   // The knowledge guide names the embedder's page and the knowledge store's page.
   { file: 'content/docs/ai/knowledge-rag.mdx', entries: ['nav_settings_ai', 'nav_settings_knowledge'] },
+  // The knowledge protocol page names where the search words are kept; the
+  // service's README names where the sync state is read.
+  { file: 'content/docs/protocol/knowledge.mdx', entries: ['nav_search_terms'] },
+  { file: 'packages/services/service-knowledge/README.md', entries: ['nav_knowledge_sync_states'] },
   // The search words naming an unregistered source name where they are
   // corrected; the term preview and Add as Stop Word say where they are clicked.
   { file: 'packages/services/service-knowledge/src/knowledge-search-terms.ts', entries: ['nav_search_terms'] },

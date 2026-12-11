@@ -177,6 +177,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -751,6 +759,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -863,6 +879,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },

@@ -3969,6 +3969,13 @@ const ar = {
     unauthorized: "ليس لديك صلاحية لتنفيذ هذا الإجراء.",
     forbidden: "تم رفض الوصول.",
     unknown: "حدث خطأ غير متوقع.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "لا يمكن إنشاء سجلات {{object}} جديدة هنا: لا يسمح التطبيق بإنشاء سجلات {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
+      update: "لا يمكن تغيير سجلات {{object}} هنا: لا يسمح التطبيق بتعديل سجلات {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
+      delete: "لا يمكن حذف سجلات {{object}} هنا: لا يسمح التطبيق بحذف سجلات {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
+    },
   },
   refusalDetails: {
     more: "المزيد",
@@ -4621,6 +4628,7 @@ const ar = {
     description: "يرجى إدخال المعلومات المطلوبة للمتابعة.",
     selectPlaceholder: "تحديد {{label}}",
     requiredError: "{{label}} مطلوب",
+    placementIncomplete: "اختر {{label}} أيضًا: يتطلب التعيين وحدة عمل ومنصبًا واحدًا على الأقل، أو لا شيء منهما.",
     unresolvedParam: 'تعذّر عرض هذه المَعلمة: الحقل الذي تستند إليه غير موجود في بيانات تعريف الكائن، لذا يتعذّر إنشاء عنصر التحكم المطلوب. اطلب من المسؤول تصحيح تعريف الإجراء.',
     carryOverHint: 'يُنقل دون تغيير (للقراءة فقط)',
     preflight: {
@@ -5234,6 +5242,10 @@ const ar = {
   shareRecipientAccess: {
     cannotOpen: 'لا يمكنه فتح {{object}}',
     remedy: 'لا يمكن لهذا المستخدم فتح أي سجل من {{object}}: لا تمنح أي من مجموعات أذوناته صلاحية القراءة على {{object}}، لذا لا تأثير لمشاركة السجلات معه. عيّن له مجموعة أذونات تمنح القراءة على {{object}}.',
+  },
+  sharingRuleRef: {
+    deleted: 'قاعدة محذوفة',
+    deletedHint: 'لم تعد هناك قاعدة مشاركة لهذه القيمة: تم حذف القاعدة. القيمة المخزنة: {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "تم تعيين المنطقة الزمنية للبيئة إلى {{zone}} وفقًا لمتصفحك عند إنشائها. يمكنك تغييرها من الإعداد ← إعدادات الشركة ← اللغة والمنطقة.",

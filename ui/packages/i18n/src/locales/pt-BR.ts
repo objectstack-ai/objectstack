@@ -3729,6 +3729,13 @@ const pt = {
     unauthorized: "Você não tem permissão para realizar esta ação.",
     forbidden: "Acesso negado.",
     unknown: "Ocorreu um erro inesperado.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Não é possível criar novos registros de {{object}} aqui: o aplicativo não permite criar registros de {{object}}. Peça ao seu administrador se precisar.",
+      update: "Não é possível alterar registros de {{object}} aqui: o aplicativo não permite editar registros de {{object}}. Peça ao seu administrador se precisar.",
+      delete: "Não é possível excluir registros de {{object}} aqui: o aplicativo não permite excluir registros de {{object}}. Peça ao seu administrador se precisar.",
+    },
   },
   refusalDetails: {
     more: "Mais",
@@ -4345,6 +4352,7 @@ const pt = {
     description: "Insira as informações necessárias para continuar.",
     selectPlaceholder: "Selecionar {{label}}",
     requiredError: "{{label}} é obrigatório",
+    placementIncomplete: "Escolha também {{label}}: uma alocação precisa de uma unidade de negócio e pelo menos um cargo, ou nenhum dos dois.",
     unresolvedParam: 'Não é possível exibir este parâmetro: o campo em que ele se baseia não está nos metadados do objeto, portanto o controle necessário não pode ser construído. Peça a um administrador para corrigir a definição da ação.',
     carryOverHint: 'Mantido sem alterações (somente leitura)',
     preflight: {
@@ -4925,6 +4933,10 @@ const pt = {
   shareRecipientAccess: {
     cannotOpen: 'Não pode abrir {{object}}',
     remedy: 'Este usuário não pode abrir nenhum registro de {{object}}: nenhum dos seus conjuntos de permissões concede leitura em {{object}}, então compartilhar registros com ele não tem efeito. Atribua a ele um conjunto de permissões que conceda leitura em {{object}}.',
+  },
+  sharingRuleRef: {
+    deleted: 'Regra excluída',
+    deletedHint: 'Nenhuma regra de compartilhamento corresponde mais a este valor: a regra foi excluída. Valor armazenado: {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "O fuso horário do ambiente foi definido como {{zone}} com base no seu navegador quando ele foi criado. Você pode alterá-lo em Configuração → Configurações da empresa → Idioma e região.",

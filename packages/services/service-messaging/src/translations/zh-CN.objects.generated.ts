@@ -287,11 +287,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "主题 / 标题",
-        help: "邮件主题；短信仅在正文为空时发送它。可用变量：{{ title }} 和 {{ body }}（通知自身的标题和正文）、{{ topic }}，以及 {{ payload.<key> }}（该主题发送的其他任意值）。"
+        help: "邮件主题；短信仅在正文为空时发送它。可用变量：{{ topic }}、所选主题发送的每个值（写作 {{ name }} 或 {{ payload.name }}，主题选择器中列出了这些值），以及仅在以通知方式发送的主题上可用的 {{ title }} 和 {{ body }}（通知自身的标题和正文）。"
       },
       body: {
         label: "正文",
-        help: "模板正文，按 `format` 解释。可用变量：{{ title }} 和 {{ body }}（通知自身的标题和正文）、{{ topic }}，以及 {{ payload.<key> }}（该主题发送的其他任意值）。"
+        help: "模板正文，按 `format` 解释。可用变量：{{ topic }}、所选主题发送的每个值（写作 {{ name }} 或 {{ payload.name }}，主题选择器中列出了这些值），以及仅在以通知方式发送的主题上可用的 {{ title }} 和 {{ body }}（通知自身的标题和正文）。"
       },
       format: {
         label: "正文格式",
@@ -356,6 +356,18 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       label: {
         label: "标签",
         help: "诊断标签 / 事件类型——通过 X-Objectstack-Event 头暴露"
+      },
+      event: {
+        label: "事件",
+        help: "这次投递由哪种记录变更触发。旁边的「标签」列是接收系统看到的同一事件原值。流程发出的调用此处为空。",
+        options: {
+          "data.record.created": "记录创建",
+          "data.record.updated": "记录更新",
+          "data.record.deleted": "记录删除",
+          "data.record.restored": "记录恢复",
+          "data.records.updated": "批量更新记录",
+          "data.records.deleted": "批量删除记录"
+        }
       },
       url: {
         label: "目标 URL",
