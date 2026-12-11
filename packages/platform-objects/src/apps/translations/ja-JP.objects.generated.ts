@@ -223,6 +223,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "権限セット",
             helpText: "任意。この権限セットを新しいユーザーに付与し、初回サインインから自分のアプリを開けるようにします。"
+          },
+          position: {
+            label: "役職",
+            helpText: "任意。このユーザーが作成時から就く役職です。役職を指定した承認ステップや共有ルールは、その役職の担当者にしか届きません。"
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "メールアドレス",
             "user.phoneNumber": "電話番号",
             permissionSetLabel: "権限セット",
+            positionLabel: "役職",
             temporaryPassword: "一時パスワード：今すぐコピーしてください。表示は一度きりで、保存されません"
           }
         }
@@ -509,7 +514,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "失効理由",
-        help: "セッションが失効した理由（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、password_reset など）。"
+        help: "セッションが失効した理由（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset など）。"
       },
       sso_provider_id: {
         label: "SSO プロバイダー",
@@ -1383,9 +1388,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "失効理由",
-        help: "キーが失効した理由で、誰が復元できるかを左右する場合に記録されます。管理者によるパスワードの強制リセット：キーを復元できるのはプラットフォーム管理者のみです。組織メンバーシップの終了：所有者が組織を離れたため、誰もキーを復元できません。組織のメンバーが新しいキーを作成します。管理者による一時停止：プラットフォーム管理者が自分のものではないキーを失効させたため、キーを復元できるのはプラットフォーム管理者のみです。ディレクトリによる無効化：組織のディレクトリ（SCIM）が所有者を無効化または削除したため、所有者が再有効化された後も含め、誰もキーを復元できません。所有者が新しいキーを作成します。キーを復元するとクリアされます。所有者が API キー一覧から失効させたキーでは空です。",
+        help: "キーが失効した理由で、誰が復元できるかを左右する場合に記録されます。管理者によるパスワードの強制リセット：キーを復元できるのはプラットフォーム管理者のみです。開発用シードの廃止：開発モード以外で起動したサーバーが、所有者がまだ開発用シードのパスワードを使っていたためキーを廃止しました。キーを復元できるのはプラットフォーム管理者のみです。組織メンバーシップの終了：所有者が組織を離れたため、誰もキーを復元できません。組織のメンバーが新しいキーを作成します。管理者による一時停止：プラットフォーム管理者が自分のものではないキーを失効させたため、キーを復元できるのはプラットフォーム管理者のみです。ディレクトリによる無効化：組織のディレクトリ（SCIM）が所有者を無効化または削除したため、所有者が再有効化された後も含め、誰もキーを復元できません。所有者が新しいキーを作成します。キーを復元するとクリアされます。所有者が API キー一覧から失効させたキーでは空です。",
         options: {
           admin_password_reset: "管理者によるパスワードの強制リセット",
+          dev_seed_retired: "開発用シードの廃止",
           organization_membership_ended: "組織メンバーシップの終了",
           administrator_suspended: "管理者による一時停止",
           scim_deactivated: "ディレクトリによる無効化"
@@ -4640,9 +4646,6 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "稼働カレンダー",
     description: "稼働カレンダー：週ごとの稼働時間、その時間帯の基準となるタイムゾーン、祝日をどこまで登録済みか。稼働時間で数える期日はこれを参照します。",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "コード",
         help: "数式、承認エスカレーション、パッケージがこのカレンダーを指すときの機械コード（例: cn_standard）。英小文字、数字、アンダースコアのみ使用できます。"
@@ -4693,6 +4696,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "日曜日",
         help: "その日の稼働時間帯（カレンダーのタイムゾーン基準）。HH:mm-HH:mm 形式をカンマで区切ります。例: 09:00-12:00, 13:00-18:00。時間帯は同じ日の中で開始より後に終わる必要があり、最も遅い終了は 24:00 です。休みの日は空欄にします。"
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

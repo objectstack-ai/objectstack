@@ -293,7 +293,7 @@ function ActionItemLedgerSwitch({
 /**
  * objectstack ADR-0146 D1/D7 (#28561) — the same sections under Studio's "All
  * metadata" area, which draws no assignment: who holds a position is Setup's
- * Position holders page, linked in its place. What each set grants stays, a
+ * Position Members page, linked in its place. What each set grants stays, a
  * read of the definition.
  *
  * N-28 (M-1 ruling A) — and the item's active switch, first: Setup's catalog

@@ -9,6 +9,8 @@ import { ToolSchema } from '@objectstack/spec/ai';
 
 import { AUTHORING_RULES } from './authoring-rules.js';
 import { explainRule } from './rule-explanations.js';
+import { AI_TOOL_EFFECT_READ_FLOW_WRITES_EXPLANATION } from './rule-explanations/ai-tool-records.js';
+import { FLOW_WRITE_NODE_TYPES } from './validate-flow-node-writes.js';
 import {
   AI_TOOL_BINDING_INPUT_UNKNOWN,
   AI_TOOL_BINDING_INPUT_UNSOURCED,
@@ -16,6 +18,7 @@ import {
   AI_TOOL_BINDING_NOT_HEADLESS,
   AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
   AI_TOOL_BINDING_TARGET_UNKNOWN,
+  AI_TOOL_EFFECT_READ_FLOW_WRITES,
   hasHeadlessInvocationPath,
   validateAiToolRecords,
 } from './validate-ai-tool-records.js';
@@ -544,6 +547,118 @@ describe('ai-tool-binding-mcp-unnarrowed (advisory, A12)', () => {
     expect(rulesOf(stack(openCase, { subject: 'From AI' }))).toEqual([]);
     expect(rulesOf(stack(exposed, { subject: { param: 'subject' } }))).toEqual([]);
   });
+
+  describe('a policy key declared on an exposed action is not applied over MCP either', () => {
+    const confirmed = (action: AnyRec, input: AnyRec = { subject: { param: 'subject' } }) => stackWith(
+      [tool({ type: 'action', objectName: 'support_case', name: 'open_case', input }, { requiresConfirmation: true })],
+      { objects: [{ name: 'support_case', fields: {}, actions: [action] }] },
+    );
+
+    it('warns at the record\'s own key when it asks for a confirmation the MCP action tools never ask', () => {
+      const findings = validateAiToolRecords(confirmed(exposed));
+      expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`))
+        .toEqual([`warning:${AI_TOOL_BINDING_MCP_UNNARROWED}:tools[0].requiresConfirmation`]);
+      expect(findings[0].message).toContain('runs unconfirmed');
+      expect(findings[0].hint).toContain('ai.requiresConfirmation: true');
+    });
+
+    it('a record that fixes an input and asks for a confirmation gets one warning for each', () => {
+      expect(rulesOf(confirmed(exposed, { subject: 'From AI' }))).toEqual([
+        `warning:${AI_TOOL_BINDING_MCP_UNNARROWED}:tools[0].binding.input`,
+        `warning:${AI_TOOL_BINDING_MCP_UNNARROWED}:tools[0].requiresConfirmation`,
+      ]);
+    });
+
+    it('is silent when the action is not exposed, or confirms by itself (MCP asks its own flag too)', () => {
+      expect(rulesOf(confirmed(openCase))).toEqual([]);
+      const selfConfirmed = { ...openCase, ai: { exposed: true, requiresConfirmation: true, description: 'Opens a case' } };
+      expect(rulesOf(confirmed(selfConfirmed))).toEqual([]);
+    });
+
+    it('a pair record on an exposed base action is told the action is the base app owner\'s to change', () => {
+      const BASE = 'com.acme.support';
+      const PAIR = 'com.acme.support.custom';
+      const [finding] = validateAiToolRecords({ tools: [tool(
+        { type: 'action', objectName: 'support_case', name: 'open_case', input: { subject: { param: 'subject' } } },
+        { requiresConfirmation: true },
+      )] }, {
+        packageId: PAIR,
+        packages: [
+          { id: PAIR, manifest: { type: 'module', dependencies: { [BASE]: '^1' } }, actions: [], flows: [], objects: [] },
+          { id: BASE, manifest: { type: 'app', dependencies: {} }, actions: [{ ...exposed, objectName: 'support_case' }], flows: [], objects: [] },
+        ],
+      });
+      expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_BINDING_MCP_UNNARROWED}`);
+      expect(finding.hint).toContain('only its owner can remove');
+    });
+  });
+});
+
+describe('ai-tool-effect-read-flow-writes (advisory)', () => {
+  const start = { id: 'start', type: 'start', label: 'Start' };
+  const update = { id: 'close', type: 'update_record', label: 'Close the case', config: { objectName: 'support_case', fields: { status: 'closed' } } };
+  const create = { id: 'log', type: 'create_record', label: 'Log it', config: { objectName: 'support_case', fields: { subject: 'x' } } };
+  const read = { id: 'look', type: 'get_record', label: 'Look up', config: { objectName: 'support_case' } };
+  const guarded = { id: 'guard', type: 'try_catch', label: 'Guard', config: { try: { nodes: [create] }, catch: { nodes: [] } } };
+  const flowWith = (nodes: AnyRec[]) => ({ name: 'triage_flow', label: 'Triage', type: 'autolaunched', nodes });
+  const stack = (nodes: AnyRec[], extra: AnyRec = { effect: 'read' }) =>
+    stackWith([tool({ type: 'flow', name: 'triage_flow' }, { name: 'triage_tool', ...extra })], { flows: [flowWith(nodes)] });
+
+  it('warns at the record\'s `effect` when the flow holds a record-write node, inside a region too', () => {
+    for (const [nodes, type] of [[[start, update], 'update_record'], [[start, guarded], 'create_record']] as const) {
+      const findings = validateAiToolRecords(stack([...nodes]));
+      expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`))
+        .toEqual([`warning:${AI_TOOL_EFFECT_READ_FLOW_WRITES}:tools[0].effect`]);
+      expect(findings[0].message).toContain(`\`${type}\``);
+      expect(findings[0].message).toContain('runs without asking the person to confirm');
+      expect(findings[0].hint).toContain("effect: 'write'");
+    }
+  });
+
+  it('is silent on `effect: \'write\'`, and on a `read` flow whose nodes only read', () => {
+    expect(rulesOf(stack([start, update], { effect: 'write' }))).toEqual([]);
+    expect(rulesOf(stack([start, read]))).toEqual([]);
+  });
+
+  it('a record that also asks for a confirmation is told the call is confirmed, and still warned', () => {
+    const [finding] = validateAiToolRecords(stack([start, update], { effect: 'read', requiresConfirmation: true }));
+    expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_EFFECT_READ_FLOW_WRITES}`);
+    expect(finding.message).toContain('still confirmed');
+  });
+
+  it('a pair record on a writing base app flow is told the call is confirmed (G-b), and still warned', () => {
+    const BASE = 'com.acme.support';
+    const PAIR = 'com.acme.support.custom';
+    const [finding] = validateAiToolRecords({ tools: [tool({ type: 'flow', name: 'triage_flow' }, { name: 'triage_tool', effect: 'read' })] }, {
+      packageId: PAIR,
+      packages: [
+        { id: PAIR, manifest: { type: 'module', dependencies: { [BASE]: '^1' } }, actions: [], flows: [], objects: [] },
+        { id: BASE, manifest: { type: 'app', dependencies: {} }, actions: [], flows: [flowWith([start, update])], objects: [] },
+      ],
+    });
+    expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_EFFECT_READ_FLOW_WRITES}`);
+    expect(finding.message).toContain('still confirmed');
+  });
+
+  it('the publish door gives the same verdict on the host\'s read of the package', () => {
+    const record = tool({ type: 'flow', name: 'triage_flow' }, { name: 'triage_tool', effect: 'read' });
+    const door = (nodes: AnyRec[]) => ({
+      packageId: 'com.acme.support',
+      packages: [{ id: 'com.acme.support', manifest: { type: 'app' }, actions: [], flows: [flowWith(nodes)], objects: [] }],
+    });
+    const verdict = (nodes: AnyRec[]) => validateAiToolRecords({ tools: [record] }, door(nodes)).map((f) => `${f.severity}:${f.rule}:${f.path}`);
+    expect(verdict([start, update])).toEqual(rulesOf(stack([start, update])));
+    expect(verdict([start, update])).toEqual([`warning:${AI_TOOL_EFFECT_READ_FLOW_WRITES}:tools[0].effect`]);
+    expect(verdict([start, read])).toEqual([]);
+  });
+
+  it('the `os explain` entry names exactly the node types the check reads', () => {
+    const text = AI_TOOL_EFFECT_READ_FLOW_WRITES_EXPLANATION.paragraphs.join(' ');
+    const named = [...text.matchAll(/`([a-z]+_record)`/g)].map((m) => m[1]);
+    // The entry names the write nodes the check reads, then `delete_record` as one it does not.
+    expect(named.filter((t) => t !== 'delete_record').sort()).toEqual([...FLOW_WRITE_NODE_TYPES].sort());
+    expect(FLOW_WRITE_NODE_TYPES).not.toContain('delete_record');
+  });
 });
 
 describe('what the parse already refuses is not repeated here', () => {
@@ -569,6 +684,7 @@ describe('wiring', () => {
       AI_TOOL_BINDING_INPUT_UNSOURCED,
       AI_TOOL_BINDING_INPUT_UNKNOWN,
       AI_TOOL_BINDING_MCP_UNNARROWED,
+      AI_TOOL_EFFECT_READ_FLOW_WRITES,
     ]) {
       expect(explainRule(id)?.rule, id).toBe(id);
     }
