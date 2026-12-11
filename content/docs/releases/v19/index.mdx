@@ -19,15 +19,13 @@ the steps in order.
   `os build` refuse `'^18'`. A database an earlier release created switches
   its stored forms to protocol 19 once, by command.
   [What makes it a major](#what-makes-it-a-major) has both.
-- **[Action required](#action-required)** — 134 listed changes you act on
+- **[Action required](#action-required)** — 141 listed changes you act on
   yourself, grouped by area.
-- **[Migrated for you](#migrated-for-you)** — 95 listed changes, each with a
+- **[Migrated for you](#migrated-for-you)** — 100 listed changes, each with a
   registered ADR-0087 entry that `os migrate meta` lists for you.
 
 [How this list was built](#how-this-list-was-built) says what each version
-pass contributes. For `next.4` and `next.5` that is the pull requests titled
-with `!`; those passes' other breaking changesets are in each package's
-`CHANGELOG.md`.
+pass contributes.
 
 ## Breaking changes
 
@@ -250,6 +248,31 @@ moves nothing.
   record). Write the option's value; an update that leaves the criteria alone
   still saves, so a stored rule can still be switched off.
   [#39543](https://github.com/objectstack-ai/objectstack/pull/39543) — `next.5`
+- A sharing rule written through the `/data` door (the Setup sharing-rule
+  form, `POST` or `PATCH /api/v1/data/sys_sharing_rule`, an import, a batch
+  insert, a user-context automation) whose `user` recipient names no user,
+  or on a multi-organization deployment no member of the rule's
+  organization, is refused `400 VALIDATION_FAILED` on `recipient_id` and
+  nothing is stored, where it was stored and granted no one. Send the id of
+  an existing user, a member of the rule's organization; an update that
+  keeps the stored recipient still saves.
+  [#39361](https://github.com/objectstack-ai/objectstack/pull/39361) — `next.5`
+- An update through the data API that names a different `organization_id`
+  no longer moves an assignment rule (`sys_assignment_rule`) to that
+  organization: on a walled deployment the tenant wall refuses a value
+  outside the caller's organizations, and elsewhere the value is dropped as
+  read-only, with a warning in the server log, and the rule stays in the
+  organization it was created in. Create the rule in the organization it
+  belongs to.
+  [#39454](https://github.com/objectstack-ai/objectstack/pull/39454) — `next.5`
+- A non-system create of a platform (`sys_`) table row that names an
+  organization no organization wall judges (the `single` posture, or a
+  platform operator crossing the wall) has it checked as a reference: an
+  organization that does not exist, or that the caller cannot read, answers
+  `400 VALIDATION_FAILED` (`organization_id`, `reference_not_found`) and
+  nothing is stored, where the row was stored under that id. Name an
+  organization the caller can read, usually its active one, or name none.
+  [#39538](https://github.com/objectstack-ai/objectstack/pull/39538) — `next.5`
 - An app-authored elevation (an action body, a hook that runs as system,
   `ctx.api.sudo()`) whose caller acts on behalf of a delegator
   (`onBehalfOf.userId`) is bounded by the delegator's organization wall as
@@ -403,6 +426,25 @@ moves nothing.
 - `==` / `!=` between a list-valued field reached through a lookup hop and a
   scalar is refused, as the root-field case is.
   [#36673](https://github.com/objectstack-ai/objectstack/pull/36673)
+- `MetadataPlugin` reads metadata kept as loose files in directories named
+  after a metadata type (`view/my_view.json`) only with the new
+  `filesystemLoader: true` option, which `os serve`, `os start`, `os dev`
+  and `os verify` do not set: an app's metadata is served from its compiled
+  artifact and stored metadata. Move each file into the TypeScript source
+  and run `os build`, or construct `MetadataPlugin` with
+  `filesystemLoader: true`. A file read or written by name stays inside the
+  loader's root, under its type's directory.
+  [#39118](https://github.com/objectstack-ai/objectstack/pull/39118) — `next.4`
+- `RemoteLoader` sends `type` and `name` each as one percent-encoded path
+  segment under its base URL, and refuses an empty, `.` or `..` value before
+  any request: a read answers it as a miss and a `save` throws. A name with
+  a reserved character is now sent encoded; ordinary names are requested at
+  the URL they were before.
+  [#39551](https://github.com/objectstack-ai/objectstack/pull/39551) — `next.5`
+- `GET /api/v1/meta/form?object=` with an empty value answers
+  `400 VALIDATION_ERROR`, as the view list does, where it listed every form.
+  Send one object name, or leave the parameter out to list every form.
+  [#39692](https://github.com/objectstack-ai/objectstack/pull/39692) — `next.5`
 - A rollback of an object extension
   (`POST /api/v1/meta/object_extension/NAME/rollback`) while two or more
   packages hold an active row of the name answers `409 RESOURCE_CONFLICT`,
@@ -847,6 +889,10 @@ person.
   `body.capabilities`: declare the token the finding names.
   [#38799](https://github.com/objectstack-ai/objectstack/pull/38799) — on
   `main`
+- `os package export` refuses an entry whose package id is not one path
+  segment inside `--out`: the export exits `1` and writes nothing, since
+  every entry is checked before the first directory is made.
+  [#39552](https://github.com/objectstack-ai/objectstack/pull/39552) — `next.5`
 - A managed `mongodb` datasource runs on verify's in-memory stand-in, and a
   managed datasource on a plugin's driver id refuses the boot.
   [#36171](https://github.com/objectstack-ai/objectstack/pull/36171)
@@ -1072,6 +1118,26 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   `PUT /api/v1/meta/object_extension/OBJECT?package=BASE.custom`, then
   publish; the upgrade notice is `pair-validation-rule-suffix`.
   [#39729](https://github.com/objectstack-ai/objectstack/pull/39729) — `next.5`
+- A datasource created in Setup (`POST /api/v1/datasources`) names its
+  package with `package` in the body; naming none answers
+  `422 WRITABLE_PACKAGE_REQUIRED`, listing the writable packages, and stores
+  nothing. An edit (`PATCH /api/v1/datasources/NAME`) of a datasource whose
+  stored `config` or `pool` the schema refuses is refused until it sends the
+  block corrected. `{ "name": "wh", "driver": "postgres", … }` →
+  `{ …, "package": "my_pkg" }`.
+  [#39676](https://github.com/objectstack-ai/objectstack/pull/39676) — `next.5`
+- A customer adds values to an installed package's picklist as a stored
+  `picklist_extension` item of the `.custom` pair, each value ending in
+  `__c`. The new type refuses nothing an author already writes; its pull
+  request's breaking half is the next line.
+  [#39668](https://github.com/objectstack-ai/objectstack/pull/39668) — `next.5`
+- `PATCH /api/v1/packages/:id` refuses a body key it does not read: a key
+  other than `name`, `description`, `version` and `dependencies` (flat or
+  under `manifest`) answers `400 VALIDATION_ERROR`, naming each, and saves
+  nothing, where it answered `200` and dropped it. Send only the four keys,
+  and save a package's metadata as an item through
+  `/api/v1/meta/TYPE/NAME?package=ID`.
+  [#39668](https://github.com/objectstack-ai/objectstack/pull/39668) — `next.5`
 - `PATCH /api/v1/packages/:id` refuses `name`, `description` or `version`
   (flat, or under the `manifest` wrapper) sent with a value that is not a
   string, `null` included: it answers `400 VALIDATION_ERROR`, naming each such
@@ -1189,6 +1255,14 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   type-mismatch verdict its member spelling takes; a macro variable ordered
   against a text literal is no longer refused.
   [#39072](https://github.com/objectstack-ai/objectstack/pull/39072) — `next.4`
+- An app whose active skills on the `ask` surface (`surface` `ask`, `both`
+  or unset) add up to more than 8,000 characters fails `os validate` and
+  `os build`, and a `skill` save that raises such an app's total is refused
+  `422 INVALID_METADATA`, each naming the total and the cap. Shorten the
+  skills' `description` or `instructions`, drop tools a skill does not need,
+  or set `surface: 'build'` or `active: false` on a skill the `ask` agent or
+  the app does not need.
+  [#39246](https://github.com/objectstack-ai/objectstack/pull/39246) — `next.4`
 - A validation rule whose `condition` (or a conditional rule's `when`,
   `then` or `otherwise`) compares a `select`, `radio`, `multiselect` or
   `checkboxes` field with an option's label, where records hold its value, is
@@ -1327,6 +1401,13 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   where it answered no hits. Read `refused` and the 503.
   [#38761](https://github.com/objectstack-ai/objectstack/pull/38761) — on
   `main`
+- A knowledge source whose `where` reads a field its object does not define
+  (a misspelt key, a `{ $field }` comparand, a key under `$and`, `$or` or
+  `$not`) is refused `400 VALIDATION_ERROR` at save, as
+  `knowledge-source-where-field-unknown`, where it answered `403` or was
+  admitted, and `os validate`, `os build`, `os lint` and the publish gate
+  report it as an error. Correct the source's `where` fields.
+  [#39599](https://github.com/objectstack-ai/objectstack/pull/39599) — `next.5`
 
 #### Flows that park the run
 
@@ -1607,10 +1688,15 @@ changesets in, with that pass's marker:
   that landed after `6eb23c87`. 19 of those 76 are breaking (6 to act on, 13
   registered), one each from 19 pull requests, 18 of them titled with `!`;
   all 19 are listed, marked "on `main`".
-- **`next.4`** (`git log ea6e312a..779ff419`): its `!` pull requests; the
-  pass's other changesets are in `CHANGELOG.md` under `19.0.0-next.4`.
+- **`next.4`** (`git log ea6e312a..779ff419`): its `!` pull requests. Two
+  more breaking changesets, one each from two pull requests not titled with
+  `!`, are listed the same way: one to act on, one registered.
 - **`next.5`** (`git log 779ff419..bd27ebe5`): ten `!` pull requests, three to
-  act on and seven registered.
+  act on and seven registered. Ten more breaking changesets, from nine pull
+  requests not titled with `!` — one of them,
+  [#39668](https://github.com/objectstack-ai/objectstack/pull/39668), with two
+  changesets and two lines — are listed the same way: six to act on, four
+  registered.
 - **`next.6`** (`git log bd27ebe5..2e3666d3`): fifteen `!` pull requests,
   thirteen to act on — one of them,
   [#39994](https://github.com/objectstack-ai/objectstack/pull/39994), with two

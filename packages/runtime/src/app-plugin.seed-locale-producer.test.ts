@@ -136,6 +136,18 @@ const PLAN_EN_DATASET = {
 
 const ALL_DATASETS = [ACCOUNT_DATASET, PLAN_ZH_DATASET, PLAN_EN_DATASET];
 
+// [#40731] Every case in this file starts with `OS_SEED_LOCALE` unset, so a
+// developer shell that exports it cannot turn the default-path cases red; the
+// value the shell had is put back after each case.
+const OLD_SEED_LOCALE = process.env.OS_SEED_LOCALE;
+beforeEach(() => {
+    delete process.env.OS_SEED_LOCALE;
+});
+afterEach(() => {
+    if (OLD_SEED_LOCALE === undefined) delete process.env.OS_SEED_LOCALE;
+    else process.env.OS_SEED_LOCALE = OLD_SEED_LOCALE;
+});
+
 describe('AppPlugin supplies SeedLoaderConfig.locale (#16595)', () => {
     const OLD_BUDGET = process.env.OS_INLINE_SEED_BUDGET_MS;
     const OLD_MULTI = process.env.OS_MULTI_ORG_ENABLED;
@@ -306,11 +318,7 @@ describe('AppPlugin supplies SeedLoaderConfig.locale (#16595)', () => {
 
     // ── [#39021] The host's boot-seed locale, OS_SEED_LOCALE ────────────────
     describe('host override (OS_SEED_LOCALE, #39021)', () => {
-        const OLD_SEED_LOCALE = process.env.OS_SEED_LOCALE;
-        afterEach(() => {
-            if (OLD_SEED_LOCALE === undefined) delete process.env.OS_SEED_LOCALE;
-            else process.env.OS_SEED_LOCALE = OLD_SEED_LOCALE;
-        });
+        // The file-level hooks unset and restore OS_SEED_LOCALE around each case.
 
         it('seeds the market the host names on an `en` app, and leaves the app default alone', async () => {
             process.env.OS_SEED_LOCALE = 'zh-CN';
@@ -396,6 +404,67 @@ describe('AppPlugin supplies SeedLoaderConfig.locale (#16595)', () => {
             });
 
             expect(seededObjects()).toEqual(['account', 'plan_zh']);
+        });
+
+        /**
+         * [#40731] The hot-reload judge reads the whole reparsed artifact, as the
+         * boot reads its whole bundle. `plan_global`'s only set is a `fallback`
+         * set that does not list `zh-CN`; `plan_zh` (already known) names it. A
+         * fresh boot loads `plan_global` as its fallback, so the hot reload must
+         * too. Before, the judge read only the new object's set and refused it.
+         */
+        it('judges a new object against the whole artifact, so its fallback set loads as at boot', async () => {
+            process.env.OS_SEED_LOCALE = 'zh-CN';
+            process.env.NODE_ENV = 'development';
+            const PLAN_GLOBAL_FALLBACK = {
+                object: 'plan_global',
+                externalId: 'name',
+                mode: 'upsert',
+                locale: ['en'],
+                fallback: true,
+                records: [{ name: 'Global' }],
+            };
+            const plugin = new AppPlugin(bundle({ defaultLocale: 'en' }, []));
+
+            await plugin.start(makeContext());
+            const reloaded = hooks.get('metadata:reloaded') ?? [];
+            // First reload: `plan_zh` becomes known.
+            await reloaded[0]!({
+                metadata: { objects: [{ name: 'plan_zh' }], data: [PLAN_ZH_DATASET] },
+            });
+            expect(seededObjects()).toEqual(['plan_zh']);
+
+            // Second reload adds `plan_global`, whose only set is the fallback.
+            await reloaded[0]!({
+                metadata: {
+                    objects: [{ name: 'plan_zh' }, { name: 'plan_global' }],
+                    data: [PLAN_ZH_DATASET, PLAN_GLOBAL_FALLBACK],
+                },
+            });
+
+            expect(seededObjects()).toEqual(['plan_global', 'plan_zh']);
+            expect(store.plan_global?.map((r: any) => r.name)).toEqual(['Global']);
+            expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('named by no seed dataset'));
+        });
+
+        it('still refuses a hot-reload seed when no dataset of the artifact names the tag', async () => {
+            process.env.OS_SEED_LOCALE = 'fr';
+            process.env.NODE_ENV = 'development';
+            const plugin = new AppPlugin(bundle({ defaultLocale: 'en' }, []));
+
+            await plugin.start(makeContext());
+            const reloaded = hooks.get('metadata:reloaded') ?? [];
+            await reloaded[0]!({
+                metadata: {
+                    objects: [{ name: 'account' }, { name: 'plan_zh' }, { name: 'plan_en' }],
+                    data: ALL_DATASETS,
+                },
+            });
+
+            expect(seededObjects()).toEqual([]);
+            expect(logger.warn).toHaveBeenCalledWith(
+                expect.stringMatching(/hot-reload seed for account, plan_zh, plan_en skipped — Boot seed refused: OS_SEED_LOCALE=fr/),
+            );
         });
     });
 });

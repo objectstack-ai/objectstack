@@ -22,6 +22,7 @@ import {
     assertRedeliverAllowed,
     httpAckLostClaimMessage,
     httpAckNotClaimedMessage,
+    httpDeliveryEventOf,
     type EnqueueHttpInput,
     type HttpAckResult,
     type HttpClaimCredential,
@@ -70,6 +71,8 @@ interface DeliveryRow {
     ref_id: string;
     dedup_key: string;
     label?: string | null;
+    /** [#39526] {@link httpDeliveryEventOf} of `label`, written at insert; never read back. */
+    event?: string | null;
     url: string;
     method?: string | null;
     headers_json?: string | null;
@@ -190,6 +193,10 @@ export class SqlHttpOutbox implements IHttpOutbox {
             ref_id: input.refId,
             dedup_key: input.dedupKey,
             label: input.label,
+            // [#39526] The label's data event, as the select Setup translates;
+            // null for anything else (`httpDeliveryEventOf`). Display only:
+            // nothing reads it back, and the label stays the wire value.
+            event: httpDeliveryEventOf(input.label),
             url: input.url,
             method: input.method ?? 'POST',
             headers_json: input.headers ? JSON.stringify(input.headers) : undefined,

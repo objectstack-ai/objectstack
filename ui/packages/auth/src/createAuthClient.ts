@@ -1185,6 +1185,16 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       return configPromise;
     },
 
+    async refreshConfig(): Promise<AuthPublicConfig> {
+      // objectstack#39255 — an administrator's settings save can move what the
+      // config serves (`features.emailDelivery` once mail is set up, the
+      // sign-in doors, …) while this tab stays signed in, so the cached answer
+      // above would outlive it. Drop it and read once more; every later
+      // `getConfig()` shares this read.
+      forgetConfig();
+      return this.getConfig();
+    },
+
     async signInWithProvider(providerId: string, options: SignInWithProviderOptions = {}) {
       const { type = 'social', callbackURL, errorCallbackURL } = options;
       // Watchdog (#2626): a sign-in request that HANGS (e.g. the environment

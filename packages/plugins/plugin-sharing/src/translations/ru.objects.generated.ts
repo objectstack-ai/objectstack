@@ -64,7 +64,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ID источника",
+        label: "Предоставлено через",
         help: "Имя правила или ID команды, когда source != manual"
       },
       granted_by: {

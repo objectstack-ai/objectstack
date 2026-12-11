@@ -13,8 +13,8 @@
  * and keeps a date-number ordering alone from that answer
  * (`dateNumberFieldOrdering`, `validate.ts`).
  *
- * Record-scoped sites (formula field, fail-closed rule, advisory rule) do not
- * ask for the date-number verdict, so their answer does not move here.
+ * [#40542] Record-scoped sites (formula field, fail-closed rule, advisory
+ * rule) ask for it too, under the arm their date arithmetic takes.
  */
 import { describe, expect, it } from 'vitest';
 import { celEngine } from './cel-engine';
@@ -212,14 +212,18 @@ describe('a date ordered against a number field in a flow condition (#40560)', (
 });
 
 describe('controls (#40560)', () => {
-  it.each(RECORD_SITES)('CONTROL: at %s the answer does not move (record scope waits on its own ruling)', (_site, hint) => {
+  it.each(RECORD_SITES)('[#40542] at %s a number field is the number too: an error under the site\'s arm', (_site, hint) => {
+    const code = hint.faultOutcome === undefined ? 'date-number-ordering' : `date-number-ordering-${hint.faultOutcome}`;
     for (const source of [
       'record.due_date > record.amount',
       'record.amount < record.due_date',
       "record.due_date < '2026-01-01' && record.due_date > record.amount",
       'record.due_date > record.amount * 2',
     ]) {
-      expect(all(source, hint), source).toEqual([]);
+      expect(run(source).ok, source).toBe(false);
+      expect(verdict(source, hint), source).toEqual([
+        { grade: 'error', code, operator: expect.any(String), reference: 'record.due_date' },
+      ]);
     }
   });
 

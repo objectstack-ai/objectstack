@@ -69,6 +69,7 @@ import {
   barrelExportsBinding,
   barrelSpecifier,
   measureStackReach,
+  relativeModuleSpecifier,
   stackCarries,
   wiringLines,
   type StackReach,
@@ -1129,13 +1130,18 @@ export function barrelExportLine(type: string, name: string, moduleSpecifier: st
  * line this command used to append compiled only under the starter's
  * resolution, and was the one line of the barrel unlike its neighbours.
  *
+ * The spelling is `relativeModuleSpecifier`'s, the one rule `os init` also
+ * renders every relative import of a new project through, so the two
+ * scaffolders write one shape. `fileName` may carry a directory
+ * (`src/objects/index.ts` from the config) or climb out with `../`.
+ *
  * Derived from `fileName` rather than rebuilt from the metadata name: the
  * infix is part of the specifier, and a specifier rebuilt from the name alone
  * would resolve to nothing. Exported so a pin reads the specifier the command
  * writes.
  */
 export function barrelModuleSpecifier(fileName: string): string {
-  return `./${fileName.replace(/\.ts$/, '.js')}`;
+  return relativeModuleSpecifier(fileName);
 }
 
 // ─── Retired Generators ─────────────────────────────────────────────

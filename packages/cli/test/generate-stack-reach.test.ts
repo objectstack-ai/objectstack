@@ -288,7 +288,7 @@ describe('[#20215] not wired: exit 0, the config untouched, and the lines that w
     expect(runs.viewPreFix.code, out(runs.viewPreFix)).toBe(0);
     expect(existsSync(join(dirs.preFix, 'src', 'views', 'item.view.ts'))).toBe(true);
     expect(readFileSync(join(dirs.preFix, CONFIG), 'utf-8')).toBe(before.preFixConfig[CONFIG]);
-    expect(runs.viewPreFix.stdout).toContain("import * as views from './src/views';");
+    expect(runs.viewPreFix.stdout).toContain("import * as views from './src/views/index.js';");
     expect(runs.viewPreFix.stdout).toContain('views: Object.values(views),');
     expect(runs.viewPreFix.stdout).toContain(`'${NS}_item'`);
   });
@@ -296,7 +296,7 @@ describe('[#20215] not wired: exit 0, the config untouched, and the lines that w
   it('a directory with no config', () => {
     expect(runs.dashboardBare.code, out(runs.dashboardBare)).toBe(0);
     expect(existsSync(join(dirs.bare, 'src', 'dashboards', 'sales.dashboard.ts'))).toBe(true);
-    expect(runs.dashboardBare.stdout).toContain("import * as dashboards from './src/dashboards';");
+    expect(runs.dashboardBare.stdout).toContain("import * as dashboards from './src/dashboards/index.js';");
   });
 });
 

@@ -113,7 +113,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Manager",
-        help: "This user's direct manager. Forms the reporting chain the `own_and_reports` hierarchy scope walks."
+        help: "This user's direct manager. Forms the reporting chain that approval routing and managers' record access follow."
       },
       primary_business_unit_id: {
         label: "Primary Business Unit",
@@ -231,7 +231,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "Email",
             "user.phoneNumber": "Phone Number",
-            permissionSet: "Permission Set",
+            permissionSetLabel: "Permission Set",
             temporaryPassword: "Temporary password: copy it now, it is shown only once and never stored"
           }
         }
@@ -333,7 +333,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       set_user_manager: {
         label: "Set Manager",
-        description: "Set this user's manager. The reporting chain drives approval routing and the own_and_reports record scope.",
+        description: "Set this user's manager. The reporting chain decides who approves this user's requests and lets managers see the records of the people who report to them.",
         successMessage: "Manager updated",
         params: {
           managerId: {
@@ -344,7 +344,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_user_manager: {
         label: "Remove Manager",
-        confirmText: "Remove this user's manager? They will report to no one until a manager is set again; approval routing and the own_and_reports record scope follow the change.",
+        confirmText: "Remove this user's manager? They will report to no one until a manager is set again; approval routing and the records their managers can see follow the change.",
         successMessage: "Manager removed"
       },
       list_platform_admins: {

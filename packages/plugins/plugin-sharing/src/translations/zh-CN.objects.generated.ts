@@ -64,7 +64,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "来源 ID",
+        label: "授予来源",
         help: "当 source != manual 时，对应规则名 / 团队 ID"
       },
       granted_by: {

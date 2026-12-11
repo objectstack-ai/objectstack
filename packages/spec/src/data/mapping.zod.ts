@@ -516,9 +516,13 @@ export const MappingSchema = lazySchema(() => strictObject({
       'Fixed input passed to the action on every pull (e.g. `{ method: \'GET\', path: \'/contacts\' }` '
       + 'for `rest`). Judged against the action\'s `inputSchema` before the call, as a `connector_action` '
       + 'node\'s input is: a key the action does not declare is refused, never sent — the watermark '
-      + 'parameter the pull adds to `query` included, so an `openapi` operation that declares any parameter '
-      + 'or a body must declare it in its OpenAPI document. An operation that declares neither has no '
-      + '`inputSchema` and is not judged, until the day it gains its first parameter or a body',
+      + 'parameter the pull adds to `query` included. An `openapi` operation has an `inputSchema` once it '
+      + 'declares a request body, or a `path`, `query` or `header` parameter the connector does not fill '
+      + 'itself; cookie parameters, the `Accept` / `Content-Type` / `Authorization` headers and the '
+      + 'parameters its `auth` or an `apiKey` security scheme fills do not count. Such an operation must '
+      + 'declare the watermark as an `in: query` parameter in its OpenAPI document, unless an unresolved '
+      + '`$ref` parameter leaves every parameter location open. An operation with none of these has no '
+      + '`inputSchema` and is not judged, until the day it gains one',
     ),
     recordsPath: z.string().min(1).optional().describe(
       'Dot path, within the action\'s result, to the array of records (e.g. `body.results`); '

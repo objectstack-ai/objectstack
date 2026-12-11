@@ -1,14 +1,14 @@
 import { defineStack } from '@objectstack/spec';
-import * as objects from './src/objects';
-import * as views from './src/views';
-import * as actions from './src/actions';
-import * as flows from './src/flows';
-import * as dashboards from './src/dashboards';
-import * as apps from './src/apps';
-import * as skills from './src/skills';
-import * as picklists from './src/picklists';
-import * as permissions from './src/security';
-import * as datasets from './src/datasets';
+import * as objects from './src/objects/index.js';
+import * as views from './src/views/index.js';
+import * as actions from './src/actions/index.js';
+import * as flows from './src/flows/index.js';
+import * as dashboards from './src/dashboards/index.js';
+import * as apps from './src/apps/index.js';
+import * as skills from './src/skills/index.js';
+import * as picklists from './src/picklists/index.js';
+import * as permissions from './src/security/index.js';
+import * as datasets from './src/datasets/index.js';
 // Sample rows, knowledge sources and translations are not directories
 // `objectstack generate` writes into; their barrels are read the same way.
 import * as data from './src/data/index.js';
@@ -101,7 +101,10 @@ export default defineStack({
   knowledgeSources: Object.values(knowledge),
 
   // The languages chosen when this project was created, written out: the
-  // Console's language menu offers only the languages listed here, and
+  // app's own languages, the ones its translations cover. The Console's
+  // language menu offers every platform language, not only these: pick one
+  // not listed here and the Console's own text follows it, while this app's
+  // content shows in `defaultLocale`, and the menu marks that language `*`.
   // `defaultLocale` is the one a user who has not picked a language gets. Your
   // objects' own labels are written in English, the source language.
   // `zh-Hans` is the tag for Simplified Chinese; `zh-CN` is only read as an

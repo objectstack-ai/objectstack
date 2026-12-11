@@ -72,6 +72,25 @@ export interface RunHistoryHost {
     readonly compactStepsForHistory: RunModule['compactStepsForHistory'];
     readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
     readonly recordLog: RunModule['recordLog'];
+    readonly advancingRuns: EngineCollaborators['advancingRuns'];
+}
+
+/**
+ * [#38708] What {@link getRun} answers for a run this process is advancing:
+ * `running`, with what the claimed pause recorded (its flow, start, trigger
+ * and the steps it had logged by the pause). No `variables`: those are written
+ * at the two `paused` sites only (#7639), and a running run's map is moving.
+ */
+export function advancingRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
+    return {
+        id: run.runId,
+        flowName: run.flowName,
+        flowVersion: run.flowVersion,
+        status: 'running',
+        startedAt: run.startedAt,
+        trigger: buildRunTrigger(run.context),
+        steps: run.steps ?? [],
+    };
 }
 
 /** The body of {@link AutomationEngine.listRuns}, moved unedited; that method's docblock is its contract. */
@@ -334,6 +353,8 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
  * The body of {@link AutomationEngine.getRun}; that method's docblock is its
  * contract, and this one states which source answers when two disagree.
  *
+ * A run this process is advancing answers `running` ahead of every source
+ * below, with no store read ({@link EngineCollaborators.advancingRuns}, #38708).
  * A terminal entry in this process's ring answers alone, with no store read.
  * A NON-terminal one (`paused`) is this process's own last sight of the run,
  * and another process may have finished it since: a replica resumed it, or
@@ -348,7 +369,15 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
  * extra reads fails, the default read answers the ring entry and says so, and
  * the strict read throws the failure, as it does for the other reads.
  */
-export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry'>, runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
+export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry' | 'advancingRuns'>, runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
+    // [#38708] A run this process is advancing answers `running`, before the
+    // ring and the store are read, on the default read and the strict read
+    // alike: its pause row is gone and no later row exists yet, so the ring's
+    // `paused` entry is stale and the store has nothing or the pause's
+    // leftovers. This process is the one moving it, so nothing is later
+    // evidence. The mark ends at the run's next ring entry, which answers then.
+    const advancing = this.advancingRuns.get(runId);
+    if (advancing) return advancingRunToLogEntry(advancing);
     // LAST entry wins, not the first: a run that pauses and later finishes
     // records TWO entries under the same run id ('paused', then
     // 'completed'/'failed'/'cancelled'). Scanning forwards returned the stale

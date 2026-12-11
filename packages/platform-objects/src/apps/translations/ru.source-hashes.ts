@@ -139,7 +139,6 @@ export const ruSourceHashes: Readonly<Record<string, string>> = {
   'apps.studio.navigation.group_overview.label': 'eebdbe1cc7b59cdf',
   'apps.studio.navigation.nav_app_builder.label': '128446e7650210e7',
   'apps.studio.navigation.nav_metadata_directory.label': '87f99e3de29ec25f',
-  'apps.studio.navigation.nav_packages.label': '8cd8f29658025f73',
   'apps.studio.navigation.group_data_model.label': 'f7b1fa6f26b344e5',
   'apps.studio.navigation.nav_objects.label': '361008570f571b11',
   'apps.studio.navigation.group_ux.label': '32d21c81ff9312e2',

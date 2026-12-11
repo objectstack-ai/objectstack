@@ -165,6 +165,9 @@ const CENSUS: ReadonlyArray<readonly [type: string, text: string, verdict: Verdi
   // A queue member's queue (`queue-ref`): the recipient face's queue kind,
   // fixed. An object value names no queue, so it draws the coerced name.
   ['queue-ref', 'Acme Corp', 'fit'],
+  // A sharing grant's rule (`sharing-rule-ref`, objectstack#39706): an
+  // object value names no rule, so it draws the coerced name.
+  ['sharing-rule-ref', 'Acme Corp', 'fit'],
   // The sharing-rule object picker's key (objectstack#31217): `object-ref`'s
   // default text face, the coerced name.
   ['shareable-object-ref', 'Acme Corp', 'fit'],
@@ -366,8 +369,8 @@ describe('objectui#8464 — the Badge-fit census: A is not free, and here is whi
     // (objectstack#27861); 40 → 41: `filter-condition` (objectstack#30209);
     // 41 → 42: `shareable-object-ref` (objectstack#31217); 42 → 43:
     // `notification-template-preview` (objectstack#39569); 43 → 44:
-    // `queue-ref`.
-    expect(fitting.length, 'the fitting side is not empty').toBe(44);
+    // `queue-ref`; 44 → 45: `sharing-rule-ref` (objectstack#39706).
+    expect(fitting.length, 'the fitting side is not empty').toBe(45);
 
     for (const [type] of fitting) {
       const { container } = renderChip(type);

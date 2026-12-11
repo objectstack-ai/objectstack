@@ -402,7 +402,7 @@ export class ApprovalsServicePlugin implements Plugin {
     // [#23637] The same service's object-level read admission (`canReadObject`),
     // asked before a lookup target is read as the reader, so a target object
     // the reader may not read at all is skipped without a logged denial
-    // (`ApprovalService.admittedTargetObjects`). Resolved on every read, as
+    // (`ApprovalDisplay.admittedTargetObjects`). Resolved on every read, as
     // above; an absent service, or one without the member, leaves every
     // target to the caller-scoped read.
     this.service.attachObjectReadAdmission(() => {

@@ -1420,6 +1420,35 @@ describe('create-user: an optional permission set, granted under the caller\'s o
     expect(m.createUser).not.toHaveBeenCalled();
   });
 
+  // [#39801] The answer names the set by its label too, so the result dialog
+  // shows what the picker showed; the label read never fails the call.
+  it.each([
+    ['the registry serves a label', async () => ({ item: { name: 'crm_user', label: 'CRM User' } }), 'CRM User'],
+    ['the item has no label', async () => ({ item: { name: 'crm_user' } }), 'crm_user'],
+    ['the read throws', async () => { throw new Error('registry down'); }, 'crm_user'],
+    ['no reader is wired', undefined, 'crm_user'],
+  ] as const)('answers permissionSetLabel when %s', async (_case, getMetaItem, expected) => {
+    const g = makeGrantSeam();
+    const reader = getMetaItem ? vi.fn(getMetaItem) : undefined;
+    const m = makeDeps({ createGrant: g.seam, ...(reader ? { getMetaItem: reader } : {}) });
+    const res = await runAdminCreateUser(
+      m.deps,
+      makeRequest({ email: 'l@b.co', password: 'Explicit1!', permissionSet: 'crm_user' }),
+      ACTOR,
+    );
+    expect(res.status).toBe(200);
+    expect((res.body.data as any).permissionSet).toBe('crm_user');
+    expect((res.body.data as any).permissionSetLabel).toBe(expected);
+    if (reader) expect(reader).toHaveBeenCalledWith({ type: 'permission', name: 'crm_user' });
+  });
+
+  it('the Create User result dialog shows the set\'s label, not its machine name (#39801)', () => {
+    const action = (SysUser.actions ?? []).find((a) => a.name === 'create_user');
+    const paths = (action?.resultDialog?.fields ?? []).map((f) => f.path);
+    expect(paths).toContain('permissionSetLabel');
+    expect(paths).not.toContain('permissionSet');
+  });
+
   it('the Create User dialog offers it as an optional INLINE param, never field-backed on another package\'s object', () => {
     const action = (SysUser.actions ?? []).find((a) => a.name === 'create_user');
     const param = (action?.params ?? []).find((p) => p.name === 'permissionSet');

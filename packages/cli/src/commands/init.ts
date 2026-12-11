@@ -22,7 +22,7 @@ import {
 import { validateScaffold } from '../utils/scaffold-validate.js';
 import { makeDirectorySync } from '../utils/make-directory.js';
 import { summarizeTree, describeEntry } from 'create-objectstack/created-summary';
-import { GENERATOR_SCAFFOLD_TARGETS, barrelExportLine } from './generate.js';
+import { GENERATOR_SCAFFOLD_TARGETS, barrelExportLine, barrelModuleSpecifier } from './generate.js';
 
 // ─── Version resolution ──────────────────────────────────────────────
 //
@@ -736,7 +736,7 @@ export const SCAFFOLD_WIRED_REQUIRES: readonly string[] = [
  */
 function renderWiredImports(): string {
   return [
-    ...SCAFFOLD_WIRED_BARRELS.map((b) => `import * as ${b.stackKey} from './${b.dir}';`),
+    ...SCAFFOLD_WIRED_BARRELS.map((b) => `import * as ${b.stackKey} from '${barrelModuleSpecifier(`${b.dir}/index.ts`)}';`),
     '',
     '// Every value a barrel exports, as the list a stack key takes: typed by what',
     '// the barrel exports, and an empty list while it exports nothing yet.',
@@ -867,7 +867,7 @@ function wiredBarrelExporting(
 
 /** The object a template's starter files bind: its module and binding name. */
 function starterObjectImport(namespace: string): string {
-  return `import ${toCamelCase(namespace)}Item from '../objects/${namespace}_item.object';`;
+  return `import ${toCamelCase(namespace)}Item from '${barrelModuleSpecifier(`../objects/${namespace}_item.object.ts`)}';`;
 }
 
 /**
@@ -877,7 +877,7 @@ function starterObjectImport(namespace: string): string {
  * as every barrel line `os g object` writes beside it does.
  */
 function starterObjectExport(namespace: string): string {
-  return `${barrelExportLine('object', `${namespace}_item`, `./${namespace}_item.object`).line}\n`;
+  return `${barrelExportLine('object', `${namespace}_item`, barrelModuleSpecifier(`${namespace}_item.object.ts`)).line}\n`;
 }
 
 /**
@@ -937,7 +937,7 @@ export default ${binding}Views;
 
 /** The views barrel line `os g view <namespace>_item` appends. */
 function starterViewExport(namespace: string): string {
-  return `export { default as ${toCamelCase(namespace)}Item } from './${namespace}_item.view';`;
+  return `export { default as ${toCamelCase(namespace)}Item } from '${barrelModuleSpecifier(`${namespace}_item.view.ts`)}';`;
 }
 
 /**
@@ -1039,8 +1039,8 @@ ${renderWiredStackKeys(SCAFFOLD_APP_REQUIRES)}
       // The starter test the `test` script runs (#35218); the plugin template's
       // `package.test.ts` is the same shape and says why one has to ship.
       'app.test.ts': () => `import { describe, expect, it } from 'vitest';
-import stack from './objectstack.config';
-import * as objects from './src/objects';
+import stack from '${barrelModuleSpecifier('objectstack.config.ts')}';
+import * as objects from '${barrelModuleSpecifier('src/objects/index.ts')}';
 
 // Importing objectstack.config.ts runs defineStack(), which checks the
 // definition against the ObjectStack protocol and throws on anything the
@@ -1122,7 +1122,7 @@ export default ${toCamelCase(namespace)}Item;
       // `os g app main --object <namespace>_item` writes, the object bound by
       // import instead of by its typed-out name.
       'src/apps/index.ts': wiredBarrelExporting('app', () => [
-        "export { default as main } from './main.app';",
+        `export { default as main } from '${barrelModuleSpecifier('main.app.ts')}';`,
       ]),
       'src/apps/main.app.ts': (name, namespace) => `import * as UI from '@objectstack/spec/ui';
 ${starterObjectImport(namespace)}
@@ -1282,8 +1282,8 @@ export default ${toCamelCase(namespace)}Item;
       // `test/scaffold-test-script-passes.test.ts` runs it in a sandbox, and
       // `test/scaffold-emission-typechecks.test.ts` type-checks it.
       'package.test.ts': () => `import { describe, expect, it } from 'vitest';
-import stack from './objectstack.config';
-import * as objects from './src/objects';
+import stack from '${barrelModuleSpecifier('objectstack.config.ts')}';
+import * as objects from '${barrelModuleSpecifier('src/objects/index.ts')}';
 
 // This package is the stack objectstack.config.ts exports: what another stack
 // receives when it loads the package. Importing that file runs defineStack(),
@@ -1366,7 +1366,7 @@ export default defineStack({
     // comment points at `bootStack` for tests that need the engine.
     srcFiles: {
       'project.test.ts': () => `import { describe, expect, it } from 'vitest';
-import stack from './objectstack.config';
+import stack from '${barrelModuleSpecifier('objectstack.config.ts')}';
 
 // Importing objectstack.config.ts runs defineStack(), which checks the
 // definition against the ObjectStack protocol and throws on anything the

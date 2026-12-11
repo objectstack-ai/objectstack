@@ -64,7 +64,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ソース ID",
+        label: "付与元",
         help: "source != manual の場合のルール名 / チーム ID"
       },
       granted_by: {

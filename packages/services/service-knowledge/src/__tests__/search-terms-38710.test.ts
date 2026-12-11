@@ -488,9 +488,13 @@ describe('stop words offered by the term preview, and Add as Stop Word: one entr
 
   it('answers that the entry already exists, for the same term key and source, and writes no second row', async () => {
     const one = counting(10, { 集团: 6 });
-    // A disabled stop word of the same term for the source: the term is still cut, and still over the bar.
+    // A disabled stop word of the same term for the source: the term is still cut, and still over the bar,
+    // yet not offered, since the add would answer `exists`; the note names it.
     await write(st, { term: '集团', kind: 'stop_word', knowledge_source: 'handbook', enabled: false });
-    expect((await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN })).stopWordCandidates).toEqual(['集团']);
+    const withEntry = await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    expect(withEntry.terms.map((t) => t.term)).toContain('集团');
+    expect(withEntry.stopWordCandidates).toBeUndefined();
+    expect(withEntry.note).toContain("already has an entry of it: '集团'");
     const exists = await one.add({ params: params(), executionContext: door(ADMIN) });
     expect(exists.outcome).toBe('exists');
     expect(exists.message).toContain('already has an entry');
@@ -504,6 +508,36 @@ describe('stop words offered by the term preview, and Add as Stop Word: one entr
     expect(second.outcome).toBe('exists');
     const scoped = (await rowsOf('集团')).map((r) => r.knowledge_source).sort();
     expect(scoped).toEqual(['contracts', 'handbook']);
+  });
+
+  it('leaves out of the offer a term the source has a custom word of, and not one scoped to another source', async () => {
+    const one = counting(10, { 集团: 6 }, [source('handbook'), source('contracts')]);
+    await write(st, { term: '集团', kind: 'word', knowledge_source: 'handbook' });
+    const handbook = await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    expect(handbook.stopWordCandidates).toBeUndefined();
+    expect(handbook.note).toContain("'handbook' already has an entry of it: '集团'");
+    const contracts = await one.svc.previewTerms(QUESTION, { source: 'contracts', executionContext: ADMIN });
+    expect(contracts.stopWordCandidates).toEqual(['集团']);
+  });
+
+  it("the add's answer carries no note pointing at an offer list its dialog does not show", async () => {
+    const one = counting(10, {});
+    const probe = await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    const terms = probe.terms.map((t) => t.term);
+    expect(terms.length).toBeGreaterThan(1);
+    // Every term over the bar: the preview offers them all and its note points at the list ...
+    const all = counting(10, Object.fromEntries(terms.map((t) => [t, 9])));
+    const preview = await all.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
+    expect(preview.stopWordCandidates).toEqual(terms);
+    expect(preview.note).toContain('Add one with Add as Stop Word');
+    // ... the add's dialog shows none, so its answer leaves that sentence out, added or existing.
+    const added = await all.add({ params: params({ term: terms[0] }), executionContext: door(ADMIN) });
+    expect(added.outcome).toBe('added');
+    expect(added.stopWordCandidates?.length).toBeGreaterThan(0);
+    expect(added.note ?? '').not.toContain('Offered as stop words');
+    const again = await all.add({ params: params({ term: terms[0] }), executionContext: door(ADMIN) });
+    expect(again.outcome).toBe('exists');
+    expect(again.note ?? '').not.toContain('Offered as stop words');
   });
 
   it('refuses a caller without manage_platform_settings, whatever door elevation it carries, before anything is read or written', async () => {
@@ -523,6 +557,11 @@ describe('stop words offered by the term preview, and Add as Stop Word: one entr
     expect((atHalf as Error).message).toContain('held by 5 of the 10 passages');
     const notATerm = await refusal(one.add({ params: params({ term: '合同' }), executionContext: door(ADMIN) }));
     expect(notATerm).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect((notATerm as Error).message).toContain('is not a term this question is cut into');
+    // A word the cut already drops as a stop word is said to be one, not "not a term of the question".
+    const dropped = await refusal(one.add({ params: params({ term: '我' }), executionContext: door(ADMIN) }));
+    expect(dropped).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, fields: [expect.objectContaining({ field: 'term' })] });
+    expect((dropped as Error).message).toContain("'我' is already a stop word when this question is cut for 'handbook'");
     const noSource = await refusal(one.add({ params: params({ knowledge_source: '' }), executionContext: door(ADMIN) }));
     expect(noSource).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, fields: [expect.objectContaining({ field: 'knowledge_source' })] });
     const noTerm = await refusal(one.add({ params: params({ term: ' ' }), executionContext: door(ADMIN) }));

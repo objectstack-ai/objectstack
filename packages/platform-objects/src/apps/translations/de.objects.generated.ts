@@ -113,7 +113,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Vorgesetzter",
-        help: "Der direkte Vorgesetzte dieses Benutzers. Bildet die Berichtskette, die der Hierarchiebereich `own_and_reports` durchläuft."
+        help: "Der direkte Vorgesetzte dieses Benutzers. Bildet die Berichtskette, der das Genehmigungsrouting und der Datensatzzugriff der Vorgesetzten folgen."
       },
       primary_business_unit_id: {
         label: "Primäre Geschäftseinheit",
@@ -231,7 +231,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "E-Mail",
             "user.phoneNumber": "Telefonnummer",
-            permissionSet: "Berechtigungssatz",
+            permissionSetLabel: "Berechtigungssatz",
             temporaryPassword: "Temporäres Passwort: Kopieren Sie es jetzt; es wird nur einmal angezeigt und nie gespeichert"
           }
         }
@@ -333,7 +333,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       set_user_manager: {
         label: "Vorgesetzten festlegen",
-        description: "Legen Sie den Vorgesetzten dieses Benutzers fest. Die Berichtskette steuert das Routing von Genehmigungen und den Datensatzbereich own_and_reports.",
+        description: "Legen Sie den Vorgesetzten dieses Benutzers fest. Die Berichtskette bestimmt, wer die Anträge dieses Benutzers genehmigt, und lässt Vorgesetzte die Datensätze ihrer Mitarbeitenden sehen.",
         successMessage: "Vorgesetzter aktualisiert",
         params: {
           managerId: {
@@ -344,7 +344,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_user_manager: {
         label: "Vorgesetzten entfernen",
-        confirmText: "Den Vorgesetzten dieses Benutzers entfernen? Bis erneut ein Vorgesetzter festgelegt wird, berichtet er an niemanden; das Genehmigungsrouting und der Datensatzbereich own_and_reports folgen der Änderung.",
+        confirmText: "Den Vorgesetzten dieses Benutzers entfernen? Bis erneut ein Vorgesetzter festgelegt wird, berichtet er an niemanden; das Genehmigungsrouting und die Datensätze, die seine Vorgesetzten sehen, folgen der Änderung.",
         successMessage: "Vorgesetzter entfernt"
       },
       list_platform_admins: {

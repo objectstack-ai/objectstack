@@ -28,8 +28,6 @@ import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 // provider factory's text), so it renders it as structured `meta` rather than
 // interpolating it into the log message. See ./thrown-cause-diagnostics.ts.
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
-// [#25222] A registration check's refusal, the shape `refuseUnpackagedDefaultActive` answers.
-import type { RegistrationCheckRefusal } from './flow-registration-checks.js';
 // [#38905 item 6] Run variables, condition and value evaluation and the run
 // context bodies are the evaluation module's (./engine-evaluation.ts), which
 // calls their bodies itself. [#38905 item 4] Edge traversal, regions and run
@@ -372,7 +370,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.slots.withdrawSlot(...a),
             (...a) => this.slots.forgetSharedSlot(...a),
             (...a) => this.slots.isPackagedFlow(...a),
-            (...a) => this.refuseUnpackagedDefaultActive(...a),
+            (...a) => this.slots.refuseUnpackagedDefaultActive(...a),
             (...a) => this.extensions.activateFlowTrigger(...a),
             (...a) => this.extensions.deactivateFlowTrigger(...a),
             (...a) => this.extensions.deriveTriggerBinding(...a),
@@ -407,7 +405,7 @@ export class AutomationEngine implements IAutomationService {
             () => this.catalog.readFlowStatusDisabled(),
             () => this.slots.readFlowNameResolver(),
             (...a) => this.packagedFlowOwner(...a),
-            (...a) => this.packagedFlowDefault(...a),
+            (...a) => this.slots.packagedFlowDefault(...a),
             (...a) => this.slots.isPackagedFlow(...a),
             (...a) => this.armedFlowPackage(...a),
             (...a) => this.slots.resolveFlowKey(...a),
@@ -1544,7 +1542,7 @@ export class AutomationEngine implements IAutomationService {
      * the automation plugin asks the metadata protocol at question time
      * (`packagedFlowDefaultReader`). It is how the package's default is read
      * while a declared `.custom` override is armed in the base's place
-     * ({@link packagedFlowDefault}).
+     * ({@link FlowSlotsModule.packagedFlowDefault}).
      */
     setPackagedFlowDefaultSource(source: PackagedFlowDefaultSource | undefined): void {
         return this.slots.setPackagedFlowDefaultSource(source);
@@ -1623,58 +1621,8 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [#34655, ADR-0126 §4] Refuse a body that declares `defaultActive` for a
-     * flow no package ships. The key is the default of the packaged-flow
-     * switch (the activation ledger), and a flow authored in this deployment
-     * has no such switch: its switch is its own `status`, so the key could
-     * only be a declaration the engine does not honour.
-     *
-     * A flow is packaged when any package's loader set holds its name
-     * ({@link FlowSlotsModule.isShippedFlowName}: the loader's own answer, a name two
-     * packages hold included); every other flow is the environment's. Judged by NAME, never by the arm a
-     * registration names, because it is one of the {@link FlowCatalogModule.registrationChecks}
-     * (#23317): {@link registerFlow} throws it, {@link dryRun} refuses a draft
-     * for it, and the stored pass ({@link canonicalizeStoredFlow}) lists a
-     * stored row it would refuse, all three asking the same question. A
-     * package's declared `.custom` override is served at the base's name, so
-     * it passes; the default it carries is not read ({@link packagedFlowDefault}).
-     *
-     * Registration refuses it as it refuses every check: `registerFlow` throws
-     * an `Error`, which the automation write doors (`registerAndSaveFlow` in
-     * `@objectstack/runtime`) answer `VALIDATION_FAILED` / 400 with nothing
-     * stored. The metadata door (`PUT /api/v1/meta/flow/:name`) parses
-     * without registering, so it stores such a row; the engine then refuses
-     * to arm it, and the stored pass names it.
-     */
-    private refuseUnpackagedDefaultActive(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-        return this.slots.refuseUnpackagedDefaultActive(flowName, flow);
-    }
-
-    /**
-     * [#34655, ADR-0126 §4, seat ruling on S2] The `defaultActive` the
-     * PACKAGE declares for the flow held under `key`, or `undefined` for none
-     * (and for a flow no package ships). Read off the package's own body:
-     * the armed body when the loader's body is what is armed, else the body
-     * the loader's set holds for the slot's package
-     * ({@link setPackagedFlowDefaultSource}). So a declared `.custom` override
-     * does not change the default, in either direction: an override that
-     * omits the key does not arm a flow its package ships off, and one that
-     * writes `false` does not switch off a flow its package ships on. The
-     * administrator's switch (the activation ledger) decides either way.
-     * With no reader attached, only an armed loader's body answers.
-     *
-     * [L2 N9] The reader's answer is asked once per armed body
-     * ({@link FlowSlotsModule.packagedFlowDefaults}), not on every {@link EnablementModule.isFlowEnabled},
-     * and asked again after each change to the loader's set
-     * ({@link refreshPackagedFlowDefaults}).
-     */
-    private packagedFlowDefault(key: string): boolean | undefined {
-        return this.slots.packagedFlowDefault(key);
-    }
-
-    /**
      * [#34655, L2 S4] The loader's set may have changed (a package installed,
-     * upgraded or removed): forget every default {@link packagedFlowDefault}
+     * upgraded or removed): forget every default {@link FlowSlotsModule.packagedFlowDefault}
      * cached, and send each held flow whose armed body is NOT the loader's
      * own (a declared `.custom` override, a `runtime` body under a held name)
      * back through the arming gate when its enablement moved. Returns the
@@ -2256,10 +2204,10 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * One run's log entry: a terminal in-memory entry, else its terminal
-     * history row unless the store holds a live pause, else a non-terminal
-     * in-memory entry, else its suspension row; `null` where none answers. A store that fails
-     * is logged and read as `null` too, unless `options.strict` is set
+     * One run's log entry: `running` while this process resumes it, else a terminal in-memory
+     * entry, else its terminal history row unless the store holds a live pause, else a
+     * non-terminal in-memory entry, else its suspension row; `null` where none answers. A store
+     * that fails is logged and read as `null` too, unless `options.strict` is set
      * ([ADR-0162 Execution item 8]): then the store's failure is thrown, so a
      * caller that decides on a missing run can tell a run with no row from a
      * store that did not answer.

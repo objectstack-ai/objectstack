@@ -50,6 +50,7 @@ const ru = {
     remove: 'Удалить {{label}}',
     selectFirst: 'Сначала выберите {{fields}}',
     selectRecord: 'Выбрать запись',
+    multipleSelection: '(множественный выбор)',
     recordCount: 'Записей: {{count}}',
     recordCount_one: '{{count}} запись',
     recordCount_few: '{{count}} записи',
@@ -3819,6 +3820,13 @@ const ru = {
     unauthorized: "У вас нет прав для выполнения этого действия.",
     forbidden: "Доступ запрещён.",
     unknown: "Произошла непредвиденная ошибка.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Здесь нельзя создать новые записи «{{object}}»: приложение не разрешает создавать записи «{{object}}». Обратитесь к администратору, если это нужно.",
+      update: "Здесь нельзя изменить записи «{{object}}»: приложение не разрешает редактировать записи «{{object}}». Обратитесь к администратору, если это нужно.",
+      delete: "Здесь нельзя удалить записи «{{object}}»: приложение не разрешает удалять записи «{{object}}». Обратитесь к администратору, если это нужно.",
+    },
   },
   refusalDetails: {
     more: "Ещё",
@@ -5042,6 +5050,10 @@ const ru = {
   shareRecipientAccess: {
     cannotOpen: 'Не может открыть {{object}}',
     remedy: 'Этот пользователь не может открыть ни одной записи {{object}}: ни один из его наборов разрешений не даёт права чтения {{object}}, поэтому предоставление ему доступа к записям ничего не даёт. Назначьте ему набор разрешений с правом чтения {{object}}.',
+  },
+  sharingRuleRef: {
+    deleted: 'Удалённое правило',
+    deletedHint: 'Для этого значения больше нет правила общего доступа: правило удалено. Сохранённое значение: {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Часовой пояс окружения был задан по вашему браузеру при его создании: {{zone}}. Его можно изменить в разделе «Настройка → Настройки компании → Язык и регион».",
