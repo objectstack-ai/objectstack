@@ -88,14 +88,14 @@ describe('validateBookAudienceClaims — a gated book claims its pages by name',
 });
 
 describe('book-gated-catch-all-include refuses every pattern that matches every doc name', () => {
-  // The rule's catch-all is the resolver's: a pattern is refused exactly when
-  // the resolver reads it as claiming every name. Asked of the resolver, never
-  // of a list of spellings, so a pattern the resolver widens is caught here.
+  // The rule and the resolver read one set: a pattern is refused exactly when
+  // the resolver reads it as claiming every name.
   const META = ['.', '+', '?', '^', '$', '{', '}', '(', ')', '|', '[', ']', '\\'];
   const patterns = [
     '*', '**', '***', 'crm_*', 'crm_admin_*', '*_guide',
     ...META.flatMap((m) => [m, `*${m}`, `${m}*`, `*${m}*`, `**${m}`]),
     '.*', '*.*', '^*$', '(*)', '[*]', '*|*', '*?*', '*{0}', '*+', 'a{0}*', '[^]*',
+    ' *', '* ', ' * ', '* *', '** **', '\t*',
   ];
   const names = ['crm_intro', 'crm_admin_setup', 'ops_manual', 'a', 'zz_guide', ...META.flatMap((m) => [`x${m}`, `${m}x`])];
   const corpus = names.map((name) => ({ name }));
