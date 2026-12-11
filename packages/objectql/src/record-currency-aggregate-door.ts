@@ -513,7 +513,10 @@ function recordCurrencySiblingCodeError(
  * its owner or another extension declares, so `ObjectExtensionSchema` leaves
  * it to this door, which reads the object as served. `extendedBy`, the package
  * an extension's amount comes from, is named before the remedy, so an owner's
- * author refused over it reads whose field it is inside the wire's cut.
+ * author refused over it reads whose field it is inside the wire's cut; it is
+ * left `undefined` when the layer asked wrote the amount's pointer itself
+ * (that package's own extension), whose author needs the candidates, not
+ * their own package's name.
  */
 function recordCurrencyPathViaError(
   object: string,
@@ -530,8 +533,9 @@ function recordCurrencyPathViaError(
   const where = `Object '${object}' field '${field}' currencyConfig.currencyField`;
   const masters = Object.keys(fields).filter((k) => k !== field
     && (fields[k] as { type?: unknown } | null)?.type === 'master_detail');
-  // The remedy is said before the alternatives: the REST error envelope cuts
-  // a message at 500 characters, and the candidates are what an author acts on.
+  // The remedy is said before the alternatives: the REST error envelope keeps
+  // 499 characters of a message (and an ellipsis), and the candidates are what
+  // an author acts on. Only the package clause, said to an owner, precedes it.
   const remedy = masters.length > 0
     ? `Start the path at a master_detail field of '${object}', whose parent holds the code — candidates: `
       + `${masters.map((m) => `'${m}.${code}'`).join(', ')}.`
@@ -687,8 +691,17 @@ export function recordCurrencyFollowRefusal(
   view: RecordCurrencyFollowRegistryView,
   before?: ObjectLike,
 ): RecordCurrencyFollowRefusedError | undefined {
+  // A record-currency pointer the layer itself wrote: one `before` lacks the
+  // field for (the slot left empty) or holds another pointer for (the copy a
+  // run replaced). An owner single save or batch row has no `before` (no owner
+  // serves the object with the owner's slot empty), so it never wrote one.
+  const beforeFields = fieldsOf(before);
+  const servedFields = fieldsOf(served);
+  const layerWrotePointer = (field: string): boolean => beforeFields !== undefined
+    && (!Object.prototype.hasOwnProperty.call(beforeFields, field)
+      || recordCurrencyFieldOf(beforeFields[field]) !== recordCurrencyFieldOf(servedFields?.[field]));
   let already: Set<string> | undefined;
-  for (const [pair, refusal] of followRefusalsOf(served, view)) {
+  for (const [pair, refusal] of followRefusalsOf(served, view, layerWrotePointer)) {
     already ??= new Set(before === undefined ? [] : [...followRefusalsOf(before, view)].map(([key]) => key));
     if (!already.has(pair)) return refusal;
   }
@@ -730,6 +743,7 @@ function chainDefectOf(
 function* followRefusalsOf(
   incoming: ObjectLike,
   view: RecordCurrencyFollowRegistryView,
+  layerWrotePointer: (field: string) => boolean = () => false,
 ): Generator<[string, RecordCurrencyFollowRefusedError]> {
   const name = typeof incoming.name === 'string' ? incoming.name : undefined;
   const own = fieldsOf(incoming);
@@ -810,8 +824,11 @@ function* followRefusalsOf(
     if (pointer === undefined || !path || path.master !== undefined) continue;
     // As (b) names it, but before the remedy: an amount an extension adds is
     // named with its package, so an owner whose change leaves segment 1 no
-    // master_detail learns whose field it breaks inside the wire's cut.
-    const message = recordCurrencyPathViaError(name, field, pointer, path.via, path.code, own, view.extensionPackageOf(name, field));
+    // master_detail learns whose field it breaks inside the wire's cut. Not
+    // to the layer that wrote the pointer: that package's own extension
+    // would read its own name and lose the candidates past the cut.
+    const extendedBy = layerWrotePointer(field) ? undefined : view.extensionPackageOf(name, field);
+    const message = recordCurrencyPathViaError(name, field, pointer, path.via, path.code, own, extendedBy);
     if (message === undefined) continue;
     yield [followPairKey('via', name, field, pointer), new RecordCurrencyFollowRefusedError(name, field, message)];
   }

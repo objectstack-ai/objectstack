@@ -1064,4 +1064,51 @@ describe('an object_extension\'s two-segment currencyField whose segment 1 is no
         expect(ownerSave).toMatchObject({ status: 422, code: 'INVALID_METADATA', name: 'RecordCurrencyFollowRefusedError', objectName: 'via_line', fieldName: 'fee' });
         expect(String(ownerSave?.message).slice(0, 499)).toContain(`package '${X}'`);
     });
+
+    // At names as long as the showcase's, the package clause said before the
+    // remedy pushes the candidates past the cut. The owner's author keeps it
+    // (the candidates are not theirs to act on); the extension's own package,
+    // re-saving the pointer it wrote, is not told its own name.
+    it('at showcase-length names, the extension\'s own re-save gets the candidates inside 499 characters, and the owner still the package', async () => {
+        // As long as the showcase's `com.example.showcase.custom` (which this harness would install
+        // only as a paired customization package, ADR-0146 D3); the object as long as its
+        // `showcase_invoice_line`, the field longer than its `fee__c`.
+        const S = 'com.example.showcase.extras';
+        const child = 'showcase_invoice_line';
+        const longFee = (pointer: string) => ({ name: 'extras_fee', type: 'currency', label: 'Fee', currencyConfig: { currencyMode: 'record', currencyField: pointer } });
+        const owner = {
+            name: child, label: 'Line', sharingModel: 'private',
+            fields: {
+                title: { name: 'title', type: 'text', label: 'Title' },
+                invoice: { name: 'invoice', type: 'master_detail', reference: 'showcase_invoice', label: 'Invoice' },
+                ref_invoice: { name: 'ref_invoice', type: 'lookup', reference: 'showcase_invoice', label: 'Referenced invoice' },
+            },
+        };
+        const h = await boot();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const O = 'com.qa.showcase';
+        await h.protocol.installPackage({ manifest: { id: O, name: 'Showcase', version: '1.0.0', type: 'app' } });
+        await h.protocol.installPackage({ manifest: { id: S, name: 'Showcase extras', version: '1.0.0', type: 'app', dependencies: { [O]: '^1.0.0' } } });
+        for (const item of [invoice('showcase'), owner]) {
+            await h.protocol.saveMetaItem({ type: 'object', name: String(item.name), packageId: O, item, writeFace: 'external-import' });
+        }
+        const registry = h.engine.registry;
+        for (const pointer of ['ref_invoice.currency_code', 'zz_parent.currency_code', 'title.currency_code']) {
+            // Registered unasked, as a cold boot registers it; then re-saved unchanged by its own package.
+            registry.registerObject({ name: child, fields: { extras_fee: longFee(pointer) } } as never, S, undefined, 'extend');
+            const republish = await caught(() => h.protocol.saveMetaItem({
+                type: 'object_extension', name: child, packageId: S, mode: 'publish', writeFace: 'meta-envelope',
+                item: { extend: child, fields: { extras_fee: longFee(pointer) } },
+            }));
+            expect(republish, pointer).toMatchObject({ status: 422, code: 'INVALID_METADATA', name: 'RecordCurrencyFollowRefusedError', objectName: child, fieldName: 'extras_fee' });
+            expect(republish.message.slice(0, 499), pointer).toContain("candidates: 'invoice.currency_code'.");
+            expect(republish.message, pointer).not.toContain(`package '${S}'`);
+            expect(activeRow(h, 'object_extension', child, S), pointer).toBeUndefined();
+
+            // The same pair asked of the owner's unchanged save still names the package inside the cut.
+            const ownerSave = registry.objectRegistrationRefusal(owner as never, O, 'own', { againstRegistry: true });
+            expect(ownerSave, pointer).toMatchObject({ status: 422, code: 'INVALID_METADATA', objectName: child, fieldName: 'extras_fee' });
+            expect(String(ownerSave?.message).slice(0, 499), pointer).toContain(`package '${S}'`);
+        }
+    });
 });
