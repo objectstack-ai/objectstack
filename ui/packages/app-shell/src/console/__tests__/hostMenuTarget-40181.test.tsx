@@ -143,6 +143,20 @@ describe('hostOrganizationsHref — a legacy create request (objectstack#40228)'
     expect(hostOrganizationsHref(CONTROL_PLANE_PAGE, '?create=0')).toBe(CONTROL_PLANE_PAGE);
     expect(hostOrganizationsHref(CONTROL_PLANE_PAGE, '?manage=1')).toBe(CONTROL_PLANE_PAGE);
   });
+
+  it('adds it only to a console page route: never to an object list, a server path or another address', () => {
+    expect(hostOrganizationsHref(CLOUD_PAGE, '?create=1')).toBe(`${CLOUD_PAGE}?runAction=create_organization`);
+    for (const href of [
+      '/apps/cloud_control/sys_organization',
+      '/apps/cloud_control/sys_organization?view=all',
+      '/api/v1/cloud/organizations',
+      'https://cloud.example.test/organizations',
+      'https://cloud.example.test/_console/apps/cloud_control/sys_organization',
+      '/apps/cloud_control/page/organization_switch/extra',
+    ]) {
+      expect(hostOrganizationsHref(href, '?create=1')).toBe(href);
+    }
+  });
 });
 
 describe('hostServesOrganizations — the reading the built-in rows yield on', () => {

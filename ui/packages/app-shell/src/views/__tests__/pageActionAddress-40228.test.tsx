@@ -50,7 +50,10 @@ let navigateRef: ReturnType<typeof useNavigate> | null = null;
 
 function Probe() {
   const location = useLocation();
-  navigateRef = useNavigate();
+  const navigate = useNavigate();
+  useEffect(() => {
+    navigateRef = navigate;
+  }, [navigate]);
   return <div data-testid="location">{`${location.pathname}${location.search}`}</div>;
 }
 
@@ -250,6 +253,16 @@ describe('page action address — opens nothing', () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(apiRun).not.toHaveBeenCalled();
     expect(locationText()).toBe('/page/a?runAction=archive');
+  });
+
+  it('an action whose param list is only under actionParams answers nothing: the button does not forward it, so execute would ask nothing', async () => {
+    renderAt(['/page/a?runAction=sync_now'], [
+      button('sync_now', { action: { params: undefined, actionParams: [{ name: 'name', label: 'Name', type: 'text' }] } }),
+    ]);
+    await settle();
+    expect(collect).not.toHaveBeenCalled();
+    expect(apiRun).not.toHaveBeenCalled();
+    expect(locationText()).toBe('/page/a?runAction=sync_now');
   });
 
   it('a page address without the key opens nothing', async () => {

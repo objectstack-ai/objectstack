@@ -270,10 +270,30 @@ export const HOST_CREATE_ORGANIZATION_ACTION = 'create_organization';
 /** The legacy list's own create request (`?create=1`, `OrganizationsPage`). */
 const LEGACY_CREATE_PARAM = 'create';
 
+/** A console page route: `/apps/APP/page/PAGE`, alone or at the end of a console mount. */
+const CONSOLE_PAGE_ROUTE = /(^|\/)apps\/[^/]+\/page\/[^/]+\/?$/;
+
+/**
+ * Whether `path` (no query, no hash) is a console page route: a console path,
+ * or an absolute address whose path ends in one (another console's mount).
+ */
+function isConsolePageRoute(path: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(path)) {
+    try {
+      return CONSOLE_PAGE_ROUTE.test(new URL(path).pathname);
+    } catch {
+      return false;
+    }
+  }
+  return path.startsWith('/') && CONSOLE_PAGE_ROUTE.test(path);
+}
+
 /**
  * `href` with the page address of {@link HOST_CREATE_ORGANIZATION_ACTION}
- * added when the legacy address asked to create (`?create=1`), else `href` as
- * it is. Query and hash of `href` are kept.
+ * added when the legacy address asked to create (`?create=1`) and `href` is a
+ * console page route, else `href` as it is: an object list, a server path or
+ * an address that is not a console page gets nothing. Query and hash of
+ * `href` are kept.
  */
 export function hostOrganizationsHref(href: string, legacySearch: string): string {
   if (new URLSearchParams(legacySearch).get(LEGACY_CREATE_PARAM) !== '1') return href;
@@ -282,6 +302,7 @@ export function hostOrganizationsHref(href: string, legacySearch: string): strin
   const beforeHash = hashAt >= 0 ? href.slice(0, hashAt) : href;
   const queryAt = beforeHash.indexOf('?');
   const path = queryAt >= 0 ? beforeHash.slice(0, queryAt) : beforeHash;
+  if (!isConsolePageRoute(path)) return href;
   const params = new URLSearchParams(queryAt >= 0 ? beforeHash.slice(queryAt + 1) : '');
   params.set(NAV_RUN_ACTION_PARAM, HOST_CREATE_ORGANIZATION_ACTION);
   return `${path}?${params.toString()}${hash}`;
