@@ -1144,6 +1144,7 @@ export {
   AI_TOOL_BINDING_INPUT_UNSOURCED,
   AI_TOOL_BINDING_INPUT_UNKNOWN,
   AI_TOOL_BINDING_MCP_UNNARROWED,
+  AI_TOOL_EFFECT_READ_FLOW_WRITES,
 } from './validate-ai-tool-records.js';
 export type {
   AiToolRecordFinding,

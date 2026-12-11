@@ -412,3 +412,72 @@ describe('a tool record saved in an environment is judged at publish (ADR-0109 M
         expect(new Set(paid.stored.map((t) => t.replace(/s$/, '')))).toEqual(new Set(['action', 'flow']));
     });
 });
+
+// [ADR-0109 amendment, the M2 row's two advisories] The warnings the rule
+// gives a record ride the publish verdict as they ride `os validate`: a policy
+// key on an action that also declares `ai.exposed` (A12), and `effect: 'read'`
+// on a flow holding a record-write node. Warnings never refuse the publish.
+describe('the M2 advisories ride the publish verdict as os validate gives them', () => {
+    const writingFlow = {
+        name: 'close_flow', label: 'Close', type: 'autolaunched', edges: [],
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'close', type: 'update_record', label: 'Close it', config: { objectName: 'invoice_doc', fields: { status: 'closed' } } },
+        ],
+    };
+    const readingFlow = {
+        ...writingFlow, name: 'look_flow',
+        nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'look', type: 'get_record', label: 'Look', config: { objectName: 'invoice_doc' } }],
+    };
+    const exposedAction = {
+        name: 'notify_billing', label: 'Notify', type: 'script', body: { language: 'js', source: 'return { success: true };' },
+        ai: { exposed: true, description: 'Notifies billing' },
+    };
+    /** The CLI's per-package pass over the sibling app holding the same targets the stored rows hold. */
+    const cliWarnings = (tool: Rec) => {
+        const body = {
+            id: SIBLING, ...MANIFESTS[SIBLING],
+            actions: [...BODIES[SIBLING].actions, exposedAction], flows: [writingFlow, readingFlow],
+        };
+        return validateAiToolRecords({ ...body, manifest: body, packages: [{ manifest: body }], tools: [tool] })
+            .map((f) => ({ rule: f.rule, severity: f.severity, message: f.message }));
+    };
+    const seeded = () => {
+        const h = harness();
+        h.seedRow('flow', writingFlow.name, SIBLING, 'active', writingFlow);
+        h.seedRow('flow', readingFlow.name, SIBLING, 'active', readingFlow);
+        h.seedRow('action', exposedAction.name, SIBLING, 'active', exposedAction);
+        return h;
+    };
+    const ruleWarnings = (issues: ReadonlyArray<Rec> | undefined) =>
+        doorVerdict((issues ?? []).filter((i) => String(i.rule).startsWith('ai-tool-')));
+
+    for (const [what, tool, rule] of [
+        ['`effect: \'read\'` on a flow holding an update_record node',
+            record('close_billing', { type: 'flow', name: 'close_flow' }, { effect: 'read' }), 'ai-tool-effect-read-flow-writes'],
+        ['`requiresConfirmation` on an action that also declares ai.exposed',
+            record('notify', { type: 'action', name: 'notify_billing' }, { requiresConfirmation: true }), 'ai-tool-binding-mcp-unnarrowed'],
+    ] as const) {
+        it(`${what}: warned at publish, stored, and the warning is os validate's`, async () => {
+            const { protocol, stored } = seeded();
+            const result = await protocol.saveMetaItem({ type: 'tool', name: tool.name, packageId: SIBLING, item: tool });
+            const cli = cliWarnings(tool);
+            expect(cli.map((f) => `${f.severity}:${f.rule}`)).toEqual([`warning:${rule}`]);
+            expect(ruleWarnings(result.advisories)).toEqual(cli);
+            expect(stored()).toContainEqual({ type: 'tool', name: tool.name, package_id: SIBLING, state: 'active' });
+        });
+    }
+
+    it('control: `effect: \'write\'` on the writing flow and `read` on a reading flow publish with no advisory', async () => {
+        for (const tool of [
+            record('close_billing', { type: 'flow', name: 'close_flow' }, { effect: 'write' }),
+            record('look_billing', { type: 'flow', name: 'look_flow' }, { effect: 'read' }),
+            record('notify', { type: 'action', name: 'notify_billing' }),
+        ]) {
+            const { protocol } = seeded();
+            const result = await protocol.saveMetaItem({ type: 'tool', name: tool.name, packageId: SIBLING, item: tool });
+            expect(ruleWarnings(result.advisories), tool.name).toEqual([]);
+            expect(cliWarnings(tool), tool.name).toEqual([]);
+        }
+    });
+});
