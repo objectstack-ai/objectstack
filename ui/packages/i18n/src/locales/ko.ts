@@ -1182,6 +1182,12 @@ const ko = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "편집 가능",
+    },
+    readOnly: {
+      short: "읽기 전용",
+    },
     systemWritable: {
       short: "기본 제공 · 편집 가능",
       title: "플랫폼 정의, 관리자 쓰기 가능",

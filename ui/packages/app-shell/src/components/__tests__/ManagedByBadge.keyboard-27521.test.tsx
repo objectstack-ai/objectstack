@@ -5,6 +5,7 @@
  * opens the tooltip as hover does.
  */
 import '@testing-library/jest-dom/vitest';
+import type React from 'react';
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -69,41 +70,57 @@ describe('ManagedByBadge — the identity note is true of a team made here (obje
 });
 
 /**
- * objectstack#30208 row 9 — the Setup list header tags read 「管理配置」,
- * 「平台架构」 and 「身份」: the engine's names for how an object is built, which
- * tell an administrator nothing until they open the tooltip. Each tag now says
- * what it means for them: configure it here, built in but editable, written
- * through the identity service.
+ * objectstack#39047 item 1 (ruling 7618467217): the Setup header tag is one of
+ * two words, "Editable" or "Read-only", from what the page lets an
+ * administrator do with the rows: the resolved create/edit affordance, or the
+ * page's primary list action. The bucket is the reason, in the tooltip.
+ *
+ * The two identity objects are mirrored from their declarations in
+ * `@objectstack/platform-objects` (not a dependency of this tree):
+ * `sys_session` offers only a `danger` revoke on its list, `sys_invitation`
+ * offers Invite user as its primary list action.
  */
-describe('ManagedByBadge — the tag word speaks to an administrator (objectstack#30208)', () => {
-  const tagText = (managedBy: string, language?: string) => {
-    const tag = language ? (
-      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
-        <ManagedByBadge managedBy={managedBy} />
-      </I18nProvider>
-    ) : (
-      <ManagedByBadge managedBy={managedBy} />
-    );
-    const { unmount } = render(tag);
-    const text = screen.getByTestId('managed-by-badge').textContent;
-    unmount();
-    return text;
+describe('ManagedByBadge — Editable or Read-only, from the real affordance (objectstack#39047)', () => {
+  const SYS_SESSION = {
+    managedBy: 'better-auth',
+    actions: [{ name: 'revoke_my_other_sessions', variant: 'danger', locations: ['list'] }],
+  };
+  const SYS_INVITATION = {
+    managedBy: 'better-auth',
+    actions: [{ name: 'invite_user', variant: 'primary', locations: ['list'] }],
   };
 
-  it('Chinese: config, system-data and better-auth read what the administrator can do', () => {
-    expect(tagText('config', 'zh')).toBe('在此配置');
-    expect(tagText('system-data', 'zh')).toBe('平台预置 · 可编辑');
-    expect(tagText('better-auth', 'zh')).toBe('由账号系统维护');
+  const tag = (props: React.ComponentProps<typeof ManagedByBadge>, language?: string) => {
+    const badge = <ManagedByBadge {...props} />;
+    const { unmount } = render(
+      language ? (
+        <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>{badge}</I18nProvider>
+      ) : badge,
+    );
+    const el = screen.getByTestId('managed-by-badge');
+    const out = { text: el.textContent, editable: el.getAttribute('data-editable') };
+    unmount();
+    return out;
+  };
+
+  it('a better-auth object whose list offers only a danger action reads Read-only (sys_session)', () => {
+    expect(tag({ object: SYS_SESSION })).toEqual({ text: 'Read-only', editable: 'false' });
+    expect(tag({ object: SYS_SESSION }, 'zh').text).toBe('只读');
   });
 
-  it('English: the same three tags', () => {
-    expect(tagText('config')).toBe('Configured here');
-    expect(tagText('system-data')).toBe('Built in · editable');
-    expect(tagText('better-auth')).toBe('Via identity service');
+  it('a better-auth object whose page creates through a primary list action reads Editable (sys_invitation)', () => {
+    expect(tag({ object: SYS_INVITATION })).toEqual({ text: 'Editable', editable: 'true' });
+    expect(tag({ object: SYS_INVITATION }, 'zh').text).toBe('可编辑');
   });
 
-  it('CONTROL: the tags the walkthrough did not name keep their words', () => {
-    expect(tagText('engine-owned', 'zh')).toBe('系统管理');
-    expect(tagText('append-only', 'zh')).toBe('只读 · 审计日志');
+  it('the bucket affordance decides without declared actions: config and system-data Editable, engine-owned and append-only Read-only', () => {
+    expect(tag({ managedBy: 'config' }).text).toBe('Editable');
+    expect(tag({ managedBy: 'system-data' }).text).toBe('Editable');
+    expect(tag({ managedBy: 'engine-owned' }).text).toBe('Read-only');
+    expect(tag({ managedBy: 'append-only' }).text).toBe('Read-only');
+  });
+
+  it('userActions opening edit on an identity object reads Editable (sys_user)', () => {
+    expect(tag({ object: { managedBy: 'better-auth', userActions: { edit: true } } }).text).toBe('Editable');
   });
 });

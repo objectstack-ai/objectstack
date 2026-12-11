@@ -159,7 +159,7 @@ import { ACCEPTED_SQL_DIALECTS, isUnrecognisedSqlDialectAnswer, type AcceptedSql
 // strategies read it through the context's `relationshipReference`. [#21129]
 // So do the measure × field-type door and the measure result type, for the
 // object a relationship-path measure column is declared on.
-import { columnObjectOf, resolvePathHops, type HopReference } from './hop-object.js';
+import { columnObjectOf, resolvePathHops, type HopReference, type ResolvedHop } from './hop-object.js';
 
 /**
  * [#5717] Does this error carry an ADR-0112 envelope — i.e. did its PRODUCER
@@ -551,6 +551,42 @@ function relationshipMembers(query: AnalyticsQuery, cube: Cube, withMeasures: bo
   if (withMeasures) for (const member of query.measures ?? []) read(member, 'measures', 'measure');
   for (const member of whereLeafMembers((query as { where?: unknown }).where)) read(member, 'where', 'any');
   return out;
+}
+
+/**
+ * [#38253] A relationship member's first hop that names no field of the object
+ * it leaves: the member, its resolved hops, the index of that hop, and the
+ * field names the probe answered for the object the hop leaves.
+ */
+interface UndeclaredRelationshipHop {
+  readonly member: string;
+  readonly param: RelationshipMember['param'];
+  readonly column: string;
+  readonly hops: readonly ResolvedHop[];
+  readonly index: number;
+  readonly fieldNames: readonly string[];
+}
+
+/**
+ * [#38253] `objects` without the names the hop resolver synthesized past a hop
+ * that names no field: from that hop on, each hop's object is its alias
+ * (`account__a`, `account__a__b`), which is no object. An object the cube
+ * declares, or one a hop before such a hop reaches, is kept, so the object a
+ * refusal names is still admitted first. Read only on the path that refuses
+ * the hop: what it drops is never scanned.
+ */
+function objectsBeforeUndeclaredHops(
+  objects: ReadonlySet<string>,
+  found: readonly UndeclaredRelationshipHop[],
+  cubeObjects: ReadonlySet<string>,
+): Set<string> {
+  const reached = new Set<string>(cubeObjects);
+  const synthesized = new Set<string>();
+  for (const { hops, index } of found) {
+    for (const hop of hops.slice(0, index)) reached.add(hop.object);
+    for (const hop of hops.slice(index)) synthesized.add(hop.object);
+  }
+  return new Set([...objects].filter((object) => reached.has(object) || !synthesized.has(object)));
 }
 
 /**
@@ -2081,6 +2117,24 @@ export class AnalyticsService implements IAnalyticsService {
     // [#20933] The set is derived ONCE here and handed to both questions, so
     // the objects admitted and the objects scoped are one value, not two calls.
     const objects = this.queryObjects(query, scope);
+    // [#38253] A relationship hop that names no field (`account.a.b`): past it
+    // the hop resolver names each object after its alias (`account__a`), and
+    // the admission below judged that name — `403 PERMISSION_DENIED` naming an
+    // internal alias — before the hop gate could answer `400 INVALID_FIELD`.
+    // So the objects the request really names are admitted first, in the same
+    // order (exposure, then permission), and the two path refusals are asked
+    // right behind them. A path neither refuses (one the configured allowlist
+    // does not back, left to the strategy's refusal) falls through to the
+    // full-set admission below, as before.
+    const gatedCube = query.cube ? scope.getCube(query.cube) : undefined;
+    const undeclaredHops = gatedCube ? this.undeclaredRelationshipHops(query, gatedCube) : [];
+    if (gatedCube && undeclaredHops.length > 0) {
+      const named = objectsBeforeUndeclaredHops(objects, undeclaredHops, this.cubeObjects(gatedCube));
+      this.assertQueryObjectsExposed(named);
+      await this.assertReadAdmitted(named, context);
+      this.assertDimensionJoinsBacked(query, gatedCube, scope.getCompiledDataset(query.cube!)?.allowedRelationships);
+      this.assertRelationshipHopsDeclared(query, gatedCube, reads.getAllowedRelationships(query.cube!));
+    }
     // The generic-exit gate's object half over the FULL set — relationship
     // hops included, which only the resolved cube can name — ahead of the read
     // admission, in the data door's order: exposure first, permission second.
@@ -4883,31 +4937,56 @@ export class AnalyticsService implements IAnalyticsService {
     cube: Cube | undefined,
     allowed: ReadonlySet<string> | undefined,
   ): void {
+    if (!cube) return;
+    for (const found of this.undeclaredRelationshipHops(query, cube)) {
+      if (allowed && unbackedRelationshipPath(found.column, allowed) !== null) continue;
+      const hop = found.hops[found.index];
+      const path = hop.alias.replace(/__/g, '.');
+      const err = invalidMemberError(
+        `${RELATIONSHIP_MEMBER_NOUN[found.param]} '${found.member}' on cube '${cube.name}' walks relationship '${hop.field}' ` +
+          `(path '${path}'), which object '${hop.from}' does not have as a field. Each segment before the column ` +
+          `must name a relationship field of the object before it — known fields of '${hop.from}': ` +
+          `${[...found.fieldNames].sort().join(', ')}.`,
+        { member: found.member, param: found.param, cube: cube.name },
+      ) as Error & { field?: string; object?: string };
+      err.field = hop.field;
+      err.object = hop.from;
+      throw err;
+    }
+  }
+
+  /**
+   * [#38253] Each relationship member's first hop that names no field of the
+   * object it leaves, in request order — what
+   * {@link assertRelationshipHopsDeclared} refuses, with the same stand-downs
+   * (no probe, no answer for the object a hop leaves, a cube whose `sql` is a
+   * statement rather than an object name, a hop the cube declares as a join)
+   * and without the allowlist question, which the gate asks.
+   *
+   * Read on its own by {@link callCtx}: the hop resolver names the object past
+   * such a hop after its alias (`account__a`), which is no object, so the read
+   * admission must not judge it ahead of the refusal (see
+   * {@link objectsBeforeUndeclaredHops}).
+   */
+  private undeclaredRelationshipHops(query: AnalyticsQuery, cube: Cube): UndeclaredRelationshipHop[] {
     const probe = this.getObjectFieldNames;
-    if (!probe || !cube) return;
+    if (!probe) return [];
     const baseObject = typeof cube.sql === 'string' ? cube.sql.trim() : '';
-    if (!baseObject || !BARE_IDENTIFIER.test(baseObject)) return;
+    if (!baseObject || !BARE_IDENTIFIER.test(baseObject)) return [];
+    const out: UndeclaredRelationshipHop[] = [];
     for (const { member, param, column } of relationshipMembers(query, cube, true)) {
-      if (allowed && unbackedRelationshipPath(column, allowed) !== null) continue;
-      const segments = column.split('.');
-      for (const hop of resolvePathHops(cube, baseObject, segments.slice(0, -1), this.hopReference)) {
+      const hops = resolvePathHops(cube, baseObject, column.split('.').slice(0, -1), this.hopReference);
+      for (let index = 0; index < hops.length; index++) {
+        const hop = hops[index];
         if (hop.via === 'join') continue;
         const fieldNames = probe(hop.from);
         if (!fieldNames || fieldNames.length === 0) break;
         if (fieldNames.includes(hop.field)) continue;
-        const path = hop.alias.replace(/__/g, '.');
-        const err = invalidMemberError(
-          `${RELATIONSHIP_MEMBER_NOUN[param]} '${member}' on cube '${cube.name}' walks relationship '${hop.field}' ` +
-            `(path '${path}'), which object '${hop.from}' does not have as a field. Each segment before the column ` +
-            `must name a relationship field of the object before it — known fields of '${hop.from}': ` +
-            `${[...fieldNames].sort().join(', ')}.`,
-          { member, param, cube: cube.name },
-        ) as Error & { field?: string; object?: string };
-        err.field = hop.field;
-        err.object = hop.from;
-        throw err;
+        out.push({ member, param, column, hops, index, fieldNames });
+        break;
       }
     }
+    return out;
   }
 
   /**
