@@ -1211,6 +1211,12 @@ const fr = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Modifiable",
+    },
+    readOnly: {
+      short: "Lecture seule",
+    },
     systemWritable: {
       short: "Intégré · modifiable",
       title: "Défini par la plateforme, modifiable par l'administrateur",
