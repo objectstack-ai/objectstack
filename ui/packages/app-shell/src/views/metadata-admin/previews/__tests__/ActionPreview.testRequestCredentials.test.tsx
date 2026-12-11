@@ -13,9 +13,16 @@
  *
  * What is pinned:
  *   - a target on another origin carries no Authorization header;
+ *   - a scheme-relative target on another host carries no Authorization header;
  *   - a relative `/api/` target, and an absolute one on the page's own origin,
  *     carry the stored bearer (the control: the test request still works for
- *     this server).
+ *     this server);
+ *   - an absolute target on the configured server origin, which differs from
+ *     the page origin, carries the stored bearer (the control that pins the
+ *     call site's `trustedOrigin` wiring).
+ *
+ * The configured server origin is a build-time constant, so the module that
+ * reads it is replaced with a fixed origin that is not the page's.
  */
 
 import * as React from 'react';
@@ -24,6 +31,12 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { TokenStorage } from '@object-ui/auth';
 
 import { ActionPreview } from '../ActionPreview';
+
+const SERVER_ORIGIN = 'https://api.configured-server.example';
+
+vi.mock('../../../../console/configuredServerOrigin', () => ({
+  CONFIGURED_SERVER_ORIGIN: 'https://api.configured-server.example',
+}));
 
 const TOKEN = 'preview-session-token';
 
@@ -67,6 +80,20 @@ describe('an api action preview test request carries credentials to this server 
     await sendTestRequest('https://third-party.example.com/api/v1/hook');
     expect(calls[0]?.url).toBe('https://third-party.example.com/api/v1/hook');
     expect(authorizationSent()).toBeNull();
+  });
+
+  it('a scheme-relative target on another host carries no Authorization header', async () => {
+    await sendTestRequest('//other-host.example.net/api/v1/hook');
+    expect(calls[0]?.url).toBe('//other-host.example.net/api/v1/hook');
+    expect(authorizationSent()).toBeNull();
+  });
+
+  it('CONTROL: an absolute target on the configured server origin carries the stored bearer', async () => {
+    expect(SERVER_ORIGIN).not.toBe(window.location.origin);
+    const target = `${SERVER_ORIGIN}/api/v1/ping`;
+    await sendTestRequest(target);
+    expect(calls[0]?.url).toBe(target);
+    expect(authorizationSent()).toBe(`Bearer ${TOKEN}`);
   });
 
   it('CONTROL: a relative target on this server carries the stored bearer', async () => {
