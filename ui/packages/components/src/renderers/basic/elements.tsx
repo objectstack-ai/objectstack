@@ -56,6 +56,7 @@ import { renderInlineMarkdown } from '../../lib/inline-markdown';
 import { Button, Separator, Skeleton } from '../../ui';
 import { readProps } from './readProps';
 import { readActionEntryParamValues } from '../action/static-params';
+import { useAddressedPageAction } from './page-action-address';
 
 // ---------------------------------------------------------------------------
 // The `aria` bag (objectui#11051)
@@ -348,15 +349,18 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
   const iconPosition = props.iconPosition ?? 'left';
   const icon = props.icon ? <LazyIcon name={props.icon} className="h-4 w-4" /> : null;
 
-  const { execute } = useAction();
+  const { execute: runAction } = useAction();
   const localizeActionTexts = useActionTextLocalizer();
   const [running, setRunning] = React.useState(false);
   const declaredAction = props.action;
 
-  const handleClick = React.useCallback(async () => {
-    if (!declaredAction || running) return;
-    setRunning(true);
-    try {
+  // The ONE forward site: builds the object a run hands to the runner from
+  // the declared action and passes it to `execute`. The click path passes the
+  // runner; the page address (objectstack#40228) takes the same object to
+  // judge, then runs it, so what is judged is what runs.
+  const forwardDeclaredAction = React.useCallback(
+    <T,>(execute: (action: ActionDef) => T): T | undefined => {
+      if (!declaredAction) return undefined;
       // The inline action's copy (`label`, `confirmText`, `successMessage`,
       // `errorMessage`) is an `I18nLabel` in the spec, so it is resolved in the
       // user's locale by the same localizer every other action surface uses,
@@ -389,12 +393,12 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
       // `ActionDef` — and an invented key is now a TS2353.
       //
       // The direct `execute(…)` argument is contextually typed by
-      // `execute(action: ActionDef)`, which is what runs the check; no hoist to
+      // `(action: ActionDef) => T`, which is what runs the check; no hoist to
       // a named binding is needed because this payload spreads nothing typed
       // `any` (`...paramsPayload` resolves to object literals and keeps the
       // check ON). Same shape as `action:group` / `action:menu`, the two
       // surfaces objectui#4281 measured as already correct.
-      await execute({
+      return execute({
         type: action.actionType || action.type,
         name: action.name,
         label: action.label,
@@ -424,10 +428,41 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
         onSuccess: action.onSuccess,
         ...paramsPayload,
       });
-    } finally {
-      setRunning(false);
-    }
-  }, [declaredAction, execute, localizeActionTexts, running]);
+    },
+    [declaredAction, localizeActionTexts],
+  );
+
+  const runPayload = React.useCallback(
+    async (payload: ActionDef | undefined) => {
+      if (!payload || running) return;
+      setRunning(true);
+      try {
+        await runAction(payload);
+      } finally {
+        setRunning(false);
+      }
+    },
+    [runAction, running],
+  );
+
+  const handleClick = React.useCallback(() => forwardDeclaredAction(runPayload), [forwardDeclaredAction, runPayload]);
+
+  // A page address naming this button's action opens its param dialog or its
+  // confirmation once; it never runs an action that would not ask first
+  // (objectstack#40228, `page-action-address.ts`). The gate judges the exact
+  // payload the forward site hands to the runner.
+  const addressPayload = React.useMemo(
+    () => forwardDeclaredAction((action) => action),
+    [forwardDeclaredAction],
+  );
+  // A shallow copy of the judged object: the runner writes the collected
+  // values back onto the action it ran, and the judged object must keep
+  // answering for a later request on the same page.
+  const runAddressed = React.useCallback(
+    () => runPayload(addressPayload && { ...addressPayload }),
+    [runPayload, addressPayload],
+  );
+  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled, runAddressed);
 
   return (
     <Button

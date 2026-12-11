@@ -36,7 +36,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { classifyNavigationTarget } from '@object-ui/core';
-import { resolveHref } from '@object-ui/layout';
+import { NAV_RUN_ACTION_PARAM, resolveHref } from '@object-ui/layout';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import type { NavigationItem } from '@object-ui/types';
 import { useAuth, type AuthPublicConfig } from '@object-ui/auth';
@@ -255,13 +255,74 @@ function useHostServesOrganizations(): boolean | undefined {
   return hostServes;
 }
 
-/** Sends the person to `target`, replacing the legacy address in history. */
+/**
+ * The action name a legacy `?create=1` asks the host's organizations page to
+ * open (objectstack#40228): a cross-product name, the one a host must give
+ * its create-organization button's inline action (taught in the pages guide,
+ * "Opening a page button from the address"). The page address (`?runAction=`)
+ * opens that button's dialog once the page has drawn it; the action must ask
+ * for something first (its `params`), as an address never runs an action. A
+ * host whose page carries no button of that name draws its page and nothing
+ * more.
+ */
+export const HOST_CREATE_ORGANIZATION_ACTION = 'create_organization';
+
+/** The legacy list's own create request (`?create=1`, `OrganizationsPage`). */
+const LEGACY_CREATE_PARAM = 'create';
+
+/** A console page route: `/apps/APP/page/PAGE`, alone or at the end of a console mount. */
+const CONSOLE_PAGE_ROUTE = /(^|\/)apps\/[^/]+\/page\/[^/]+\/?$/;
+
+/**
+ * Whether `path` (no query, no hash) is a console page route: a console path,
+ * or an absolute address whose path ends in one (another console's mount).
+ */
+function isConsolePageRoute(path: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(path)) {
+    try {
+      return CONSOLE_PAGE_ROUTE.test(new URL(path).pathname);
+    } catch {
+      return false;
+    }
+  }
+  return path.startsWith('/') && CONSOLE_PAGE_ROUTE.test(path);
+}
+
+/**
+ * `href` with the page address of {@link HOST_CREATE_ORGANIZATION_ACTION}
+ * added when the legacy address asked to create (`?create=1`) and `href` is a
+ * console page route, else `href` as it is: an object list, a server path or
+ * an address that is not a console page gets nothing. Query and hash of
+ * `href` are kept.
+ */
+export function hostOrganizationsHref(href: string, legacySearch: string): string {
+  if (new URLSearchParams(legacySearch).get(LEGACY_CREATE_PARAM) !== '1') return href;
+  const hashAt = href.indexOf('#');
+  const hash = hashAt >= 0 ? href.slice(hashAt) : '';
+  const beforeHash = hashAt >= 0 ? href.slice(0, hashAt) : href;
+  const queryAt = beforeHash.indexOf('?');
+  const path = queryAt >= 0 ? beforeHash.slice(0, queryAt) : beforeHash;
+  if (!isConsolePageRoute(path)) return href;
+  const params = new URLSearchParams(queryAt >= 0 ? beforeHash.slice(queryAt + 1) : '');
+  params.set(NAV_RUN_ACTION_PARAM, HOST_CREATE_ORGANIZATION_ACTION);
+  return `${path}?${params.toString()}${hash}`;
+}
+
+/**
+ * Sends the person to `target`, replacing the legacy address in history. A
+ * legacy create request travels as the page address of the host's create
+ * action ({@link hostOrganizationsHref}).
+ */
 function GoToHostOrganizations({ target }: { target: HostOrganizationsTarget }) {
   const navigate = useNavigate();
+  const { search } = useLocation();
+  // Read as the legacy address arrived: the hop below replaces it.
+  const [legacySearch] = useState(search);
   useEffect(() => {
-    if (target.leaves) window.location.replace(target.href);
-    else navigate(target.href, { replace: true });
-  }, [target, navigate]);
+    const href = hostOrganizationsHref(target.href, legacySearch);
+    if (target.leaves) window.location.replace(href);
+    else navigate(href, { replace: true });
+  }, [target, navigate, legacySearch]);
   // The splash the guard above was showing stays up until the target paints.
   return <ConsoleBootFallback />;
 }

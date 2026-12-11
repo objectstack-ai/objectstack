@@ -48,6 +48,10 @@ const CREATE = {
   label: 'Create Account',
   type: 'api',
   locations: ['list'],
+  // The deep link opens, it never runs an action that asks nothing first
+  // (`useAutoTriggerOnce`); `mount` answers the confirmation yes, so the
+  // runs these pins count still happen.
+  confirmText: 'Create it?',
 };
 
 function land(name: string | null): void {
@@ -70,7 +74,7 @@ function mount(actions: any[], opts: { scope?: Record<string, unknown>; enabled?
   const run = vi.fn<(action: ActionDef, ctx: ActionContext) => Promise<ActionResult>>(async () => ({ success: true }));
   const view = render(
     <PredicateScopeProvider scope={opts.scope ?? {}}>
-      <ActionProvider handlers={{ api: run }}>
+      <ActionProvider handlers={{ api: run }} onConfirm={async () => true}>
         <Toolbar actions={actions} enabled={opts.enabled} />
       </ActionProvider>
     </PredicateScopeProvider>,
@@ -131,7 +135,7 @@ describe('the deep-link preparation step honours the declared visible gate (obje
     for (let i = 0; i < 3; i++) {
       view.rerender(
         <PredicateScopeProvider scope={{}}>
-          <ActionProvider handlers={{ api: view.run }}>
+          <ActionProvider handlers={{ api: view.run }} onConfirm={async () => true}>
             <Toolbar actions={[{ ...CREATE, visible: false }]} />
           </ActionProvider>
         </PredicateScopeProvider>,

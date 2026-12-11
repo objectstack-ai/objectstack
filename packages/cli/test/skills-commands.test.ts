@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,22 +23,29 @@ import { Config } from '@oclif/core';
  * A disk failure on demand, for the interrupted-write pins at the end of this
  * file: `node:fs` passes straight through, except the one `writeFileSync` /
  * `renameSync` call `fault.when` matches, which throws `ENOSPC` once and
- * disarms. Unarmed — every other test — nothing differs.
+ * disarms. Unarmed — every other test — nothing differs. With `fault.kill`
+ * set, the matched call instead stands for a hard kill: it and every later
+ * write, rename or removal fail until the test clears `fault.dead`, so no undo runs.
  */
-const fault = vi.hoisted(() => ({ when: null as null | ((op: string, args: unknown[]) => boolean), fired: 0 }));
+const fault = vi.hoisted(() => ({ when: null as null | ((op: string, args: unknown[]) => boolean), fired: 0, kill: false, dead: false, next: null as null | ((op: string, args: unknown[]) => boolean) }));
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
   const inject = <F extends (...args: any[]) => any>(op: string, fn: F): F => ((...args: Parameters<F>) => {
+    if (fault.dead) throw Object.assign(new Error(`killed: ${op} after the process died`), { code: 'EKILLED' });
     if (fault.when?.(op, args)) {
-      fault.when = null;
+      fault.when = fault.next;
+      fault.next = null;
       fault.fired += 1;
+      if (fault.kill) fault.dead = true;
       throw Object.assign(new Error(`ENOSPC: no space left on device, ${op} '${String(args[op === 'renameSync' ? 1 : 0])}'`), { code: 'ENOSPC' });
     }
     return fn(...args);
   }) as F;
   const writeFileSync = inject('writeFileSync', actual.writeFileSync);
   const renameSync = inject('renameSync', actual.renameSync);
-  return { ...actual, default: { ...actual, writeFileSync, renameSync }, writeFileSync, renameSync };
+  // Only `fault.dead` reaches a removal: a killed process removes nothing either.
+  const rmSync = inject('rmSync', actual.rmSync);
+  return { ...actual, default: { ...actual, writeFileSync, renameSync, rmSync }, writeFileSync, renameSync, rmSync };
 });
 
 const { default: SkillsInstall } = await import('../src/commands/skills/install.js');
@@ -491,7 +498,10 @@ describe('an interrupted write leaves the installed catalog usable', () => {
     process.chdir(work);
     output = [];
     fault.when = null;
+    fault.next = null;
     fault.fired = 0;
+    fault.kill = false;
+    fault.dead = false;
     const record = (...args: unknown[]) => { output.push(args.map(String).join(' ').replace(/\u001b\[[0-9;]*m/g, '')); };
     vi.spyOn(console, 'log').mockImplementation(record);
     vi.spyOn(console, 'error').mockImplementation(record);
@@ -500,6 +510,8 @@ describe('an interrupted write leaves the installed catalog usable', () => {
 
   afterEach(() => {
     fault.when = null;
+    fault.kill = false;
+    fault.dead = false;
     process.chdir(prevCwd);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -562,6 +574,56 @@ describe('an interrupted write leaves the installed catalog usable', () => {
     expect(output.join('\n')).toContain('ENOSPC');
     await expectV1Intact();
     await expectPlainUpdateRecovers();
+  });
+
+  it.each([
+    ['after the first skill is swapped, before the second', (op: string, args: unknown[]) =>
+      op === 'renameSync' && String(args[1]) === join(skillsDir(), 'objectstack-query')],
+    ['after every skill is swapped, before the record', (op: string, args: unknown[]) =>
+      op === 'renameSync' && String(args[1]) === join(skillsDir(), SKILLS_MANIFEST_FILE)],
+  ])('a hard kill during the swap (%s): the next plain update ends with every skill and the record at one version, without --force', async (_label, when) => {
+    expect(await run(SkillsInstall, ['--version', V1])).toBe(0);
+    fault.when = when;
+    fault.kill = true;
+    output = [];
+    // The kill: the swap stops mid-way and no undo runs (every later rename fails).
+    await run(SkillsUpdate, ['--version', V2]).catch(() => 1);
+    expect(fault.fired).toBe(1);
+    fault.dead = false;
+    // What the kill left: a mix of versions, and the old copies only inside the hidden staging directory.
+    expect(read('objectstack-data', 'SKILL.md')).toBe('data v2');
+    expect(hidden().some((name) => name.startsWith(SKILLS_STAGING_PREFIX))).toBe(true);
+    // The next write undoes the interrupted swap before it plans, then lands V2 whole.
+    await expectPlainUpdateRecovers();
+    expect(read('objectstack-query', 'SKILL.md')).toBe('query v2');
+  });
+
+  it('a survived failure whose undo is stuck, the copy moved back as the error says, then a plain update lands the new version whole', async () => {
+    expect(await run(SkillsInstall, ['--version', V1])).toBe(0);
+    // The swap fails moving the second skill into place; the undo of the dropped skill's move aside fails too.
+    fault.when = (op, args) => op === 'renameSync' && String(args[1]) === join(skillsDir(), 'objectstack-query');
+    fault.next = (op, args) => op === 'renameSync' && String(args[1]) === join(skillsDir(), 'objectstack-legacy');
+    output = [];
+    expect(await run(SkillsUpdate, ['--version', V2])).toBe(1);
+    expect(fault.fired).toBe(2);
+    expect(output.join('\n')).toContain('move them back');
+    // The user does what the error says.
+    const staging = hidden().find((name) => name.startsWith(SKILLS_STAGING_PREFIX))!;
+    renameSync(join(skillsDir(), staging, 'old', 'objectstack-legacy'), join(skillsDir(), 'objectstack-legacy'));
+    // The in-process undo already ran: the next write does not replay it, and lands V2 whole.
+    await expectPlainUpdateRecovers();
+  });
+
+  it('a hard kill during the swap, then status: the next write restores the moved-aside copies rather than deleting them', async () => {
+    expect(await run(SkillsInstall, ['--version', V1])).toBe(0);
+    fault.when = (op, args) => op === 'renameSync' && String(args[1]) === join(skillsDir(), 'objectstack-query');
+    fault.kill = true;
+    await run(SkillsUpdate, ['--version', V2]).catch(() => 1);
+    fault.dead = false;
+    // Recovery alone (an install refused because a catalog is recorded still recovers first) puts V1 back whole.
+    output = [];
+    expect(await run(SkillsInstall, ['--version', V1])).toBe(1);
+    await expectV1Intact();
   });
 
   it('a staging directory a killed run left behind is not read as a skill, and the next write removes it', async () => {
