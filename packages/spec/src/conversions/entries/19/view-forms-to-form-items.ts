@@ -252,43 +252,69 @@ function containerWithout(view: Dict, slots: ReadonlySet<string>): Dict | undefi
   return hasMember ? next : undefined;
 }
 
-/** The `name` of every section of a `sections` array anywhere under `value`. */
-function sectionNamesUnder(value: unknown, out: Set<string>, depth = 0): void {
-  if (depth > 40 || value === null || typeof value !== 'object') return;
+/**
+ * The `name` of every section of a `sections` array anywhere under `value`.
+ * Each object is walked once, so a graph that refers back to itself costs one
+ * pass.
+ */
+function sectionNamesUnder(value: unknown, out: Set<string>, depth = 0, walked = new WeakSet<object>()): void {
+  if (depth > 40 || value === null || typeof value !== 'object' || walked.has(value)) return;
+  walked.add(value);
   if (Array.isArray(value)) {
-    for (const v of value) sectionNamesUnder(v, out, depth + 1);
+    for (const v of value) sectionNamesUnder(v, out, depth + 1, walked);
     return;
   }
   for (const [key, v] of Object.entries(value as Dict)) {
     if (key === 'sections' && Array.isArray(v)) {
       for (const s of v) if (isDict(s) && typeof s.name === 'string' && s.name !== '') out.add(s.name);
     }
-    sectionNamesUnder(v, out, depth + 1);
+    sectionNamesUnder(v, out, depth + 1, walked);
   }
 }
 
 /**
+ * A form body's section bucket as the parse reads it: `sections` when present,
+ * else the legacy `groups` alias the parse folds onto `sections`
+ * (`foldFormGroupsIntoSections` in `view.zod.ts`). The move carries a body as
+ * written and no conversion folds the alias, so a moved or kept form may still
+ * name its sections through `groups`, and the translation of each is read on
+ * the folded `sections`.
+ */
+function formSectionBucket(form: Dict): unknown {
+  return form.sections !== undefined ? form.sections : form.groups;
+}
+
+/**
  * The section names of `object` something in the moved stack still declares:
- * its field group keys, a section of anything in its object definition, of a
- * `forms[]` item or a view form bound to it, and any section of any page (a
- * record page's sections bind through the page's object, which this does not
- * resolve: an over-read only keeps a tail out of the list).
+ * its field group keys, those of this stack's `objectExtensions` entries that
+ * extend it (`os validate` registers an extension's groups as section anchors
+ * of its target), a section of anything in its object definition, of a
+ * `forms[]` item or a view form bound to it (read through
+ * {@link formSectionBucket}), and any section of any page (a record page's
+ * sections bind through the page's object, which this does not resolve: an
+ * over-read only keeps a tail out of the list).
  */
 function declaredSections(stack: Dict, object: string): Set<string> {
   const out = new Set<string>();
-  for (const o of Array.isArray(stack.objects) ? stack.objects : []) {
-    if (!isDict(o) || o.name !== object) continue;
-    for (const g of Array.isArray(o.fieldGroups) ? o.fieldGroups : []) {
+  const addGroupKeys = (groups: unknown) => {
+    for (const g of Array.isArray(groups) ? groups : []) {
       if (isDict(g) && typeof g.key === 'string') out.add(g.key);
     }
+  };
+  for (const o of Array.isArray(stack.objects) ? stack.objects : []) {
+    if (!isDict(o) || o.name !== object) continue;
+    addGroupKeys(o.fieldGroups);
     sectionNamesUnder(o, out);
   }
+  for (const e of Array.isArray(stack.objectExtensions) ? stack.objectExtensions : []) {
+    if (isDict(e) && e.extend === object) addGroupKeys(e.fieldGroups);
+  }
   for (const f of Array.isArray(stack.forms) ? stack.forms : []) {
-    if (isDict(f) && f.object === object) sectionNamesUnder({ sections: f.sections }, out);
+    if (isDict(f) && f.object === object) sectionNamesUnder({ sections: formSectionBucket(f) }, out);
   }
   for (const v of Array.isArray(stack.views) ? stack.views : []) {
     for (const form of projectViewForms(v).forms) {
-      if (form.object === object) sectionNamesUnder({ sections: form.sections }, out);
+      if (form.object === object) sectionNamesUnder({ sections: formSectionBucket(form) }, out);
     }
   }
   sectionNamesUnder(stack.pages, out);
@@ -326,6 +352,8 @@ function reportDeletedSectionTails(
       const objectData = data.objects[object];
       if (!isDict(objectData) || !isDict(objectData._sections)) continue;
       for (const [section, form] of byName) {
+        // Own keys only: a section named like an `Object.prototype` member is not a tail.
+        if (!Object.prototype.hasOwnProperty.call(objectData._sections, section)) continue;
         const tail = objectData._sections[section];
         if (tail === undefined) continue;
         todo(`${path}.objects.${object}._sections.${section}`, tail,
@@ -362,7 +390,7 @@ function moveForms(stack: Dict, emit: (detail: ConversionApplication) => void, c
   const deleted: Array<{ object: string; name: string; sections: string[] }> = [];
   const noteDeleted = (form: ProjectedFormItem) => {
     const sections = new Set<string>();
-    sectionNamesUnder({ sections: form.sections }, sections);
+    sectionNamesUnder({ sections: formSectionBucket(form) }, sections);
     deleted.push({ object: form.object, name: form.name, sections: [...sections] });
   };
   const nextViews: unknown[] = [];
