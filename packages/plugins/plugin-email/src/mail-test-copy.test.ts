@@ -12,6 +12,7 @@ function sentences(copy: MailTestCopy): string[] {
     copy.recipientUnreadable('boom'),
     copy.recipientNoAddress,
     copy.smtpHostRequired,
+    copy.providerRequired,
     copy.transportBuildFailed('SMTP', 'boom'),
     copy.providerNotDeliverable('mailgun', mailTestProviderFix(copy, 'mailgun')),
     mailTestProviderFix(copy, 'sendgrid'),

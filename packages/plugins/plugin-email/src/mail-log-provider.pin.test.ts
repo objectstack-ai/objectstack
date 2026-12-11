@@ -288,6 +288,39 @@ describe('Setup → Email answers in the caller\'s language (zh-CN)', () => {
     expect(`${mail.subject} ${mail.text}`).not.toContain('ObjectStack');
   });
 
+  it('the form\'s From name is the brand the test mail names', async () => {
+    const h = await boot(SMTP_SAVED, { defaultTemplateContext: { appName: '星海 CRM' } });
+    nm.sendMail.mockClear();
+    await h.settings.sendTest(
+      { provider: 'smtp', smtp_host: 'smtp.form.test', smtp_port: 587, from_name: '星海客服' },
+      'zh-CN',
+    );
+    expect(nm.sendMail.mock.calls[0][0].subject).toBe('星海客服 测试邮件');
+  });
+
+  // #40302: with no provider picked the page shows an empty Provider select,
+  // and the manifest default (`smtp`) used to answer that a host is missing.
+  it('no provider chosen, on the form or saved: the test asks for a provider first', async () => {
+    const h = await boot({});
+    nm.sendMail.mockClear();
+    const answer = await h.settings.sendTest(undefined, 'zh-CN');
+    expect(nm.sendMail).not.toHaveBeenCalled();
+    expect(answer).toMatchObject({ ok: false, severity: 'error' });
+    expect(answer.message).toBe('尚未选择服务商，未发送任何邮件。请先在「服务商」中选择一个服务商并填好其设置，再点「发送测试邮件」。');
+  });
+
+  it('CONTROL — SMTP picked on the form with no host: the host is what is asked for', async () => {
+    const h = await boot({});
+    const answer = await h.settings.sendTest({ provider: 'smtp' }, 'zh-CN');
+    expect(answer.message).toBe('需要填写 SMTP 主机，未发送任何邮件。');
+  });
+
+  it('CONTROL — SMTP saved with no host: the host is what is asked for', async () => {
+    const h = await boot({ provider: { value: 'smtp', source: 'global' } });
+    const answer = await h.settings.sendTest(undefined, 'zh-CN');
+    expect(answer.message).toBe('需要填写 SMTP 主机，未发送任何邮件。');
+  });
+
   it('CONTROL — no locale: the test mail is English, still under the brand', async () => {
     const h = await boot(SMTP_SAVED, { defaultTemplateContext: { appName: 'Acme CRM' } });
     nm.sendMail.mockClear();

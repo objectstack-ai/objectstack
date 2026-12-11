@@ -945,7 +945,16 @@ export class EmailServicePlugin implements Plugin {
               if (provider === 'smtp') {
                 const smtp = smtpOptionsFromMailSettings(merged);
                 if (!smtp.host) {
-                  return { ok: false, severity: 'error', message: refusals.smtpHostRequired };
+                  // `smtp` may be nobody's choice: the manifest's default
+                  // answers for a provider no one picked, and the page then
+                  // shows an empty Provider select. Asking for a host there
+                  // skips the step the admin actually owes (#40302).
+                  const chosen = await mailProviderChosen(overrides, settings, actionCtx);
+                  return {
+                    ok: false,
+                    severity: 'error',
+                    message: chosen ? refusals.smtpHostRequired : refusals.providerRequired,
+                  };
                 }
                 try {
                   tempSmtp = this.buildSmtpTransport(smtp, ctx.logger);
@@ -1759,6 +1768,33 @@ export class EmailServicePlugin implements Plugin {
         + 'previous transport is kept and NO mail is delivered through it. Cause: ' + (err?.message ?? err),
       );
     }
+  }
+}
+
+/**
+ * Whether a mail provider was CHOSEN for a `mail/test` run: named on the form
+ * the page posted, or resolved from anywhere but the manifest default (saved
+ * for the organization or deployment, or set by the environment). A namespace
+ * that cannot be read, or a resolution with no source, counts as chosen, so the answer is then the host refusal
+ * it always was (#40302).
+ */
+async function mailProviderChosen(
+  overrides: Record<string, unknown>,
+  settings: Pick<MailSettingsSurface, 'getNamespace'>,
+  actionCtx: unknown,
+): Promise<boolean> {
+  const typed = overrides.provider;
+  if (typeof typed === 'string' && typed.trim()) return true;
+  try {
+    const payload = await settings.getNamespace(
+      'mail',
+      actionCtx && typeof actionCtx === 'object' ? (actionCtx as Record<string, unknown>) : undefined,
+    );
+    const source = payload.values.provider?.source;
+    // Only a resolution that SAYS it is the default is nobody's choice.
+    return source !== 'default';
+  } catch {
+    return true;
   }
 }
 
