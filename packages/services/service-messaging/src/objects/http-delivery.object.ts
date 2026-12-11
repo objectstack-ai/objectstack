@@ -3,6 +3,7 @@
 import { Field, ObjectSchema } from '@objectstack/spec/data';
 import { BulkDataEventType, DataEventType } from '@objectstack/spec/api';
 import { F } from '@objectstack/spec';
+import { HTTP_DELIVERY_TEST_EVENT } from '../http-outbox.js';
 
 /**
  * `sys_http_delivery` — durable outbox row for one outbound-HTTP attempt
@@ -34,13 +35,17 @@ import { F } from '@objectstack/spec';
  * until it has a name, and the select's options (read from the same enums
  * below) can never refuse a value the outbox derives.
  */
-const HTTP_DELIVERY_EVENT_LABELS: Readonly<Record<DataEventType | BulkDataEventType, string>> = {
+const HTTP_DELIVERY_EVENT_LABELS: Readonly<
+    Record<DataEventType | BulkDataEventType | typeof HTTP_DELIVERY_TEST_EVENT, string>
+> = {
     'data.record.created': 'Record created',
     'data.record.updated': 'Record updated',
     'data.record.deleted': 'Record deleted',
     'data.record.restored': 'Record restored',
     'data.records.updated': 'Records updated in bulk',
     'data.records.deleted': 'Records deleted in bulk',
+    // [#40711] A test delivery sent from the webhook's record in Setup.
+    [HTTP_DELIVERY_TEST_EVENT]: 'Test send',
 };
 
 export const HttpDelivery = ObjectSchema.create({
@@ -185,11 +190,13 @@ export const HttpDelivery = ObjectSchema.create({
         // No backfill: the table's 30d telemetry retention ages the earlier
         // rows out, and those still show their raw label. No `maxLength`, as
         // `status` below.
+        // [#40711] Plus one value outside those enums: `webhook.test`, the
+        // label of a test send from Setup (`HTTP_DELIVERY_TEST_EVENT`).
         event: Field.select({
             label: 'Event',
             required: false,
             readonly: true,
-            options: [...DataEventType.options, ...BulkDataEventType.options].map((value) => ({
+            options: ([...DataEventType.options, ...BulkDataEventType.options, HTTP_DELIVERY_TEST_EVENT] as const).map((value) => ({
                 value,
                 label: HTTP_DELIVERY_EVENT_LABELS[value],
             })),

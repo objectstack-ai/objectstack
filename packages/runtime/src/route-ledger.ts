@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 159 rows.
+ * CENSUS (generated): this list holds 160 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -730,6 +730,9 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
   // ── webhooks redeliver (the hosted door) ──────────────────────────────────
   { route: 'POST /webhooks/redeliver', domain: '/webhooks/redeliver', disposition: 'server-only',
     note: 'the operator button that sends a finished webhook delivery again. Forwarded with its JSON body UNREAD to the webhooks slot\'s IWebhookService.handleRedeliver, resolved per request (plugin-webhooks registers the slot at kernel:ready, only once its redelivery veto is installed), and the member\'s Response returned as it is: the member judges the caller from the request\'s own credentials through the auth service (401 UNAUTHENTICATED with no signed-in user, exactly as the self-hosted mount answers it), scopes the row to the caller\'s active organization and answers every refusal itself. No preamble-gate exemption: unlike /approvals/act the credential is the session, so the ADR-0069 auth gate and the project-membership gate both apply, which makes this door stricter than the self-hosted mount, never looser. An absent slot or member answers 501 NOT_IMPLEMENTED, never ROUTE_NOT_FOUND; a body consumed before it got here is a transport fault, answered 500 and logged. POST only: the member does not match the method, so no other method is claimed and the member never runs for one. This is the door for a kernel with no raw app; a self-hosted kernel serves the same path from plugin-webhooks\' raw-app mount, which never passes through the dispatcher. NOT JS-SDK surface: the self-hosted route it bridges has never been, and this door declares no client method. Pinned in `domains/webhooks-redeliver.test.ts`' },
+  // ── webhooks test send (the hosted door, #40711) ─────────────────────────
+  { route: 'POST /webhooks/test', domain: '/webhooks/test', disposition: 'server-only',
+    note: 'the Setup button that sends one test delivery to a webhook\'s URL. Forwarded with its JSON body UNREAD to the webhooks slot\'s optional IWebhookService.handleTest, resolved per request, and the member\'s Response returned as it is: the member admits the same caller as redeliver (signed-in, ADR-0069 auth gate, update on sys_webhook), scopes the webhook to the caller\'s active organization and enqueues the test on the HTTP outbox, so the egress guard, signing and retry ledger all apply. Same gates as /webhooks/redeliver (no preamble-gate exemption). An absent slot or member answers 501 NOT_IMPLEMENTED, never ROUTE_NOT_FOUND; a body consumed before it got here is answered 500 and logged. POST only. A self-hosted kernel serves the same path from plugin-webhooks\' raw-app mount. NOT JS-SDK surface. Pinned in `domains/webhooks-test.test.ts`' },
 
   // ── comment doors (the hosted door) ───────────────────────────────────────
   { route: 'DELETE /comments/reactions/:id', domain: '/comments', disposition: 'server-only',

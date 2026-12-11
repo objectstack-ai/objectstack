@@ -48,3 +48,26 @@ describe('IWebhookService.handleRedeliver: the webhook redeliver door, declared 
         expect(service.handleRedeliver).toBeUndefined();
     });
 });
+
+// [#40711] `IWebhookService.handleTest`: the test-send door, declared beside
+// the redeliver door at the same transport-neutral shape and with the same
+// optionality, pinned the same way.
+
+type HandleTest = NonNullable<IWebhookService['handleTest']>;
+
+/** Optional: a service may omit it. A required member turns this alias red. */
+export type TestIsOptional = Assert<{} extends Pick<IWebhookService, 'handleTest'> ? true : false>;
+
+/** One web-standard `Request` in: the whole input, with no execution context beside it. */
+export type TestTakesOneRequest = Assert<Eq<Parameters<HandleTest>, [request: Request]>>;
+
+/** A web-standard `Response` out, asynchronously. */
+export type TestAnswersAResponse = Assert<Eq<ReturnType<HandleTest>, Promise<Response>>>;
+
+describe('IWebhookService.handleTest: the webhook test-send door, declared transport-neutrally', () => {
+    it('is optional: a service object with only the redeliver door still satisfies IWebhookService', () => {
+        const service: IWebhookService = { handleRedeliver: async () => new Response(null) };
+
+        expect(service.handleTest).toBeUndefined();
+    });
+});
