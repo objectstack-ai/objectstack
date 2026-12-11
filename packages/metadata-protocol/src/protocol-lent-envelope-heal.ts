@@ -131,6 +131,22 @@ export function recordLentEnvelope(
 }
 
 /**
+ * Forget every record of the stored row `type`/`name` (one `member`, or all
+ * when none is named): its env-wide row was removed, and what remains is laid
+ * in again from the store by the removal's own heal. A record kept for a row
+ * left to another package's artifact holds no entry of the row the removal
+ * could lift, so without this that package's uninstall laid the deleted row
+ * in again from memory (record 7638356194, S7).
+ */
+export function forgetLentEnvelope(registry: unknown, canonicalType: string, name: string, member?: string): void {
+    const records = registry && typeof registry === 'object' ? lentEnvelopes.get(registry) : undefined;
+    if (records === undefined) return;
+    for (const [key, row] of [...records.rows]) {
+        if (row.canonicalType === canonicalType && row.name === name && (member === undefined || row.member === member)) records.rows.delete(key);
+    }
+}
+
+/**
  * `left` is the package an uninstall took away: each recorded entry wearing
  * its envelope is handed back to the hydrator. With no `left` (an install or
  * an enable of `served`), each entry an uninstall left wearing none is handed
@@ -174,10 +190,12 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         // artifact, so the entry the gone package lent is lifted off it
         // (`removeRuntimeShadow`, which lifts only where an artifact takes its
         // place) and nothing is registered in its stead (L1-a 7635151645, R1).
-        if (left !== undefined) {
-            if (!declined) registry.registerItem(row.type, stateTenantAuthorship(withRowBinding(row.data, row.options.packageId)), 'name');
-            else registry.removeRuntimeShadow?.(row.type, row.name, row.member);
-        }
+        // At an install or enable too: an entry the heal left in the slot
+        // gives way to the served package's artifact as a boot with it would
+        // (record 7638356194, S6); where the hydrator then does not decline
+        // (the row's own package is back), it lays the row again at once.
+        if (declined) registry.removeRuntimeShadow?.(row.type, row.name, row.member);
+        else if (left !== undefined) registry.registerItem(row.type, stateTenantAuthorship(withRowBinding(row.data, row.options.packageId)), 'name');
         let hydration: Promise<boolean>;
         try {
             hydration = row.host.hydrateOverlayIntoRegistry(row.type, row.data, row.options);
@@ -202,8 +220,12 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
             // entry wearing an envelope (it threw), that envelope's package
             // (record 7638015610, N7), so that package's uninstall hands the
             // row back.
+            // ⛔ Only a package's artifact (or envelope) names a lender: the
+            // row's own entry carries its column binding as `_packageId`, and
+            // read as a lender it kept that package's reinstall from handing
+            // the row back (record 7638356194, S6).
             const entry = rebuilt as { _packageId?: unknown; _provenance?: unknown };
-            const lentBy = (declined || entry._provenance === 'package') && typeof entry._packageId === 'string' ? entry._packageId : undefined;
+            const lentBy = entry._provenance === 'package' && typeof entry._packageId === 'string' ? entry._packageId : undefined;
             records.rows.set(key, lentBy !== undefined
                 ? { ...row, lender: lentBy, registered: rebuilt, declined: declined ? true : undefined }
                 : { ...row, lender: undefined, registered: rebuilt, declined: undefined });

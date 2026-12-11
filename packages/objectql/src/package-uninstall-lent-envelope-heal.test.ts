@@ -27,7 +27,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
-import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
+import { assertEngineDeleteDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectQL } from './engine.js';
 
 const A = 'com.acme.alpha';
@@ -71,7 +71,11 @@ function boot(rows: Row[]) {
     }),
     insert: vi.fn(),
     update: vi.fn(),
-    delete: vi.fn(),
+    // [S7, record 7638356194] A delete takes the row out of the store, so the removal's heal reads what remains.
+    delete: vi.fn(async (_object: string, opts?: { where?: Record<string, unknown> }) => {
+      assertEngineDeleteDispatch(opts as never);
+      for (let i = rows.length - 1; i >= 0; i--) if (matches(rows[i]!, opts?.where)) rows.splice(i, 1);
+    }),
     count: vi.fn().mockResolvedValue(0),
     aggregate: vi.fn().mockResolvedValue([]),
   };
@@ -190,6 +194,37 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       await fresh.hydrate(type);
       expect(await door(p.protocol as never)).toEqual(await door(fresh.protocol as never));
       expect(await door(p.protocol as never)).toEqual({ label: 'bound row', _packageId: A });
+    });
+
+    // [record 7638356194, S6] …and B installed after A left, then A again.
+    if (type === 'dashboard' || type === 'report' || type === 'view') it(`${type}, a row bound to A: A uninstalled, B (shipping the name) installed, A reinstalled, each step answers a restart's (S6)`, async () => {
+      const rows = [storedRow(type, 'bound row', A)];
+      const p = boot(rows);
+      p.install(A, type);
+      await p.hydrate(type);
+      p.registry.uninstallPackage(A);
+      p.install(B, type);
+      expect(p.bare(type), 'B installed').toEqual(await restart(rows, type, [B]));
+      p.install(A, type);
+      expect(p.bare(type), 'A reinstalled').toEqual(await restart(rows, type, [B, A]));
+      if (type !== 'view') expect(p.bare(type)).toMatchObject({ label: 'bound row', _packageId: A, _provenance: 'package' });
+    });
+
+    // [record 7638356194, S7] A row deleted after the heal left its name to
+    // B's artifact is not laid in again from memory when B leaves.
+    if (type === 'dashboard' || type === 'report') it(`${type}, a row bound to A under a name B also ships: A uninstalled, the row deleted, B uninstalled, the name answers what a restart over the remaining rows answers (S7)`, async () => {
+      const rows = [storedRow(type, 'bound row', A)];
+      const p = boot(rows);
+      p.install(A, type);
+      p.install(B, type);
+      await p.hydrate(type);
+      p.registry.uninstallPackage(A);
+      await p.protocol.deleteMetaItem({ type, name: 'welcome', package: A } as never);
+      expect(rows, 'the row is gone from the store').toEqual([]);
+      p.registry.uninstallPackage(B);
+      const restarted = await restart(rows, type, []);
+      expect(restarted).toBeUndefined();
+      expect(p.bare(type)).toEqual(restarted);
     });
 
     it(`${type}: a list read between the uninstall and a reinstall keeps what the reinstall rebuilds (record 7635185023, N4)`, async () => {
