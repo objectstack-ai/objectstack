@@ -1051,12 +1051,13 @@ export const RLS = {
    * rows whose `ownerField` names them, and every row an insert or an update
    * writes must still name them.
    *
-   * It declares `check` equal to `using`, so a caller cannot hand a row they
-   * own to another user: the row as written is judged by the owner column
-   * itself, not by whichever applicable `using` stands in (see `check`). The
-   * declared checks decide, OR-combined: a sibling that declares its own `check`
-   * ({@link RLS.allowAllPolicy}, {@link RLS.tenantPolicy}) still admits what it
-   * declares.
+   * It declares `check` equal to `using`. Where the applicable policies' write
+   * check is this one, a caller cannot hand a row they own to another user.
+   * The declared checks decide, OR-combined (see `check`): a sibling that
+   * declares its own `check` ({@link RLS.allowAllPolicy},
+   * {@link RLS.tenantPolicy}) still admits what it declares, and a write that
+   * only a sibling without a `check`, record access or Modify All admitted is
+   * held to this one.
    *
    * To use it as a read-only scope, drop `check` along with changing
    * `operation`: a `check` on a `select` or `delete` policy is refused.
