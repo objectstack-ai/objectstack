@@ -99,10 +99,9 @@ export const ko: TranslationData = {
         nav_api_keys: { label: 'API 키' },
         nav_access_directory: { label: '직위 및 권한' },
 
-        // 승인 받은편지함 = the Approvals Inbox component (#7234) — the surface
-        // with decision actions. The three below are the engine's raw tables;
-        // the first and last read as plugin-approvals' ko object plural labels.
-        nav_approvals_inbox: { label: '승인 받은편지함' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: '승인 요청' },
         nav_approval_actions: { label: '작업 기록' },
         // `승인 위임` matches sys_approval_delegation's object plural label;

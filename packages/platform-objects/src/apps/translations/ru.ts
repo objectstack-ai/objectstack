@@ -99,11 +99,9 @@ export const ru: TranslationData = {
         nav_api_keys: { label: 'API-ключи' },
         nav_access_directory: { label: 'Должности и разрешения' },
 
-        // Центр согласований = the Approvals Inbox component (#7234) — the
-        // surface with decision actions. The three below are the engine's raw
-        // tables; the first and last read as plugin-approvals' ru object plural
-        // labels.
-        nav_approvals_inbox: { label: 'Центр согласований' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Запросы на согласование' },
         nav_approval_actions: { label: 'История действий' },
         // `Делегирования согласований` matches sys_approval_delegation's object

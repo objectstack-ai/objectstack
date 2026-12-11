@@ -53,8 +53,8 @@ export const QUEUE_NAME_PATTERN = '^[a-z][a-z0-9_]*$';
  */
 export const SysQueue = ObjectSchema.create({
   name: 'sys_queue',
-  label: 'Queue',
-  pluralLabel: 'Queues',
+  label: 'Work Queue',
+  pluralLabel: 'Work Queues',
   icon: 'inbox',
   color: 'orange',
   isSystem: true,

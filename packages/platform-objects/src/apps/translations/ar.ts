@@ -98,10 +98,9 @@ export const ar: TranslationData = {
         nav_api_keys: { label: 'مفاتيح API' },
         nav_access_directory: { label: 'المناصب والأذونات' },
 
-        // صندوق الموافقات = the Approvals Inbox component (#7234) — the surface
-        // with decision actions. The three below are the engine's raw tables; the
-        // first and last read as plugin-approvals' ar object plural labels.
-        nav_approvals_inbox: { label: 'صندوق الموافقات' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'طلبات الموافقة' },
         nav_approval_actions: { label: 'سجل الموافقات' },
         // `تفويضات الموافقة` matches sys_approval_delegation's object plural

@@ -99,11 +99,9 @@ export const ptBR: TranslationData = {
         nav_api_keys: { label: 'Chaves de API' },
         nav_access_directory: { label: 'Cargos e permissões' },
 
-        // Central de aprovações = the Approvals Inbox component (#7234) — the
-        // surface with decision actions. The three below are the engine's raw
-        // tables; the first and last read as plugin-approvals' pt-BR object
-        // plural labels.
-        nav_approvals_inbox: { label: 'Central de aprovações' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Solicitações de aprovação' },
         nav_approval_actions: { label: 'Histórico de ações' },
         // `Delegações de aprovação` matches sys_approval_delegation's object

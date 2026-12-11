@@ -98,7 +98,9 @@ export const jaJP: TranslationData = {
         nav_api_keys: { label: 'API キー' },
         nav_access_directory: { label: '役職と権限' },
 
-        nav_approvals_inbox: { label: '承認センター' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'リクエスト' },
         nav_approval_actions: { label: 'アクション履歴' },
         nav_approval_delegations: { label: '委任 (不在時)' },

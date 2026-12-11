@@ -112,13 +112,13 @@ export const en: TranslationData = {
         // Contributed by @objectstack/plugin-security (ADR-0146 D7): the two
         // assignment pages, `security:position-holders` and
         // `security:permission-set-assignment`.
-        nav_position_holders: { label: 'Position Holders' },
-        nav_permission_set_assignment: { label: 'Permission Set Assignment' },
+        nav_position_holders: { label: 'Position Members' },
+        nav_permission_set_assignment: { label: 'Permission Set Grants' },
 
         // Access Control
         nav_sharing_rules: { label: 'Sharing Rules' },
-        nav_record_shares: { label: 'Record Shares' },
-        nav_queues: { label: 'Queues' },
+        nav_record_shares: { label: 'Sharing Details' },
+        nav_queues: { label: 'Work Queues' },
         nav_queue_members: { label: 'Queue Members' },
         nav_assignment_rules: { label: 'Assignment Rules' },
         // `nav_sso_providers` is contributed by `@objectstack/plugin-auth` only
@@ -144,9 +144,9 @@ export const en: TranslationData = {
         nav_api_keys: { label: 'API Keys' },
         nav_access_directory: { label: 'Positions and Permissions' },
 
-        // Approvals. `nav_approvals_inbox` is the working surface (#7234); the
-        // three below it are the engine's raw tables, kept as the admin view.
-        nav_approvals_inbox: { label: 'Approvals Inbox' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Requests' },
         nav_approval_actions: { label: 'Action History' },
         nav_approval_delegations: { label: 'Delegations (OOO)' },

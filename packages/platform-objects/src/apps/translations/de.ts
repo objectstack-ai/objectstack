@@ -99,11 +99,9 @@ export const de: TranslationData = {
         nav_api_keys: { label: 'API-Schlüssel' },
         nav_access_directory: { label: 'Positionen und Berechtigungen' },
 
-        // Genehmigungseingang = the Approvals Inbox component (#7234) — the
-        // surface with decision actions. The three below are the engine's raw
-        // tables; the first and last read as plugin-approvals' de object plural
-        // labels.
-        nav_approvals_inbox: { label: 'Genehmigungseingang' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Genehmigungsanfragen' },
         nav_approval_actions: { label: 'Aktionsverlauf' },
         // `Genehmigungsvertretungen` matches sys_approval_delegation's object
