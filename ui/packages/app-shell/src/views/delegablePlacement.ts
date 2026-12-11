@@ -13,7 +13,7 @@ import type { DelegableScope } from '@object-ui/auth';
  * hold at least one business unit to place into AND at least one position to
  * assign. One reading for both invite surfaces — the Members page dialog
  * (`InviteMemberDialog`) and Setup's Invite User param dialog
- * (`views/actionParamPlacement.ts`) — so the two cannot disagree on when the
+ * (`actionParamPlacement.ts`) — so the two cannot disagree on when the
  * placement inputs are offered.
  *
  * `null` (no delegated-administration runtime, a failed read, or a read still

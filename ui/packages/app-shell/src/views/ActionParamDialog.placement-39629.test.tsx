@@ -58,7 +58,7 @@ import {
   PLACEMENT_POSITIONS_WIDGET,
   PLACEMENT_UNIT_WIDGET,
 } from './actionParamPlacement';
-import { canPlaceFrom } from '../console/organizations/manage/delegablePlacement';
+import { canPlaceFrom } from './delegablePlacement';
 
 const PARAMS: ActionParamDef[] = [
   { name: 'email', label: 'Email', type: 'email', required: true },

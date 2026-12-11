@@ -31,7 +31,7 @@ import { toast } from 'sonner';
 import { resolveConsoleUrl } from '../resolveHomeUrl.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import { resolveOrgErrorMessage } from '../orgErrorMessage.js';
-import { canPlaceFrom } from './delegablePlacement.js';
+import { canPlaceFrom } from '../../../views/delegablePlacement.js';
 
 interface InviteMemberDialogProps {
   organizationId: string;

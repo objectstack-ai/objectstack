@@ -37,12 +37,12 @@
  */
 
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { useAuth } from '@object-ui/auth';
+import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { SchemaRendererContext } from '@object-ui/react';
 import type { ApiFetch } from '@object-ui/react';
 import type { DelegableScope } from '@object-ui/auth';
 import type { ActionParamDef } from '@object-ui/core';
-import { canPlaceFrom } from '../console/organizations/manage/delegablePlacement.js';
+import { canPlaceFrom } from './delegablePlacement.js';
 
 /** Widget hint: a business unit the caller may place people into. */
 export const PLACEMENT_UNIT_WIDGET = 'delegable-business-unit';
@@ -127,7 +127,9 @@ export function halfPlacementParam(
  */
 export function useDelegablePlacement(open: boolean, params: ActionParamDef[]): ActionParamDef[] {
   const { describeDelegableScope } = useAuth();
-  const doFetch: ApiFetch = useContext(SchemaRendererContext)?.apiFetch ?? fetch;
+  // The host's fetch, else the console's authenticated one: the stored bearer
+  // token beside the session cookie, never the bare global fetch.
+  const doFetch: ApiFetch = useContext(SchemaRendererContext)?.apiFetch ?? authFetch;
   const wanted = open && hasPlacementParams(params);
   const [scope, setScope] = useState<DelegableScope | null>(null);
   const [positionLabels, setPositionLabels] = useState<Record<string, string>>({});
@@ -161,10 +163,15 @@ export function useDelegablePlacement(open: boolean, params: ActionParamDef[]): 
   return useMemo(() => applyDelegableScope(params, scope, positionLabels), [params, scope, positionLabels]);
 }
 
+/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return createAuthenticatedFetch()(input, init);
+}
+
 /** `GET /api/v1/meta/position` → name → label; `{}` on any failure. */
 export async function readPositionLabels(doFetch: ApiFetch): Promise<Record<string, string>> {
   try {
-    const response = await doFetch('/api/v1/meta/position', { method: 'GET' });
+    const response = await doFetch('/api/v1/meta/position', { method: 'GET', credentials: 'include' });
     if (!response.ok) return {};
     const body = (await response.json()) as { items?: unknown };
     const items = Array.isArray(body?.items) ? body.items : [];
