@@ -18,10 +18,9 @@ What stops being admitted. Where the caller holds a set carrying the owner helpe
 - record access, such as an `edit` share;
 - the edit grant of a `public_read_write` object;
 - Modify All, on an object where it does not bypass the write check (not `private` by access default, tenancy on);
-- a sibling policy that declares no `check` (a `using`-only `update` or `all` policy that widens writes);
-- the platform's ownership floor (the row's creator).
+- a sibling policy that declares no `check`, in an app set or a platform set (a `using`-only `update` or `all` policy that widens writes).
 
-Remedy: give the sibling a `check` of its own; the declared checks OR-combine. Record access, the open model and Modify All have no policy to carry one: a set that must keep those writes writes the owner policy without `check`, which gives back the hand-off this closes.
+Remedy: give the sibling a `check` of its own; the declared checks OR-combine. Record access, the open model and Modify All have no policy to carry one: a set that must keep those writes writes the owner policy without `check`.
 
 Stored sets: a permission set built from the earlier helper and stored keeps the earlier shape, with no `check`, until it is rebuilt from this helper and republished. The rule holds for it from then.
 

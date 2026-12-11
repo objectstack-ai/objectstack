@@ -25,18 +25,17 @@
  *  - an `edit`-share holder holding the set;
  *  - a member on an open-model (`public_read_write`) object holding the set;
  *  - a Modify All holder on a non-private object holding the set;
- *  - a USING-only sibling update policy in the set (remedy: give it a `check`);
- *  - the creator the platform's ownership floor admitted.
+ *  - a sibling policy that declares no `check`, in an app set or a platform
+ *    set (remedy: give it a `check`).
  *
  * ## The rig
  *
  * The `action-body-insert-owner-stamp` rig: the real `SecurityPlugin` over a
  * real `ObjectQL` and SQL driver (better-sqlite3, in memory), the real
  * `SharingService` with its middleware after this plugin's, and the
- * platform's `member_default` set, whose `'*'` ownership floor binds an
- * `org_member`. The per-user objects key their rows on `user_id`; the owned
- * one also carries a per-record owner. The app sets are built with the
- * helpers, as shipped.
+ * platform's `member_default` set, which an `org_member` binds. The per-user
+ * objects key their rows on `user_id`; the owned one also carries a
+ * per-record owner. The app sets are built with the helpers, as shipped.
  *
  * Refusals assert the wire `code` AND `status` the data door maps the engine's
  * error to (ADR-0112), and that the stored row did not move.
@@ -130,7 +129,7 @@ const pairOf = (name: string, object: string, grant: Record<string, unknown>, si
 /** A USING-only sibling update policy: any member edits a `pinned` row. */
 const PINNED_EDITABLE = { name: `${OBJ}_pinned_editable`, object: OBJ, operation: 'update' as const, using: `value == '${PINNED}'` };
 
-const FLOOR = pairOf('orw_floor', OBJ, GRANT);
+const PLATFORM_SIBLING = pairOf('orw_platform_sibling', OBJ, GRANT);
 const WIDENED = pairOf('orw_widened', OBJ, GRANT, [PINNED_EDITABLE]);
 /** The remedy: the sibling declares its own `check`, which the declared checks OR-combine with the helper's. */
 const WIDENED_WITH_CHECK = PermissionSetSchema.parse({
@@ -148,7 +147,7 @@ const SETS = [
   MANAGER_SET,
   TEAM_SET,
   WIDENED_WITH_CHECK,
-  ...[FLOOR, WIDENED, SHARED, MODIFY_ALL, OPEN_MODEL].flatMap((p) => [p.helper, p.earlier]),
+  ...[PLATFORM_SIBLING, WIDENED, SHARED, MODIFY_ALL, OPEN_MODEL].flatMap((p) => [p.helper, p.earlier]),
 ];
 
 /** The envelope `resolveAuthzContext` hands the middleware for an organization member. */
@@ -245,9 +244,9 @@ beforeAll(async () => {
   await engine.syncSchemas();
   // A bare engine runs no `ObjectQLPlugin`, whose built-in audit hook stamps
   // `created_by` from the writing session on every insert. This is that
-  // stamp, for the objects under test, so the floor names its creator as it
-  // does on a kernel. A system write names no session and keeps the
-  // `created_by` it is given, so a row can be seeded with another creator.
+  // stamp, for the objects under test, as it is on a kernel. A system write
+  // names no session and keeps the `created_by` it is given, so a row can be
+  // seeded with another `created_by`.
   for (const object of [OBJ, TEAM, DEAL, BOARD]) {
     engine.registerHook(
       'beforeInsert',
@@ -321,7 +320,7 @@ describe('the rig the suite runs on', () => {
     expect(fields).not.toContain('owner_id');
   });
 
-  it("a row the member creates records them as its creator, so the platform's ownership floor names it", async () => {
+  it('a row the member creates records them as its `created_by`', async () => {
     const id = nextId('armed');
     await insertAs(AS_ME, { id, user_id: ME, value: 'mine' });
     expect(await stored(id)).toMatchObject({ user_id: ME, created_by: ME });
@@ -419,14 +418,14 @@ describe('what stops being admitted beside the helper: the earlier shape lands, 
   };
   const cases: Case[] = [
     {
-      label: "the creator the platform's ownership floor admits",
-      pair: FLOOR,
+      label: 'a member a sibling policy in a platform set, declaring no check, admits',
+      pair: PLATFORM_SIBLING,
       object: OBJ,
       who: ME,
       seed: { user_id: OTHER, created_by: ME, value: PINNED },
     },
     {
-      label: 'a member a USING-only sibling update policy admits',
+      label: 'a member a sibling update policy in an app set, declaring no check, admits',
       pair: WIDENED,
       object: OBJ,
       who: ME,
