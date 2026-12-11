@@ -490,6 +490,19 @@ describe(ID, () => {
         expect(listedSections({ sections: [{ name: 'constructor', fields: [{ field: 'name' }] }] }).listed).toEqual([]);
       });
 
+      it('reads a section an object reached twice declares, from the shallower reach, past the depth bound of the deeper one', () => {
+        // One object, referenced twice: first 40 levels down, where the bound
+        // cuts the section beneath it, then two levels down.
+        const shared = { region: { sections: [{ name: 'main' }] } };
+        let deep: Record<string, unknown> = shared;
+        for (let i = 0; i < 39; i++) deep = { wrap: deep };
+        const pages = [deep, { name: 'fmv_sec_record', type: 'record', object: 'fmv_sec', layout: shared }];
+        expect(listedSections({ sections: MAIN }, { pages }).listed).toEqual([]);
+        // Control: the deep reference alone leaves the section past the bound, and the tail is listed.
+        expect(listedSections({ sections: MAIN }, { pages: [deep] }).listed)
+          .toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
       it('lists the tails of a `viewKind: \'form\'` record item it deleted', () => {
         const stack = {
           objects: [{ name: 'fmv_sec' }],

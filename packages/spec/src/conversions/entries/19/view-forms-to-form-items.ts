@@ -253,22 +253,28 @@ function containerWithout(view: Dict, slots: ReadonlySet<string>): Dict | undefi
 }
 
 /**
- * The `name` of every section of a `sections` array anywhere under `value`.
- * Each object is walked once, so a graph that refers back to itself costs one
- * pass.
+ * The `name` of every section of a `sections` array anywhere under `value`,
+ * within the depth bound.
+ *
+ * Each object is walked from the shallowest depth it is reached at, as
+ * {@link formActionTargets} walks: a graph that refers back to itself costs
+ * one pass, and an object first reached deep, where the bound cut its
+ * subtree, is walked again when it is reached nearer the root.
  */
-function sectionNamesUnder(value: unknown, out: Set<string>, depth = 0, walked = new WeakSet<object>()): void {
-  if (depth > 40 || value === null || typeof value !== 'object' || walked.has(value)) return;
-  walked.add(value);
+function sectionNamesUnder(value: unknown, out: Set<string>, depth = 0, walkedAt = new WeakMap<object, number>()): void {
+  if (depth > 40 || value === null || typeof value !== 'object') return;
+  const seen = walkedAt.get(value);
+  if (seen !== undefined && seen <= depth) return;
+  walkedAt.set(value, depth);
   if (Array.isArray(value)) {
-    for (const v of value) sectionNamesUnder(v, out, depth + 1, walked);
+    for (const v of value) sectionNamesUnder(v, out, depth + 1, walkedAt);
     return;
   }
   for (const [key, v] of Object.entries(value as Dict)) {
     if (key === 'sections' && Array.isArray(v)) {
       for (const s of v) if (isDict(s) && typeof s.name === 'string' && s.name !== '') out.add(s.name);
     }
-    sectionNamesUnder(v, out, depth + 1, walked);
+    sectionNamesUnder(v, out, depth + 1, walkedAt);
   }
 }
 
