@@ -55,6 +55,7 @@ const SCHEMAS: Record<string, unknown> = {
       vault: { type: 'lookup', reference: 'sys_vault' },
       board: { type: 'lookup', reference: 'sys_board' },
       ledger: { type: 'lookup', reference: 'ledger' },
+      archive: { type: 'lookup', reference: 'archive' },
       cipher: { type: 'lookup', reference: 'cipher' },
     },
   },
@@ -63,6 +64,8 @@ const SCHEMAS: Record<string, unknown> = {
   sys_vault: { name: 'sys_vault', nameField: 'name', fields: { name: { type: 'text' } } },
   sys_board: { name: 'sys_board', nameField: 'name', enable: { aiReadable: true }, fields: { name: { type: 'text' } } },
   ledger: { name: 'ledger', nameField: 'name', enable: { apiEnabled: false }, fields: { name: { type: 'text' } } },
+  // Enabled for the API, but its `apiMethods` list does not grant `get`: only the spec's decision refuses it.
+  archive: { name: 'archive', nameField: 'name', enable: { apiMethods: ['list'] }, fields: { name: { type: 'text' } } },
   cipher: { name: 'cipher', nameField: 'code', fields: { code: { type: 'text', maskingRule: { strategy: 'redact' } } } },
 };
 
@@ -71,7 +74,7 @@ const TAGS = Array.from({ length: 12 }, (_, i) => `t${String(i + 1).padStart(2, 
 function tables(): Record<string, Row[]> {
   return {
     note: [
-      { id: 'n1', subject: 'Renewal', body: 'renewal terms', account: 'a1', parent: 'a2', tags: [...TAGS], vault: 'v1', board: 'b1', ledger: 'l1', cipher: 'c1' },
+      { id: 'n1', subject: 'Renewal', body: 'renewal terms', account: 'a1', parent: 'a2', tags: [...TAGS], vault: 'v1', board: 'b1', ledger: 'l1', archive: 'r1', cipher: 'c1' },
       { id: 'n2', subject: 'Hidden', body: 'renewal of a hidden account', account: 'a_hidden' },
       { id: 'n3', subject: 'Gone', body: 'renewal of a deleted account', account: 'a_gone' },
       { id: 'n4', subject: 'Empty', body: 'renewal with no account', account: null },
@@ -85,6 +88,7 @@ function tables(): Record<string, Row[]> {
     sys_vault: [{ id: 'v1', name: 'Vault' }],
     sys_board: [{ id: 'b1', name: 'Board' }],
     ledger: [{ id: 'l1', name: 'Ledger' }],
+    archive: [{ id: 'r1', name: 'Archive' }],
     cipher: [{ id: 'c1', code: 'XYZ' }],
   };
 }
@@ -299,10 +303,13 @@ describe('the gates a read through the record tools passes', () => {
     expect((await relatedByRecord(tools)).n1).toEqual([{ field: 'board', object: 'sys_board', id: 'b1', title: 'Board' }]);
   });
 
-  it('an object the API does not serve for `get` brings nothing', async () => {
-    const { tools, reads } = setup(noteSource(['ledger', 'account']));
+  it('an object the API does not serve for `get` brings nothing, whether `apiEnabled` is false or `apiMethods` leaves out get', async () => {
+    const { tools, reads } = setup(noteSource(['ledger', 'archive', 'account'], ['account', 'ledger', 'archive']));
     expect((await relatedByRecord(tools)).n1).toEqual([{ field: 'account', object: 'account', id: 'a1', title: 'Acme' }]);
-    expect(reads.some((r) => r.object === 'ledger')).toBe(false);
+    // Refused before any read of the target: the exposure is asked of its definition alone.
+    expect(reads.some((r) => r.object === 'ledger' || r.object === 'archive')).toBe(false);
+    // The note read named both ids, so the absence of a target read is the gate, not an empty lookup.
+    expect(reads.filter((r) => r.object === 'note').map((r) => r.fields)).toContainEqual(['id', 'ledger', 'archive', 'account']);
   });
 
   it('a display field the caller may not query is left out: the record is still brought, without a title', async () => {
@@ -319,8 +326,9 @@ describe('the gates a read through the record tools passes', () => {
 });
 
 describe('the save door refuses a follow member the hop could bring nothing through', () => {
-  // The definitions the door reads: the shared fixture, a lookup with no
-  // `reference`, an object whose `apiMethods` list does not grant `get`.
+  // The definitions the door reads: the shared fixture (its `archive` is an
+  // object whose `apiMethods` list does not grant `get`) and a lookup with no
+  // `reference`.
   const SAVE_SCHEMAS: Record<string, unknown> = {
     ...SCHEMAS,
     note: {
@@ -328,11 +336,9 @@ describe('the save door refuses a follow member the hop could bring nothing thro
       fields: {
         ...(SCHEMAS.note as { fields: Record<string, unknown> }).fields,
         dangling: { type: 'lookup' },
-        archive: { type: 'lookup', reference: 'archive' },
         elsewhere: { type: 'lookup', reference: 'crm_lead' },
       },
     },
-    archive: { name: 'archive', nameField: 'name', enable: { apiMethods: ['list'] }, fields: { name: { type: 'text' } } },
   };
   function saveSetup() {
     const engine = {
