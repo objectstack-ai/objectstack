@@ -50,6 +50,7 @@ import type { TenancyPosture } from '@objectstack/spec/security';
 import {
   type SearchTarget,
   describeValue,
+  documentIdFor,
   errorText,
   freshnessFields,
   isRecordId,
@@ -128,7 +129,10 @@ export function neighboursAround(
  * Never throws into the search: a failure leaves hits without neighbours.
  */
 export async function expandAnswer(
-  this: Pick<KnowledgeSearchHost, 'faceOfKey' | 'handed' | 'options' | 'readTenancyPosture' | 'repairStale' | 'schemaFor'>,
+  this: Pick<
+    KnowledgeSearchHost,
+    'faceOfKey' | 'freshnessRepairs' | 'handed' | 'options' | 'readTenancyPosture' | 'repairStale' | 'schemaFor'
+  >,
   hits: readonly KnowledgeHit[],
   targets: readonly SearchTarget[],
 ): Promise<Map<KnowledgeHit, KnowledgeHitExpansion> | undefined> {
@@ -229,6 +233,9 @@ export async function expandAnswer(
         this.repairStale(source, objSource, recordId);
         continue;
       }
+      // The record is the document the index holds: a repair earlier searches started has landed, so the next
+      // time it falls behind it is repaired again, as the freshness check and the hit re-check forget it.
+      if (doc !== undefined) this.freshnessRepairs.delete(documentIdFor(source.name, recordId));
       if (doc === undefined || doc.id !== hit.documentId) continue;
       const out = splitDocument(doc, target.split!);
       if (!out.ok) continue;

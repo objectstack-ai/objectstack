@@ -194,8 +194,8 @@ export async function searchByKey(
   this: Pick<
     KnowledgeSearchHost,
     'admitSources' | 'affinityOrderFor' | 'answerByRecord' | 'applyPermissionFilter' | 'defaultTopK' |
-    'dropUnverifiedHits' | 'faceOfKey' | 'facedRefusals' | 'groupKeyOf' | 'handed' | 'options' | 'planSearches' |
-    'readTenancyPosture' | 'repairStale' | 'resolveSearchTargets' | 'schemaFor' | 'searchRound' |
+    'dropUnverifiedHits' | 'faceOfKey' | 'facedRefusals' | 'freshnessRepairs' | 'groupKeyOf' | 'handed' | 'options' |
+    'planSearches' | 'readTenancyPosture' | 'repairStale' | 'resolveSearchTargets' | 'schemaFor' | 'searchRound' |
     'sourcesGroupableBy' | 'sourcesInScope' | 'sourcesNarrowedToVisible'
   >,
   query: string,

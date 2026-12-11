@@ -277,6 +277,33 @@ describe('when a hit brings no neighbours, it is answered as today and nothing s
     expect(s.repairs.mock.calls[0]![2]).toBe('p1');
   });
 
+  it('a repaired record whose hash matches again is forgotten, so it is repaired again when it next falls behind', async () => {
+    const behind = { ...p1, body: `${String(p1.body)}\n\nfoxtrot of p1.` };
+    const rows: Row[] = [behind, POLICIES()[1]!];
+    const s = setup(source, { rows });
+    s.repairs.mockRestore();
+    const syncs = vi
+      .spyOn(s.svc as unknown as { syncRecord: (...a: unknown[]) => Promise<void> }, 'syncRecord')
+      .mockImplementation(async () => undefined);
+    const repairs = (s.svc as unknown as { freshnessRepairs: Set<string> }).freshnessRepairs;
+    const search = () => s.svc.searchWithRefusals('q', { topK: 5, executionContext: ADA });
+    const p1Syncs = () => syncs.mock.calls.filter((c) => c[2] === 'p1').length;
+
+    await search(); // stale: repaired
+    expect(p1Syncs()).toBe(1);
+    expect(repairs.has('policies:p1')).toBe(true);
+    await search(); // still stale, the repair in flight: not started twice
+    expect(p1Syncs()).toBe(1);
+    rows[0] = p1; // the repair landed: the record is the document the index holds
+    const report = await search();
+    expect(report.expansions?.get(report.hits[0]!)?.neighbours).toHaveLength(2);
+    expect(repairs.has('policies:p1')).toBe(false);
+    rows[0] = behind; // stale again: repaired again
+    await search();
+    expect(p1Syncs()).toBe(2);
+    expect(repairs.has('policies:p1')).toBe(true);
+  });
+
   it('no passage with the hit\'s chunkId, or a snippet that is not the passage: a whole batch logged once, naming the adapter', async () => {
     const s = setup(source, {
       hits: (src) => [
