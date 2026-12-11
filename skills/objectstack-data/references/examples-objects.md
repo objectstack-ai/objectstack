@@ -35,7 +35,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
   (`'none'` always open · `'expanded'` foldable, starts open ·
   `'collapsed'` starts closed). Forms keep it; the default record page
   lets readers fold any titled group.
-- `columns` (`1` | `2`) caps the group's columns on the record page (forms
+- `columns` (`1` | `2`) sets, at most, the group's record-page columns (forms
   ignore it); refused beside `relatedList`.
 - Hide a whole group, header included, with `visibleWhen` (CEL over
   `record.*`; FALSE or a fault hides it) or `requiresFeature` (a deployment

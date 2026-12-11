@@ -68,7 +68,7 @@ Two more: [List Views](#list-views), [Actions](#actions).
    opens from an object's list is not authored (the name opens the page, its
    hover icon the drawer), and the reader's own display choices are never
    metadata ([Record Page](./rules/record-page.md)). A group's
-   `columns: 2` caps its section at two columns (a narrow surface draws one, a
+   `columns: 2` sets its section to at most two (a narrow surface draws one, a
    wide field takes the row); forms ignore it; refused beside `relatedList`.
 
 ## Where to go

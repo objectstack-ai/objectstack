@@ -18,7 +18,8 @@ on all but `separator`): `group` `expanded`, `children[]`; `object`
 `objectName`, `viewName?`, `recordId?`, `filters?`; `dashboard`
 `dashboardName`; `report` `reportName?`; `page` `pageName`; `url` `url`
 (`http(s)://`, `mailto:` or an in-app path from a single `/`, as
-`/apps/crm/lead`; another scheme, `//host`, `./x` or a template is refused);
+`/apps/crm/lead`; another scheme, `//host`, `./x` or a template is refused),
+`target?` (`'_blank'`: a new tab);
 `action` `actionDef` (`{actionName, params?}`); `component` `componentRef`
 (a colon-joined registry key, `metadata:resource`), `params?`; `doc` `book?` /
 `doc?` (one required).
@@ -38,7 +39,7 @@ export const CrmApp = App.create({
   name: 'crm_enterprise',
   label: 'Enterprise CRM',
   icon: 'briefcase',
-  // defaultAgent: 'build',                // only `ask` (the default: omit) or `build` binds (ADR-0063 §2) — objectstack-ai
+  // defaultAgent: 'build', // only `ask` (the default: omit) or `build` binds (ADR-0063 §2) — objectstack-ai
   branding: {
     primaryColor: '#4169E1',
     logo: '/assets/crm-logo.png',
@@ -49,16 +50,16 @@ export const CrmApp = App.create({
       id: 'group_sales', type: 'group', label: 'Sales', icon: 'chart-line',
       expanded: true,
       children: [
-        { id: 'nav_lead',        type: 'object', objectName: 'lead',        label: 'Leads',         icon: 'user-plus' },
+        { id: 'nav_lead', type: 'object', objectName: 'lead', label: 'Leads', icon: 'user-plus' },
         { id: 'nav_opportunity', type: 'object', objectName: 'opportunity', label: 'Opportunities', icon: 'target' },
         // A named view, not the object default:
-        { id: 'nav_pipeline',    type: 'object', objectName: 'opportunity', viewName: 'pipeline_kanban', label: 'Sales Pipeline', icon: 'columns-3' },
+        { id: 'nav_pipeline', type: 'object', objectName: 'opportunity', viewName: 'pipeline_kanban', label: 'Sales Pipeline', icon: 'columns-3' },
         // One-off slice (Run Modes, below):
-        { id: 'nav_my_open',     type: 'object', objectName: 'opportunity', filters: { owner_id: '{current_user_id}', status: 'open' }, label: 'My Open Deals', icon: 'user-check' },
-        { id: 'nav_dash',        type: 'dashboard', dashboardName: 'crm_sales_dashboard', label: 'Sales Dashboard', icon: 'chart-bar' },
-        { id: 'nav_report',      type: 'report',    reportName: 'crm_opportunities_by_stage', label: 'Opps by Stage', icon: 'bar-chart-3' },
+        { id: 'nav_my_open', type: 'object', objectName: 'opportunity', filters: { owner_id: '{current_user_id}', status: 'open' }, label: 'My Open Deals', icon: 'user-check' },
+        { id: 'nav_dash', type: 'dashboard', dashboardName: 'crm_sales_dashboard', label: 'Sales Dashboard', icon: 'chart-bar' },
+        { id: 'nav_report', type: 'report', reportName: 'crm_opportunities_by_stage', label: 'Opps by Stage', icon: 'bar-chart-3' },
         // No `reportName`: the app's report index; the console adds none:
-        { id: 'nav_reports',     type: 'report',    label: 'Reports', icon: 'library' },
+        { id: 'nav_reports', type: 'report', label: 'Reports', icon: 'library' },
       ],
     },
     {
@@ -87,8 +88,8 @@ export const CrmApp = App.create({
 - **Access.** App `requiredPermissions: ['crm.access']` plus `systemPermissions:
   ['crm.access']` on the holders' permission set. Nobody else is served the app
   (by name: `403`), admins included until a set grants them the capability.
-- **Everyone.** App `hidden: true` keeps it off the App Switcher for all, still
-  routable and permission-checked; the shell surfaces it (`account`) from
+- **Everyone.** App `hidden: true` keeps it off the App Switcher, still
+  routable and permission-checked; the shell surfaces it (e.g. `account`) from
   the avatar menu.
 - **First app, per position.** `tabPermissions` `'default_on'` on a set the
   position distributes: holders sign in to it, at any width, ahead of their
@@ -126,7 +127,7 @@ Ambiguity resolves to **no page and no view** — data mode is a functional
 superset; a missing page costs polish, a superfluous page (or one-off view)
 is a duplicate maintained forever.
 
-> One-sentence rule: prefer the object's default view over a pinned
+> Rule: prefer the object's default view over a pinned
 > `viewName`; prefer URL `filters` over authoring a view for one-off slices;
 > prefer a named view over a page; use a page only for composition a single
 > object view cannot express. Every target appears exactly once.
@@ -164,8 +165,8 @@ export const TaskWorkbenchPage = definePage({
 ## Record Presentation — surface, width & columns are auto-derived
 
 An object's New / Edit / detail is built from its `fieldGroups`, never a `form` item:
-you do **not** author its surface, overlay width or column count, all derived from
-the client's screen. **Write the data (fields, `fieldGroups`); let the platform lay
+you do **not** author its surface, overlay width or column count (bar a group's
+record-page `columns` ceiling), all derived from the client's screen. **Write the data (fields, `fieldGroups`); let the platform lay
 it out.**
 
 - **Surface.** On an object's list the record's name opens the **page**, the
