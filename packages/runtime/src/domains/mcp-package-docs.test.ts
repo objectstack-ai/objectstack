@@ -673,3 +673,22 @@ describe('[#38977] a name the environment\'s own page shares with apps: the envi
         expect(refused.message).not.toContain('(none)');
     });
 });
+
+describe('a doc\'s audience is judged by the books of its own package', () => {
+    /** An `org` manual of the HR package reaching the CRM package's gated page. */
+    const hrReaching = (groups: any[]) => ({ name: 'hr_manual', label: 'HR', _packageId: HR, audience: 'org', groups });
+    const FORMS: Array<[string, any[]]> = [
+        ['a pinned page', [{ key: 'rules', label: 'Rules', pages: ['crm_commission_rules'] }]],
+        ['a group scoped to another package', [{ key: 'rules', label: 'Rules', package: CRM, include: 'crm_commission_*' }]],
+    ];
+
+    it.each(FORMS)('another package\'s manual reaching the page by %s opens it to no one outside the gate', async (_, groups) => {
+        const bridge = await bridgeFor('u1', { doc: DOCS, book: [...BOOKS, hrReaching(groups)] });
+        expect(await reach(bridge)).toEqual(CLOSED);
+    });
+
+    it.each(FORMS)('CONTROL (%s): the holder of the gate still finds and reads it', async (_, groups) => {
+        const bridge = await bridgeFor('admin', { doc: DOCS, book: [...BOOKS, hrReaching(groups)] });
+        expect(await reach(bridge)).toEqual(OPEN);
+    });
+});
