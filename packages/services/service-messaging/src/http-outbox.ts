@@ -23,6 +23,38 @@
  * `secret`→`signingSecret`.
  */
 
+import { BulkDataEventType, DataEventType } from '@objectstack/spec/api';
+
+/**
+ * [#39526] The values `sys_http_delivery.event` stores: the platform's
+ * data-event vocabulary, per-record and bulk — exactly what a webhook
+ * delivery's `label` carries (the auto-enqueuer writes `event.type` there).
+ * Read from the spec enums, never re-listed, so a new data event cannot be
+ * missed here; the object's select options are pinned equal to this set.
+ */
+export const HTTP_DELIVERY_EVENT_VALUES: readonly string[] = [
+    ...DataEventType.options,
+    ...BulkDataEventType.options,
+];
+
+const HTTP_DELIVERY_EVENTS: ReadonlySet<string> = new Set(HTTP_DELIVERY_EVENT_VALUES);
+
+/**
+ * [#39526] The `event` a delivery row stores, derived from its `label` at
+ * insert: the label itself when it is one of {@link HTTP_DELIVERY_EVENT_VALUES},
+ * otherwise `null` — a flow `http` node's `flow:<node>` label, any other
+ * producer's free text, or no label at all.
+ *
+ * Derived here, in the outbox, rather than passed by each producer: the
+ * column is a display projection of `label` (Setup shows its translated
+ * name, beside the raw label the receiving system matches on), so one write
+ * site keeps the two from disagreeing, no producer learns a new input, and a
+ * value outside the select's options is never handed to the insert.
+ */
+export function httpDeliveryEventOf(label: string | null | undefined): string | null {
+    return typeof label === 'string' && HTTP_DELIVERY_EVENTS.has(label) ? label : null;
+}
+
 /**
  * Lifecycle state of a delivery row.
  *

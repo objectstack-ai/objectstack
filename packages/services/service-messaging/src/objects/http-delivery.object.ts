@@ -65,7 +65,7 @@ export const HttpDelivery = ObjectSchema.create({
             data: { provider: 'object', object: 'sys_http_delivery' },
             // [#39423] `error` on every list, not only Failures: a `pending`
             // row waiting for its retry carries the last attempt's error too.
-            columns: ['source', 'label', 'url', 'status', 'attempts', 'response_code', 'error', 'updated_at'],
+            columns: ['source', 'event', 'label', 'url', 'status', 'attempts', 'response_code', 'error', 'updated_at'],
             sort: [{ field: 'updated_at', order: 'desc' }],
             pagination: { pageSize: 50 },
         },
@@ -74,7 +74,7 @@ export const HttpDelivery = ObjectSchema.create({
             name: 'failures',
             label: 'Failures',
             data: { provider: 'object', object: 'sys_http_delivery' },
-            columns: ['source', 'url', 'status', 'attempts', 'response_code', 'error', 'updated_at'],
+            columns: ['source', 'event', 'label', 'url', 'status', 'attempts', 'response_code', 'error', 'updated_at'],
             filter: [{ field: 'status', operator: 'in', value: ['failed', 'dead'] }],
             sort: [{ field: 'updated_at', order: 'desc' }],
             pagination: { pageSize: 50 },
@@ -149,6 +149,37 @@ export const HttpDelivery = ObjectSchema.create({
             required: false,
             maxLength: 191,
             description: 'Diagnostic label / event type — surfaced on X-Objectstack-Event',
+        }),
+
+        // [#39526] The delivery's event, as a select, so Setup shows a
+        // translated name (记录创建) instead of the wire value. A projection of
+        // `label`, never a replacement for it: the stored label is also the
+        // `X-Objectstack-Event` header the receiving system matches on, so the
+        // list views show this column BESIDE `label`, and the raw value stays
+        // where it was. Written once, at insert, by the outbox itself
+        // (`httpDeliveryEventOf`, `http-outbox.ts`): the label when it is one of
+        // the platform's data-event types, null otherwise — a flow `http` node's
+        // `flow:<node>` label, a producer's free text. So no producer passes it,
+        // and a label outside the vocabulary can never fail the insert. The
+        // option values are `DataEventType` + `BulkDataEventType`
+        // (`@objectstack/spec/api`), pinned equal in
+        // `http-delivery-event.test.ts`; they are spelled out here because the
+        // translation extractor reads this file's literals. No backfill: the
+        // table's 30d telemetry retention ages the earlier rows out, and those
+        // still show their raw label. No `maxLength`, as `status` below.
+        event: Field.select([
+            { label: 'Record created', value: 'data.record.created' },
+            { label: 'Record updated', value: 'data.record.updated' },
+            { label: 'Record deleted', value: 'data.record.deleted' },
+            { label: 'Record restored', value: 'data.record.restored' },
+            { label: 'Records updated in bulk', value: 'data.records.updated' },
+            { label: 'Records deleted in bulk', value: 'data.records.deleted' },
+        ], {
+            label: 'Event',
+            required: false,
+            description:
+                'Which record change sent this delivery. The Label column beside it shows the same event '
+                + 'as the receiving system sees it. Empty for a flow call.',
         }),
 
         url: Field.text({

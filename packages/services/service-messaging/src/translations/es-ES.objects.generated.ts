@@ -357,6 +357,18 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Label",
         help: "Diagnostic label / event type — surfaced on X-Objectstack-Event"
       },
+      event: {
+        label: "Evento",
+        help: "Qué cambio de registro envió esta entrega. La columna Label, a su lado, muestra el mismo evento tal como lo recibe el sistema receptor. Vacío para una llamada de un flujo.",
+        options: {
+          "data.record.created": "Registro creado",
+          "data.record.updated": "Registro actualizado",
+          "data.record.deleted": "Registro eliminado",
+          "data.record.restored": "Registro restaurado",
+          "data.records.updated": "Registros actualizados en bloque",
+          "data.records.deleted": "Registros eliminados en bloque"
+        }
+      },
       url: {
         label: "Target URL",
         help: "Snapshotted at enqueue so config edits do not rewrite live rows"
