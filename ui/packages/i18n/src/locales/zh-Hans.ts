@@ -4610,6 +4610,7 @@ const zh = {
     description: '请填写以下信息以继续操作。',
     selectPlaceholder: '请选择 {{label}}',
     requiredError: '{{label}} 为必填项',
+    placementIncomplete: '还需选择{{label}}：安置需要同时选业务单元和至少一个职位，或者都不选。',
     lookupPlaceholder: '{{label}} 的记录 ID',
     lookupHelpText: '该参数未配置引用对象，无法使用记录选择器。请直接填写记录 ID，或联系管理员修正该动作参数。',
     unresolvedParam: '无法显示该参数：它所依据的字段不在对象元数据中，因此无法构建它所需的控件。请联系管理员修正该动作定义。',
@@ -5086,6 +5087,10 @@ const zh = {
   shareRecipientAccess: {
     cannotOpen: '无法打开{{object}}',
     remedy: '此用户无法打开任何{{object}}记录：其权限集均未授予{{object}}的查看权限，因此共享给他的记录不起作用。请为其分配一个授予{{object}}查看权限的权限集。',
+  },
+  sharingRuleRef: {
+    deleted: '已删除的规则',
+    deletedHint: '已没有共享规则对应此值：该规则已被删除。存储值：{{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: '环境时区在创建时已按你的浏览器设为 {{zone}}，可在「系统设置 → 公司设置 → 语言与区域」中修改。',
@@ -5834,8 +5839,8 @@ const zh = {
       not_in: '不属于',
       starts_with: '以…开头',
       ends_with: '以…结尾',
-      is_null: '为 null',
-      is_not_null: '不为 null',
+      is_null: '无值',
+      is_not_null: '有值',
       exists: '已设置',
       notExists: '未设置',
     },

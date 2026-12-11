@@ -61,6 +61,7 @@ import type { ExtensionsModule } from './engine-extensions.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { AutomationEngine } from './engine.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /** Enablement and the activation ledger of one `AutomationEngine`. */
 export class EnablementModule {
@@ -262,19 +263,19 @@ export class EnablementModule {
     constructor(
         private readonly collaborators: EngineCollaborators,
         private readonly readFlows: () => AutomationEngine['flows'],
-        private readonly readFlowSlots: () => AutomationEngine['flowSlots'],
+        private readonly readFlowSlots: () => ReturnType<FlowSlotsModule['readFlowSlots']>,
         private readonly readFlowArms: FlowCatalogModule['readFlowArms'],
         private readonly readFlowStatusDisabled: FlowCatalogModule['readFlowStatusDisabled'],
-        private readonly readFlowNameResolver: () => AutomationEngine['flowNameResolver'],
-        private readonly packagedFlowOwner: AutomationEngine['packagedFlowOwner'],
-        private readonly packagedFlowDefault: AutomationEngine['packagedFlowDefault'],
-        private readonly isPackagedFlow: AutomationEngine['isPackagedFlow'],
-        private readonly armedFlowPackage: AutomationEngine['armedFlowPackage'],
-        private readonly resolveFlowKey: AutomationEngine['resolveFlowKey'],
-        private readonly servedBareFlowKey: AutomationEngine['servedBareFlowKey'],
-        private readonly flowSlotName: AutomationEngine['flowSlotName'],
-        private readonly flowSlotKeysOf: AutomationEngine['flowSlotKeysOf'],
-        private readonly isSharedFlowKey: AutomationEngine['isSharedFlowKey'],
+        private readonly readFlowNameResolver: () => ReturnType<FlowSlotsModule['readFlowNameResolver']>,
+        private readonly packagedFlowOwner: FlowSlotsModule['packagedFlowOwner'],
+        private readonly packagedFlowDefault: FlowSlotsModule['packagedFlowDefault'],
+        private readonly isPackagedFlow: FlowSlotsModule['isPackagedFlow'],
+        private readonly armedFlowPackage: FlowSlotsModule['armedFlowPackage'],
+        private readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'],
+        private readonly servedBareFlowKey: FlowSlotsModule['servedBareFlowKey'],
+        private readonly flowSlotName: FlowSlotsModule['flowSlotName'],
+        private readonly flowSlotKeysOf: FlowSlotsModule['flowSlotKeysOf'],
+        private readonly isSharedFlowKey: FlowSlotsModule['isSharedFlowKey'],
         private readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'],
         private readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'],
         private readonly readBoundFlowTriggers: ExtensionsModule['readBoundFlowTriggers'],
@@ -286,10 +287,10 @@ export class EnablementModule {
     // the moment the body reads it, as the bodies read them on the engine.
     private get logger(): Logger { return this.collaborators.logger; }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
-    private get flowSlots(): AutomationEngine['flowSlots'] { return this.readFlowSlots(); }
+    private get flowSlots(): ReturnType<FlowSlotsModule['readFlowSlots']> { return this.readFlowSlots(); }
     private get flowArms(): ReturnType<FlowCatalogModule['readFlowArms']> { return this.readFlowArms(); }
     private get flowStatusDisabled(): ReturnType<FlowCatalogModule['readFlowStatusDisabled']> { return this.readFlowStatusDisabled(); }
-    private get flowNameResolver(): AutomationEngine['flowNameResolver'] { return this.readFlowNameResolver(); }
+    private get flowNameResolver(): ReturnType<FlowSlotsModule['readFlowNameResolver']> { return this.readFlowNameResolver(); }
 
     /** `AutomationEngine#setFlowActivationStore`; the method's docblock there is its contract. */
     setFlowActivationStore(store: FlowActivationStore): void {

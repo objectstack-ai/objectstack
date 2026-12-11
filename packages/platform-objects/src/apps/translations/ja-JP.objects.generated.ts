@@ -177,6 +177,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
               member: "メンバー",
               external: "外部メンバー"
             }
+          },
+          businessUnitId: {
+            label: "事業部門",
+            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+          },
+          positions: {
+            label: "役職",
+            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -751,6 +759,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
               member: "メンバー",
               external: "外部メンバー"
             }
+          },
+          businessUnitId: {
+            label: "事業部門",
+            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+          },
+          positions: {
+            label: "役職",
+            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -863,6 +879,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
               member: "メンバー",
               external: "外部メンバー"
             }
+          },
+          businessUnitId: {
+            label: "事業部門",
+            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+          },
+          positions: {
+            label: "役職",
+            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
               member: "メンバー",
               external: "外部メンバー"
             }
+          },
+          businessUnitId: {
+            label: "事業部門",
+            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+          },
+          positions: {
+            label: "役職",
+            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },

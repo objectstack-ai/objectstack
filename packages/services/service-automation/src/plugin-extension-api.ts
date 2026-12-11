@@ -38,6 +38,7 @@ import type { AutomationEngine, ConnectorActionHandler, ConnectorHold, FlowTrigg
 import type { ConnectorInstances } from './connector-instances.js';
 import type { ConnectorDoorsModule } from './engine-connector-doors.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The members the moved bodies read, each typed as the member itself, so a
@@ -58,7 +59,7 @@ import type { ExtensionsModule } from './engine-extensions.js';
  */
 export interface PluginExtensionHost {
     readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     readonly actionDescriptors: ExtensionsModule['actionDescriptors'];
     readonly warnIfResumeAuthorityUndeclared: ExtensionsModule['warnIfResumeAuthorityUndeclared'];
     readonly resumeAuthorityOmissionWarned: ExtensionsModule['resumeAuthorityOmissionWarned'];

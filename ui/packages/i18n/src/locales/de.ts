@@ -4259,6 +4259,7 @@ const de = {
     description: "Bitte geben Sie die erforderlichen Informationen ein, um fortzufahren.",
     selectPlaceholder: "{{label}} auswählen",
     requiredError: "{{label}} ist erforderlich",
+    placementIncomplete: "Wählen Sie auch {{label}}: Eine Zuordnung braucht eine Geschäftseinheit und mindestens eine Position – oder keins von beiden.",
     unresolvedParam: 'Dieser Parameter kann nicht angezeigt werden: Das zugrunde liegende Feld fehlt in den Objektmetadaten, daher lässt sich das benötigte Steuerelement nicht erzeugen. Bitten Sie eine Administratorin oder einen Administrator, die Aktionsdefinition zu korrigieren.',
     carryOverHint: 'Unverändert übernommen (schreibgeschützt)',
     preflight: {
@@ -4828,6 +4829,10 @@ const de = {
   shareRecipientAccess: {
     cannotOpen: 'Kann {{object}} nicht öffnen',
     remedy: 'Dieser Benutzer kann keinen Datensatz von {{object}} öffnen: Keiner seiner Berechtigungssätze gewährt Lesezugriff auf {{object}}, daher bewirkt eine Freigabe von Datensätzen nichts. Weisen Sie ihm einen Berechtigungssatz zu, der Lesezugriff auf {{object}} gewährt.',
+  },
+  sharingRuleRef: {
+    deleted: 'Gelöschte Regel',
+    deletedHint: 'Zu diesem Wert gibt es keine Freigaberegel mehr: Die Regel wurde gelöscht. Gespeicherter Wert: {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Die Zeitzone der Umgebung wurde beim Erstellen anhand Ihres Browsers auf {{zone}} festgelegt. Sie können sie ändern, unter Setup → Unternehmenseinstellungen → Sprache und Region.",

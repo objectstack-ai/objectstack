@@ -37,6 +37,7 @@ import {
 } from './engine.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspensionModule } from './engine-suspension.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The members the moved bodies read. Each is typed off the class that owns it,
@@ -61,7 +62,7 @@ export interface RunHistoryHost {
     readonly executionLogs: RunModule['executionLogs'];
     readonly store: SuspensionModule['store'];
     readonly suspendedRunToLogEntry: RunModule['suspendedRunToLogEntry'];
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     readonly runRecordToLogEntry: RunModule['runRecordToLogEntry'];
     readonly suspendedRuns: SuspensionModule['suspendedRuns'];
     readonly cacheOnlySuspensions: SuspensionModule['cacheOnlySuspensions'];

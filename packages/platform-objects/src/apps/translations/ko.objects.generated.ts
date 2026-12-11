@@ -177,6 +177,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -751,6 +759,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -863,6 +879,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },

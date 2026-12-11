@@ -1764,18 +1764,6 @@ export const UNTYPED_RECEIVERS = [
     what: 'a knowledge search-index adapter (`this.adapterFor(source)`, read through the facet host) -- `delete([docId], context)` de-indexes documents',
   },
   {
-    file: 'packages/services/service-automation/src/engine-flow-slots-facet.ts',
-    receiver: 'this.movedFlowKeys',
-    engine: false,
-    what: 'the automation engine\'s own in-memory `Map<string, string>` field `movedFlowKeys` (`AutomationEngine[\'movedFlowKeys\']`, read through the facet host) -- `delete(key)` drops an entry from it',
-  },
-  {
-    file: 'packages/services/service-automation/src/engine-flow-slots-facet.ts',
-    receiver: 'this.sharedSlotTriggerWarned',
-    engine: false,
-    what: 'the automation engine\'s own in-memory `Set<string>` field `sharedSlotTriggerWarned` (`AutomationEngine[\'sharedSlotTriggerWarned\']`, read through the facet host) -- `delete(key)` drops an entry from it',
-  },
-  {
     file: 'packages/services/service-messaging/src/memory-http-outbox.ts',
     receiver: 'this',
     engine: false,

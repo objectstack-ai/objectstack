@@ -107,7 +107,7 @@ import type { EngineCollaborators } from './engine-collaborators.js';
  */
 export interface RunResumeHost {
     readonly seedRunGrants: FlowEvaluation['seedRunGrants'];
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     readonly expandDeclaredLookups: FlowEvaluation['expandDeclaredLookups'];
     readonly userGrantsResolver: EngineCollaborators['userGrantsResolver'];
     readonly tenantCurrencyResolver: EngineCollaborators['tenantCurrencyResolver'];

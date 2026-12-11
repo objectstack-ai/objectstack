@@ -177,6 +177,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },
@@ -751,6 +759,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },
@@ -863,6 +879,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },

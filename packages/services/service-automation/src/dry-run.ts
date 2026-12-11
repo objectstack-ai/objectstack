@@ -121,7 +121,7 @@ const STOP_REASONS: Readonly<Record<string, FlowDryRunStopStep['reason']>> = {
  * Handed by {@link AutomationEngine.dryRun}.
  */
 export interface DryRunHost {
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>;
     readonly userGrantsResolver: () => EngineCollaborators['userGrantsResolver'];
     readonly judgeFlowRegistration: FlowCatalogModule['judgeFlowRegistration'];

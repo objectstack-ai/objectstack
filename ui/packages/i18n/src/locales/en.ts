@@ -5266,6 +5266,7 @@ const en = {
     description: 'Please provide the required information to continue.',
     selectPlaceholder: 'Select {{label}}',
     requiredError: '{{label}} is required',
+    placementIncomplete: 'Pick {{label}} too: a placement needs a business unit and at least one position, or neither.',
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
@@ -5767,6 +5768,12 @@ const en = {
   shareRecipientAccess: {
     cannotOpen: 'Cannot open {{object}}',
     remedy: 'This user cannot open any {{object}} record: none of their permission sets grants read on {{object}}, so sharing records with them has no effect. Assign them a permission set that grants read on {{object}}.',
+  },
+  // The sharing-rule face's words for a grant whose rule no list holds any more
+  // (objectstack#39706). `{{value}}` is the grant's stored rule id or name.
+  sharingRuleRef: {
+    deleted: 'Deleted rule',
+    deletedHint: 'No sharing rule holds this value any more: the rule was deleted. Stored value: {{value}}',
   },
   // `cloud:workspace-timezone-notice` — the Cloud welcome page's line naming the
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`

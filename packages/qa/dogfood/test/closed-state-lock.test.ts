@@ -29,6 +29,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { MAX_BULK_PER_ROW_HOOK_ROWS } from '@objectstack/spec/data';
+import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { SysRecycleBin } from '@objectstack/platform-objects/system';
 import { SysUser } from '@objectstack/platform-objects/identity';
 import { changeRecordsOwner, transferUserAssignedWork } from '@objectstack/core';
@@ -165,13 +166,23 @@ async function stored(table: string, col: string): Promise<string[]> {
   return rows.map((r) => `${r.id}:${r[col]}`).sort();
 }
 
-async function refusal(run: () => Promise<unknown>): Promise<{ code?: unknown; status?: unknown; reason?: unknown; blockingObject?: unknown; message?: unknown }> {
+async function refusal(run: () => Promise<unknown>): Promise<{ code?: unknown; status?: unknown; reason?: unknown; blockingObject?: unknown; message?: unknown; userMessage?: unknown }> {
   try {
     await run();
   } catch (e) {
     return e as never;
   }
   throw new Error('expected the write to be refused, and it landed');
+}
+
+/**
+ * [D4, D8] #38518: a refusal that could not judge the write carries the
+ * catalog's opaque sentence as its `userMessage` (no default locale: en), and
+ * its `message` stays the developer's sentence.
+ */
+function expectUnjudgedSentence(err: { userMessage?: unknown; message?: unknown }): void {
+  expect(err.userMessage).toBe(BUILTIN_OPERATION_MESSAGES.en.record_closed_unjudged);
+  expect(String(err.message)).toMatch(/^RECORD_LOCKED: the closed-state lock could not judge /);
 }
 
 const by = (context: unknown) => ({ context }) as never;
@@ -355,6 +366,7 @@ for (const [label, shape] of SHAPES) {
       await boot(shape);
       const err = await refusal(() => engine.insert(LINE, { name: 'n', qty: 1, invoice: { id: 'inv_open' } }, by(CALLER)));
       expect([err.code, err.reason]).toEqual(['RECORD_LOCKED', 'cannot_judge']);
+      expectUnjudgedSentence(err);
     });
 
     it('cannot judge: a read of the state that fails', async () => {
@@ -367,6 +379,7 @@ for (const [label, shape] of SHAPES) {
       }) as typeof find;
       const err = await refusal(() => engine.update(LINE, { id: 'l_open', qty: 9 }, by(CALLER)));
       expect([err.code, err.reason]).toEqual(['RECORD_LOCKED', 'cannot_judge']);
+      expectUnjudgedSentence(err);
       expect(await stored(LINE, 'qty')).toContain('l_open:1');
     });
 
@@ -459,6 +472,7 @@ describe('[ADR-0162 D4] the per-row ceiling on a store that cannot run the line 
     await seedLines(MAX_BULK_PER_ROW_HOOK_ROWS + 1);
     const err = await refusal(() => engine.update(LINE, { qty: 5 }, multi({ qty: 4 })));
     expect([err.code, err.reason]).toEqual(['RECORD_LOCKED', 'cannot_judge']);
+    expectUnjudgedSentence(err);
     expect(String(err.message)).toContain(String(MAX_BULK_PER_ROW_HOOK_ROWS));
   }, 60_000);
 

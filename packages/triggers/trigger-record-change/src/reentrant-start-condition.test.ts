@@ -80,7 +80,8 @@ type TestObjectQLEngine = IObjectQLEngine & {
  * observable through it, so the property is named here rather than erased to
  * `any`.
  */
-type EngineWithLogger = { logger: { warn(message: string, meta?: unknown): void } };
+// [#38905 item 9] The engine's logger lives on its collaborators holder.
+type EngineWithLogger = { collaborators: { logger: { warn(message: string, meta?: unknown): void } } };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -289,7 +290,7 @@ describe("a record-change flow's start condition is evaluated on its own write-b
 
     // ── instrumentation, armed only for the write under test ──
     const breakerWarns: unknown[] = [];
-    const engineLogger = (automation as unknown as EngineWithLogger).logger;
+    const engineLogger = (automation as unknown as EngineWithLogger).collaborators.logger;
     vi.spyOn(engineLogger, 'warn').mockImplementation((message: string, meta?: unknown) => {
       // Filtered by BOTH the breaker's own wording and this record's id, so a
       // warning from any other source or any other record cannot be counted.

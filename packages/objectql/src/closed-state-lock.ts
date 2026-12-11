@@ -85,9 +85,10 @@
  * developer's sentence, which names objects by their API names, is carried on
  * `developerMessage`, which no person-facing surface reads and the data door
  * does not relay. A refusal that could not judge the write (D4's three cases)
- * keeps the developer's sentence as its `message` and marks no `userMessage`:
- * it is addressed to whoever scoped the write, as the pending lock's
- * unanswerable-bound refusal is.
+ * keeps the developer's sentence as its `message`, for whoever scoped the
+ * write, and carries the catalog's opaque `record_closed_unjudged` as its
+ * `userMessage` in the caller's locale: it names nothing and does not say the
+ * record is closed, which the lock does not know (#38518).
  */
 
 import { MAX_BULK_PER_ROW_HOOK_ROWS, REFERENCE_VALUE_TYPES, ReadableIds, resolveDisplayField, type FilterCondition } from '@objectstack/spec/data';
@@ -176,7 +177,7 @@ export interface ClosedStateLockError extends Error {
   readonly blockingObject?: string;
   /** What the lock read: `closed_state`, the one lock read's reason (ADR-0162 D9). */
   readonly lockReason: 'closed_state';
-  /** [D8] The catalog's sentence, in the caller's locale. Absent on a refusal that could not judge the write. */
+  /** [D8] The catalog's sentence, in the caller's locale. On a refusal that could not judge the write it is `record_closed_unjudged`, and `message` stays the developer's sentence. */
   readonly userMessage?: string;
   /** [D8] The developer's sentence (API names), where `message` carries the person's. */
   readonly developerMessage?: string;
@@ -445,6 +446,34 @@ async function sayClosed(
 }
 
 /**
+ * [D4, D8] A refusal that could not judge the write is worded too: the
+ * catalog's `record_closed_unjudged`, in the caller's locale, becomes its
+ * `userMessage`. That sentence names nothing and does not say the record is
+ * closed, which the lock does not know. The developer's sentence stays its
+ * `message`; code, status and reason are unchanged. Every exported judgement
+ * runs through here, so no `cannot_judge` refusal leaves the lock unworded.
+ */
+async function sayUnjudged(
+  this: Pick<ClosedStateLockHost, 'validationMessageContext'>,
+  judged: Promise<void>,
+  context: ExecutionContext | undefined,
+): Promise<void> {
+  try {
+    await judged;
+  } catch (error) {
+    const e = error as Record<string, unknown> | null | undefined;
+    if (e && typeof e === 'object' && e.code === CLOSED_STATE_LOCK_CODE && e.reason === 'cannot_judge' && e.userMessage === undefined) {
+      const messages = messagesFor(this as WordingHost, String(e.object), context);
+      e.userMessage = renderOperationMessage(
+        { messageKey: 'record_closed_unjudged' },
+        { locale: messages?.locale, translate: messages?.translate },
+      );
+    }
+    throw error;
+  }
+}
+
+/**
  * [D5] Is a write in `context` bound by the lock? Every write is, except one
  * made in a system context. A write with no context is bound: no identity is
  * not an elevated identity.
@@ -605,6 +634,10 @@ export interface ClosedStateByIdWrite {
  * the before-phase hooks.
  */
 export async function judgeClosedStateByIdWrite(this: ClosedStateLockHost, write: ClosedStateByIdWrite): Promise<void> {
+  return sayUnjudged.call(this, judgeByIdWrite.call(this, write), write.context);
+}
+
+async function judgeByIdWrite(this: ClosedStateLockHost, write: ClosedStateByIdWrite): Promise<void> {
   const { object, verb, prior, payload, context } = write;
   if (!boundByClosedStates(context)) return;
   const unit = closedStateUnitOf.call(this, object);
@@ -643,6 +676,15 @@ export async function judgeClosedStateByIdWrite(this: ClosedStateLockHost, write
  * yet. Refused whole when one row names a closed master the caller may read.
  */
 export async function judgeClosedStateCreate(
+  this: ClosedStateLockHost,
+  object: string,
+  rows: ReadonlyArray<Record<string, unknown> | null | undefined>,
+  context: ExecutionContext | undefined,
+): Promise<void> {
+  return sayUnjudged.call(this, judgeCreate.call(this, object, rows, context), context);
+}
+
+async function judgeCreate(
   this: ClosedStateLockHost,
   object: string,
   rows: ReadonlyArray<Record<string, unknown> | null | undefined>,
@@ -718,6 +760,10 @@ function andWhere(where: unknown, extra: FilterCondition): FilterCondition {
  *   through the caller's read door first.
  */
 export async function judgeClosedStatePredicateWrite(this: ClosedStateLockHost, write: ClosedStatePredicateWrite): Promise<void> {
+  return sayUnjudged.call(this, judgePredicateWrite.call(this, write), write.context);
+}
+
+async function judgePredicateWrite(this: ClosedStateLockHost, write: ClosedStatePredicateWrite): Promise<void> {
   const { object, verb, ast, payload, context } = write;
   if (!boundByClosedStates(context)) return;
   const unit = closedStateUnitOf.call(this, object);
@@ -795,6 +841,16 @@ export async function judgeClosedStateCascadeSet(
   members: ReadonlyMap<string, ReadonlySet<string>>,
   context: ExecutionContext | undefined,
   named: ReadonlyArray<string | number> = [],
+): Promise<void> {
+  return sayUnjudged.call(this, judgeCascadeSet.call(this, root, members, context, named), context);
+}
+
+async function judgeCascadeSet(
+  this: Pick<ClosedStateLockHost, '_registry' | 'resolveObjectName' | 'getDriver' | 'buildDriverOptions' | 'resolveEnginePosture' | 'validationMessageContext' | 'facade' | 'logger'>,
+  root: string,
+  members: ReadonlyMap<string, ReadonlySet<string>>,
+  context: ExecutionContext | undefined,
+  named: ReadonlyArray<string | number>,
 ): Promise<void> {
   if (!boundByClosedStates(context)) return;
   const refuse = (detail: string) => closedStateLockError(root, 'delete', 'cannot_judge', undefined, detail);
@@ -897,6 +953,14 @@ async function storedTitleRow(
  * the live master's id.
  */
 export async function judgeClosedStateRestore(
+  this: Pick<ClosedStateLockHost, '_registry' | 'getDriver' | 'buildDriverOptions' | 'validationMessageContext'>,
+  parents: ReadonlyArray<{ object: string; field: string; master: string; id: string }>,
+  context: ExecutionContext | undefined,
+): Promise<void> {
+  return sayUnjudged.call(this, judgeRestore.call(this, parents, context), context);
+}
+
+async function judgeRestore(
   this: Pick<ClosedStateLockHost, '_registry' | 'getDriver' | 'buildDriverOptions' | 'validationMessageContext'>,
   parents: ReadonlyArray<{ object: string; field: string; master: string; id: string }>,
   context: ExecutionContext | undefined,

@@ -460,8 +460,11 @@ export interface ApprovalRequestRow {
      *   recorded no checksum (it finished before runs kept one, its body could
      *   not be hashed, it was parked before runs kept one and its pause pinned
      *   none, it resumed on another body when the one it started on could no
-     *   longer be found, or it failed after a resume and can still be
-     *   restored), was opened before the platform recorded which runs are root
+     *   longer be found, or it failed after a resume and its record keeps the
+     *   pause that resume consumed: its own resume, or a stranded descendant's
+     *   whose failure consumed this run's pause too, kept as a snapshot an
+     *   operator can restore or as the notice that the snapshot was too large
+     *   to keep), was opened before the platform recorded which runs are root
      *   runs, or cannot be read.
      *
      * Absent when nothing past this request is known: no later request was
